@@ -964,6 +964,29 @@ function setupChat(){
       setRuntimeStatus("Executando Python");
       try{
         runtimeOutput.textContent="";
+        const inspectResponse=await fetch(CHAT_EXECUTE_URL.replace("/execute","/dependencies/inspect"),{
+          method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+          targetAddressSpace:"loopback",body:JSON.stringify({source:runtimeEditor.value})
+        });
+        const dependencies=await inspectResponse.json();
+        if(!inspectResponse.ok)throw new Error(dependencies.error||"Falha ao analisar dependências.");
+        if(dependencies.python&&dependencies.python.length){
+          const packageNames=dependencies.python.join(", ");
+          if(!window.confirm("Dependências Python ausentes:\n\n"+packageNames+"\n\nInstalar em ambiente virtual isolado do IAlocal?"))throw new Error("Instalação cancelada pelo usuário.");
+          setRuntimeStatus("Instalando dependências…");
+          runtimeOutput.textContent="Preparando ambiente virtual isolado…\n";
+          const installResponse=await fetch(CHAT_EXECUTE_URL.replace("/execute","/dependencies/install"),{
+            method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+            headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+            targetAddressSpace:"loopback",body:JSON.stringify({packages:dependencies.python,approved:true})
+          });
+          const installation=await installResponse.json();
+          if(!installResponse.ok||!installation.success)throw new Error(installation.output||installation.error||"Falha na instalação de dependências.");
+          runtimeOutput.textContent="Dependências instaladas: "+packageNames+"\n\n";
+        }
+        if(dependencies.system&&dependencies.system.length)runtimeOutput.textContent+="Dependências do sistema detectadas (instalação manual necessária):\n"+dependencies.system.map(item=>item.module+" → "+item.package+" ("+item.manager+")\n"+item.command).join("\n")+"\n\n";
+        if(dependencies.unknown&&dependencies.unknown.length)runtimeOutput.textContent+="Dependências não classificadas; nenhuma instalação automática foi feita: "+dependencies.unknown.join(", ")+"\n\n";
         const response=await fetch(CHAT_EXECUTE_URL.replace("/execute","/execute/stream"),{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
