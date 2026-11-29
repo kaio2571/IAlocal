@@ -43,6 +43,8 @@ Depois abra a página **Configuração** do site para conferir os serviços. O n
 - `GET /v1/setup/status` informa a versão do agente, localização do binário Ollama, estado do runtime e tipo de serviço systemd.
 - `POST /v1/runtime` permite somente `start`, `stop` e `restart` da unidade `ollama.service` do usuário; não executa comandos arbitrários nem controla serviços globais.
 - `POST /v1/chat` encaminha mensagens limitadas ao modelo Ollama instalado, sem acessar serviços remotos.
+- `POST /v1/chat/stream` transmite fragmentos reais da resposta do Ollama como NDJSON.
+- `POST /v1/chat/files/stream` transmite o progresso da geração estruturada e entrega os arquivos somente após validação.
 - `OPTIONS` para CORS preflight
 - `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
   - Ollama: remove o modelo e blobs que não sejam compartilhados.
