@@ -878,5 +878,53 @@ class DependencyManagerTests(unittest.TestCase):
 
 
 
+class GenerationGuardTests(unittest.TestCase):
+    def test_allows_normal_non_repeating_generation(self):
+        guard = agent.generation_guard.GenerationGuard()
+        guard.feed("A substantial but varied source file. " * 20)
+        guard.finish()
+
+    def test_stops_repeated_generation_blocks(self):
+        guard = agent.generation_guard.GenerationGuard(repeat_block_chars=32, repeat_count=4)
+        with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_loop_detected"):
+            guard.feed("X" * 128)
+
+    def test_stops_generation_when_output_budget_is_exceeded(self):
+        guard = agent.generation_guard.GenerationGuard(max_chars=10)
+        with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_output_limit"):
+            guard.feed("01234567890")
+
+    def test_stops_generation_when_deadline_is_exceeded(self):
+        guard = agent.generation_guard.GenerationGuard(max_seconds=0)
+        with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_timeout"):
+            guard.feed("first token")
+
+
+class ArtifactValidatorTests(unittest.TestCase):
+    def test_validates_python_syntax_without_executing_program(self):
+        result = agent.artifact_validator.validate_artifact("ok.py", "python", "print('ok')")
+        self.assertEqual(result["status"], "passed")
+        invalid = agent.artifact_validator.validate_artifact("bad.py", "python", "def broken(:")
+        self.assertEqual(invalid["status"], "failed")
+        self.assertEqual(invalid["findings"][0]["code"], "python_syntax_error")
+
+    def test_detects_html_duplicate_ids_and_noop_handler(self):
+        source = """<!doctype html><html><body><button onclick="rotateLayer()">Rotate</button>
+        <div id="same"></div><div id="same"></div>
+        <script>function rotateLayer() { const cubies = document.querySelectorAll('.cubie'); }</script>
+        </body></html>"""
+        result = agent.artifact_validator.validate_artifact("cube.html", "html", source)
+        codes = {item["code"] for item in result["findings"]}
+        self.assertIn("duplicate_html_ids", codes)
+        self.assertIn("function_has_no_effect:rotateLayer", codes)
+
+    def test_validates_all_generated_files_and_counts_findings(self):
+        result = agent.artifact_validator.validate_artifacts([
+            {"filename": "bad.py", "language": "python", "content": "def broken(:"}
+        ])
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
