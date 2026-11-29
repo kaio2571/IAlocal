@@ -186,6 +186,67 @@ class OllamaChatTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "x" * 131073}])
 
+    def test_chat_files_uses_json_schema_and_sanitizes_file_names(self):
+        generated = {
+            "summary": "Calculadora pronta.",
+            "files": [
+                {"filename": "../calculadora.html", "language": "html",
+                 "content": "<!doctype html><html><body>Calculadora</body></html>"},
+                {"filename": "calculadora.html", "language": "html",
+                 "content": "<!-- arquivo extra -->"},
+            ],
+        }
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({
+                    "message": {"role": "assistant", "content": json.dumps(generated)},
+                    "prompt_eval_count": 120, "eval_count": 450, "total_duration": 9000000,
+                }).encode("utf-8")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat_files("qwen3.5:9b", [
+                {"role": "user", "content": "me gere uma calculadora"}
+            ])
+
+        request = opener.open.call_args.args[0]
+        sent = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(sent["format"], agent.FILE_OUTPUT_SCHEMA)
+        self.assertEqual(sent["options"]["temperature"], 0.1)
+        self.assertEqual(sent["options"]["num_predict"], 8192)
+        self.assertEqual(opener.open.call_args.kwargs["timeout"], 600)
+        self.assertEqual(result["file_count"], 2)
+        self.assertEqual(result["files"][0]["filename"], "calculadora.html")
+        self.assertEqual(result["files"][1]["filename"], "calculadora-2.html")
+        self.assertIn("<!doctype html>", result["files"][0]["content"])
+
+    def test_chat_files_rejects_empty_or_invalid_file_payload(self):
+        class FakeResponse:
+            def __init__(self, payload):
+                self.payload = payload
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({
+                    "message": {"role": "assistant", "content": json.dumps(self.payload)}
+                }).encode("utf-8")
+
+        for payload in (
+            {"summary": "Sem arquivo", "files": []},
+            {"summary": "Inválido", "files": [{"filename": "x.html", "language": "html", "content": ""}]},
+        ):
+            opener = mock.Mock()
+            opener.open.return_value = FakeResponse(payload)
+            with self.subTest(payload=payload), mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+                with self.assertRaises(RuntimeError):
+                    agent.ollama_chat_files("qwen3.5:9b", [
+                        {"role": "user", "content": "crie um arquivo"}
+                    ])
+
     def test_chat_forwards_only_bounded_messages_to_ollama(self):
         class FakeResponse:
             def __enter__(self): return self
@@ -289,6 +350,51 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
         self.assertEqual(json.loads(response_body)["content"], "Olá!")
         chat.assert_called_once_with("qwen3.5:9b", body["messages"])
+
+    def test_chat_files_post_returns_structured_files(self):
+        body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie uma calculadora"}]}
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        expected = {
+            "model": "qwen3.5:9b", "summary": "Calculadora pronta.",
+            "files": [{"filename": "calculadora.html", "language": "html", "content": "<html></html>"}],
+            "file_count": 1, "eval_count": 25,
+        }
+        with mock.patch.object(agent, "ollama_chat_files", return_value=expected) as generate:
+            status, response_headers, response_body = self.request("POST", "/v1/chat/files", headers, body)
+        self.assertEqual(status, 200)
+        self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
+        result = json.loads(response_body)
+        self.assertTrue(result["success"])
+        self.assertEqual(result["files"][0]["filename"], "calculadora.html")
+        generate.assert_called_once_with("qwen3.5:9b", body["messages"])
+
+    def test_chat_files_post_returns_structured_file_objects(self):
+        body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie uma calculadora"}]}
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        expected = {
+            "model": "qwen3.5:9b",
+            "summary": "Calculadora pronta.",
+            "files": [{"filename": "calculadora.html", "language": "html", "content": "<html></html>"}],
+            "file_count": 1,
+            "eval_count": 25,
+        }
+        with mock.patch.object(agent, "ollama_chat_files", return_value=expected) as generate:
+            status, response_headers, response_body = self.request("POST", "/v1/chat/files", headers, body)
+        self.assertEqual(status, 200)
+        self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
+        result = json.loads(response_body)
+        self.assertTrue(result["success"])
+        self.assertEqual(result["files"][0]["filename"], "calculadora.html")
+        generate.assert_called_once_with("qwen3.5:9b", body["messages"])
+
+    def test_chat_files_post_rejects_disallowed_origin(self):
+        body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie um jogo"}]}
+        headers = {"Origin": "https://attacker.invalid", agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "ollama_chat_files") as generate:
+            status, _, response_body = self.request("POST", "/v1/chat/files", headers, body)
+        self.assertEqual(status, 403)
+        self.assertIn(b"origin_or_host_not_allowed", response_body)
+        generate.assert_not_called()
 
     def test_chat_post_rejects_disallowed_origin(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "Olá"}]}

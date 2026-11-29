@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.5.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.6.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -102,3 +102,15 @@ A desinstalação remove somente o agente e a unidade systemd. Não remove model
 ## Estado
 
 Preview técnico 0.5.0. Linux com systemd é a primeira plataforma. A instalação, diagnóstico e gerenciamento do runtime Ollama estão disponíveis no site. Instaladores Windows/macOS e controles de runtime para serviços globais ainda serão desenvolvidos.
+
+## Geração estruturada de arquivos
+
+A versão 0.6.0 adiciona o endpoint local `POST /v1/chat/files`. Ele encaminha a solicitação ao Ollama com o parâmetro `format` definido por um JSON Schema que exige `summary` e uma lista de arquivos contendo `filename`, `language` e `content`. O agente valida nomes, quantidade e tamanho do conteúdo antes de devolver os arquivos ao navegador. Os arquivos não são gravados pelo agente no disco: o navegador cria os downloads localmente.
+
+Para atualizar uma instalação existente, execute novamente o instalador oficial do projeto:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash
+```
+
+Depois confirme a versão 0.6.0 na página Configuração.

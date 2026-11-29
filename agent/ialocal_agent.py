@@ -21,13 +21,34 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
 CLIENT_HEADER = "X-IAlocal-Client"
 CLIENT_VALUE = "web-v1"
 MODEL_EXTENSIONS = {".gguf", ".safetensors", ".onnx", ".pt", ".pth", ".ggml", ".model", ".bin"}
+FILE_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "files": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "filename": {"type": "string"},
+                    "language": {"type": "string"},
+                    "content": {"type": "string"},
+                },
+                "required": ["filename", "language", "content"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["summary", "files"],
+    "additionalProperties": False,
+}
 
 
 def _run(command: list[str], timeout: float = 3.0) -> str:
@@ -234,7 +255,14 @@ def ollama_chat_models() -> dict[str, Any]:
     }
 
 
-def ollama_chat(model: str, messages: list[dict[str, str]]) -> dict[str, Any]:
+def ollama_chat(
+    model: str,
+    messages: list[dict[str, str]],
+    *,
+    format_schema: dict[str, Any] | None = None,
+    options: dict[str, Any] | None = None,
+    timeout: int = 300,
+) -> dict[str, Any]:
     """Generate a local chat response through the user's Ollama runtime."""
     if not isinstance(model, str) or not model or len(model) > 200:
         raise ValueError("invalid_model")
@@ -268,12 +296,23 @@ def ollama_chat(model: str, messages: list[dict[str, str]]) -> dict[str, Any]:
     if model not in available_names:
         raise FileNotFoundError("ollama_model_not_available")
 
-    body = json.dumps({
+    if not isinstance(timeout, int) or not 1 <= timeout <= 900:
+        raise ValueError("invalid_timeout")
+    request_body: dict[str, Any] = {
         "model": model,
         "messages": normalized,
         "stream": False,
         "keep_alive": "5m",
-    }, ensure_ascii=False).encode("utf-8")
+    }
+    if format_schema is not None:
+        if not isinstance(format_schema, dict):
+            raise ValueError("invalid_format_schema")
+        request_body["format"] = format_schema
+    if options is not None:
+        if not isinstance(options, dict):
+            raise ValueError("invalid_options")
+        request_body["options"] = options
+    body = json.dumps(request_body, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         "http://127.0.0.1:11434/api/chat",
         data=body,
@@ -282,7 +321,7 @@ def ollama_chat(model: str, messages: list[dict[str, str]]) -> dict[str, Any]:
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(request, timeout=300) as response:
+        with opener.open(request, timeout=timeout) as response:
             raw = response.read(8_000_001)
         if len(raw) > 8_000_000:
             raise RuntimeError("ollama_response_too_large")
@@ -310,6 +349,119 @@ def ollama_chat(model: str, messages: list[dict[str, str]]) -> dict[str, Any]:
         "eval_count": int(result.get("eval_count") or 0),
         "total_duration_ns": int(result.get("total_duration") or 0),
     }
+
+
+def _safe_generated_filename(value: str, language: str, index: int) -> str:
+    """Reduce a model-provided filename to a safe, portable basename."""
+    raw = str(value or "").replace("\\", "/").split("/")[-1]
+    raw = re.sub(r"[\x00-\x1f\x7f<>:\"|?*]", "_", raw).strip().strip(".")[:100]
+    if not raw:
+        raw = f"arquivo-{index + 1}"
+    extensions = {
+        "html": ".html", "htm": ".html", "css": ".css",
+        "js": ".js", "javascript": ".js", "mjs": ".mjs",
+        "ts": ".ts", "typescript": ".ts", "jsx": ".jsx", "tsx": ".tsx",
+        "py": ".py", "python": ".py", "rs": ".rs", "rust": ".rs",
+        "sh": ".sh", "bash": ".sh", "shell": ".sh",
+        "json": ".json", "yaml": ".yaml", "yml": ".yaml",
+        "toml": ".toml", "md": ".md", "markdown": ".md",
+        "sql": ".sql", "xml": ".xml", "svg": ".svg",
+        "c": ".c", "h": ".h", "cpp": ".cpp", "c++": ".cpp",
+        "java": ".java", "go": ".go", "php": ".php",
+        "rb": ".rb", "ruby": ".rb", "swift": ".swift",
+        "kt": ".kt", "kotlin": ".kt", "dart": ".dart", "lua": ".lua",
+    }
+    if not re.search(r"\.[A-Za-z0-9]{1,12}$", raw):
+        raw += extensions.get(str(language or "").lower(), ".txt")
+    return raw
+
+
+def ollama_chat_files(model: str, messages: list[dict[str, str]]) -> dict[str, Any]:
+    """Generate source files using Ollama's JSON-Schema-constrained output."""
+    if not isinstance(model, str) or not model or len(model) > 200:
+        raise ValueError("invalid_model")
+    if not isinstance(messages, list) or not 1 <= len(messages) <= 39:
+        raise ValueError("invalid_messages")
+
+    system_prompt = (
+        "Você é o gerador de arquivos do IAlocal. Retorne apenas um objeto JSON conforme o JSON Schema. "
+        "O objeto contém summary e files. Cada arquivo contém filename, language e content. "
+        "content precisa conter o código-fonte COMPLETO, funcional e pronto para salvar; nunca uma descrição, "
+        "resumo, pseudocódigo, reticências ou placeholder. Nunca diga que o código está acima/abaixo: inclua-o "
+        "integralmente em content. Para calculadoras, jogos e ferramentas web pequenas, prefira um único HTML "
+        "autônomo com CSS e JavaScript embutidos, salvo quando o usuário pedir múltiplos arquivos. "
+        "Para projetos maiores, retorne um item por arquivo e inclua todos os arquivos necessários."
+    )
+    normalized_messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    total_bytes = 0
+    for item in messages:
+        if not isinstance(item, dict):
+            raise ValueError("invalid_message")
+        role, content = item.get("role"), item.get("content")
+        if role not in {"user", "assistant"} or not isinstance(content, str) or not content.strip():
+            raise ValueError("invalid_message")
+        size = len(content.encode("utf-8"))
+        if size > 131072:
+            raise ValueError("message_too_large")
+        total_bytes += size
+        if total_bytes > 262144:
+            raise ValueError("conversation_too_large")
+        normalized_messages.append({"role": role, "content": content})
+    if normalized_messages[-1]["role"] != "user":
+        raise ValueError("last_message_must_be_user")
+
+    result = ollama_chat(
+        model,
+        normalized_messages,
+        format_schema=FILE_OUTPUT_SCHEMA,
+        options={"temperature": 0.1, "num_predict": 8192},
+        timeout=600,
+    )
+    try:
+        payload = json.loads(result["content"])
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("ollama_invalid_file_json") from exc
+    if not isinstance(payload, dict):
+        raise RuntimeError("ollama_invalid_file_payload")
+    summary, raw_files = payload.get("summary"), payload.get("files")
+    if not isinstance(summary, str) or not isinstance(raw_files, list) or not 1 <= len(raw_files) <= 12:
+        raise RuntimeError("ollama_invalid_file_payload")
+
+    files: list[dict[str, str]] = []
+    seen: set[str] = set()
+    total_content_bytes = 0
+    for index, item in enumerate(raw_files):
+        if not isinstance(item, dict):
+            raise RuntimeError("ollama_invalid_file_payload")
+        filename, language, content = item.get("filename"), item.get("language"), item.get("content")
+        if not all(isinstance(value, str) for value in (filename, language, content)):
+            raise RuntimeError("ollama_invalid_file_payload")
+        content_size = len(content.encode("utf-8"))
+        if not content.strip() or content_size > 1_500_000:
+            raise RuntimeError("ollama_invalid_file_content")
+        total_content_bytes += content_size
+        if total_content_bytes > 6_000_000:
+            raise RuntimeError("ollama_files_too_large")
+        safe_name = _safe_generated_filename(filename, language, index)
+        candidate, suffix = safe_name, 2
+        while candidate.casefold() in seen:
+            stem, extension = os.path.splitext(safe_name)
+            candidate = f"{stem}-{suffix}{extension}"
+            suffix += 1
+        seen.add(candidate.casefold())
+        clean_language = re.sub(r"[^A-Za-z0-9_+#.-]", "", language.lower())[:24] or "text"
+        files.append({"filename": candidate, "language": clean_language, "content": content})
+
+    return {
+        "model": model,
+        "summary": summary.strip()[:4000] or f"{len(files)} arquivo(s) gerado(s).",
+        "files": files,
+        "file_count": len(files),
+        "prompt_eval_count": result.get("prompt_eval_count", 0),
+        "eval_count": result.get("eval_count", 0),
+        "total_duration_ns": result.get("total_duration_ns", 0),
+    }
+
 
 def _ollama_roots() -> list[Path]:
     home = Path.home()
@@ -1122,7 +1274,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/runtime"}:
+        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/runtime"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1162,6 +1314,24 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(409, {"error": error})
             except Exception as exc:
                 self._json(500, {"error": "runtime_action_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/chat/files":
+            try:
+                result = ollama_chat_files(payload.get("model"), payload.get("messages"))
+                self._json(200, {"success": True, **result})
+            except ValueError:
+                self._json(400, {"error": "invalid_file_request"})
+            except FileNotFoundError:
+                self._json(404, {"error": "ollama_model_not_available"})
+            except ConnectionError:
+                self._json(503, {"error": "ollama_unavailable"})
+            except TimeoutError:
+                self._json(504, {"error": "ollama_timeout"})
+            except RuntimeError:
+                self._json(502, {"error": "ollama_file_generation_failed"})
+            except Exception as exc:
+                self._json(500, {"error": "file_generation_failed", "message": type(exc).__name__})
             return
 
         if route == "/v1/chat":
@@ -1211,7 +1381,7 @@ def serve() -> None:
     server = ThreadingHTTPServer((HOST, PORT), AgentHandler)
     server.daemon_threads = True
     print(f"IAlocal Agent {VERSION} listening on http://{HOST}:{PORT}", flush=True)
-    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/setup/status, /v1/runtime, /v1/models/uninstall", flush=True)
+    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/chat/files, /v1/setup/status, /v1/runtime, /v1/models/uninstall", flush=True)
     server.serve_forever(poll_interval=0.5)
 
 
