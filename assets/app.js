@@ -533,12 +533,19 @@ function inferChatCodeDetails(code,pre,index){
   else if(details.language==="javascript"||details.language==="js")details.filename="script.js";
   return details;
 }
+const CHAT_NON_FILE_CODE_LANGUAGES=new Set(["math","latex","tex","formula"]);
+function chatCodeLanguage(code){
+  const info=code.getAttribute("data-chat-code-info")||"";
+  const languageClass=Array.from(code.classList).find(name=>name.startsWith("language-"))||"";
+  return (info.split(/\s+/)[0]||languageClass.replace(/^language-/,"")).toLowerCase();
+}
 function attachChatCodeDownloads(target){
-  // Match every fenced/indented code block; do not depend on a custom Markdown renderer attribute.
+  // Match Markdown code blocks directly; rendering does not depend on a custom data attribute.
   const blocks=target.querySelectorAll("pre > code");
   blocks.forEach((code,index)=>{
     const pre=code.parentElement;
     if(!pre||pre.closest(".chat-code-artifact"))return;
+    if(CHAT_NON_FILE_CODE_LANGUAGES.has(chatCodeLanguage(code)))return;
     const details=inferChatCodeDetails(code,pre,index);
     const wrapper=document.createElement("div");
     wrapper.className="chat-code-artifact";
@@ -558,9 +565,14 @@ function attachChatCodeDownloads(target){
       button.disabled=true;
       setTimeout(()=>{button.textContent="Baixar arquivo";button.disabled=false;},1400);
     });
+    const preview=document.createElement("details");
+    preview.className="chat-code-preview";
+    const previewLabel=document.createElement("summary");
+    previewLabel.textContent="Mostrar código";
     toolbar.append(fileLabel,button);
+    preview.append(previewLabel,pre);
     pre.parentNode.insertBefore(wrapper,pre);
-    wrapper.append(toolbar,pre);
+    wrapper.append(toolbar,preview);
   });
 }
 // Chat response renderer: Markdown + syntax highlighting + TeX/LaTeX.
