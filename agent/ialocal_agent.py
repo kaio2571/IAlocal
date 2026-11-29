@@ -31,8 +31,9 @@ from urllib.parse import urlparse
 import dependency_manager
 import generation_guard
 import artifact_validator
+import gpu_power
 
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -273,6 +274,7 @@ def ollama_chat(
     format_schema: dict[str, Any] | None = None,
     options: dict[str, Any] | None = None,
     timeout: float | None = None,
+    think: bool | None = None,
     on_chunk: Callable[[str, dict[str, Any] | None], None] | None = None,
 ) -> dict[str, Any]:
     """Generate a local chat response; optionally report genuine Ollama stream chunks."""
@@ -314,6 +316,10 @@ def ollama_chat(
         "stream": on_chunk is not None,
         "keep_alive": "5m",
     }
+    if think is not None:
+        if not isinstance(think, bool):
+            raise ValueError("invalid_think_mode")
+        request_body["think"] = think
     if format_schema is not None:
         if not isinstance(format_schema, dict):
             raise ValueError("invalid_format_schema")
@@ -496,6 +502,7 @@ def ollama_chat_files(
     messages: list[dict[str, str]],
     on_progress: Callable[[int], None] | None = None,
     guard: generation_guard.GenerationGuard | None = None,
+    think: bool | None = None,
 ) -> dict[str, Any]:
     """Generate source files using Ollama's JSON-Schema-constrained output."""
     if not isinstance(model, str) or not model or len(model) > 200:
@@ -1679,6 +1686,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, ollama_setup_status())
             except Exception as exc:
                 self._json(500, {"error": "setup_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/settings/gpu":
+            self._json(200, gpu_power.status())
         elif route == "/v1/runtime/capabilities":
             self._json(200, {"python": bool(shutil.which("systemd-run") and os.environ.get("XDG_RUNTIME_DIR"))})
         else:
@@ -1692,7 +1701,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
+        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/settings/gpu", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1702,7 +1711,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route in {"/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route in {"/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -1715,8 +1724,24 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid_request"})
             return
 
+        if route == "/v1/settings/gpu":
+            try:
+                result = gpu_power.apply(payload.get("percent"))
+                self._json(200, {"success": True, **result})
+            except ValueError:
+                self._json(400, {"error": "invalid_gpu_power_percent"})
+            except RuntimeError as exc:
+                error = str(exc)
+                allowed = {"amd_power_cap_unavailable", "gpu_power_cap_permission_denied", "gpu_power_cap_apply_failed"}
+                self._json(409, {"error": error if error in allowed else "gpu_power_cap_apply_failed"})
+            return
+
         if route in {"/v1/chat/stream", "/v1/chat/files/stream"}:
             is_files = route == "/v1/chat/files/stream"
+            think = payload.get("think", False)
+            emit_invalid = not isinstance(think, bool)
+            if emit_invalid:
+                think = False
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -1730,6 +1755,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self.wfile.flush()
 
             try:
+                if emit_invalid:
+                    emit({"type": "error", "error": "invalid_think_mode"})
+                    return
                 model, messages = payload.get("model"), payload.get("messages")
                 if is_files:
                     emit({"type": "status", "phase": "preparing", "message": "Validando solicitação e preparando a geração estruturada."})
@@ -1740,7 +1768,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                         received_chars += amount
                         emit({"type": "progress", "phase": "generating", "received_chars": received_chars,
                               "message": "Recebendo a estrutura dos arquivos do Ollama."})
-                    result = ollama_chat_files(model, messages, on_progress=progress, guard=guard)
+                    result = ollama_chat_files(model, messages, on_progress=progress, guard=guard, think=think)
                     emit({"type": "complete", "result": result})
                 else:
                     emit({"type": "status", "phase": "generating", "message": "Enviando a solicitação ao Ollama e aguardando os primeiros fragmentos."})
@@ -1755,7 +1783,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                             emit({"type": "metrics", "eval_count": int(metadata.get("eval_count") or 0),
                                   "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
                                   "total_duration_ns": int(metadata.get("total_duration") or 0)})
-                    result = ollama_chat(model, messages, timeout=90, on_chunk=chunk)
+                    result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
                     emit({"type": "complete", "result": result})
             except ValueError:
                 emit({"type": "error", "error": "invalid_file_request" if is_files else "invalid_chat_request"})
@@ -1937,7 +1965,10 @@ class AgentHandler(BaseHTTPRequestHandler):
 
         if route == "/v1/chat/files":
             try:
-                result = ollama_chat_files(payload.get("model"), payload.get("messages"))
+                think = payload.get("think", False)
+                if not isinstance(think, bool):
+                    raise ValueError("invalid_think_mode")
+                result = ollama_chat_files(payload.get("model"), payload.get("messages"), think=think)
                 self._json(200, {"success": True, **result})
             except ValueError:
                 self._json(400, {"error": "invalid_file_request"})
@@ -1955,7 +1986,10 @@ class AgentHandler(BaseHTTPRequestHandler):
 
         if route == "/v1/chat":
             try:
-                result = ollama_chat(payload.get("model"), payload.get("messages"))
+                think = payload.get("think", False)
+                if not isinstance(think, bool):
+                    raise ValueError("invalid_think_mode")
+                result = ollama_chat(payload.get("model"), payload.get("messages"), think=think)
                 self._json(200, {"success": True, **result})
             except ValueError:
                 self._json(400, {"error": "invalid_chat_request"})
