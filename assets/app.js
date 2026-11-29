@@ -632,6 +632,11 @@ function setupSetupPage(){
         note.className="setup-note";
         note.textContent="O Ollama não foi encontrado. Execute o instalador abaixo para preparar o runtime e o agente.";
         runtimeInfo.appendChild(note);
+      }else if(manager==="user"&&ollama.online&&state!=="active"){
+        const note=document.createElement("p");
+        note.className="setup-note";
+        note.textContent="Ollama está respondendo, mas a instância atual não pertence à unidade systemd. Para evitar conflito na porta local, o IAlocal não iniciará outra instância. Quando encerrar o processo manual, atualize o estado e use Iniciar.";
+        runtimeInfo.appendChild(note);
       }else if(manager==="user"){
         const note=document.createElement("p");
         note.className="setup-note";
@@ -639,7 +644,7 @@ function setupSetupPage(){
         runtimeInfo.appendChild(note);
       }
       const controllable=manager==="user";
-      if(start)start.disabled=!controllable||state==="active";
+      if(start)start.disabled=!controllable||state==="active"||ollama.online;
       if(stop)stop.disabled=!controllable||state!=="active";
       if(restart)restart.disabled=!controllable||state!=="active";
       setAgentStatus(true,agent.version||"","Linux");
