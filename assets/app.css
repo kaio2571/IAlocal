@@ -450,3 +450,17 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-validation-note.is-ok{border-color:#285c43;color:#9bd9b5}
 .chat-validation-note.is-warning{border-color:#76602e;color:#e7ca83}
 .chat-validation-note.is-error{border-color:#853b3b;color:#ffaaa2}
+
+.gpu-power-control{display:grid;gap:10px;max-width:720px;margin-top:14px}
+.gpu-power-reading{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.gpu-power-reading strong{font-size:1.65rem;font-variant-numeric:tabular-nums}
+.gpu-power-reading span,.gpu-power-scale{color:var(--muted);font-size:.68rem}
+.gpu-power-control>label{font-size:.72rem;font-weight:650}
+.gpu-power-control input[type=range]{width:100%;accent-color:#ddd;cursor:pointer}
+.gpu-power-scale{display:flex;justify-content:space-between;gap:12px}
+.gpu-power-control button{min-height:36px;padding:0 13px;border:1px solid var(--line);border-radius:4px;background:#171717;color:#eee;font-size:.7rem;cursor:pointer}
+.gpu-power-control button.primary{background:#fff;color:#080808;border-color:#fff;font-weight:700}
+.gpu-power-control button:disabled{opacity:.4;cursor:not-allowed}
+.chat-think-control{display:flex;align-items:center;gap:8px;flex:0 0 auto;color:var(--muted);font-size:.68rem}
+.chat-think-control .chat-select{min-width:112px;max-width:140px}
+@media(max-width:780px){.chat-toolbar{flex-wrap:wrap}.chat-think-control{width:100%;justify-content:space-between}.chat-think-control .chat-select{flex:1;max-width:none}.gpu-power-scale{font-size:.62rem}}
