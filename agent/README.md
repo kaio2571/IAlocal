@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve e somente de leitura para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). Esta primeira versão oferece suporte inicial a Linux com systemd e Python 3.10+.
+Agente local, leve e somente de leitura para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.1.1 oferece suporte inicial a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 

@@ -74,7 +74,12 @@ WantedBy=default.target
 EOF
 
 systemctl --user daemon-reload
-systemctl --user enable --now ialocal-agent.service
+systemctl --user enable ialocal-agent.service
+if systemctl --user is-active --quiet ialocal-agent.service; then
+  systemctl --user restart ialocal-agent.service
+else
+  systemctl --user start ialocal-agent.service
+fi
 sleep 1
 if ! systemctl --user is-active --quiet ialocal-agent.service; then
   echo "[ERRO] O agente não iniciou. Diagnóstico:"

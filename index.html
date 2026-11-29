@@ -222,7 +222,8 @@ function renderAgentConnected(data){
   $("modelResults").innerHTML=models.length?models.map(m=>{
     const locations=Array.isArray(m.locations)?m.locations:[m.path].filter(Boolean);
     const copyNote=locations.length>1?" · "+locations.length+" cópias":"";
-    const meta=[m.family||m.source||"Modelo local",formatBytes(m.size_bytes),m.quantization].filter(Boolean).join(" · ");
+    const sourceLabel=String(m.source||"").startsWith("ollama")?"Ollama":m.source==="huggingface-cache"?"Hugging Face":m.source==="model-file"?"Arquivo local":(m.family||"Modelo local");
+    const meta=[m.family||sourceLabel,formatBytes(m.size_bytes),m.quantization].filter(Boolean).join(" · ");
     return '<li class="data-row"><div><div class="data-name">'+escapeHtml(m.name)+'</div><div class="data-meta">'+escapeHtml(meta)+copyNote+'<br>'+escapeHtml(locations[0]||"Localização não informada")+'</div></div><div class="data-value">'+escapeHtml(m.source||"Local")+'</div></li>';
   }).join(""):'<li class="empty">Nenhum modelo foi encontrado nos diretórios conhecidos.</li>';
   const hardwareItems=[];
