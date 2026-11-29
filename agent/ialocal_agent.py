@@ -1826,11 +1826,17 @@ class AgentHandler(BaseHTTPRequestHandler):
             except RuntimeError as exc:
                 code = str(exc)
                 allowed = {"ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
-                           "ollama_invalid_stream", "ollama_stream_error", "ollama_output_context_limit",
+                           "ollama_invalid_stream", "ollama_stream_error", "ollama_http_error",
+                           "ollama_think_unsupported", "ollama_output_context_limit",
                            "ollama_invalid_file_json", "generation_timeout", "generation_idle_timeout",
                            "generation_output_limit", "generation_loop_detected"}
-                if is_files and code.startswith("ollama_stream_error:"):
-                    emit({"type": "error", "error": "ollama_stream_error", "detail": code.split(":", 1)[1].strip()})
+                if code.startswith(("ollama_stream_error:", "ollama_http_error:")):
+                    detail = code.split(":", 1)[1].strip()[:240]
+                    if think and re.search(r"think|thinking|reason", detail, re.IGNORECASE):
+                        emit({"type": "error", "error": "ollama_think_unsupported", "detail": detail})
+                    else:
+                        error_code = "ollama_stream_error" if code.startswith("ollama_stream_error:") else "ollama_http_error"
+                        emit({"type": "error", "error": error_code, "detail": detail})
                 else:
                     emit({"type": "error", "error": code if code in allowed else
                           ("ollama_file_generation_failed" if is_files else "ollama_generation_failed")})
