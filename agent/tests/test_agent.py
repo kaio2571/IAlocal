@@ -843,3 +843,22 @@ class HttpSecurityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class DependencyManagerTests(unittest.TestCase):
+    def test_rejects_unsafe_package_names(self):
+        with self.assertRaises(ValueError):
+            agent.dependency_manager.install_packages(["--index-url=https://example.invalid"], "/tmp")
+        with self.assertRaises(ValueError):
+            agent.dependency_manager.install_packages(["pygame"] * 21, "/tmp")
+
+    def test_maps_common_imports_to_pypi_distributions(self):
+        with mock.patch.object(agent.dependency_manager.importlib.util, "find_spec", return_value=None):
+            result = agent.dependency_manager.inspect_source("import pygame\\nimport cv2", "/tmp/ialocal-test")
+        self.assertEqual(result["python"], ["opencv-python", "pygame"])
+
+    def test_maps_tkinter_to_arch_system_package(self):
+        with mock.patch.object(agent.dependency_manager.importlib.util, "find_spec", return_value=None):
+            result = agent.dependency_manager.inspect_source("import tkinter", "/tmp/ialocal-test")
+        self.assertEqual(result["system"][0]["package"], "tk")
+        self.assertEqual(result["system"][0]["manager"], "pacman")
