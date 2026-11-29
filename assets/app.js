@@ -1122,6 +1122,15 @@ function setupChat(){
     setNotice(fileRequested
       ?"Preparando uma geração estruturada de arquivos no Ollama local…"
       :"Preparando sua solicitação para o modelo local…");
+    const generationStartedAt=Date.now();
+    let streamedChars=0;
+    const progressTimer=window.setInterval(()=>{
+      if(streamedChars>0)return;
+      const elapsed=Math.floor((Date.now()-generationStartedAt)/1000);
+      const clock=String(Math.floor(elapsed/60)).padStart(2,"0")+":"+String(elapsed%60).padStart(2,"0");
+      setThinking(true,"Aguardando o primeiro fragmento do Ollama · "+clock);
+      setNotice("Ollama ainda não enviou conteúdo. Tempo decorrido: "+clock+". A solicitação continua ativa.");
+    },1000);
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     async function readEventStream(response,onEvent){
       if(!response.ok){
@@ -1200,7 +1209,7 @@ function setupChat(){
         const result=await readEventStream(response,event=>{
           if(event.type==="status")setThinking(true,event.message||"Preparando a geração estruturada…");
           if(event.type==="progress"){
-            setThinking(true,"Recebendo a estrutura dos arquivos · "+Number(event.received_chars||0).toLocaleString("pt-BR")+" caracteres");
+            streamedChars=Number(event.received_chars||0);\n            setThinking(true,"Recebendo a estrutura dos arquivos · "+streamedChars.toLocaleString("pt-BR")+" caracteres");
             setNotice("Ollama está produzindo a estrutura dos arquivos. O conteúdo será validado antes de aparecer.");
           }
         });
@@ -1231,7 +1240,7 @@ function setupChat(){
           targetAddressSpace:"loopback",
           body:JSON.stringify({model:selected.name,messages:conversation})
         });
-        let liveArticle=null,liveBubble=null,receivedChars=0;
+        let liveArticle=null,liveBubble=null;
         const result=await readEventStream(response,event=>{
           if(event.type==="status"){setThinking(true,event.message||"Ollama está iniciando a geração…");return;}
           if(event.type==="delta"){
@@ -1244,9 +1253,9 @@ function setupChat(){
               liveArticle.append(meta,liveBubble);messagesNode.appendChild(liveArticle);
             }
             liveBubble.textContent+=event.content||"";
-            receivedChars+=String(event.content||"").length;
+            streamedChars+=String(event.content||"").length;
             messagesNode.scrollTop=messagesNode.scrollHeight;
-            setNotice("Gerando resposta · "+receivedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama…");
+            setNotice("Gerando resposta · "+streamedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama…");
           }
           if(event.type==="metrics"){
             setNotice("Ollama concluiu a geração · "+Number(event.eval_count||0).toLocaleString("pt-BR")+" tokens.");
@@ -1262,6 +1271,7 @@ function setupChat(){
       state.messages.pop();saveChatState(state);renderMessages();input.value=content;
       setNotice("Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
     }finally{
+      window.clearInterval(progressTimer);
       setThinking(false);
       busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
     }
