@@ -43,3 +43,8 @@ Security configuration:
 - Markdown image embedding is disabled to prevent model output from triggering remote image requests.
 - KaTeX runs with trust disabled, bounded expansion, and bounded size.
 - Markdown links open in a separate tab with noopener noreferrer.
+
+
+## Model equation normalization
+
+Before Markdown parsing, the chat protects recognized math expressions from Markdown escape processing and restores them with KaTeX. In addition to standard dollar and LaTeX delimiters, the renderer recognizes math-like expressions emitted as square-bracket display equations and parenthesized inline equations. Fenced and inline code spans are excluded from math normalization.
