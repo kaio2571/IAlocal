@@ -1190,7 +1190,7 @@ function setupChat(){
           ollama_file_generation_failed:"O Ollama não conseguiu gerar os arquivos estruturados. Tente novamente ou peça um arquivo menor.",
           method_not_allowed:"O IAlocal Agent precisa ser atualizado para a versão 0.9.0 para transmitir a geração em tempo real.",
           file_generation_failed:"O agente local não conseguiu montar os arquivos. Verifique os logs do IAlocal Agent.",
-          python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent 0.7.0 e verifique o systemd do usuário."
+          python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent 0.9.0 e verifique o systemd do usuário."
         };
         throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
       }
@@ -1209,7 +1209,8 @@ function setupChat(){
         const result=await readEventStream(response,event=>{
           if(event.type==="status")setThinking(true,event.message||"Preparando a geração estruturada…");
           if(event.type==="progress"){
-            streamedChars=Number(event.received_chars||0);\n            setThinking(true,"Recebendo a estrutura dos arquivos · "+streamedChars.toLocaleString("pt-BR")+" caracteres");
+            streamedChars=Number(event.received_chars||0);
+            setThinking(true,"Recebendo a estrutura dos arquivos · "+streamedChars.toLocaleString("pt-BR")+" caracteres");
             setNotice("Ollama está produzindo a estrutura dos arquivos. O conteúdo será validado antes de aparecer.");
           }
         });
