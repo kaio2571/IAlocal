@@ -574,7 +574,65 @@ def ollama_chat_files(
 
 
 
-def execute_local_code(language: str, source: str, *, on_output: Callable[[str], None] | None = None) -> dict[str, Any]:
+_RUNTIME_SESSIONS: dict[str, dict[str, Any]] = {}
+_RUNTIME_SESSIONS_LOCK = threading.Lock()
+
+def _register_runtime_session(process: subprocess.Popen[bytes], unit: str) -> str:
+    if process.stdin is None:
+        raise RuntimeError("runtime_stdin_unavailable")
+    session_id = uuid.uuid4().hex
+    with _RUNTIME_SESSIONS_LOCK:
+        _RUNTIME_SESSIONS[session_id] = {"process": process, "stdin": process.stdin, "unit": unit, "lock": threading.Lock()}
+    return session_id
+
+def write_runtime_input(session_id: str, value: str) -> bool:
+    if not isinstance(session_id, str) or not re.fullmatch(r"[a-f0-9]{32}", session_id):
+        return False
+    if not isinstance(value, str) or len(value.encode("utf-8")) > 4096 or chr(0) in value:
+        raise ValueError("invalid_runtime_input")
+    with _RUNTIME_SESSIONS_LOCK:
+        session = _RUNTIME_SESSIONS.get(session_id)
+    if session is None:
+        return False
+    try:
+        with session["lock"]:
+            stream = session["stdin"]
+            if stream.closed or session["process"].poll() is not None:
+                return False
+            stream.write((value + "\n").encode("utf-8"))
+            stream.flush()
+        return True
+    except (BrokenPipeError, OSError, ValueError):
+        return False
+
+def stop_runtime_session(session_id: str) -> bool:
+    if not isinstance(session_id, str) or not re.fullmatch(r"[a-f0-9]{32}", session_id):
+        return False
+    with _RUNTIME_SESSIONS_LOCK:
+        session = _RUNTIME_SESSIONS.get(session_id)
+    if session is None:
+        return False
+    try:
+        result = subprocess.run(["systemctl", "--user", "stop", session["unit"]], capture_output=True, text=True, timeout=3, check=False)
+        if result.returncode == 0:
+            return True
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if session["process"].poll() is None:
+        session["process"].terminate()
+    return True
+
+def _unregister_runtime_session(session_id: str) -> None:
+    with _RUNTIME_SESSIONS_LOCK:
+        session = _RUNTIME_SESSIONS.pop(session_id, None)
+    if session:
+        try:
+            session["stdin"].close()
+        except (OSError, ValueError):
+            pass
+
+def execute_local_code(language: str, source: str, *, on_output: Callable[[str], None] | None = None,
+                       on_session: Callable[[str], None] | None = None) -> dict[str, Any]:
     """Execute a user-requested Python run in a short-lived systemd sandbox."""
     if not isinstance(language, str) or language.strip().lower() not in {"python", "python3", "py"}:
         raise ValueError("unsupported_runtime_language")
