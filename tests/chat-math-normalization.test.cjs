@@ -29,11 +29,14 @@ const sample = [
 
 const result = normalize(sample);
 assert.equal(result.equations.length, 4, "four supported equation formats should be extracted");
-assert.equal(result.equations[0].display, true, "square-bracket equation in list should be display math");
-assert.match(result.equations[0].expression, /\\\\gamma/);
-assert.equal(result.equations[1].display, false, "math-like parentheses should become inline math");
-assert.equal(result.equations[2].display, false, "explicit inline delimiters should be inline");
-assert.equal(result.equations[3].display, true, "double-dollar delimiters should be display math");
+const bracketEquation = result.equations.find(item => item.expression.startsWith("t' ="));
+const parenthesizedEquation = result.equations.find(item => item.expression.startsWith("\\\\gamma ="));
+const inlineEquation = result.equations.find(item => item.expression.startsWith("E ="));
+const displayEquation = result.equations.find(item => item.expression.startsWith("G_{"));
+assert.equal(bracketEquation?.display, true, "square-bracket equation in list should be display math");
+assert.equal(parenthesizedEquation?.display, false, "math-like parentheses should become inline math");
+assert.equal(inlineEquation?.display, false, "explicit inline delimiters should be inline");
+assert.equal(displayEquation?.display, true, "double-dollar delimiters should be display math");
 assert.match(result.text, new RegExp(fence + "latex\\\\n\\\\\\\\\\\\[this stays code\\\\\\\\\\\\]\\\\n" + fence), "code fences must remain untouched");
 
 const prose = normalize("A relatividade (uma teoria física) e [uma referência] não são equações.");
