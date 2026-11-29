@@ -952,6 +952,23 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         self.assertFalse(result["supported"])
         self.assertFalse(result["writable"])
 
+    def test_gpu_power_applies_percentage_as_bounded_driver_power_cap(self):
+        with tempfile.TemporaryDirectory() as temp:
+            device = Path(temp) / "device"
+            hwmon = device / "hwmon" / "hwmon1"
+            hwmon.mkdir(parents=True)
+            (device / "vendor").write_text("0x1002", encoding="ascii")
+            (hwmon / "name").write_text("amdgpu", encoding="ascii")
+            cap = hwmon / "power1_cap"
+            cap.write_text("200000000", encoding="ascii")
+            (hwmon / "power1_cap_min").write_text("50000000", encoding="ascii")
+            (hwmon / "power1_cap_max").write_text("200000000", encoding="ascii")
+            with mock.patch.object(agent.gpu_power, "_candidate", return_value=cap):
+                result = agent.gpu_power.apply(80)
+            self.assertEqual(cap.read_text(), "160000000")
+            self.assertEqual(result["requested_percent"], 80)
+            self.assertEqual(result["applied_watts"], 160.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
