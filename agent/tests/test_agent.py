@@ -841,8 +841,6 @@ class HttpSecurityTests(unittest.TestCase):
         status.assert_called_once()
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 
 class DependencyManagerTests(unittest.TestCase):
@@ -862,3 +860,8 @@ class DependencyManagerTests(unittest.TestCase):
             result = agent.dependency_manager.inspect_source("import tkinter", "/tmp/ialocal-test")
         self.assertEqual(result["system"][0]["package"], "tk")
         self.assertEqual(result["system"][0]["manager"], "pacman")
+
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
