@@ -108,6 +108,8 @@ const CHAT_SYSTEM_PROMPT = [
   "Quando o usuário pedir somente uma explicação ou um pequeno trecho, responda normalmente sem criar um arquivo desnecessário."
 ].join("\n");
 const SETUP_STATUS_URL = "http://127.0.0.1:47653/v1/setup/status";
+const GPU_POWER_URL = "http://127.0.0.1:47653/v1/settings/gpu";
+const CHAT_THINK_KEY = "ialocal.chat.think";
 const RUNTIME_ACTION_URL = "http://127.0.0.1:47653/v1/runtime";
 const COLLAPSE_KEY = "ialocal.sidebar.collapsed";
 const API_CHECKS = [
@@ -891,6 +893,14 @@ function setupChat(){
   const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel");
   if(!select||!form||!input||!send||!messagesNode)return;
   const state=loadChatState();
+  const thinkSelect=$("chatThinkMode");
+  let thinkEnabled=false;
+  try{thinkEnabled=localStorage.getItem(CHAT_THINK_KEY)==="true";}catch{}
+  if(thinkSelect){thinkSelect.value=String(thinkEnabled);thinkSelect.addEventListener("change",()=>{
+    thinkEnabled=thinkSelect.value==="true";
+    try{localStorage.setItem(CHAT_THINK_KEY,String(thinkEnabled));}catch{}
+    setNotice(thinkEnabled?"Modo Think ativado para as próximas mensagens.":"Modo Think desativado para respostas mais diretas.");
+  });}
   const runtimeFrame=$("runtimeFrame"),runtimeEditor=$("runtimeEditor"),runtimeOutput=$("runtimeOutput");
   const runtimeFileName=$("runtimeFileName"),runtimeFileLanguage=$("runtimeFileLanguage");
   const runtimeRunButton=$("runtimeRunButton"),runtimeStatus=$("runtimeStatus");
@@ -1369,7 +1379,7 @@ function setupChat(){
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
           targetAddressSpace:"loopback",signal:generationController.signal,
-          body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))})
+          body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content})),think:thinkEnabled})
         });
         const result=await readEventStream(response,event=>{
           if(event.type==="status")setThinking(true,event.message||"Preparando a geração estruturada…");
@@ -1407,7 +1417,7 @@ function setupChat(){
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
           targetAddressSpace:"loopback",signal:generationController.signal,
-          body:JSON.stringify({model:selected.name,messages:conversation})
+          body:JSON.stringify({model:selected.name,messages:conversation,think:thinkEnabled})
         });
         let liveArticle=null,liveBubble=null;
         const result=await readEventStream(response,event=>{
@@ -1464,6 +1474,10 @@ function setupSetupPage(){
   const runtimeInfo=$("setupRuntimeInfo"),refresh=$("setupRefreshButton");
   const start=$("setupStartButton"),stop=$("setupStopButton"),restart=$("setupRestartButton");
   const copy=$("setupCopyInstall"),command=$("setupInstallCommand");
+  const gpuStatus=$("gpuPowerStatus"),gpuValue=$("gpuPowerValue"),gpuWatts=$("gpuPowerWatts");
+  const gpuRange=$("gpuPowerRange"),gpuDetail=$("gpuPowerDetail"),gpuApply=$("gpuPowerApply");
+  const gpuRefresh=$("gpuPowerRefresh"),gpuPermissionCommand=$("gpuPowerPermissionCommand");
+  const gpuCopyPermission=$("gpuPowerCopyPermission");
   if(!notice||!checks||!runtimeInfo||!refresh)return;
 
   function setNotice(message){notice.textContent=message||"";}
@@ -1482,6 +1496,75 @@ function setupSetupPage(){
     text.append(title,description);
     row.append(indicator,text);
     checks.appendChild(row);
+  }
+  function setGpuDetail(message){if(gpuDetail)gpuDetail.textContent=message;}
+  function updateGpuRangeLabel(){
+    if(gpuValue&&gpuRange)gpuValue.textContent=gpuRange.value+"%";
+  }
+  async function refreshGpuPower(){
+    if(!gpuStatus||!gpuRange)return;
+    gpuStatus.textContent="Verificando driver";gpuStatus.className="status";
+    if(gpuApply)gpuApply.disabled=true;
+    if(gpuRefresh)gpuRefresh.disabled=true;
+    try{
+      const response=await fetch(GPU_POWER_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+      if(!data.supported){
+        gpuStatus.textContent="Não disponível";gpuStatus.className="status warn";
+        gpuRange.disabled=true;
+        setGpuDetail("O driver não expôs um controle AMDGPU power1_cap compatível. Nenhum limite foi alterado.");
+        if(gpuWatts)gpuWatts.textContent="Controle de potência não detectado";
+        return;
+      }
+      gpuRange.min=String(Math.max(30,Number(data.min_percent)||30));
+      gpuRange.max="100";
+      gpuRange.value=String(Math.min(100,Math.max(Number(gpuRange.min),Number(data.current_percent)||100)));
+      gpuRange.disabled=!data.writable;
+      updateGpuRangeLabel();
+      if(gpuWatts)gpuWatts.textContent="Atual: "+Number(data.current_watts).toFixed(1)+" W · Faixa do driver: "+Number(data.min_watts).toFixed(1)+"–"+Number(data.max_watts).toFixed(1)+" W";
+      gpuStatus.textContent=data.writable?"AMDGPU disponível":"Permissão necessária";
+      gpuStatus.className="status "+(data.writable?"ok":"warn");
+      if(gpuApply)gpuApply.disabled=!data.writable;
+      if(data.writable){
+        setGpuDetail("Controle ativo. O percentual representa a fração do limite máximo de potência permitido pelo driver, não um teto rígido de utilização da GPU. A alteração pode ser redefinida pelo driver após reinicialização.");
+        if(gpuPermissionCommand)gpuPermissionCommand.hidden=true;
+        if(gpuCopyPermission)gpuCopyPermission.hidden=true;
+      }else{
+        setGpuDetail("O driver oferece o controle, mas o agente não tem permissão de escrita. Se desejar habilitá-lo, configure a permissão dedicada para o grupo ialocal-gpu; depois será necessário sair e entrar novamente na sessão.");
+        if(gpuPermissionCommand){gpuPermissionCommand.textContent=data.permission_setup_command||"";gpuPermissionCommand.hidden=!data.permission_setup_command;}
+        if(gpuCopyPermission)gpuCopyPermission.hidden=!data.permission_setup_command;
+      }
+    }catch(error){
+      gpuStatus.textContent="Agente indisponível";gpuStatus.className="status warn";
+      gpuRange.disabled=true;
+      setGpuDetail("Não foi possível consultar o limite de potência: "+(error.message||"erro de conexão"));
+    }finally{if(gpuRefresh)gpuRefresh.disabled=false;}
+  }
+  async function applyGpuPower(){
+    if(!gpuRange||!gpuApply)return;
+    const percent=Number(gpuRange.value);
+    gpuApply.disabled=true;gpuStatus.textContent="Aplicando…";
+    try{
+      const response=await fetch(GPU_POWER_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
+        body:JSON.stringify({percent})});
+      const data=await response.json();
+      if(!response.ok){
+        const messages={gpu_power_cap_permission_denied:"Permissão negada pelo sistema. Configure a permissão dedicada indicada abaixo.",
+          amd_power_cap_unavailable:"O driver AMDGPU não disponibiliza este controle.",
+          gpu_power_cap_apply_failed:"O driver recusou a alteração do limite de potência."};
+        throw new Error(messages[data.error]||data.error||("HTTP "+response.status));
+      }
+      gpuStatus.textContent="Limite aplicado";gpuStatus.className="status ok";
+      setGpuDetail("Limite aplicado: "+Number(data.applied_watts).toFixed(1)+" W ("+data.requested_percent+"% do máximo do driver).");
+      await refreshGpuPower();
+      setNotice("Limite de potência da GPU atualizado.");
+    }catch(error){
+      setGpuDetail(error.message||"Não foi possível aplicar o limite.");
+      gpuStatus.textContent="Falha ao aplicar";gpuStatus.className="status warn";
+    }finally{gpuApply.disabled=gpuRange.disabled;}
   }
   async function refreshStatus(){
     refresh.disabled=true;
@@ -1593,10 +1676,18 @@ function setupSetupPage(){
     catch{copy.textContent="Selecione e copie o comando acima";}
   });
   refresh.addEventListener("click",refreshStatus);
+  if(gpuRefresh)gpuRefresh.addEventListener("click",refreshGpuPower);
+  if(gpuRange)gpuRange.addEventListener("input",updateGpuRangeLabel);
+  if(gpuApply)gpuApply.addEventListener("click",applyGpuPower);
+  if(gpuCopyPermission&&gpuPermissionCommand)gpuCopyPermission.addEventListener("click",async()=>{
+    try{await navigator.clipboard.writeText(gpuPermissionCommand.textContent);gpuCopyPermission.textContent="Comando copiado";}
+    catch{gpuCopyPermission.textContent="Selecione e copie o comando acima";}
+  });
   if(start)start.addEventListener("click",()=>runtimeAction("start"));
   if(stop)stop.addEventListener("click",()=>runtimeAction("stop"));
   if(restart)restart.addEventListener("click",()=>runtimeAction("restart"));
   refreshStatus();
+  refreshGpuPower();
 }
 
 function initialize(){
