@@ -273,6 +273,60 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(result["content"], "Olá!")
         self.assertEqual(result["eval_count"], 3)
 
+
+
+class LocalExecutionTests(unittest.TestCase):
+    def test_python_execution_uses_restricted_systemd_sandbox(self):
+        with tempfile.TemporaryDirectory() as runtime_dir:
+            captured = {}
+            def fake_run(command, **kwargs):
+                captured["command"] = command
+                captured["kwargs"] = kwargs
+                script = Path(command[-1])
+                captured["source"] = script.read_text(encoding="utf-8")
+                return mock.Mock(returncode=0, stdout="2\n", stderr="")
+            with mock.patch.object(agent.shutil, "which", return_value="/usr/bin/systemd-run"), \
+                 mock.patch.dict("os.environ", {"XDG_RUNTIME_DIR": runtime_dir}), \
+                 mock.patch.object(agent.subprocess, "run", side_effect=fake_run):
+                result = agent.execute_local_code("python", "print(1 + 1)")
+            command = captured["command"]
+            self.assertEqual(result["output"], "2\n")
+            self.assertTrue(result["success"])
+            self.assertEqual(captured["source"], "print(1 + 1)")
+            self.assertIn("--property=PrivateNetwork=yes", command)
+            self.assertIn("--property=ProtectHome=yes", command)
+            self.assertIn("--property=ProtectSystem=strict", command)
+            self.assertIn("--property=MemoryMax=256M", command)
+            self.assertIn("--property=CPUQuota=50%", command)
+            self.assertIn("--property=TasksMax=16", command)
+            self.assertIn("--property=NoNewPrivileges=yes", command)
+            self.assertTrue(any("InaccessiblePaths=" in item and "/bus" in item for item in command))
+            self.assertIn("-I", command)
+            self.assertIn("-S", command)
+
+    def test_python_execution_rejects_unsupported_languages_and_large_source(self):
+        with self.assertRaises(ValueError):
+            agent.execute_local_code("bash", "echo unsafe")
+        with self.assertRaises(ValueError):
+            agent.execute_local_code("python", "x" * 65537)
+
+    def test_python_execution_requires_systemd_run_and_runtime_directory(self):
+        with mock.patch.object(agent.shutil, "which", return_value=None), \
+             mock.patch.dict("os.environ", {"XDG_RUNTIME_DIR": "/run/user/missing"}):
+            with self.assertRaises(RuntimeError):
+                agent.execute_local_code("python", "print('hello')")
+
+    def test_python_execution_timeout_is_reported(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as runtime_dir, \
+             mock.patch.object(agent.shutil, "which", return_value="/usr/bin/systemd-run"), \
+             mock.patch.dict("os.environ", {"XDG_RUNTIME_DIR": runtime_dir}), \
+             mock.patch.object(agent.subprocess, "run", side_effect=subprocess.TimeoutExpired("systemd-run", 12, output=b"partial")):
+            result = agent.execute_local_code("python", "while True: pass")
+        self.assertTrue(result["timed_out"])
+        self.assertIn("partial", result["output"])
+
+
 class HttpSecurityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -302,6 +356,20 @@ class HttpSecurityTests(unittest.TestCase):
         result = (response.status, dict(response.getheaders()), body)
         connection.close()
         return result
+
+    def test_python_execution_route_requires_local_origin_and_returns_output(self):
+        with mock.patch.object(agent, "execute_local_code", return_value={
+            "success": True, "timed_out": False, "exit_code": 0,
+            "stdout": "hello\n", "stderr": "", "output": "hello\n",
+        }) as execute:
+            status, _, body = self.request("POST", "/v1/runtime/execute", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"language": "python", "source": "print('hello')"})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["output"], "hello\n")
+        execute.assert_called_once_with("python", "print('hello')")
 
     def test_health_requires_allowed_origin_and_client_header(self):
         status, headers, body = self.request("GET", "/health", {

@@ -119,3 +119,12 @@ Depois confirme a versão 0.6.0 na página Configuração.
 ## Pré-visualização de arquivos HTML gerados
 
 O chat exibe os arquivos gerados e, quando existe HTML, uma pré-visualização ao lado. A prévia é executada em um `iframe` sandbox sem `allow-same-origin`, com política CSP que bloqueia conexões externas, formulários, objetos e frames. Arquivos CSS e JavaScript irmãos referenciados localmente podem ser incorporados à prévia; dependências remotas não são carregadas.
+
+
+## Ambiente de execução do chat (Agent 0.7.0)
+
+O chat oferece um painel persistente à direita. HTML é renderizado em iframe sandbox; JavaScript isolado pode ser executado nesse painel; arquivos Python podem ser enviados pelo endpoint local POST /v1/runtime/execute.
+
+A execução Python requer Linux com systemd de usuário (systemd-run). Cada execução usa uma unidade transitória com rede privada, ProtectHome=yes, ProtectSystem=strict, NoNewPrivileges=yes, diretório de trabalho temporário privado, limite de memória de 256 MiB, quota de CPU de 50%, limite de 8 segundos e limite de tamanho de arquivo. O código só é executado após o usuário clicar em Executar Python. O endpoint aceita apenas Python, até 64 KiB por execução, e não disponibiliza os arquivos pessoais do usuário ao processo.
+
+O instalador configura RuntimeDirectory=ialocal-agent para manter os diretórios temporários dentro do runtime privado do agente. Linguagens compiladas e outros runtimes não são habilitados automaticamente; cada executor adicional precisa de isolamento e limites próprios.

@@ -57,6 +57,7 @@ const CHAT_STATE_KEY = "ialocal.chat.v1";
 const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
 const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
 const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files";
+const CHAT_EXECUTE_URL = "http://127.0.0.1:47653/v1/runtime/execute";
 
 function isChatFileCreationRequest(value){
   const text=String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
@@ -568,18 +569,8 @@ function buildGeneratedPreviewDocument(file,files){
 function renderGeneratedFiles(target,files,summary){
   const intro=document.createElement("p");
   intro.className="chat-files-summary";
-  intro.textContent=summary||"Arquivos prontos para baixar.";
+  intro.textContent=summary||"Arquivos prontos. Selecione um para abrir no ambiente à direita.";
   target.appendChild(intro);
-
-  const workspace=document.createElement("div");
-  workspace.className="chat-generated-workspace";
-  const filesPane=document.createElement("section");
-  filesPane.className="chat-generated-files-pane";
-  const filesHeading=document.createElement("h3");
-  filesHeading.className="chat-workspace-heading";
-  filesHeading.textContent="Arquivos gerados";
-  filesPane.appendChild(filesHeading);
-
   const group=document.createElement("div");
   group.className="chat-generated-files";
   files.forEach((file,index)=>{
@@ -587,13 +578,13 @@ function renderGeneratedFiles(target,files,summary){
     const filename=sanitizeChatFilename(file.filename,details.filename.split(".").pop(),index);
     const card=document.createElement("section");
     card.className="chat-generated-file";
+    card.dataset.filename=filename;
     const head=document.createElement("div");
     head.className="chat-generated-file-head";
     const meta=document.createElement("div");
     meta.className="chat-generated-file-meta";
     const icon=document.createElement("span");
     icon.className="chat-generated-file-icon";
-    icon.setAttribute("aria-hidden","true");
     icon.textContent="{}";
     const nameBox=document.createElement("div");
     nameBox.className="chat-generated-file-namebox";
@@ -605,113 +596,47 @@ function renderGeneratedFiles(target,files,summary){
     language.textContent=String(file.language||"text").toUpperCase()+" · "+file.content.length.toLocaleString("pt-BR")+" caracteres";
     nameBox.append(name,language);
     meta.append(icon,nameBox);
-    const button=document.createElement("button");
-    button.className="chat-code-download";
-    button.type="button";
-    button.textContent="Baixar";
-    button.setAttribute("aria-label","Baixar "+filename);
-    button.addEventListener("click",()=>{
-      downloadChatCodeFile(file.content,filename,details.mimeType);
-      button.textContent="Download iniciado";
-      button.disabled=true;
-      setTimeout(()=>{button.textContent="Baixar";button.disabled=false;},1500);
+    const actions=document.createElement("div");
+    actions.className="chat-generated-file-actions";
+    const open=document.createElement("button");
+    open.className="chat-generated-file-select";
+    open.type="button";
+    open.textContent="Abrir à direita";
+    open.addEventListener("click",()=>{
+      window.dispatchEvent(new CustomEvent("ialocal:select-artifact",{detail:{file,files}}));
+      card.scrollIntoView({block:"nearest",behavior:"smooth"});
     });
-    head.append(meta,button);
+    const download=document.createElement("button");
+    download.className="chat-code-download";
+    download.type="button";
+    download.textContent="Baixar";
+    download.addEventListener("click",()=>{
+      downloadChatCodeFile(file.content,filename,details.mimeType);
+      download.textContent="Baixado";
+      download.disabled=true;
+      setTimeout(()=>{download.textContent="Baixar";download.disabled=false;},1500);
+    });
+    actions.append(open,download);
+    head.append(meta,actions);
     card.appendChild(head);
     const source=document.createElement("details");
     source.className="chat-code-preview";
-    const sourceLabel=document.createElement("summary");
-    sourceLabel.textContent="Visualizar código";
+    const label=document.createElement("summary");
+    label.textContent="Visualizar código";
     const pre=document.createElement("pre");
     const code=document.createElement("code");
     code.className="language-"+String(file.language||"text").toLowerCase();
     code.textContent=file.content;
     pre.appendChild(code);
-    source.append(sourceLabel,pre);
+    source.append(label,pre);
     card.appendChild(source);
     group.appendChild(card);
   });
-  filesPane.appendChild(group);
-
-  const previewPane=document.createElement("section");
-  previewPane.className="chat-live-preview-pane";
-  const previewHeader=document.createElement("div");
-  previewHeader.className="chat-live-preview-header";
-  const previewHeading=document.createElement("div");
-  previewHeading.className="chat-live-preview-title";
-  const heading=document.createElement("h3");
-  heading.className="chat-workspace-heading";
-  heading.textContent="Pré-visualização";
-  const activeName=document.createElement("span");
-  activeName.className="chat-live-preview-filename";
-  previewHeading.append(heading,activeName);
-  const previewActions=document.createElement("div");
-  previewActions.className="chat-live-preview-actions";
-  const htmlFiles=files.filter(file=>
-    /\.html?$/i.test(String(file.filename||""))||
-    ["html","htm"].includes(String(file.language||"").toLowerCase())
-  );
-  let frame=null;
-  let selector=null;
-  const refreshButton=document.createElement("button");
-  refreshButton.type="button";
-  refreshButton.className="chat-preview-refresh";
-  refreshButton.textContent="Atualizar";
-  refreshButton.disabled=!htmlFiles.length;
-
-  const empty=document.createElement("div");
-  empty.className="chat-live-preview-empty";
-  if(htmlFiles.length){
-    frame=document.createElement("iframe");
-    frame.className="chat-live-preview-frame";
-    frame.setAttribute("sandbox","allow-scripts");
-    frame.setAttribute("referrerpolicy","no-referrer");
-    frame.setAttribute("loading","lazy");
-    frame.title="Pré-visualização isolada do arquivo HTML";
-    let selected=htmlFiles.find(file=>/^(?:index|main|app)\.html?$/i.test(file.filename))||htmlFiles[0];
-    const loadPreview=()=>{
-      if(!frame||!selected)return;
-      activeName.textContent=selected.filename;
-      frame.title="Pré-visualização isolada de "+selected.filename;
-      frame.srcdoc=buildGeneratedPreviewDocument(selected,files);
-    };
-    if(htmlFiles.length>1){
-      selector=document.createElement("select");
-      selector.className="chat-preview-select";
-      selector.setAttribute("aria-label","Selecionar arquivo HTML para pré-visualização");
-      htmlFiles.forEach(file=>{
-        const option=document.createElement("option");
-        option.value=file.filename;
-        option.textContent=file.filename;
-        selector.appendChild(option);
-      });
-      selector.value=selected.filename;
-      selector.addEventListener("change",()=>{
-        selected=htmlFiles.find(file=>file.filename===selector.value)||htmlFiles[0];
-        loadPreview();
-      });
-      previewActions.appendChild(selector);
-    }
-    refreshButton.addEventListener("click",loadPreview);
-    loadPreview();
-  }else{
-    empty.innerHTML='<span class="chat-preview-empty-icon">◇</span><strong>Prévia HTML não disponível</strong><span>Este conjunto não contém um arquivo HTML para renderizar.</span>';
-  }
-  previewActions.appendChild(refreshButton);
-  previewHeader.append(previewHeading,previewActions);
-  previewPane.append(previewHeader);
-  if(frame){
-    previewPane.appendChild(frame);
-    const safety=document.createElement("p");
-    safety.className="chat-preview-safety-note";
-    safety.textContent="Prévia isolada. O código não acessa o IAlocal e conexões externas são bloqueadas.";
-    previewPane.appendChild(safety);
-  }else{
-    previewPane.appendChild(empty);
-  }
-
-  workspace.append(filesPane,previewPane);
-  target.appendChild(workspace);
+  target.appendChild(group);
+}
+function buildJavaScriptPreviewDocument(source){
+  const safeSource=String(source||"").replace(/<\/script/gi,"<\\/script");
+  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; connect-src \'none\'; object-src \'none\'; frame-src \'none\'; worker-src \'none\'; form-action \'none\'; base-uri \'none\'"><style>body{margin:0;padding:20px;background:#fff;color:#222;font:14px system-ui}#status{color:#666;font-size:12px}</style></head><body><div id="status">JavaScript em execução isolada</div><script>const send=(type,args)=>parent.postMessage({type:"ialocal-runtime-console",kind:type,text:args.map(x=>{try{return typeof x==="string"?x:JSON.stringify(x)}catch{return String(x)}}).join(" ")},"*");console.log=(...a)=>send("log",a);console.error=(...a)=>send("error",a);window.onerror=(m)=>send("error",[m]);</script><script>'+safeSource+'</script></body></html>';
 }
 function inferChatCodeDetails(code,pre,index){
   const explicitInfo=code.getAttribute("data-chat-code-info")||"";
@@ -933,7 +858,115 @@ function setupChat(){
   const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel");
   if(!select||!form||!input||!send||!messagesNode)return;
   const state=loadChatState();
+  const runtimeFrame=$("runtimeFrame"),runtimeEditor=$("runtimeEditor"),runtimeOutput=$("runtimeOutput");
+  const runtimeFileName=$("runtimeFileName"),runtimeFileLanguage=$("runtimeFileLanguage");
+  const runtimeRunButton=$("runtimeRunButton"),runtimeStatus=$("runtimeStatus");
+  const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
+  let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
   let availableModels=[],ollamaOnline=false,busy=false,thinkingNode=null;
+  function setRuntimeStatus(message,kind){
+    runtimeStatus.textContent=message;
+    runtimeStatus.className="runtime-status"+(kind?" is-"+kind:"");
+  }
+  function setRuntimeArtifact(file,files){
+    selectedRuntimeArtifact=file||null;
+    selectedRuntimeFiles=Array.isArray(files)?files:[];
+    if(!file){
+      runtimeFileName.textContent="Nenhum arquivo selecionado";
+      runtimeFileLanguage.textContent="Gere um arquivo para começar";
+      runtimePlaceholder.hidden=false;runtimeFrame.hidden=true;runtimeEditor.hidden=true;runtimeOutput.hidden=true;
+      runtimeRunButton.disabled=true;runtimeRunButton.textContent="Executar";
+      setRuntimeStatus("Aguardando arquivo");
+      return;
+    }
+    const language=String(file.language||"").toLowerCase();
+    const filename=String(file.filename||"arquivo");
+    const extension=filename.split(".").pop().toLowerCase();
+    runtimeFileName.textContent=filename;
+    runtimeFileLanguage.textContent=language.toUpperCase()+" · "+file.content.length.toLocaleString("pt-BR")+" caracteres";
+    runtimePlaceholder.hidden=true;
+    runtimeFrame.hidden=true;runtimeEditor.hidden=true;runtimeOutput.hidden=true;
+    runtimeRunButton.disabled=false;
+    runtimeFrame.removeAttribute("srcdoc");
+    if(["html","htm"].includes(extension)||["html","htm"].includes(language)){
+      runtimeFrame.hidden=false;
+      runtimeFrame.srcdoc=buildGeneratedPreviewDocument(file,selectedRuntimeFiles);
+      runtimeRunButton.textContent="Atualizar";
+      setRuntimeStatus("HTML ativo","ready");
+      runtimeFooterText.textContent="HTML/CSS/JS em iframe isolado; rede externa bloqueada.";
+    }else if(["py","python"].includes(extension)||["python","python3","py"].includes(language)){
+      runtimeEditor.hidden=false;runtimeOutput.hidden=false;
+      runtimeEditor.value=file.content;
+      runtimeOutput.textContent="Clique em Executar para iniciar o Python no ambiente isolado.";
+      runtimeRunButton.textContent="Executar Python";
+      setRuntimeStatus("Python pronto","ready");
+      runtimeFooterText.textContent="Python via systemd-run: rede privada, limites de CPU/memória e diretório temporário.";
+    }else if(["js","mjs"].includes(extension)||["javascript","js","node"].includes(language)){
+      runtimeFrame.hidden=false;
+      runtimeFrame.srcdoc=buildJavaScriptPreviewDocument(file.content);
+      runtimeRunButton.textContent="Executar novamente";
+      setRuntimeStatus("JavaScript ativo","ready");
+      runtimeFooterText.textContent="JavaScript executado em iframe isolado; conexões externas bloqueadas.";
+    }else{
+      runtimeEditor.hidden=false;runtimeEditor.value=file.content;
+      runtimeOutput.hidden=false;
+      runtimeOutput.textContent="Não há runtime habilitado para "+language.toUpperCase()+" neste ambiente. O código pode ser visualizado e baixado.";
+      runtimeRunButton.disabled=true;runtimeRunButton.textContent="Runtime indisponível";
+      setRuntimeStatus("Sem executor","error");
+      runtimeFooterText.textContent="Este tipo de arquivo ainda não possui executor integrado.";
+    }
+    document.querySelectorAll(".chat-generated-file").forEach(card=>card.classList.toggle("is-active",card.dataset.filename===filename));
+  }
+  async function runSelectedArtifact(){
+    if(!selectedRuntimeArtifact)return;
+    const language=String(selectedRuntimeArtifact.language||"").toLowerCase();
+    const filename=String(selectedRuntimeArtifact.filename||"").toLowerCase();
+    const isPython=["python","python3","py"].includes(language)||filename.endsWith(".py");
+    if(isPython){
+      runtimeRunButton.disabled=true;runtimeRunButton.textContent="Executando…";
+      runtimeOutput.textContent="Executando em ambiente isolado…";
+      setRuntimeStatus("Executando Python");
+      try{
+        const response=await fetch(CHAT_EXECUTE_URL,{
+          method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+          targetAddressSpace:"loopback",
+          body:JSON.stringify({language:"python",source:runtimeEditor.value})
+        });
+        let result={};try{result=await response.json();}catch{}
+        if(!response.ok){
+          const errors={python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent e confirme que systemd-run está instalado.",invalid_runtime_request:"Código inválido ou acima do limite permitido."};
+          throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
+        }
+        runtimeOutput.textContent=result.output||"(execução concluída sem saída)";
+        setRuntimeStatus(result.success?"Execução concluída":result.timed_out?"Tempo limite":"Código retornou erro",result.success?"ready":"error");
+      }catch(error){
+        runtimeOutput.textContent=error.message||"Falha ao executar Python.";
+        setRuntimeStatus("Falha na execução","error");
+      }finally{
+        runtimeRunButton.disabled=false;runtimeRunButton.textContent="Executar novamente";
+      }
+      return;
+    }
+    if(runtimeFrame&&selectedRuntimeArtifact){
+      if(filename.endsWith(".html")||filename.endsWith(".htm")){
+        runtimeFrame.srcdoc=buildGeneratedPreviewDocument(selectedRuntimeArtifact,selectedRuntimeFiles);
+      }else if(filename.endsWith(".js")||language==="javascript"){
+        runtimeFrame.srcdoc=buildJavaScriptPreviewDocument(selectedRuntimeArtifact.content);
+      }
+    }
+  }
+  window.addEventListener("ialocal:select-artifact",event=>{
+    const detail=event.detail||{};
+    setRuntimeArtifact(detail.file,detail.files);
+  });
+  window.addEventListener("message",event=>{
+    if(!runtimeFrame||event.source!==runtimeFrame.contentWindow||!event.data||event.data.type!=="ialocal-runtime-console")return;
+    const line=(event.data.kind==="error"?"ERRO: ":"")+String(event.data.text||"");
+    runtimeOutput.hidden=false;
+    runtimeOutput.textContent=(runtimeOutput.textContent+"\n"+line).trim().slice(-24000);
+  });
+  runtimeRunButton?.addEventListener("click",runSelectedArtifact);
   const markdownRenderer=createChatMarkdownRenderer();
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
@@ -977,6 +1010,7 @@ function setupChat(){
   function renderMessages(){
     messagesNode.replaceChildren();
     if(!state.messages.length){
+      setRuntimeArtifact(null,[]);
       const welcome=document.createElement("div");
       welcome.className="chat-welcome";
       welcome.innerHTML='<span class="chat-welcome-icon">'+lucideSvg("message-circle")+'</span><h2>Comece uma conversa</h2><p>Escolha um modelo local e envie sua primeira mensagem.</p>';
@@ -986,7 +1020,6 @@ function setupChat(){
     for(const item of state.messages){
       const article=document.createElement("article");
       article.className="chat-message "+item.role;
-      if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length)article.classList.add("chat-message-generated-files");
       if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length)article.classList.add("chat-message-generated-files");
       const meta=document.createElement("div");
       meta.className="chat-message-meta";
@@ -1007,6 +1040,9 @@ function setupChat(){
       }
       messagesNode.appendChild(article);
     }
+    const latestFiles=[...state.messages].reverse().find(item=>item.role==="assistant"&&Array.isArray(item.files)&&item.files.length);
+    if(latestFiles)setRuntimeArtifact(latestFiles.files[0],latestFiles.files);
+    else setRuntimeArtifact(null,[]);
     messagesNode.scrollTop=messagesNode.scrollHeight;
   }
   async function loadModels(){
@@ -1093,7 +1129,8 @@ function setupChat(){
           invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
           ollama_file_generation_failed:"O Ollama não conseguiu gerar os arquivos estruturados. Tente novamente ou peça um arquivo menor.",
           method_not_allowed:"O IAlocal Agent precisa ser atualizado para a versão 0.6.0 para gerar arquivos estruturados.",
-          file_generation_failed:"O agente local não conseguiu montar os arquivos. Verifique os logs do IAlocal Agent."
+          file_generation_failed:"O agente local não conseguiu montar os arquivos. Verifique os logs do IAlocal Agent.",
+          python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent 0.7.0 e verifique o systemd do usuário."
         };
         throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
       }
