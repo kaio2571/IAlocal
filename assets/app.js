@@ -1,0 +1,359 @@
+"use strict";
+const AGENT_URL = "http://127.0.0.1:47653/v1/inventory";
+const UNINSTALL_URL = "http://127.0.0.1:47653/v1/models/uninstall";
+const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash";
+const INVENTORY_KEY = "ialocal.inventory.v1";
+const COLLAPSE_KEY = "ialocal.sidebar.collapsed";
+const API_CHECKS = [
+  {name:"Ollama",base:"http://127.0.0.1:11434",endpoint:"/api/tags",parse:data=>(data.models||[]).map(m=>({name:m.name||m.model||"Modelo sem nome"}))},
+  {name:"LM Studio",base:"http://127.0.0.1:1234",endpoint:"/v1/models",parse:data=>(data.data||[]).map(m=>({name:m.id||"Modelo sem nome"}))},
+  {name:"LocalAI",base:"http://127.0.0.1:8080",endpoint:"/v1/models",parse:data=>(data.data||data.models||[]).map(m=>({name:m.id||m.name||String(m)}))},
+  {name:"Jan",base:"http://127.0.0.1:1337",endpoint:"/v1/models",parse:data=>(data.data||[]).map(m=>({name:m.id||"Modelo sem nome"}))}
+];
+const $ = id => document.getElementById(id);
+const page = document.body.dataset.page || "home";
+const titles = {
+  home:["Início","Seu ambiente de IA","Examine seu computador para encontrar modelos, executores e recursos locais."],
+  overview:["Visão geral","Resumo do computador","Uma visão rápida dos recursos de IA encontrados nesta máquina."],
+  models:["Modelos","Modelos instalados","Consulte e gerencie os modelos reconhecidos nos armazenamentos locais."],
+  executors:["Executores","Ferramentas de execução","Veja quais runtimes e ferramentas estão instalados ou ativos."],
+  hardware:["Hardware","Recursos do computador","Processador, memória e aceleradores gráficos detectados localmente."],
+  storage:["Armazenamento","Discos e modelos","Veja os discos encontrados e onde os modelos estão armazenados."],
+  software:["Software","Bibliotecas e ambiente","Bibliotecas Python e informações técnicas reconhecidas pelo agente."]
+};
+function safeGet(key){try{return sessionStorage.getItem(key);}catch{return null;}}
+function safeSet(key,value){try{sessionStorage.setItem(key,value);}catch{}}
+function getSavedInventory(){
+  try{const raw=safeGet(INVENTORY_KEY);return raw?JSON.parse(raw):null;}catch{return null;}
+}
+function saveInventory(payload){safeSet(INVENTORY_KEY,JSON.stringify(payload));}
+function esc(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function bytes(value){
+  if(!Number.isFinite(Number(value))||Number(value)<=0)return "—";
+  let n=Number(value),u=["B","KB","MB","GB","TB"],i=0;
+  while(n>=1024&&i<u.length-1){n/=1024;i++;}
+  return n.toFixed(i>=3?2:1)+" "+u[i];
+}
+function modelName(model){
+  if(model.source==="model-file"&&model.relative_path){
+    const first=model.relative_path.split("/")[0];
+    if(first&&first!=="."&&first!=="model")return first;
+  }
+  return model.name||"Modelo sem nome";
+}
+function modelSource(model){
+  const source=String(model.source||"");
+  if(source.startsWith("ollama"))return "Ollama";
+  if(source==="huggingface-cache")return "Hugging Face";
+  if(source==="model-file")return "Arquivo local";
+  return model.family||"Modelo local";
+}
+function getPagePath(name){
+  return name==="home"?"../index.html":name+".html";
+}
+function getInventory(){
+  const saved=getSavedInventory();
+  return saved&&saved.data?saved:null;
+}
+async function fetchAgentInventory(){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),25000);
+  try{
+    const response=await fetch(AGENT_URL,{
+      method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+      headers:{"X-IAlocal-Client":"web-v1"},
+      targetAddressSpace:"loopback",signal:controller.signal
+    });
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    return await response.json();
+  }finally{clearTimeout(timer);}
+}
+async function inspectApi(service){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),1800);
+  try{
+    const response=await fetch(service.base+service.endpoint,{
+      method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+      targetAddressSpace:"loopback",signal:controller.signal
+    });
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    return {service,online:true,models:service.parse(await response.json())};
+  }catch{return {service,online:false,models:[]};}
+  finally{clearTimeout(timer);}
+}
+function setAgentStatus(connected,version,system,message){
+  const label=connected?"Conectado":message||"Não verificado";
+  const status=$("sidebarAgentStatus");
+  if(status){status.className="status "+(connected?"ok":message?"warn":"");status.textContent=connected?"Online":message?"Offline":"Aguardando";}
+  const versionNode=$("sidebarAgentVersion");
+  if(versionNode)versionNode.textContent=connected?[version?"v"+version:"",system].filter(Boolean).join(" · "):message||"Aguardando conexão";
+  const pageStatus=$("pageAgentStatus");
+  if(pageStatus){pageStatus.className="status "+(connected?"ok":message?"warn":"");pageStatus.textContent=label;}
+}
+function setScanMessage(message){const node=$("scanState");if(node)node.textContent=message;}
+function setPageNotice(message){const node=$("pageNotice");if(node)node.textContent=message||"";}
+function setNavActive(){
+  document.querySelectorAll("[data-page-link]").forEach(link=>{
+    const active=link.dataset.pageLink===page;
+    link.classList.toggle("active",active);
+    if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");
+  });
+}
+function setupSidebar(){
+  const toggle=$("sidebarToggle"),sidebar=$("sidebar"),backdrop=$("mobileBackdrop");
+  if(!toggle||!sidebar||!backdrop)return;
+  let collapsed=false;
+  try{collapsed=localStorage.getItem(COLLAPSE_KEY)==="1";}catch{}
+  document.body.classList.toggle("sidebar-collapsed",collapsed);
+  function mobile(){return window.matchMedia("(max-width: 780px)").matches;}
+  function closeDrawer(){
+    sidebar.classList.remove("open");backdrop.classList.remove("visible");
+    toggle.setAttribute("aria-expanded","false");
+    toggle.setAttribute("aria-label","Expandir ou recolher menu");
+  }
+  toggle.addEventListener("click",()=>{
+    if(mobile()){
+      const open=!sidebar.classList.contains("open");
+      sidebar.classList.toggle("open",open);backdrop.classList.toggle("visible",open);
+      toggle.setAttribute("aria-expanded",String(open));
+      toggle.setAttribute("aria-label",open?"Fechar menu":"Abrir menu");
+    }else{
+      const next=!document.body.classList.contains("sidebar-collapsed");
+      document.body.classList.toggle("sidebar-collapsed",next);
+      try{localStorage.setItem(COLLAPSE_KEY,next?"1":"0");}catch{}
+      toggle.setAttribute("aria-label",next?"Expandir menu":"Recolher menu");
+      toggle.title=next?"Expandir menu":"Recolher menu";
+    }
+  });
+  backdrop.addEventListener("click",closeDrawer);
+  sidebar.querySelectorAll("[data-page-link]").forEach(link=>link.addEventListener("click",()=>{if(mobile())closeDrawer();}));
+  document.addEventListener("keydown",event=>{if(event.key==="Escape")closeDrawer();});
+  window.addEventListener("resize",()=>{if(!mobile())closeDrawer();});
+}
+function shellMarkup(pageName){
+  const navItems=[
+    {key:"home",label:"Início",icon:"⌂"},
+    {key:"overview",label:"Visão geral",icon:"▦"},
+    {key:"models",label:"Modelos",icon:"◇"},
+    {key:"executors",label:"Executores",icon:"↗"},
+    {key:"hardware",label:"Hardware",icon:"▣"},
+    {key:"storage",label:"Armazenamento",icon:"▱"},
+    {key:"software",label:"Software",icon:"⌘"}
+  ];
+  return navItems.map(item=>{
+    const path=item.key==="home"?"../index.html":"../pages/"+item.key+".html";
+    const active=item.key===pageName;
+    return '<a class="nav-link'+(active?" active":"")+'" href="'+path+'" data-page-link="'+item.key+'" title="'+item.label+'"'+(active?' aria-current="page"':'')+'><span class="nav-icon" aria-hidden="true">'+item.icon+'</span><span class="nav-text">'+item.label+'</span></a>';
+  }).join("");
+}
+function updatePageHeading(){
+  const item=titles[page]||titles.home;
+  const title=$("pageTitle"),description=$("pageDescription"),eyebrow=$("pageEyebrow");
+  if(title)title.textContent=item[1];
+  if(description)description.textContent=item[2];
+  if(eyebrow)eyebrow.textContent=page==="home"?"Local AI inventory":"Inventário local / "+item[0];
+  const crumb=$("breadcrumbCurrent");if(crumb)crumb.textContent=item[0];
+  document.title="IAlocal — "+item[0];
+}
+function renderModels(data){
+  const target=$("modelList");if(!target)return;
+  const models=data.models||[];
+  $("modelCount").textContent=models.length+" encontrados";
+  $("uninstallScopeNote").hidden=!models.some(m=>!String(m.source||"").startsWith("ollama"));
+  if(!models.length){target.innerHTML='<div class="empty-state">Nenhum modelo foi encontrado nos diretórios examinados.</div>';return;}
+  target.innerHTML=models.map(model=>{
+    const name=modelName(model),source=modelSource(model);
+    const locations=Array.isArray(model.locations)?model.locations:[model.path].filter(Boolean);
+    const pathText=locations.length?locations.join("\n"):"Localização não informada";
+    const copyCount=locations.length>1?locations.length+" cópias":locations.length+" localização";
+    const details='<details class="model-details"><summary>Detalhes</summary><p>'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>'+esc(copyCount)+'<br>'+esc(pathText).replace(/\n/g,"<br>")+'</p></details>';
+    const supported=String(model.source||"").startsWith("ollama")||model.source==="huggingface-cache"||model.source==="model-file";
+    const id=model.source==="model-file"?(model.relative_path||""):model.name;
+    const action=supported?'<button class="uninstall-button" type="button" data-remove-id="'+esc(id)+'" data-remove-source="'+esc(model.source)+'" data-remove-label="'+esc(name)+'">Remover</button>':'';
+    return '<article class="model-row"><div class="model-main"><div class="model-name">'+esc(name)+'</div>'+details+'</div><div class="model-actions"><div class="model-type">'+esc(source)+'</div>'+action+'</div></article>';
+  }).join("");
+}
+function renderExecutors(data){
+  const target=$("executorList");if(!target)return;
+  const items=data.executors||[];$("executorCount").textContent=items.length+" encontrados";
+  if(!items.length){target.innerHTML='<div class="empty-state">Nenhum executor conhecido foi detectado.</div>';return;}
+  target.innerHTML=items.map(item=>{
+    const status=item.running?"Em execução":item.installed?"Instalado":"Detectado";
+    const version=item.version||item.binary||"";
+    return '<div class="executor-row"><div><div class="executor-name">'+esc(item.name)+'</div>'+(version?'<div class="executor-meta">'+esc(version)+'</div>':'')+'</div><span class="status '+(item.running?"ok":"")+'">'+status+'</span></div>';
+  }).join("");
+}
+function renderOverview(data){
+  const models=data.models||[],executors=data.executors||[],hardware=data.hardware||{};
+  const gpus=hardware.gpus||[],disks=hardware.disks||[];
+  const target=$("overviewMetrics");if(!target)return;
+  target.innerHTML=[[models.length,"Modelos"],[executors.length,"Executores"],[gpus.length+disks.length,"Dispositivos"]].map(([value,label])=>'<div class="stat"><div class="stat-value">'+esc(value)+'</div><div class="stat-label">'+label+'</div></div>').join("");
+  const summary=$("overviewSummary");if(summary){
+    const modelNames=models.slice(0,5).map(m=>modelName(m));
+    summary.innerHTML='<div class="resource-row"><div><div class="resource-name">Modelos encontrados</div><div class="resource-meta">'+(modelNames.length?modelNames.map(esc).join(" · "):"Nenhum modelo identificado")+'</div></div><a class="text-button" href="models.html">Ver modelos</a></div>'+
+      '<div class="resource-row"><div><div class="resource-name">Executores</div><div class="resource-meta">'+(executors.length?executors.map(e=>esc(e.name)).join(" · "):"Nenhum executor reconhecido")+'</div></div><a class="text-button" href="executors.html">Ver executores</a></div>'+
+      '<div class="resource-row"><div><div class="resource-name">Hardware</div><div class="resource-meta">'+gpus.length+" GPU(s) · "+disks.length+" disco(s) detectado(s)"+'</div></div><a class="text-button" href="hardware.html">Ver hardware</a></div>';
+  }
+  const stamp=$("overviewTimestamp");if(stamp)stamp.textContent="Última análise: "+new Date(data.scanned_at||Date.now()).toLocaleString();
+}
+function renderHardware(data){
+  const target=$("hardwareList");if(!target)return;
+  const hardware=data.hardware||{},cpu=hardware.cpu||{},mem=hardware.memory||{},rows=[];
+  rows.push(["Processador",(cpu.name||"Não identificado")+" · "+(cpu.logical_threads||0)+" threads · "+(cpu.architecture||"")]);
+  rows.push(["Memória RAM",bytes(mem.total_bytes)+" total · "+bytes(mem.available_bytes)+" disponível"]);
+  (hardware.gpus||[]).forEach((gpu,i)=>rows.push(["GPU "+(i+1),(gpu.name||"GPU não identificada")+" · "+(gpu.vendor||"")+" · VRAM "+bytes(gpu.vram_bytes)+" · "+(gpu.driver||"driver não informado")]));
+  if(!rows.length){target.innerHTML='<div class="empty-state">Nenhum dado de hardware disponível.</div>';return;}
+  target.innerHTML=rows.map(([label,value])=>'<div class="hardware-row"><strong>'+esc(label)+'</strong><span>'+esc(value)+'</span></div>').join("");
+}
+function renderStorage(data){
+  const hardware=data.hardware||{},disks=hardware.disks||[],models=data.models||[];
+  const diskTarget=$("diskList"),modelTarget=$("storageModelList");
+  if(diskTarget){
+    diskTarget.innerHTML=disks.length?disks.map(disk=>{
+      const title="Disco "+(disk.name||disk.path||"");
+      const detail=[disk.model,bytes(disk.size_bytes),disk.transport].filter(Boolean).join(" · ");
+      return '<div class="resource-row"><div><div class="resource-name">'+esc(title)+'</div><div class="resource-meta">'+esc(detail)+'</div></div><span class="resource-value">'+esc(disk.path||"")+'</span></div>';
+    }).join(""):'<div class="empty-state">Nenhum disco foi detectado.</div>';
+  }
+  if(modelTarget){
+    modelTarget.innerHTML=models.length?models.map(model=>{
+      const locations=Array.isArray(model.locations)?model.locations:[model.path].filter(Boolean);
+      return '<div class="resource-row"><div><div class="resource-name">'+esc(modelName(model))+'</div><div class="resource-meta">'+esc(bytes(model.size_bytes))+' · '+esc(modelSource(model))+'</div></div><span class="resource-value">'+locations.length+' local(is)</span></div>'+locations.map(path=>'<div class="hardware-row"><strong>Localização</strong><span>'+esc(path)+'</span></div>').join("");
+    }).join(""):'<div class="empty-state">Nenhum armazenamento de modelos identificado.</div>';
+  }
+}
+function renderSoftware(data){
+  const libs=data.python_libraries||[],warnings=data.warnings||[];
+  const libTarget=$("pythonLibraries"),warningTarget=$("softwareWarnings");
+  if(libTarget)libTarget.innerHTML=libs.length?'<div class="chips">'+libs.map(item=>'<span class="chip">'+esc(item.name||item.module)+'</span>').join("")+'</div>':'<div class="empty-state">Nenhuma biblioteca monitorada foi encontrada no interpretador do agente.</div>';
+  if(warningTarget)warningTarget.innerHTML=warnings.length?warnings.map(item=>'<div class="resource-row"><span class="resource-meta">'+esc(item)+'</span></div>').join(""):'<div class="empty-state">Nenhum aviso técnico informado pelo agente.</div>';
+}
+function renderCurrentPage(payload){
+  if(!payload||!payload.data)return;
+  if(payload.mode!=="agent"){
+    const note=$("pageNotice");if(note)note.textContent="O inventário completo exige o agente local. A verificação direta de APIs não fornece dados desta página.";
+    return;
+  }
+  const data=payload.data;
+  if(page==="overview")renderOverview(data);
+  if(page==="models")renderModels(data);
+  if(page==="executors")renderExecutors(data);
+  if(page==="hardware")renderHardware(data);
+  if(page==="storage")renderStorage(data);
+  if(page==="software")renderSoftware(data);
+  const info=data.agent||{},platform=info.platform||{};
+  setAgentStatus(true,info.version||"",platform.distribution||platform.system||"Linux");
+}
+function showInventoryRequired(){
+  const target=$("pageContent");
+  if(target)target.innerHTML='<div class="empty-state">Ainda não existe um inventário nesta sessão. Volte ao início e examine o computador.<br><a href="../index.html">Ir para o início</a></div>';
+  setAgentStatus(false,"","","Aguardando análise");
+}
+async function removeModel(modelId,source,displayName,button){
+  let scope="somente o arquivo de pesos selecionado";
+  if(source.startsWith("ollama"))scope="o modelo Ollama e blobs exclusivos; blobs compartilhados serão preservados";
+  else if(source==="huggingface-cache")scope="a pasta de cache específica deste repositório Hugging Face";
+  const accepted=window.confirm('Remover "'+displayName+'" ('+source+')? Será removido '+scope+'. Esta ação não pode ser desfeita.');
+  if(!accepted)return;
+  button.disabled=true;button.textContent="Removendo…";
+  const notice=$("pageNotice");if(notice)notice.textContent="Removendo "+displayName+"…";
+  try{
+    const response=await fetch(UNINSTALL_URL,{
+      method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+      headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+      targetAddressSpace:"loopback",
+      body:JSON.stringify({source:source,model_id:modelId,confirm_model:displayName})
+    });
+    let result={};try{result=await response.json();}catch{}
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    const fresh=await fetchAgentInventory();
+    const payload={mode:"agent",data:fresh,scanned_at:new Date().toISOString()};
+    saveInventory(payload);renderCurrentPage(payload);
+    if(notice)notice.textContent=displayName+" foi removido. Inventário atualizado.";
+  }catch(error){
+    if(notice)notice.textContent="Não foi possível remover "+displayName+": "+(error.message||"erro de conexão");
+    button.disabled=false;button.textContent="Tentar novamente";
+  }
+}
+async function scanComputer(){
+  const button=$("scanButton"),clear=$("clearButton");
+  if(!button)return;
+  button.disabled=true;if(clear)clear.hidden=true;
+  setScanMessage("Examinando o computador…");
+  try{
+    const data=await fetchAgentInventory();
+    const payload={mode:"agent",data:data,scanned_at:new Date().toISOString()};
+    saveInventory(payload);
+    const info=data.agent||{},platform=info.platform||{};
+    setAgentStatus(true,info.version||"",platform.distribution||platform.system||"Linux");
+    setScanMessage("Análise concluída. Abrindo o inventário…");
+    window.location.href="pages/overview.html";
+  }catch(error){
+    setAgentStatus(false,"","","Agente não encontrado");
+    setScanMessage("Agente indisponível. Verificando APIs de executores…");
+    const direct=await Promise.all(API_CHECKS.map(inspectApi));
+    const online=direct.filter(item=>item.online).length;
+    const payload={mode:"direct",data:{direct:direct},scanned_at:new Date().toISOString()};
+    saveInventory(payload);
+    if(online){
+      setScanMessage(online+" serviço(s) acessível(is). O agente é necessário para inventariar discos e modelos armazenados.");
+      window.location.href="pages/executors.html";
+    }else{
+      setScanMessage("Não foi possível conectar ao agente. Verifique se ele está instalado e em execução.");
+      button.disabled=false;
+    }
+  }
+}
+function setupHome(payload){
+  const button=$("scanButton"),clear=$("clearButton");
+  if(button)button.addEventListener("click",scanComputer);
+  if(clear)clear.addEventListener("click",()=>{
+    try{sessionStorage.removeItem(INVENTORY_KEY);}catch{}
+    setAgentStatus(false,"","","Aguardando conexão");
+    setScanMessage("Inventário limpo. A análise só começa quando você solicitar.");
+    clear.hidden=true;
+  });
+  const saved=payload;
+  if(saved&&saved.mode==="agent"){
+    const info=saved.data.agent||{},platform=info.platform||{};
+    setAgentStatus(true,info.version||"",platform.distribution||platform.system||"Linux");
+    setScanMessage("Existe um inventário nesta sessão. Você pode examiná-lo novamente.");
+    if(clear)clear.hidden=false;
+  }else{
+    setAgentStatus(false,"","","Pronto para conectar");
+  }
+}
+function setupCopyButton(){
+  const button=$("copyInstall");
+  if(!button)return;
+  button.addEventListener("click",async()=>{
+    try{await navigator.clipboard.writeText(INSTALL_COMMAND);button.textContent="Copiado";}catch{button.textContent="Copie o comando acima";}
+  });
+}
+function initialize(){
+  const title=titles[page]||titles.home;
+  const heading=$("pageHeading");
+  if(heading)heading.textContent=title[1];
+  const subtitle=$("pageDescription");
+  if(subtitle)subtitle.textContent=title[2];
+  const eyebrow=$("pageEyebrow");if(eyebrow)eyebrow.textContent=title[0]==="Início"?"Local AI inventory":"INVENTÁRIO / "+title[0].toUpperCase();
+  const crumb=$("breadcrumbCurrent");if(crumb)crumb.textContent=title[0];
+  document.title="IAlocal — "+title[0];
+  setupSidebar();setupCopyButton();
+  const payload=getInventory();
+  if(page==="home"){setupHome(payload);return;}
+  if(payload&&payload.mode==="agent"){
+    renderCurrentPage(payload);
+  }else if(payload&&payload.mode==="direct"&&page==="executors"){
+    const target=$("executorList");
+    if(target)target.innerHTML=payload.data.direct.map(item=>'<div class="executor-row"><div class="executor-name">'+esc(item.service.name)+'</div><span class="status '+(item.online?"ok":"")+'">'+(item.online?"API acessível":"Não detectado")+'</span></div>').join("");
+    const notice=$("pageNotice");if(notice)notice.textContent="Este resultado limitado identifica apenas APIs ativas. Instale o agente para obter o inventário completo.";
+  }else{
+    showInventoryRequired();
+  }
+  const modelList=$("modelList");
+  if(modelList)modelList.addEventListener("click",event=>{
+    const button=event.target.closest("[data-remove-id]");
+    if(button)removeModel(button.dataset.removeId,button.dataset.removeSource,button.dataset.removeLabel,button);
+  });
+}
+initialize();
