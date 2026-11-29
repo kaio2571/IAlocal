@@ -365,6 +365,27 @@ class LocalExecutionTests(unittest.TestCase):
         self.assertEqual(result["source"], "print(1)")
         self.assertIn("NameError: x", chat.call_args.args[1][0]["content"])
 
+    def test_targeted_repair_rejects_invalid_python_syntax(self):
+        response = {"content": json.dumps({"patches": [{
+            "find": "print(1)", "replace": "if:"
+        }]})}
+        with mock.patch.object(agent, "ollama_chat", return_value=response):
+            result = agent.repair_python_after_error("qwen3.5:9b", "print(1)", {
+                "exit_code": 1, "output": "SyntaxError: invalid syntax"
+            })
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["reason"], "invalid_python_syntax")
+
+    def test_targeted_repair_accepts_empty_patch_list_as_no_safe_fix(self):
+        response = {"content": json.dumps({"patches": []})}
+        with mock.patch.object(agent, "ollama_chat", return_value=response) as chat:
+            result = agent.repair_python_after_error("qwen3.5:9b", "print(1)", {
+                "exit_code": 1, "output": "RuntimeError"
+            })
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["reason"], "no_safe_patch")
+        self.assertEqual(chat.call_args.kwargs["format_schema"]["properties"]["patches"]["minItems"], 0)
+
     def test_python_execution_reports_nonzero_exit_without_output(self):
         with tempfile.TemporaryDirectory() as runtime_dir, \
              mock.patch.object(agent.shutil, "which", return_value="/usr/bin/systemd-run"), \
@@ -413,8 +434,7 @@ class LocalExecutionTests(unittest.TestCase):
     def test_runtime_limit_result_is_reported_to_user(self):
         import inspect
         implementation = inspect.getsource(agent.execute_local_code)
-        self.assertIn('execution_limit = "cpu"', implementation)
-        self.assertIn('execution_limit = "wall_time"', implementation)
+        self.assertIn('execution_limit = "cpu" if cpu_limit_hit else "wall_time" if wall_limit_hit else None', implementation)
         self.assertIn('"execution_limit": execution_limit', implementation)
 
     def test_python_execution_timeout_is_reported(self):
@@ -509,6 +529,67 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertFalse(result["repair"]["attempted"])
         repair.assert_not_called()
         execute.assert_called_once()
+
+    def test_runtime_stream_repairs_only_after_real_code_error_and_commits_only_validated_source(self):
+        original = {"success": False, "timed_out": False, "exit_code": 1,
+                    "execution_limit": None, "output": "NameError: name 'x' is not defined"}
+        corrected = {"success": True, "timed_out": False, "exit_code": 0,
+                     "execution_limit": None, "output": "42"}
+        body = {"language": "python", "source": "print(x)", "model": "qwen3.5:9b"}
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "execute_local_code", side_effect=[original, corrected]) as execute, \
+             mock.patch.object(agent, "repair_python_after_error", return_value={
+                 "attempted": True, "applied": True, "source": "print(42)"
+             }) as repair:
+            status, _, response_body = self.request("POST", "/v1/runtime/execute/stream", headers, body)
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in response_body.splitlines()]
+        result = next(event["result"] for event in events if event["type"] == "complete")
+        self.assertTrue(result["success"])
+        self.assertEqual(result["source"], "print(42)")
+        self.assertEqual(result["repair"], {"attempted": True, "applied": True, "validated": True})
+        repair.assert_called_once_with("qwen3.5:9b", "print(x)", original)
+        self.assertEqual(execute.call_count, 2)
+
+    def test_runtime_stream_never_repairs_resource_limit_termination(self):
+        limited = {"success": False, "timed_out": False, "exit_code": 1,
+                   "execution_limit": "wall_time", "output": "Tempo máximo atingido"}
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "execute_local_code", return_value=limited), \
+             mock.patch.object(agent, "repair_python_after_error") as repair:
+            status, _, response_body = self.request("POST", "/v1/runtime/execute/stream", headers, {
+                "language": "python", "source": "while True: pass", "model": "qwen3.5:9b"
+            })
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in response_body.splitlines()]
+        result = next(event["result"] for event in events if event["type"] == "complete")
+        self.assertEqual(result["repair"], {"attempted": False, "reason": "execution_limit"})
+        repair.assert_not_called()
+
+    def test_runtime_stream_preserves_original_source_when_repair_validation_fails(self):
+        original = {"success": False, "timed_out": False, "exit_code": 1,
+                    "execution_limit": None, "output": "NameError"}
+        failed_validation = {"success": False, "timed_out": False, "exit_code": 1,
+                             "execution_limit": None, "output": "TypeError"}
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "execute_local_code", side_effect=[original, failed_validation]), \
+             mock.patch.object(agent, "repair_python_after_error", return_value={
+                 "attempted": True, "applied": True, "source": "print('candidate')"
+             }):
+            status, _, response_body = self.request("POST", "/v1/runtime/execute/stream", headers, {
+                "language": "python", "source": "print(x)", "model": "qwen3.5:9b"
+            })
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in response_body.splitlines()]
+        result = next(event["result"] for event in events if event["type"] == "complete")
+        self.assertFalse(result["success"])
+        self.assertNotIn("source", result)
+        self.assertEqual(result["candidate_source"], "print('candidate')")
+        self.assertEqual(result["repair"]["reason"], "validation_failed")
+        self.assertIn("código original foi preservado", result["output"])
 
     def test_health_requires_allowed_origin_and_client_header(self):
         status, headers, body = self.request("GET", "/health", {
