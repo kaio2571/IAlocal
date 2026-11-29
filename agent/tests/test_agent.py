@@ -371,6 +371,34 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(result["files"][0]["filename"], "calculadora.html")
         generate.assert_called_once_with("qwen3.5:9b", body["messages"])
 
+    def test_chat_files_post_returns_structured_file_objects(self):
+        body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie uma calculadora"}]}
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        expected = {
+            "model": "qwen3.5:9b",
+            "summary": "Calculadora pronta.",
+            "files": [{"filename": "calculadora.html", "language": "html", "content": "<html></html>"}],
+            "file_count": 1,
+            "eval_count": 25,
+        }
+        with mock.patch.object(agent, "ollama_chat_files", return_value=expected) as generate:
+            status, response_headers, response_body = self.request("POST", "/v1/chat/files", headers, body)
+        self.assertEqual(status, 200)
+        self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
+        result = json.loads(response_body)
+        self.assertTrue(result["success"])
+        self.assertEqual(result["files"][0]["filename"], "calculadora.html")
+        generate.assert_called_once_with("qwen3.5:9b", body["messages"])
+
+    def test_chat_files_post_rejects_disallowed_origin(self):
+        body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie um jogo"}]}
+        headers = {"Origin": "https://attacker.invalid", agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "ollama_chat_files") as generate:
+            status, _, response_body = self.request("POST", "/v1/chat/files", headers, body)
+        self.assertEqual(status, 403)
+        self.assertIn(b"origin_or_host_not_allowed", response_body)
+        generate.assert_not_called()
+
     def test_chat_post_rejects_disallowed_origin(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "Olá"}]}
         headers = {"Origin": "https://attacker.invalid", agent.CLIENT_HEADER: agent.CLIENT_VALUE}
