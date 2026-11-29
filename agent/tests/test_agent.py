@@ -219,11 +219,26 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(sent["format"], agent.FILE_OUTPUT_SCHEMA)
         self.assertEqual(sent["options"]["temperature"], 0.1)
         self.assertEqual(sent["options"]["num_predict"], -1)
+        self.assertEqual(sent["options"]["num_ctx"], 8192)
         self.assertIsNone(opener.open.call_args.kwargs["timeout"])
         self.assertEqual(result["file_count"], 2)
         self.assertEqual(result["files"][0]["filename"], "calculadora.html")
         self.assertEqual(result["files"][1]["filename"], "calculadora-2.html")
         self.assertIn("<!doctype html>", result["files"][0]["content"])
+
+
+    def test_chat_files_reports_context_length_truncation(self):
+        payload = {"message": {"role": "assistant", "content": "{\\"summary\\":\\"partial\\",\\"files\\":["}, "done": True, "done_reason": "length"}
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps(payload).encode("utf-8")
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)):
+            with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+                with self.assertRaisesRegex(RuntimeError, "ollama_output_context_limit"):
+                    agent.ollama_chat_files("qwen3.5:9b", [{"role": "user", "content": "crie um jogo"}])
 
     def test_chat_files_rejects_empty_or_invalid_file_payload(self):
         class FakeResponse:
