@@ -442,28 +442,100 @@ function createChatMarkdownRenderer(){
   };
   return parser;
 }
+function isChatMathExpression(expression){
+  const value=String(expression||"").trim();
+  if(!value||value.length>1600)return false;
+  if(/[.!?]\s+[A-ZÁÉÍÓÚÃÕÇ]/u.test(value))return false;
+  return /\\[A-Za-z]+/.test(value)||
+    /[_^=<>≤≥≠≈±×÷∑∫√]/.test(value)||
+    /\b(?:sin|cos|tan|log|ln|lim)\s*_?\{?/.test(value)||
+    /\d\s*[+\-*/]\s*\d/.test(value);
+}
+function normalizeChatMath(source){
+  const equations=[];
+  const makePlaceholder=(expression,display)=>{
+    const value=String(expression||"").trim();
+    if(!value)return "";
+    const token="IALOCALMATH"+String(equations.length).padStart(5,"0")+"TOKEN";
+    equations.push({token,expression:value,display:Boolean(display)});
+    return token;
+  };
+  function normalizeSegment(segment){
+    segment=segment.replace(/\\begin\{(equation|align)\}([\s\S]+?)\\end\{\1\}/g,
+      (_,environment,expression)=>makePlaceholder(expression,true));
+    segment=segment.replace(/\$\$([\s\S]+?)\$\$/g,
+      (_,expression)=>makePlaceholder(expression,true));
+    segment=segment.replace(/\\\[([\s\S]+?)\\\]/g,
+      (_,expression)=>makePlaceholder(expression,true));
+    segment=segment.replace(/\\\(([\s\S]+?)\\\)/g,
+      (_,expression)=>makePlaceholder(expression,false));
+    segment=segment.replace(/(^|[^\\])\$([^\n$]+)\$/g,(full,prefix,expression)=>{
+      return isChatMathExpression(expression)?prefix+makePlaceholder(expression,false):full;
+    });
+    segment=segment.replace(/^([ \t]*(?:(?:[-*+]|\d+\.)[ \t]+)?)\[([^\]\n]+)\]([ \t]*)$/gm,
+      (full,prefix,expression,suffix)=>{
+        return isChatMathExpression(expression)?prefix+makePlaceholder(expression,true)+suffix:full;
+      });
+    segment=segment.replace(/\(([^()\n]{2,320})\)/g,(full,expression)=>{
+      return isChatMathExpression(expression)?makePlaceholder(expression,false):full;
+    });
+    return segment;
+  }
+  const chunks=String(source??"").split(/(\x60{3}[\s\S]*?\x60{3}|\x7e{3}[\s\S]*?\x7e{3}|\x60+[^\x60\n]*\x60+)/g);
+  const text=chunks.map((chunk,index)=>index%2===1?chunk:normalizeSegment(chunk)).join("");
+  return {text,equations};
+}
+function restoreChatMath(target,equations){
+  if(!equations.length||!window.katex||typeof window.katex.renderToString!=="function")return;
+  const lookup=new Map(equations.map(item=>[item.token,item]));
+  const walker=document.createTreeWalker(target,NodeFilter.SHOW_TEXT);
+  const nodes=[];
+  while(walker.nextNode()){
+    if(walker.currentNode.nodeValue.includes("IALOCALMATH"))nodes.push(walker.currentNode);
+  }
+  const tokenPattern=/IALOCALMATH\d{5}TOKEN/g;
+  for(const node of nodes){
+    const text=node.nodeValue;
+    tokenPattern.lastIndex=0;
+    let match,lastIndex=0;
+    const fragment=document.createDocumentFragment();
+    let changed=false;
+    while((match=tokenPattern.exec(text))!==null){
+      const equation=lookup.get(match[0]);
+      if(!equation)continue;
+      changed=true;
+      if(match.index>lastIndex)fragment.appendChild(document.createTextNode(text.slice(lastIndex,match.index)));
+      const holder=document.createElement(equation.display?"div":"span");
+      holder.className=equation.display?"chat-math-display":"chat-math-inline";
+      try{
+        holder.innerHTML=window.katex.renderToString(equation.expression,{
+          displayMode:equation.display,
+          throwOnError:false,
+          strict:"ignore",
+          trust:false,
+          maxExpand:1000,
+          maxSize:20
+        });
+      }catch(error){
+        holder.textContent=equation.expression;
+      }
+      fragment.appendChild(holder);
+      lastIndex=match.index+match[0].length;
+    }
+    if(changed){
+      if(lastIndex<text.length)fragment.appendChild(document.createTextNode(text.slice(lastIndex)));
+      node.parentNode.replaceChild(fragment,node);
+    }
+  }
+}
 function renderChatMessageContent(target,content,parser){
   const source=String(content??"");
   if(!parser){target.textContent=source;return;}
   try{
-    target.innerHTML=parser.render(source);
-    if(typeof window.renderMathInElement==="function"){
-      window.renderMathInElement(target,{
-        delimiters:[
-          {left:"\u0024\u0024",right:"\u0024\u0024",display:true},
-          {left:"\\[",right:"\\]",display:true},
-          {left:"\\(",right:"\\)",display:false},
-          {left:"\\begin{equation}",right:"\\end{equation}",display:true},
-          {left:"\\begin{align}",right:"\\end{align}",display:true},
-          {left:"$",right:"$",display:false}
-        ],
-        throwOnError:false,
-        strict:"ignore",
-        trust:false,
-        maxExpand:1000,
-        maxSize:20
-      });
-    }
+    const math=window.katex&&typeof window.katex.renderToString==="function"
+      ?normalizeChatMath(source):{text:source,equations:[]};
+    target.innerHTML=parser.render(math.text);
+    restoreChatMath(target,math.equations);
   }catch(error){
     target.textContent=source;
   }

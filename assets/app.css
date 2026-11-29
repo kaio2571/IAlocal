@@ -278,3 +278,9 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-thinking{position:relative}
 .chat-thinking .chat-thinking-bubble{min-width:76px;border-color:#454545;background:#121212}
 .chat-thinking .chat-thinking-dots span{width:6px;height:6px;background:#fff;box-shadow:0 0 8px rgba(255,255,255,.18)}
+
+
+/* Layout for equations normalized from local model output */
+.chat-bubble .chat-math-display{display:block;max-width:100%;margin:14px 0;padding:5px 0;overflow-x:auto;overflow-y:hidden;text-align:center}
+.chat-bubble .chat-math-inline{display:inline}
+.chat-bubble .chat-math-display .katex-display{margin:0}
