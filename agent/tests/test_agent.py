@@ -725,7 +725,7 @@ class HttpSecurityTests(unittest.TestCase):
         result = json.loads(response_body)
         self.assertTrue(result["success"])
         self.assertEqual(result["files"][0]["filename"], "calculadora.html")
-        generate.assert_called_once_with("qwen3.5:9b", body["messages"])
+        generate.assert_called_once_with("qwen3.5:9b", body["messages"], think=False)
 
     def test_chat_files_post_rejects_disallowed_origin(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie um jogo"}]}
