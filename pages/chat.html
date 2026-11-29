@@ -28,6 +28,7 @@
       <select id="chatModelSelect" class="chat-select" disabled><option>Carregando modelos…</option></select>
       <button id="chatRefreshButton" class="chat-refresh" type="button" aria-label="Atualizar modelos" title="Atualizar modelos"><span data-lucide="refresh-cw"></span></button>
     </div>
+    <label class="chat-think-control" for="chatThinkMode"><span>Raciocínio</span><select id="chatThinkMode" class="chat-select" aria-label="Modo de raciocínio"><option value="false">Sem Think</option><option value="true">Think</option></select></label>
     <span id="chatRuntimeStatus" class="status">Verificando Ollama</span>
   </div>
   <div id="chatMessages" class="chat-messages" aria-live="polite" aria-relevant="additions text">
