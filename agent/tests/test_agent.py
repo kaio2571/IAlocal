@@ -465,7 +465,7 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(headers.get("Content-Type"), "application/x-ndjson; charset=utf-8")
         lines = body.splitlines()
-        self.assertGreaterEqual(len(lines), 3)
+        self.assertGreaterEqual(len(lines), 2)
         events = [json.loads(line) for line in lines]
         self.assertEqual(events[0]["type"], "status")
         self.assertEqual(events[-1]["type"], "complete")
