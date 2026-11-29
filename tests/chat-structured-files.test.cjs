@@ -36,7 +36,7 @@ assert.ok(appSource.includes("Visualizar código"));
 assert.ok(agentSource.includes("FILE_OUTPUT_SCHEMA"));
 assert.ok(agentSource.includes('"required": ["summary", "files"]'));
 assert.ok(agentSource.includes('"required": ["filename", "language", "content"]'));
-assert.ok(agentSource.includes('"format": format_schema'));
+assert.ok(agentSource.includes('request_body["format"] = format_schema'));
 assert.ok(agentSource.includes("def ollama_chat_files("));
 assert.ok(agentSource.includes("format_schema=FILE_OUTPUT_SCHEMA"));
 assert.ok(agentSource.includes('route == "/v1/chat/files"'));
