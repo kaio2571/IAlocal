@@ -28,8 +28,10 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 import dependency_manager
+import generation_guard
+import artifact_validator
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -490,6 +492,7 @@ def ollama_chat_files(
     model: str,
     messages: list[dict[str, str]],
     on_progress: Callable[[int], None] | None = None,
+    guard: generation_guard.GenerationGuard | None = None,
 ) -> dict[str, Any]:
     """Generate source files using Ollama's JSON-Schema-constrained output."""
     if not isinstance(model, str) or not model or len(model) > 200:
@@ -524,13 +527,21 @@ def ollama_chat_files(
     if normalized_messages[-1]["role"] != "user":
         raise ValueError("last_message_must_be_user")
 
+    generation_guard_instance = guard or generation_guard.GenerationGuard()
+    def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
+        if chunk:
+            generation_guard_instance.feed(chunk)
+            if on_progress:
+                on_progress(len(chunk))
     result = ollama_chat(
         model,
         normalized_messages,
         format_schema=FILE_OUTPUT_SCHEMA,
         options={"temperature": 0.1, "num_ctx": 8192, "num_predict": -1},
-        on_chunk=(lambda chunk, _meta: on_progress(len(chunk)) if chunk and on_progress else None) if on_progress else None,
+        timeout=90,
+        on_chunk=observe_generation,
     )
+    generation_guard_instance.finish()
     if result.get("done_reason") == "length":
         raise RuntimeError("ollama_output_context_limit")
     try:
@@ -576,6 +587,7 @@ def ollama_chat_files(
         "prompt_eval_count": result.get("prompt_eval_count", 0),
         "eval_count": result.get("eval_count", 0),
         "total_duration_ns": result.get("total_duration_ns", 0),
+        "validation": artifact_validator.validate_artifacts(files),
     }
 
 
@@ -1698,18 +1710,23 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if is_files:
                     emit({"type": "status", "phase": "preparing", "message": "Validando solicitação e preparando a geração estruturada."})
                     received_chars = 0
+                    guard = generation_guard.GenerationGuard()
                     def progress(amount: int) -> None:
                         nonlocal received_chars
                         received_chars += amount
                         emit({"type": "progress", "phase": "generating", "received_chars": received_chars,
                               "message": "Recebendo a estrutura dos arquivos do Ollama."})
-                    result = ollama_chat_files(model, messages, on_progress=progress)
+                    result = ollama_chat_files(model, messages, on_progress=progress, guard=guard)
                     emit({"type": "complete", "result": result})
                 else:
                     emit({"type": "status", "phase": "generating", "message": "Enviando a solicitação ao Ollama e aguardando os primeiros fragmentos."})
+                    guard = generation_guard.GenerationGuard()
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
                         if delta:
+                            guard.feed(delta)
                             emit({"type": "delta", "content": delta})
+                        else:
+                            guard.finish()
                         if metadata is not None:
                             emit({"type": "metrics", "eval_count": int(metadata.get("eval_count") or 0),
                                   "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
@@ -1726,7 +1743,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 code = str(exc)
                 allowed = {"ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
                            "ollama_invalid_stream", "ollama_stream_error", "ollama_output_context_limit",
-                           "ollama_invalid_file_json"}
+                           "ollama_invalid_file_json", "generation_timeout", "generation_idle_timeout",
+                           "generation_output_limit", "generation_loop_detected"}
                 if is_files and code.startswith("ollama_stream_error:"):
                     emit({"type": "error", "error": "ollama_stream_error", "detail": code.split(":", 1)[1].strip()})
                 else:
