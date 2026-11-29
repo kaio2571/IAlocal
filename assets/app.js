@@ -1003,10 +1003,14 @@ function setupChat(){
           if(fileIndex>=0)selectedRuntimeFiles[fileIndex]={...selectedRuntimeFiles[fileIndex],content:result.source};
         }
         if(!runtimeOutput.textContent.trim())runtimeOutput.textContent=result.output||(result.success?"(execução concluída sem saída)":"Falha sem diagnóstico textual.");
-        if(result.repair?.applied){
-          runtimeOutput.textContent+="\n\n"+(result.repair.validated?"Correção pontual aplicada e validada.":"Correção aplicada, mas a reexecução ainda apresentou erro.");
+        if(result.repair?.applied&&result.repair?.validated){
+          runtimeOutput.textContent+="\n\nCorreção pontual aplicada e validada.";
+        }else if(result.repair?.reason==="validation_failed"){
+          runtimeOutput.textContent+="\n\nA correção candidata falhou na validação. O código original foi preservado no editor.";
         }else if(result.repair?.attempted){
           runtimeOutput.textContent+="\n\nNão foi possível aplicar uma correção pontual segura. O código original foi preservado.";
+        }else if(result.repair?.reason==="execution_limit"){
+          runtimeOutput.textContent+="\n\nA autocorreção foi ignorada porque a execução atingiu um limite de segurança.";
         }
         setRuntimeStatus(result.success?"Execução concluída":result.execution_limit==="cpu"?"Interrompido · limite de CPU":result.execution_limit==="wall_time"||result.timed_out?"Interrompido · tempo máximo":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
       }catch(error){
