@@ -523,11 +523,58 @@ function downloadChatCodeFile(content,filename,mimeType){
   setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 
+function findGeneratedAsset(reference,files){
+  const raw=String(reference||"").trim();
+  if(!raw||/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(raw))return null;
+  let path=raw.split(/[?#]/,1)[0];
+  try{path=decodeURIComponent(path);}catch{return null;}
+  const basename=path.replace(/\\/g,"/").split("/").pop().toLowerCase();
+  return files.find(file=>String(file.filename||"").toLowerCase()===basename)||null;
+}
+function buildGeneratedPreviewDocument(file,files){
+  const parsed=new DOMParser().parseFromString(String(file.content||""),"text/html");
+  parsed.querySelectorAll("base").forEach(node=>node.remove());
+  // Resolve sibling assets generated in the same response, so multi-file web projects preview locally.
+  parsed.querySelectorAll('link[rel~="stylesheet"][href]').forEach(link=>{
+    const asset=findGeneratedAsset(link.getAttribute("href"),files);
+    if(!asset||!/\.(?:css)$/i.test(asset.filename))return;
+    const style=parsed.createElement("style");
+    style.textContent=asset.content;
+    link.replaceWith(style);
+  });
+  parsed.querySelectorAll("script[src]").forEach(script=>{
+    const asset=findGeneratedAsset(script.getAttribute("src"),files);
+    if(!asset||!/\.(?:js|mjs)$/i.test(asset.filename))return;
+    const inline=parsed.createElement("script");
+    if(script.type)inline.type=script.type;
+    inline.textContent=asset.content;
+    script.replaceWith(inline);
+  });
+  const policy=parsed.createElement("meta");
+  policy.httpEquiv="Content-Security-Policy";
+  policy.content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; navigate-to 'none'";
+  parsed.head.insertBefore(policy,parsed.head.firstChild);
+  const referrer=parsed.createElement("meta");
+  referrer.name="referrer";
+  referrer.content="no-referrer";
+  parsed.head.insertBefore(referrer,policy.nextSibling);
+  return "<!doctype html>\n"+parsed.documentElement.outerHTML;
+}
 function renderGeneratedFiles(target,files,summary){
   const intro=document.createElement("p");
   intro.className="chat-files-summary";
   intro.textContent=summary||"Arquivos prontos para baixar.";
   target.appendChild(intro);
+
+  const workspace=document.createElement("div");
+  workspace.className="chat-generated-workspace";
+  const filesPane=document.createElement("section");
+  filesPane.className="chat-generated-files-pane";
+  const filesHeading=document.createElement("h3");
+  filesHeading.className="chat-workspace-heading";
+  filesHeading.textContent="Arquivos gerados";
+  filesPane.appendChild(filesHeading);
+
   const group=document.createElement("div");
   group.className="chat-generated-files";
   files.forEach((file,index)=>{
@@ -550,38 +597,117 @@ function renderGeneratedFiles(target,files,summary){
     name.textContent=filename;
     const language=document.createElement("span");
     language.className="chat-generated-file-language";
-    language.textContent=String(file.language||"text").toUpperCase()+" · "+(file.content.length.toLocaleString("pt-BR"))+" caracteres";
+    language.textContent=String(file.language||"text").toUpperCase()+" · "+file.content.length.toLocaleString("pt-BR")+" caracteres";
     nameBox.append(name,language);
     meta.append(icon,nameBox);
     const button=document.createElement("button");
     button.className="chat-code-download";
     button.type="button";
-    button.textContent="Baixar arquivo";
+    button.textContent="Baixar";
     button.setAttribute("aria-label","Baixar "+filename);
     button.addEventListener("click",()=>{
       downloadChatCodeFile(file.content,filename,details.mimeType);
       button.textContent="Download iniciado";
       button.disabled=true;
-      setTimeout(()=>{button.textContent="Baixar arquivo";button.disabled=false;},1500);
+      setTimeout(()=>{button.textContent="Baixar";button.disabled=false;},1500);
     });
     head.append(meta,button);
     card.appendChild(head);
-    const preview=document.createElement("details");
-    preview.className="chat-code-preview";
-    const summaryNode=document.createElement("summary");
-    summaryNode.textContent="Visualizar código";
+    const source=document.createElement("details");
+    source.className="chat-code-preview";
+    const sourceLabel=document.createElement("summary");
+    sourceLabel.textContent="Visualizar código";
     const pre=document.createElement("pre");
     const code=document.createElement("code");
     code.className="language-"+String(file.language||"text").toLowerCase();
     code.textContent=file.content;
     pre.appendChild(code);
-    preview.append(summaryNode,pre);
-    card.appendChild(preview);
+    source.append(sourceLabel,pre);
+    card.appendChild(source);
     group.appendChild(card);
   });
-  target.appendChild(group);
-}
+  filesPane.appendChild(group);
 
+  const previewPane=document.createElement("section");
+  previewPane.className="chat-live-preview-pane";
+  const previewHeader=document.createElement("div");
+  previewHeader.className="chat-live-preview-header";
+  const previewHeading=document.createElement("div");
+  previewHeading.className="chat-live-preview-title";
+  const heading=document.createElement("h3");
+  heading.className="chat-workspace-heading";
+  heading.textContent="Pré-visualização";
+  const activeName=document.createElement("span");
+  activeName.className="chat-live-preview-filename";
+  previewHeading.append(heading,activeName);
+  const previewActions=document.createElement("div");
+  previewActions.className="chat-live-preview-actions";
+  const htmlFiles=files.filter(file=>
+    /\.html?$/i.test(String(file.filename||""))||
+    ["html","htm"].includes(String(file.language||"").toLowerCase())
+  );
+  let frame=null;
+  let selector=null;
+  const refreshButton=document.createElement("button");
+  refreshButton.type="button";
+  refreshButton.className="chat-preview-refresh";
+  refreshButton.textContent="Atualizar";
+  refreshButton.disabled=!htmlFiles.length;
+
+  const empty=document.createElement("div");
+  empty.className="chat-live-preview-empty";
+  if(htmlFiles.length){
+    frame=document.createElement("iframe");
+    frame.className="chat-live-preview-frame";
+    frame.setAttribute("sandbox","allow-scripts");
+    frame.setAttribute("referrerpolicy","no-referrer");
+    frame.setAttribute("loading","lazy");
+    frame.title="Pré-visualização isolada do arquivo HTML";
+    let selected=htmlFiles.find(file=>/^(?:index|main|app)\.html?$/i.test(file.filename))||htmlFiles[0];
+    const loadPreview=()=>{
+      if(!frame||!selected)return;
+      activeName.textContent=selected.filename;
+      frame.title="Pré-visualização isolada de "+selected.filename;
+      frame.srcdoc=buildGeneratedPreviewDocument(selected,files);
+    };
+    if(htmlFiles.length>1){
+      selector=document.createElement("select");
+      selector.className="chat-preview-select";
+      selector.setAttribute("aria-label","Selecionar arquivo HTML para pré-visualização");
+      htmlFiles.forEach(file=>{
+        const option=document.createElement("option");
+        option.value=file.filename;
+        option.textContent=file.filename;
+        selector.appendChild(option);
+      });
+      selector.value=selected.filename;
+      selector.addEventListener("change",()=>{
+        selected=htmlFiles.find(file=>file.filename===selector.value)||htmlFiles[0];
+        loadPreview();
+      });
+      previewActions.appendChild(selector);
+    }
+    refreshButton.addEventListener("click",loadPreview);
+    loadPreview();
+  }else{
+    empty.innerHTML='<span class="chat-preview-empty-icon">◇</span><strong>Prévia HTML não disponível</strong><span>Este conjunto não contém um arquivo HTML para renderizar.</span>';
+  }
+  previewActions.appendChild(refreshButton);
+  previewHeader.append(previewHeading,previewActions);
+  previewPane.append(previewHeader);
+  if(frame){
+    previewPane.appendChild(frame);
+    const safety=document.createElement("p");
+    safety.className="chat-preview-safety-note";
+    safety.textContent="Prévia isolada. O código não acessa o IAlocal e conexões externas são bloqueadas.";
+    previewPane.appendChild(safety);
+  }else{
+    previewPane.appendChild(empty);
+  }
+
+  workspace.append(filesPane,previewPane);
+  target.appendChild(workspace);
+}
 function inferChatCodeDetails(code,pre,index){
   const explicitInfo=code.getAttribute("data-chat-code-info")||"";
   const languageClass=Array.from(code.classList).find(name=>name.startsWith("language-"))||"";
@@ -855,6 +981,7 @@ function setupChat(){
     for(const item of state.messages){
       const article=document.createElement("article");
       article.className="chat-message "+item.role;
+      if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length)article.classList.add("chat-message-generated-files");
       const meta=document.createElement("div");
       meta.className="chat-message-meta";
       meta.textContent=item.role==="user"?"Você":(item.model||state.model||"Modelo local");
