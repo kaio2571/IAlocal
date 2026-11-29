@@ -923,7 +923,7 @@ function setupChat(){
           const retry=await requestLocalChat([
             {role:"system",content:CHAT_FILE_REPAIR_PROMPT},
             {role:"user",content:
-              "PEDIDO ORIGINAL DO USUÁRIO:\n"+content+
+              "PEDIDO ORIGINAL DO USUÁRIO:\n"+content.slice(0,110000)+
               "\n\nRESPOSTA ANTERIOR DO MODELO (não continha um bloco de código):\n"+finalContent.slice(0,6000)+
               "\n\nAgora gere o arquivo solicitado com o conteúdo-fonte completo em blocos de código Markdown identificados pela linguagem e filename. Não responda com uma explicação; entregue o código real."}
           ]);
