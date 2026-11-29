@@ -761,6 +761,27 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                 if on_session is not None:
                     on_session(session_id)
                 chunks: list[str] = []
+                output_chars = 0
+                output_limited = False
+                def capture_output(text_chunk: str) -> None:
+                    nonlocal output_chars, output_limited
+                    if not text_chunk or output_limited:
+                        return
+                    remaining_chars = 262144 - output_chars
+                    if remaining_chars <= 0:
+                        output_limited = True
+                        return
+                    accepted = text_chunk[:remaining_chars]
+                    output_chars += len(accepted)
+                    chunks.append(accepted)
+                    on_output(accepted)
+                    if len(accepted) < len(text_chunk) or output_chars >= 262144:
+                        output_limited = True
+                        try:
+                            subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True,
+                                           timeout=2, check=False)
+                        except (OSError, subprocess.TimeoutExpired):
+                            process.kill()
                 decoder = codecs.getincrementaldecoder("utf-8")("replace")
                 deadline = time.monotonic() + 125
                 assert process.stdout is not None
@@ -780,8 +801,7 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                             if data:
                                 text_chunk = decoder.decode(data)
                                 if text_chunk:
-                                    chunks.append(text_chunk)
-                                    on_output(text_chunk)
+                                    capture_output(text_chunk)
                             elif process.poll() is not None:
                                 break
                         elif process.poll() is not None:
@@ -790,12 +810,10 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                                 break
                             text_chunk = decoder.decode(data)
                             if text_chunk:
-                                chunks.append(text_chunk)
-                                on_output(text_chunk)
+                                capture_output(text_chunk)
                     tail = decoder.decode(b"", final=True)
                     if tail:
-                        chunks.append(tail)
-                        on_output(tail)
+                        capture_output(tail)
                     returncode = process.wait(timeout=1)
                 finally:
                     selector.close()
@@ -805,6 +823,9 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                     process.stdout.close()
                     _unregister_runtime_session(session_id)
                 raw_stdout, raw_stderr = "".join(chunks), ""
+                if output_limited:
+                    return {"success": False, "timed_out": False, "exit_code": returncode,
+                            "execution_limit": "output_limit", "output": (raw_stdout[-65536:] + "\\nLimite de saída de 256 KiB atingido; processo interrompido.")[-65536:]}
                 if timed_out:
                     return {"success": False, "timed_out": True, "exit_code": None,
                             "stdout": raw_stdout[-32768:], "stderr": "",
