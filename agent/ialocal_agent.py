@@ -27,7 +27,9 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.11.0"
+import dependency_manager
+
+VERSION = "0.12.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -718,7 +720,9 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
             "--setenv=PYTHONDONTWRITEBYTECODE=1", "--setenv=TMPDIR=" + str(workdir),
             "--setenv=MPLBACKEND=Agg", "--setenv=MPLCONFIGDIR=" + str(mpl_config),
         ])
-        command.extend([sys.executable, "-I", str(script)])
+        runtime_python = dependency_manager.venv_python(runtime_dir)
+        python_executable = str(runtime_python) if runtime_python.exists() else sys.executable
+        command.extend([python_executable, "-I", str(script)])
         started_at = time.monotonic()
         try:
             if on_output is None:
@@ -1648,7 +1652,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream"}:
+        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1658,7 +1662,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route in {"/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream"} else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route in {"/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -1724,6 +1728,30 @@ class AgentHandler(BaseHTTPRequestHandler):
                 return
             except Exception:
                 emit({"type": "error", "error": "file_generation_failed" if is_files else "chat_failed"})
+            return
+
+        if route == "/v1/runtime/dependencies/inspect":
+            source = payload.get("source")
+            if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 65536:
+                self._json(400, {"error": "invalid_dependency_source"})
+                return
+            try:
+                self._json(200, dependency_manager.inspect_source(source, os.environ.get("XDG_RUNTIME_DIR", "")))
+            except Exception as exc:
+                self._json(500, {"error": "dependency_inspection_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/runtime/dependencies/install":
+            if payload.get("approved") is not True:
+                self._json(403, {"error": "dependency_approval_required"})
+                return
+            try:
+                result = dependency_manager.install_packages(payload.get("packages"), os.environ.get("XDG_RUNTIME_DIR", ""))
+                self._json(200 if result.get("success") else 422, result)
+            except ValueError:
+                self._json(400, {"error": "invalid_dependency_request"})
+            except RuntimeError:
+                self._json(503, {"error": "dependency_install_failed"})
             return
 
         if route == "/v1/runtime/input":
