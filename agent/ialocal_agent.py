@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -519,9 +519,19 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "")
     if not systemd_run or not runtime_dir or not Path(runtime_dir).is_dir():
         raise RuntimeError("python_runtime_unavailable")
-    # Keep the working directory outside XDG_RUNTIME_DIR: ProtectHome=yes
-    # also hides /run/user, so a unit cannot chdir into that tree.
-    with tempfile.TemporaryDirectory(prefix="ialocal-run-") as temporary:
+    # The agent service has PrivateTmp=yes, so its /tmp is not visible to
+    # the user manager that creates the transient systemd unit. Use the
+    # service's shared RuntimeDirectory under XDG_RUNTIME_DIR instead.
+    runtime_workdir = Path(runtime_dir) / "ialocal-agent"
+    try:
+        runtime_workdir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if runtime_workdir.stat().st_uid != os.getuid():
+            raise RuntimeError("python_runtime_unavailable")
+        runtime_workdir.chmod(0o700)
+    except OSError as exc:
+        raise RuntimeError("python_runtime_unavailable") from exc
+
+    with tempfile.TemporaryDirectory(prefix="ialocal-run-", dir=runtime_workdir) as temporary:
         workdir = Path(temporary)
         script = workdir / "main.py"
         mpl_config = workdir / ".matplotlib"
@@ -542,14 +552,14 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
             "PrivateDevices=yes",
             "PrivateTmp=no",
             "ProtectSystem=strict",
-            "ProtectHome=yes",
+            "ProtectHome=read-only",
             "ProtectKernelTunables=yes",
             "ProtectKernelModules=yes",
             "ProtectControlGroups=yes",
             "ProtectProc=invisible",
             "ProcSubset=pid",
             "RestrictAddressFamilies=AF_UNIX",
-            "InaccessiblePaths=" + " ".join(str(Path(runtime_dir) / item) for item in (
+            "InaccessiblePaths=/home /root " + " ".join(str(Path(runtime_dir) / item) for item in (
                 "bus", "systemd/private", "gnupg", "keyring", "pulse", "pipewire-0", "wayland-0"
             )) + " /run/dbus/system_bus_socket",
             "RestrictSUIDSGID=yes",
