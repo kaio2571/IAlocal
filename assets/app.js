@@ -1051,7 +1051,7 @@ function setupChat(){
         }else if(result.repair?.reason==="execution_limit"){
           runtimeOutput.textContent+="\n\nA autocorreção foi ignorada porque a execução atingiu um limite de segurança.";
         }
-        setRuntimeStatus(result.success?"Execução concluída":result.execution_limit==="cpu"?"Interrompido · limite de CPU":result.execution_limit==="wall_time"||result.timed_out?"Interrompido · tempo máximo":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
+        setRuntimeStatus(result.success?"Execução concluída":result.execution_limit==="cpu"?"Interrompido · limite de CPU":result.execution_limit==="output_limit"?"Interrompido · limite de saída":result.execution_limit==="wall_time"||result.timed_out?"Interrompido · tempo máximo":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
       }catch(error){
         runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;
         runtimeOutput.textContent=error.message||"Falha ao executar Python.";
