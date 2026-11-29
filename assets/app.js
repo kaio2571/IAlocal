@@ -894,9 +894,19 @@ function setupChat(){
   const runtimeFrame=$("runtimeFrame"),runtimeEditor=$("runtimeEditor"),runtimeOutput=$("runtimeOutput");
   const runtimeFileName=$("runtimeFileName"),runtimeFileLanguage=$("runtimeFileLanguage");
   const runtimeRunButton=$("runtimeRunButton"),runtimeStatus=$("runtimeStatus");
+  const runtimeInputForm=$("runtimeInputForm"),runtimeInput=$("runtimeInput"),runtimeInputSend=$("runtimeInputSend"),runtimeStopButton=$("runtimeStopButton");
+  let runtimeSessionId=null;
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
   let availableModels=[],ollamaOnline=false,agentStreamingReady=false,busy=false,thinkingNode=null;
+  let generationController=null;
+  const cancelGenerationButton=document.createElement("button");
+  cancelGenerationButton.type="button";
+  cancelGenerationButton.className="chat-cancel";
+  cancelGenerationButton.textContent="Cancelar";
+  cancelGenerationButton.hidden=true;
+  cancelGenerationButton.addEventListener("click",()=>{if(generationController)generationController.abort();});
+  form.appendChild(cancelGenerationButton);
   function setRuntimeStatus(message,kind){
     runtimeStatus.textContent=message;
     runtimeStatus.className="runtime-status"+(kind?" is-"+kind:"");
@@ -957,10 +967,34 @@ function setupChat(){
     const isPython=["python","python3","py"].includes(language)||filename.endsWith(".py");
     if(isPython){
       runtimeRunButton.disabled=true;runtimeRunButton.textContent="Executando…";
+      runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;if(runtimeInput)runtimeInput.value="";
       runtimeOutput.textContent="Executando em ambiente isolado…";
       setRuntimeStatus("Executando Python");
       try{
         runtimeOutput.textContent="";
+        const inspectResponse=await fetch(CHAT_EXECUTE_URL.replace("/execute","/dependencies/inspect"),{
+          method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+          targetAddressSpace:"loopback",body:JSON.stringify({source:runtimeEditor.value})
+        });
+        const dependencies=await inspectResponse.json();
+        if(!inspectResponse.ok)throw new Error(dependencies.error||"Falha ao analisar dependências.");
+        if(dependencies.python&&dependencies.python.length){
+          const packageNames=dependencies.python.join(", ");
+          if(!window.confirm("Dependências Python ausentes:\n\n"+packageNames+"\n\nInstalar em ambiente virtual isolado do IAlocal?"))throw new Error("Instalação cancelada pelo usuário.");
+          setRuntimeStatus("Instalando dependências…");
+          runtimeOutput.textContent="Preparando ambiente virtual isolado…\n";
+          const installResponse=await fetch(CHAT_EXECUTE_URL.replace("/execute","/dependencies/install"),{
+            method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+            headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+            targetAddressSpace:"loopback",body:JSON.stringify({packages:dependencies.python,approved:true})
+          });
+          const installation=await installResponse.json();
+          if(!installResponse.ok||!installation.success)throw new Error(installation.output||installation.error||"Falha na instalação de dependências.");
+          runtimeOutput.textContent="Dependências instaladas: "+packageNames+"\n\n";
+        }
+        if(dependencies.system&&dependencies.system.length)runtimeOutput.textContent+="Dependências do sistema detectadas (instalação manual necessária):\n"+dependencies.system.map(item=>item.module+" → "+item.package+" ("+item.manager+")\n"+item.command).join("\n")+"\n\n";
+        if(dependencies.unknown&&dependencies.unknown.length)runtimeOutput.textContent+="Dependências não classificadas; nenhuma instalação automática foi feita: "+dependencies.unknown.join(", ")+"\n\n";
         const response=await fetch(CHAT_EXECUTE_URL.replace("/execute","/execute/stream"),{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
@@ -978,6 +1012,10 @@ function setupChat(){
           if(event.type==="output"){
             runtimeOutput.textContent=(runtimeOutput.textContent+String(event.content||"")).slice(-24000);
             runtimeOutput.scrollTop=runtimeOutput.scrollHeight;
+          }else if(event.type==="input_ready"){
+            runtimeSessionId=event.session_id||null;
+            if(runtimeInputForm){runtimeInputForm.hidden=!runtimeSessionId;if(runtimeSessionId){runtimeInput.disabled=false;runtimeInputSend.disabled=false;runtimeInput.focus();}}
+            if(runtimeSessionId)setRuntimeStatus("Terminal interativo disponível","ready");
           }else if(event.type==="status"){
             if(event.reset_output)runtimeOutput.textContent="";
             setRuntimeStatus(event.message||"Executando Python");
@@ -996,6 +1034,7 @@ function setupChat(){
           if(done)break;
         }
         if(!result)throw new Error("O agente encerrou o fluxo sem retornar o resultado final.");
+        runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;
         if(result.source&&result.source!==runtimeEditor.value){
           runtimeEditor.value=result.source;
           selectedRuntimeArtifact={...selectedRuntimeArtifact,content:result.source};
@@ -1003,16 +1042,22 @@ function setupChat(){
           if(fileIndex>=0)selectedRuntimeFiles[fileIndex]={...selectedRuntimeFiles[fileIndex],content:result.source};
         }
         if(!runtimeOutput.textContent.trim())runtimeOutput.textContent=result.output||(result.success?"(execução concluída sem saída)":"Falha sem diagnóstico textual.");
-        if(result.repair?.applied){
-          runtimeOutput.textContent+="\n\n"+(result.repair.validated?"Correção pontual aplicada e validada.":"Correção aplicada, mas a reexecução ainda apresentou erro.");
+        if(result.repair?.applied&&result.repair?.validated){
+          runtimeOutput.textContent+="\n\nCorreção pontual aplicada e validada.";
+        }else if(result.repair?.reason==="validation_failed"){
+          runtimeOutput.textContent+="\n\nA correção candidata falhou na validação. O código original foi preservado no editor.";
         }else if(result.repair?.attempted){
           runtimeOutput.textContent+="\n\nNão foi possível aplicar uma correção pontual segura. O código original foi preservado.";
+        }else if(result.repair?.reason==="execution_limit"){
+          runtimeOutput.textContent+="\n\nA autocorreção foi ignorada porque a execução atingiu um limite de segurança.";
         }
-        setRuntimeStatus(result.success?"Execução concluída":result.timed_out?"Tempo limite":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
+        setRuntimeStatus(result.success?"Execução concluída":result.execution_limit==="cpu"?"Interrompido · limite de CPU":result.execution_limit==="wall_time"||result.timed_out?"Interrompido · tempo máximo":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
       }catch(error){
+        runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;
         runtimeOutput.textContent=error.message||"Falha ao executar Python.";
         setRuntimeStatus("Falha na execução","error");
       }finally{
+        runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;
         runtimeRunButton.disabled=false;runtimeRunButton.textContent="Executar novamente";
       }
       return;
@@ -1036,6 +1081,38 @@ function setupChat(){
     runtimeOutput.textContent=(runtimeOutput.textContent+"\n"+line).trim().slice(-24000);
   });
   runtimeRunButton?.addEventListener("click",runSelectedArtifact);
+  runtimeInputForm?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    if(!runtimeSessionId||!runtimeInput)return;
+    const sessionId=runtimeSessionId,value=runtimeInput.value;
+    runtimeInput.disabled=true;runtimeInputSend.disabled=true;
+    try{
+      const response=await fetch(CHAT_EXECUTE_URL.replace("/execute","/input"),{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({session_id:sessionId,input:value})
+      });
+      const data=await response.json();
+      if(!response.ok||!data.success)throw new Error(data.error||"A sessão não aceita mais entradas.");
+      runtimeOutput.textContent+="\n"+value+"\n";runtimeOutput.scrollTop=runtimeOutput.scrollHeight;runtimeInput.value="";
+    }catch(error){setRuntimeStatus(error.message||"Falha ao enviar entrada","error");}
+    finally{if(runtimeSessionId===sessionId){runtimeInput.disabled=false;runtimeInputSend.disabled=false;runtimeInput.focus();}}
+  });
+  runtimeStopButton?.addEventListener("click",async()=>{
+    if(!runtimeSessionId)return;
+    const sessionId=runtimeSessionId;runtimeStopButton.disabled=true;
+    try{
+      const response=await fetch(CHAT_EXECUTE_URL.replace("/execute","/stop"),{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({session_id:sessionId})
+      });
+      const data=await response.json();
+      if(!response.ok||!data.success)throw new Error(data.error||"Não foi possível encerrar a sessão.");
+      setRuntimeStatus("Encerrando execução…");
+    }catch(error){setRuntimeStatus(error.message||"Falha ao encerrar","error");}
+    finally{runtimeStopButton.disabled=false;}
+  });
   const markdownRenderer=createChatMarkdownRenderer();
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
@@ -1105,6 +1182,15 @@ function setupChat(){
         renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
       }
       article.append(meta,bubble);
+      if(item.role==="assistant"&&item.validation){
+        const validation=document.createElement("div");
+        validation.className="chat-validation-note "+(item.validation.status==="failed"?"is-error":item.validation.status==="passed_with_warnings"?"is-warning":"is-ok");
+        const findings=(item.validation.files||[]).flatMap(file=>(file.findings||[]).map(finding=>file.filename+": "+finding.code));
+        validation.textContent=(item.validation.status==="failed"?"Validação estática: erros encontrados":item.validation.status==="passed_with_warnings"?"Validação estática: pontos de atenção":"Validação estática: verificações aprovadas")+
+          (findings.length?" · "+findings.slice(0,6).join(" | "):"")+
+          " · A validação estática não substitui testes funcionais.";
+        article.appendChild(validation);
+      }
       if(item.eval_count){
         const metrics=document.createElement("div");
         metrics.className="chat-message-metrics";
@@ -1187,7 +1273,8 @@ function setupChat(){
     state.messages.push({role:"user",content});
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
-    busy=true;updateSendState();sendLabel.textContent="Gerando…";
+    busy=true;generationController=new AbortController();cancelGenerationButton.hidden=false;
+    updateSendState();sendLabel.textContent="Gerando…";
     const fileRequested=isChatFileCreationRequest(content);
     setThinking(true,fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
     setNotice(fileRequested
@@ -1222,6 +1309,13 @@ function setupChat(){
             invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
             invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
             ollama_file_generation_failed:"O Ollama não conseguiu concluir a geração estruturada. Tente novamente com um pedido menor.",
+            ollama_output_context_limit:"O Ollama atingiu o limite de contexto durante a geração. Divida o projeto em etapas ou arquivos menores.",
+            generation_loop_detected:"O watchdog detectou repetição contínua na geração e interrompeu o processamento.",
+            generation_timeout:"A geração excedeu o tempo máximo de segurança e foi interrompida.",
+            generation_idle_timeout:"O Ollama ficou tempo demais sem produzir tokens. A geração foi interrompida.",
+            generation_output_limit:"A geração excedeu o orçamento máximo de saída e foi interrompida.",
+            ollama_invalid_file_json:"O modelo encerrou a geração com JSON incompleto. A resposta parcial não foi salva como arquivo.",
+            ollama_stream_error:"O Ollama interrompeu o fluxo: "+String(event.detail||"sem diagnóstico adicional"),
             ollama_generation_failed:"A geração foi interrompida pelo Ollama.",
             ollama_stream_incomplete:"A conexão terminou antes do Ollama confirmar a conclusão.",
             ollama_response_too_large:"A resposta excedeu o limite de segurança do IAlocal.",
@@ -1274,7 +1368,7 @@ function setupChat(){
         const response=await fetch(CHAT_FILES_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-          targetAddressSpace:"loopback",
+          targetAddressSpace:"loopback",signal:generationController.signal,
           body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))})
         });
         const result=await readEventStream(response,event=>{
@@ -1297,11 +1391,14 @@ function setupChat(){
           summary:result.summary||"",
           files,
           model:selected.name,
-          eval_count:result.eval_count||0
+          eval_count:result.eval_count||0,
+          validation:result.validation||null
         };
         state.messages.push(assistant);
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
-        setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+(result.eval_count||0)+" tokens.");
+        const validation=result.validation||{};
+        const validationText=validation.status==="failed"?"Validação encontrou erros":validation.status==="passed_with_warnings"?"Validação encontrou pontos de atenção":"Verificações estáticas aprovadas";
+        setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+validationText+" · "+(result.eval_count||0)+" tokens.");
       }else{
         setThinking(true,"O modelo está elaborando sua resposta…");
         setNotice("Solicitação enviada ao Ollama. Aguardando a resposta do modelo…");
@@ -1309,7 +1406,7 @@ function setupChat(){
         const response=await fetch(CHAT_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-          targetAddressSpace:"loopback",
+          targetAddressSpace:"loopback",signal:generationController.signal,
           body:JSON.stringify({model:selected.name,messages:conversation})
         });
         let liveArticle=null,liveBubble=null;
@@ -1341,10 +1438,11 @@ function setupChat(){
     }catch(error){
       setThinking(false);
       state.messages.pop();saveChatState(state);renderMessages();input.value=content;
-      setNotice("Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
+      setNotice(error.name==="AbortError"?"Geração cancelada. O processamento foi interrompido.":"Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
     }finally{
       window.clearInterval(progressTimer);
       setThinking(false);
+      generationController=null;cancelGenerationButton.hidden=true;
       busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
     }
   }
