@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.4.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.5.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -23,9 +23,16 @@ Revise o código deste diretório e execute no terminal:
 curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash
 ```
 
-O instalador baixa o agente para `~/.local/share/ialocal-agent/`, cria uma unidade `systemd --user` e inicia o serviço sem privilégios de root. O agente não instala dependências Python de terceiros.
+O instalador:
+- instala o Ollama pela fonte oficial somente quando ele ainda não existe;
+- preserva um serviço global do Ollama já existente;
+- quando não há serviço global, cria e habilita `ollama.service` no systemd do usuário;
+- seleciona um diretório de modelos já existente quando reconhece o armazenamento SSD do IAlocal;
+- instala o agente em `~/.local/share/ialocal-agent/` e o inicia como serviço do usuário.
 
-Depois abra o site, clique em **Examinar meu computador** e conceda a permissão de acesso à rede local/loopback caso o navegador solicite.
+A criação do serviço do usuário e a instalação do agente não exigem root. A instalação oficial do Ollama pode solicitar autorização administrativa. O instalador nunca encerra um processo Ollama iniciado manualmente e não move nem apaga pesos existentes.
+
+Depois abra a página **Configuração** do site para conferir os serviços. O navegador pode solicitar permissão de acesso à rede local/loopback.
 
 ## API local
 
@@ -33,6 +40,8 @@ Depois abra o site, clique em **Examinar meu computador** e conceda a permissão
 - `GET /health`
 - `GET /v1/inventory`
 - `GET /v1/chat/models` lista modelos Ollama encontrados e indica se o runtime está ativo.
+- `GET /v1/setup/status` informa a versão do agente, localização do binário Ollama, estado do runtime e tipo de serviço systemd.
+- `POST /v1/runtime` permite somente `start`, `stop` e `restart` da unidade `ollama.service` do usuário; não executa comandos arbitrários nem controla serviços globais.
 - `POST /v1/chat` encaminha mensagens limitadas ao modelo Ollama instalado, sem acessar serviços remotos.
 - `OPTIONS` para CORS preflight
 - `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
@@ -47,7 +56,7 @@ O navegador deve iniciar a conexão após uma ação explícita do usuário. A p
 
 ## Chat local
 
-A página Chat usa somente modelos servidos pelo Ollama neste computador. O agente encaminha as mensagens para `http://127.0.0.1:11434/api/chat` em loopback. O Ollama precisa estar instalado, ativo e com pelo menos um modelo baixado. Se estiver parado, inicie-o localmente com `ollama serve` e atualize a lista no Chat. A conversa fica na sessão atual do navegador; não é enviada ao GitHub Pages.
+A página Chat usa somente modelos servidos pelo Ollama neste computador. O agente encaminha as mensagens para `http://127.0.0.1:11434/api/chat` em loopback. Use a página **Configuração** para verificar o runtime e controlar os serviços gerenciados pelo systemd do usuário. Serviços globais já existentes são detectados e preservados, mas não são controlados pelo agente por exigirem privilégios administrativos. A conversa fica na sessão atual do navegador; não é enviada ao GitHub Pages.
 
 ## Privacidade e segurança
 
@@ -92,4 +101,4 @@ A desinstalação remove somente o agente e a unidade systemd. Não remove model
 
 ## Estado
 
-Preview técnico 0.4.0. Linux é a primeira plataforma. A remoção pelo site cobre Ollama, caches Hugging Face e arquivos de pesos encontrados em diretórios reconhecidos. Instaladores Windows/macOS e detecção de diretórios personalizados com configuração explícita ainda serão desenvolvidos.
+Preview técnico 0.5.0. Linux com systemd é a primeira plataforma. A instalação, diagnóstico e gerenciamento do runtime Ollama estão disponíveis no site. Instaladores Windows/macOS e controles de runtime para serviços globais ainda serão desenvolvidos.

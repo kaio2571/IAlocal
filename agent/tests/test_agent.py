@@ -358,5 +358,57 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertIn(b"method_not_allowed", body)
 
 
+
+    def test_setup_status_endpoint_reports_runtime_state(self):
+        expected = {
+            "agent": {"name": "IAlocal Agent", "version": "0.5.0"},
+            "ollama": {"manager": "user", "state": "active", "enabled": True,
+                       "online": True, "binary": "/usr/local/bin/ollama",
+                       "model_count": 1, "models": ["qwen3.5:9b"]},
+        }
+        with mock.patch.object(agent, "ollama_setup_status", return_value=expected):
+            status, _, body = self.request("GET", "/v1/setup/status", {
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["ollama"]["manager"], "user")
+
+    def test_runtime_endpoint_rejects_unapproved_action(self):
+        status, _, body = self.request("POST", "/v1/runtime", {
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }, {"action": "shell"})
+        self.assertEqual(status, 400)
+        self.assertIn(b"invalid_runtime_action", body)
+
+    def test_runtime_endpoint_returns_known_service_conflict(self):
+        with mock.patch.object(agent, "ollama_runtime_action",
+                               side_effect=RuntimeError("user_service_not_managed")):
+            status, _, body = self.request("POST", "/v1/runtime", {
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"action": "start"})
+        self.assertEqual(status, 409)
+        self.assertIn(b"user_service_not_managed", body)
+
+    def test_runtime_action_never_controls_system_service(self):
+        with mock.patch.object(agent, "ollama_service_status", return_value={"manager": "system"}), \
+             mock.patch.object(agent.subprocess, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "user_service_not_managed"):
+                agent.ollama_runtime_action("start")
+        run.assert_not_called()
+
+    def test_runtime_action_uses_fixed_user_systemctl_command(self):
+        with mock.patch.object(agent, "ollama_service_status", return_value={"manager": "user"}), \
+             mock.patch.object(agent.subprocess, "run", return_value=mock.Mock(returncode=0)) as run, \
+             mock.patch.object(agent, "ollama_setup_status",
+                               return_value={"ollama": {"manager": "user"}}) as status:
+            result = agent.ollama_runtime_action("restart")
+        self.assertEqual(result["ollama"]["manager"], "user")
+        self.assertEqual(run.call_args.args[0], ["systemctl", "--user", "restart", "ollama.service"])
+        status.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

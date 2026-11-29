@@ -11,6 +11,7 @@ const LUCIDE_PATHS = {
   "message-circle": '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
   "refresh-cw": '<path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.64 9A8 8 0 0 1 19.07 5.93L20 7"/><path d="M4 17l.93 1.07A8 8 0 0 0 18.36 15"/>',
   "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  settings: '<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/>',
   "panel-left-close": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
   "panel-left-open": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
   menu: '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
@@ -30,7 +31,8 @@ const NAV_ICONS = {
   hardware: "monitor",
   storage: "hard-drive",
   software: "code",
-  chat: "message-circle"
+  chat: "message-circle",
+  setup: "settings"
 };
 function renderNavigationIcons() {
   document.querySelectorAll("[data-page-link]").forEach(link => {
@@ -54,6 +56,8 @@ const INVENTORY_KEY = "ialocal.inventory.v1";
 const CHAT_STATE_KEY = "ialocal.chat.v1";
 const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
 const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
+const SETUP_STATUS_URL = "http://127.0.0.1:47653/v1/setup/status";
+const RUNTIME_ACTION_URL = "http://127.0.0.1:47653/v1/runtime";
 const COLLAPSE_KEY = "ialocal.sidebar.collapsed";
 const API_CHECKS = [
   {name:"Ollama",base:"http://127.0.0.1:11434",endpoint:"/api/tags",parse:data=>(data.models||[]).map(m=>({name:m.name||m.model||"Modelo sem nome"}))},
@@ -71,7 +75,8 @@ const titles = {
   hardware:["Hardware","Recursos do computador","Processador, memória e aceleradores gráficos detectados localmente."],
   storage:["Armazenamento","Discos e modelos","Veja os discos encontrados e onde os modelos estão armazenados."],
   software:["Software","Bibliotecas e ambiente","Bibliotecas Python e informações técnicas reconhecidas pelo agente."],
-  chat:["Chat","Conversa local","Converse diretamente com os modelos servidos pelo Ollama neste computador."]
+  chat:["Chat","Conversa local","Converse diretamente com os modelos servidos pelo Ollama neste computador."],
+  setup:["Configuração","Preparar ambiente local","Instale, verifique e gerencie os componentes locais do IAlocal."]
 };
 function safeGet(key){try{return sessionStorage.getItem(key);}catch{return null;}}
 function safeSet(key,value){try{sessionStorage.setItem(key,value);}catch{}}
@@ -560,6 +565,142 @@ function setupChat(){
   });
   renderMessages();loadModels();
 }
+
+function setupSetupPage(){
+  const notice=$("setupNotice"),checks=$("setupChecks"),runtimeStatus=$("setupRuntimeStatus");
+  const runtimeInfo=$("setupRuntimeInfo"),refresh=$("setupRefreshButton");
+  const start=$("setupStartButton"),stop=$("setupStopButton"),restart=$("setupRestartButton");
+  const copy=$("setupCopyInstall"),command=$("setupInstallCommand");
+  if(!notice||!checks||!runtimeInfo||!refresh)return;
+
+  function setNotice(message){notice.textContent=message||"";}
+  function appendCheck(label,detail,ok){
+    const row=document.createElement("div");
+    row.className="setup-check";
+    const indicator=document.createElement("span");
+    indicator.className="setup-indicator "+(ok?"ok":"warn");
+    indicator.textContent=ok?"✓":"!";
+    const text=document.createElement("div");
+    text.className="setup-check-text";
+    const title=document.createElement("strong");
+    title.textContent=label;
+    const description=document.createElement("span");
+    description.textContent=detail;
+    text.append(title,description);
+    row.append(indicator,text);
+    checks.appendChild(row);
+  }
+  async function refreshStatus(){
+    refresh.disabled=true;
+    setNotice("Verificando o ambiente local…");
+    try{
+      const response=await fetch(SETUP_STATUS_URL,{
+        method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+      const agent=data.agent||{},ollama=data.ollama||{};
+      const manager=ollama.manager||"missing";
+      const state=ollama.state||"unknown";
+      const managerLabel={user:"systemd do usuário",system:"systemd do sistema",external:"processo externo/manual",manual:"instalado, sem serviço",missing:"não instalado"};
+      checks.replaceChildren();
+      appendCheck("IAlocal Agent","v"+(agent.version||"desconhecida")+" · ativo e respondendo",true);
+      appendCheck("Binário Ollama",ollama.binary||"Não encontrado no PATH",Boolean(ollama.binary));
+      appendCheck("Runtime Ollama",ollama.online?"API local respondendo em 127.0.0.1:11434":"API local offline",Boolean(ollama.online));
+      appendCheck("Inicialização automática",managerLabel[manager]||manager,
+        state==="active"||ollama.enabled||manager==="external");
+      runtimeStatus.className="status "+(ollama.online?"ok":"warn");
+      runtimeStatus.textContent=ollama.online?"Ollama conectado":"Ollama offline";
+      runtimeInfo.replaceChildren();
+      const info=document.createElement("p");
+      info.className="panel-description";
+      info.textContent=(ollama.model_count||0)+" modelo(s) disponível(is). Serviço: "+(managerLabel[manager]||manager)+". "+(ollama.enabled?"Inicialização automática habilitada.":"");
+      runtimeInfo.appendChild(info);
+      if(manager==="system"){
+        const note=document.createElement("p");
+        note.className="setup-note";
+        note.textContent="Ollama usa um serviço global existente. O IAlocal o preserva; iniciar, parar ou reiniciar esse serviço exige administração do sistema.";
+        runtimeInfo.appendChild(note);
+      }else if(manager==="external"||manager==="manual"){
+        const note=document.createElement("p");
+        note.className="setup-note";
+        note.textContent="O Ollama está instalado ou respondendo, mas não há uma unidade systemd do usuário reconhecida. Execute novamente o instalador para configurar a inicialização automática.";
+        runtimeInfo.appendChild(note);
+      }else if(manager==="missing"){
+        const note=document.createElement("p");
+        note.className="setup-note";
+        note.textContent="O Ollama não foi encontrado. Execute o instalador abaixo para preparar o runtime e o agente.";
+        runtimeInfo.appendChild(note);
+      }else if(manager==="user"){
+        const note=document.createElement("p");
+        note.className="setup-note";
+        note.textContent="Este serviço pode ser controlado diretamente por esta página. O serviço é iniciado automaticamente nos logins do usuário.";
+        runtimeInfo.appendChild(note);
+      }
+      const controllable=manager==="user";
+      if(start)start.disabled=!controllable||state==="active";
+      if(stop)stop.disabled=!controllable||state!=="active";
+      if(restart)restart.disabled=!controllable||state!=="active";
+      setAgentStatus(true,agent.version||"","Linux");
+      if(ollama.online)setNotice("Ambiente local pronto. Você já pode abrir o Chat.");
+      else if(manager==="user")setNotice("O agente está ativo. Inicie o Ollama nesta página para liberar o Chat.");
+      else setNotice("Agente conectado. Revise a instalação e o estado do runtime abaixo.");
+    }catch(error){
+      checks.replaceChildren();
+      appendCheck("IAlocal Agent","Não foi possível conectar ao agente local.",false);
+      runtimeStatus.className="status warn";
+      runtimeStatus.textContent="Agente offline";
+      runtimeInfo.replaceChildren();
+      const note=document.createElement("p");
+      note.className="panel-description";
+      note.textContent="Execute o instalador e permita a conexão local do navegador. Depois atualize esta verificação. ("+(error.message||"falha de conexão")+")";
+      runtimeInfo.appendChild(note);
+      if(start)start.disabled=true;
+      if(stop)stop.disabled=true;
+      if(restart)restart.disabled=true;
+      setAgentStatus(false,"","","Agente offline");
+      setNotice("O IAlocal Agent não está respondendo. Instale ou atualize o ambiente abaixo.");
+    }finally{
+      refresh.disabled=false;
+    }
+  }
+  async function runtimeAction(action){
+    if(action==="stop"&&!window.confirm("Parar o Ollama? O Chat ficará indisponível até o runtime ser iniciado novamente."))return;
+    [start,stop,restart].forEach(button=>{if(button)button.disabled=true;});
+    setNotice(action==="start"?"Iniciando Ollama…":action==="stop"?"Parando Ollama…":"Reiniciando Ollama…");
+    try{
+      const response=await fetch(RUNTIME_ACTION_URL,{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({action})
+      });
+      const data=await response.json();
+      if(!response.ok){
+        const errors={
+          user_service_not_managed:"Este Ollama não é gerenciado pelo serviço do usuário. Nenhum serviço global foi alterado.",
+          runtime_action_failed:"O systemd não conseguiu executar a ação solicitada."
+        };
+        throw new Error(errors[data.error]||data.error||("HTTP "+response.status));
+      }
+      await refreshStatus();
+      setNotice(action==="start"?"Ollama iniciado.":action==="stop"?"Ollama parado.":"Ollama reiniciado.");
+    }catch(error){
+      await refreshStatus();
+      setNotice("Não foi possível executar a ação: "+(error.message||"erro de conexão"));
+    }
+  }
+  if(copy&&command)copy.addEventListener("click",async()=>{
+    try{await navigator.clipboard.writeText(command.textContent);copy.textContent="Comando copiado";}
+    catch{copy.textContent="Selecione e copie o comando acima";}
+  });
+  refresh.addEventListener("click",refreshStatus);
+  if(start)start.addEventListener("click",()=>runtimeAction("start"));
+  if(stop)stop.addEventListener("click",()=>runtimeAction("stop"));
+  if(restart)restart.addEventListener("click",()=>runtimeAction("restart"));
+  refreshStatus();
+}
+
 function initialize(){
   renderNavigationIcons();
   const title=titles[page]||titles.home;
@@ -571,6 +712,7 @@ function initialize(){
   const crumb=$("breadcrumbCurrent");if(crumb)crumb.textContent=title[0];
   document.title="IAlocal — "+title[0];
   setupSidebar();setupCopyButton();
+  if(page==="setup"){setupSetupPage();return;}
   if(page==="chat"){setupChat();return;}
   const payload=getInventory();
   if(page==="home"){setupHome(payload);return;}
