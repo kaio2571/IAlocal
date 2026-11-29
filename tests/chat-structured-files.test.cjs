@@ -126,7 +126,7 @@ assert.ok(agentSource.includes('"ProtectHome=read-only"'));
 assert.ok(agentSource.includes("inaccessible_candidates"));
 assert.ok(agentSource.includes("if path.exists()"));
 assert.ok(agentSource.includes('"InaccessiblePaths=" + " ".join(inaccessible_paths)'));
-assert.ok(pageSource.includes("app.js?v=interactive-terminal-0.11.0"));
+assert.ok(pageSource.includes("app.js?v=think-stream-0.12.0"));
 assert.ok(pageSource.includes('id="runtimeInputForm"'));
 assert.ok(pageSource.includes('id="runtimeInput"'));
 assert.ok(appSource.includes('"/input"'));
