@@ -345,10 +345,14 @@ def ollama_chat(
                 result = json.loads(raw.decode("utf-8"))
                 message = result.get("message") if isinstance(result, dict) else None
                 content = message.get("content") if isinstance(message, dict) else None
+                thinking = message.get("thinking", "") if isinstance(message, dict) else ""
+                if not isinstance(thinking, str):
+                    raise RuntimeError("ollama_invalid_response")
                 if not isinstance(content, str) or not content.strip():
                     raise RuntimeError("ollama_empty_response")
             else:
                 chunks: list[str] = []
+                thinking_chunks: list[str] = []
                 result: dict[str, Any] = {}
                 total_chars = 0
                 completed = False
@@ -368,10 +372,19 @@ def ollama_chat(
                         detail = str(event.get("error") or "unknown")[:240]
                         raise RuntimeError("ollama_stream_error: " + detail)
                     message = event.get("message") or {}
+                    if not isinstance(message, dict):
+                        raise RuntimeError("ollama_invalid_stream")
+                    thinking_delta = message.get("thinking", "")
                     delta = message.get("content", "")
+                    if not isinstance(thinking_delta, str) or not isinstance(delta, str):
+                        raise RuntimeError("ollama_invalid_stream")
+                    if thinking_delta:
+                        total_chars += len(thinking_delta)
+                        if total_chars > 8_000_000:
+                            raise RuntimeError("ollama_response_too_large")
+                        thinking_chunks.append(thinking_delta)
+                        on_chunk(thinking_delta, {"channel": "thinking"})
                     if delta:
-                        if not isinstance(delta, str):
-                            raise RuntimeError("ollama_invalid_stream")
                         total_chars += len(delta)
                         if total_chars > 8_000_000:
                             raise RuntimeError("ollama_response_too_large")
@@ -384,6 +397,7 @@ def ollama_chat(
                 if not completed:
                     raise RuntimeError("ollama_stream_incomplete")
                 content = "".join(chunks)
+                thinking = "".join(thinking_chunks)
                 if not content.strip():
                     raise RuntimeError("ollama_empty_response")
                 on_chunk("", result)
@@ -404,6 +418,7 @@ def ollama_chat(
     return {
         "model": model,
         "content": content,
+        "thinking": thinking,
         "prompt_eval_count": int(result.get("prompt_eval_count") or 0),
         "eval_count": int(result.get("eval_count") or 0),
         "done_reason": str(result.get("done_reason") or ""),
@@ -503,6 +518,7 @@ def ollama_chat_files(
     on_progress: Callable[[int], None] | None = None,
     guard: generation_guard.GenerationGuard | None = None,
     think: bool | None = None,
+    on_thinking: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Generate source files using Ollama's JSON-Schema-constrained output."""
     if not isinstance(model, str) or not model or len(model) > 200:
@@ -539,10 +555,15 @@ def ollama_chat_files(
 
     generation_guard_instance = guard or generation_guard.GenerationGuard()
     def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
-        if chunk:
-            generation_guard_instance.feed(chunk)
-            if on_progress:
-                on_progress(len(chunk))
+        if not chunk:
+            return
+        if metadata and metadata.get("channel") == "thinking":
+            if on_thinking:
+                on_thinking(chunk)
+            return
+        generation_guard_instance.feed(chunk)
+        if on_progress:
+            on_progress(len(chunk))
     result = ollama_chat(
         model,
         normalized_messages,
@@ -1769,12 +1790,21 @@ class AgentHandler(BaseHTTPRequestHandler):
                         received_chars += amount
                         emit({"type": "progress", "phase": "generating", "received_chars": received_chars,
                               "message": "Recebendo a estrutura dos arquivos do Ollama."})
-                    result = ollama_chat_files(model, messages, on_progress=progress, guard=guard, think=think)
+                    def thinking_progress(chunk: str) -> None:
+                        emit({"type": "thinking", "content": chunk})
+                    result = ollama_chat_files(
+                        model, messages, on_progress=progress, guard=guard,
+                        think=think, on_thinking=thinking_progress,
+                    )
                     emit({"type": "complete", "result": result})
                 else:
                     emit({"type": "status", "phase": "generating", "message": "Enviando a solicitação ao Ollama e aguardando os primeiros fragmentos."})
                     guard = generation_guard.GenerationGuard()
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
+                        if metadata and metadata.get("channel") == "thinking":
+                            if delta:
+                                emit({"type": "thinking", "content": delta})
+                            return
                         if delta:
                             guard.feed(delta)
                             emit({"type": "delta", "content": delta})
