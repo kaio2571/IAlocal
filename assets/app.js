@@ -38,6 +38,9 @@ function renderNavigationIcons() {
     const name = NAV_ICONS[link.dataset.pageLink];
     if (icon && name) icon.innerHTML = lucideSvg(name, "lucide-icon");
   });
+  document.querySelectorAll("[data-lucide]").forEach(node => {
+    node.innerHTML = lucideSvg(node.dataset.lucide, "lucide-icon");
+  });
 }
 function setSidebarToggleIcon(name) {
   const toggle = $("sidebarToggle");
@@ -515,7 +518,7 @@ function setupChat(){
     saveChatState(state);renderMessages();input.value="";
     busy=true;updateSendState();sendLabel.textContent="Gerando…";
     setNotice("O modelo está elaborando uma resposta…");
-    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),300000);
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),330000);
     try{
       const response=await fetch(CHAT_URL,{
         method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
