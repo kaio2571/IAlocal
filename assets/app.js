@@ -415,11 +415,65 @@ function loadChatState(){
   return {model:"",messages:[]};
 }
 function saveChatState(state){safeSet(CHAT_STATE_KEY,JSON.stringify({model:state.model,messages:state.messages.slice(-40)}));}
+// Chat response renderer: Markdown + syntax highlighting + TeX/LaTeX.
+// Raw HTML and remote Markdown images are disabled; KaTeX runs with trust:false.
+function createChatMarkdownRenderer(){
+  if(typeof window.markdownit!=="function")return null;
+  const parser=window.markdownit({
+    html:false,
+    breaks:true,
+    linkify:true,
+    typographer:false,
+    highlight:(code,language)=>{
+      const name=String(language||"").trim().split(/\s+/)[0].toLowerCase();
+      if(name&&window.hljs&&window.hljs.getLanguage(name)){
+        try{return window.hljs.highlight(code,{language:name,ignoreIllegals:true}).value;}catch{}
+      }
+      return esc(code);
+    }
+  });
+  parser.disable(["image"]);
+  const defaultLinkOpen=parser.renderer.rules.link_open||
+    function(tokens,index,options,env,self){return self.renderToken(tokens,index,options);};
+  parser.renderer.rules.link_open=function(tokens,index,options,env,self){
+    tokens[index].attrSet("target","_blank");
+    tokens[index].attrSet("rel","noopener noreferrer");
+    return defaultLinkOpen(tokens,index,options,env,self);
+  };
+  return parser;
+}
+function renderChatMessageContent(target,content,parser){
+  const source=String(content??"");
+  if(!parser){target.textContent=source;return;}
+  try{
+    target.innerHTML=parser.render(source);
+    if(typeof window.renderMathInElement==="function"){
+      window.renderMathInElement(target,{
+        delimiters:[
+          {left:"\u0024\u0024",right:"\u0024\u0024",display:true},
+          {left:"\\[",right:"\\]",display:true},
+          {left:"\\(",right:"\\)",display:false},
+          {left:"\\begin{equation}",right:"\\end{equation}",display:true},
+          {left:"\\begin{align}",right:"\\end{align}",display:true},
+          {left:"$",right:"$",display:false}
+        ],
+        throwOnError:false,
+        strict:"ignore",
+        trust:false,
+        maxExpand:1000,
+        maxSize:20
+      });
+    }
+  }catch(error){
+    target.textContent=source;
+  }
+}
 function setupChat(){
   const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel");
   if(!select||!form||!input||!send||!messagesNode)return;
   const state=loadChatState();
   let availableModels=[],ollamaOnline=false,busy=false,thinkingNode=null;
+  const markdownRenderer=createChatMarkdownRenderer();
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
@@ -431,6 +485,7 @@ function setupChat(){
     if(!visible){
       if(thinkingNode)thinkingNode.remove();
       thinkingNode=null;
+      messagesNode.setAttribute("aria-busy","false");
       return;
     }
     if(thinkingNode&&thinkingNode.isConnected)return;
@@ -438,9 +493,11 @@ function setupChat(){
     article.className="chat-message assistant chat-thinking";
     article.setAttribute("role","status");
     article.setAttribute("aria-label","Modelo pensando");
+    article.setAttribute("aria-live","polite");
+    messagesNode.setAttribute("aria-busy","true");
     const meta=document.createElement("div");
     meta.className="chat-message-meta";
-    meta.textContent="Pensando";
+    meta.textContent="Pensando…";
     const bubble=document.createElement("div");
     bubble.className="chat-bubble chat-thinking-bubble";
     const dots=document.createElement("span");
@@ -473,7 +530,7 @@ function setupChat(){
       meta.textContent=item.role==="user"?"Você":(item.model||state.model||"Modelo local");
       const bubble=document.createElement("div");
       bubble.className="chat-bubble";
-      bubble.textContent=item.content;
+      renderChatMessageContent(bubble,item.content,markdownRenderer);
       article.append(meta,bubble);
       if(item.eval_count){
         const metrics=document.createElement("div");
@@ -552,7 +609,9 @@ function setupChat(){
     saveChatState(state);renderMessages();input.value="";
     busy=true;updateSendState();sendLabel.textContent="Gerando…";
     setThinking(true);
-    setNotice("O modelo está elaborando uma resposta…");
+    setNotice("O modelo está pensando e elaborando uma resposta…");
+    // Give the browser two frames so the indicator is painted before inference begins.
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),330000);
     try{
       const response=await fetch(CHAT_URL,{

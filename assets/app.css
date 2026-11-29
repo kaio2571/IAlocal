@@ -247,3 +247,34 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 @media(prefers-reduced-motion:reduce){
   .chat-thinking-dots span{animation:none;opacity:.8}
 }
+
+
+/* Rich content in local chat messages */
+.chat-bubble{white-space:normal;overflow-wrap:anywhere}
+.chat-bubble>:first-child{margin-top:0}
+.chat-bubble>:last-child{margin-bottom:0}
+.chat-bubble p{margin:0 0 10px}
+.chat-bubble h1,.chat-bubble h2,.chat-bubble h3,.chat-bubble h4{margin:15px 0 8px;color:#f3f3f3;line-height:1.35}
+.chat-bubble h1{font-size:1.12rem}.chat-bubble h2{font-size:1.02rem}.chat-bubble h3{font-size:.91rem}.chat-bubble h4{font-size:.84rem}
+.chat-bubble ul,.chat-bubble ol{margin:8px 0 12px;padding-left:1.45rem}
+.chat-bubble li{padding-left:2px}.chat-bubble li+li{margin-top:4px}
+.chat-bubble blockquote{margin:11px 0;padding:8px 12px;border-left:2px solid #666;background:#111;color:#c9c9c9}
+.chat-bubble blockquote>:last-child{margin-bottom:0}
+.chat-bubble code:not(pre code){padding:2px 5px;border:1px solid #383838;border-radius:4px;background:#101010;color:#eee;font:.91em ui-monospace,SFMono-Regular,Consolas,monospace}
+.chat-bubble pre{max-width:100%;margin:12px 0;padding:13px;overflow:auto;border:1px solid #343434;border-radius:6px;background:#0b0b0b;white-space:pre}
+.chat-bubble pre code{display:block;padding:0;border:0;border-radius:0;background:transparent;color:#ddd;font:.74rem/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre}
+.chat-bubble .hljs-keyword,.chat-bubble .hljs-selector-tag,.chat-bubble .hljs-literal,.chat-bubble .hljs-built_in,.chat-bubble .hljs-type{color:#f1f1f1;font-weight:700}
+.chat-bubble .hljs-string,.chat-bubble .hljs-attr,.chat-bubble .hljs-template-tag,.chat-bubble .hljs-template-variable{color:#c5c5c5}
+.chat-bubble .hljs-comment,.chat-bubble .hljs-quote{color:#777;font-style:italic}
+.chat-bubble .hljs-number,.chat-bubble .hljs-symbol,.chat-bubble .hljs-bullet{color:#e0e0e0}
+.chat-bubble .hljs-title,.chat-bubble .hljs-function,.chat-bubble .hljs-section{color:#fff}
+.chat-bubble a{color:#f2f2f2;text-decoration:underline;text-decoration-color:#777;text-underline-offset:3px}
+.chat-bubble table{display:block;width:100%;max-width:100%;margin:12px 0;overflow-x:auto;border-collapse:collapse;font-size:.76rem}
+.chat-bubble th,.chat-bubble td{padding:7px 9px;border:1px solid #383838;text-align:left;vertical-align:top}
+.chat-bubble th{background:#202020;color:#fff;font-weight:650}
+.chat-bubble hr{height:1px;margin:14px 0;border:0;background:#3a3a3a}
+.chat-bubble .katex{font-size:1.04em}
+.chat-bubble .katex-display{max-width:100%;margin:14px 0;padding:5px 0;overflow-x:auto;overflow-y:hidden}
+.chat-thinking{position:relative}
+.chat-thinking .chat-thinking-bubble{min-width:76px;border-color:#454545;background:#121212}
+.chat-thinking .chat-thinking-dots span{width:6px;height:6px;background:#fff;box-shadow:0 0 8px rgba(255,255,255,.18)}
