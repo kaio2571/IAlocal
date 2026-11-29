@@ -111,7 +111,7 @@ assert.ok(agentSource.includes('"ProtectHome=read-only"'));
 assert.ok(agentSource.includes("inaccessible_candidates"));
 assert.ok(agentSource.includes("if path.exists()"));
 assert.ok(agentSource.includes('"InaccessiblePaths=" + " ".join(inaccessible_paths)'));
-assert.ok(pageSource.includes("app.js?v=python-runtime-5"));
-assert.ok(pageSource.includes("app.css?v=python-runtime-5"));
+assert.ok(pageSource.includes("app.js?v=python-runtime-6"));
+assert.ok(pageSource.includes("app.css?v=python-runtime-6"));
 
 console.log("Structured file generation frontend contract tests passed.");
