@@ -434,3 +434,11 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .chat-runtime-dock-header{align-items:flex-start;flex-direction:column}
   .runtime-status{max-width:100%}
 }
+
+.chat-runtime-input{display:grid;gap:7px;padding:10px 12px;background:#111;border-top:1px solid #303030;color:#bbb;font-size:.68rem}
+.chat-runtime-input[hidden]{display:none}
+.chat-runtime-input-row{display:flex;gap:7px}
+.chat-runtime-input-row input{min-width:0;flex:1;padding:9px 10px;border:1px solid #454545;border-radius:5px;background:#080808;color:#eee;font:inherit}
+.chat-runtime-input-row button,.chat-runtime-stop{padding:8px 12px;border:1px solid #555;border-radius:5px;background:#242424;color:#eee;font:inherit;cursor:pointer}
+.chat-runtime-input-row button:disabled,.chat-runtime-stop:disabled{opacity:.45;cursor:wait}
+.chat-runtime-stop{justify-self:start;padding:5px 9px;color:#f0aaaa}
