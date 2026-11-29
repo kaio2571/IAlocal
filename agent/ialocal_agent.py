@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -519,16 +519,9 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "")
     if not systemd_run or not runtime_dir or not Path(runtime_dir).is_dir():
         raise RuntimeError("python_runtime_unavailable")
-    runtime_workdir = Path(runtime_dir) / "ialocal-agent"
-    try:
-        runtime_workdir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if runtime_workdir.stat().st_uid != os.getuid():
-            raise RuntimeError("python_runtime_unavailable")
-        runtime_workdir.chmod(0o700)
-    except OSError as exc:
-        raise RuntimeError("python_runtime_unavailable") from exc
-
-    with tempfile.TemporaryDirectory(prefix="ialocal-run-", dir=runtime_workdir) as temporary:
+    # Keep the working directory outside XDG_RUNTIME_DIR: ProtectHome=yes
+    # also hides /run/user, so a unit cannot chdir into that tree.
+    with tempfile.TemporaryDirectory(prefix="ialocal-run-") as temporary:
         workdir = Path(temporary)
         script = workdir / "main.py"
         mpl_config = workdir / ".matplotlib"
@@ -594,11 +587,17 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
         stdout, stderr = result.stdout[-32768:], result.stderr[-32768:]
         output = (stdout + (("\\n" if stdout and stderr else "") + stderr))[-65536:]
         if result.returncode != 0 and not output.strip():
-            output = (
-                "O processo Python terminou sem produzir stdout ou stderr. "
-                f"Código de saída: {result.returncode}. "
-                "Isso pode indicar falha ao iniciar a unidade isolada; consulte o journal do usuário."
-            )
+            if result.returncode == 200:
+                output = (
+                    "O systemd não conseguiu acessar o diretório de trabalho da execução "
+                    "(status CHDIR/200). Verifique WorkingDirectory e as permissões do sandbox."
+                )
+            else:
+                output = (
+                    "A execução isolada terminou sem produzir stdout ou stderr. "
+                    f"Código de saída: {result.returncode}. "
+                    "Consulte o journal do usuário para identificar a falha do serviço."
+                )
         return {
             "success": result.returncode == 0,
             "timed_out": False,
