@@ -452,6 +452,25 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(json.loads(body)["output"], "hello\n")
         execute.assert_called_once_with("python", "print('hello')")
 
+    def test_runtime_execute_stream_uses_real_newline_between_json_events(self):
+        with mock.patch.object(agent, "execute_local_code", return_value={
+            "success": True, "timed_out": False, "exit_code": 0,
+            "stdout": "hello\\n", "stderr": "", "output": "hello\\n",
+        }):
+            status, headers, body = self.request("POST", "/v1/runtime/execute/stream", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"language": "python", "source": "print('hello')", "model": ""})
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type"), "application/x-ndjson; charset=utf-8")
+        lines = body.splitlines()
+        self.assertGreaterEqual(len(lines), 3)
+        events = [json.loads(line) for line in lines]
+        self.assertEqual(events[0]["type"], "status")
+        self.assertEqual(events[-1]["type"], "complete")
+        self.assertEqual(events[-1]["result"]["output"], "hello\\n")
+
     def test_health_requires_allowed_origin_and_client_header(self):
         status, headers, body = self.request("GET", "/health", {
             "Origin": agent.PUBLIC_ORIGIN,
