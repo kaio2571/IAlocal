@@ -973,7 +973,7 @@ function setupChat(){
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
-    send.disabled=busy||!ollamaOnline||!selected||!selected.ready||!input.value.trim();
+    send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||!input.value.trim();
     input.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready;
     select.disabled=busy||availableModels.length===0;
   }
