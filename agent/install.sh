@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-REPO_RAW="https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent"
+AGENT_SOURCE_REF="${IALOCAL_AGENT_SOURCE_REF:-main}"
+REPO_RAW="https://raw.githubusercontent.com/kaio2571/IAlocal/${AGENT_SOURCE_REF}/agent"
 OLLAMA_INSTALL_URL="https://ollama.com/install.sh"
 DATA_BASE="$(printenv XDG_DATA_HOME 2>/dev/null || true)"
 CONFIG_BASE="$(printenv XDG_CONFIG_HOME 2>/dev/null || true)"
@@ -27,6 +28,7 @@ python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1
 command -v curl >/dev/null 2>&1 || fail "curl não foi encontrado."
 command -v systemctl >/dev/null 2>&1 || fail "systemd não foi encontrado."
 systemctl --user show-environment >/dev/null 2>&1 || fail "O gerenciador systemd do usuário não está disponível nesta sessão."
+[[ "$AGENT_SOURCE_REF" =~ ^[A-Za-z0-9._/-]+$ && "$AGENT_SOURCE_REF" != *..* && "$AGENT_SOURCE_REF" != /* ]] || fail "IALOCAL_AGENT_SOURCE_REF inválida."
 
 # Install Ollama from its official installer only when the executable is absent.
 # The official installer may request administrator authorization and may create
