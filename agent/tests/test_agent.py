@@ -1,4 +1,5 @@
 import http.client
+import io
 import json
 import tempfile
 import threading
@@ -302,6 +303,42 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(result["eval_count"], 3)
 
 
+
+class RuntimeInputSessionTests(unittest.TestCase):
+    def test_runtime_input_writes_one_utf8_line_to_registered_session(self):
+        class FakeProcess:
+            def __init__(self):
+                self.stdin = io.BytesIO()
+            def poll(self):
+                return None
+        process = FakeProcess()
+        session_id = agent._register_runtime_session(process, "ialocal-code-test")
+        try:
+            self.assertTrue(agent.write_runtime_input(session_id, "ação 7"))
+            self.assertEqual(process.stdin.getvalue(), "ação 7\n".encode("utf-8"))
+        finally:
+            agent._unregister_runtime_session(session_id)
+
+    def test_runtime_input_rejects_oversized_or_unknown_sessions(self):
+        with self.assertRaises(ValueError):
+            agent.write_runtime_input("a" * 32, "x" * 4097)
+        self.assertFalse(agent.write_runtime_input("a" * 32, "entrada"))
+
+    def test_runtime_stop_targets_only_registered_transient_unit(self):
+        class FakeProcess:
+            stdin = io.BytesIO()
+            def poll(self):
+                return None
+            def terminate(self):
+                self.terminated = True
+        process = FakeProcess()
+        session_id = agent._register_runtime_session(process, "ialocal-code-safe123")
+        try:
+            with mock.patch.object(agent.subprocess, "run", return_value=mock.Mock(returncode=0)) as stop:
+                self.assertTrue(agent.stop_runtime_session(session_id))
+            self.assertEqual(stop.call_args.args[0], ["systemctl", "--user", "stop", "ialocal-code-safe123"])
+        finally:
+            agent._unregister_runtime_session(session_id)
 
 class LocalExecutionTests(unittest.TestCase):
     def test_python_execution_uses_restricted_systemd_sandbox(self):
