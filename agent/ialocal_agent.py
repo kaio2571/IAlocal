@@ -521,6 +521,11 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
             "--unit=" + unit,
         ]
         command.extend("--property=" + item for item in properties)
+        command.extend([
+            "--setenv=HOME=/nonexistent", "--setenv=PATH=/usr/bin:/bin",
+            "--setenv=LANG=C.UTF-8", "--setenv=PYTHONIOENCODING=utf-8",
+            "--setenv=PYTHONDONTWRITEBYTECODE=1", "--setenv=TMPDIR=" + str(workdir),
+        ])
         command.extend([sys.executable, "-I", "-S", str(script)])
         try:
             result = subprocess.run(
