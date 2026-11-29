@@ -1191,7 +1191,7 @@ function setupChat(){
       }else{
         renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
       }
-      article.append(meta,bubble);
+      article.appendChild(meta);
       if(item.role==="assistant"&&typeof item.thinking==="string"&&item.thinking.trim()){
         const details=document.createElement("details");
         details.className="chat-thinking-details";
@@ -1203,6 +1203,7 @@ function setupChat(){
         details.append(summary,reasoning);
         article.appendChild(details);
       }
+      article.appendChild(bubble);
       if(item.role==="assistant"&&item.validation){
         const validation=document.createElement("div");
         validation.className="chat-validation-note "+(item.validation.status==="failed"?"is-error":item.validation.status==="passed_with_warnings"?"is-warning":"is-ok");
