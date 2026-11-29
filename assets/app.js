@@ -1182,6 +1182,15 @@ function setupChat(){
         renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
       }
       article.append(meta,bubble);
+      if(item.role==="assistant"&&item.validation){
+        const validation=document.createElement("div");
+        validation.className="chat-validation-note "+(item.validation.status==="failed"?"is-error":item.validation.status==="passed_with_warnings"?"is-warning":"is-ok");
+        const findings=(item.validation.files||[]).flatMap(file=>(file.findings||[]).map(finding=>file.filename+": "+finding.code));
+        validation.textContent=(item.validation.status==="failed"?"Validação estática: erros encontrados":item.validation.status==="passed_with_warnings"?"Validação estática: pontos de atenção":"Validação estática: verificações aprovadas")+
+          (findings.length?" · "+findings.slice(0,6).join(" | "):"")+
+          " · A validação estática não substitui testes funcionais.";
+        article.appendChild(validation);
+      }
       if(item.eval_count){
         const metrics=document.createElement("div");
         metrics.className="chat-message-metrics";
