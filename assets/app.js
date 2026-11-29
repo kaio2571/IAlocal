@@ -56,33 +56,13 @@ const INVENTORY_KEY = "ialocal.inventory.v1";
 const CHAT_STATE_KEY = "ialocal.chat.v1";
 const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
 const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
+const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files";
 
-const CHAT_FILE_REPAIR_PROMPT = [
-  "Você é o gerador de arquivos do IAlocal.",
-  "O usuário solicitou um arquivo, programa ou projeto, mas a tentativa anterior não trouxe o código-fonte.",
-  "Gere agora o conteúdo real, completo e funcional. Não diga que o código está abaixo sem incluí-lo.",
-  "Responda obrigatoriamente com um ou mais blocos Markdown cercados por três crases.",
-  "Cada bloco deve começar com a linguagem e o nome, por exemplo: [[FENCE]]html filename=\"snake_game.html\".",
-  "Inclua todos os arquivos necessários, um bloco por arquivo, sem reticências, pseudocódigo ou placeholders.",
-  "Não use blocos math, latex, tex ou formula para código de programação.",
-  "Não afirme que salvou arquivos no computador: o navegador oferecerá o download após receber o código."
-].join("\n").replaceAll("[[FENCE]]",String.fromCharCode(96).repeat(3));
 function isChatFileCreationRequest(value){
   const text=String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
   const action=/\b(crie|criar|gere|gerar|faca|fazer|monte|montar|desenvolva|desenvolver|escreva|escrever|construa|construir|programe|programar|produza|produzir)\b/.test(text);
   const target=/\b(arquivo|codigo|programa|jogo|site|pagina|script|calculadora|aplicativo|app|ferramenta|projeto|html|python|javascript)\b/.test(text);
   return action&&target;
-}
-function hasChatDownloadableCodeBlock(value){
-  const source=String(value||"");
-  const pattern=/(?:^|\n)[ \t]{0,3}(\x60{3,}|\x7e{3,})([^\n]*)\n([\s\S]*?)\n[ \t]{0,3}\1[ \t]*(?=\n|$)/g;
-  let match;
-  while((match=pattern.exec(source))!==null){
-    const language=String(match[2]||"").trim().split(/\s+/)[0].toLowerCase();
-    if(CHAT_NON_FILE_CODE_LANGUAGES.has(language))continue;
-    if(String(match[3]||"").trim())return true;
-  }
-  return false;
 }
 const CHAT_SYSTEM_PROMPT = [
   "Você é o assistente local integrado ao IAlocal.",
@@ -447,7 +427,19 @@ function loadChatState(){
   try{
     const raw=safeGet(CHAT_STATE_KEY);
     const parsed=raw?JSON.parse(raw):null;
-    if(parsed&&Array.isArray(parsed.messages))return {model:parsed.model||"",messages:parsed.messages.filter(item=>item&&["user","assistant"].includes(item.role)&&typeof item.content==="string").slice(-40)};
+    if(parsed&&Array.isArray(parsed.messages)){
+      const messages=parsed.messages.filter(item=>item&&["user","assistant"].includes(item.role)&&typeof item.content==="string").slice(-40).map(item=>{
+        const normalized={role:item.role,content:item.content,model:item.model||"",eval_count:Number(item.eval_count)||0};
+        if(item.role==="assistant"&&Array.isArray(item.files)){
+          const files=item.files.filter(file=>file&&typeof file.filename==="string"&&typeof file.language==="string"&&typeof file.content==="string").slice(0,12);
+          const total=files.reduce((sum,file)=>sum+file.content.length,0);
+          if(files.length&&total<=1200000)normalized.files=files;
+        }
+        if(typeof item.summary==="string")normalized.summary=item.summary;
+        return normalized;
+      });
+      return {model:parsed.model||"",messages};
+    }
   }catch{}
   return {model:"",messages:[]};
 }
@@ -530,6 +522,66 @@ function downloadChatCodeFile(content,filename,mimeType){
   link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
+
+function renderGeneratedFiles(target,files,summary){
+  const intro=document.createElement("p");
+  intro.className="chat-files-summary";
+  intro.textContent=summary||"Arquivos prontos para baixar.";
+  target.appendChild(intro);
+  const group=document.createElement("div");
+  group.className="chat-generated-files";
+  files.forEach((file,index)=>{
+    const details=parseChatCodeInfo(file.language,index);
+    const filename=sanitizeChatFilename(file.filename,details.filename.split(".").pop(),index);
+    const card=document.createElement("section");
+    card.className="chat-generated-file";
+    const head=document.createElement("div");
+    head.className="chat-generated-file-head";
+    const meta=document.createElement("div");
+    meta.className="chat-generated-file-meta";
+    const icon=document.createElement("span");
+    icon.className="chat-generated-file-icon";
+    icon.setAttribute("aria-hidden","true");
+    icon.textContent="{}";
+    const nameBox=document.createElement("div");
+    nameBox.className="chat-generated-file-namebox";
+    const name=document.createElement("strong");
+    name.className="chat-generated-file-name";
+    name.textContent=filename;
+    const language=document.createElement("span");
+    language.className="chat-generated-file-language";
+    language.textContent=String(file.language||"text").toUpperCase()+" · "+(file.content.length.toLocaleString("pt-BR"))+" caracteres";
+    nameBox.append(name,language);
+    meta.append(icon,nameBox);
+    const button=document.createElement("button");
+    button.className="chat-code-download";
+    button.type="button";
+    button.textContent="Baixar arquivo";
+    button.setAttribute("aria-label","Baixar "+filename);
+    button.addEventListener("click",()=>{
+      downloadChatCodeFile(file.content,filename,details.mimeType);
+      button.textContent="Download iniciado";
+      button.disabled=true;
+      setTimeout(()=>{button.textContent="Baixar arquivo";button.disabled=false;},1500);
+    });
+    head.append(meta,button);
+    card.appendChild(head);
+    const preview=document.createElement("details");
+    preview.className="chat-code-preview";
+    const summaryNode=document.createElement("summary");
+    summaryNode.textContent="Visualizar código";
+    const pre=document.createElement("pre");
+    const code=document.createElement("code");
+    code.className="language-"+String(file.language||"text").toLowerCase();
+    code.textContent=file.content;
+    pre.appendChild(code);
+    preview.append(summaryNode,pre);
+    card.appendChild(preview);
+    group.appendChild(card);
+  });
+  target.appendChild(group);
+}
+
 function inferChatCodeDetails(code,pre,index){
   const explicitInfo=code.getAttribute("data-chat-code-info")||"";
   const languageClass=Array.from(code.classList).find(name=>name.startsWith("language-"))||"";
@@ -808,7 +860,11 @@ function setupChat(){
       meta.textContent=item.role==="user"?"Você":(item.model||state.model||"Modelo local");
       const bubble=document.createElement("div");
       bubble.className="chat-bubble";
-      renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
+      if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length){
+        renderGeneratedFiles(bubble,item.files,item.summary||item.content);
+      }else{
+        renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
+      }
       article.append(meta,bubble);
       if(item.eval_count){
         const metrics=document.createElement("div");
@@ -887,67 +943,74 @@ function setupChat(){
     saveChatState(state);renderMessages();input.value="";
     busy=true;updateSendState();sendLabel.textContent="Gerando…";
     setThinking(true);
-    setNotice("O modelo está pensando e elaborando uma resposta…");
+    const fileRequested=isChatFileCreationRequest(content);
+    setNotice(fileRequested
+      ?"Preparando uma geração estruturada de arquivos no Ollama local…"
+      :"O modelo está pensando e elaborando uma resposta…");
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),620000);
-    const fileRequested=isChatFileCreationRequest(content);
-    async function requestLocalChat(messages){
-      const response=await fetch(CHAT_URL,{
-        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
-        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-        targetAddressSpace:"loopback",signal:controller.signal,
-        body:JSON.stringify({model:selected.name,messages})
-      });
-      let result={};try{result=await response.json();}catch{}
+    async function readResponse(response){
+      let result={};
+      try{result=await response.json();}catch{}
       if(!response.ok){
         const errors={
           ollama_unavailable:"O Ollama parou de responder. Inicie o runtime e tente novamente.",
           ollama_model_not_available:"O modelo não está mais disponível no Ollama. Atualize a lista de modelos.",
           invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
-          ollama_generation_failed:"O Ollama não conseguiu gerar uma resposta. Verifique os logs do Ollama."
+          invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
+          ollama_file_generation_failed:"O Ollama não conseguiu gerar os arquivos estruturados. Tente novamente ou peça um arquivo menor.",
+          method_not_allowed:"O IAlocal Agent precisa ser atualizado para a versão 0.6.0 para gerar arquivos estruturados.",
+          file_generation_failed:"O agente local não conseguiu montar os arquivos. Verifique os logs do IAlocal Agent."
         };
         throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
       }
-      if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
       return result;
     }
     try{
-      const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
-      let result=await requestLocalChat(conversation);
-      let finalContent=result.content;
-      let totalEvalCount=Number(result.eval_count)||0;
-      let finalNotice="Resposta concluída";
-      if(fileRequested&&!hasChatDownloadableCodeBlock(finalContent)){
-        setNotice("O modelo descreveu o arquivo, mas não entregou o código. Solicitando automaticamente o conteúdo completo…");
-        try{
-          const retry=await requestLocalChat([
-            {role:"system",content:CHAT_FILE_REPAIR_PROMPT},
-            {role:"user",content:
-              "PEDIDO ORIGINAL DO USUÁRIO:\n"+content.slice(0,110000)+
-              "\n\nRESPOSTA ANTERIOR DO MODELO (não continha um bloco de código):\n"+finalContent.slice(0,6000)+
-              "\n\nAgora gere o arquivo solicitado com o conteúdo-fonte completo em blocos de código Markdown identificados pela linguagem e filename. Não responda com uma explicação; entregue o código real."}
-          ]);
-          totalEvalCount+=Number(retry.eval_count)||0;
-          if(hasChatDownloadableCodeBlock(retry.content)){
-            finalContent=retry.content;
-            finalNotice="Arquivo(s) gerado(s) pelo modelo";
-          }else{
-            finalNotice="O modelo ainda não entregou um bloco de código. Peça explicitamente o conteúdo-fonte completo.";
-          }
-        }catch(retryError){
-          if(retryError.name==="AbortError")throw retryError;
-          finalNotice="O modelo não concluiu a geração do arquivo: "+(retryError.message||"falha na segunda tentativa");
-        }
+      if(fileRequested){
+        const response=await fetch(CHAT_FILES_URL,{
+          method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+          targetAddressSpace:"loopback",signal:controller.signal,
+          body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))})
+        });
+        const result=await readResponse(response);
+        if(!Array.isArray(result.files)||!result.files.length||result.files.length>12)throw new Error("O agente retornou uma estrutura de arquivos inválida.");
+        const files=result.files.filter(file=>
+          file&&typeof file.filename==="string"&&typeof file.language==="string"&&
+          typeof file.content==="string"&&file.content.trim()
+        );
+        if(files.length!==result.files.length)throw new Error("Um dos arquivos retornados veio sem conteúdo.");
+        const assistant={
+          role:"assistant",
+          content:result.summary||String(files.length)+" arquivo(s) gerado(s).",
+          summary:result.summary||"",
+          files,
+          model:selected.name,
+          eval_count:result.eval_count||0
+        };
+        state.messages.push(assistant);
+        state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
+        setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+(result.eval_count||0)+" tokens.");
+      }else{
+        const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
+        const response=await fetch(CHAT_URL,{
+          method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+          targetAddressSpace:"loopback",signal:controller.signal,
+          body:JSON.stringify({model:selected.name,messages:conversation})
+        });
+        const result=await readResponse(response);
+        if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
+        state.messages.push({role:"assistant",content:result.content,model:selected.name,eval_count:result.eval_count||0});
+        state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
+        setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
       }
-      setThinking(false);
-      state.messages.push({role:"assistant",content:finalContent,model:selected.name,eval_count:totalEvalCount});
-      state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
-      setNotice(finalNotice+(totalEvalCount?" · "+totalEvalCount+" tokens gerados":"")+".");
     }catch(error){
       setThinking(false);
       state.messages.pop();saveChatState(state);renderMessages();input.value=content;
       if(error.name==="AbortError")setNotice("A geração excedeu o limite de dez minutos. A mensagem foi mantida para nova tentativa.");
-      else setNotice("Não foi possível concluir a conversa: "+(error.message||"erro de conexão"));
+      else setNotice("Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
     }finally{
       setThinking(false);
       clearTimeout(timeout);busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
