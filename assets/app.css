@@ -163,3 +163,52 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   footer{display:block}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important}}
+
+/* Local chat */
+.chat-panel{display:flex;flex-direction:column;min-height:580px;border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}
+.chat-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 17px;border-bottom:1px solid var(--line-soft);background:#0d0d0d}
+.chat-model-control{display:flex;align-items:center;gap:9px;min-width:0}
+.chat-model-control label{color:var(--muted);font-size:.68rem;white-space:nowrap}
+.chat-select{width:min(300px,42vw);min-height:34px;padding:0 10px;border:1px solid #3a3a3a;border-radius:4px;background:#111;color:#eee;font:inherit;font-size:.72rem}
+.chat-refresh{width:33px;height:33px;display:grid;place-items:center;border:1px solid #3a3a3a;border-radius:4px;background:transparent;color:#ccc;cursor:pointer}
+.chat-refresh:hover{background:#202020;color:#fff}
+.chat-refresh svg{width:16px;height:16px}
+.chat-messages{display:flex;flex:1;flex-direction:column;gap:20px;min-height:380px;max-height:calc(100vh - 360px);overflow:auto;padding:25px clamp(16px,4vw,48px);scroll-behavior:smooth}
+.chat-welcome{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;min-height:330px;text-align:center;color:var(--muted)}
+.chat-welcome-icon{width:46px;height:46px;display:grid;place-items:center;margin-bottom:16px;border:1px solid #383838;border-radius:50%;color:#eee}
+.chat-welcome-icon svg{width:22px;height:22px}
+.chat-welcome h2{color:#eee;font-size:1.05rem}
+.chat-welcome p{max-width:340px;margin:8px 0 0;color:var(--dim);font-size:.75rem;line-height:1.6}
+.chat-message{display:flex;flex-direction:column;gap:7px;max-width:min(82%,760px)}
+.chat-message.user{align-self:flex-end;align-items:flex-end}
+.chat-message.assistant{align-self:flex-start;align-items:flex-start}
+.chat-message-meta{color:var(--dim);font-size:.63rem}
+.chat-bubble{padding:13px 15px;border:1px solid #2d2d2d;border-radius:8px;background:#171717;color:#eee;font-size:.81rem;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat-message.user .chat-bubble{background:#202020;border-color:#3a3a3a}
+.chat-message-metrics{color:var(--dim);font-size:.6rem}
+.chat-composer{display:flex;align-items:flex-end;gap:10px;margin:0 17px 12px;padding:10px;border:1px solid #383838;border-radius:7px;background:#0b0b0b}
+.chat-composer textarea{display:block;flex:1;min-width:0;max-height:180px;min-height:42px;resize:vertical;padding:11px 8px;border:0;outline:0;background:transparent;color:#eee;font:inherit;font-size:.8rem;line-height:1.5}
+.chat-composer textarea::placeholder{color:#696969}
+.chat-send{min-height:37px;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 13px;border:1px solid #fff;border-radius:4px;background:#fff;color:#000;font-size:.7rem;font-weight:700;cursor:pointer}
+.chat-send:hover:not(:disabled){background:#ddd}
+.chat-send:disabled{border-color:#333;background:#222;color:#666;cursor:not-allowed}
+.chat-send svg{width:15px;height:15px}
+.chat-footnote{padding:0 18px 14px;color:var(--dim);font-size:.61rem;line-height:1.5}
+.chat-info{margin-top:16px}
+.chat-info code{padding:2px 5px;border:1px solid var(--line);border-radius:3px;color:#ddd;font-size:.67rem}
+.chat-refresh:disabled{opacity:.4;cursor:wait}
+@media(max-width:780px){
+  .chat-panel{min-height:540px}
+  .chat-messages{max-height:calc(100vh - 330px);min-height:330px;padding:18px 14px}
+  .chat-message{max-width:94%}
+  .chat-toolbar{align-items:flex-start;flex-direction:column}
+}
+@media(max-width:560px){
+  .chat-model-control{width:100%}
+  .chat-select{flex:1;min-width:0;width:auto}
+  .chat-composer{margin-left:10px;margin-right:10px}
+  .chat-send{padding:0 10px}
+  .chat-send span:last-child{display:none}
+  .chat-messages{min-height:300px;max-height:calc(100vh - 340px)}
+  .chat-panel{min-height:500px}
+}

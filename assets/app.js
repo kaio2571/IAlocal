@@ -8,6 +8,9 @@ const LUCIDE_PATHS = {
   monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
   "hard-drive": '<path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 00-.212.896V18a2 2 0 002 2h16a2 2 0 002-2v-5.527a2 2 0 00-.212-.896L18.55 5.11A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/>',
   code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+  "message-circle": '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  "refresh-cw": '<path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.64 9A8 8 0 0 1 19.07 5.93L20 7"/><path d="M4 17l.93 1.07A8 8 0 0 0 18.36 15"/>',
+  "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   "panel-left-close": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
   "panel-left-open": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
   menu: '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
@@ -26,7 +29,8 @@ const NAV_ICONS = {
   executors: "cpu",
   hardware: "monitor",
   storage: "hard-drive",
-  software: "code"
+  software: "code",
+  chat: "message-circle"
 };
 function renderNavigationIcons() {
   document.querySelectorAll("[data-page-link]").forEach(link => {
@@ -44,6 +48,9 @@ const AGENT_URL = "http://127.0.0.1:47653/v1/inventory";
 const UNINSTALL_URL = "http://127.0.0.1:47653/v1/models/uninstall";
 const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash";
 const INVENTORY_KEY = "ialocal.inventory.v1";
+const CHAT_STATE_KEY = "ialocal.chat.v1";
+const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
+const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
 const COLLAPSE_KEY = "ialocal.sidebar.collapsed";
 const API_CHECKS = [
   {name:"Ollama",base:"http://127.0.0.1:11434",endpoint:"/api/tags",parse:data=>(data.models||[]).map(m=>({name:m.name||m.model||"Modelo sem nome"}))},
@@ -60,7 +67,8 @@ const titles = {
   executors:["Executores","Ferramentas de execução","Veja quais runtimes e ferramentas estão instalados ou ativos."],
   hardware:["Hardware","Recursos do computador","Processador, memória e aceleradores gráficos detectados localmente."],
   storage:["Armazenamento","Discos e modelos","Veja os discos encontrados e onde os modelos estão armazenados."],
-  software:["Software","Bibliotecas e ambiente","Bibliotecas Python e informações técnicas reconhecidas pelo agente."]
+  software:["Software","Bibliotecas e ambiente","Bibliotecas Python e informações técnicas reconhecidas pelo agente."],
+  chat:["Chat","Conversa local","Converse diretamente com os modelos servidos pelo Ollama neste computador."]
 };
 function safeGet(key){try{return sessionStorage.getItem(key);}catch{return null;}}
 function safeSet(key,value){try{sessionStorage.setItem(key,value);}catch{}}
@@ -390,6 +398,165 @@ function setupCopyButton(){
     try{await navigator.clipboard.writeText(INSTALL_COMMAND);button.textContent="Copiado";}catch{button.textContent="Copie o comando acima";}
   });
 }
+function loadChatState(){
+  try{
+    const raw=safeGet(CHAT_STATE_KEY);
+    const parsed=raw?JSON.parse(raw):null;
+    if(parsed&&Array.isArray(parsed.messages))return {model:parsed.model||"",messages:parsed.messages.filter(item=>item&&["user","assistant"].includes(item.role)&&typeof item.content==="string").slice(-40)};
+  }catch{}
+  return {model:"",messages:[]};
+}
+function saveChatState(state){safeSet(CHAT_STATE_KEY,JSON.stringify({model:state.model,messages:state.messages.slice(-40)}));}
+function setupChat(){
+  const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel");
+  if(!select||!form||!input||!send||!messagesNode)return;
+  const state=loadChatState();
+  let availableModels=[],ollamaOnline=false,busy=false;
+  function setNotice(message){notice.textContent=message||"";}
+  function updateSendState(){
+    const selected=availableModels.find(item=>item.name===select.value);
+    send.disabled=busy||!ollamaOnline||!selected||!selected.ready||!input.value.trim();
+    input.disabled=busy||!ollamaOnline||!selected||!selected.ready;
+    select.disabled=busy||availableModels.length===0;
+  }
+  function renderMessages(){
+    messagesNode.replaceChildren();
+    if(!state.messages.length){
+      const welcome=document.createElement("div");
+      welcome.className="chat-welcome";
+      welcome.innerHTML='<span class="chat-welcome-icon">'+lucideSvg("message-circle")+'</span><h2>Comece uma conversa</h2><p>Escolha um modelo local e envie sua primeira mensagem.</p>';
+      messagesNode.appendChild(welcome);
+      return;
+    }
+    for(const item of state.messages){
+      const article=document.createElement("article");
+      article.className="chat-message "+item.role;
+      const meta=document.createElement("div");
+      meta.className="chat-message-meta";
+      meta.textContent=item.role==="user"?"Você":(item.model||state.model||"Modelo local");
+      const bubble=document.createElement("div");
+      bubble.className="chat-bubble";
+      bubble.textContent=item.content;
+      article.append(meta,bubble);
+      if(item.eval_count){
+        const metrics=document.createElement("div");
+        metrics.className="chat-message-metrics";
+        metrics.textContent=item.eval_count+" tokens gerados";
+        article.appendChild(metrics);
+      }
+      messagesNode.appendChild(article);
+    }
+    messagesNode.scrollTop=messagesNode.scrollHeight;
+  }
+  async function loadModels(){
+    refresh.disabled=true;
+    runtime.className="status";
+    runtime.textContent="Verificando Ollama";
+    setNotice("Consultando modelos disponíveis no computador…");
+    try{
+      const response=await fetch(CHAT_MODELS_URL,{
+        method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+      availableModels=Array.isArray(data.models)?data.models:[];
+      ollamaOnline=Boolean(data.online);
+      setAgentStatus(true,data.agent?.version||"","Linux");
+      select.replaceChildren();
+      if(availableModels.length){
+        for(const item of availableModels){
+          const option=document.createElement("option");
+          option.value=item.name;
+          option.textContent=item.name+(item.ready?"":" · indisponível");
+          select.appendChild(option);
+        }
+        const preferred=availableModels.find(item=>item.name==="qwen3.5:9b"&&item.ready)||
+          availableModels.find(item=>item.ready)||availableModels[0];
+        state.model=availableModels.some(item=>item.name===state.model)?state.model:preferred.name;
+        select.value=state.model;
+      }else{
+        const option=document.createElement("option");
+        option.value="";option.textContent="Nenhum modelo Ollama encontrado";
+        select.appendChild(option);state.model="";
+      }
+      runtime.className="status "+(ollamaOnline?"ok":"warn");
+      runtime.textContent=ollamaOnline?"Ollama conectado":"Ollama offline";
+      if(!ollamaOnline){
+        setNotice("O agente está conectado, mas o Ollama não está respondendo. Inicie ollama serve no computador e atualize os modelos.");
+      }else if(!availableModels.length){
+        setNotice("O Ollama está ativo, mas não há modelos instalados para conversar. Baixe um modelo com ollama pull e atualize a lista.");
+      }else{
+        setNotice("Conectado ao Ollama local. As mensagens não passam por serviços externos.");
+      }
+      saveChatState(state);
+    }catch(error){
+      ollamaOnline=false;availableModels=[];
+      select.replaceChildren();
+      const option=document.createElement("option");
+      option.value="";option.textContent="Agente local indisponível";select.appendChild(option);
+      runtime.className="status warn";runtime.textContent="Agente offline";
+      setAgentStatus(false,"","","Agente offline");
+      setNotice("Não foi possível conectar ao IAlocal Agent. Atualize ou inicie o agente local antes de conversar. ("+(error.message||"erro de conexão")+")");
+    }finally{
+      refresh.disabled=false;updateSendState();
+    }
+  }
+  async function sendMessage(){
+    const content=input.value.trim();
+    if(!content||busy)return;
+    const selected=availableModels.find(item=>item.name===select.value);
+    if(!ollamaOnline||!selected||!selected.ready){
+      setNotice("Selecione um modelo disponível e verifique se o Ollama está em execução.");return;
+    }
+    state.model=selected.name;
+    state.messages.push({role:"user",content});
+    state.messages=state.messages.slice(-40);
+    saveChatState(state);renderMessages();input.value="";
+    busy=true;updateSendState();sendLabel.textContent="Gerando…";
+    setNotice("O modelo está elaborando uma resposta…");
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),300000);
+    try{
+      const response=await fetch(CHAT_URL,{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",signal:controller.signal,
+        body:JSON.stringify({model:selected.name,messages:state.messages.slice(-40).map(item=>({role:item.role,content:item.content}))})
+      });
+      let result={};try{result=await response.json();}catch{}
+      if(!response.ok){
+        const errors={
+          ollama_unavailable:"O Ollama parou de responder. Inicie ollama serve e tente novamente.",
+          ollama_model_not_available:"O modelo não está mais disponível no Ollama. Atualize a lista de modelos.",
+          invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
+          ollama_generation_failed:"O Ollama não conseguiu gerar uma resposta. Verifique os logs do Ollama."
+        };
+        throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
+      }
+      if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
+      state.messages.push({role:"assistant",content:result.content,model:selected.name,eval_count:result.eval_count||0});
+      state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
+      setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
+    }catch(error){
+      state.messages.pop();saveChatState(state);renderMessages();input.value=content;
+      if(error.name==="AbortError")setNotice("A geração excedeu o limite de cinco minutos. A mensagem foi mantida para nova tentativa.");
+      else setNotice("Não foi possível concluir a conversa: "+(error.message||"erro de conexão"));
+    }finally{
+      clearTimeout(timeout);busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
+    }
+  }
+  form.addEventListener("submit",event=>{event.preventDefault();sendMessage();});
+  input.addEventListener("input",updateSendState);
+  input.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();if(!send.disabled)sendMessage();}});
+  select.addEventListener("change",()=>{state.model=select.value;saveChatState(state);updateSendState();});
+  refresh.addEventListener("click",loadModels);
+  newButton.addEventListener("click",()=>{
+    if(busy)return;
+    state.messages=[];saveChatState(state);renderMessages();
+    setNotice("Nova conversa iniciada. O histórico anterior foi removido desta sessão.");input.focus();
+  });
+  renderMessages();loadModels();
+}
 function initialize(){
   renderNavigationIcons();
   const title=titles[page]||titles.home;
@@ -401,6 +568,7 @@ function initialize(){
   const crumb=$("breadcrumbCurrent");if(crumb)crumb.textContent=title[0];
   document.title="IAlocal — "+title[0];
   setupSidebar();setupCopyButton();
+  if(page==="chat"){setupChat();return;}
   const payload=getInventory();
   if(page==="home"){setupHome(payload);return;}
   if(payload&&payload.mode==="agent"){
