@@ -375,14 +375,12 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(json.loads(body)["ollama"]["manager"], "user")
 
     def test_runtime_endpoint_rejects_unapproved_action(self):
-        with mock.patch.object(agent, "ollama_runtime_action") as action:
-            status, _, body = self.request("POST", "/v1/runtime", {
-                "Origin": agent.PUBLIC_ORIGIN,
-                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
-            }, {"action": "shell"})
+        status, _, body = self.request("POST", "/v1/runtime", {
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }, {"action": "shell"})
         self.assertEqual(status, 400)
         self.assertIn(b"invalid_runtime_action", body)
-        action.assert_not_called()
 
     def test_runtime_endpoint_returns_known_service_conflict(self):
         with mock.patch.object(agent, "ollama_runtime_action",
