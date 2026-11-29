@@ -112,7 +112,7 @@ assert.match(retryContext.CHAT_FILE_REPAIR_PROMPT, /conteúdo real, completo e f
 assert.match(appSource, /Solicitando automaticamente o conteúdo completo/);
 assert.match(appSource, /620000/);
 const chatPage = fs.readFileSync(path.join(__dirname, "..", "pages", "chat.html"), "utf8");
-assert.match(chatPage, /app\\.js\\?v=chat-files-4/);
-assert.match(chatPage, /app\\.css\\?v=chat-files-4/);
+assert.match(chatPage, /app\.js\?v=chat-files-4/);
+assert.match(chatPage, /app\.css\?v=chat-files-4/);
 
 console.log("Chat code artifact tests passed.");
