@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.9.3"
+VERSION = "0.9.4"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -539,6 +539,20 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
         script.write_text(source, encoding="utf-8")
         script.chmod(0o600)
         unit = "ialocal-code-" + uuid.uuid4().hex[:12]
+        # InaccessiblePaths is applied by systemd's mount namespace setup.
+        # A missing optional socket/directory makes the whole unit fail with
+        # 226/NAMESPACE, so only pass paths present on this host.
+        inaccessible_candidates = [
+            Path("/home"),
+            Path("/root"),
+            *(Path(runtime_dir) / item for item in (
+                "bus", "systemd/private", "gnupg", "keyring", "pulse",
+                "pipewire-0", "wayland-0"
+            )),
+            Path("/run/dbus/system_bus_socket"),
+        ]
+        inaccessible_paths = [str(path) for path in inaccessible_candidates if path.exists()]
+
         properties = [
             "RuntimeMaxSec=8s",
             "MemoryMax=256M",
@@ -559,9 +573,7 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
             "ProtectProc=invisible",
             "ProcSubset=pid",
             "RestrictAddressFamilies=AF_UNIX",
-            "InaccessiblePaths=/home /root " + " ".join(str(Path(runtime_dir) / item) for item in (
-                "bus", "systemd/private", "gnupg", "keyring", "pulse", "pipewire-0", "wayland-0"
-            )) + " /run/dbus/system_bus_socket",
+            "InaccessiblePaths=" + " ".join(inaccessible_paths),
             "RestrictSUIDSGID=yes",
             "LockPersonality=yes",
             "WorkingDirectory=" + str(workdir),
