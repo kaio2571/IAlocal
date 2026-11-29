@@ -1,6 +1,7 @@
 """Private Python dependency environments for IAlocal."""
 from __future__ import annotations
 import ast
+import ctypes
 import importlib.util
 import os
 import re
@@ -38,8 +39,14 @@ def inspect_source(source: str, runtime_dir: str) -> dict[str, Any]:
         if name in getattr(sys, "stdlib_module_names", set()):
             continue
         try:
-            if importlib.util.find_spec(name) is None:
+            spec = importlib.util.find_spec(name)
+            if spec is None:
                 missing.append(name)
+            elif name == "tkinter":
+                try:
+                    ctypes.CDLL("libtk8.6.so")
+                except OSError:
+                    missing.append(name)
         except (ImportError, ValueError, ModuleNotFoundError):
             missing.append(name)
     pip, system, unknown = set(), [], []
