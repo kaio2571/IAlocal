@@ -31,6 +31,8 @@ jobs:
         run: node tests/chat-math-normalization.test.cjs
       - name: Test chat code artifacts
         run: node tests/chat-code-artifacts.test.cjs
+      - name: Test structured file generation
+        run: node tests/chat-structured-files.test.cjs
       - name: Compile agent
         run: python -m py_compile agent/ialocal_agent.py
       - name: Run unit and security tests
