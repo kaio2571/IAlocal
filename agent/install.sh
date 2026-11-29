@@ -43,7 +43,7 @@ curl --fail --silent --show-error --location \
   --proto '=https' --tlsv1.2 \
   "$REPO_RAW/ialocal_agent.py" -o "$TMP_FILE"
 
-python3 -m py_compile "$TMP_FILE"
+python3 -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$TMP_FILE"
 install -m 0644 "$TMP_FILE" "$AGENT_FILE"
 
 cat > "$SERVICE_FILE" <<EOF

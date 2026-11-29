@@ -160,7 +160,7 @@ const results = $("results"), summary = $("summary"), state = $("scanState"), sc
 function formatBytes(value){if(!Number.isFinite(Number(value))||Number(value)<=0)return "—";let n=Number(value),u=["B","KB","MB","GB","TB"],i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(i>=3?2:1)+" "+u[i];}
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);}
 async function inspectAgent(){
-  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),9000);
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),25000);
   try{
     const response=await fetch(AGENT_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback",signal:controller.signal});
     if(!response.ok)throw new Error("Agente respondeu HTTP "+response.status);
