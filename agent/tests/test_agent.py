@@ -455,7 +455,7 @@ class HttpSecurityTests(unittest.TestCase):
     def test_runtime_execute_stream_uses_real_newline_between_json_events(self):
         with mock.patch.object(agent, "execute_local_code", return_value={
             "success": True, "timed_out": False, "exit_code": 0,
-            "stdout": "hello\\n", "stderr": "", "output": "hello\\n",
+            "stdout": "hello\n", "stderr": "", "output": "hello\n",
         }):
             status, headers, body = self.request("POST", "/v1/runtime/execute/stream", {
                 "Host": f"{agent.HOST}:{self.port}",
@@ -469,7 +469,7 @@ class HttpSecurityTests(unittest.TestCase):
         events = [json.loads(line) for line in lines]
         self.assertEqual(events[0]["type"], "status")
         self.assertEqual(events[-1]["type"], "complete")
-        self.assertEqual(events[-1]["result"]["output"], "hello\\n")
+        self.assertEqual(events[-1]["result"]["output"], "hello\n")
 
     def test_health_requires_allowed_origin_and_client_header(self):
         status, headers, body = self.request("GET", "/health", {
