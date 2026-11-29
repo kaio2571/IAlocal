@@ -228,7 +228,7 @@ class OllamaChatTests(unittest.TestCase):
 
 
     def test_chat_files_reports_context_length_truncation(self):
-        payload = {"message": {"role": "assistant", "content": "{\\"summary\\":\\"partial\\",\\"files\\":["}, "done": True, "done_reason": "length"}
+        payload = {"message": {"role": "assistant", "content": "partial"}, "done": True, "done_reason": "length"}
         class FakeResponse:
             def __enter__(self): return self
             def __exit__(self, *args): return False
