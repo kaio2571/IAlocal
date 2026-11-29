@@ -397,6 +397,13 @@ class LocalExecutionTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 agent.execute_local_code("python", "print('hello')")
 
+    def test_streamed_python_execution_uses_stream_process_return_code(self):
+        import inspect
+        implementation = inspect.getsource(agent.execute_local_code)
+        self.assertIn('"success": returncode == 0', implementation)
+        self.assertIn('"exit_code": returncode', implementation)
+        self.assertNotIn('"success": result.returncode == 0', implementation)
+
     def test_python_execution_timeout_is_reported(self):
         import subprocess
         with tempfile.TemporaryDirectory() as runtime_dir, \
@@ -470,6 +477,25 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(events[0]["type"], "status")
         self.assertEqual(events[-1]["type"], "complete")
         self.assertEqual(events[-1]["result"]["output"], "hello\n")
+
+    def test_runtime_stream_does_not_auto_repair_eof_from_interactive_input(self):
+        with mock.patch.object(agent, "execute_local_code", return_value={
+            "success": False, "timed_out": False, "exit_code": 1,
+            "stdout": "", "stderr": "EOFError: EOF when reading a line",
+            "output": "EOFError: EOF when reading a line",
+        }) as execute, mock.patch.object(agent, "repair_python_after_error") as repair:
+            status, _, body = self.request("POST", "/v1/runtime/execute/stream", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"language": "python", "source": "input()", "model": "qwen3.5:9b"})
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in body.splitlines()]
+        result = next(event["result"] for event in events if event["type"] == "complete")
+        self.assertTrue(result["interactive_input_required"])
+        self.assertFalse(result["repair"]["attempted"])
+        repair.assert_not_called()
+        execute.assert_called_once()
 
     def test_health_requires_allowed_origin_and_client_header(self):
         status, headers, body = self.request("GET", "/health", {
