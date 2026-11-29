@@ -1163,6 +1163,23 @@ function setupChat(){
     cognitiveCurrent=key;cognitiveEvents.push({label,detail,kind});cognitiveEvents=cognitiveEvents.slice(-12);
     renderCognitivePanel();messagesNode.scrollTop=messagesNode.scrollHeight;
   }
+  function updateCognitiveProgress(label,detail=""){
+    if(!cognitivePanel)return;
+    const last=cognitiveEvents[cognitiveEvents.length-1];
+    if(last&&last.label===label&&last.kind==="active"){
+      last.detail=detail;
+      cognitiveCurrent=label+"|"+detail;
+      const list=cognitivePanel.querySelector(".chat-cognitive-steps");
+      const item=list&&list.lastElementChild;
+      if(item){
+        let detailNode=item.querySelector("span");
+        if(!detailNode){detailNode=document.createElement("span");item.appendChild(detailNode);}
+        detailNode.textContent=detail;
+      }
+      return;
+    }
+    setCognitiveStatus(label,detail,"active");
+  }
   function finishCognitivePanel(label,detail="",kind="done"){
     setCognitiveStatus(label,detail,kind);
     if(cognitivePanel){const details=cognitivePanel.querySelector("details");if(details)details.open=false;}
@@ -1462,7 +1479,7 @@ function setupChat(){
           if(event.type==="progress"){
             streamedChars=Number(event.received_chars||0);
             setThinking(true,"Recebendo a estrutura dos arquivos · "+streamedChars.toLocaleString("pt-BR")+" caracteres");
-            setCognitiveStatus("Recebendo arquivos",streamedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama.","active");
+            updateCognitiveProgress("Recebendo arquivos",streamedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama.");
             setNotice("Ollama está produzindo a estrutura dos arquivos. O conteúdo será validado antes de aparecer.");
           }
         });
