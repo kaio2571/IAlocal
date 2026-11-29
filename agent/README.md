@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.3.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.4.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -32,6 +32,8 @@ Depois abra o site, clique em **Examinar meu computador** e conceda a permissão
 - Bind: `127.0.0.1:47653` (não escuta na rede LAN)
 - `GET /health`
 - `GET /v1/inventory`
+- `GET /v1/chat/models` lista modelos Ollama encontrados e indica se o runtime está ativo.
+- `POST /v1/chat` encaminha mensagens limitadas ao modelo Ollama instalado, sem acessar serviços remotos.
 - `OPTIONS` para CORS preflight
 - `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
   - Ollama: remove o modelo e blobs que não sejam compartilhados.
@@ -43,6 +45,10 @@ O servidor exige `Origin: https://kaio2571.github.io`, `Host` local esperado e o
 
 O navegador deve iniciar a conexão após uma ação explícita do usuário. A página usa `targetAddressSpace: "loopback"` para navegadores Chromium que aplicam Local Network Access. O navegador ainda pode mostrar um pedido de permissão; isso é comportamento de segurança esperado.
 
+## Chat local
+
+A página Chat usa somente modelos servidos pelo Ollama neste computador. O agente encaminha as mensagens para `http://127.0.0.1:11434/api/chat` em loopback. O Ollama precisa estar instalado, ativo e com pelo menos um modelo baixado. Se estiver parado, inicie-o localmente com `ollama serve` e atualize a lista no Chat. A conversa fica na sessão atual do navegador; não é enviada ao GitHub Pages.
+
 ## Privacidade e segurança
 
 - O agente vincula o servidor somente a `127.0.0.1`.
@@ -53,6 +59,8 @@ O navegador deve iniciar a conexão após uma ação explícita do usuário. A p
 - Ollama: remove manifests e blobs exclusivos; blobs compartilhados são preservados.
 - Hugging Face: remove somente a pasta de cache `models--org--repo` selecionada dentro de uma raiz conhecida.
 - Arquivos genéricos: remove somente o arquivo de pesos identificado, sem aceitar caminhos do navegador; metadados e arquivos vizinhos são mantidos.
+- O chat aceita somente nomes exatos de modelos anunciados pelo Ollama local, até 40 mensagens com papéis `system`, `user` e `assistant`, com limite total de 512 KiB por requisição.
+- O agente encaminha a conversa exclusivamente para `127.0.0.1:11434/api/chat`; não aceita URLs, comandos, ferramentas ou destinos de rede informados pelo navegador.
 - A API não oferece terminal remoto, comandos arbitrários, upload ou exclusão de caminhos arbitrários.
 - Caminhos e nomes dos modelos podem aparecer na página local; feche a página se não quiser exibi-los na tela.
 
@@ -84,4 +92,4 @@ A desinstalação remove somente o agente e a unidade systemd. Não remove model
 
 ## Estado
 
-Preview técnico 0.2.0. Linux é a primeira plataforma. A remoção pelo site cobre Ollama, caches Hugging Face e arquivos de pesos encontrados em diretórios reconhecidos. Instaladores Windows/macOS e detecção de diretórios personalizados com configuração explícita ainda serão desenvolvidos.
+Preview técnico 0.4.0. Linux é a primeira plataforma. A remoção pelo site cobre Ollama, caches Hugging Face e arquivos de pesos encontrados em diretórios reconhecidos. Instaladores Windows/macOS e detecção de diretórios personalizados com configuração explícita ainda serão desenvolvidos.

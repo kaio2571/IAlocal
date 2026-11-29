@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -197,6 +197,119 @@ def _ollama_api() -> tuple[list[dict[str, Any]], bool]:
         })
     return models, True
 
+
+
+
+def ollama_chat_models() -> dict[str, Any]:
+    """Return locally detected Ollama models and whether the runtime is reachable."""
+    inventory = collect_inventory()
+    api_models, online = _ollama_api()
+    runtime_names = {str(item.get("name") or "") for item in api_models}
+    by_name: dict[str, dict[str, Any]] = {}
+    for item in inventory.get("models", []):
+        if not str(item.get("source") or "").startswith("ollama"):
+            continue
+        name = str(item.get("name") or "")
+        if name:
+            by_name[name] = {
+                "name": name,
+                "size_bytes": int(item.get("size_bytes") or 0),
+                "family": str(item.get("family") or ""),
+                "ready": online and name in runtime_names,
+            }
+    for item in api_models:
+        name = str(item.get("name") or "")
+        if name:
+            by_name[name] = {
+                "name": name,
+                "size_bytes": int(item.get("size_bytes") or 0),
+                "family": str(item.get("family") or ""),
+                "ready": online,
+            }
+    models = sorted(by_name.values(), key=lambda item: item["name"].lower())
+    return {
+        "online": online,
+        "models": models,
+        "agent": {"name": "IAlocal Agent", "version": VERSION, "platform": platform.platform()},
+    }
+
+
+def ollama_chat(model: str, messages: list[dict[str, str]]) -> dict[str, Any]:
+    """Generate a local chat response through the user's Ollama runtime."""
+    if not isinstance(model, str) or not model or len(model) > 200:
+        raise ValueError("invalid_model")
+    if not isinstance(messages, list) or not 1 <= len(messages) <= 40:
+        raise ValueError("invalid_messages")
+
+    normalized: list[dict[str, str]] = []
+    total_bytes = 0
+    for message in messages:
+        if not isinstance(message, dict):
+            raise ValueError("invalid_message")
+        role = message.get("role")
+        content = message.get("content")
+        if role not in {"system", "user", "assistant"} or not isinstance(content, str) or not content.strip():
+            raise ValueError("invalid_message")
+        encoded_size = len(content.encode("utf-8"))
+        if encoded_size > 131072:
+            raise ValueError("message_too_large")
+        total_bytes += encoded_size
+        if total_bytes > 524288:
+            raise ValueError("conversation_too_large")
+        normalized.append({"role": role, "content": content})
+
+    if normalized[-1]["role"] != "user":
+        raise ValueError("last_message_must_be_user")
+
+    available_models, online = _ollama_api()
+    if not online:
+        raise ConnectionError("ollama_unavailable")
+    available_names = {str(item.get("name") or "") for item in available_models}
+    if model not in available_names:
+        raise FileNotFoundError("ollama_model_not_available")
+
+    body = json.dumps({
+        "model": model,
+        "messages": normalized,
+        "stream": False,
+        "keep_alive": "5m",
+    }, ensure_ascii=False).encode("utf-8")
+    request = urllib.request.Request(
+        "http://127.0.0.1:11434/api/chat",
+        data=body,
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=300) as response:
+            raw = response.read(8_000_001)
+        if len(raw) > 8_000_000:
+            raise RuntimeError("ollama_response_too_large")
+        result = json.loads(raw.decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            error_body = exc.read(2048).decode("utf-8", errors="replace")
+            detail = json.loads(error_body).get("error", "")
+        except (OSError, ValueError, json.JSONDecodeError):
+            detail = ""
+        raise RuntimeError("ollama_http_error" + (": " + str(detail)[:240] if detail else "")) from None
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        raise ConnectionError("ollama_connection_failed") from exc
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise RuntimeError("ollama_invalid_response") from exc
+
+    message = result.get("message") if isinstance(result, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("ollama_empty_response")
+    return {
+        "model": model,
+        "content": content,
+        "prompt_eval_count": int(result.get("prompt_eval_count") or 0),
+        "eval_count": int(result.get("eval_count") or 0),
+        "total_duration_ns": int(result.get("total_duration") or 0),
+    }
 
 def _ollama_roots() -> list[Path]:
     home = Path.home()
@@ -917,6 +1030,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, collect_inventory())
             except Exception as exc:  # Keep diagnostics local; never expose stack traces.
                 self._json(500, {"error": "inventory_failed", "message": type(exc).__name__})
+        elif route == "/v1/chat/models":
+            try:
+                self._json(200, ollama_chat_models())
+            except Exception as exc:
+                self._json(500, {"error": "chat_models_failed", "message": type(exc).__name__})
         else:
             self._json(404, {"error": "not_found"})
 
@@ -927,7 +1045,8 @@ class AgentHandler(BaseHTTPRequestHandler):
         if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE:
             self._json(403, {"error": "client_header_required"})
             return
-        if urlparse(self.path).path != "/v1/models/uninstall":
+        route = urlparse(self.path).path
+        if route not in {"/v1/models/uninstall", "/v1/chat"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -937,7 +1056,8 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        if length < 2 or length > 8192:
+        maximum = 8192 if route == "/v1/models/uninstall" else 524288
+        if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
         try:
@@ -948,6 +1068,25 @@ class AgentHandler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             self._json(400, {"error": "invalid_request"})
             return
+
+        if route == "/v1/chat":
+            try:
+                result = ollama_chat(payload.get("model"), payload.get("messages"))
+                self._json(200, {"success": True, **result})
+            except ValueError:
+                self._json(400, {"error": "invalid_chat_request"})
+            except FileNotFoundError:
+                self._json(404, {"error": "ollama_model_not_available"})
+            except ConnectionError:
+                self._json(503, {"error": "ollama_unavailable"})
+            except TimeoutError:
+                self._json(504, {"error": "ollama_timeout"})
+            except RuntimeError:
+                self._json(502, {"error": "ollama_generation_failed"})
+            except Exception as exc:
+                self._json(500, {"error": "chat_failed", "message": type(exc).__name__})
+            return
+
         source = payload.get("source", "ollama-manifest")
         model_id = payload.get("model_id", payload.get("model"))
         confirm_model = payload.get("confirm_model")
@@ -977,7 +1116,7 @@ def serve() -> None:
     server = ThreadingHTTPServer((HOST, PORT), AgentHandler)
     server.daemon_threads = True
     print(f"IAlocal Agent {VERSION} listening on http://{HOST}:{PORT}", flush=True)
-    print("Inventory: /v1/inventory; confirmed Ollama removal: /v1/models/uninstall", flush=True)
+    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/models/uninstall", flush=True)
     server.serve_forever(poll_interval=0.5)
 
 

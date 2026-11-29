@@ -170,6 +170,48 @@ class UtilityTests(unittest.TestCase):
         self.assertEqual(len(models[0]["locations"]), 2)
 
 
+class OllamaChatTests(unittest.TestCase):
+    def test_chat_rejects_uninstalled_model(self):
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)):
+            with self.assertRaises(FileNotFoundError):
+                agent.ollama_chat("missing:latest", [{"role": "user", "content": "Olá"}])
+
+    def test_chat_rejects_invalid_roles_and_last_assistant_message(self):
+        with self.assertRaises(ValueError):
+            agent.ollama_chat("qwen3.5:9b", [{"role": "tool", "content": "ignored"}])
+        with self.assertRaises(ValueError):
+            agent.ollama_chat("qwen3.5:9b", [{"role": "assistant", "content": "resposta antiga"}])
+
+    def test_chat_rejects_oversized_conversation(self):
+        with self.assertRaises(ValueError):
+            agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "x" * 131073}])
+
+    def test_chat_forwards_only_bounded_messages_to_ollama(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({
+                    "message": {"role": "assistant", "content": "Olá!"},
+                    "prompt_eval_count": 12, "eval_count": 3, "total_duration": 9000000,
+                }).encode("utf-8")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat("qwen3.5:9b", [
+                {"role": "user", "content": "Olá"},
+            ])
+        request = opener.open.call_args.args[0]
+        sent = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(request.full_url, "http://127.0.0.1:11434/api/chat")
+        self.assertEqual(sent["model"], "qwen3.5:9b")
+        self.assertFalse(sent["stream"])
+        self.assertEqual(sent["messages"][0]["content"], "Olá")
+        self.assertEqual(result["content"], "Olá!")
+        self.assertEqual(result["eval_count"], 3)
+
 class HttpSecurityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -221,6 +263,49 @@ class HttpSecurityTests(unittest.TestCase):
         status, _, body = self.request("GET", "/health", {"Origin": agent.PUBLIC_ORIGIN})
         self.assertEqual(status, 403)
         self.assertIn(b"client_header_required", body)
+
+    def test_chat_models_lists_local_models_and_runtime_status(self):
+        inventory = {"models": [
+            {"name": "qwen3.5:9b", "source": "ollama-manifest", "size_bytes": 7000000000}
+        ]}
+        runtime = ([{"name": "qwen3.5:9b", "size_bytes": 7000000000}], True)
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "collect_inventory", return_value=inventory), \
+             mock.patch.object(agent, "_ollama_api", return_value=runtime):
+            status, _, response_body = self.request("GET", "/v1/chat/models", headers)
+        self.assertEqual(status, 200)
+        result = json.loads(response_body)
+        self.assertTrue(result["online"])
+        self.assertTrue(result["models"][0]["ready"])
+        self.assertEqual(result["models"][0]["name"], "qwen3.5:9b")
+
+    def test_chat_post_uses_local_ollama_handler(self):
+        body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "Olá"}]}
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        expected = {"model": "qwen3.5:9b", "content": "Olá!", "eval_count": 3}
+        with mock.patch.object(agent, "ollama_chat", return_value=expected) as chat:
+            status, response_headers, response_body = self.request("POST", "/v1/chat", headers, body)
+        self.assertEqual(status, 200)
+        self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
+        self.assertEqual(json.loads(response_body)["content"], "Olá!")
+        chat.assert_called_once_with("qwen3.5:9b", body["messages"])
+
+    def test_chat_post_rejects_disallowed_origin(self):
+        body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "Olá"}]}
+        headers = {"Origin": "https://attacker.invalid", agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "ollama_chat") as chat:
+            status, _, body = self.request("POST", "/v1/chat", headers, body)
+        self.assertEqual(status, 403)
+        chat.assert_not_called()
+
+    def test_chat_preflight_accepts_local_chat_request(self):
+        status, headers, _ = self.request("OPTIONS", "/v1/chat", {
+            "Origin": agent.PUBLIC_ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": agent.CLIENT_HEADER + ", content-type",
+        })
+        self.assertEqual(status, 204)
+        self.assertEqual(headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
 
     def test_preflight_allows_confirmed_uninstall_headers(self):
         status, headers, _ = self.request("OPTIONS", "/v1/models/uninstall", {
