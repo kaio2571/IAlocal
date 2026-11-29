@@ -679,7 +679,7 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
         # Defense in depth: cap wall time and CPU, then kill the whole
         # transient unit cgroup so child processes cannot survive the runner.
         properties = [
-            "RuntimeMaxSec=8s",
+            "RuntimeMaxSec=120s",
             "TimeoutStopSec=1s",
             "KillMode=control-group",
             "SendSIGKILL=yes",
@@ -742,7 +742,7 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                     on_session(session_id)
                 chunks: list[str] = []
                 decoder = codecs.getincrementaldecoder("utf-8")("replace")
-                deadline = time.monotonic() + 12
+                deadline = time.monotonic() + 125
                 assert process.stdout is not None
                 selector = selectors.DefaultSelector()
                 selector.register(process.stdout, selectors.EVENT_READ)
@@ -802,13 +802,13 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
         output = (stdout + (("\\n" if stdout and stderr else "") + stderr))[-65536:]
         elapsed = time.monotonic() - started_at
         cpu_limit_hit = returncode in (152, -24)
-        wall_limit_hit = elapsed >= 7.5 and returncode != 0
+        wall_limit_hit = elapsed >= 119.5 and returncode != 0
         execution_limit = "cpu" if cpu_limit_hit else "wall_time" if wall_limit_hit else None
         if execution_limit:
             explanation = (
                 "Limite de CPU atingido; a execução foi interrompida."
                 if execution_limit == "cpu"
-                else "Tempo máximo de execução (8 s) atingido; a execução foi interrompida."
+                else "Tempo máximo de execução (120 s) atingido; a execução foi interrompida."
             )
             output = (output + ("\\n" if output else "") + explanation)[-65536:]
         if returncode != 0 and not output.strip():
