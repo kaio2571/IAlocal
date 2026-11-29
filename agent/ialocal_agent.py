@@ -1725,9 +1725,13 @@ class AgentHandler(BaseHTTPRequestHandler):
             except RuntimeError as exc:
                 code = str(exc)
                 allowed = {"ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
-                           "ollama_invalid_stream", "ollama_stream_error"}
-                emit({"type": "error", "error": "ollama_file_generation_failed" if is_files else
-                      (code if code in allowed else "ollama_generation_failed")})
+                           "ollama_invalid_stream", "ollama_stream_error", "ollama_output_context_limit",
+                           "ollama_invalid_file_json"}
+                if is_files and code.startswith("ollama_stream_error:"):
+                    emit({"type": "error", "error": "ollama_stream_error", "detail": code.split(":", 1)[1].strip()})
+                else:
+                    emit({"type": "error", "error": code if code in allowed else
+                          ("ollama_file_generation_failed" if is_files else "ollama_generation_failed")})
             except (BrokenPipeError, ConnectionResetError):
                 return
             except Exception:
