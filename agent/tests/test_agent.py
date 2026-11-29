@@ -932,14 +932,46 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *args): return False
             def read(self, limit):
-                return json.dumps({"message": {"role": "assistant", "content": "ok"}}).encode()
+                return json.dumps({"message": {
+                    "role": "assistant", "thinking": "passo de raciocínio", "content": "ok"
+                }}).encode()
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
-            agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "test"}], think=True)
+            result = agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "test"}], think=True)
         sent = json.loads(opener.open.call_args.args[0].data.decode())
         self.assertIs(sent["think"], True)
+        self.assertEqual(result["thinking"], "passo de raciocínio")
+        self.assertEqual(result["content"], "ok")
+
+    def test_ollama_chat_stream_keeps_thinking_separate_from_content(self):
+        events = [
+            {"message": {"thinking": "analisando "}},
+            {"message": {"thinking": "a solicitação"}},
+            {"message": {"content": "resposta final"}},
+            {"message": {}, "done": True, "eval_count": 7},
+        ]
+        class FakeResponse:
+            def __init__(self): self.lines = iter(json.dumps(event).encode() + b"\\n" for event in events)
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self): return next(self.lines, b"")
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        chunks = []
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat(
+                "qwen3.5:9b", [{"role": "user", "content": "test"}], think=True,
+                on_chunk=lambda chunk, metadata: chunks.append((chunk, metadata)),
+            )
+        self.assertEqual(result["thinking"], "analisando a solicitação")
+        self.assertEqual(result["content"], "resposta final")
+        thinking_chunks = [chunk for chunk, metadata in chunks if metadata and metadata.get("channel") == "thinking"]
+        content_chunks = [chunk for chunk, metadata in chunks if metadata is None]
+        self.assertEqual("".join(thinking_chunks), "analisando a solicitação")
+        self.assertEqual("".join(content_chunks), "resposta final")
 
     def test_gpu_power_rejects_out_of_range_values(self):
         for value in (True, False, 0, 29, 101, "80", 80.0):
