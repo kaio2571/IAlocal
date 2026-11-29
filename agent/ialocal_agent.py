@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -1668,7 +1668,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
             def emit(event: dict[str, Any]) -> None:
-                line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\\n"
+                line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
                 self.wfile.write(line)
                 self.wfile.flush()
 
