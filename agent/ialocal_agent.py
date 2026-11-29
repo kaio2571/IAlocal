@@ -733,10 +733,13 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                 # while the process is running, without waiting for process exit.
                 command.insert(-2, "-u")
                 process = subprocess.Popen(
-                    command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     bufsize=0,
                     env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
                 )
+                session_id = _register_runtime_session(process, unit)
+                if on_session is not None:
+                    on_session(session_id)
                 chunks: list[str] = []
                 decoder = codecs.getincrementaldecoder("utf-8")("replace")
                 deadline = time.monotonic() + 12
@@ -780,6 +783,7 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                         process.kill()
                         process.wait()
                     process.stdout.close()
+                    _unregister_runtime_session(session_id)
                 raw_stdout, raw_stderr = "".join(chunks), ""
                 if timed_out:
                     return {"success": False, "timed_out": True, "exit_code": None,
