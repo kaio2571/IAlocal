@@ -73,7 +73,7 @@ assert.ok(cssSource.includes(".chat-runtime-dock{position:sticky"));
 assert.ok(cssSource.includes(".chat-workbench{display:grid"));
 assert.ok(pageSource.includes('id="runtimeFrame"'));
 assert.ok(pageSource.includes('id="runtimeEditor"'));
-assert.ok(agentSource.includes('VERSION = "0.9.1"'));
+assert.ok(agentSource.includes('VERSION = "0.9.2"'));
 assert.ok(agentSource.includes("def execute_local_code("));
 assert.ok(agentSource.includes("timeout: float | None = None"));
 assert.ok(!agentSource.includes("timeout=600"));
