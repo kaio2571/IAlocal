@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -263,7 +263,7 @@ def ollama_chat(
     *,
     format_schema: dict[str, Any] | None = None,
     options: dict[str, Any] | None = None,
-    timeout: int = 300,
+    timeout: float | None = None,
 ) -> dict[str, Any]:
     """Generate a local chat response through the user's Ollama runtime."""
     if not isinstance(model, str) or not model or len(model) > 200:
@@ -298,8 +298,6 @@ def ollama_chat(
     if model not in available_names:
         raise FileNotFoundError("ollama_model_not_available")
 
-    if not isinstance(timeout, int) or not 1 <= timeout <= 900:
-        raise ValueError("invalid_timeout")
     request_body: dict[str, Any] = {
         "model": model,
         "messages": normalized,
@@ -417,7 +415,6 @@ def ollama_chat_files(model: str, messages: list[dict[str, str]]) -> dict[str, A
         normalized_messages,
         format_schema=FILE_OUTPUT_SCHEMA,
         options={"temperature": 0.1, "num_predict": 8192},
-        timeout=600,
     )
     try:
         payload = json.loads(result["content"])

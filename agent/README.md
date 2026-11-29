@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.6.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.8.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -105,7 +105,7 @@ Preview técnico 0.5.0. Linux com systemd é a primeira plataforma. A instalaç�
 
 ## Geração estruturada de arquivos
 
-A versão 0.6.0 adiciona o endpoint local `POST /v1/chat/files`. Ele encaminha a solicitação ao Ollama com o parâmetro `format` definido por um JSON Schema que exige `summary` e uma lista de arquivos contendo `filename`, `language` e `content`. O agente valida nomes, quantidade e tamanho do conteúdo antes de devolver os arquivos ao navegador. Os arquivos não são gravados pelo agente no disco: o navegador cria os downloads localmente.
+A versão 0.8.0 adiciona o endpoint local `POST /v1/chat/files`. Ele encaminha a solicitação ao Ollama com o parâmetro `format` definido por um JSON Schema que exige `summary` e uma lista de arquivos contendo `filename`, `language` e `content`. O agente valida nomes, quantidade e tamanho do conteúdo antes de devolver os arquivos ao navegador. Os arquivos não são gravados pelo agente no disco: o navegador cria os downloads localmente.
 
 Para atualizar uma instalação existente, execute novamente o instalador oficial do projeto:
 
@@ -113,7 +113,7 @@ Para atualizar uma instalação existente, execute novamente o instalador oficia
 curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash
 ```
 
-Depois confirme a versão 0.6.0 na página Configuração.
+Depois confirme a versão 0.8.0 na página Configuração.
 
 
 ## Pré-visualização de arquivos HTML gerados
@@ -121,10 +121,19 @@ Depois confirme a versão 0.6.0 na página Configuração.
 O chat exibe os arquivos gerados e, quando existe HTML, uma pré-visualização ao lado. A prévia é executada em um `iframe` sandbox sem `allow-same-origin`, com política CSP que bloqueia conexões externas, formulários, objetos e frames. Arquivos CSS e JavaScript irmãos referenciados localmente podem ser incorporados à prévia; dependências remotas não são carregadas.
 
 
-## Ambiente de execução do chat (Agent 0.7.0)
+## Ambiente de execução do chat (Agent 0.8.0)
 
 O chat oferece um painel persistente à direita. HTML é renderizado em iframe sandbox; JavaScript isolado pode ser executado nesse painel; arquivos Python podem ser enviados pelo endpoint local POST /v1/runtime/execute.
 
 A execução Python requer Linux com systemd de usuário (systemd-run). Cada execução usa uma unidade transitória com rede privada, ProtectHome=yes, ProtectSystem=strict, NoNewPrivileges=yes, diretório de trabalho temporário privado, limite de memória de 256 MiB, quota de CPU de 50%, limite de 8 segundos e limite de tamanho de arquivo. O código só é executado após o usuário clicar em Executar Python. O endpoint aceita apenas Python, até 64 KiB por execução, e não disponibiliza os arquivos pessoais do usuário ao processo.
 
 O instalador configura RuntimeDirectory=ialocal-agent para manter os diretórios temporários dentro do runtime privado do agente. Linguagens compiladas e outros runtimes não são habilitados automaticamente; cada executor adicional precisa de isolamento e limites próprios.
+
+
+## Geração sem timeout fixo e feedback de atividade (Agent 0.8.0)
+
+O chat não impõe mais um prazo máximo fixo à geração. O agente usa conexão HTTP sem timeout de leitura configurado para as chamadas de geração ao Ollama; o navegador também não aborta automaticamente solicitações longas. Falhas de conexão, encerramento do runtime, falta de memória e limites de contexto/tokens continuam sendo possíveis.
+
+Durante a solicitação, a interface informa etapas reais do fluxo da aplicação, como preparação, envio ao Ollama e geração de resposta ou arquivos. Essas mensagens indicam o estado conhecido da operação, não uma interpretação interna do raciocínio do modelo.
+
+A atualização é aplicada pelo instalador oficial. Reinicie o serviço do IAlocal Agent após atualizar.

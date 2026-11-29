@@ -975,14 +975,18 @@ function setupChat(){
     input.disabled=busy||!ollamaOnline||!selected||!selected.ready;
     select.disabled=busy||availableModels.length===0;
   }
-  function setThinking(visible){
+  function setThinking(visible,message){
     if(!visible){
       if(thinkingNode)thinkingNode.remove();
       thinkingNode=null;
       messagesNode.setAttribute("aria-busy","false");
       return;
     }
-    if(thinkingNode&&thinkingNode.isConnected)return;
+    if(thinkingNode&&thinkingNode.isConnected){
+      const currentMeta=thinkingNode.querySelector(".chat-message-meta");
+      if(currentMeta&&message)currentMeta.textContent=message;
+      return;
+    }
     const article=document.createElement("article");
     article.className="chat-message assistant chat-thinking";
     article.setAttribute("role","status");
@@ -991,7 +995,7 @@ function setupChat(){
     messagesNode.setAttribute("aria-busy","true");
     const meta=document.createElement("div");
     meta.className="chat-message-meta";
-    meta.textContent="Pensando…";
+    meta.textContent=message||"Preparando sua solicitação…";
     const bubble=document.createElement("div");
     bubble.className="chat-bubble chat-thinking-bubble";
     const dots=document.createElement("span");
@@ -1111,13 +1115,12 @@ function setupChat(){
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
     busy=true;updateSendState();sendLabel.textContent="Gerando…";
-    setThinking(true);
     const fileRequested=isChatFileCreationRequest(content);
+    setThinking(true,fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
     setNotice(fileRequested
       ?"Preparando uma geração estruturada de arquivos no Ollama local…"
-      :"O modelo está pensando e elaborando uma resposta…");
+      :"Preparando sua solicitação para o modelo local…");
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),620000);
     async function readResponse(response){
       let result={};
       try{result=await response.json();}catch{}
@@ -1138,10 +1141,12 @@ function setupChat(){
     }
     try{
       if(fileRequested){
+        setThinking(true,"Ollama está gerando os arquivos solicitados…");
+        setNotice("O Ollama está trabalhando na geração dos arquivos. Isso pode levar alguns minutos…");
         const response=await fetch(CHAT_FILES_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-          targetAddressSpace:"loopback",signal:controller.signal,
+          targetAddressSpace:"loopback",
           body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))})
         });
         const result=await readResponse(response);
@@ -1163,11 +1168,13 @@ function setupChat(){
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
         setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+(result.eval_count||0)+" tokens.");
       }else{
+        setThinking(true,"O modelo está elaborando sua resposta…");
+        setNotice("Solicitação enviada ao Ollama. Aguardando a resposta do modelo…");
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
         const response=await fetch(CHAT_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-          targetAddressSpace:"loopback",signal:controller.signal,
+          targetAddressSpace:"loopback",
           body:JSON.stringify({model:selected.name,messages:conversation})
         });
         const result=await readResponse(response);
@@ -1179,11 +1186,10 @@ function setupChat(){
     }catch(error){
       setThinking(false);
       state.messages.pop();saveChatState(state);renderMessages();input.value=content;
-      if(error.name==="AbortError")setNotice("A geração excedeu o limite de dez minutos. A mensagem foi mantida para nova tentativa.");
-      else setNotice("Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
+      setNotice("Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
     }finally{
       setThinking(false);
-      clearTimeout(timeout);busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
+      busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
     }
   }
   form.addEventListener("submit",event=>{event.preventDefault();sendMessage();});
