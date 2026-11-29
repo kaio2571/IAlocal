@@ -170,6 +170,29 @@ The agent daemon runs with `PrivateTmp=yes`; its private `/tmp` is not visible t
 The executor builds `InaccessiblePaths` from a candidate list but includes only paths that currently exist on the host. This avoids systemd mount-namespace setup failures when optional per-user sockets or directories (for example `$XDG_RUNTIME_DIR/keyring`) are not installed or running. Existing sensitive paths remain inaccessible; absent paths are not created and do not weaken any active restriction.
 
 
-## Live Python output and targeted repair — Agent 0.10.0
+## Live Python output and targeted repair — Agent 0.10.4
 
-Python execution can stream stdout/stderr fragments to the chat workbench while the sandbox is running. On a non-zero process exit only (not on successful runs or timeouts), the selected local Ollama model receives the original source and bounded error output. It must return up to three exact, unique find/replace patches. Patches are rejected unless each search fragment occurs exactly once, replacement bounds are respected, and the resulting source remains within the execution limit. At most one repair and one validation rerun are performed. The editor is updated only when a patch was applied; if no safe patch is available, the original source remains unchanged. No repair inference is performed during successful execution.
+Python execution can stream stdout/stderr fragments to the chat workbench while the sandbox is running. On a non-zero process exit only (not on successful runs or timeouts), the selected local Ollama model receives the original source and bounded error output. It must return up to three exact, unique find/replace patches. Patches are rejected unless each search fragment occurs exactly once, replacement bounds are respected, and the resulting source remains within the execution limit. At most one repair and one validation rerun are performed. The editor is updated only when a patch passes a validation rerun; candidates that fail validation are returned for diagnosis without replacing the original source. Empty patch lists are valid no-fix responses, and Python syntax is checked before rerun. Resource-limit terminations (CPU/wall time) and interactive-input EOF are never sent to automatic repair. No repair inference is performed during successful execution.
+
+
+### Proteção do executor Python
+
+O executor de Python roda em uma unidade transitória do systemd com limites de defesa em profundidade: 120 segundos de tempo total, quota de CPU de 50%, limite de CPU de 3 segundos, 256 MiB de memória e limite de tarefas. Ao encerrar, o systemd interrompe o cgroup inteiro (KillMode=control-group, SendSIGKILL=yes) para evitar que processos filhos sobrevivam. O painel informa quando o limite de CPU ou de tempo interrompe uma execução. Esses limites também protegem contra loops infinitos acidentais; não dependemos de tentar detectar loops por análise estática.
+
+
+## Generation watchdog and artifact validation — Agent 0.13.0
+
+Streaming chat and structured file generation are supervised independently of the model. The watchdog interrupts a stream on repeated 192-character blocks repeated four times, a 10-minute total deadline, 90 seconds without response data, or a 2.5-million-character output budget. The Ollama HTTP read timeout also bounds a stalled stream. The chat UI exposes a Cancel action.
+
+Generated Python files are syntax-compiled without execution. HTML files are parsed for document structure and duplicate IDs; inline JavaScript is syntax-checked with Node when available, and high-confidence no-op function bodies and placeholder markers are reported. These are static checks only: they do not prove the application behaves correctly. Findings are shown alongside the generated artifact.
+
+The Python runtime keeps its systemd CPU, memory, task, and 120-second wall-clock constraints. Streamed stdout/stderr is capped at 256 KiB; exceeding it stops the transient systemd unit. Missing imports or system libraries are classified as environment/dependency errors and do not trigger a model-based source repair.
+
+
+## GPU power cap and Think mode — Agent 0.14.0
+
+The setup page exposes the AMDGPU hardware power cap when Linux exports the standard hwmon `power1_cap`, `power1_cap_min`, and `power1_cap_max` files. The slider sets a percentage of the driver's maximum supported board-power cap, clamped to the driver's minimum. This is a power-consumption ceiling, not a guaranteed GPU-utilization percentage; a workload can still keep the GPU at 100% utilization under a lower power ceiling.
+
+The control is read-only when the agent lacks sysfs write permission. An optional, explicit privileged helper installs a udev rule limited to the AMDGPU `power1_cap` attribute and adds the current user to a dedicated `ialocal-gpu` group. It does not change clocks, voltage, or overdrive settings. A new login is required for group membership. Unsupported drivers report unavailable rather than simulating a limit.
+
+The chat toolbar includes a persistent per-browser Think / Sem Think selector. The agent forwards the boolean `think` field to Ollama's `/api/chat` for both normal chat and structured file generation. Actual reasoning behavior depends on the selected model and its Ollama template support.

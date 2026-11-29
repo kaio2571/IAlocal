@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css">
+<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=think-stream-0.12.0">
 </head><body data-page="setup">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -49,7 +49,21 @@
   </div>
 </section>
 
+<section class="panel" id="gpuPowerPanel">
+  <div class="panel-heading"><h2>Limite de potência da GPU</h2><span id="gpuPowerStatus" class="status">Verificando driver</span></div>
+  <p class="panel-description">Ajuste o teto de potência elétrica da GPU AMD. Reduzir a potência pode diminuir consumo e temperatura, mas não representa um limite rígido de percentual de utilização: a carga ainda pode chegar a 100% dentro desse teto.</p>
+  <div class="gpu-power-control">
+    <div class="gpu-power-reading"><strong id="gpuPowerValue">—</strong><span id="gpuPowerWatts">Lendo limite atual do driver…</span></div>
+    <label for="gpuPowerRange">Potência máxima permitida</label>
+    <input id="gpuPowerRange" type="range" min="30" max="100" step="5" value="100" disabled>
+    <div class="gpu-power-scale"><span>30%</span><span>100% do limite máximo do driver</span></div>
+    <div class="setup-actions"><button id="gpuPowerApply" class="primary" type="button" disabled>Aplicar limite</button><button id="gpuPowerRefresh" type="button">Atualizar leitura</button></div>
+    <p id="gpuPowerDetail" class="setup-note">O agente verificará se o driver expõe o controle de potência e se o usuário possui permissão para alterá-lo.</p>
+    <code id="gpuPowerPermissionCommand" class="setup-command" hidden></code>
+    <button id="gpuPowerCopyPermission" type="button" hidden>Copiar comando de permissão</button>
+  </div>
+</section>
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js" defer></script>
+<script src="../assets/app.js?v=think-stream-0.12.0" defer></script>
 </body></html>

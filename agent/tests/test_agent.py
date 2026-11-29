@@ -1,4 +1,5 @@
 import http.client
+import io
 import json
 import tempfile
 import threading
@@ -218,11 +219,26 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(sent["format"], agent.FILE_OUTPUT_SCHEMA)
         self.assertEqual(sent["options"]["temperature"], 0.1)
         self.assertEqual(sent["options"]["num_predict"], -1)
-        self.assertIsNone(opener.open.call_args.kwargs["timeout"])
+        self.assertEqual(sent["options"]["num_ctx"], 8192)
+        self.assertEqual(opener.open.call_args.kwargs["timeout"], 90)
         self.assertEqual(result["file_count"], 2)
         self.assertEqual(result["files"][0]["filename"], "calculadora.html")
         self.assertEqual(result["files"][1]["filename"], "calculadora-2.html")
         self.assertIn("<!doctype html>", result["files"][0]["content"])
+
+
+    def test_chat_files_reports_context_length_truncation(self):
+        payload = {"message": {"role": "assistant", "content": "partial"}, "done": True, "done_reason": "length"}
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps(payload).encode("utf-8")
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)):
+            with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+                with self.assertRaisesRegex(RuntimeError, "ollama_output_context_limit"):
+                    agent.ollama_chat_files("qwen3.5:9b", [{"role": "user", "content": "crie um jogo"}])
 
     def test_chat_files_rejects_empty_or_invalid_file_payload(self):
         class FakeResponse:
@@ -303,6 +319,42 @@ class OllamaChatTests(unittest.TestCase):
 
 
 
+class RuntimeInputSessionTests(unittest.TestCase):
+    def test_runtime_input_writes_one_utf8_line_to_registered_session(self):
+        class FakeProcess:
+            def __init__(self):
+                self.stdin = io.BytesIO()
+            def poll(self):
+                return None
+        process = FakeProcess()
+        session_id = agent._register_runtime_session(process, "ialocal-code-test")
+        try:
+            self.assertTrue(agent.write_runtime_input(session_id, "ação 7"))
+            self.assertEqual(process.stdin.getvalue(), "ação 7\n".encode("utf-8"))
+        finally:
+            agent._unregister_runtime_session(session_id)
+
+    def test_runtime_input_rejects_oversized_or_unknown_sessions(self):
+        with self.assertRaises(ValueError):
+            agent.write_runtime_input("a" * 32, "x" * 4097)
+        self.assertFalse(agent.write_runtime_input("a" * 32, "entrada"))
+
+    def test_runtime_stop_targets_only_registered_transient_unit(self):
+        class FakeProcess:
+            stdin = io.BytesIO()
+            def poll(self):
+                return None
+            def terminate(self):
+                self.terminated = True
+        process = FakeProcess()
+        session_id = agent._register_runtime_session(process, "ialocal-code-safe123")
+        try:
+            with mock.patch.object(agent.subprocess, "run", return_value=mock.Mock(returncode=0)) as stop:
+                self.assertTrue(agent.stop_runtime_session(session_id))
+            self.assertEqual(stop.call_args.args[0], ["systemctl", "--user", "stop", "ialocal-code-safe123"])
+        finally:
+            agent._unregister_runtime_session(session_id)
+
 class LocalExecutionTests(unittest.TestCase):
     def test_python_execution_uses_restricted_systemd_sandbox(self):
         with tempfile.TemporaryDirectory() as runtime_dir:
@@ -365,6 +417,27 @@ class LocalExecutionTests(unittest.TestCase):
         self.assertEqual(result["source"], "print(1)")
         self.assertIn("NameError: x", chat.call_args.args[1][0]["content"])
 
+    def test_targeted_repair_rejects_invalid_python_syntax(self):
+        response = {"content": json.dumps({"patches": [{
+            "find": "print(1)", "replace": "if:"
+        }]})}
+        with mock.patch.object(agent, "ollama_chat", return_value=response):
+            result = agent.repair_python_after_error("qwen3.5:9b", "print(1)", {
+                "exit_code": 1, "output": "SyntaxError: invalid syntax"
+            })
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["reason"], "invalid_python_syntax")
+
+    def test_targeted_repair_accepts_empty_patch_list_as_no_safe_fix(self):
+        response = {"content": json.dumps({"patches": []})}
+        with mock.patch.object(agent, "ollama_chat", return_value=response) as chat:
+            result = agent.repair_python_after_error("qwen3.5:9b", "print(1)", {
+                "exit_code": 1, "output": "RuntimeError"
+            })
+        self.assertFalse(result["applied"])
+        self.assertEqual(result["reason"], "no_safe_patch")
+        self.assertEqual(chat.call_args.kwargs["format_schema"]["properties"]["patches"]["minItems"], 0)
+
     def test_python_execution_reports_nonzero_exit_without_output(self):
         with tempfile.TemporaryDirectory() as runtime_dir, \
              mock.patch.object(agent.shutil, "which", return_value="/usr/bin/systemd-run"), \
@@ -396,6 +469,25 @@ class LocalExecutionTests(unittest.TestCase):
              mock.patch.dict("os.environ", {"XDG_RUNTIME_DIR": "/run/user/missing"}):
             with self.assertRaises(RuntimeError):
                 agent.execute_local_code("python", "print('hello')")
+
+    def test_streamed_python_execution_uses_stream_process_return_code(self):
+        import inspect
+        implementation = inspect.getsource(agent.execute_local_code)
+        self.assertIn('"success": returncode == 0', implementation)
+        self.assertIn('"exit_code": returncode', implementation)
+        self.assertNotIn('"success": result.returncode == 0', implementation)
+
+    def test_python_sandbox_has_wall_cpu_and_process_tree_limits(self):
+        import inspect
+        implementation = inspect.getsource(agent.execute_local_code)
+        for setting in ("RuntimeMaxSec=120s", "TimeoutStopSec=1s", "KillMode=control-group", "SendSIGKILL=yes", "CPUQuota=50%", "LimitCPU=3", "MemoryMax=256M"):
+            self.assertIn(setting, implementation)
+
+    def test_runtime_limit_result_is_reported_to_user(self):
+        import inspect
+        implementation = inspect.getsource(agent.execute_local_code)
+        self.assertIn('execution_limit = "cpu" if cpu_limit_hit else "wall_time" if wall_limit_hit else None', implementation)
+        self.assertIn('"execution_limit": execution_limit', implementation)
 
     def test_python_execution_timeout_is_reported(self):
         import subprocess
@@ -471,6 +563,86 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(events[-1]["type"], "complete")
         self.assertEqual(events[-1]["result"]["output"], "hello\n")
 
+    def test_runtime_stream_does_not_auto_repair_eof_from_interactive_input(self):
+        with mock.patch.object(agent, "execute_local_code", return_value={
+            "success": False, "timed_out": False, "exit_code": 1,
+            "stdout": "", "stderr": "EOFError: EOF when reading a line",
+            "output": "EOFError: EOF when reading a line",
+        }) as execute, mock.patch.object(agent, "repair_python_after_error") as repair:
+            status, _, body = self.request("POST", "/v1/runtime/execute/stream", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"language": "python", "source": "input()", "model": "qwen3.5:9b"})
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in body.splitlines()]
+        result = next(event["result"] for event in events if event["type"] == "complete")
+        self.assertTrue(result["interactive_input_required"])
+        self.assertFalse(result["repair"]["attempted"])
+        repair.assert_not_called()
+        execute.assert_called_once()
+
+    def test_runtime_stream_repairs_only_after_real_code_error_and_commits_only_validated_source(self):
+        original = {"success": False, "timed_out": False, "exit_code": 1,
+                    "execution_limit": None, "output": "NameError: name 'x' is not defined"}
+        corrected = {"success": True, "timed_out": False, "exit_code": 0,
+                     "execution_limit": None, "output": "42"}
+        body = {"language": "python", "source": "print(x)", "model": "qwen3.5:9b"}
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "execute_local_code", side_effect=[original, corrected]) as execute, \
+             mock.patch.object(agent, "repair_python_after_error", return_value={
+                 "attempted": True, "applied": True, "source": "print(42)"
+             }) as repair:
+            status, _, response_body = self.request("POST", "/v1/runtime/execute/stream", headers, body)
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in response_body.splitlines()]
+        result = next(event["result"] for event in events if event["type"] == "complete")
+        self.assertTrue(result["success"])
+        self.assertEqual(result["source"], "print(42)")
+        self.assertEqual(result["repair"], {"attempted": True, "applied": True, "validated": True})
+        repair.assert_called_once_with("qwen3.5:9b", "print(x)", original)
+        self.assertEqual(execute.call_count, 2)
+
+    def test_runtime_stream_never_repairs_resource_limit_termination(self):
+        limited = {"success": False, "timed_out": False, "exit_code": 1,
+                   "execution_limit": "wall_time", "output": "Tempo máximo atingido"}
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "execute_local_code", return_value=limited), \
+             mock.patch.object(agent, "repair_python_after_error") as repair:
+            status, _, response_body = self.request("POST", "/v1/runtime/execute/stream", headers, {
+                "language": "python", "source": "while True: pass", "model": "qwen3.5:9b"
+            })
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in response_body.splitlines()]
+        result = next(event["result"] for event in events if event["type"] == "complete")
+        self.assertEqual(result["repair"], {"attempted": False, "reason": "execution_limit"})
+        repair.assert_not_called()
+
+    def test_runtime_stream_preserves_original_source_when_repair_validation_fails(self):
+        original = {"success": False, "timed_out": False, "exit_code": 1,
+                    "execution_limit": None, "output": "NameError"}
+        failed_validation = {"success": False, "timed_out": False, "exit_code": 1,
+                             "execution_limit": None, "output": "TypeError"}
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "execute_local_code", side_effect=[original, failed_validation]), \
+             mock.patch.object(agent, "repair_python_after_error", return_value={
+                 "attempted": True, "applied": True, "source": "print('candidate')"
+             }):
+            status, _, response_body = self.request("POST", "/v1/runtime/execute/stream", headers, {
+                "language": "python", "source": "print(x)", "model": "qwen3.5:9b"
+            })
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in response_body.splitlines()]
+        result = next(event["result"] for event in events if event["type"] == "complete")
+        self.assertFalse(result["success"])
+        self.assertNotIn("source", result)
+        self.assertEqual(result["candidate_source"], "print('candidate')")
+        self.assertEqual(result["repair"]["reason"], "validation_failed")
+        self.assertIn("código original foi preservado", result["output"])
+
     def test_health_requires_allowed_origin_and_client_header(self):
         status, headers, body = self.request("GET", "/health", {
             "Origin": agent.PUBLIC_ORIGIN,
@@ -517,7 +689,7 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
         self.assertEqual(json.loads(response_body)["content"], "Olá!")
-        chat.assert_called_once_with("qwen3.5:9b", body["messages"])
+        chat.assert_called_once_with("qwen3.5:9b", body["messages"], think=False)
 
     def test_chat_files_post_returns_structured_files(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie uma calculadora"}]}
@@ -534,7 +706,7 @@ class HttpSecurityTests(unittest.TestCase):
         result = json.loads(response_body)
         self.assertTrue(result["success"])
         self.assertEqual(result["files"][0]["filename"], "calculadora.html")
-        generate.assert_called_once_with("qwen3.5:9b", body["messages"])
+        generate.assert_called_once_with("qwen3.5:9b", body["messages"], think=False)
 
     def test_chat_files_post_returns_structured_file_objects(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie uma calculadora"}]}
@@ -553,7 +725,7 @@ class HttpSecurityTests(unittest.TestCase):
         result = json.loads(response_body)
         self.assertTrue(result["success"])
         self.assertEqual(result["files"][0]["filename"], "calculadora.html")
-        generate.assert_called_once_with("qwen3.5:9b", body["messages"])
+        generate.assert_called_once_with("qwen3.5:9b", body["messages"], think=False)
 
     def test_chat_files_post_rejects_disallowed_origin(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie um jogo"}]}
@@ -682,6 +854,152 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(result["ollama"]["manager"], "user")
         self.assertEqual(run.call_args.args[0], ["systemctl", "--user", "restart", "ollama.service"])
         status.assert_called_once()
+
+
+
+
+class DependencyManagerTests(unittest.TestCase):
+    def test_rejects_unsafe_package_names(self):
+        with self.assertRaises(ValueError):
+            agent.dependency_manager.install_packages(["--index-url=https://example.invalid"], "/tmp")
+        with self.assertRaises(ValueError):
+            agent.dependency_manager.install_packages(["pygame"] * 21, "/tmp")
+
+    def test_maps_common_imports_to_pypi_distributions(self):
+        with mock.patch.object(agent.dependency_manager.importlib.util, "find_spec", side_effect=lambda _name: None):
+            result = agent.dependency_manager.inspect_source("import pygame" + chr(10) + "import cv2", "/tmp/ialocal-test")
+        self.assertIn("opencv-python", result["python"])
+
+    def test_maps_tkinter_to_arch_system_package(self):
+        with mock.patch.object(agent.dependency_manager.importlib.util, "find_spec", return_value=None):
+            result = agent.dependency_manager.inspect_source("import tkinter", "/tmp/ialocal-test")
+        self.assertEqual(result["system"][0]["package"], "tk")
+        self.assertEqual(result["system"][0]["manager"], "pacman")
+
+
+
+class GenerationGuardTests(unittest.TestCase):
+    def test_allows_normal_non_repeating_generation(self):
+        guard = agent.generation_guard.GenerationGuard()
+        guard.feed("A substantial but varied source file. " * 20)
+        guard.finish()
+
+    def test_stops_repeated_generation_blocks(self):
+        guard = agent.generation_guard.GenerationGuard(repeat_block_chars=32, repeat_count=4)
+        with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_loop_detected"):
+            guard.feed("X" * 128)
+
+    def test_stops_generation_when_output_budget_is_exceeded(self):
+        guard = agent.generation_guard.GenerationGuard(max_chars=10)
+        with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_output_limit"):
+            guard.feed("01234567890")
+
+    def test_stops_generation_when_deadline_is_exceeded(self):
+        guard = agent.generation_guard.GenerationGuard(max_seconds=0)
+        with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_timeout"):
+            guard.feed("first token")
+
+
+class ArtifactValidatorTests(unittest.TestCase):
+    def test_validates_python_syntax_without_executing_program(self):
+        result = agent.artifact_validator.validate_artifact("ok.py", "python", "print('ok')")
+        self.assertEqual(result["status"], "passed")
+        invalid = agent.artifact_validator.validate_artifact("bad.py", "python", "def broken(:")
+        self.assertEqual(invalid["status"], "failed")
+        self.assertEqual(invalid["findings"][0]["code"], "python_syntax_error")
+
+    def test_detects_html_duplicate_ids_and_noop_handler(self):
+        source = """<!doctype html><html><body><button onclick="rotateLayer()">Rotate</button>
+        <div id="same"></div><div id="same"></div>
+        <script>function rotateLayer() { const cubies = document.querySelectorAll('.cubie'); }</script>
+        </body></html>"""
+        result = agent.artifact_validator.validate_artifact("cube.html", "html", source)
+        codes = {item["code"] for item in result["findings"]}
+        self.assertIn("duplicate_html_ids", codes)
+        self.assertIn("function_has_no_effect:rotateLayer", codes)
+
+    def test_validates_all_generated_files_and_counts_findings(self):
+        result = agent.artifact_validator.validate_artifacts([
+            {"filename": "bad.py", "language": "python", "content": "def broken(:"}
+        ])
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error_count"], 1)
+
+
+class ThinkAndGpuPowerTests(unittest.TestCase):
+    def test_ollama_chat_sends_explicit_think_mode(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({"message": {
+                    "role": "assistant", "thinking": "passo de raciocínio", "content": "ok"
+                }}).encode()
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "test"}], think=True)
+        sent = json.loads(opener.open.call_args.args[0].data.decode())
+        self.assertIs(sent["think"], True)
+        self.assertEqual(result["thinking"], "passo de raciocínio")
+        self.assertEqual(result["content"], "ok")
+
+    def test_ollama_chat_stream_keeps_thinking_separate_from_content(self):
+        events = [
+            {"message": {"thinking": "analisando "}},
+            {"message": {"thinking": "a solicitação"}},
+            {"message": {"content": "resposta final"}},
+            {"message": {}, "done": True, "eval_count": 7},
+        ]
+        class FakeResponse:
+            def __init__(self): self.lines = iter(json.dumps(event).encode() + b"\n" for event in events)
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self): return next(self.lines, b"")
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        chunks = []
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat(
+                "qwen3.5:9b", [{"role": "user", "content": "test"}], think=True,
+                on_chunk=lambda chunk, metadata: chunks.append((chunk, metadata)),
+            )
+        self.assertEqual(result["thinking"], "analisando a solicitação")
+        self.assertEqual(result["content"], "resposta final")
+        thinking_chunks = [chunk for chunk, metadata in chunks if metadata and metadata.get("channel") == "thinking"]
+        content_chunks = [chunk for chunk, metadata in chunks if metadata is None]
+        self.assertEqual("".join(thinking_chunks), "analisando a solicitação")
+        self.assertEqual("".join(content_chunks), "resposta final")
+
+    def test_gpu_power_rejects_out_of_range_values(self):
+        for value in (True, False, 0, 29, 101, "80", 80.0):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                agent.gpu_power.apply(value)
+
+    def test_gpu_power_reports_unavailable_when_no_amd_hwmon(self):
+        with mock.patch.object(agent.gpu_power, "_candidate", return_value=None):
+            result = agent.gpu_power.status()
+        self.assertFalse(result["supported"])
+        self.assertFalse(result["writable"])
+
+    def test_gpu_power_applies_percentage_as_bounded_driver_power_cap(self):
+        with tempfile.TemporaryDirectory() as temp:
+            device = Path(temp) / "device"
+            hwmon = device / "hwmon" / "hwmon1"
+            hwmon.mkdir(parents=True)
+            (device / "vendor").write_text("0x1002", encoding="ascii")
+            (hwmon / "name").write_text("amdgpu", encoding="ascii")
+            cap = hwmon / "power1_cap"
+            cap.write_text("200000000", encoding="ascii")
+            (hwmon / "power1_cap_min").write_text("50000000", encoding="ascii")
+            (hwmon / "power1_cap_max").write_text("200000000", encoding="ascii")
+            with mock.patch.object(agent.gpu_power, "_candidate", return_value=cap):
+                result = agent.gpu_power.apply(80)
+            self.assertEqual(cap.read_text(), "160000000")
+            self.assertEqual(result["requested_percent"], 80)
+            self.assertEqual(result["applied_watts"], 160.0)
 
 
 if __name__ == "__main__":

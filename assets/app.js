@@ -108,6 +108,8 @@ const CHAT_SYSTEM_PROMPT = [
   "Quando o usuário pedir somente uma explicação ou um pequeno trecho, responda normalmente sem criar um arquivo desnecessário."
 ].join("\n");
 const SETUP_STATUS_URL = "http://127.0.0.1:47653/v1/setup/status";
+const GPU_POWER_URL = "http://127.0.0.1:47653/v1/settings/gpu";
+const CHAT_THINK_KEY = "ialocal.chat.think";
 const RUNTIME_ACTION_URL = "http://127.0.0.1:47653/v1/runtime";
 const COLLAPSE_KEY = "ialocal.sidebar.collapsed";
 const API_CHECKS = [
@@ -891,12 +893,30 @@ function setupChat(){
   const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel");
   if(!select||!form||!input||!send||!messagesNode)return;
   const state=loadChatState();
+  const thinkSelect=$("chatThinkMode");
+  let thinkEnabled=false;
+  try{thinkEnabled=localStorage.getItem(CHAT_THINK_KEY)==="true";}catch{}
+  if(thinkSelect){thinkSelect.value=String(thinkEnabled);thinkSelect.addEventListener("change",()=>{
+    thinkEnabled=thinkSelect.value==="true";
+    try{localStorage.setItem(CHAT_THINK_KEY,String(thinkEnabled));}catch{}
+    setNotice(thinkEnabled?"Modo Think ativado para as próximas mensagens.":"Modo Think desativado para respostas mais diretas.");
+  });}
   const runtimeFrame=$("runtimeFrame"),runtimeEditor=$("runtimeEditor"),runtimeOutput=$("runtimeOutput");
   const runtimeFileName=$("runtimeFileName"),runtimeFileLanguage=$("runtimeFileLanguage");
   const runtimeRunButton=$("runtimeRunButton"),runtimeStatus=$("runtimeStatus");
+  const runtimeInputForm=$("runtimeInputForm"),runtimeInput=$("runtimeInput"),runtimeInputSend=$("runtimeInputSend"),runtimeStopButton=$("runtimeStopButton");
+  let runtimeSessionId=null;
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
   let availableModels=[],ollamaOnline=false,agentStreamingReady=false,busy=false,thinkingNode=null;
+  let generationController=null;
+  const cancelGenerationButton=document.createElement("button");
+  cancelGenerationButton.type="button";
+  cancelGenerationButton.className="chat-cancel";
+  cancelGenerationButton.textContent="Cancelar";
+  cancelGenerationButton.hidden=true;
+  cancelGenerationButton.addEventListener("click",()=>{if(generationController)generationController.abort();});
+  form.appendChild(cancelGenerationButton);
   function setRuntimeStatus(message,kind){
     runtimeStatus.textContent=message;
     runtimeStatus.className="runtime-status"+(kind?" is-"+kind:"");
@@ -957,10 +977,34 @@ function setupChat(){
     const isPython=["python","python3","py"].includes(language)||filename.endsWith(".py");
     if(isPython){
       runtimeRunButton.disabled=true;runtimeRunButton.textContent="Executando…";
+      runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;if(runtimeInput)runtimeInput.value="";
       runtimeOutput.textContent="Executando em ambiente isolado…";
       setRuntimeStatus("Executando Python");
       try{
         runtimeOutput.textContent="";
+        const inspectResponse=await fetch(CHAT_EXECUTE_URL.replace("/execute","/dependencies/inspect"),{
+          method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+          targetAddressSpace:"loopback",body:JSON.stringify({source:runtimeEditor.value})
+        });
+        const dependencies=await inspectResponse.json();
+        if(!inspectResponse.ok)throw new Error(dependencies.error||"Falha ao analisar dependências.");
+        if(dependencies.python&&dependencies.python.length){
+          const packageNames=dependencies.python.join(", ");
+          if(!window.confirm("Dependências Python ausentes:\n\n"+packageNames+"\n\nInstalar em ambiente virtual isolado do IAlocal?"))throw new Error("Instalação cancelada pelo usuário.");
+          setRuntimeStatus("Instalando dependências…");
+          runtimeOutput.textContent="Preparando ambiente virtual isolado…\n";
+          const installResponse=await fetch(CHAT_EXECUTE_URL.replace("/execute","/dependencies/install"),{
+            method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+            headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+            targetAddressSpace:"loopback",body:JSON.stringify({packages:dependencies.python,approved:true})
+          });
+          const installation=await installResponse.json();
+          if(!installResponse.ok||!installation.success)throw new Error(installation.output||installation.error||"Falha na instalação de dependências.");
+          runtimeOutput.textContent="Dependências instaladas: "+packageNames+"\n\n";
+        }
+        if(dependencies.system&&dependencies.system.length)runtimeOutput.textContent+="Dependências do sistema detectadas (instalação manual necessária):\n"+dependencies.system.map(item=>item.module+" → "+item.package+" ("+item.manager+")\n"+item.command).join("\n")+"\n\n";
+        if(dependencies.unknown&&dependencies.unknown.length)runtimeOutput.textContent+="Dependências não classificadas; nenhuma instalação automática foi feita: "+dependencies.unknown.join(", ")+"\n\n";
         const response=await fetch(CHAT_EXECUTE_URL.replace("/execute","/execute/stream"),{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
@@ -978,6 +1022,10 @@ function setupChat(){
           if(event.type==="output"){
             runtimeOutput.textContent=(runtimeOutput.textContent+String(event.content||"")).slice(-24000);
             runtimeOutput.scrollTop=runtimeOutput.scrollHeight;
+          }else if(event.type==="input_ready"){
+            runtimeSessionId=event.session_id||null;
+            if(runtimeInputForm){runtimeInputForm.hidden=!runtimeSessionId;if(runtimeSessionId){runtimeInput.disabled=false;runtimeInputSend.disabled=false;runtimeInput.focus();}}
+            if(runtimeSessionId)setRuntimeStatus("Terminal interativo disponível","ready");
           }else if(event.type==="status"){
             if(event.reset_output)runtimeOutput.textContent="";
             setRuntimeStatus(event.message||"Executando Python");
@@ -996,6 +1044,7 @@ function setupChat(){
           if(done)break;
         }
         if(!result)throw new Error("O agente encerrou o fluxo sem retornar o resultado final.");
+        runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;
         if(result.source&&result.source!==runtimeEditor.value){
           runtimeEditor.value=result.source;
           selectedRuntimeArtifact={...selectedRuntimeArtifact,content:result.source};
@@ -1003,16 +1052,22 @@ function setupChat(){
           if(fileIndex>=0)selectedRuntimeFiles[fileIndex]={...selectedRuntimeFiles[fileIndex],content:result.source};
         }
         if(!runtimeOutput.textContent.trim())runtimeOutput.textContent=result.output||(result.success?"(execução concluída sem saída)":"Falha sem diagnóstico textual.");
-        if(result.repair?.applied){
-          runtimeOutput.textContent+="\n\n"+(result.repair.validated?"Correção pontual aplicada e validada.":"Correção aplicada, mas a reexecução ainda apresentou erro.");
+        if(result.repair?.applied&&result.repair?.validated){
+          runtimeOutput.textContent+="\n\nCorreção pontual aplicada e validada.";
+        }else if(result.repair?.reason==="validation_failed"){
+          runtimeOutput.textContent+="\n\nA correção candidata falhou na validação. O código original foi preservado no editor.";
         }else if(result.repair?.attempted){
           runtimeOutput.textContent+="\n\nNão foi possível aplicar uma correção pontual segura. O código original foi preservado.";
+        }else if(result.repair?.reason==="execution_limit"){
+          runtimeOutput.textContent+="\n\nA autocorreção foi ignorada porque a execução atingiu um limite de segurança.";
         }
-        setRuntimeStatus(result.success?"Execução concluída":result.timed_out?"Tempo limite":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
+        setRuntimeStatus(result.success?"Execução concluída":result.execution_limit==="cpu"?"Interrompido · limite de CPU":result.execution_limit==="output_limit"?"Interrompido · limite de saída":result.execution_limit==="wall_time"||result.timed_out?"Interrompido · tempo máximo":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
       }catch(error){
+        runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;
         runtimeOutput.textContent=error.message||"Falha ao executar Python.";
         setRuntimeStatus("Falha na execução","error");
       }finally{
+        runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;
         runtimeRunButton.disabled=false;runtimeRunButton.textContent="Executar novamente";
       }
       return;
@@ -1036,6 +1091,38 @@ function setupChat(){
     runtimeOutput.textContent=(runtimeOutput.textContent+"\n"+line).trim().slice(-24000);
   });
   runtimeRunButton?.addEventListener("click",runSelectedArtifact);
+  runtimeInputForm?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    if(!runtimeSessionId||!runtimeInput)return;
+    const sessionId=runtimeSessionId,value=runtimeInput.value;
+    runtimeInput.disabled=true;runtimeInputSend.disabled=true;
+    try{
+      const response=await fetch(CHAT_EXECUTE_URL.replace("/execute","/input"),{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({session_id:sessionId,input:value})
+      });
+      const data=await response.json();
+      if(!response.ok||!data.success)throw new Error(data.error||"A sessão não aceita mais entradas.");
+      runtimeOutput.textContent+="\n"+value+"\n";runtimeOutput.scrollTop=runtimeOutput.scrollHeight;runtimeInput.value="";
+    }catch(error){setRuntimeStatus(error.message||"Falha ao enviar entrada","error");}
+    finally{if(runtimeSessionId===sessionId){runtimeInput.disabled=false;runtimeInputSend.disabled=false;runtimeInput.focus();}}
+  });
+  runtimeStopButton?.addEventListener("click",async()=>{
+    if(!runtimeSessionId)return;
+    const sessionId=runtimeSessionId;runtimeStopButton.disabled=true;
+    try{
+      const response=await fetch(CHAT_EXECUTE_URL.replace("/execute","/stop"),{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({session_id:sessionId})
+      });
+      const data=await response.json();
+      if(!response.ok||!data.success)throw new Error(data.error||"Não foi possível encerrar a sessão.");
+      setRuntimeStatus("Encerrando execução…");
+    }catch(error){setRuntimeStatus(error.message||"Falha ao encerrar","error");}
+    finally{runtimeStopButton.disabled=false;}
+  });
   const markdownRenderer=createChatMarkdownRenderer();
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
@@ -1104,7 +1191,28 @@ function setupChat(){
       }else{
         renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
       }
-      article.append(meta,bubble);
+      article.appendChild(meta);
+      if(item.role==="assistant"&&typeof item.thinking==="string"&&item.thinking.trim()){
+        const details=document.createElement("details");
+        details.className="chat-thinking-details";
+        const summary=document.createElement("summary");
+        summary.textContent="Raciocínio do modelo";
+        const reasoning=document.createElement("div");
+        reasoning.className="chat-thinking-content";
+        reasoning.textContent=item.thinking;
+        details.append(summary,reasoning);
+        article.appendChild(details);
+      }
+      article.appendChild(bubble);
+      if(item.role==="assistant"&&item.validation){
+        const validation=document.createElement("div");
+        validation.className="chat-validation-note "+(item.validation.status==="failed"?"is-error":item.validation.status==="passed_with_warnings"?"is-warning":"is-ok");
+        const findings=(item.validation.files||[]).flatMap(file=>(file.findings||[]).map(finding=>file.filename+": "+finding.code));
+        validation.textContent=(item.validation.status==="failed"?"Validação estática: erros encontrados":item.validation.status==="passed_with_warnings"?"Validação estática: pontos de atenção":"Validação estática: verificações aprovadas")+
+          (findings.length?" · "+findings.slice(0,6).join(" | "):"")+
+          " · A validação estática não substitui testes funcionais.";
+        article.appendChild(validation);
+      }
       if(item.eval_count){
         const metrics=document.createElement("div");
         metrics.className="chat-message-metrics";
@@ -1187,7 +1295,8 @@ function setupChat(){
     state.messages.push({role:"user",content});
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
-    busy=true;updateSendState();sendLabel.textContent="Gerando…";
+    busy=true;generationController=new AbortController();cancelGenerationButton.hidden=false;
+    updateSendState();sendLabel.textContent="Gerando…";
     const fileRequested=isChatFileCreationRequest(content);
     setThinking(true,fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
     setNotice(fileRequested
@@ -1222,6 +1331,15 @@ function setupChat(){
             invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
             invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
             ollama_file_generation_failed:"O Ollama não conseguiu concluir a geração estruturada. Tente novamente com um pedido menor.",
+            ollama_output_context_limit:"O Ollama atingiu o limite de contexto durante a geração. Divida o projeto em etapas ou arquivos menores.",
+            generation_loop_detected:"O watchdog detectou repetição contínua na geração e interrompeu o processamento.",
+            generation_timeout:"A geração excedeu o tempo máximo de segurança e foi interrompida.",
+            generation_idle_timeout:"O Ollama ficou tempo demais sem produzir tokens. A geração foi interrompida.",
+            generation_output_limit:"A geração excedeu o orçamento máximo de saída e foi interrompida.",
+            ollama_invalid_file_json:"O modelo encerrou a geração com JSON incompleto. A resposta parcial não foi salva como arquivo.",
+            ollama_stream_error:"O Ollama interrompeu o fluxo: "+String(event.detail||"sem diagnóstico adicional"),
+            ollama_http_error:"Erro retornado pelo Ollama: "+String(event.detail||"verifique os logs locais"),
+            ollama_think_unsupported:"Este modelo ou esta versão do Ollama não oferece suporte ao modo Think. Desative o Think ou selecione um modelo compatível. Detalhe: "+String(event.detail||""),
             ollama_generation_failed:"A geração foi interrompida pelo Ollama.",
             ollama_stream_incomplete:"A conexão terminou antes do Ollama confirmar a conclusão.",
             ollama_response_too_large:"A resposta excedeu o limite de segurança do IAlocal.",
@@ -1259,6 +1377,8 @@ function setupChat(){
           invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
           invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
           ollama_file_generation_failed:"O Ollama não conseguiu gerar os arquivos estruturados. Tente novamente ou peça um arquivo menor.",
+          ollama_think_unsupported:"Este modelo ou esta versão do Ollama não oferece suporte ao modo Think. Desative o Think ou selecione um modelo compatível.",
+          ollama_http_error:"Erro retornado pelo Ollama: "+String(result.detail||"verifique os logs locais"),
           method_not_allowed:"O IAlocal Agent precisa ser atualizado para a versão 0.9.0 para transmitir a geração em tempo real.",
           file_generation_failed:"O agente local não conseguiu montar os arquivos. Verifique os logs do IAlocal Agent.",
           python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent 0.9.0 e verifique o systemd do usuário."
@@ -1274,8 +1394,8 @@ function setupChat(){
         const response=await fetch(CHAT_FILES_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-          targetAddressSpace:"loopback",
-          body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))})
+          targetAddressSpace:"loopback",signal:generationController.signal,
+          body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content})),think:thinkEnabled})
         });
         const result=await readEventStream(response,event=>{
           if(event.type==="status")setThinking(true,event.message||"Preparando a geração estruturada…");
@@ -1297,11 +1417,15 @@ function setupChat(){
           summary:result.summary||"",
           files,
           model:selected.name,
-          eval_count:result.eval_count||0
+          eval_count:result.eval_count||0,
+          thinking:result.thinking||"",
+          validation:result.validation||null
         };
         state.messages.push(assistant);
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
-        setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+(result.eval_count||0)+" tokens.");
+        const validation=result.validation||{};
+        const validationText=validation.status==="failed"?"Validação encontrou erros":validation.status==="passed_with_warnings"?"Validação encontrou pontos de atenção":"Verificações estáticas aprovadas";
+        setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+validationText+" · "+(result.eval_count||0)+" tokens.");
       }else{
         setThinking(true,"O modelo está elaborando sua resposta…");
         setNotice("Solicitação enviada ao Ollama. Aguardando a resposta do modelo…");
@@ -1309,20 +1433,45 @@ function setupChat(){
         const response=await fetch(CHAT_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-          targetAddressSpace:"loopback",
-          body:JSON.stringify({model:selected.name,messages:conversation})
+          targetAddressSpace:"loopback",signal:generationController.signal,
+          body:JSON.stringify({model:selected.name,messages:conversation,think:thinkEnabled})
         });
-        let liveArticle=null,liveBubble=null;
+        let liveArticle=null,liveBubble=null,liveThinkingDetails=null,liveThinkingContent=null;
+        function ensureLiveArticle(){
+          if(liveArticle)return;
+          liveArticle=document.createElement("article");
+          liveArticle.className="chat-message assistant chat-message-streaming";
+          const meta=document.createElement("div");
+          meta.className="chat-message-meta";
+          meta.textContent=selected.name;
+          liveArticle.appendChild(meta);
+          messagesNode.appendChild(liveArticle);
+        }
         const result=await readEventStream(response,event=>{
           if(event.type==="status"){setThinking(true,event.message||"Ollama está iniciando a geração…");return;}
+          if(event.type==="thinking"){
+            ensureLiveArticle();
+            if(!liveThinkingDetails){
+              liveThinkingDetails=document.createElement("details");
+              liveThinkingDetails.className="chat-thinking-details";
+              const summary=document.createElement("summary");
+              summary.textContent="Raciocínio do modelo";
+              liveThinkingContent=document.createElement("div");
+              liveThinkingContent.className="chat-thinking-content";
+              liveThinkingDetails.append(summary,liveThinkingContent);
+              liveArticle.appendChild(liveThinkingDetails);
+            }
+            liveThinkingContent.textContent+=(event.content||"");
+            messagesNode.scrollTop=messagesNode.scrollHeight;
+            setThinking(true,"O modelo está elaborando o raciocínio…");
+          }
           if(event.type==="delta"){
-            if(!liveArticle){
-              setThinking(false);
-              liveArticle=document.createElement("article");liveArticle.className="chat-message assistant chat-message-streaming";
-              const meta=document.createElement("div");meta.className="chat-message-meta";meta.textContent=selected.name;
-              liveBubble=document.createElement("div");liveBubble.className="chat-bubble";
-              liveBubble.textContent="";
-              liveArticle.append(meta,liveBubble);messagesNode.appendChild(liveArticle);
+            setThinking(false);
+            ensureLiveArticle();
+            if(!liveBubble){
+              liveBubble=document.createElement("div");
+              liveBubble.className="chat-bubble";
+              liveArticle.appendChild(liveBubble);
             }
             liveBubble.textContent+=event.content||"";
             streamedChars+=String(event.content||"").length;
@@ -1334,17 +1483,18 @@ function setupChat(){
           }
         });
         if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
-        state.messages.push({role:"assistant",content:result.content,model:selected.name,eval_count:result.eval_count||0});
+        state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,eval_count:result.eval_count||0});
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
         setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
       }
     }catch(error){
       setThinking(false);
       state.messages.pop();saveChatState(state);renderMessages();input.value=content;
-      setNotice("Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
+      setNotice(error.name==="AbortError"?"Geração cancelada. O processamento foi interrompido.":"Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
     }finally{
       window.clearInterval(progressTimer);
       setThinking(false);
+      generationController=null;cancelGenerationButton.hidden=true;
       busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
     }
   }
@@ -1366,6 +1516,10 @@ function setupSetupPage(){
   const runtimeInfo=$("setupRuntimeInfo"),refresh=$("setupRefreshButton");
   const start=$("setupStartButton"),stop=$("setupStopButton"),restart=$("setupRestartButton");
   const copy=$("setupCopyInstall"),command=$("setupInstallCommand");
+  const gpuStatus=$("gpuPowerStatus"),gpuValue=$("gpuPowerValue"),gpuWatts=$("gpuPowerWatts");
+  const gpuRange=$("gpuPowerRange"),gpuDetail=$("gpuPowerDetail"),gpuApply=$("gpuPowerApply");
+  const gpuRefresh=$("gpuPowerRefresh"),gpuPermissionCommand=$("gpuPowerPermissionCommand");
+  const gpuCopyPermission=$("gpuPowerCopyPermission");
   if(!notice||!checks||!runtimeInfo||!refresh)return;
 
   function setNotice(message){notice.textContent=message||"";}
@@ -1384,6 +1538,75 @@ function setupSetupPage(){
     text.append(title,description);
     row.append(indicator,text);
     checks.appendChild(row);
+  }
+  function setGpuDetail(message){if(gpuDetail)gpuDetail.textContent=message;}
+  function updateGpuRangeLabel(){
+    if(gpuValue&&gpuRange)gpuValue.textContent=gpuRange.value+"%";
+  }
+  async function refreshGpuPower(){
+    if(!gpuStatus||!gpuRange)return;
+    gpuStatus.textContent="Verificando driver";gpuStatus.className="status";
+    if(gpuApply)gpuApply.disabled=true;
+    if(gpuRefresh)gpuRefresh.disabled=true;
+    try{
+      const response=await fetch(GPU_POWER_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+      if(!data.supported){
+        gpuStatus.textContent="Não disponível";gpuStatus.className="status warn";
+        gpuRange.disabled=true;
+        setGpuDetail("O driver não expôs um controle AMDGPU power1_cap compatível. Nenhum limite foi alterado.");
+        if(gpuWatts)gpuWatts.textContent="Controle de potência não detectado";
+        return;
+      }
+      gpuRange.min=String(Math.max(30,Number(data.min_percent)||30));
+      gpuRange.max="100";
+      gpuRange.value=String(Math.min(100,Math.max(Number(gpuRange.min),Number(data.current_percent)||100)));
+      gpuRange.disabled=!data.writable;
+      updateGpuRangeLabel();
+      if(gpuWatts)gpuWatts.textContent="Atual: "+Number(data.current_watts).toFixed(1)+" W · Faixa do driver: "+Number(data.min_watts).toFixed(1)+"–"+Number(data.max_watts).toFixed(1)+" W";
+      gpuStatus.textContent=data.writable?"AMDGPU disponível":"Permissão necessária";
+      gpuStatus.className="status "+(data.writable?"ok":"warn");
+      if(gpuApply)gpuApply.disabled=!data.writable;
+      if(data.writable){
+        setGpuDetail("Controle ativo. O percentual representa a fração do limite máximo de potência permitido pelo driver, não um teto rígido de utilização da GPU. A alteração pode ser redefinida pelo driver após reinicialização.");
+        if(gpuPermissionCommand)gpuPermissionCommand.hidden=true;
+        if(gpuCopyPermission)gpuCopyPermission.hidden=true;
+      }else{
+        setGpuDetail("O driver oferece o controle, mas o agente não tem permissão de escrita. Se desejar habilitá-lo, configure a permissão dedicada para o grupo ialocal-gpu; depois será necessário sair e entrar novamente na sessão.");
+        if(gpuPermissionCommand){gpuPermissionCommand.textContent=data.permission_setup_command||"";gpuPermissionCommand.hidden=!data.permission_setup_command;}
+        if(gpuCopyPermission)gpuCopyPermission.hidden=!data.permission_setup_command;
+      }
+    }catch(error){
+      gpuStatus.textContent="Agente indisponível";gpuStatus.className="status warn";
+      gpuRange.disabled=true;
+      setGpuDetail("Não foi possível consultar o limite de potência: "+(error.message||"erro de conexão"));
+    }finally{if(gpuRefresh)gpuRefresh.disabled=false;}
+  }
+  async function applyGpuPower(){
+    if(!gpuRange||!gpuApply)return;
+    const percent=Number(gpuRange.value);
+    gpuApply.disabled=true;gpuStatus.textContent="Aplicando…";
+    try{
+      const response=await fetch(GPU_POWER_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
+        body:JSON.stringify({percent})});
+      const data=await response.json();
+      if(!response.ok){
+        const messages={gpu_power_cap_permission_denied:"Permissão negada pelo sistema. Configure a permissão dedicada indicada abaixo.",
+          amd_power_cap_unavailable:"O driver AMDGPU não disponibiliza este controle.",
+          gpu_power_cap_apply_failed:"O driver recusou a alteração do limite de potência."};
+        throw new Error(messages[data.error]||data.error||("HTTP "+response.status));
+      }
+      gpuStatus.textContent="Limite aplicado";gpuStatus.className="status ok";
+      setGpuDetail("Limite aplicado: "+Number(data.applied_watts).toFixed(1)+" W ("+data.requested_percent+"% do máximo do driver).");
+      await refreshGpuPower();
+      setNotice("Limite de potência da GPU atualizado.");
+    }catch(error){
+      setGpuDetail(error.message||"Não foi possível aplicar o limite.");
+      gpuStatus.textContent="Falha ao aplicar";gpuStatus.className="status warn";
+    }finally{gpuApply.disabled=gpuRange.disabled;}
   }
   async function refreshStatus(){
     refresh.disabled=true;
@@ -1495,10 +1718,18 @@ function setupSetupPage(){
     catch{copy.textContent="Selecione e copie o comando acima";}
   });
   refresh.addEventListener("click",refreshStatus);
+  if(gpuRefresh)gpuRefresh.addEventListener("click",refreshGpuPower);
+  if(gpuRange)gpuRange.addEventListener("input",updateGpuRangeLabel);
+  if(gpuApply)gpuApply.addEventListener("click",applyGpuPower);
+  if(gpuCopyPermission&&gpuPermissionCommand)gpuCopyPermission.addEventListener("click",async()=>{
+    try{await navigator.clipboard.writeText(gpuPermissionCommand.textContent);gpuCopyPermission.textContent="Comando copiado";}
+    catch{gpuCopyPermission.textContent="Selecione e copie o comando acima";}
+  });
   if(start)start.addEventListener("click",()=>runtimeAction("start"));
   if(stop)stop.addEventListener("click",()=>runtimeAction("stop"));
   if(restart)restart.addEventListener("click",()=>runtimeAction("restart"));
   refreshStatus();
+  refreshGpuPower();
 }
 
 function initialize(){
