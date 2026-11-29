@@ -234,7 +234,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 
 /* Lightweight local-model thinking indicator */
 .chat-thinking{gap:7px}
-.chat-thinking-meta{color:var(--muted)}
+.chat-thinking .chat-message-meta{color:var(--muted);font-size:.68rem}
 .chat-thinking-bubble{min-width:66px;min-height:42px;display:flex;align-items:center;justify-content:center;padding:0 15px}
 .chat-thinking-dots{display:inline-flex;align-items:center;gap:5px;height:12px}
 .chat-thinking-dots span{width:5px;height:5px;border-radius:50%;background:#e5e5e5;opacity:.35;animation:chat-thinking-pulse 1.05s ease-in-out infinite}

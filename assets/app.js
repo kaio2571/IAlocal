@@ -57,6 +57,8 @@ const CHAT_STATE_KEY = "ialocal.chat.v1";
 const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
 const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
 const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files";
+const CHAT_STREAM_URL = "http://127.0.0.1:47653/v1/chat/stream";
+const CHAT_FILES_STREAM_URL = "http://127.0.0.1:47653/v1/chat/files/stream";
 const CHAT_EXECUTE_URL = "http://127.0.0.1:47653/v1/runtime/execute";
 
 function isChatFileCreationRequest(value){
@@ -863,7 +865,7 @@ function setupChat(){
   const runtimeRunButton=$("runtimeRunButton"),runtimeStatus=$("runtimeStatus");
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
-  let availableModels=[],ollamaOnline=false,busy=false,thinkingNode=null;
+  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,busy=false,thinkingNode=null;
   function setRuntimeStatus(message,kind){
     runtimeStatus.textContent=message;
     runtimeStatus.className="runtime-status"+(kind?" is-"+kind:"");
@@ -971,18 +973,22 @@ function setupChat(){
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
-    send.disabled=busy||!ollamaOnline||!selected||!selected.ready||!input.value.trim();
-    input.disabled=busy||!ollamaOnline||!selected||!selected.ready;
+    send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||!input.value.trim();
+    input.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready;
     select.disabled=busy||availableModels.length===0;
   }
-  function setThinking(visible){
+  function setThinking(visible,message){
     if(!visible){
       if(thinkingNode)thinkingNode.remove();
       thinkingNode=null;
       messagesNode.setAttribute("aria-busy","false");
       return;
     }
-    if(thinkingNode&&thinkingNode.isConnected)return;
+    if(thinkingNode&&thinkingNode.isConnected){
+      const currentMeta=thinkingNode.querySelector(".chat-message-meta");
+      if(currentMeta&&message)currentMeta.textContent=message;
+      return;
+    }
     const article=document.createElement("article");
     article.className="chat-message assistant chat-thinking";
     article.setAttribute("role","status");
@@ -991,7 +997,7 @@ function setupChat(){
     messagesNode.setAttribute("aria-busy","true");
     const meta=document.createElement("div");
     meta.className="chat-message-meta";
-    meta.textContent="Pensando…";
+    meta.textContent=message||"Preparando sua solicitação…";
     const bubble=document.createElement("div");
     bubble.className="chat-bubble chat-thinking-bubble";
     const dots=document.createElement("span");
@@ -1059,6 +1065,8 @@ function setupChat(){
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
       availableModels=Array.isArray(data.models)?data.models:[];
       ollamaOnline=Boolean(data.online);
+      const versionParts=String(data.agent?.version||"0").split(".").map(part=>Number.parseInt(part,10)||0);
+      agentStreamingReady=versionParts[0]>0||(versionParts[0]===0&&versionParts[1]>=9);
       setAgentStatus(true,data.agent?.version||"","Linux");
       select.replaceChildren();
       if(availableModels.length){
@@ -1081,6 +1089,8 @@ function setupChat(){
       runtime.textContent=ollamaOnline?"Ollama conectado":"Ollama offline";
       if(!ollamaOnline){
         setNotice("O agente está conectado, mas o Ollama não está respondendo. Inicie ollama serve no computador e atualize os modelos.");
+      }else if(!agentStreamingReady){
+        setNotice("Atualize o IAlocal Agent para a versão 0.9.0 na página Configuração para habilitar o streaming e a geração longa.");
       }else if(!availableModels.length){
         setNotice("O Ollama está ativo, mas não há modelos instalados para conversar. Baixe um modelo com ollama pull e atualize a lista.");
       }else{
@@ -1111,13 +1121,67 @@ function setupChat(){
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
     busy=true;updateSendState();sendLabel.textContent="Gerando…";
-    setThinking(true);
     const fileRequested=isChatFileCreationRequest(content);
+    setThinking(true,fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
     setNotice(fileRequested
       ?"Preparando uma geração estruturada de arquivos no Ollama local…"
-      :"O modelo está pensando e elaborando uma resposta…");
+      :"Preparando sua solicitação para o modelo local…");
+    const generationStartedAt=Date.now();
+    let streamedChars=0;
+    const progressTimer=window.setInterval(()=>{
+      if(streamedChars>0)return;
+      const elapsed=Math.floor((Date.now()-generationStartedAt)/1000);
+      const clock=String(Math.floor(elapsed/60)).padStart(2,"0")+":"+String(elapsed%60).padStart(2,"0");
+      setThinking(true,"Aguardando o primeiro fragmento do Ollama · "+clock);
+      setNotice("Ollama ainda não enviou conteúdo. Tempo decorrido: "+clock+". A solicitação continua ativa.");
+    },1000);
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),620000);
+    async function readEventStream(response,onEvent){
+      if(!response.ok){
+        const result=await readResponse(response);
+        return result;
+      }
+      if(!response.body||!response.body.getReader)throw new Error("Este navegador não oferece suporte ao recebimento progressivo.");
+      const reader=response.body.getReader(),decoder=new TextDecoder();
+      let buffer="",finalResult=null;
+      function handleLine(line){
+        if(!line.trim())return;
+        let event;
+        try{event=JSON.parse(line);}catch{throw new Error("O agente enviou um evento de geração inválido.");}
+        if(event.type==="error"){
+          const errors={
+            ollama_unavailable:"O Ollama parou de responder. Inicie o runtime e tente novamente.",
+            ollama_model_not_available:"O modelo não está mais disponível no Ollama. Atualize a lista de modelos.",
+            invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
+            invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
+            ollama_file_generation_failed:"O Ollama não conseguiu concluir a geração estruturada. Tente novamente com um pedido menor.",
+            ollama_generation_failed:"A geração foi interrompida pelo Ollama.",
+            ollama_stream_incomplete:"A conexão terminou antes do Ollama confirmar a conclusão.",
+            ollama_response_too_large:"A resposta excedeu o limite de segurança do IAlocal.",
+            file_generation_failed:"O agente não conseguiu montar os arquivos."
+          };
+          throw new Error(errors[event.error]||event.error||"Falha durante a geração.");
+        }
+        if(event.type==="complete")finalResult=event.result||null;
+        onEvent?.(event);
+      }
+      try{
+        while(true){
+          const part=await reader.read();
+          if(part.done)break;
+          buffer+=decoder.decode(part.value,{stream:true});
+          const lines=buffer.split("\n");buffer=lines.pop()||"";
+          for(const line of lines)handleLine(line);
+        }
+        buffer+=decoder.decode();
+        if(buffer.trim())handleLine(buffer);
+      }catch(error){
+        try{await reader.cancel();}catch{}
+        throw error;
+      }
+      if(!finalResult)throw new Error("O agente encerrou a conexão sem confirmar a conclusão da geração.");
+      return finalResult;
+    }
     async function readResponse(response){
       let result={};
       try{result=await response.json();}catch{}
@@ -1128,9 +1192,9 @@ function setupChat(){
           invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
           invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
           ollama_file_generation_failed:"O Ollama não conseguiu gerar os arquivos estruturados. Tente novamente ou peça um arquivo menor.",
-          method_not_allowed:"O IAlocal Agent precisa ser atualizado para a versão 0.6.0 para gerar arquivos estruturados.",
+          method_not_allowed:"O IAlocal Agent precisa ser atualizado para a versão 0.9.0 para transmitir a geração em tempo real.",
           file_generation_failed:"O agente local não conseguiu montar os arquivos. Verifique os logs do IAlocal Agent.",
-          python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent 0.7.0 e verifique o systemd do usuário."
+          python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent 0.9.0 e verifique o systemd do usuário."
         };
         throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
       }
@@ -1138,13 +1202,22 @@ function setupChat(){
     }
     try{
       if(fileRequested){
-        const response=await fetch(CHAT_FILES_URL,{
+        setThinking(true,"Ollama está gerando os arquivos solicitados…");
+        setNotice("O Ollama está trabalhando na geração dos arquivos. Isso pode levar alguns minutos…");
+        const response=await fetch(CHAT_FILES_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-          targetAddressSpace:"loopback",signal:controller.signal,
+          targetAddressSpace:"loopback",
           body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))})
         });
-        const result=await readResponse(response);
+        const result=await readEventStream(response,event=>{
+          if(event.type==="status")setThinking(true,event.message||"Preparando a geração estruturada…");
+          if(event.type==="progress"){
+            streamedChars=Number(event.received_chars||0);
+            setThinking(true,"Recebendo a estrutura dos arquivos · "+streamedChars.toLocaleString("pt-BR")+" caracteres");
+            setNotice("Ollama está produzindo a estrutura dos arquivos. O conteúdo será validado antes de aparecer.");
+          }
+        });
         if(!Array.isArray(result.files)||!result.files.length||result.files.length>12)throw new Error("O agente retornou uma estrutura de arquivos inválida.");
         const files=result.files.filter(file=>
           file&&typeof file.filename==="string"&&typeof file.language==="string"&&
@@ -1163,14 +1236,36 @@ function setupChat(){
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
         setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+(result.eval_count||0)+" tokens.");
       }else{
+        setThinking(true,"O modelo está elaborando sua resposta…");
+        setNotice("Solicitação enviada ao Ollama. Aguardando a resposta do modelo…");
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
-        const response=await fetch(CHAT_URL,{
+        const response=await fetch(CHAT_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-          targetAddressSpace:"loopback",signal:controller.signal,
+          targetAddressSpace:"loopback",
           body:JSON.stringify({model:selected.name,messages:conversation})
         });
-        const result=await readResponse(response);
+        let liveArticle=null,liveBubble=null;
+        const result=await readEventStream(response,event=>{
+          if(event.type==="status"){setThinking(true,event.message||"Ollama está iniciando a geração…");return;}
+          if(event.type==="delta"){
+            if(!liveArticle){
+              setThinking(false);
+              liveArticle=document.createElement("article");liveArticle.className="chat-message assistant chat-message-streaming";
+              const meta=document.createElement("div");meta.className="chat-message-meta";meta.textContent=selected.name;
+              liveBubble=document.createElement("div");liveBubble.className="chat-bubble";
+              liveBubble.textContent="";
+              liveArticle.append(meta,liveBubble);messagesNode.appendChild(liveArticle);
+            }
+            liveBubble.textContent+=event.content||"";
+            streamedChars+=String(event.content||"").length;
+            messagesNode.scrollTop=messagesNode.scrollHeight;
+            setNotice("Gerando resposta · "+streamedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama…");
+          }
+          if(event.type==="metrics"){
+            setNotice("Ollama concluiu a geração · "+Number(event.eval_count||0).toLocaleString("pt-BR")+" tokens.");
+          }
+        });
         if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
         state.messages.push({role:"assistant",content:result.content,model:selected.name,eval_count:result.eval_count||0});
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
@@ -1179,11 +1274,11 @@ function setupChat(){
     }catch(error){
       setThinking(false);
       state.messages.pop();saveChatState(state);renderMessages();input.value=content;
-      if(error.name==="AbortError")setNotice("A geração excedeu o limite de dez minutos. A mensagem foi mantida para nova tentativa.");
-      else setNotice("Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
+      setNotice("Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
     }finally{
+      window.clearInterval(progressTimer);
       setThinking(false);
-      clearTimeout(timeout);busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
+      busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
     }
   }
   form.addEventListener("submit",event=>{event.preventDefault();sendMessage();});

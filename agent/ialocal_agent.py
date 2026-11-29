@@ -20,10 +20,10 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.7.0"
+VERSION = "0.9.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -263,9 +263,10 @@ def ollama_chat(
     *,
     format_schema: dict[str, Any] | None = None,
     options: dict[str, Any] | None = None,
-    timeout: int = 300,
+    timeout: float | None = None,
+    on_chunk: Callable[[str, dict[str, Any] | None], None] | None = None,
 ) -> dict[str, Any]:
-    """Generate a local chat response through the user's Ollama runtime."""
+    """Generate a local chat response; optionally report genuine Ollama stream chunks."""
     if not isinstance(model, str) or not model or len(model) > 200:
         raise ValueError("invalid_model")
     if not isinstance(messages, list) or not 1 <= len(messages) <= 40:
@@ -298,12 +299,10 @@ def ollama_chat(
     if model not in available_names:
         raise FileNotFoundError("ollama_model_not_available")
 
-    if not isinstance(timeout, int) or not 1 <= timeout <= 900:
-        raise ValueError("invalid_timeout")
     request_body: dict[str, Any] = {
         "model": model,
         "messages": normalized,
-        "stream": False,
+        "stream": on_chunk is not None,
         "keep_alive": "5m",
     }
     if format_schema is not None:
@@ -324,10 +323,54 @@ def ollama_chat(
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(request, timeout=timeout) as response:
-            raw = response.read(8_000_001)
-        if len(raw) > 8_000_000:
-            raise RuntimeError("ollama_response_too_large")
-        result = json.loads(raw.decode("utf-8"))
+            if on_chunk is None:
+                raw = response.read(8_000_001)
+                if len(raw) > 8_000_000:
+                    raise RuntimeError("ollama_response_too_large")
+                result = json.loads(raw.decode("utf-8"))
+                message = result.get("message") if isinstance(result, dict) else None
+                content = message.get("content") if isinstance(message, dict) else None
+                if not isinstance(content, str) or not content.strip():
+                    raise RuntimeError("ollama_empty_response")
+            else:
+                chunks: list[str] = []
+                result: dict[str, Any] = {}
+                total_chars = 0
+                completed = False
+                while True:
+                    line = response.readline()
+                    if not line:
+                        break
+                    if not line.strip():
+                        continue
+                    try:
+                        event = json.loads(line.decode("utf-8"))
+                    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                        raise RuntimeError("ollama_invalid_stream") from exc
+                    if not isinstance(event, dict):
+                        raise RuntimeError("ollama_invalid_stream")
+                    if event.get("error"):
+                        raise RuntimeError("ollama_stream_error")
+                    message = event.get("message") or {}
+                    delta = message.get("content", "")
+                    if delta:
+                        if not isinstance(delta, str):
+                            raise RuntimeError("ollama_invalid_stream")
+                        total_chars += len(delta)
+                        if total_chars > 8_000_000:
+                            raise RuntimeError("ollama_response_too_large")
+                        chunks.append(delta)
+                        on_chunk(delta, None)
+                    if event.get("done") is True:
+                        result = event
+                        completed = True
+                        break
+                if not completed:
+                    raise RuntimeError("ollama_stream_incomplete")
+                content = "".join(chunks)
+                if not content.strip():
+                    raise RuntimeError("ollama_empty_response")
+                on_chunk("", result)
     except urllib.error.HTTPError as exc:
         try:
             error_body = exc.read(2048).decode("utf-8", errors="replace")
@@ -340,10 +383,6 @@ def ollama_chat(
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise RuntimeError("ollama_invalid_response") from exc
 
-    message = result.get("message") if isinstance(result, dict) else None
-    content = message.get("content") if isinstance(message, dict) else None
-    if not isinstance(content, str) or not content.strip():
-        raise RuntimeError("ollama_empty_response")
     return {
         "model": model,
         "content": content,
@@ -378,7 +417,11 @@ def _safe_generated_filename(value: str, language: str, index: int) -> str:
     return raw
 
 
-def ollama_chat_files(model: str, messages: list[dict[str, str]]) -> dict[str, Any]:
+def ollama_chat_files(
+    model: str,
+    messages: list[dict[str, str]],
+    on_progress: Callable[[int], None] | None = None,
+) -> dict[str, Any]:
     """Generate source files using Ollama's JSON-Schema-constrained output."""
     if not isinstance(model, str) or not model or len(model) > 200:
         raise ValueError("invalid_model")
@@ -416,8 +459,8 @@ def ollama_chat_files(model: str, messages: list[dict[str, str]]) -> dict[str, A
         model,
         normalized_messages,
         format_schema=FILE_OUTPUT_SCHEMA,
-        options={"temperature": 0.1, "num_predict": 8192},
-        timeout=600,
+        options={"temperature": 0.1, "num_predict": -1},
+        on_chunk=(lambda chunk, _meta: on_progress(len(chunk)) if chunk and on_progress else None) if on_progress else None,
     )
     try:
         payload = json.loads(result["content"])
@@ -1369,7 +1412,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/runtime", "/v1/runtime/execute"}:
+        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/execute"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1390,6 +1433,61 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
         if not isinstance(payload, dict):
             self._json(400, {"error": "invalid_request"})
+            return
+
+        if route in {"/v1/chat/stream", "/v1/chat/files/stream"}:
+            is_files = route == "/v1/chat/files/stream"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self._cors_headers()
+            self.end_headers()
+
+            def emit(event: dict[str, Any]) -> None:
+                line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+                self.wfile.write(line)
+                self.wfile.flush()
+
+            try:
+                model, messages = payload.get("model"), payload.get("messages")
+                if is_files:
+                    emit({"type": "status", "phase": "preparing", "message": "Validando solicitação e preparando a geração estruturada."})
+                    received_chars = 0
+                    def progress(amount: int) -> None:
+                        nonlocal received_chars
+                        received_chars += amount
+                        emit({"type": "progress", "phase": "generating", "received_chars": received_chars,
+                              "message": "Recebendo a estrutura dos arquivos do Ollama."})
+                    result = ollama_chat_files(model, messages, on_progress=progress)
+                    emit({"type": "complete", "result": result})
+                else:
+                    emit({"type": "status", "phase": "generating", "message": "Enviando a solicitação ao Ollama e aguardando os primeiros fragmentos."})
+                    def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
+                        if delta:
+                            emit({"type": "delta", "content": delta})
+                        if metadata is not None:
+                            emit({"type": "metrics", "eval_count": int(metadata.get("eval_count") or 0),
+                                  "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
+                                  "total_duration_ns": int(metadata.get("total_duration") or 0)})
+                    result = ollama_chat(model, messages, on_chunk=chunk)
+                    emit({"type": "complete", "result": result})
+            except ValueError:
+                emit({"type": "error", "error": "invalid_file_request" if is_files else "invalid_chat_request"})
+            except FileNotFoundError:
+                emit({"type": "error", "error": "ollama_model_not_available"})
+            except ConnectionError:
+                emit({"type": "error", "error": "ollama_unavailable"})
+            except RuntimeError as exc:
+                code = str(exc)
+                allowed = {"ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
+                           "ollama_invalid_stream", "ollama_stream_error"}
+                emit({"type": "error", "error": "ollama_file_generation_failed" if is_files else
+                      (code if code in allowed else "ollama_generation_failed")})
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception:
+                emit({"type": "error", "error": "file_generation_failed" if is_files else "chat_failed"})
             return
 
         if route == "/v1/runtime":
