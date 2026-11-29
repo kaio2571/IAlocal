@@ -114,3 +114,8 @@ curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install
 ```
 
 Depois confirme a versão 0.6.0 na página Configuração.
+
+
+## Pré-visualização de arquivos HTML gerados
+
+O chat exibe os arquivos gerados e, quando existe HTML, uma pré-visualização ao lado. A prévia é executada em um `iframe` sandbox sem `allow-same-origin`, com política CSP que bloqueia conexões externas, formulários, objetos e frames. Arquivos CSS e JavaScript irmãos referenciados localmente podem ser incorporados à prévia; dependências remotas não são carregadas.
