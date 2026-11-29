@@ -866,7 +866,7 @@ class DependencyManagerTests(unittest.TestCase):
             agent.dependency_manager.install_packages(["pygame"] * 21, "/tmp")
 
     def test_maps_common_imports_to_pypi_distributions(self):
-        with mock.patch.object(agent.dependency_manager.importlib.util, "find_spec", return_value=None):
+        with mock.patch.object(agent.dependency_manager.importlib.util, "find_spec", side_effect=lambda _name: None):
             result = agent.dependency_manager.inspect_source("import pygame" + chr(10) + "import cv2", "/tmp/ialocal-test")
         self.assertIn("opencv-python", result["python"])
 
