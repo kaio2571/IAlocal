@@ -1052,7 +1052,7 @@ function setupChat(){
   runtimeRunButton?.addEventListener("click",runSelectedArtifact);
   runtimeInputForm?.addEventListener("submit",async event=>{
     event.preventDefault();
-    if(!runtimeSessionId||!runtimeInput||!runtimeInput.value.trim())return;
+    if(!runtimeSessionId||!runtimeInput)return;
     const sessionId=runtimeSessionId,value=runtimeInput.value;
     runtimeInput.disabled=true;runtimeInputSend.disabled=true;
     try{
