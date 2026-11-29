@@ -533,7 +533,12 @@ function findGeneratedAsset(reference,files){
 }
 function buildGeneratedPreviewDocument(file,files){
   const parsed=new DOMParser().parseFromString(String(file.content||""),"text/html");
-  parsed.querySelectorAll("base").forEach(node=>node.remove());
+  parsed.querySelectorAll("base,meta[http-equiv='refresh']").forEach(node=>node.remove());
+  // Keep preview navigation inside its sandbox; fragment links remain usable.
+  parsed.querySelectorAll("a[href]").forEach(link=>{
+    const href=String(link.getAttribute("href")||"").trim();
+    if(!href.startsWith("#"))link.removeAttribute("href");
+  });
   // Resolve sibling assets generated in the same response, so multi-file web projects preview locally.
   parsed.querySelectorAll('link[rel~="stylesheet"][href]').forEach(link=>{
     const asset=findGeneratedAsset(link.getAttribute("href"),files);
