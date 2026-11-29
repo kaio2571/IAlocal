@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=live-preview-1">
+<title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=runtime-workbench-1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
 </head><body data-page="chat">
 <div class="app-shell">
@@ -16,7 +16,7 @@
 <div class="workspace">
 <header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Chat</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
 <main class="content">
-<div class="page-head">
+<div class="chat-workbench"><div class="chat-main-column"><div class="page-head">
   <div><div id="pageEyebrow" class="eyebrow">CONVERSA LOCAL</div><h1 id="pageHeading">Chat</h1><p id="pageDescription" class="page-description">Converse diretamente com os modelos instalados no seu computador.</p></div>
   <div class="page-action"><button id="chatNewButton" class="text-button" type="button">Nova conversa</button></div>
 </div>
@@ -44,9 +44,32 @@
   <p class="panel-description">O IAlocal usa o agente local como ponte para o Ollama em <code>127.0.0.1:11434</code>. Use a página <a href="setup.html" style="text-decoration:underline;text-underline-offset:3px">Configuração</a> para verificar e iniciar o runtime quando ele estiver parado.</p>
 </section>
 <footer><span>Inferência executada no computador.</span><span>Sem telemetria · Sem upload de conversas</span></footer>
+</div>
+<aside id="chatRuntimeDock" class="chat-runtime-dock" aria-label="Ambiente de execução">
+  <header class="chat-runtime-dock-header">
+    <div><span class="runtime-kicker">AMBIENTE LOCAL</span><h2>Execução em tempo real</h2></div>
+    <span id="runtimeStatus" class="runtime-status">Aguardando arquivo</span>
+  </header>
+  <div class="chat-runtime-filebar">
+    <div class="chat-runtime-filemeta"><strong id="runtimeFileName">Nenhum arquivo selecionado</strong><span id="runtimeFileLanguage">Gere um arquivo para começar</span></div>
+    <button id="runtimeRunButton" class="chat-runtime-run" type="button" disabled>Executar</button>
+  </div>
+  <div class="chat-runtime-stage">
+    <div id="runtimePlaceholder" class="chat-runtime-placeholder">
+      <span class="runtime-placeholder-icon">⌘</span>
+      <strong>Seu ambiente de execução</strong>
+      <p>Quando o modelo gerar um arquivo, selecione-o na conversa para executar ou visualizar aqui.</p>
+      <span class="runtime-support">HTML · CSS · JavaScript · Python</span>
+    </div>
+    <iframe id="runtimeFrame" class="chat-runtime-frame" title="Aplicação gerada em execução" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>
+    <textarea id="runtimeEditor" class="chat-runtime-editor" spellcheck="false" aria-label="Código Python para execução" hidden></textarea>
+    <pre id="runtimeOutput" class="chat-runtime-output" aria-live="polite" hidden></pre>
+  </div>
+  <footer class="chat-runtime-footer"><span id="runtimeFooterText">Execução local e isolada.</span><span>Sem API externa</span></footer>
+</aside>
 </main></div></div>
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous" defer></script>
-<script src="../assets/app.js?v=live-preview-1" defer></script>
+<script src="../assets/app.js?v=runtime-workbench-1" defer></script>
 </body></html>
