@@ -953,7 +953,7 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
             {"message": {}, "done": True, "eval_count": 7},
         ]
         class FakeResponse:
-            def __init__(self): self.lines = iter(json.dumps(event).encode() + b"\\n" for event in events)
+            def __init__(self): self.lines = iter(json.dumps(event).encode() + b"\n" for event in events)
             def __enter__(self): return self
             def __exit__(self, *args): return False
             def readline(self): return next(self.lines, b"")
