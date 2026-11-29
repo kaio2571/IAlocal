@@ -246,10 +246,15 @@ class HttpSecurityTests(unittest.TestCase):
     def test_uninstall_rejects_confirmation_mismatch(self):
         body = {"source": "ollama-manifest", "model_id": "qwen3.5:9b", "confirm_model": "different-model"}
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
-        with mock.patch.object(agent, "uninstall_detected_model") as remove:
+        inventory = {"models": [{
+            "name": "qwen3.5:9b", "source": "ollama-manifest",
+            "path": "/tmp/ollama", "locations": ["/tmp/ollama"]
+        }]}
+        with mock.patch.object(agent, "collect_inventory", return_value=inventory), \
+             mock.patch.object(agent, "uninstall_ollama_model") as remove:
             status, _, response_body = self.request("POST", "/v1/models/uninstall", headers, body)
         self.assertEqual(status, 400)
-        self.assertIn(b"model_confirmation_mismatch", response_body)
+        self.assertIn(b"invalid_model_or_confirmation", response_body)
         remove.assert_not_called()
 
     def test_disallowed_origin_cannot_uninstall(self):
