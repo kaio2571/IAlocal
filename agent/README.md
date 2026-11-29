@@ -173,3 +173,8 @@ The executor builds `InaccessiblePaths` from a candidate list but includes only 
 ## Live Python output and targeted repair — Agent 0.10.0
 
 Python execution can stream stdout/stderr fragments to the chat workbench while the sandbox is running. On a non-zero process exit only (not on successful runs or timeouts), the selected local Ollama model receives the original source and bounded error output. It must return up to three exact, unique find/replace patches. Patches are rejected unless each search fragment occurs exactly once, replacement bounds are respected, and the resulting source remains within the execution limit. At most one repair and one validation rerun are performed. The editor is updated only when a patch was applied; if no safe patch is available, the original source remains unchanged. No repair inference is performed during successful execution.
+
+
+### Proteção do executor Python
+
+O executor de Python roda em uma unidade transitória do systemd com limites de defesa em profundidade: 8 segundos de tempo total, quota de CPU de 50%, limite de CPU de 5 segundos, 256 MiB de memória e limite de tarefas. Ao encerrar, o systemd interrompe o cgroup inteiro (KillMode=control-group, SendSIGKILL=yes) para evitar que processos filhos sobrevivam. O painel informa quando o limite de CPU ou de tempo interrompe uma execução. Esses limites também protegem contra loops infinitos acidentais; não dependemos de tentar detectar loops por análise estática.
