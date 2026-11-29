@@ -158,3 +158,8 @@ If a Python process exits unsuccessfully without stdout/stderr, the agent return
 ## Python runtime working directory (Agent 0.9.2)
 
 The executor creates each run's private temporary directory using the system temporary directory (normally `/tmp`), not beneath `XDG_RUNTIME_DIR`. This is required because systemd's `ProtectHome=yes` also restricts access to `/run/user`, where `XDG_RUNTIME_DIR` normally resides. The transient unit keeps `WorkingDirectory` and `ReadWritePaths` scoped to that unique temporary directory; `ProtectHome=yes` remains enabled. An empty execution result with systemd exit status 200 is reported as a CHDIR/working-directory failure.
+
+
+## Shared runtime work directory (Agent 0.9.3)
+
+The agent daemon runs with `PrivateTmp=yes`. Its `/tmp` mount is private to that service and is not visible to the user systemd manager, which creates transient execution units. Therefore generated scripts and Matplotlib configuration must not be placed in the daemon's private `/tmp`. The executor now creates a per-run directory beneath the service's systemd-managed `RuntimeDirectory` (`$XDG_RUNTIME_DIR/ialocal-agent`), owned by the current user and mode 0700. The transient unit uses `ProtectHome=read-only` so this runtime path is visible, while `/home` and `/root` are explicitly inaccessible and only the per-run directory is writable. Existing private-network, device, kernel, filesystem, CPU, memory, and process restrictions remain enabled.
