@@ -468,3 +468,22 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-think-control{display:flex;align-items:center;gap:8px;flex:0 0 auto;color:var(--muted);font-size:.68rem}
 .chat-think-control .chat-select{min-width:112px;max-width:140px}
 @media(max-width:780px){.chat-toolbar{flex-wrap:wrap}.chat-think-control{width:100%;justify-content:space-between}.chat-think-control .chat-select{flex:1;max-width:none}.gpu-power-scale{font-size:.62rem}}
+
+
+/* Expandable operational status panel for local model processing */
+.chat-cognitive-panel{width:100%;max-width:100%;margin:4px 0 12px;border:1px solid #353535;border-radius:7px;background:#111;overflow:hidden;color:#bdbdbd}
+.chat-cognitive-panel details>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;padding:10px 13px;cursor:pointer;list-style:none;user-select:none}
+.chat-cognitive-panel details>summary::-webkit-details-marker{display:none}
+.chat-cognitive-panel details>summary::before{content:"›";color:#aaa;font-size:1rem;transition:transform .16s ease}
+.chat-cognitive-panel details[open]>summary::before{transform:rotate(90deg)}
+.chat-cognitive-heading{flex:1;color:#e5e5e5;font-size:.7rem;font-weight:650}
+.chat-cognitive-state{color:#888;font-size:.61rem;white-space:nowrap}
+.chat-cognitive-steps{display:grid;gap:0;margin:0;padding:0 14px 12px 34px;list-style:none}
+.chat-cognitive-step{position:relative;display:grid;gap:3px;padding:8px 0 8px 13px;border-left:1px solid #3d3d3d;font-size:.65rem;line-height:1.5}
+.chat-cognitive-step::before{position:absolute;top:13px;left:-4px;width:7px;height:7px;border:1px solid #777;border-radius:50%;background:#111;content:""}
+.chat-cognitive-step strong{color:#ddd;font-size:.66rem;font-weight:600}
+.chat-cognitive-step span{color:#858585;overflow-wrap:anywhere}
+.chat-cognitive-step.is-done::before{border-color:#aaa;background:#ddd}
+.chat-cognitive-step.is-error::before{border-color:#b66;background:#b66}
+.chat-cognitive-history{margin-top:0}
+@media(prefers-reduced-motion:reduce){.chat-cognitive-panel details>summary::before{transition:none}}
