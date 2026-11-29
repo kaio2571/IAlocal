@@ -163,3 +163,8 @@ The executor creates each run's private temporary directory using the system tem
 ## Python runtime sandbox — Agent 0.9.3
 
 The agent daemon runs with `PrivateTmp=yes`; its private `/tmp` is not visible to transient units created by the user systemd manager. The Python executor therefore creates per-run directories below the service's shared systemd-managed `RuntimeDirectory`, at `$XDG_RUNTIME_DIR/ialocal-agent`. The directory is owned by the current user and has mode 0700. The transient unit uses `ProtectHome=read-only`, explicitly makes `/home` and `/root` inaccessible, and grants write access only to the per-run directory. Network, device, kernel, filesystem, CPU, memory, process, and isolated-Python restrictions remain enabled.
+
+
+## Optional sandbox paths — Agent 0.9.4
+
+The executor builds `InaccessiblePaths` from a candidate list but includes only paths that currently exist on the host. This avoids systemd mount-namespace setup failures when optional per-user sockets or directories (for example `$XDG_RUNTIME_DIR/keyring`) are not installed or running. Existing sensitive paths remain inaccessible; absent paths are not created and do not weaken any active restriction.
