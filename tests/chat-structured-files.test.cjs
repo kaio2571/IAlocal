@@ -105,11 +105,13 @@ assert.ok(!appSource.includes("A geração excedeu o limite de dez minutos"));
 assert.ok(appSource.includes("O modelo está elaborando sua resposta…"));
 assert.ok(appSource.includes("Ollama está gerando os arquivos solicitados…"));
 assert.ok(appSource.includes("caracteres recebidos do Ollama"));
-assert.ok(agentSource.includes('"num_predict": -1'));
+assert.ok(agentSource.includes('"num_predict": -1'))
+assert.ok(agentSource.includes('"num_ctx": 8192'))
+assert.ok(agentSource.includes('ollama_output_context_limit'));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
 assert.ok(installerSource.includes("IALOCAL_AGENT_SOURCE_REF"));
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.11.0"'));
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.12.0"'));
 assert.ok(installerSource.includes("ialocal_agent.py?cache=$(date +%s)"));
 assert.ok(agentSource.includes('runtime_workdir = Path(runtime_dir) / "ialocal-agent"'));
 assert.ok(agentSource.includes('"ProtectHome=read-only"'));
