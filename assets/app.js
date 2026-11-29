@@ -1179,7 +1179,7 @@ function setupChat(){
           invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
           invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
           ollama_file_generation_failed:"O Ollama não conseguiu gerar os arquivos estruturados. Tente novamente ou peça um arquivo menor.",
-          method_not_allowed:"O IAlocal Agent precisa ser atualizado para a versão 0.6.0 para gerar arquivos estruturados.",
+          method_not_allowed:"O IAlocal Agent precisa ser atualizado para a versão 0.9.0 para transmitir a geração em tempo real.",
           file_generation_failed:"O agente local não conseguiu montar os arquivos. Verifique os logs do IAlocal Agent.",
           python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent 0.7.0 e verifique o systemd do usuário."
         };
