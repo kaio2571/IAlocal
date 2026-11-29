@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=python-runtime-7">
+<title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=interactive-terminal-0.11.0">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
 </head><body data-page="chat">
 <div class="app-shell">
@@ -64,6 +64,14 @@
     <iframe id="runtimeFrame" class="chat-runtime-frame" title="Aplicação gerada em execução" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>
     <textarea id="runtimeEditor" class="chat-runtime-editor" spellcheck="false" aria-label="Código Python para execução" hidden></textarea>
     <pre id="runtimeOutput" class="chat-runtime-output" aria-live="polite" hidden></pre>
+    <form id="runtimeInputForm" class="chat-runtime-input" hidden>
+      <label for="runtimeInput">Entrada do programa</label>
+      <div class="chat-runtime-input-row">
+        <input id="runtimeInput" type="text" maxlength="4096" autocomplete="off" placeholder="Digite a entrada solicitada pelo programa…" />
+        <button id="runtimeInputSend" type="submit">Enviar</button>
+      </div>
+      <button id="runtimeStopButton" class="chat-runtime-stop" type="button">Encerrar execução</button>
+    </form>
   </div>
   <footer class="chat-runtime-footer"><span id="runtimeFooterText">Execução local e isolada.</span><span>Sem API externa</span></footer>
 </aside>
@@ -71,5 +79,5 @@
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous" defer></script>
-<script src="../assets/app.js?v=python-runtime-7" defer></script>
+<script src="../assets/app.js?v=interactive-terminal-0.11.0" defer></script>
 </body></html>
