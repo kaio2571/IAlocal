@@ -1010,6 +1010,7 @@ function setupChat(){
   function renderMessages(){
     messagesNode.replaceChildren();
     if(!state.messages.length){
+      setRuntimeArtifact(null,[]);
       const welcome=document.createElement("div");
       welcome.className="chat-welcome";
       welcome.innerHTML='<span class="chat-welcome-icon">'+lucideSvg("message-circle")+'</span><h2>Comece uma conversa</h2><p>Escolha um modelo local e envie sua primeira mensagem.</p>';
@@ -1128,7 +1129,8 @@ function setupChat(){
           invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
           ollama_file_generation_failed:"O Ollama não conseguiu gerar os arquivos estruturados. Tente novamente ou peça um arquivo menor.",
           method_not_allowed:"O IAlocal Agent precisa ser atualizado para a versão 0.6.0 para gerar arquivos estruturados.",
-          file_generation_failed:"O agente local não conseguiu montar os arquivos. Verifique os logs do IAlocal Agent."
+          file_generation_failed:"O agente local não conseguiu montar os arquivos. Verifique os logs do IAlocal Agent.",
+          python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent 0.7.0 e verifique o systemd do usuário."
         };
         throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
       }
