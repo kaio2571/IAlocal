@@ -1337,6 +1337,8 @@ function setupChat(){
             generation_output_limit:"A geração excedeu o orçamento máximo de saída e foi interrompida.",
             ollama_invalid_file_json:"O modelo encerrou a geração com JSON incompleto. A resposta parcial não foi salva como arquivo.",
             ollama_stream_error:"O Ollama interrompeu o fluxo: "+String(event.detail||"sem diagnóstico adicional"),
+            ollama_http_error:"Erro retornado pelo Ollama: "+String(event.detail||"verifique os logs locais"),
+            ollama_think_unsupported:"Este modelo ou esta versão do Ollama não oferece suporte ao modo Think. Desative o Think ou selecione um modelo compatível. Detalhe: "+String(event.detail||""),
             ollama_generation_failed:"A geração foi interrompida pelo Ollama.",
             ollama_stream_incomplete:"A conexão terminou antes do Ollama confirmar a conclusão.",
             ollama_response_too_large:"A resposta excedeu o limite de segurança do IAlocal.",
@@ -1374,6 +1376,8 @@ function setupChat(){
           invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
           invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
           ollama_file_generation_failed:"O Ollama não conseguiu gerar os arquivos estruturados. Tente novamente ou peça um arquivo menor.",
+          ollama_think_unsupported:"Este modelo ou esta versão do Ollama não oferece suporte ao modo Think. Desative o Think ou selecione um modelo compatível.",
+          ollama_http_error:"Erro retornado pelo Ollama: "+String(result.detail||"verifique os logs locais"),
           method_not_allowed:"O IAlocal Agent precisa ser atualizado para a versão 0.9.0 para transmitir a geração em tempo real.",
           file_generation_failed:"O agente local não conseguiu montar os arquivos. Verifique os logs do IAlocal Agent.",
           python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent 0.9.0 e verifique o systemd do usuário."
