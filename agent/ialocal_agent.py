@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.10.2"
+VERSION = "0.10.3"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -612,8 +612,13 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
         ]
         inaccessible_paths = [str(path) for path in inaccessible_candidates if path.exists()]
 
+        # Defense in depth: cap wall time and CPU, then kill the whole
+        # transient unit cgroup so child processes cannot survive the runner.
         properties = [
             "RuntimeMaxSec=8s",
+            "TimeoutStopSec=1s",
+            "KillMode=control-group",
+            "SendSIGKILL=yes",
             "MemoryMax=256M",
             "CPUQuota=50%",
             "TasksMax=16",
@@ -650,6 +655,7 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
             "--setenv=MPLBACKEND=Agg", "--setenv=MPLCONFIGDIR=" + str(mpl_config),
         ])
         command.extend([sys.executable, "-I", str(script)])
+        started_at = time.monotonic()
         try:
             if on_output is None:
                 result = subprocess.run(
@@ -726,6 +732,17 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
 
         stdout, stderr = raw_stdout[-32768:], raw_stderr[-32768:]
         output = (stdout + (("\\n" if stdout and stderr else "") + stderr))[-65536:]
+        elapsed = time.monotonic() - started_at
+        cpu_limit_hit = returncode in (152, -24)
+        wall_limit_hit = elapsed >= 7.5 and returncode != 0
+        execution_limit = "cpu" if cpu_limit_hit else "wall_time" if wall_limit_hit else None
+        if execution_limit:
+            explanation = (
+                "Limite de CPU atingido; a execução foi interrompida."
+                if execution_limit == "cpu"
+                else "Tempo máximo de execução (8 s) atingido; a execução foi interrompida."
+            )
+            output = (output + ("\\n" if output else "") + explanation)[-65536:]
         if returncode != 0 and not output.strip():
             if returncode == 200:
                 output = (
@@ -742,6 +759,8 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
             "success": returncode == 0,
             "timed_out": False,
             "exit_code": returncode,
+            "execution_limit": execution_limit,
+            "elapsed_seconds": round(elapsed, 3),
             "stdout": stdout,
             "stderr": stderr,
             "output": output,
