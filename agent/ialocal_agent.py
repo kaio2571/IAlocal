@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.10.1"
+VERSION = "0.10.2"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -739,9 +739,9 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                     "Consulte o journal do usuário para identificar a falha do serviço."
                 )
         return {
-            "success": result.returncode == 0,
+            "success": returncode == 0,
             "timed_out": False,
-            "exit_code": result.returncode,
+            "exit_code": returncode,
             "stdout": stdout,
             "stderr": stderr,
             "output": output,
@@ -1676,7 +1676,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                 emit({"type": "status", "message": "Executando no sandbox isolado…"})
                 result = execute_local_code(language, source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
                 if not result.get("success") and not result.get("timed_out") and result.get("exit_code") not in (None, 0):
-                    if isinstance(model, str) and model.strip():
+                    # EOF from input() means terminal input is required, not a source defect.
+                    if "EOF when reading a line" in str(result.get("output", "")):
+                        result["interactive_input_required"] = True
+                        result["repair"] = {"attempted": False, "reason": "interactive_input_required"}
+                        result["output"] = (str(result.get("output", "")).rstrip() + "\n\nO programa solicitou entrada interativa (input()). Este executor ainda não oferece um terminal de entrada; o código não foi alterado.")
+                    elif isinstance(model, str) and model.strip():
                         emit({"type": "status", "message": "Erro detectado. Solicitando correção pontual ao modelo local…"})
                         try:
                             repair = repair_python_after_error(model, source, result)
