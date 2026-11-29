@@ -1684,7 +1684,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                             repair = {"attempted": True, "applied": False, "reason": "repair_unavailable"}
                         if repair.get("applied"):
                             corrected_source = repair["source"]
-                            emit({"type": "status", "message": "Correção pontual aplicada. Reexecutando para validar…"})
+                            emit({"type": "status", "message": "Correção pontual aplicada. Reexecutando para validar…", "reset_output": True})
                             result = execute_local_code(language, corrected_source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
                             result["source"] = corrected_source
                             result["repair"] = {"attempted": True, "applied": True, "validated": bool(result.get("success"))}
