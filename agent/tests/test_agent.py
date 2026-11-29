@@ -251,9 +251,9 @@ class OllamaChatTests(unittest.TestCase):
         class FakeResponse:
             def __init__(self):
                 self.lines = [
-                    b'{"message":{"role":"assistant","content":"Ola"},"done":false}\\n',
-                    b'{"message":{"role":"assistant","content":" mundo"},"done":false}\\n',
-                    b'{"done":true,"eval_count":2,"prompt_eval_count":9,"total_duration":1234}\\n',
+                    b'{"message":{"role":"assistant","content":"Ola"},"done":false}\n',
+                    b'{"message":{"role":"assistant","content":" mundo"},"done":false}\n',
+                    b'{"done":true,"eval_count":2,"prompt_eval_count":9,"total_duration":1234}\n',
                 ]
             def __enter__(self): return self
             def __exit__(self, *args): return False
