@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -531,6 +531,8 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="ialocal-run-", dir=runtime_workdir) as temporary:
         workdir = Path(temporary)
         script = workdir / "main.py"
+        mpl_config = workdir / ".matplotlib"
+        mpl_config.mkdir(mode=0o700)
         script.write_text(source, encoding="utf-8")
         script.chmod(0o600)
         unit = "ialocal-code-" + uuid.uuid4().hex[:12]
@@ -571,8 +573,9 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
             "--setenv=HOME=/nonexistent", "--setenv=PATH=/usr/bin:/bin",
             "--setenv=LANG=C.UTF-8", "--setenv=PYTHONIOENCODING=utf-8",
             "--setenv=PYTHONDONTWRITEBYTECODE=1", "--setenv=TMPDIR=" + str(workdir),
+            "--setenv=MPLBACKEND=Agg", "--setenv=MPLCONFIGDIR=" + str(mpl_config),
         ])
-        command.extend([sys.executable, "-I", "-S", str(script)])
+        command.extend([sys.executable, "-I", str(script)])
         try:
             result = subprocess.run(
                 command, capture_output=True, text=True, encoding="utf-8",
@@ -589,13 +592,20 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
             raise RuntimeError("python_runtime_unavailable") from exc
 
         stdout, stderr = result.stdout[-32768:], result.stderr[-32768:]
+        output = (stdout + (("\\n" if stdout and stderr else "") + stderr))[-65536:]
+        if result.returncode != 0 and not output.strip():
+            output = (
+                "O processo Python terminou sem produzir stdout ou stderr. "
+                f"Código de saída: {result.returncode}. "
+                "Isso pode indicar falha ao iniciar a unidade isolada; consulte o journal do usuário."
+            )
         return {
             "success": result.returncode == 0,
             "timed_out": False,
             "exit_code": result.returncode,
             "stdout": stdout,
             "stderr": stderr,
-            "output": (stdout + (("\\n" if stdout and stderr else "") + stderr))[-65536:],
+            "output": output,
         }
 
 

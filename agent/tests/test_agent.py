@@ -330,7 +330,20 @@ class LocalExecutionTests(unittest.TestCase):
             self.assertIn("--property=NoNewPrivileges=yes", command)
             self.assertTrue(any("InaccessiblePaths=" in item and "/bus" in item for item in command))
             self.assertIn("-I", command)
-            self.assertIn("-S", command)
+            self.assertNotIn("-S", command)
+            self.assertTrue(any(item.startswith("--setenv=MPLBACKEND=Agg") for item in command))
+            self.assertTrue(any(item.startswith("--setenv=MPLCONFIGDIR=") for item in command))
+
+    def test_python_execution_reports_nonzero_exit_without_output(self):
+        with tempfile.TemporaryDirectory() as runtime_dir, \
+             mock.patch.object(agent.shutil, "which", return_value="/usr/bin/systemd-run"), \
+             mock.patch.dict("os.environ", {"XDG_RUNTIME_DIR": runtime_dir}), \
+             mock.patch.object(agent.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="", stderr="")):
+            result = agent.execute_local_code("python", "pass")
+        self.assertFalse(result["success"])
+        self.assertEqual(result["exit_code"], 1)
+        self.assertIn("sem produzir stdout ou stderr", result["output"])
+        self.assertIn("Código de saída: 1", result["output"])
 
     def test_python_execution_rejects_unsupported_languages_and_large_source(self):
         with self.assertRaises(ValueError):

@@ -73,7 +73,7 @@ assert.ok(cssSource.includes(".chat-runtime-dock{position:sticky"));
 assert.ok(cssSource.includes(".chat-workbench{display:grid"));
 assert.ok(pageSource.includes('id="runtimeFrame"'));
 assert.ok(pageSource.includes('id="runtimeEditor"'));
-assert.ok(agentSource.includes('VERSION = "0.9.0"'));
+assert.ok(agentSource.includes('VERSION = "0.9.1"'));
 assert.ok(agentSource.includes("def execute_local_code("));
 assert.ok(agentSource.includes("timeout: float | None = None"));
 assert.ok(!agentSource.includes("timeout=600"));
@@ -85,7 +85,7 @@ assert.ok(appSource.includes("caracteres recebidos do Ollama"));
 assert.ok(agentSource.includes('"num_predict": -1'));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
-assert.ok(pageSource.includes("app.js?v=ollama-streaming-2"));
-assert.ok(pageSource.includes("app.css?v=ollama-streaming-2"));
+assert.ok(pageSource.includes("app.js?v=python-runtime-1"));
+assert.ok(pageSource.includes("app.css?v=python-runtime-1"));
 
 console.log("Structured file generation frontend contract tests passed.");

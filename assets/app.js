@@ -940,8 +940,8 @@ function setupChat(){
           const errors={python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent e confirme que systemd-run está instalado.",invalid_runtime_request:"Código inválido ou acima do limite permitido."};
           throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
         }
-        runtimeOutput.textContent=result.output||"(execução concluída sem saída)";
-        setRuntimeStatus(result.success?"Execução concluída":result.timed_out?"Tempo limite":"Código retornou erro",result.success?"ready":"error");
+        runtimeOutput.textContent=result.output||(result.success?"(execução concluída sem saída)":"Falha sem diagnóstico textual. Código de saída: "+String(result.exit_code??"desconhecido"));
+        setRuntimeStatus(result.success?"Execução concluída":result.timed_out?"Tempo limite":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
       }catch(error){
         runtimeOutput.textContent=error.message||"Falha ao executar Python.";
         setRuntimeStatus("Falha na execução","error");
