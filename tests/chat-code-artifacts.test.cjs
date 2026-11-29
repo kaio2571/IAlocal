@@ -14,11 +14,16 @@ const context = {};
 vm.runInNewContext(
   appSource.slice(start, end) +
     "\n;globalThis.parseChatCodeInfo = parseChatCodeInfo;" +
-    "\n;globalThis.inferChatCodeDetails = inferChatCodeDetails;",
+    "\n;globalThis.inferChatCodeDetails = inferChatCodeDetails;" +
+    "\n;globalThis.chatCodeLanguage = chatCodeLanguage;",
   context
 );
 const parse = context.parseChatCodeInfo;
 const infer = context.inferChatCodeDetails;
+
+const chatCodeLanguage = context.chatCodeLanguage;
+assert.equal(chatCodeLanguage({getAttribute: () => null, classList: ["language-math"]}), "math");
+assert.equal(chatCodeLanguage({getAttribute: () => "html filename='index.html'", classList: ["language-html"]}), "html");
 
 const html = parse('html filename="calculadora.html"', 0);
 assert.equal(html.language, "html");
@@ -68,6 +73,9 @@ assert.equal(infer(pythonCode, pythonPre, 0).filename, "calculadora.py");
 
 assert.match(appSource, /parser\.renderer\.rules\.fence/);
 assert.match(appSource, /querySelectorAll\("pre > code"\)/);
+assert.match(appSource, /CHAT_NON_FILE_CODE_LANGUAGES\.has\(chatCodeLanguage\(code\)\)/);
+assert.match(appSource, /preview\.className="chat-code-preview"/);
+assert.match(appSource, /previewLabel\.textContent="Mostrar código"/);
 assert.match(appSource, /attachChatCodeDownloads\(target\)/);
 assert.match(appSource, /downloadChatCodeFile\(code\.textContent/);
 assert.match(appSource, /role:"system",content:CHAT_SYSTEM_PROMPT/);
