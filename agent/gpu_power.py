@@ -42,6 +42,10 @@ def status() -> dict[str, Any]:
             "min_percent": math.ceil(minimum * 100 / maximum),
             "device": "AMD amdgpu",
             "path": str(cap),
+            "permission_setup_command": (
+                f"sudo bash {Path(__file__).with_name('configure-gpu-power-permissions.sh')}"
+                if not os.access(cap, os.W_OK) else ""
+            ),
         }
     except (OSError, ValueError):
         return {"supported": False, "writable": False, "reason": "amd_power_cap_read_failed"}
