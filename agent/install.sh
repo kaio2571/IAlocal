@@ -13,7 +13,7 @@ SERVICE_DIR="$CONFIG_BASE/systemd/user"
 AGENT_SERVICE="$SERVICE_DIR/ialocal-agent.service"
 OLLAMA_USER_SERVICE="$SERVICE_DIR/ollama.service"
 AGENT_FILE="$APP_DIR/ialocal_agent.py"
-EXPECTED_AGENT_VERSION="0.11.0"
+EXPECTED_AGENT_VERSION="0.12.0"
 SSD_MODEL_DIR="/mnt/AILocal/AI/Executors/Ollama/models"
 REQUESTED_MODEL_DIR="$(printenv OLLAMA_MODELS 2>/dev/null || true)"
 
@@ -134,6 +134,8 @@ trap 'rm -f "$TMP_AGENT"' EXIT
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/ialocal_agent.py?cache=$(date +%s)" -o "$TMP_AGENT"
 python3 -c 'import ast,re,sys; source=open(sys.argv[1],encoding="utf-8").read(); ast.parse(source); match=re.search(r"^VERSION = \"([^\"]+)\"$",source,re.M); actual=match.group(1) if match else "unknown"; expected=sys.argv[2]; sys.exit(0 if actual==expected else (print("Versão baixada ("+actual+") diferente da esperada ("+expected+"); instalação cancelada.",file=sys.stderr) or 1))' "$TMP_AGENT" "$EXPECTED_AGENT_VERSION"
 install -m 0644 "$TMP_AGENT" "$AGENT_FILE"
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/dependency_manager.py?cache=$(date +%s)" -o "$APP_DIR/dependency_manager.py"
+python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$APP_DIR/dependency_manager.py"
 
 cat > "$AGENT_SERVICE" <<EOF
 [Unit]
