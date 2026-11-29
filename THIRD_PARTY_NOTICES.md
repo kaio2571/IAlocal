@@ -53,3 +53,6 @@ Before Markdown parsing, the chat protects recognized math expressions from Mark
 ## Chat code artifact downloads
 
 Assistant fenced code blocks can be downloaded as files generated locally in the browser. The interface uses the browser Blob and object-URL APIs; no code content is sent to a file-conversion service. Supported language labels map to common file extensions and MIME types. An assistant may specify a filename in the fence info string, such as `html filename="index.html"`. Requested filenames are reduced to a safe basename and invalid filesystem characters are replaced before starting a download.
+
+
+Generated code is presented as a downloadable file card. Its source is collapsed by default and can be expanded with “Mostrar código”. Mathematical code fences such as `math`, `latex`, and `tex` are excluded from file download controls.
