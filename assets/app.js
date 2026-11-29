@@ -56,12 +56,41 @@ const INVENTORY_KEY = "ialocal.inventory.v1";
 const CHAT_STATE_KEY = "ialocal.chat.v1";
 const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
 const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
+
+const CHAT_FILE_REPAIR_PROMPT = [
+  "Você é o gerador de arquivos do IAlocal.",
+  "O usuário solicitou um arquivo, programa ou projeto, mas a tentativa anterior não trouxe o código-fonte.",
+  "Gere agora o conteúdo real, completo e funcional. Não diga que o código está abaixo sem incluí-lo.",
+  "Responda obrigatoriamente com um ou mais blocos Markdown cercados por três crases.",
+  "Cada bloco deve começar com a linguagem e o nome, por exemplo: [[FENCE]]html filename=\"snake_game.html\".",
+  "Inclua todos os arquivos necessários, um bloco por arquivo, sem reticências, pseudocódigo ou placeholders.",
+  "Não use blocos math, latex, tex ou formula para código de programação.",
+  "Não afirme que salvou arquivos no computador: o navegador oferecerá o download após receber o código."
+].join("\n").replaceAll("[[FENCE]]",String.fromCharCode(96).repeat(3));
+function isChatFileCreationRequest(value){
+  const text=String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const action=/\b(crie|criar|gere|gerar|faca|fazer|monte|montar|desenvolva|desenvolver|escreva|escrever|construa|construir|programe|programar|produza|produzir)\b/.test(text);
+  const target=/\b(arquivo|codigo|programa|jogo|site|pagina|script|calculadora|aplicativo|app|ferramenta|projeto|html|python|javascript)\b/.test(text);
+  return action&&target;
+}
+function hasChatDownloadableCodeBlock(value){
+  const source=String(value||"");
+  const pattern=/(?:^|\n)[ \t]{0,3}(\x60{3,}|\x7e{3,})([^\n]*)\n([\s\S]*?)\n[ \t]{0,3}\1[ \t]*(?=\n|$)/g;
+  let match;
+  while((match=pattern.exec(source))!==null){
+    const language=String(match[2]||"").trim().split(/\s+/)[0].toLowerCase();
+    if(CHAT_NON_FILE_CODE_LANGUAGES.has(language))continue;
+    if(String(match[3]||"").trim())return true;
+  }
+  return false;
+}
 const CHAT_SYSTEM_PROMPT = [
   "Você é o assistente local integrado ao IAlocal.",
   "Quando o usuário solicitar a criação de um arquivo, programa, página, script ou projeto pronto para salvar, entregue o conteúdo completo de cada arquivo em seu próprio bloco de código Markdown.",
   "Na abertura de cada bloco, informe a linguagem e o nome do arquivo usando filename, por exemplo: \`\`\`html filename=\"index.html\".",
   "Para projetos com vários arquivos, use um bloco separado por arquivo e nomes distintos; explique brevemente como os arquivos se relacionam antes ou depois dos blocos.",
   "Não misture arquivos diferentes no mesmo bloco, não substitua conteúdo por reticências ou placeholders e não coloque o código integral apenas como texto corrido.",
+  "É obrigatório que cada arquivo solicitado esteja realmente presente em um bloco de código. Nunca responda apenas dizendo que o código está abaixo ou que basta salvar como um nome de arquivo.",
   "Quando o usuário pedir somente uma explicação ou um pequeno trecho, responda normalmente sem criar um arquivo desnecessário."
 ].join("\n");
 const SETUP_STATUS_URL = "http://127.0.0.1:47653/v1/setup/status";
@@ -859,20 +888,20 @@ function setupChat(){
     busy=true;updateSendState();sendLabel.textContent="Gerando…";
     setThinking(true);
     setNotice("O modelo está pensando e elaborando uma resposta…");
-    // Give the browser two frames so the indicator is painted before inference begins.
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),330000);
-    try{
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),620000);
+    const fileRequested=isChatFileCreationRequest(content);
+    async function requestLocalChat(messages){
       const response=await fetch(CHAT_URL,{
         method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
         targetAddressSpace:"loopback",signal:controller.signal,
-        body:JSON.stringify({model:selected.name,messages:[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))]})
+        body:JSON.stringify({model:selected.name,messages})
       });
       let result={};try{result=await response.json();}catch{}
       if(!response.ok){
         const errors={
-          ollama_unavailable:"O Ollama parou de responder. Inicie ollama serve e tente novamente.",
+          ollama_unavailable:"O Ollama parou de responder. Inicie o runtime e tente novamente.",
           ollama_model_not_available:"O modelo não está mais disponível no Ollama. Atualize a lista de modelos.",
           invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
           ollama_generation_failed:"O Ollama não conseguiu gerar uma resposta. Verifique os logs do Ollama."
@@ -880,14 +909,44 @@ function setupChat(){
         throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
       }
       if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
+      return result;
+    }
+    try{
+      const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
+      let result=await requestLocalChat(conversation);
+      let finalContent=result.content;
+      let totalEvalCount=Number(result.eval_count)||0;
+      let finalNotice="Resposta concluída";
+      if(fileRequested&&!hasChatDownloadableCodeBlock(finalContent)){
+        setNotice("O modelo descreveu o arquivo, mas não entregou o código. Solicitando automaticamente o conteúdo completo…");
+        try{
+          const retry=await requestLocalChat([
+            {role:"system",content:CHAT_FILE_REPAIR_PROMPT},
+            {role:"user",content:
+              "PEDIDO ORIGINAL DO USUÁRIO:\n"+content+
+              "\n\nRESPOSTA ANTERIOR DO MODELO (não continha um bloco de código):\n"+finalContent.slice(0,6000)+
+              "\n\nAgora gere o arquivo solicitado com o conteúdo-fonte completo em blocos de código Markdown identificados pela linguagem e filename. Não responda com uma explicação; entregue o código real."}
+          ]);
+          totalEvalCount+=Number(retry.eval_count)||0;
+          if(hasChatDownloadableCodeBlock(retry.content)){
+            finalContent=retry.content;
+            finalNotice="Arquivo(s) gerado(s) pelo modelo";
+          }else{
+            finalNotice="O modelo ainda não entregou um bloco de código. Peça explicitamente o conteúdo-fonte completo.";
+          }
+        }catch(retryError){
+          if(retryError.name==="AbortError")throw retryError;
+          finalNotice="O modelo não concluiu a geração do arquivo: "+(retryError.message||"falha na segunda tentativa");
+        }
+      }
       setThinking(false);
-      state.messages.push({role:"assistant",content:result.content,model:selected.name,eval_count:result.eval_count||0});
+      state.messages.push({role:"assistant",content:finalContent,model:selected.name,eval_count:totalEvalCount});
       state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
-      setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
+      setNotice(finalNotice+(totalEvalCount?" · "+totalEvalCount+" tokens gerados":"")+".");
     }catch(error){
       setThinking(false);
       state.messages.pop();saveChatState(state);renderMessages();input.value=content;
-      if(error.name==="AbortError")setNotice("A geração excedeu o limite de cinco minutos. A mensagem foi mantida para nova tentativa.");
+      if(error.name==="AbortError")setNotice("A geração excedeu o limite de dez minutos. A mensagem foi mantida para nova tentativa.");
       else setNotice("Não foi possível concluir a conversa: "+(error.message||"erro de conexão"));
     }finally{
       setThinking(false);
