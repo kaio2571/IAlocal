@@ -407,7 +407,7 @@ class LocalExecutionTests(unittest.TestCase):
     def test_python_sandbox_has_wall_cpu_and_process_tree_limits(self):
         import inspect
         implementation = inspect.getsource(agent.execute_local_code)
-        for setting in ("RuntimeMaxSec=8s", "TimeoutStopSec=1s", "KillMode=control-group", "SendSIGKILL=yes", "CPUQuota=50%", "LimitCPU=5", "MemoryMax=256M"):
+        for setting in ("RuntimeMaxSec=8s", "TimeoutStopSec=1s", "KillMode=control-group", "SendSIGKILL=yes", "CPUQuota=50%", "LimitCPU=3", "MemoryMax=256M"):
             self.assertIn(setting, implementation)
 
     def test_runtime_limit_result_is_reported_to_user(self):
