@@ -342,14 +342,14 @@ class LocalExecutionTests(unittest.TestCase):
             self.assertTrue(any(item.startswith("--setenv=MPLCONFIGDIR=") for item in command))
 
     def test_targeted_patch_requires_unique_exact_matches(self):
-        source = "print('before')\\nraise ValueError('bad')\\n"
+        source = "print('before')\\nprint('before')\\nraise ValueError('bad')\\n"
         patched = agent._apply_targeted_python_patches(source, [{
             "find": "raise ValueError('bad')",
             "replace": "print('fixed')",
         }])
-        self.assertEqual(patched, "print('before')\\nprint('fixed')\\n")
+        self.assertEqual(patched, "print('before')\\nprint('before')\\nprint('fixed')\\n")
         self.assertIsNone(agent._apply_targeted_python_patches(source, [{
-            "find": "print",
+            "find": "print('before')",
             "replace": "pass",
         }]))
         self.assertIsNone(agent._apply_targeted_python_patches(source, []))
