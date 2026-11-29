@@ -67,7 +67,7 @@ function extractRuntimeEventFrames(buffer,final=false){
   for(let i=0;i<buffer.length;i++){
     const ch=buffer[i];
     if(start<0){
-      if(/\\s/.test(ch)){lastComplete=i+1;continue;}
+      if(/\s/.test(ch)){lastComplete=i+1;continue;}
       if(ch!=="{")throw new Error("Fluxo do agente contém um evento inválido perto de: "+buffer.slice(i,i+80));
       start=i;depth=1;inString=false;escaped=false;continue;
     }
