@@ -10,6 +10,7 @@ const appSource = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const agentSource = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const cssSource = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 const pageSource = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
+const setupSource = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const installerSource = fs.readFileSync(path.join(root, "agent", "install.sh"), "utf8");
 
 const start = appSource.indexOf("function isChatFileCreationRequest");
@@ -82,7 +83,7 @@ assert.ok(agentSource.includes("gpu_power.apply"));
 assert.ok(appSource.includes("CHAT_THINK_KEY"));
 assert.ok(appSource.includes("think:thinkEnabled"));
 assert.ok(pageSource.includes('id="chatThinkMode"'));
-assert.ok(pageSource.includes('id="gpuPowerRange"'));
+assert.ok(setupSource.includes('id="gpuPowerRange"'));
 assert.ok(agentSource.includes("def ollama_chat_files("));
 assert.ok(agentSource.includes("format_schema=FILE_OUTPUT_SCHEMA"));
 assert.ok(agentSource.includes('route == "/v1/chat/files"'));
