@@ -501,12 +501,45 @@ function downloadChatCodeFile(content,filename,mimeType){
   link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
+function inferChatCodeDetails(code,pre,index){
+  const explicitInfo=code.getAttribute("data-chat-code-info")||"";
+  const languageClass=Array.from(code.classList).find(name=>name.startsWith("language-"))||"";
+  const language=languageClass.replace(/^language-/,"");
+  const info=explicitInfo||language;
+  const details=parseChatCodeInfo(info,index);
+  const filenameIsExplicit=/(?:filename|file|title)\s*=/i.test(explicitInfo);
+  if(filenameIsExplicit)return details;
+
+  const context=[];
+  for(let node=pre.previousElementSibling;node;node=node.previousElementSibling){
+    if(node.matches("p,h1,h2,h3,h4,h5,h6,li"))context.unshift(node.textContent||"");
+  }
+  const before=context.join("\n");
+  const candidates=Array.from(before.matchAll(/\b([a-zA-Z0-9][a-zA-Z0-9._-]*\.([a-z0-9]{1,10}))\b/gi));
+  const exact=candidates.slice().reverse().find(match=>match[2].toLowerCase()===details.filename.split(".").pop().toLowerCase());
+  if(exact){
+    details.filename=sanitizeChatFilename(exact[1],details.filename.split(".").pop(),index);
+    return details;
+  }
+  const other=candidates.slice().reverse()[0];
+  if(other){
+    const base=other[1].replace(/\.[^.]+$/,"");
+    details.filename=sanitizeChatFilename(base+"."+details.filename.split(".").pop(),details.filename.split(".").pop(),index);
+    return details;
+  }
+  if(/\bcalculadora\b/i.test(before))details.filename="calculadora."+details.filename.split(".").pop();
+  else if(details.language==="html")details.filename="index.html";
+  else if(details.language==="python")details.filename="main.py";
+  else if(details.language==="javascript"||details.language==="js")details.filename="script.js";
+  return details;
+}
 function attachChatCodeDownloads(target){
-  const blocks=target.querySelectorAll("pre > code[data-chat-code='true']");
+  // Match every fenced/indented code block; do not depend on a custom Markdown renderer attribute.
+  const blocks=target.querySelectorAll("pre > code");
   blocks.forEach((code,index)=>{
     const pre=code.parentElement;
-    if(!pre||pre.parentElement.classList.contains("chat-code-artifact"))return;
-    const details=parseChatCodeInfo(code.dataset.chatCodeInfo,index);
+    if(!pre||pre.closest(".chat-code-artifact"))return;
+    const details=inferChatCodeDetails(code,pre,index);
     const wrapper=document.createElement("div");
     wrapper.className="chat-code-artifact";
     const toolbar=document.createElement("div");
@@ -658,10 +691,16 @@ function renderChatMessageContent(target,content,parser,allowDownloads){
     const math=window.katex&&typeof window.katex.renderToString==="function"
       ?normalizeChatMath(source):{text:source,equations:[]};
     target.innerHTML=parser.render(math.text);
-    restoreChatMath(target,math.equations);
-    if(allowDownloads)attachChatCodeDownloads(target);
   }catch(error){
     target.textContent=source;
+    return;
+  }
+  // A math rendering edge case must never suppress the source-file download controls.
+  try{restoreChatMath(target,typeof math!=="undefined"?math.equations:[]);}catch(error){}
+  if(allowDownloads){
+    try{attachChatCodeDownloads(target);}catch(error){
+      console.warn("IAlocal: não foi possível adicionar controles de arquivo ao bloco de código.",error);
+    }
   }
 }
 function setupChat(){
