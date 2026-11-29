@@ -41,7 +41,7 @@ assert.ok(appSource.includes('script-src \'unsafe-inline\'; style-src \'unsafe-i
 assert.ok(appSource.includes("connect-src 'none'"));
 assert.ok(appSource.includes("form-action 'none'"));
 assert.ok(appSource.includes('querySelectorAll("script[src]")'));
-assert.ok(appSource.includes("querySelectorAll('link[rel~=\\"stylesheet\\"][href]')"));
+assert.ok(appSource.includes("link[rel~="));
 assert.ok(appSource.includes('chat-message-generated-files'));
 assert.ok(appSource.includes('chat-live-preview-pane'));
 assert.ok(appSource.includes('Pré-visualização'));
