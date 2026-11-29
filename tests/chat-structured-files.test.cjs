@@ -23,27 +23,27 @@ assert.equal(classifier("gere um script Python"), true);
 assert.equal(classifier("explique como funciona uma calculadora"), false);
 assert.equal(classifier("qual é a fórmula da relatividade?"), false);
 
-assert.match(appSource, /const CHAT_FILES_URL = "http:\/\/127\\.0\\.0\\.1:47653\/v1\/chat\/files"/);
-assert.match(appSource, /fetch\\(CHAT_FILES_URL/);
-assert.match(appSource, /function renderGeneratedFiles/);
-assert.match(appSource, /renderGeneratedFiles\\(bubble,item\\.files/);
-assert.match(appSource, /typeof file\\.content==="string"&&file\\.content\\.trim\\(\\)/);
-assert.match(appSource, /normalized\\.files=files/);
-assert.match(appSource, /new Blob\\(\\[String\\(content\\?\\?""\\)\\]/);
-assert.match(appSource, /Baixar arquivo/);
-assert.match(appSource, /Visualizar código/);
+assert.ok(appSource.includes('const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files"'));
+assert.ok(appSource.includes("fetch(CHAT_FILES_URL"));
+assert.ok(appSource.includes("function renderGeneratedFiles"));
+assert.ok(appSource.includes("renderGeneratedFiles(bubble,item.files"));
+assert.ok(appSource.includes('typeof file.content==="string"&&file.content.trim()'));
+assert.ok(appSource.includes("normalized.files=files"));
+assert.ok(appSource.includes("new Blob([String(content??"")]"));
+assert.ok(appSource.includes("Baixar arquivo"));
+assert.ok(appSource.includes("Visualizar código"));
 
-assert.match(agentSource, /FILE_OUTPUT_SCHEMA/);
-assert.match(agentSource, /"required": \\["summary", "files"\\]/);
-assert.match(agentSource, /"required": \\["filename", "language", "content"\\]/);
-assert.match(agentSource, /"format": format_schema/);
-assert.match(agentSource, /def ollama_chat_files\\(/);
-assert.match(agentSource, /format_schema=FILE_OUTPUT_SCHEMA/);
-assert.match(agentSource, /route == "\/v1\/chat\/files"/);
+assert.ok(agentSource.includes("FILE_OUTPUT_SCHEMA"));
+assert.ok(agentSource.includes('"required": ["summary", "files"]'));
+assert.ok(agentSource.includes('"required": ["filename", "language", "content"]'));
+assert.ok(agentSource.includes('"format": format_schema'));
+assert.ok(agentSource.includes("def ollama_chat_files("));
+assert.ok(agentSource.includes("format_schema=FILE_OUTPUT_SCHEMA"));
+assert.ok(agentSource.includes('route == "/v1/chat/files"'));
 
-assert.match(cssSource, /\\.chat-generated-file\\{/);
-assert.match(cssSource, /\\.chat-generated-file-head\\{/);
-assert.match(pageSource, /app\\.js\\?v=structured-files-1/);
-assert.match(pageSource, /app\\.css\\?v=structured-files-1/);
+assert.ok(cssSource.includes(".chat-generated-file{"));
+assert.ok(cssSource.includes(".chat-generated-file-head{"));
+assert.ok(pageSource.includes("app.js?v=structured-files-1"));
+assert.ok(pageSource.includes("app.css?v=structured-files-1"));
 
 console.log("Structured file generation frontend contract tests passed.");
