@@ -1876,6 +1876,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                         result["interactive_input_required"] = True
                         result["repair"] = {"attempted": False, "reason": "interactive_input_required"}
                         result["output"] = (str(result.get("output", "")).rstrip() + "\n\nO programa solicitou entrada interativa (input()). Este executor ainda não oferece um terminal de entrada; o código não foi alterado.")
+                    elif any(marker in str(result.get("output", "")).lower() for marker in (
+                        "modulenotfounderror", "no module named", "importerror:", "cannot open shared object file",
+                        "no display name and no $display environment variable", "tkinter.tclerror"
+                    )):
+                        result["repair"] = {"attempted": False, "reason": "dependency_or_environment_error"}
                     elif isinstance(model, str) and model.strip():
                         emit({"type": "status", "message": "Erro detectado. Solicitando correção pontual ao modelo local…"})
                         try:
