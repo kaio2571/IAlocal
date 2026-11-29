@@ -450,7 +450,7 @@ function renderChatMessageContent(target,content,parser){
     if(typeof window.renderMathInElement==="function"){
       window.renderMathInElement(target,{
         delimiters:[
-          {left:"$",right:"$",display:true},
+          {left:"\u0024\u0024",right:"\u0024\u0024",display:true},
           {left:"\\[",right:"\\]",display:true},
           {left:"\\(",right:"\\)",display:false},
           {left:"\\begin{equation}",right:"\\end{equation}",display:true},
