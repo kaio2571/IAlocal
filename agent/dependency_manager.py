@@ -36,7 +36,7 @@ def inspect_source(source: str, runtime_dir: str) -> dict[str, Any]:
             modules.add(node.module.split(".", 1)[0])
     missing = []
     for name in sorted(modules):
-        if name in getattr(sys, "stdlib_module_names", set()):
+        if name in getattr(sys, "stdlib_module_names", set()) and name != "tkinter":
             continue
         try:
             spec = importlib.util.find_spec(name)
