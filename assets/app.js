@@ -899,6 +899,14 @@ function setupChat(){
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
   let availableModels=[],ollamaOnline=false,agentStreamingReady=false,busy=false,thinkingNode=null;
+  let generationController=null;
+  const cancelGenerationButton=document.createElement("button");
+  cancelGenerationButton.type="button";
+  cancelGenerationButton.className="chat-cancel";
+  cancelGenerationButton.textContent="Cancelar";
+  cancelGenerationButton.hidden=true;
+  cancelGenerationButton.addEventListener("click",()=>{if(generationController)generationController.abort();});
+  form.appendChild(cancelGenerationButton);
   function setRuntimeStatus(message,kind){
     runtimeStatus.textContent=message;
     runtimeStatus.className="runtime-status"+(kind?" is-"+kind:"");
@@ -1256,7 +1264,8 @@ function setupChat(){
     state.messages.push({role:"user",content});
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
-    busy=true;updateSendState();sendLabel.textContent="Gerando…";
+    busy=true;generationController=new AbortController();cancelGenerationButton.hidden=false;
+    updateSendState();sendLabel.textContent="Gerando…";
     const fileRequested=isChatFileCreationRequest(content);
     setThinking(true,fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
     setNotice(fileRequested
@@ -1346,7 +1355,7 @@ function setupChat(){
         const response=await fetch(CHAT_FILES_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-          targetAddressSpace:"loopback",
+          targetAddressSpace:"loopback",signal:generationController.signal,
           body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))})
         });
         const result=await readEventStream(response,event=>{
@@ -1369,11 +1378,14 @@ function setupChat(){
           summary:result.summary||"",
           files,
           model:selected.name,
-          eval_count:result.eval_count||0
+          eval_count:result.eval_count||0,
+          validation:result.validation||null
         };
         state.messages.push(assistant);
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
-        setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+(result.eval_count||0)+" tokens.");
+        const validation=result.validation||{};
+        const validationText=validation.status==="failed"?"Validação encontrou erros":validation.status==="passed_with_warnings"?"Validação encontrou pontos de atenção":"Verificações estáticas aprovadas";
+        setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+validationText+" · "+(result.eval_count||0)+" tokens.");
       }else{
         setThinking(true,"O modelo está elaborando sua resposta…");
         setNotice("Solicitação enviada ao Ollama. Aguardando a resposta do modelo…");
@@ -1381,7 +1393,7 @@ function setupChat(){
         const response=await fetch(CHAT_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-          targetAddressSpace:"loopback",
+          targetAddressSpace:"loopback",signal:generationController.signal,
           body:JSON.stringify({model:selected.name,messages:conversation})
         });
         let liveArticle=null,liveBubble=null;
@@ -1413,10 +1425,11 @@ function setupChat(){
     }catch(error){
       setThinking(false);
       state.messages.pop();saveChatState(state);renderMessages();input.value=content;
-      setNotice("Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
+      setNotice(error.name==="AbortError"?"Geração cancelada. O processamento foi interrompido.":"Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
     }finally{
       window.clearInterval(progressTimer);
       setThinking(false);
+      generationController=null;cancelGenerationButton.hidden=true;
       busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
     }
   }
