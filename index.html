@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10151d">
+  <meta name="description" content="Descubra serviços locais de modelos e ferramentas de execução disponíveis no seu computador.">
+  <title>Local AI Detector</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1017;
+      --panel: #121a24;
+      --panel-2: #172230;
+      --line: #28384a;
+      --text: #edf4fb;
+      --muted: #9aabbd;
+      --accent: #67e0b0;
+      --blue: #83b9ff;
+      --warn: #f3c875;
+      --danger: #ff8888;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      background:
+        radial-gradient(ellipse at 15% 0%, rgba(63, 132, 177, .18), transparent 38rem),
+        radial-gradient(ellipse at 90% 15%, rgba(45, 175, 130, .12), transparent 34rem),
+        var(--bg);
+    }
+    .shell { width: min(1080px, calc(100% - 32px)); margin: 0 auto; padding: 48px 0 64px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 42px; }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 750; letter-spacing: .02em; }
+    .brand-mark {
+      display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
+      color: #07140f; background: var(--accent); font-weight: 900; font-size: 20px;
+      box-shadow: 0 0 28px rgba(103,224,176,.2);
+    }
+    .eyebrow { color: var(--accent); font-size: .75rem; text-transform: uppercase; letter-spacing: .16em; font-weight: 750; }
+    h1 { margin: 12px 0 12px; font-size: clamp(2.2rem, 6vw, 4.2rem); line-height: 1.03; letter-spacing: -.045em; }
+    .lead { max-width: 730px; color: var(--muted); line-height: 1.7; font-size: 1.05rem; }
+    .hero { margin-bottom: 28px; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 26px 0 18px; }
+    button {
+      appearance: none; border: 1px solid transparent; border-radius: 11px; padding: 12px 17px;
+      color: #07140f; background: var(--accent); font: inherit; font-weight: 750; cursor: pointer;
+      transition: transform .15s ease, filter .15s ease;
+    }
+    button:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    button:disabled { opacity: .65; cursor: wait; transform: none; }
+    button.secondary { color: var(--text); background: var(--panel-2); border-color: var(--line); }
+    .hint { color: var(--muted); font-size: .88rem; }
+    .notice {
+      border: 1px solid rgba(243,200,117,.35); border-left: 3px solid var(--warn);
+      background: rgba(243,200,117,.07); padding: 15px 17px; border-radius: 10px;
+      color: #dfd3b8; line-height: 1.6; font-size: .92rem;
+    }
+    .notice strong { color: var(--warn); }
+    .section-head { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin: 34px 0 14px; }
+    h2 { margin: 0; font-size: 1.2rem; letter-spacing: -.02em; }
+    .summary { color: var(--muted); font-size: .88rem; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .card {
+      min-width: 0; border: 1px solid var(--line); border-radius: 15px;
+      background: linear-gradient(145deg, rgba(23,34,48,.96), rgba(16,24,34,.96));
+      padding: 18px;
+    }
+    .card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .product { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .icon {
+      flex: 0 0 40px; height: 40px; display: grid; place-items: center; border-radius: 11px;
+      background: #203347; color: var(--blue); font-weight: 800;
+    }
+    .product h3 { margin: 0; font-size: 1rem; }
+    .product p { margin: 4px 0 0; color: var(--muted); font-size: .8rem; }
+    .status {
+      display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+      padding: 6px 9px; border-radius: 999px; font-size: .75rem; font-weight: 750;
+      background: rgba(154,171,189,.1); color: var(--muted);
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .status.ok { color: var(--accent); background: rgba(103,224,176,.1); }
+    .status.fail { color: var(--danger); background: rgba(255,136,136,.09); }
+    .detail { margin: 16px 0 0; padding-top: 13px; border-top: 1px solid var(--line); color: var(--muted); font-size: .84rem; line-height: 1.55; overflow-wrap: anywhere; }
+    .detail strong { color: var(--text); font-weight: 650; }
+    .empty {
+      grid-column: 1 / -1; border: 1px dashed var(--line); border-radius: 14px;
+      padding: 28px; text-align: center; color: var(--muted); line-height: 1.6;
+    }
+    .model-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+    .chip { border: 1px solid var(--line); background: #0d151f; border-radius: 7px; padding: 5px 8px; color: #c9d8e7; font-size: .78rem; }
+    .foot { color: var(--muted); border-top: 1px solid var(--line); margin-top: 34px; padding-top: 18px; font-size: .82rem; line-height: 1.6; }
+    a { color: var(--blue); }
+    .scan-state { min-height: 1.4em; color: var(--muted); font-size: .87rem; }
+    @media (max-width: 680px) {
+      .shell { width: min(100% - 24px, 560px); padding-top: 28px; }
+      header { margin-bottom: 30px; }
+      .grid { grid-template-columns: 1fr; }
+      .section-head { align-items: start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="brand"><span class="brand-mark">L</span><span>LOCAL AI DETECTOR</span></div>
+      <span class="eyebrow">Client-side scan</span>
+    </header>
+
+    <section class="hero">
+      <div class="eyebrow">Inventário local de IA</div>
+      <h1>Quais modelos estão<br>disponíveis no seu PC?</h1>
+      <p class="lead">Verifique serviços locais de execução de modelos e consulte os modelos que eles disponibilizam. A análise acontece no seu navegador; nenhum inventário é enviado a um servidor.</p>
+      <div class="actions">
+        <button id="scanButton" type="button">⌕ &nbsp; Detectar serviços locais</button>
+        <button id="clearButton" class="secondary" type="button">Limpar resultados</button>
+      </div>
+      <div id="scanState" class="scan-state" role="status" aria-live="polite">Pronto para verificar este navegador.</div>
+      <div class="notice">
+        <strong>Limite de segurança do navegador:</strong> um site público não pode listar programas, arquivos ou modelos instalados no computador. Esta página detecta apenas APIs locais que respondam a partir do navegador. Serviços protegidos por CORS, autenticação ou configurações de rede podem não aparecer. Para um inventário completo será necessário um agente local instalado e autorizado pelo usuário.
+      </div>
+    </section>
+
+    <section aria-labelledby="servicesTitle">
+      <div class="section-head">
+        <div><div class="eyebrow">01 / Runtime</div><h2 id="servicesTitle">Serviços de modelos</h2></div>
+        <div id="summary" class="summary">Nenhuma verificação executada</div>
+      </div>
+      <div id="results" class="grid">
+        <div class="empty">Clique em <strong>Detectar serviços locais</strong> para verificar runtimes conhecidos, como Ollama e LM Studio.</div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <strong>Privacidade:</strong> as verificações são requisições do navegador para endereços locais conhecidos. Não há telemetria, cookies, analytics ou upload de resultados neste arquivo. A detecção de serviços não prova que todos os executáveis ou modelos do computador foram encontrados.
+    </footer>
+  </main>
+
+  <script>
+    "use strict";
+
+    const checks = [
+      {
+        id: "ollama",
+        name: "Ollama",
+        description: "API local de modelos",
+        initial: "O",
+        base: "http://127.0.0.1:11434",
+        endpoint: "/api/tags",
+        docs: "https://ollama.com",
+        parse: data => Array.isArray(data.models) ? data.models.map(model => ({
+          name: model.name || model.model || "Modelo sem nome",
+          size: formatBytes(model.size),
+          family: model.details?.family || "",
+          quantization: model.details?.quantization_level || ""
+        })) : []
+      },
+      {
+        id: "lmstudio",
+        name: "LM Studio",
+        description: "Servidor local compatível com API OpenAI",
+        initial: "LM",
+        base: "http://127.0.0.1:1234",
+        endpoint: "/v1/models",
+        docs: "https://lmstudio.ai",
+        parse: data => Array.isArray(data.data) ? data.data.map(model => ({
+          name: model.id || "Modelo sem nome",
+          size: "",
+          family: "",
+          quantization: ""
+        })) : []
+      },
+      {
+        id: "localai",
+        name: "LocalAI",
+        description: "API local multimodelo",
+        initial: "LA",
+        base: "http://127.0.0.1:8080",
+        endpoint: "/v1/models",
+        docs: "https://localai.io",
+        parse: data => {
+          const items = Array.isArray(data.data) ? data.data : Array.isArray(data.models) ? data.models : [];
+          return items.map(model => ({ name: model.id || model.name || String(model), size: "", family: "", quantization: "" }));
+        }
+      },
+      {
+        id: "jan",
+        name: "Jan",
+        description: "Servidor local do Jan",
+        initial: "J",
+        base: "http://127.0.0.1:1337",
+        endpoint: "/v1/models",
+        docs: "https://jan.ai",
+        parse: data => Array.isArray(data.data) ? data.data.map(model => ({ name: model.id || "Modelo sem nome", size: "", family: "", quantization: "" })) : []
+      }
+    ];
+
+    const results = document.getElementById("results");
+    const summary = document.getElementById("summary");
+    const state = document.getElementById("scanState");
+    const scanButton = document.getElementById("scanButton");
+    const clearButton = document.getElementById("clearButton");
+
+    function formatBytes(value) {
+      if (!Number.isFinite(value) || value <= 0) return "";
+      const units = ["B", "KB", "MB", "GB", "TB"];
+      let amount = value;
+      let index = 0;
+      while (amount >= 1024 && index < units.length - 1) {
+        amount /= 1024;
+        index++;
+      }
+      return amount.toFixed(index >= 3 ? 2 : 0) + " " + units[index];
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    async function inspect(service) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2200);
+      try {
+        const response = await fetch(service.base + service.endpoint, {
+          method: "GET",
+          mode: "cors",
+          cache: "no-store",
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+        return { service, online: true, models: service.parse(data), error: "" };
+      } catch (error) {
+        let reason = error.name === "AbortError" ? "Tempo limite excedido" : "Sem resposta acessível";
+        if (error.message.startsWith("HTTP ")) reason = error.message;
+        return { service, online: false, models: [], error: reason };
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    function renderCard(result) {
+      const { service, online, models, error } = result;
+      const statusClass = online ? "ok" : "";
+      const statusText = online ? "API acessível" : "Não detectado";
+      const modelMarkup = models.length
+        ? '<div class="model-list">' + models.map(model => '<span class="chip">' + escapeHtml(model.name) + (model.size ? " · " + escapeHtml(model.size) : "") + '</span>').join("") + '</div>'
+        : online ? '<div class="detail">O serviço respondeu, mas não retornou modelos nesta consulta.</div>' : "";
+      const detail = online
+        ? '<div class="detail"><strong>Endpoint:</strong> ' + escapeHtml(service.base + service.endpoint) +
+          '<br><strong>Modelos informados:</strong> ' + models.length + '</div>' + modelMarkup
+        : '<div class="detail">' + escapeHtml(error) + '. Pode estar desligado, em outra porta ou bloqueado por CORS/permissões do navegador.</div>';
+      return '<article class="card">' +
+        '<div class="card-top"><div class="product"><span class="icon">' + escapeHtml(service.initial) +
+        '</span><div><h3>' + escapeHtml(service.name) + '</h3><p>' + escapeHtml(service.description) +
+        '</p></div></div><span class="status ' + statusClass + '"><span class="dot"></span>' +
+        statusText + '</span></div>' + detail + '</article>';
+    }
+
+    async function runScan() {
+      scanButton.disabled = true;
+      state.textContent = "Consultando APIs locais conhecidas…";
+      results.innerHTML = '<div class="empty">Verificando serviços. Algumas verificações podem levar até alguns segundos.</div>';
+      const scanned = await Promise.all(checks.map(inspect));
+      results.innerHTML = scanned.map(renderCard).join("");
+      const online = scanned.filter(item => item.online).length;
+      const modelCount = scanned.reduce((sum, item) => sum + item.models.length, 0);
+      summary.textContent = online + " de " + checks.length + " serviços acessíveis · " + modelCount + " modelos listados";
+      state.textContent = "Verificação concluída. Resultados válidos somente para os serviços acessíveis por este navegador.";
+      scanButton.disabled = false;
+    }
+
+    function clearResults() {
+      results.innerHTML = '<div class="empty">Clique em <strong>Detectar serviços locais</strong> para iniciar uma nova verificação.</div>';
+      summary.textContent = "Nenhuma verificação executada";
+      state.textContent = "Resultados removidos. Nenhum dado foi salvo.";
+    }
+
+    scanButton.addEventListener("click", runScan);
+    clearButton.addEventListener("click", clearResults);
+  </script>
+</body>
+</html>
