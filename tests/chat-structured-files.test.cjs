@@ -34,7 +34,7 @@ assert.ok(runtimeFrameStart>=0&&runtimeFrameEnd>runtimeFrameStart,"runtime NDJSO
 const extractRuntimeEventFrames=new Function(appSource.slice(runtimeFrameStart,runtimeFrameEnd)+";return extractRuntimeEventFrames;")();
 const eventA=JSON.stringify({type:"output",content:"texto com } e { dentro da string"});
 const eventB=JSON.stringify({type:"complete",result:{success:true}});
-assert.deepEqual(extractRuntimeEventFrames(eventA+"\\n"+eventB,true).frames,[eventA,eventB]);
+assert.deepEqual(extractRuntimeEventFrames(eventA+"\n"+eventB,true).frames,[eventA,eventB]);
 assert.deepEqual(extractRuntimeEventFrames(eventA+eventB,true).frames,[eventA,eventB]);
 const partial=extractRuntimeEventFrames(eventA.slice(0,-3),false);
 assert.equal(partial.frames.length,0);
