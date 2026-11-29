@@ -168,3 +168,8 @@ The agent daemon runs with `PrivateTmp=yes`; its private `/tmp` is not visible t
 ## Optional sandbox paths — Agent 0.9.4
 
 The executor builds `InaccessiblePaths` from a candidate list but includes only paths that currently exist on the host. This avoids systemd mount-namespace setup failures when optional per-user sockets or directories (for example `$XDG_RUNTIME_DIR/keyring`) are not installed or running. Existing sensitive paths remain inaccessible; absent paths are not created and do not weaken any active restriction.
+
+
+## Live Python output and targeted repair — Agent 0.10.0
+
+Python execution can stream stdout/stderr fragments to the chat workbench while the sandbox is running. On a non-zero process exit only (not on successful runs or timeouts), the selected local Ollama model receives the original source and bounded error output. It must return up to three exact, unique find/replace patches. Patches are rejected unless each search fragment occurs exactly once, replacement bounds are respected, and the resulting source remains within the execution limit. At most one repair and one validation rerun are performed. The editor is updated only when a patch was applied; if no safe patch is available, the original source remains unchanged. No repair inference is performed during successful execution.

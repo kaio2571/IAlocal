@@ -12,7 +12,7 @@ SERVICE_DIR="$CONFIG_BASE/systemd/user"
 AGENT_SERVICE="$SERVICE_DIR/ialocal-agent.service"
 OLLAMA_USER_SERVICE="$SERVICE_DIR/ollama.service"
 AGENT_FILE="$APP_DIR/ialocal_agent.py"
-EXPECTED_AGENT_VERSION="0.9.4"
+EXPECTED_AGENT_VERSION="0.10.0"
 SSD_MODEL_DIR="/mnt/AILocal/AI/Executors/Ollama/models"
 REQUESTED_MODEL_DIR="$(printenv OLLAMA_MODELS 2>/dev/null || true)"
 

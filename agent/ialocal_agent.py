@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import datetime as dt
 import glob
 import json
@@ -10,6 +11,7 @@ import os
 import platform
 import importlib.util
 import re
+import selectors
 import shutil
 import subprocess
 import sys
@@ -23,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.9.4"
+VERSION = "0.10.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -392,6 +394,63 @@ def ollama_chat(
     }
 
 
+
+def _apply_targeted_python_patches(source: str, patches: Any) -> str | None:
+    """Apply only exact, unique text replacements returned by the local model."""
+    if not isinstance(patches, list) or not 1 <= len(patches) <= 3:
+        return None
+    updated = source
+    for patch in patches:
+        if not isinstance(patch, dict):
+            return None
+        find, replace = patch.get("find"), patch.get("replace")
+        if not isinstance(find, str) or not find.strip() or len(find) > 4000:
+            return None
+        if not isinstance(replace, str) or len(replace) > 8000 or find == replace:
+            return None
+        if updated.count(find) != 1:
+            return None
+        updated = updated.replace(find, replace, 1)
+    if updated == source or len(updated.encode("utf-8")) > 65536:
+        return None
+    return updated
+
+
+def repair_python_after_error(model: str, source: str, execution: dict[str, Any]) -> dict[str, Any]:
+    """Ask the selected local Ollama model for a minimal patch only after a failed run."""
+    output = str(execution.get("output") or "")[-12000:]
+    schema = {
+        "type": "object",
+        "properties": {
+            "patches": {"type": "array", "minItems": 1, "maxItems": 3, "items": {
+                "type": "object", "properties": {
+                    "find": {"type": "string"}, "replace": {"type": "string"}
+                }, "required": ["find", "replace"], "additionalProperties": False
+            }}
+        },
+        "required": ["patches"], "additionalProperties": False
+    }
+    prompt = (
+        "O código Python abaixo falhou ao executar. Corrija somente a causa indicada pelo erro. "
+        "Não refatore, não reescreva o programa inteiro e preserve o comportamento existente. "
+        "Retorne de 1 a 3 substituições textuais exatas: cada find deve corresponder uma única vez "
+        "ao código original; replace contém somente o trecho corrigido. Se não houver correção segura, "
+        "retorne patches vazio. O código roda sem terminal interativo e sem entrada stdin.\n\n"
+        f"ARQUIVO:\n{source}\n\nSAÍDA/ERRO:\n{output}"
+    )
+    result = ollama_chat(
+        model, [{"role": "user", "content": prompt}],
+        format_schema=schema, options={"temperature": 0, "num_predict": 1200},
+    )
+    try:
+        payload = json.loads(result["content"])
+    except (KeyError, TypeError, json.JSONDecodeError):
+        return {"attempted": True, "applied": False, "reason": "invalid_patch_response"}
+    patched = _apply_targeted_python_patches(source, payload.get("patches"))
+    if patched is None:
+        return {"attempted": True, "applied": False, "reason": "no_safe_patch"}
+    return {"attempted": True, "applied": True, "source": patched}
+
 def _safe_generated_filename(value: str, language: str, index: int) -> str:
     """Reduce a model-provided filename to a safe, portable basename."""
     raw = str(value or "").replace("\\", "/").split("/")[-1]
@@ -509,7 +568,7 @@ def ollama_chat_files(
 
 
 
-def execute_local_code(language: str, source: str) -> dict[str, Any]:
+def execute_local_code(language: str, source: str, *, on_output: Callable[[str], None] | None = None) -> dict[str, Any]:
     """Execute a user-requested Python run in a short-lived systemd sandbox."""
     if not isinstance(language, str) or language.strip().lower() not in {"python", "python3", "py"}:
         raise ValueError("unsupported_runtime_language")
@@ -592,11 +651,70 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
         ])
         command.extend([sys.executable, "-I", str(script)])
         try:
-            result = subprocess.run(
-                command, capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=12, check=False,
-                env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
-            )
+            if on_output is None:
+                result = subprocess.run(
+                    command, capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=12, check=False,
+                    env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
+                )
+                raw_stdout, raw_stderr, returncode = result.stdout, result.stderr, result.returncode
+            else:
+                # Stream combined stdout/stderr as bytes so the UI receives output
+                # while the process is running, without waiting for process exit.
+                command.insert(-2, "-u")
+                process = subprocess.Popen(
+                    command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    bufsize=0,
+                    env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
+                )
+                chunks: list[str] = []
+                decoder = codecs.getincrementaldecoder("utf-8")("replace")
+                deadline = time.monotonic() + 12
+                assert process.stdout is not None
+                selector = selectors.DefaultSelector()
+                selector.register(process.stdout, selectors.EVENT_READ)
+                timed_out = False
+                try:
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            timed_out = True
+                            process.kill()
+                            break
+                        events = selector.select(min(0.2, remaining))
+                        if events:
+                            data = os.read(process.stdout.fileno(), 4096)
+                            if data:
+                                text_chunk = decoder.decode(data)
+                                if text_chunk:
+                                    chunks.append(text_chunk)
+                                    on_output(text_chunk)
+                            elif process.poll() is not None:
+                                break
+                        elif process.poll() is not None:
+                            data = os.read(process.stdout.fileno(), 4096)
+                            if not data:
+                                break
+                            text_chunk = decoder.decode(data)
+                            if text_chunk:
+                                chunks.append(text_chunk)
+                                on_output(text_chunk)
+                    tail = decoder.decode(b"", final=True)
+                    if tail:
+                        chunks.append(tail)
+                        on_output(tail)
+                    returncode = process.wait(timeout=1)
+                finally:
+                    selector.close()
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
+                    process.stdout.close()
+                raw_stdout, raw_stderr = "".join(chunks), ""
+                if timed_out:
+                    return {"success": False, "timed_out": True, "exit_code": None,
+                            "stdout": raw_stdout[-32768:], "stderr": "",
+                            "output": raw_stdout[-65536:]}
         except subprocess.TimeoutExpired as exc:
             stdout = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
             stderr = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
@@ -606,10 +724,10 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
         except OSError as exc:
             raise RuntimeError("python_runtime_unavailable") from exc
 
-        stdout, stderr = result.stdout[-32768:], result.stderr[-32768:]
+        stdout, stderr = raw_stdout[-32768:], raw_stderr[-32768:]
         output = (stdout + (("\\n" if stdout and stderr else "") + stderr))[-65536:]
-        if result.returncode != 0 and not output.strip():
-            if result.returncode == 200:
+        if returncode != 0 and not output.strip():
+            if returncode == 200:
                 output = (
                     "O systemd não conseguiu acessar o diretório de trabalho da execução "
                     "(status CHDIR/200). Verifique WorkingDirectory e as permissões do sandbox."
@@ -617,7 +735,7 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
             else:
                 output = (
                     "A execução isolada terminou sem produzir stdout ou stderr. "
-                    f"Código de saída: {result.returncode}. "
+                    f"Código de saída: {returncode}. "
                     "Consulte o journal do usuário para identificar a falha do serviço."
                 )
         return {
@@ -1443,7 +1561,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/execute"}:
+        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/execute", "/v1/runtime/execute/stream"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1453,7 +1571,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route == "/v1/runtime" else 131072 if route == "/v1/runtime/execute" else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route == "/v1/runtime" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -1538,6 +1656,55 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(409, {"error": error})
             except Exception as exc:
                 self._json(500, {"error": "runtime_action_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/runtime/execute/stream":
+            language, source, model = payload.get("language"), payload.get("source"), payload.get("model")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self._cors_headers()
+            self.end_headers()
+
+            def emit(event: dict[str, Any]) -> None:
+                line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\\n"
+                self.wfile.write(line)
+                self.wfile.flush()
+
+            try:
+                emit({"type": "status", "message": "Executando no sandbox isolado…"})
+                result = execute_local_code(language, source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
+                if not result.get("success") and not result.get("timed_out") and result.get("exit_code") not in (None, 0):
+                    if isinstance(model, str) and model.strip():
+                        emit({"type": "status", "message": "Erro detectado. Solicitando correção pontual ao modelo local…"})
+                        try:
+                            repair = repair_python_after_error(model, source, result)
+                        except Exception:
+                            repair = {"attempted": True, "applied": False, "reason": "repair_unavailable"}
+                        if repair.get("applied"):
+                            corrected_source = repair["source"]
+                            emit({"type": "status", "message": "Correção pontual aplicada. Reexecutando para validar…", "reset_output": True})
+                            result = execute_local_code(language, corrected_source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
+                            result["source"] = corrected_source
+                            result["repair"] = {"attempted": True, "applied": True, "validated": bool(result.get("success"))}
+                        else:
+                            result["repair"] = {"attempted": True, "applied": False}
+                    else:
+                        result["repair"] = {"attempted": False}
+                emit({"type": "complete", "result": result})
+            except ValueError:
+                emit({"type": "error", "error": "invalid_runtime_request"})
+            except RuntimeError as exc:
+                error = str(exc)
+                emit({"type": "error", "error": error if error == "python_runtime_unavailable" else "runtime_execution_failed"})
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception:
+                try:
+                    emit({"type": "error", "error": "runtime_execution_failed"})
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
             return
 
         if route == "/v1/runtime/execute":
