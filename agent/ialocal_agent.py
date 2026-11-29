@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import codecs
 import datetime as dt
 import glob
@@ -12,10 +13,12 @@ import platform
 import importlib.util
 import re
 import selectors
+import socket
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 import urllib.error
@@ -25,7 +28,11 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.10.1"
+import dependency_manager
+import generation_guard
+import artifact_validator
+
+VERSION = "0.13.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -352,7 +359,8 @@ def ollama_chat(
                     if not isinstance(event, dict):
                         raise RuntimeError("ollama_invalid_stream")
                     if event.get("error"):
-                        raise RuntimeError("ollama_stream_error")
+                        detail = str(event.get("error") or "unknown")[:240]
+                        raise RuntimeError("ollama_stream_error: " + detail)
                     message = event.get("message") or {}
                     delta = message.get("content", "")
                     if delta:
@@ -380,6 +388,8 @@ def ollama_chat(
         except (OSError, ValueError, json.JSONDecodeError):
             detail = ""
         raise RuntimeError("ollama_http_error" + (": " + str(detail)[:240] if detail else "")) from None
+    except socket.timeout as exc:
+        raise RuntimeError("generation_idle_timeout") from exc
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         raise ConnectionError("ollama_connection_failed") from exc
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
@@ -390,6 +400,7 @@ def ollama_chat(
         "content": content,
         "prompt_eval_count": int(result.get("prompt_eval_count") or 0),
         "eval_count": int(result.get("eval_count") or 0),
+        "done_reason": str(result.get("done_reason") or ""),
         "total_duration_ns": int(result.get("total_duration") or 0),
     }
 
@@ -422,7 +433,7 @@ def repair_python_after_error(model: str, source: str, execution: dict[str, Any]
     schema = {
         "type": "object",
         "properties": {
-            "patches": {"type": "array", "minItems": 1, "maxItems": 3, "items": {
+            "patches": {"type": "array", "minItems": 0, "maxItems": 3, "items": {
                 "type": "object", "properties": {
                     "find": {"type": "string"}, "replace": {"type": "string"}
                 }, "required": ["find", "replace"], "additionalProperties": False
@@ -449,6 +460,10 @@ def repair_python_after_error(model: str, source: str, execution: dict[str, Any]
     patched = _apply_targeted_python_patches(source, payload.get("patches"))
     if patched is None:
         return {"attempted": True, "applied": False, "reason": "no_safe_patch"}
+    try:
+        ast.parse(patched, filename="<ialocal-repair>", mode="exec")
+    except (SyntaxError, ValueError):
+        return {"attempted": True, "applied": False, "reason": "invalid_python_syntax"}
     return {"attempted": True, "applied": True, "source": patched}
 
 def _safe_generated_filename(value: str, language: str, index: int) -> str:
@@ -480,6 +495,7 @@ def ollama_chat_files(
     model: str,
     messages: list[dict[str, str]],
     on_progress: Callable[[int], None] | None = None,
+    guard: generation_guard.GenerationGuard | None = None,
 ) -> dict[str, Any]:
     """Generate source files using Ollama's JSON-Schema-constrained output."""
     if not isinstance(model, str) or not model or len(model) > 200:
@@ -514,13 +530,23 @@ def ollama_chat_files(
     if normalized_messages[-1]["role"] != "user":
         raise ValueError("last_message_must_be_user")
 
+    generation_guard_instance = guard or generation_guard.GenerationGuard()
+    def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
+        if chunk:
+            generation_guard_instance.feed(chunk)
+            if on_progress:
+                on_progress(len(chunk))
     result = ollama_chat(
         model,
         normalized_messages,
         format_schema=FILE_OUTPUT_SCHEMA,
-        options={"temperature": 0.1, "num_predict": -1},
-        on_chunk=(lambda chunk, _meta: on_progress(len(chunk)) if chunk and on_progress else None) if on_progress else None,
+        options={"temperature": 0.1, "num_ctx": 8192, "num_predict": -1},
+        timeout=90,
+        on_chunk=observe_generation,
     )
+    generation_guard_instance.finish()
+    if result.get("done_reason") == "length":
+        raise RuntimeError("ollama_output_context_limit")
     try:
         payload = json.loads(result["content"])
     except (TypeError, json.JSONDecodeError) as exc:
@@ -564,11 +590,70 @@ def ollama_chat_files(
         "prompt_eval_count": result.get("prompt_eval_count", 0),
         "eval_count": result.get("eval_count", 0),
         "total_duration_ns": result.get("total_duration_ns", 0),
+        "validation": artifact_validator.validate_artifacts(files),
     }
 
 
 
-def execute_local_code(language: str, source: str, *, on_output: Callable[[str], None] | None = None) -> dict[str, Any]:
+_RUNTIME_SESSIONS: dict[str, dict[str, Any]] = {}
+_RUNTIME_SESSIONS_LOCK = threading.Lock()
+
+def _register_runtime_session(process: subprocess.Popen[bytes], unit: str) -> str:
+    if process.stdin is None:
+        raise RuntimeError("runtime_stdin_unavailable")
+    session_id = uuid.uuid4().hex
+    with _RUNTIME_SESSIONS_LOCK:
+        _RUNTIME_SESSIONS[session_id] = {"process": process, "stdin": process.stdin, "unit": unit, "lock": threading.Lock()}
+    return session_id
+
+def write_runtime_input(session_id: str, value: str) -> bool:
+    if not isinstance(session_id, str) or not re.fullmatch(r"[a-f0-9]{32}", session_id):
+        return False
+    if not isinstance(value, str) or len(value.encode("utf-8")) > 4096 or chr(0) in value:
+        raise ValueError("invalid_runtime_input")
+    with _RUNTIME_SESSIONS_LOCK:
+        session = _RUNTIME_SESSIONS.get(session_id)
+    if session is None:
+        return False
+    try:
+        with session["lock"]:
+            stream = session["stdin"]
+            if stream.closed or session["process"].poll() is not None:
+                return False
+            stream.write((value + "\n").encode("utf-8"))
+            stream.flush()
+        return True
+    except (BrokenPipeError, OSError, ValueError):
+        return False
+
+def stop_runtime_session(session_id: str) -> bool:
+    if not isinstance(session_id, str) or not re.fullmatch(r"[a-f0-9]{32}", session_id):
+        return False
+    with _RUNTIME_SESSIONS_LOCK:
+        session = _RUNTIME_SESSIONS.get(session_id)
+    if session is None:
+        return False
+    try:
+        result = subprocess.run(["systemctl", "--user", "stop", session["unit"]], capture_output=True, text=True, timeout=3, check=False)
+        if result.returncode == 0:
+            return True
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if session["process"].poll() is None:
+        session["process"].terminate()
+    return True
+
+def _unregister_runtime_session(session_id: str) -> None:
+    with _RUNTIME_SESSIONS_LOCK:
+        session = _RUNTIME_SESSIONS.pop(session_id, None)
+    if session:
+        try:
+            session["stdin"].close()
+        except (OSError, ValueError):
+            pass
+
+def execute_local_code(language: str, source: str, *, on_output: Callable[[str], None] | None = None,
+                       on_session: Callable[[str], None] | None = None) -> dict[str, Any]:
     """Execute a user-requested Python run in a short-lived systemd sandbox."""
     if not isinstance(language, str) or language.strip().lower() not in {"python", "python3", "py"}:
         raise ValueError("unsupported_runtime_language")
@@ -612,12 +697,17 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
         ]
         inaccessible_paths = [str(path) for path in inaccessible_candidates if path.exists()]
 
+        # Defense in depth: cap wall time and CPU, then kill the whole
+        # transient unit cgroup so child processes cannot survive the runner.
         properties = [
-            "RuntimeMaxSec=8s",
+            "RuntimeMaxSec=120s",
+            "TimeoutStopSec=1s",
+            "KillMode=control-group",
+            "SendSIGKILL=yes",
             "MemoryMax=256M",
             "CPUQuota=50%",
             "TasksMax=16",
-            "LimitCPU=5",
+            "LimitCPU=3",
             "LimitFSIZE=1048576",
             "LimitNOFILE=32",
             "NoNewPrivileges=yes",
@@ -649,7 +739,10 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
             "--setenv=PYTHONDONTWRITEBYTECODE=1", "--setenv=TMPDIR=" + str(workdir),
             "--setenv=MPLBACKEND=Agg", "--setenv=MPLCONFIGDIR=" + str(mpl_config),
         ])
-        command.extend([sys.executable, "-I", str(script)])
+        runtime_python = dependency_manager.venv_python(runtime_dir)
+        python_executable = str(runtime_python) if runtime_python.exists() else sys.executable
+        command.extend([python_executable, "-I", str(script)])
+        started_at = time.monotonic()
         try:
             if on_output is None:
                 result = subprocess.run(
@@ -663,13 +756,37 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                 # while the process is running, without waiting for process exit.
                 command.insert(-2, "-u")
                 process = subprocess.Popen(
-                    command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     bufsize=0,
                     env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
                 )
+                session_id = _register_runtime_session(process, unit)
+                if on_session is not None:
+                    on_session(session_id)
                 chunks: list[str] = []
+                output_chars = 0
+                output_limited = False
+                def capture_output(text_chunk: str) -> None:
+                    nonlocal output_chars, output_limited
+                    if not text_chunk or output_limited:
+                        return
+                    remaining_chars = 262144 - output_chars
+                    if remaining_chars <= 0:
+                        output_limited = True
+                        return
+                    accepted = text_chunk[:remaining_chars]
+                    output_chars += len(accepted)
+                    chunks.append(accepted)
+                    on_output(accepted)
+                    if len(accepted) < len(text_chunk) or output_chars >= 262144:
+                        output_limited = True
+                        try:
+                            subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True,
+                                           timeout=2, check=False)
+                        except (OSError, subprocess.TimeoutExpired):
+                            process.kill()
                 decoder = codecs.getincrementaldecoder("utf-8")("replace")
-                deadline = time.monotonic() + 12
+                deadline = time.monotonic() + 125
                 assert process.stdout is not None
                 selector = selectors.DefaultSelector()
                 selector.register(process.stdout, selectors.EVENT_READ)
@@ -687,8 +804,7 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                             if data:
                                 text_chunk = decoder.decode(data)
                                 if text_chunk:
-                                    chunks.append(text_chunk)
-                                    on_output(text_chunk)
+                                    capture_output(text_chunk)
                             elif process.poll() is not None:
                                 break
                         elif process.poll() is not None:
@@ -697,12 +813,10 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                                 break
                             text_chunk = decoder.decode(data)
                             if text_chunk:
-                                chunks.append(text_chunk)
-                                on_output(text_chunk)
+                                capture_output(text_chunk)
                     tail = decoder.decode(b"", final=True)
                     if tail:
-                        chunks.append(tail)
-                        on_output(tail)
+                        capture_output(tail)
                     returncode = process.wait(timeout=1)
                 finally:
                     selector.close()
@@ -710,7 +824,11 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                         process.kill()
                         process.wait()
                     process.stdout.close()
+                    _unregister_runtime_session(session_id)
                 raw_stdout, raw_stderr = "".join(chunks), ""
+                if output_limited:
+                    return {"success": False, "timed_out": False, "exit_code": returncode,
+                            "execution_limit": "output_limit", "output": (raw_stdout[-65536:] + "\\nLimite de saída de 256 KiB atingido; processo interrompido.")[-65536:]}
                 if timed_out:
                     return {"success": False, "timed_out": True, "exit_code": None,
                             "stdout": raw_stdout[-32768:], "stderr": "",
@@ -726,6 +844,17 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
 
         stdout, stderr = raw_stdout[-32768:], raw_stderr[-32768:]
         output = (stdout + (("\\n" if stdout and stderr else "") + stderr))[-65536:]
+        elapsed = time.monotonic() - started_at
+        cpu_limit_hit = returncode in (152, -24)
+        wall_limit_hit = elapsed >= 119.5 and returncode != 0
+        execution_limit = "cpu" if cpu_limit_hit else "wall_time" if wall_limit_hit else None
+        if execution_limit:
+            explanation = (
+                "Limite de CPU atingido; a execução foi interrompida."
+                if execution_limit == "cpu"
+                else "Tempo máximo de execução (120 s) atingido; a execução foi interrompida."
+            )
+            output = (output + ("\\n" if output else "") + explanation)[-65536:]
         if returncode != 0 and not output.strip():
             if returncode == 200:
                 output = (
@@ -739,9 +868,11 @@ def execute_local_code(language: str, source: str, *, on_output: Callable[[str],
                     "Consulte o journal do usuário para identificar a falha do serviço."
                 )
         return {
-            "success": result.returncode == 0,
+            "success": returncode == 0,
             "timed_out": False,
-            "exit_code": result.returncode,
+            "exit_code": returncode,
+            "execution_limit": execution_limit,
+            "elapsed_seconds": round(elapsed, 3),
             "stdout": stdout,
             "stderr": stderr,
             "output": output,
@@ -1561,7 +1692,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/execute", "/v1/runtime/execute/stream"}:
+        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1571,7 +1702,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route == "/v1/runtime" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream"} else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route in {"/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -1603,23 +1734,28 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if is_files:
                     emit({"type": "status", "phase": "preparing", "message": "Validando solicitação e preparando a geração estruturada."})
                     received_chars = 0
+                    guard = generation_guard.GenerationGuard()
                     def progress(amount: int) -> None:
                         nonlocal received_chars
                         received_chars += amount
                         emit({"type": "progress", "phase": "generating", "received_chars": received_chars,
                               "message": "Recebendo a estrutura dos arquivos do Ollama."})
-                    result = ollama_chat_files(model, messages, on_progress=progress)
+                    result = ollama_chat_files(model, messages, on_progress=progress, guard=guard)
                     emit({"type": "complete", "result": result})
                 else:
                     emit({"type": "status", "phase": "generating", "message": "Enviando a solicitação ao Ollama e aguardando os primeiros fragmentos."})
+                    guard = generation_guard.GenerationGuard()
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
                         if delta:
+                            guard.feed(delta)
                             emit({"type": "delta", "content": delta})
+                        else:
+                            guard.finish()
                         if metadata is not None:
                             emit({"type": "metrics", "eval_count": int(metadata.get("eval_count") or 0),
                                   "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
                                   "total_duration_ns": int(metadata.get("total_duration") or 0)})
-                    result = ollama_chat(model, messages, on_chunk=chunk)
+                    result = ollama_chat(model, messages, timeout=90, on_chunk=chunk)
                     emit({"type": "complete", "result": result})
             except ValueError:
                 emit({"type": "error", "error": "invalid_file_request" if is_files else "invalid_chat_request"})
@@ -1630,13 +1766,64 @@ class AgentHandler(BaseHTTPRequestHandler):
             except RuntimeError as exc:
                 code = str(exc)
                 allowed = {"ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
-                           "ollama_invalid_stream", "ollama_stream_error"}
-                emit({"type": "error", "error": "ollama_file_generation_failed" if is_files else
-                      (code if code in allowed else "ollama_generation_failed")})
+                           "ollama_invalid_stream", "ollama_stream_error", "ollama_output_context_limit",
+                           "ollama_invalid_file_json", "generation_timeout", "generation_idle_timeout",
+                           "generation_output_limit", "generation_loop_detected"}
+                if is_files and code.startswith("ollama_stream_error:"):
+                    emit({"type": "error", "error": "ollama_stream_error", "detail": code.split(":", 1)[1].strip()})
+                else:
+                    emit({"type": "error", "error": code if code in allowed else
+                          ("ollama_file_generation_failed" if is_files else "ollama_generation_failed")})
             except (BrokenPipeError, ConnectionResetError):
                 return
             except Exception:
                 emit({"type": "error", "error": "file_generation_failed" if is_files else "chat_failed"})
+            return
+
+        if route == "/v1/runtime/dependencies/inspect":
+            source = payload.get("source")
+            if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 65536:
+                self._json(400, {"error": "invalid_dependency_source"})
+                return
+            try:
+                self._json(200, dependency_manager.inspect_source(source, os.environ.get("XDG_RUNTIME_DIR", "")))
+            except Exception as exc:
+                self._json(500, {"error": "dependency_inspection_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/runtime/dependencies/install":
+            if payload.get("approved") is not True:
+                self._json(403, {"error": "dependency_approval_required"})
+                return
+            try:
+                result = dependency_manager.install_packages(payload.get("packages"), os.environ.get("XDG_RUNTIME_DIR", ""))
+                self._json(200 if result.get("success") else 422, result)
+            except ValueError:
+                self._json(400, {"error": "invalid_dependency_request"})
+            except RuntimeError:
+                self._json(503, {"error": "dependency_install_failed"})
+            return
+
+        if route == "/v1/runtime/input":
+            session_id, value = payload.get("session_id"), payload.get("input")
+            if not isinstance(session_id, str) or not isinstance(value, str):
+                self._json(400, {"error": "invalid_runtime_input"})
+                return
+            try:
+                accepted = write_runtime_input(session_id, value)
+            except ValueError:
+                self._json(400, {"error": "invalid_runtime_input"})
+                return
+            self._json(200 if accepted else 404, {"success": accepted, "error": None if accepted else "runtime_session_not_found"})
+            return
+
+        if route == "/v1/runtime/stop":
+            session_id = payload.get("session_id")
+            if not isinstance(session_id, str):
+                self._json(400, {"error": "invalid_runtime_session"})
+                return
+            stopped = stop_runtime_session(session_id)
+            self._json(200 if stopped else 404, {"success": stopped, "error": None if stopped else "runtime_session_not_found"})
             return
 
         if route == "/v1/runtime":
@@ -1674,9 +1861,27 @@ class AgentHandler(BaseHTTPRequestHandler):
 
             try:
                 emit({"type": "status", "message": "Executando no sandbox isolado…"})
-                result = execute_local_code(language, source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
+                result = execute_local_code(
+                    language, source,
+                    on_output=lambda chunk: emit({"type": "output", "content": chunk}),
+                    on_session=lambda session_id: emit({"type": "input_ready", "session_id": session_id}),
+                )
                 if not result.get("success") and not result.get("timed_out") and result.get("exit_code") not in (None, 0):
-                    if isinstance(model, str) and model.strip():
+                    # Resource-limit termination is not a source defect: never ask the model to
+                    # "repair" an infinite/over-budget workload.
+                    if result.get("execution_limit"):
+                        result["repair"] = {"attempted": False, "reason": "execution_limit"}
+                    # EOF from input() means terminal input is required, not a source defect.
+                    elif "EOF when reading a line" in str(result.get("output", "")):
+                        result["interactive_input_required"] = True
+                        result["repair"] = {"attempted": False, "reason": "interactive_input_required"}
+                        result["output"] = (str(result.get("output", "")).rstrip() + "\n\nO programa solicitou entrada interativa (input()). Este executor ainda não oferece um terminal de entrada; o código não foi alterado.")
+                    elif any(marker in str(result.get("output", "")).lower() for marker in (
+                        "modulenotfounderror", "no module named", "importerror:", "cannot open shared object file",
+                        "no display name and no $display environment variable", "tkinter.tclerror"
+                    )):
+                        result["repair"] = {"attempted": False, "reason": "dependency_or_environment_error"}
+                    elif isinstance(model, str) and model.strip():
                         emit({"type": "status", "message": "Erro detectado. Solicitando correção pontual ao modelo local…"})
                         try:
                             repair = repair_python_after_error(model, source, result)
@@ -1684,14 +1889,21 @@ class AgentHandler(BaseHTTPRequestHandler):
                             repair = {"attempted": True, "applied": False, "reason": "repair_unavailable"}
                         if repair.get("applied"):
                             corrected_source = repair["source"]
-                            emit({"type": "status", "message": "Correção pontual aplicada. Reexecutando para validar…", "reset_output": True})
-                            result = execute_local_code(language, corrected_source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
-                            result["source"] = corrected_source
-                            result["repair"] = {"attempted": True, "applied": True, "validated": bool(result.get("success"))}
+                            emit({"type": "status", "message": "Candidato de correção pontual. Reexecutando para validar…", "reset_output": True})
+                            validation = execute_local_code(language, corrected_source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
+                            if validation.get("success"):
+                                validation["source"] = corrected_source
+                                validation["repair"] = {"attempted": True, "applied": True, "validated": True}
+                                result = validation
+                            else:
+                                validation["repair"] = {"attempted": True, "applied": False, "validated": False, "reason": "validation_failed"}
+                                validation["candidate_source"] = corrected_source
+                                validation["output"] = (str(validation.get("output", "")).rstrip() + "\n\nA correção candidata não passou na reexecução. O código original foi preservado no editor.")[-65536:]
+                                result = validation
                         else:
-                            result["repair"] = {"attempted": True, "applied": False}
+                            result["repair"] = {"attempted": True, "applied": False, "reason": repair.get("reason", "no_safe_patch")}
                     else:
-                        result["repair"] = {"attempted": False}
+                        result["repair"] = {"attempted": False, "reason": "model_unavailable"}
                 emit({"type": "complete", "result": result})
             except ValueError:
                 emit({"type": "error", "error": "invalid_runtime_request"})
