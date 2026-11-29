@@ -307,3 +307,24 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-code-preview[open]>summary::before{transform:rotate(90deg)}
 .chat-bubble .chat-code-preview pre{margin:0;border:0;border-radius:0}
 .chat-bubble .chat-code-preview pre code{padding:12px}
+
+
+/* Structured files returned directly by the local Ollama endpoint */
+.chat-files-summary{margin:0 0 12px}
+.chat-generated-files{display:grid;gap:10px;margin:12px 0}
+.chat-generated-file{overflow:hidden;border:1px solid #3b3b3b;border-radius:7px;background:#0d0d0d}
+.chat-generated-file-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:#171717}
+.chat-generated-file-meta{display:flex;align-items:center;gap:10px;min-width:0}
+.chat-generated-file-icon{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border:1px solid #454545;border-radius:6px;background:#222;color:#eee;font:700 .78rem ui-monospace,monospace}
+.chat-generated-file-namebox{display:grid;min-width:0;gap:3px}
+.chat-generated-file-name{overflow:hidden;color:#f1f1f1;font:.78rem ui-monospace,SFMono-Regular,Consolas,monospace;text-overflow:ellipsis;white-space:nowrap}
+.chat-generated-file-language{color:#898989;font-size:.64rem}
+.chat-generated-file .chat-code-download{min-height:36px;padding:0 13px}
+.chat-generated-file .chat-code-preview{border-top:1px solid #333}
+.chat-generated-file .chat-code-preview>summary{padding:10px 12px}
+.chat-generated-file .chat-code-preview pre{max-height:340px;margin:0;border:0;border-radius:0;overflow:auto}
+.chat-generated-file .chat-code-preview pre code{display:block;padding:12px;white-space:pre}
+@media(max-width:560px){
+  .chat-generated-file-head{align-items:flex-start}
+  .chat-generated-file .chat-code-download{min-height:34px;padding:0 9px}
+}
