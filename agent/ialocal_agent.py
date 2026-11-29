@@ -511,6 +511,9 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
             "ProtectProc=invisible",
             "ProcSubset=pid",
             "RestrictAddressFamilies=AF_UNIX",
+            "InaccessiblePaths=" + " ".join(str(Path(runtime_dir) / item) for item in (
+                "bus", "systemd/private", "gnupg", "keyring", "pulse", "pipewire-0", "wayland-0"
+            )) + " /run/dbus/system_bus_socket",
             "RestrictSUIDSGID=yes",
             "LockPersonality=yes",
             "WorkingDirectory=" + str(workdir),
