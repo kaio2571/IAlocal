@@ -9,158 +9,338 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg:#080808; --surface:#111; --line:#303030; --line-soft:#202020;
-      --text:#f4f4f4; --muted:#929292; --dim:#666;
-      font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      --bg: #080808;
+      --sidebar: #0c0c0c;
+      --surface: #101010;
+      --surface-raised: #141414;
+      --line: #2b2b2b;
+      --line-soft: #202020;
+      --text: #f4f4f4;
+      --muted: #999;
+      --dim: #686868;
+      --sidebar-width: 252px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
-    *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;background:var(--bg);color:var(--text)}
-    button{font:inherit}
-    a{color:inherit}
-    [hidden]{display:none!important}
-    .shell{width:min(760px,calc(100% - 36px));margin:auto;padding:26px 0 48px}
-    header{display:flex;align-items:center;justify-content:space-between;padding-bottom:16px;border-bottom:1px solid var(--line)}
-    .brand{display:flex;align-items:center;gap:9px;font-size:.82rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
-    .mark{display:grid;place-items:center;width:26px;height:26px;background:#fff;color:#000;font-weight:900}
-    .top-note{color:var(--dim);font-size:.68rem}
-    .hero{padding:65px 0 36px}
-    h1{max-width:650px;margin:0;font-size:clamp(2.35rem,7vw,4.15rem);line-height:1.02;letter-spacing:-.065em;font-weight:650}
-    .lead{max-width:540px;margin:16px 0 0;color:var(--muted);font-size:.95rem;line-height:1.65}
-    .actions{display:flex;align-items:center;gap:14px;margin-top:25px}
-    button{height:42px;padding:0 16px;border:1px solid #fff;border-radius:2px;background:#fff;color:#080808;font-size:.8rem;font-weight:750;cursor:pointer}
-    button:hover{background:#ddd;border-color:#ddd}
-    button:disabled{opacity:.55;cursor:wait}
-    .scan-state{min-height:19px;margin-top:11px;color:var(--dim);font-size:.73rem}
-    .text-button{padding:0;border:0;background:none;color:var(--muted);font-size:.76rem;text-decoration:underline;text-underline-offset:3px}
-    .text-button:hover{background:none;color:#fff}
-    .agent-line{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-    .agent-name{font-size:.79rem;font-weight:650}
-    .agent-version{margin-top:3px;color:var(--dim);font-size:.7rem}
-    .status{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:.72rem;white-space:nowrap}
-    .status:before{content:"";width:6px;height:6px;border-radius:50%;background:#777}
-    .status.ok{color:#eee}
-    .status.ok:before{background:#eee}
-    .status.warn{color:#aaa}
-    .install{margin-top:12px}
-    details{border-bottom:1px solid var(--line-soft)}
-    summary{padding:10px 0;color:var(--muted);font-size:.75rem;cursor:pointer;list-style-position:inside}
-    .install-body{padding:2px 0 13px}
-    .install-body p{margin:0 0 9px;color:var(--muted);font-size:.75rem;line-height:1.55}
-    .command{display:block;padding:10px;background:#111;border:1px solid var(--line);color:#ddd;font: .7rem/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
-    .copy-row{display:flex;align-items:center;gap:12px;margin-top:9px}
-    .copy-row button{height:32px;background:transparent;border-color:#444;color:#eee;font-size:.72rem}
-    .copy-row a{color:var(--muted);font-size:.72rem}
-    #inventorySection{margin-top:34px}
-    .section-heading{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:13px}
-    h2{margin:0;font-size:.96rem;font-weight:650}
-    .section-meta{color:var(--dim);font-size:.7rem}
-    .overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-    .stat{padding:14px 12px 14px 0}
-    .stat+.stat{padding-left:14px;border-left:1px solid var(--line)}
-    .stat-value{font-size:1.75rem;line-height:1;font-weight:600;letter-spacing:-.06em}
-    .stat-label{margin-top:6px;color:var(--muted);font-size:.7rem}
-    .list{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
-    .model-row{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:14px 0;border-bottom:1px solid var(--line-soft)}
-    .model-name{font-size:.83rem;font-weight:620;overflow-wrap:anywhere}
-    .model-type{color:var(--muted);font-size:.7rem;text-align:right;white-space:nowrap}
-    .model-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto}
-    .uninstall-button{height:30px;padding:0 9px;border:1px solid #555;background:transparent;color:#ddd;font-size:.68rem;font-weight:600}
-    .uninstall-button:hover{background:#fff;color:#000;border-color:#fff}
-    .uninstall-button:disabled{opacity:.5;cursor:wait}
-    .model-details{margin-top:7px}
-    .model-details summary{padding:0;font-size:.69rem;color:var(--dim);list-style-position:outside}
-    .model-details p{margin:7px 0 0;color:var(--muted);font-size:.69rem;line-height:1.55;overflow-wrap:anywhere}
-    .executor-list{border-top:1px solid var(--line)}
-    .executor-row{display:flex;justify-content:space-between;align-items:center;gap:15px;padding:13px 0;border-bottom:1px solid var(--line-soft)}
-    .executor-name{font-size:.8rem;font-weight:620}
-    .executor-meta{margin-top:3px;color:var(--dim);font-size:.69rem}
-    .details-area{margin-top:25px}
-    .detail-group{border-bottom:1px solid var(--line)}
-    .detail-group summary{font-size:.78rem;color:#ddd}
-    .detail-content{padding:0 0 14px}
-    .hardware-row{display:grid;grid-template-columns:125px minmax(0,1fr);gap:12px;padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:.72rem;line-height:1.5}
-    .hardware-row strong{font-weight:600;color:#ddd}
-    .hardware-row span{color:var(--muted);overflow-wrap:anywhere}
-    .chips{display:flex;flex-wrap:wrap;gap:6px;padding-top:8px}
-    .chip{padding:5px 8px;border:1px solid var(--line);color:#ccc;font-size:.69rem}
-    .detail-note{color:var(--dim);font-size:.7rem;line-height:1.55;margin:9px 0 0}
-    .empty{padding:14px 0;color:var(--muted);font-size:.76rem;line-height:1.5}
-    footer{margin-top:30px;color:var(--dim);font-size:.68rem;line-height:1.6}
-    @media(max-width:540px){
-      .shell{width:calc(100% - 28px);padding-top:17px}
-      .hero{padding:49px 0 28px}
-      .top-note{font-size:.62rem}
-      .overview{grid-template-columns:repeat(3,minmax(0,1fr))}
-      .stat{padding-right:7px}
-      .stat+.stat{padding-left:9px}
-      .stat-value{font-size:1.5rem}
-      .hardware-row{grid-template-columns:95px minmax(0,1fr)}
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg); }
+    body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); }
+    button { font: inherit; }
+    a { color: inherit; text-decoration: none; }
+    [hidden] { display: none !important; }
+
+    .app-shell { min-height: 100vh; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
+    .sidebar {
+      position: sticky; top: 0; height: 100vh; min-height: 560px;
+      display: flex; flex-direction: column; padding: 25px 16px 17px;
+      background: var(--sidebar); border-right: 1px solid var(--line);
+      z-index: 20;
+    }
+    .sidebar-brand { display: flex; align-items: center; gap: 11px; padding: 0 9px 25px; border-bottom: 1px solid var(--line-soft); }
+    .brand-mark { width: 32px; height: 32px; display: grid; place-items: center; background: #fff; color: #000; font-size: .95rem; font-weight: 900; }
+    .brand-name { font-size: .88rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    .brand-caption { margin-top: 3px; color: var(--dim); font-size: .59rem; letter-spacing: .13em; text-transform: uppercase; }
+    .nav-group { margin-top: 25px; }
+    .nav-label { padding: 0 11px; margin: 0 0 9px; color: var(--dim); font-size: .61rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+    .sidebar-nav { display: flex; flex-direction: column; gap: 4px; }
+    .nav-link {
+      display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 0 11px;
+      border: 1px solid transparent; border-radius: 5px; color: var(--muted);
+      font-size: .79rem; transition: background .15s ease, color .15s ease, border-color .15s ease;
+    }
+    .nav-link:hover { color: #fff; background: #151515; }
+    .nav-link.active { color: #fff; background: #191919; border-color: #303030; }
+    .nav-link.is-disabled { opacity: .32; pointer-events: none; }
+    .nav-index { width: 23px; color: #777; font-size: .63rem; font-variant-numeric: tabular-nums; }
+    .nav-link.active .nav-index { color: #fff; }
+    .sidebar-spacer { flex: 1; min-height: 25px; }
+    .sidebar-agent { padding: 14px 12px; border: 1px solid var(--line); border-radius: 6px; background: #111; }
+    .sidebar-agent-label { color: var(--dim); font-size: .59rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+    .sidebar-agent-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+    .sidebar-agent-name { font-size: .76rem; font-weight: 650; }
+    .sidebar-agent-version { margin-top: 4px; color: var(--dim); font-size: .66rem; }
+    .sidebar-agent-link { display: inline-block; margin-top: 13px; color: #bbb; font-size: .68rem; text-decoration: underline; text-underline-offset: 3px; }
+    .sidebar-agent-link:hover { color: #fff; }
+
+    .workspace { min-width: 0; }
+    .topbar {
+      position: sticky; top: 0; z-index: 10; height: 64px; display: flex; align-items: center;
+      justify-content: space-between; gap: 16px; padding: 0 clamp(22px, 4vw, 54px);
+      border-bottom: 1px solid var(--line-soft); background: rgba(8,8,8,.94); backdrop-filter: blur(12px);
+    }
+    .topbar-left { display: flex; align-items: center; gap: 13px; min-width: 0; }
+    .breadcrumb { color: var(--muted); font-size: .72rem; letter-spacing: .02em; }
+    .breadcrumb strong { color: #eee; font-weight: 650; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: .62rem; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+    .privacy-dot { width: 6px; height: 6px; border-radius: 50%; background: #ddd; }
+    .menu-toggle {
+      display: none; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line);
+      border-radius: 5px; background: transparent; color: #eee; font-size: 1rem;
+    }
+    .content { width: min(1160px, calc(100% - 76px)); margin: 0 auto; padding: 36px 0 54px; }
+    .hero-card {
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 28px;
+      padding: clamp(24px, 3.3vw, 42px); border: 1px solid var(--line); border-radius: 9px;
+      background: linear-gradient(125deg, #121212 0%, #0d0d0d 65%, #101010 100%);
+    }
+    .hero-copy { max-width: 700px; }
+    .eyebrow { color: var(--muted); font-size: .64rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: 15px 0 13px; font-size: clamp(2.3rem, 4.4vw, 4.1rem); line-height: .99; letter-spacing: -.065em; font-weight: 650; }
+    .lead { max-width: 610px; margin: 0; color: var(--muted); font-size: .91rem; line-height: 1.65; }
+    .hero-aside { flex: 0 0 180px; padding-left: 23px; border-left: 1px solid #333; }
+    .hero-aside-label { color: var(--dim); font-size: .6rem; letter-spacing: .13em; text-transform: uppercase; }
+    .hero-aside-value { margin-top: 9px; color: #eee; font-size: .8rem; font-weight: 600; }
+    .hero-aside-note { margin-top: 5px; color: var(--dim); font-size: .66rem; line-height: 1.5; }
+    .actions { display: flex; align-items: center; gap: 13px; margin-top: 23px; }
+    button.primary {
+      min-height: 41px; padding: 0 16px; border: 1px solid #fff; border-radius: 3px;
+      background: #fff; color: #080808; font-size: .77rem; font-weight: 750; cursor: pointer;
+    }
+    button.primary:hover { background: #ddd; border-color: #ddd; }
+    button:disabled { opacity: .52; cursor: wait; }
+    .text-button { min-height: 34px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: .74rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+    .text-button:hover { color: #fff; }
+    .scan-state { min-height: 17px; margin-top: 10px; color: var(--dim); font-size: .69rem; }
+
+    .connection-card { margin-top: 18px; padding: 18px 21px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); scroll-margin-top: 88px; }
+    .card-kicker { margin-bottom: 7px; color: var(--dim); font-size: .6rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+    .connection-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+    .connection-main { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .connection-symbol { width: 32px; height: 32px; display: grid; place-items: center; flex: 0 0 32px; border: 1px solid #444; border-radius: 5px; color: #eee; font-size: .72rem; font-weight: 800; }
+    .agent-name { font-size: .79rem; font-weight: 650; }
+    .agent-version { margin-top: 3px; color: var(--dim); font-size: .68rem; }
+    .status { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: .69rem; white-space: nowrap; }
+    .status:before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #777; }
+    .status.ok { color: #eee; }
+    .status.ok:before { background: #eee; }
+    .status.warn { color: #aaa; }
+    .install { margin-top: 13px; border-top: 1px solid var(--line-soft); }
+    details summary { padding: 11px 0 2px; color: var(--muted); font-size: .71rem; cursor: pointer; list-style-position: inside; }
+    .install-body { padding: 11px 0 2px; }
+    .install-body p { margin: 0 0 9px; color: var(--muted); font-size: .72rem; line-height: 1.55; }
+    .command { display: block; padding: 10px; border: 1px solid var(--line); border-radius: 4px; background: #0a0a0a; color: #ddd; font: .69rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+    .copy-row { display: flex; align-items: center; gap: 12px; margin-top: 9px; }
+    .copy-row button { min-height: 31px; padding: 0 11px; border: 1px solid #444; border-radius: 3px; background: transparent; color: #eee; font-size: .69rem; cursor: pointer; }
+    .copy-row button:hover { background: #222; }
+    .copy-row a { color: var(--muted); font-size: .69rem; text-decoration: underline; text-underline-offset: 3px; }
+
+    .inventory-layout { display: grid; gap: 18px; margin-top: 22px; }
+    .panel {
+      min-width: 0; padding: 21px 23px; border: 1px solid var(--line); border-radius: 8px;
+      background: var(--surface); scroll-margin-top: 88px;
+    }
+    .panel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 15px; }
+    h2 { margin: 0; font-size: .93rem; font-weight: 650; letter-spacing: -.015em; }
+    .section-meta { color: var(--dim); font-size: .67rem; }
+    .overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line-soft); border-radius: 6px; background: #0c0c0c; }
+    .stat { padding: 16px 17px; }
+    .stat + .stat { border-left: 1px solid var(--line-soft); }
+    .stat-value { font-size: 1.8rem; line-height: 1; font-weight: 620; letter-spacing: -.06em; font-variant-numeric: tabular-nums; }
+    .stat-label { margin-top: 7px; color: var(--muted); font-size: .68rem; }
+    .section-columns { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(280px, .88fr); gap: 18px; }
+    .list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line-soft); }
+    .model-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line-soft); }
+    .model-main { min-width: 0; }
+    .model-name { color: #f1f1f1; font-size: .8rem; font-weight: 630; overflow-wrap: anywhere; }
+    .model-type { color: var(--muted); font-size: .67rem; text-align: right; white-space: nowrap; }
+    .model-actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+    .uninstall-button { min-height: 30px; padding: 0 10px; border: 1px solid #4a4a4a; border-radius: 3px; background: transparent; color: #ddd; font-size: .66rem; font-weight: 600; cursor: pointer; }
+    .uninstall-button:hover { background: #fff; border-color: #fff; color: #000; }
+    .uninstall-button:disabled { opacity: .5; cursor: wait; }
+    .model-details { margin-top: 6px; }
+    .model-details summary { padding: 0; color: var(--dim); font-size: .66rem; list-style-position: outside; }
+    .model-details p { margin: 7px 0 0; color: var(--muted); font-size: .67rem; line-height: 1.55; overflow-wrap: anywhere; }
+    .uninstall-note { margin: 12px 0 0; color: var(--dim); font-size: .66rem; line-height: 1.5; }
+    .executor-list { border-top: 1px solid var(--line-soft); }
+    .executor-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--line-soft); }
+    .executor-name { font-size: .78rem; font-weight: 620; }
+    .executor-meta { margin-top: 4px; color: var(--dim); font-size: .67rem; line-height: 1.5; }
+    .details-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .detail-panel { padding: 0 19px 8px; }
+    .detail-panel summary { padding: 17px 0; color: #e6e6e6; font-size: .76rem; font-weight: 600; }
+    .detail-content { padding: 0 0 13px; }
+    .hardware-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; padding: 9px 0; border-top: 1px solid var(--line-soft); font-size: .69rem; line-height: 1.5; }
+    .hardware-row strong { color: #ddd; font-weight: 600; }
+    .hardware-row span { color: var(--muted); overflow-wrap: anywhere; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; }
+    .chip { padding: 5px 8px; border: 1px solid var(--line); border-radius: 3px; color: #ccc; font-size: .67rem; }
+    .detail-note { margin: 9px 0 0; color: var(--dim); font-size: .68rem; line-height: 1.55; }
+    .empty { padding: 14px 0; color: var(--muted); font-size: .74rem; line-height: 1.55; }
+    footer { display: flex; justify-content: space-between; gap: 15px; margin-top: 22px; padding: 14px 4px 0; border-top: 1px solid var(--line-soft); color: var(--dim); font-size: .66rem; line-height: 1.6; }
+    .sidebar-backdrop { display: none; }
+
+    @media (max-width: 1050px) {
+      :root { --sidebar-width: 220px; }
+      .content { width: min(100% - 48px, 1050px); }
+      .hero-aside { flex-basis: 150px; padding-left: 17px; }
+      .section-columns { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 780px) {
+      .app-shell { display: block; }
+      .sidebar {
+        position: fixed; left: 0; top: 0; width: min(290px, 84vw); height: 100dvh; min-height: 0;
+        transform: translateX(-105%); transition: transform .2s ease; box-shadow: 18px 0 40px rgba(0,0,0,.35);
+      }
+      .sidebar.open { transform: translateX(0); }
+      .sidebar-backdrop.visible { display: block; position: fixed; inset: 0; z-index: 15; background: rgba(0,0,0,.64); }
+      .menu-toggle { display: inline-grid; place-items: center; }
+      .topbar { height: 58px; padding: 0 18px; }
+      .content { width: calc(100% - 34px); padding: 22px 0 40px; }
+      .hero-card { padding: 25px; }
+      .hero-aside { display: none; }
+    }
+    @media (max-width: 560px) {
+      .topbar-right { font-size: .56rem; }
+      .hero-card { padding: 22px 19px; }
+      h1 { font-size: clamp(2.25rem, 11vw, 3.4rem); }
+      .lead { font-size: .82rem; }
+      .panel { padding: 17px 16px; }
+      .section-columns, .details-grid { grid-template-columns: minmax(0, 1fr); }
+      .overview { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .stat { padding: 13px 10px; }
+      .stat-value { font-size: 1.5rem; }
+      .stat-label { font-size: .62rem; }
+      .model-row { align-items: flex-start; }
+      .model-actions { gap: 7px; flex-direction: column; align-items: flex-end; }
+      .model-type { font-size: .62rem; }
+      .hardware-row { grid-template-columns: 94px minmax(0, 1fr); }
+      footer { display: block; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: .01ms !important; }
     }
   </style>
 </head>
 <body>
-<main class="shell">
-  <header>
-    <div class="brand"><span class="mark">I</span><span>IAlocal</span></div>
-    <span class="top-note">Inventário local</span>
-  </header>
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
+    <a class="sidebar-brand" href="#welcomeSection">
+      <span class="brand-mark">I</span>
+      <span><span class="brand-name">IAlocal</span><span class="brand-caption" style="display:block">Local AI inventory</span></span>
+    </a>
 
-  <section class="hero">
-    <h1>IA local.<br>Sem complicação.</h1>
-    <p class="lead">Veja quais modelos e ferramentas estão disponíveis no seu computador.</p>
-    <div class="actions">
-      <button id="scanButton" type="button">Examinar computador</button>
-      <button id="clearButton" class="text-button" type="button" hidden>Limpar</button>
+    <div class="nav-group">
+      <p class="nav-label">Inventário</p>
+      <nav class="sidebar-nav">
+        <a class="nav-link active" href="#welcomeSection" data-nav-link><span class="nav-index">00</span>Início</a>
+        <a class="nav-link is-disabled" href="#overviewSection" data-nav-link data-requires-inventory aria-disabled="true"><span class="nav-index">01</span>Visão geral</a>
+        <a class="nav-link is-disabled" href="#modelsSection" data-nav-link data-requires-agent aria-disabled="true"><span class="nav-index">02</span>Modelos</a>
+        <a class="nav-link is-disabled" href="#executorsSection" data-nav-link data-requires-inventory aria-disabled="true"><span class="nav-index">03</span>Executores</a>
+      </nav>
     </div>
-    <div id="scanState" class="scan-state" role="status" aria-live="polite">A análise só começa quando você solicitar.</div>
-  </section>
 
-  <section aria-label="Agente local">
-    <div id="agentPanel" class="agent-line">
-      <div><div class="agent-name">IAlocal Agent</div><div id="agentVersion" class="agent-version">Aguardando conexão</div></div>
-      <span id="agentStatus" class="status">Não verificado</span>
+    <div class="nav-group">
+      <p class="nav-label">Recursos</p>
+      <nav class="sidebar-nav">
+        <a class="nav-link is-disabled" href="#systemDetails" data-nav-link data-requires-agent aria-disabled="true"><span class="nav-index">04</span>Hardware</a>
+        <a class="nav-link is-disabled" href="#modelStorageDetails" data-nav-link data-requires-agent aria-disabled="true"><span class="nav-index">05</span>Armazenamento</a>
+        <a class="nav-link is-disabled" href="#softwareDetails" data-nav-link data-requires-agent aria-disabled="true"><span class="nav-index">06</span>Software</a>
+      </nav>
     </div>
-    <div class="install">
-      <details id="installDetails">
-        <summary>Instalar agente (Linux)</summary>
-        <div class="install-body">
-          <p>Necessário para detectar modelos armazenados no disco e componentes do computador.</p>
-          <code id="installCommand" class="command"></code>
-          <div class="copy-row"><button id="copyInstall" type="button">Copiar comando</button><a href="https://github.com/kaio2571/IAlocal/tree/main/agent" target="_blank" rel="noopener">Instruções</a></div>
+
+    <div class="sidebar-spacer"></div>
+    <div class="sidebar-agent">
+      <div class="sidebar-agent-label">Conexão local</div>
+      <div class="sidebar-agent-row">
+        <span class="sidebar-agent-name">IAlocal Agent</span>
+        <span id="sidebarAgentStatus" class="status">Offline</span>
+      </div>
+      <div id="sidebarAgentVersion" class="sidebar-agent-version">Aguardando conexão</div>
+      <a class="sidebar-agent-link" href="#connectionSection" data-nav-link>Configurar agente</a>
+    </div>
+  </aside>
+
+  <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+  <div class="workspace">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="menuToggle" class="menu-toggle" type="button" aria-label="Abrir navegação" aria-controls="sidebar" aria-expanded="false">☰</button>
+        <div class="breadcrumb"><strong>IAlocal</strong> / Inventário local</div>
+      </div>
+      <div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div>
+    </header>
+
+    <main class="content">
+      <section id="welcomeSection" class="hero-card">
+        <div class="hero-copy">
+          <div class="eyebrow">Seu ambiente de IA</div>
+          <h1>IA local.<br>Sem complicação.</h1>
+          <p class="lead">Veja quais modelos e ferramentas estão disponíveis no seu computador.</p>
+          <div class="actions">
+            <button id="scanButton" class="primary" type="button">Examinar computador</button>
+            <button id="clearButton" class="text-button" type="button" hidden>Limpar resultados</button>
+          </div>
+          <div id="scanState" class="scan-state" role="status" aria-live="polite">A análise só começa quando você solicitar.</div>
         </div>
-      </details>
-    </div>
-  </section>
+        <div class="hero-aside">
+          <div class="hero-aside-label">Privacidade</div>
+          <div class="hero-aside-value">Processamento local</div>
+          <div class="hero-aside-note">O inventário permanece no seu computador. Nada é enviado ao site.</div>
+        </div>
+      </section>
 
-  <section id="inventorySection" hidden>
-    <div class="section-heading"><h2>Visão geral</h2><span id="inventoryTimestamp" class="section-meta"></span></div>
-    <div id="overview" class="overview"></div>
+      <section id="connectionSection" class="connection-card" aria-label="Agente local">
+        <div class="card-kicker">Conexão · Componente local</div>
+        <div id="agentPanel" class="connection-row">
+          <div class="connection-main">
+            <span class="connection-symbol">A</span>
+            <div><div class="agent-name">IAlocal Agent</div><div id="agentVersion" class="agent-version">Aguardando conexão</div></div>
+          </div>
+          <span id="agentStatus" class="status">Não verificado</span>
+        </div>
+        <div class="install">
+          <details id="installDetails">
+            <summary>Instalar ou atualizar agente (Linux)</summary>
+            <div class="install-body">
+              <p>Necessário para detectar modelos armazenados no disco e componentes do computador.</p>
+              <code id="installCommand" class="command"></code>
+              <div class="copy-row"><button id="copyInstall" type="button">Copiar comando</button><a href="https://github.com/kaio2571/IAlocal/tree/main/agent" target="_blank" rel="noopener">Código e instruções</a></div>
+            </div>
+          </details>
+        </div>
+      </section>
 
-    <div class="section-heading" style="margin-top:27px"><h2>Modelos</h2><span id="modelSummary" class="section-meta"></span></div>
-    <ul id="modelResults" class="list"></ul>
-    <p id="uninstallScopeNote" class="uninstall-note" hidden>A remoção está disponível para modelos Ollama, caches Hugging Face e arquivos de pesos identificados.</p>
+      <div id="inventorySection" class="inventory-layout" hidden>
+        <section id="overviewSection" class="panel">
+          <div class="panel-heading"><h2>Visão geral</h2><span id="inventoryTimestamp" class="section-meta">Resumo do dispositivo</span></div>
+          <div id="overview" class="overview"></div>
+        </section>
 
-    <div class="section-heading" style="margin-top:27px"><h2>Executores</h2><span id="executorSummary" class="section-meta"></span></div>
-    <div id="executorResults" class="executor-list"></div>
+        <div class="section-columns">
+          <section id="modelsSection" class="panel">
+            <div class="panel-heading"><h2>Modelos instalados</h2><span id="modelSummary" class="section-meta"></span></div>
+            <ul id="modelResults" class="list"></ul>
+            <p id="uninstallScopeNote" class="uninstall-note" hidden>A remoção está disponível para modelos Ollama, caches Hugging Face e arquivos de pesos identificados.</p>
+          </section>
 
-    <div class="details-area">
-      <details id="systemDetails" class="detail-group">
-        <summary>Detalhes do computador</summary>
-        <div id="hardwareResults" class="detail-content"></div>
-      </details>
-      <details id="modelStorageDetails" class="detail-group">
-        <summary>Localização e tamanho dos modelos</summary>
-        <div id="modelStorageResults" class="detail-content"></div>
-      </details>
-      <details id="softwareDetails" class="detail-group" hidden>
-        <summary>Bibliotecas e avisos técnicos</summary>
-        <div id="libraryResults" class="detail-content"></div>
-      </details>
-    </div>
-  </section>
+          <section id="executorsSection" class="panel">
+            <div class="panel-heading"><h2>Executores</h2><span id="executorSummary" class="section-meta"></span></div>
+            <div id="executorResults" class="executor-list"></div>
+          </section>
+        </div>
 
-  <footer>Os dados são coletados localmente. Nenhum inventário é enviado ao site.</footer>
-</main>
+        <div class="details-grid">
+          <details id="systemDetails" class="panel detail-panel">
+            <summary>Hardware do computador</summary>
+            <div id="hardwareResults" class="detail-content"></div>
+          </details>
+          <details id="modelStorageDetails" class="panel detail-panel">
+            <summary>Localização e tamanho dos modelos</summary>
+            <div id="modelStorageResults" class="detail-content"></div>
+          </details>
+          <details id="softwareDetails" class="panel detail-panel" hidden>
+            <summary>Bibliotecas e avisos técnicos</summary>
+            <div id="libraryResults" class="detail-content"></div>
+          </details>
+        </div>
+      </div>
+
+      <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
+    </main>
+  </div>
+</div>
+
 <script>
 "use strict";
 const AGENT_URL="http://127.0.0.1:47653/v1/inventory";
@@ -173,13 +353,46 @@ const checks=[
 ];
 const $=id=>document.getElementById(id);
 const scanButton=$("scanButton");
+const sidebar=$("sidebar");
+const menuToggle=$("menuToggle");
+const sidebarBackdrop=$("sidebarBackdrop");
 $("installCommand").textContent=INSTALL_COMMAND;
+
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function formatBytes(value){
   if(!Number.isFinite(Number(value))||Number(value)<=0)return "—";
   let n=Number(value),u=["B","KB","MB","GB","TB"],i=0;
   while(n>=1024&&i<u.length-1){n/=1024;i++;}
   return n.toFixed(i>=3?2:1)+" "+u[i];
+}
+function closeSidebar(){
+  sidebar.classList.remove("open");
+  sidebarBackdrop.classList.remove("visible");
+  menuToggle.setAttribute("aria-expanded","false");
+  menuToggle.setAttribute("aria-label","Abrir navegação");
+}
+function toggleSidebar(){
+  const open=!sidebar.classList.contains("open");
+  sidebar.classList.toggle("open",open);
+  sidebarBackdrop.classList.toggle("visible",open);
+  menuToggle.setAttribute("aria-expanded",String(open));
+  menuToggle.setAttribute("aria-label",open?"Fechar navegação":"Abrir navegação");
+}
+function setNavigationState(hasInventory,hasAgent=false){
+  document.querySelectorAll("[data-requires-inventory]").forEach(link=>{
+    link.classList.toggle("is-disabled",!hasInventory);
+    link.setAttribute("aria-disabled",String(!hasInventory));
+  });
+  document.querySelectorAll("[data-requires-agent]").forEach(link=>{
+    const disabled=!hasAgent;
+    link.classList.toggle("is-disabled",disabled);
+    link.setAttribute("aria-disabled",String(disabled));
+  });
+}
+function setActiveNavigation(targetId){
+  document.querySelectorAll("[data-nav-link]").forEach(link=>{
+    link.classList.toggle("active",link.getAttribute("href")==="#"+targetId);
+  });
 }
 async function inspectAgent(){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),25000);
@@ -213,9 +426,13 @@ function displayModelName(model){
   return model.name||"Modelo sem nome";
 }
 function setAgent(connected,version="",system="",message=""){
+  const label=connected?"Conectado":message?"Não conectado":"Não verificado";
   $("agentStatus").className="status "+(connected?"ok":message?"warn":"");
-  $("agentStatus").textContent=connected?"Conectado":message?"Não conectado":"Não verificado";
+  $("agentStatus").textContent=label;
   $("agentVersion").textContent=connected?[version?"v"+version:"",system].filter(Boolean).join(" · "):message||"Aguardando conexão";
+  $("sidebarAgentStatus").className="status "+(connected?"ok":message?"warn":"");
+  $("sidebarAgentStatus").textContent=connected?"Online":message?"Offline":"Aguardando";
+  $("sidebarAgentVersion").textContent=connected?[version?"v"+version:"",system].filter(Boolean).join(" · "):message||"Aguardando conexão";
 }
 function renderInventory(data){
   const hardware=data.hardware||{},cpu=hardware.cpu||{},mem=hardware.memory||{};
@@ -226,10 +443,10 @@ function renderInventory(data){
     [executors.length,"Executores"],
     [gpus.length+disks.length,"Dispositivos"]
   ].map(([value,label])=>'<div class="stat"><div class="stat-value">'+escapeHtml(value)+'</div><div class="stat-label">'+label+'</div></div>').join("");
-  $("inventoryTimestamp").textContent="";
+  $("inventoryTimestamp").textContent="Resumo do dispositivo";
   $("modelSummary").textContent=models.length+" encontrados";
   $("uninstallScopeNote").hidden=!models.some(model=>!String(model.source||"").startsWith("ollama"));
-  $("modelResults").innerHTML=models.length?models.map((model,index)=>{
+  $("modelResults").innerHTML=models.length?models.map(model=>{
     const name=displayModelName(model),source=sourceName(model);
     const locations=Array.isArray(model.locations)?model.locations:[model.path].filter(Boolean);
     const pathText=locations.length?locations.join("\n"):"Localização não informada";
@@ -262,7 +479,11 @@ function renderInventory(data){
   const libs=data.python_libraries||[],warnings=data.warnings||[];
   $("softwareDetails").hidden=libs.length===0&&warnings.length===0;
   $("libraryResults").innerHTML=(libs.length?'<strong>Bibliotecas</strong><div class="chips">'+libs.map(lib=>'<span class="chip">'+escapeHtml(lib.name||lib.module)+'</span>').join("")+'</div>':'')+(warnings.length?'<p class="detail-note">'+warnings.map(escapeHtml).join("<br>")+'</p>':'');
+  $("systemDetails").open=false;
+  $("modelStorageDetails").open=false;
+  $("softwareDetails").open=false;
   $("inventorySection").hidden=false;
+  setNavigationState(true,true);
 }
 async function uninstallModel(modelId,source,displayName,button){
   let scope="somente o arquivo de pesos identificado";
@@ -299,9 +520,19 @@ async function uninstallModel(modelId,source,displayName,button){
   }
 }
 function renderDirect(items){
-  $("inventorySection").hidden=true;
-  $("executorSummary").textContent="";
+  $("inventorySection").hidden=false;
+  $("overview").innerHTML=[
+    [items.filter(item=>item.online).length,"Serviços ativos"],
+    [items.reduce((sum,item)=>sum+item.models.length,0),"Modelos via API"],
+    [0,"Discos examinados"]
+  ].map(([value,label])=>'<div class="stat"><div class="stat-value">'+escapeHtml(value)+'</div><div class="stat-label">'+label+'</div></div>').join("");
+  $("modelSummary").textContent="Agente necessário";
+  $("modelResults").innerHTML='<li class="empty">Instale o agente local para identificar modelos armazenados no disco e permitir sua remoção.</li>';
+  $("executorSummary").textContent=items.filter(item=>item.online).length+" APIs acessíveis";
   $("executorResults").innerHTML=items.map(item=>'<div class="executor-row"><div class="executor-name">'+escapeHtml(item.service.name)+'</div><span class="status '+(item.online?"ok":"")+'">'+(item.online?"API acessível":"Não detectado")+'</span></div>').join("");
+  $("hardwareResults").innerHTML='<p class="detail-note">O agente local é necessário para identificar o hardware.</p>';
+  $("modelStorageResults").innerHTML='<p class="detail-note">O agente local é necessário para examinar os diretórios de modelos.</p>';
+  setNavigationState(true,false);
 }
 async function runScan(){
   scanButton.disabled=true;$("clearButton").hidden=true;
@@ -320,8 +551,8 @@ async function runScan(){
     const direct=await Promise.all(checks.map(inspectDirect));
     renderDirect(direct);
     const online=direct.filter(item=>item.online).length;
-    $("modelSummary").textContent="";
     $("scanState").textContent=online?online+" serviço(s) local(is) acessível(is).":"Instale o agente para fazer o inventário completo.";
+    $("installDetails").hidden=false;
     $("clearButton").hidden=false;
   }finally{scanButton.disabled=false;}
 }
@@ -336,10 +567,42 @@ function clearResults(){
   $("agentVersion").textContent="Aguardando conexão";
   $("agentStatus").className="status";
   $("agentStatus").textContent="Não verificado";
+  $("sidebarAgentVersion").textContent="Aguardando conexão";
+  $("sidebarAgentStatus").className="status";
+  $("sidebarAgentStatus").textContent="Aguardando";
   $("installDetails").hidden=false;
   $("clearButton").hidden=true;
   $("scanState").textContent="A análise só começa quando você solicitar.";
+  setNavigationState(false,false);
+  setActiveNavigation("welcomeSection");
 }
+
+document.querySelectorAll("[data-nav-link]").forEach(link=>{
+  link.addEventListener("click",event=>{
+    if(link.getAttribute("aria-disabled")==="true"){
+      event.preventDefault();
+      return;
+    }
+    const target=document.querySelector(link.getAttribute("href"));
+    if(target instanceof HTMLDetailsElement)target.open=true;
+    setActiveNavigation(target?.id||"welcomeSection");
+    closeSidebar();
+  });
+});
+if("IntersectionObserver" in window){
+  const observer=new IntersectionObserver(entries=>{
+    const visible=entries.filter(entry=>entry.isIntersecting).sort((a,b)=>b.intersectionRatio-a.intersectionRatio);
+    if(visible[0])setActiveNavigation(visible[0].target.id);
+  },{rootMargin:"-18% 0px -68% 0px",threshold:[0,.15,.35]});
+  ["welcomeSection","connectionSection","overviewSection","modelsSection","executorsSection","systemDetails","modelStorageDetails","softwareDetails"].forEach(id=>{
+    const target=$(id);
+    if(target)observer.observe(target);
+  });
+}
+menuToggle.addEventListener("click",toggleSidebar);
+sidebarBackdrop.addEventListener("click",closeSidebar);
+document.addEventListener("keydown",event=>{if(event.key==="Escape")closeSidebar();});
+window.addEventListener("resize",()=>{if(window.innerWidth>780)closeSidebar();});
 $("modelResults").addEventListener("click",event=>{
   const button=event.target.closest("[data-uninstall-id]");
   if(!button)return;
@@ -348,6 +611,7 @@ $("modelResults").addEventListener("click",event=>{
 scanButton.addEventListener("click",runScan);
 $("clearButton").addEventListener("click",clearResults);
 $("copyInstall").addEventListener("click",copyInstall);
+setNavigationState(false,false);
 </script>
 </body>
 </html>
