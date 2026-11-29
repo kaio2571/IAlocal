@@ -131,6 +131,6 @@ assert.ok(pageSource.includes('id="runtimeInputForm"'));
 assert.ok(pageSource.includes('id="runtimeInput"'));
 assert.ok(appSource.includes('"/input"'));
 assert.ok(appSource.includes('"/stop"'));
-assert.ok(pageSource.includes("app.css?v=interactive-terminal-0.11.0"));
+assert.ok(pageSource.includes("app.css?v=think-stream-0.12.0"));
 
 console.log("Structured file generation frontend contract tests passed.");
