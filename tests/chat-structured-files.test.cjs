@@ -39,7 +39,7 @@ assert.deepEqual(extractRuntimeEventFrames(eventA+eventB,true).frames,[eventA,ev
 const partial=extractRuntimeEventFrames(eventA.slice(0,-3),false);
 assert.equal(partial.frames.length,0);
 assert.equal(partial.remainder,eventA.slice(0,-3));
-assert.throws(()=>extractRuntimeEventFrames(eventA+" lixo",true),/dados extras/);
+assert.throws(()=>extractRuntimeEventFrames(eventA+" lixo",true),/evento inválido/);
 
 assert.ok(appSource.includes("agentStreamingReady"));
 assert.ok(appSource.includes("versionParts[1]>=9"));
