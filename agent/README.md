@@ -153,3 +153,8 @@ O campo `num_predict: -1` remove o teto fixo de tokens da geração de arquivos 
 The isolated Python executor uses the interpreter's system site-packages while retaining isolated mode (`-I`); it does not disable site initialization with `-S`. This permits system-installed libraries such as Matplotlib to be imported when they are installed for the agent's interpreter. User-site packages and arbitrary `PYTHONPATH` injection remain disabled. The executor sets Matplotlib's non-interactive `Agg` backend and a private writable config directory so plotting code can initialize without an X11/Wayland display. A script that calls `plt.show()` will not open a desktop window in this sandbox; save figures to a file or use a future image-artifact output capability to display them in the browser.
 
 If a Python process exits unsuccessfully without stdout/stderr, the agent returns its exit code and a diagnostic instead of an empty output. Tracebacks from missing dependencies or script errors are preserved for the user.
+
+
+## Python runtime working directory (Agent 0.9.2)
+
+The executor creates each run's private temporary directory using the system temporary directory (normally `/tmp`), not beneath `XDG_RUNTIME_DIR`. This is required because systemd's `ProtectHome=yes` also restricts access to `/run/user`, where `XDG_RUNTIME_DIR` normally resides. The transient unit keeps `WorkingDirectory` and `ReadWritePaths` scoped to that unique temporary directory; `ProtectHome=yes` remains enabled. An empty execution result with systemd exit status 200 is reported as a CHDIR/working-directory failure.
