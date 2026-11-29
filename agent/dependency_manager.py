@@ -69,7 +69,7 @@ def install_packages(packages: Any, runtime_dir: str) -> dict[str, Any]:
     root.chmod(0o700)
     env_dir = root / "python"
     if not (env_dir / "bin" / "python").exists():
-        venv.EnvBuilder(with_pip=True).create(env_dir)
+        venv.EnvBuilder(with_pip=True, system_site_packages=True).create(env_dir)
     command = [str(env_dir / "bin" / "python"), "-m", "pip", "install",
                "--disable-pip-version-check", "--no-input", "--only-binary=:all:", *names]
     try:
