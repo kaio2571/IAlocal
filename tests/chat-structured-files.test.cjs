@@ -41,7 +41,7 @@ assert.ok(appSource.includes('script-src \'unsafe-inline\'; style-src \'unsafe-i
 assert.ok(appSource.includes("connect-src 'none'"));
 assert.ok(appSource.includes("form-action 'none'"));
 assert.ok(appSource.includes('querySelectorAll("script[src]")'));
-assert.ok(appSource.includes('querySelectorAll('link[rel~="stylesheet"][href]')'));
+assert.ok(appSource.includes("querySelectorAll('link[rel~=\\"stylesheet\\"][href]')"));
 assert.ok(appSource.includes('chat-message-generated-files'));
 assert.ok(appSource.includes('chat-live-preview-pane'));
 assert.ok(appSource.includes('Pré-visualização'));
@@ -57,7 +57,7 @@ assert.ok(agentSource.includes('route == "/v1/chat/files"'));
 
 assert.ok(cssSource.includes(".chat-generated-file{"));
 assert.ok(cssSource.includes(".chat-generated-file-head{"));
-assert.ok(pageSource.includes("app.js?v=structured-files-1"));
-assert.ok(pageSource.includes("app.css?v=structured-files-1"));
+assert.ok(pageSource.includes("app.js?v=live-preview-1"));
+assert.ok(pageSource.includes("app.css?v=live-preview-1"));
 
 console.log("Structured file generation frontend contract tests passed.");
