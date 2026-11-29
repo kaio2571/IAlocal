@@ -300,6 +300,7 @@ class LocalExecutionTests(unittest.TestCase):
             self.assertIn("--property=CPUQuota=50%", command)
             self.assertIn("--property=TasksMax=16", command)
             self.assertIn("--property=NoNewPrivileges=yes", command)
+            self.assertTrue(any("InaccessiblePaths=" in item and "/bus" in item for item in command))
             self.assertIn("-I", command)
             self.assertIn("-S", command)
 
