@@ -177,4 +177,13 @@ Python execution can stream stdout/stderr fragments to the chat workbench while 
 
 ### Proteção do executor Python
 
-O executor de Python roda em uma unidade transitória do systemd com limites de defesa em profundidade: 8 segundos de tempo total, quota de CPU de 50%, limite de CPU de 3 segundos, 256 MiB de memória e limite de tarefas. Ao encerrar, o systemd interrompe o cgroup inteiro (KillMode=control-group, SendSIGKILL=yes) para evitar que processos filhos sobrevivam. O painel informa quando o limite de CPU ou de tempo interrompe uma execução. Esses limites também protegem contra loops infinitos acidentais; não dependemos de tentar detectar loops por análise estática.
+O executor de Python roda em uma unidade transitória do systemd com limites de defesa em profundidade: 120 segundos de tempo total, quota de CPU de 50%, limite de CPU de 3 segundos, 256 MiB de memória e limite de tarefas. Ao encerrar, o systemd interrompe o cgroup inteiro (KillMode=control-group, SendSIGKILL=yes) para evitar que processos filhos sobrevivam. O painel informa quando o limite de CPU ou de tempo interrompe uma execução. Esses limites também protegem contra loops infinitos acidentais; não dependemos de tentar detectar loops por análise estática.
+
+
+## Generation watchdog and artifact validation — Agent 0.13.0
+
+Streaming chat and structured file generation are supervised independently of the model. The watchdog interrupts a stream on repeated 192-character blocks repeated four times, a 10-minute total deadline, 90 seconds without response data, or a 2.5-million-character output budget. The Ollama HTTP read timeout also bounds a stalled stream. The chat UI exposes a Cancel action.
+
+Generated Python files are syntax-compiled without execution. HTML files are parsed for document structure and duplicate IDs; inline JavaScript is syntax-checked with Node when available, and high-confidence no-op function bodies and placeholder markers are reported. These are static checks only: they do not prove the application behaves correctly. Findings are shown alongside the generated artifact.
+
+The Python runtime keeps its systemd CPU, memory, task, and 120-second wall-clock constraints. Streamed stdout/stderr is capped at 256 KiB; exceeding it stops the transient systemd unit. Missing imports or system libraries are classified as environment/dependency errors and do not trigger a model-based source repair.
