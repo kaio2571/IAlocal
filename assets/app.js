@@ -929,18 +929,54 @@ function setupChat(){
       runtimeOutput.textContent="Executando em ambiente isolado…";
       setRuntimeStatus("Executando Python");
       try{
-        const response=await fetch(CHAT_EXECUTE_URL,{
+        runtimeOutput.textContent="";
+        const response=await fetch(CHAT_EXECUTE_URL.replace("/execute","/execute/stream"),{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
           targetAddressSpace:"loopback",
-          body:JSON.stringify({language:"python",source:runtimeEditor.value})
+          body:JSON.stringify({language:"python",source:runtimeEditor.value,model:select.value})
         });
-        let result={};try{result=await response.json();}catch{}
-        if(!response.ok){
+        if(!response.ok||!response.body){
+          let failure={};try{failure=await response.json();}catch{}
           const errors={python_runtime_unavailable:"Runtime Python indisponível. Atualize o IAlocal Agent e confirme que systemd-run está instalado.",invalid_runtime_request:"Código inválido ou acima do limite permitido."};
-          throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
+          throw new Error(errors[failure.error]||failure.error||("HTTP "+response.status));
         }
-        runtimeOutput.textContent=result.output||(result.success?"(execução concluída sem saída)":"Falha sem diagnóstico textual. Código de saída: "+String(result.exit_code??"desconhecido"));
+        const reader=response.body.getReader(),decoder=new TextDecoder();
+        let pending="",result=null;
+        const handleEvent=event=>{
+          if(event.type==="output"){
+            runtimeOutput.textContent=(runtimeOutput.textContent+String(event.content||"")).slice(-24000);
+            runtimeOutput.scrollTop=runtimeOutput.scrollHeight;
+          }else if(event.type==="status"){
+            if(event.reset_output)runtimeOutput.textContent="";
+            setRuntimeStatus(event.message||"Executando Python");
+          }else if(event.type==="complete"){
+            result=event.result||{};
+          }else if(event.type==="error"){
+            throw new Error(event.error||"Falha na execução Python");
+          }
+        };
+        while(true){
+          const {value,done}=await reader.read();
+          pending+=decoder.decode(value||new Uint8Array(),{stream:!done});
+          const lines=pending.split("\n");pending=lines.pop()||"";
+          for(const line of lines){if(line.trim())handleEvent(JSON.parse(line));}
+          if(done)break;
+        }
+        if(pending.trim())handleEvent(JSON.parse(pending));
+        if(!result)throw new Error("O agente encerrou o fluxo sem retornar o resultado final.");
+        if(result.source&&result.source!==runtimeEditor.value){
+          runtimeEditor.value=result.source;
+          selectedRuntimeArtifact={...selectedRuntimeArtifact,content:result.source};
+          const fileIndex=selectedRuntimeFiles.findIndex(file=>file.filename===selectedRuntimeArtifact.filename);
+          if(fileIndex>=0)selectedRuntimeFiles[fileIndex]={...selectedRuntimeFiles[fileIndex],content:result.source};
+        }
+        if(!runtimeOutput.textContent.trim())runtimeOutput.textContent=result.output||(result.success?"(execução concluída sem saída)":"Falha sem diagnóstico textual.");
+        if(result.repair?.applied){
+          runtimeOutput.textContent+="\n\n"+(result.repair.validated?"Correção pontual aplicada e validada.":"Correção aplicada, mas a reexecução ainda apresentou erro.");
+        }else if(result.repair?.attempted){
+          runtimeOutput.textContent+="\n\nNão foi possível aplicar uma correção pontual segura. O código original foi preservado.";
+        }
         setRuntimeStatus(result.success?"Execução concluída":result.timed_out?"Tempo limite":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
       }catch(error){
         runtimeOutput.textContent=error.message||"Falha ao executar Python.";
