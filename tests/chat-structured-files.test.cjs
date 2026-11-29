@@ -33,6 +33,20 @@ assert.ok(appSource.includes('new Blob([String(content??"")],{type:'));
 assert.ok(appSource.includes("Baixar arquivo"));
 assert.ok(appSource.includes("Visualizar código"));
 
+assert.ok(appSource.includes("function buildGeneratedPreviewDocument"));
+assert.ok(appSource.includes("function findGeneratedAsset"));
+assert.ok(appSource.includes('setAttribute("sandbox","allow-scripts")'));
+assert.ok(appSource.includes('frame.srcdoc=buildGeneratedPreviewDocument(selected,files)'));
+assert.ok(appSource.includes('script-src \'unsafe-inline\'; style-src \'unsafe-inline\''));
+assert.ok(appSource.includes("connect-src 'none'"));
+assert.ok(appSource.includes("form-action 'none'"));
+assert.ok(appSource.includes('querySelectorAll("script[src]")'));
+assert.ok(appSource.includes('querySelectorAll('link[rel~="stylesheet"][href]')'));
+assert.ok(appSource.includes('chat-message-generated-files'));
+assert.ok(appSource.includes('chat-live-preview-pane'));
+assert.ok(appSource.includes('Pré-visualização'));
+
+
 assert.ok(agentSource.includes("FILE_OUTPUT_SCHEMA"));
 assert.ok(agentSource.includes('"required": ["summary", "files"]'));
 assert.ok(agentSource.includes('"required": ["filename", "language", "content"]'));
