@@ -65,14 +65,14 @@ def _js_noop_warnings(source: str) -> list[str]:
     warnings: list[str] = []
     # Catch the high-confidence case: a named function body contains only
     # declarations/comments and therefore cannot perform the advertised action.
-    pattern = re.compile(r"function\\s+([A-Za-z_$][\\w$]*)\\s*\\([^)]*\\)\\s*\\{([^{}]*)\\}", re.S)
+    pattern = re.compile(r"function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{([^{}]*)\}", re.S)
     for match in pattern.finditer(source):
-        body = re.sub(r"/\\*.*?\\*/|//[^\\n]*", "", match.group(2), flags=re.S).strip()
+        body = re.sub(r"/\*.*?\*/|//[^\n]*", "", match.group(2), flags=re.S).strip()
         if not body:
             warnings.append("function_without_implementation:" + match.group(1))
             continue
         statements = [part.strip() for part in body.split(";") if part.strip()]
-        if statements and all(re.match(r"^(?:const|let|var)\\s+", part) for part in statements):
+        if statements and all(re.match(r"^(?:const|let|var)\s+", part) for part in statements):
             warnings.append("function_has_no_effect:" + match.group(1))
     return warnings
 
@@ -92,7 +92,7 @@ def validate_artifact(filename: str, language: str, content: str) -> dict[str, A
         except (SyntaxError, ValueError) as exc:
             checks["syntax"] = "failed"
             findings.append({"severity": "error", "code": "python_syntax_error", "detail": str(exc)[:500]})
-        if re.search(r"(?im)^\\s*(?:TODO|FIXME|IMPLEMENT ME|pass\\s+#\\s*(?:todo|implement))", content):
+        if re.search(r"(?im)^\s*(?:TODO|FIXME|IMPLEMENT ME|pass\s+#\s*(?:todo|implement))", content):
             findings.append({"severity": "warning", "code": "placeholder_marker"})
     elif lang in {"html", "htm"} or suffix in {".html", ".htm"}:
         inspector = _HTMLInspector()
