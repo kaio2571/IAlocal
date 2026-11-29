@@ -85,7 +85,7 @@ assert.ok(appSource.includes("caracteres recebidos do Ollama"));
 assert.ok(agentSource.includes('"num_predict": -1'));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
-assert.ok(pageSource.includes("app.js?v=ollama-streaming-2"));
-assert.ok(pageSource.includes("app.css?v=ollama-streaming-2"));
+assert.ok(pageSource.includes("app.js?v=python-runtime-1"));
+assert.ok(pageSource.includes("app.css?v=python-runtime-1"));
 
 console.log("Structured file generation frontend contract tests passed.");
