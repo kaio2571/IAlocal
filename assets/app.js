@@ -419,13 +419,42 @@ function setupChat(){
   const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel");
   if(!select||!form||!input||!send||!messagesNode)return;
   const state=loadChatState();
-  let availableModels=[],ollamaOnline=false,busy=false;
+  let availableModels=[],ollamaOnline=false,busy=false,thinkingNode=null;
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
     send.disabled=busy||!ollamaOnline||!selected||!selected.ready||!input.value.trim();
     input.disabled=busy||!ollamaOnline||!selected||!selected.ready;
     select.disabled=busy||availableModels.length===0;
+  }
+  function setThinking(visible){
+    if(!visible){
+      if(thinkingNode)thinkingNode.remove();
+      thinkingNode=null;
+      return;
+    }
+    if(thinkingNode&&thinkingNode.isConnected)return;
+    const article=document.createElement("article");
+    article.className="chat-message assistant chat-thinking";
+    article.setAttribute("role","status");
+    article.setAttribute("aria-label","Modelo pensando");
+    const meta=document.createElement("div");
+    meta.className="chat-message-meta";
+    meta.textContent="Pensando";
+    const bubble=document.createElement("div");
+    bubble.className="chat-bubble chat-thinking-bubble";
+    const dots=document.createElement("span");
+    dots.className="chat-thinking-dots";
+    dots.setAttribute("aria-hidden","true");
+    for(let i=0;i<3;i++){
+      const dot=document.createElement("span");
+      dots.appendChild(dot);
+    }
+    bubble.appendChild(dots);
+    article.append(meta,bubble);
+    messagesNode.appendChild(article);
+    thinkingNode=article;
+    messagesNode.scrollTop=messagesNode.scrollHeight;
   }
   function renderMessages(){
     messagesNode.replaceChildren();
@@ -522,6 +551,7 @@ function setupChat(){
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
     busy=true;updateSendState();sendLabel.textContent="Gerando…";
+    setThinking(true);
     setNotice("O modelo está elaborando uma resposta…");
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),330000);
     try{
@@ -542,14 +572,17 @@ function setupChat(){
         throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
       }
       if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
+      setThinking(false);
       state.messages.push({role:"assistant",content:result.content,model:selected.name,eval_count:result.eval_count||0});
       state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
       setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
     }catch(error){
+      setThinking(false);
       state.messages.pop();saveChatState(state);renderMessages();input.value=content;
       if(error.name==="AbortError")setNotice("A geração excedeu o limite de cinco minutos. A mensagem foi mantida para nova tentativa.");
       else setNotice("Não foi possível concluir a conversa: "+(error.message||"erro de conexão"));
     }finally{
+      setThinking(false);
       clearTimeout(timeout);busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
     }
   }
