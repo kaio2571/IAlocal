@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -953,6 +953,77 @@ def uninstall_detected_model(source: str, model_id: str, confirm_model: str) -> 
     result["display_name"] = expected_label
     return result
 
+
+def _systemd_unit_info(scope: str) -> dict[str, str]:
+    if scope not in {"user", "system"}:
+        raise ValueError("invalid_systemd_scope")
+    command = ["systemctl"]
+    if scope == "user":
+        command.append("--user")
+    command.extend(["show", "ollama.service"])
+    values: dict[str, str] = {}
+    for prop in ("LoadState", "ActiveState", "UnitFileState"):
+        values[prop.lower()] = _run(command + [f"--property={prop}", "--value"], timeout=2.0)
+    return values
+
+
+def ollama_service_status() -> dict[str, Any]:
+    api_models, online = _ollama_api()
+    user_unit = _systemd_unit_info("user")
+    system_unit = _systemd_unit_info("system")
+
+    def loaded(unit: dict[str, str]) -> bool:
+        return unit.get("loadstate") not in {"", "not-found"}
+
+    if loaded(user_unit):
+        manager, unit = "user", user_unit
+    elif loaded(system_unit):
+        manager, unit = "system", system_unit
+    elif online:
+        manager, unit = "external", {}
+    elif shutil.which("ollama"):
+        manager, unit = "manual", {}
+    else:
+        manager, unit = "missing", {}
+
+    return {
+        "manager": manager,
+        "state": unit.get("activestate", "unknown"),
+        "enabled": unit.get("unitfilestate") in {"enabled", "enabled-runtime", "linked", "linked-runtime"},
+        "online": online,
+        "binary": shutil.which("ollama") or "",
+        "model_count": len(api_models),
+        "models": [str(item.get("name") or "") for item in api_models if item.get("name")],
+    }
+
+
+def ollama_setup_status() -> dict[str, Any]:
+    return {
+        "agent": {"name": "IAlocal Agent", "version": VERSION, "platform": platform.platform()},
+        "ollama": ollama_service_status(),
+    }
+
+
+def ollama_runtime_action(action: str) -> dict[str, Any]:
+    if action not in {"start", "stop", "restart"}:
+        raise ValueError("invalid_runtime_action")
+    if ollama_service_status()["manager"] != "user":
+        raise RuntimeError("user_service_not_managed")
+    try:
+        result = subprocess.run(
+            ["systemctl", "--user", action, "ollama.service"],
+            capture_output=True,
+            text=True,
+            timeout=25,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise RuntimeError("runtime_action_failed") from None
+    if result.returncode != 0:
+        raise RuntimeError("runtime_action_failed")
+    return ollama_setup_status()
+
+
 def allowed_origins() -> set[str]:
     origins = {PUBLIC_ORIGIN}
     extra = os.environ.get("IALOCAL_EXTRA_ORIGINS", "")
@@ -1035,6 +1106,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, ollama_chat_models())
             except Exception as exc:
                 self._json(500, {"error": "chat_models_failed", "message": type(exc).__name__})
+        elif route == "/v1/setup/status":
+            try:
+                self._json(200, ollama_setup_status())
+            except Exception as exc:
+                self._json(500, {"error": "setup_status_failed", "message": type(exc).__name__})
         else:
             self._json(404, {"error": "not_found"})
 
@@ -1046,7 +1122,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/chat"}:
+        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/runtime"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1056,7 +1132,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route == "/v1/runtime" else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -1067,6 +1143,25 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
         if not isinstance(payload, dict):
             self._json(400, {"error": "invalid_request"})
+            return
+
+        if route == "/v1/runtime":
+            action = payload.get("action")
+            if not isinstance(action, str):
+                self._json(400, {"error": "invalid_runtime_action"})
+                return
+            try:
+                result = ollama_runtime_action(action)
+                self._json(200, {"success": True, **result})
+            except ValueError:
+                self._json(400, {"error": "invalid_runtime_action"})
+            except RuntimeError as exc:
+                error = str(exc)
+                if error not in {"user_service_not_managed", "runtime_action_failed"}:
+                    error = "runtime_action_failed"
+                self._json(409, {"error": error})
+            except Exception as exc:
+                self._json(500, {"error": "runtime_action_failed", "message": type(exc).__name__})
             return
 
         if route == "/v1/chat":
@@ -1116,7 +1211,7 @@ def serve() -> None:
     server = ThreadingHTTPServer((HOST, PORT), AgentHandler)
     server.daemon_threads = True
     print(f"IAlocal Agent {VERSION} listening on http://{HOST}:{PORT}", flush=True)
-    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/models/uninstall", flush=True)
+    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/setup/status, /v1/runtime, /v1/models/uninstall", flush=True)
     server.serve_forever(poll_interval=0.5)
 
 
