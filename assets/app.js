@@ -1192,6 +1192,17 @@ function setupChat(){
         renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
       }
       article.append(meta,bubble);
+      if(item.role==="assistant"&&typeof item.thinking==="string"&&item.thinking.trim()){
+        const details=document.createElement("details");
+        details.className="chat-thinking-details";
+        const summary=document.createElement("summary");
+        summary.textContent="Raciocínio do modelo";
+        const reasoning=document.createElement("div");
+        reasoning.className="chat-thinking-content";
+        reasoning.textContent=item.thinking;
+        details.append(summary,reasoning);
+        article.appendChild(details);
+      }
       if(item.role==="assistant"&&item.validation){
         const validation=document.createElement("div");
         validation.className="chat-validation-note "+(item.validation.status==="failed"?"is-error":item.validation.status==="passed_with_warnings"?"is-warning":"is-ok");
@@ -1402,6 +1413,7 @@ function setupChat(){
           files,
           model:selected.name,
           eval_count:result.eval_count||0,
+          thinking:result.thinking||"",
           validation:result.validation||null
         };
         state.messages.push(assistant);
@@ -1419,17 +1431,42 @@ function setupChat(){
           targetAddressSpace:"loopback",signal:generationController.signal,
           body:JSON.stringify({model:selected.name,messages:conversation,think:thinkEnabled})
         });
-        let liveArticle=null,liveBubble=null;
+        let liveArticle=null,liveBubble=null,liveThinkingDetails=null,liveThinkingContent=null;
+        function ensureLiveArticle(){
+          if(liveArticle)return;
+          liveArticle=document.createElement("article");
+          liveArticle.className="chat-message assistant chat-message-streaming";
+          const meta=document.createElement("div");
+          meta.className="chat-message-meta";
+          meta.textContent=selected.name;
+          liveArticle.appendChild(meta);
+          messagesNode.appendChild(liveArticle);
+        }
         const result=await readEventStream(response,event=>{
           if(event.type==="status"){setThinking(true,event.message||"Ollama está iniciando a geração…");return;}
+          if(event.type==="thinking"){
+            ensureLiveArticle();
+            if(!liveThinkingDetails){
+              liveThinkingDetails=document.createElement("details");
+              liveThinkingDetails.className="chat-thinking-details";
+              const summary=document.createElement("summary");
+              summary.textContent="Raciocínio do modelo";
+              liveThinkingContent=document.createElement("div");
+              liveThinkingContent.className="chat-thinking-content";
+              liveThinkingDetails.append(summary,liveThinkingContent);
+              liveArticle.appendChild(liveThinkingDetails);
+            }
+            liveThinkingContent.textContent+=(event.content||"");
+            messagesNode.scrollTop=messagesNode.scrollHeight;
+            setThinking(true,"O modelo está elaborando o raciocínio…");
+          }
           if(event.type==="delta"){
-            if(!liveArticle){
-              setThinking(false);
-              liveArticle=document.createElement("article");liveArticle.className="chat-message assistant chat-message-streaming";
-              const meta=document.createElement("div");meta.className="chat-message-meta";meta.textContent=selected.name;
-              liveBubble=document.createElement("div");liveBubble.className="chat-bubble";
-              liveBubble.textContent="";
-              liveArticle.append(meta,liveBubble);messagesNode.appendChild(liveArticle);
+            setThinking(false);
+            ensureLiveArticle();
+            if(!liveBubble){
+              liveBubble=document.createElement("div");
+              liveBubble.className="chat-bubble";
+              liveArticle.appendChild(liveBubble);
             }
             liveBubble.textContent+=event.content||"";
             streamedChars+=String(event.content||"").length;
@@ -1441,7 +1478,7 @@ function setupChat(){
           }
         });
         if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
-        state.messages.push({role:"assistant",content:result.content,model:selected.name,eval_count:result.eval_count||0});
+        state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,eval_count:result.eval_count||0});
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
         setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
       }
