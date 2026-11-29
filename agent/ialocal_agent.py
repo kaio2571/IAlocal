@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import codecs
 import datetime as dt
 import glob
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-VERSION = "0.10.3"
+VERSION = "0.10.4"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -422,7 +423,7 @@ def repair_python_after_error(model: str, source: str, execution: dict[str, Any]
     schema = {
         "type": "object",
         "properties": {
-            "patches": {"type": "array", "minItems": 1, "maxItems": 3, "items": {
+            "patches": {"type": "array", "minItems": 0, "maxItems": 3, "items": {
                 "type": "object", "properties": {
                     "find": {"type": "string"}, "replace": {"type": "string"}
                 }, "required": ["find", "replace"], "additionalProperties": False
@@ -449,6 +450,10 @@ def repair_python_after_error(model: str, source: str, execution: dict[str, Any]
     patched = _apply_targeted_python_patches(source, payload.get("patches"))
     if patched is None:
         return {"attempted": True, "applied": False, "reason": "no_safe_patch"}
+    try:
+        ast.parse(patched, filename="<ialocal-repair>", mode="exec")
+    except (SyntaxError, ValueError):
+        return {"attempted": True, "applied": False, "reason": "invalid_python_syntax"}
     return {"attempted": True, "applied": True, "source": patched}
 
 def _safe_generated_filename(value: str, language: str, index: int) -> str:
@@ -1695,8 +1700,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                 emit({"type": "status", "message": "Executando no sandbox isolado…"})
                 result = execute_local_code(language, source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
                 if not result.get("success") and not result.get("timed_out") and result.get("exit_code") not in (None, 0):
+                    # Resource-limit termination is not a source defect: never ask the model to
+                    # "repair" an infinite/over-budget workload.
+                    if result.get("execution_limit"):
+                        result["repair"] = {"attempted": False, "reason": "execution_limit"}
                     # EOF from input() means terminal input is required, not a source defect.
-                    if "EOF when reading a line" in str(result.get("output", "")):
+                    elif "EOF when reading a line" in str(result.get("output", "")):
                         result["interactive_input_required"] = True
                         result["repair"] = {"attempted": False, "reason": "interactive_input_required"}
                         result["output"] = (str(result.get("output", "")).rstrip() + "\n\nO programa solicitou entrada interativa (input()). Este executor ainda não oferece um terminal de entrada; o código não foi alterado.")
@@ -1708,14 +1717,21 @@ class AgentHandler(BaseHTTPRequestHandler):
                             repair = {"attempted": True, "applied": False, "reason": "repair_unavailable"}
                         if repair.get("applied"):
                             corrected_source = repair["source"]
-                            emit({"type": "status", "message": "Correção pontual aplicada. Reexecutando para validar…", "reset_output": True})
-                            result = execute_local_code(language, corrected_source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
-                            result["source"] = corrected_source
-                            result["repair"] = {"attempted": True, "applied": True, "validated": bool(result.get("success"))}
+                            emit({"type": "status", "message": "Candidato de correção pontual. Reexecutando para validar…", "reset_output": True})
+                            validation = execute_local_code(language, corrected_source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
+                            if validation.get("success"):
+                                validation["source"] = corrected_source
+                                validation["repair"] = {"attempted": True, "applied": True, "validated": True}
+                                result = validation
+                            else:
+                                validation["repair"] = {"attempted": True, "applied": False, "validated": False, "reason": "validation_failed"}
+                                validation["candidate_source"] = corrected_source
+                                validation["output"] = (str(validation.get("output", "")).rstrip() + "\n\nA correção candidata não passou na reexecução. O código original foi preservado no editor.")[-65536:]
+                                result = validation
                         else:
-                            result["repair"] = {"attempted": True, "applied": False}
+                            result["repair"] = {"attempted": True, "applied": False, "reason": repair.get("reason", "no_safe_patch")}
                     else:
-                        result["repair"] = {"attempted": False}
+                        result["repair"] = {"attempted": False, "reason": "model_unavailable"}
                 emit({"type": "complete", "result": result})
             except ValueError:
                 emit({"type": "error", "error": "invalid_runtime_request"})
