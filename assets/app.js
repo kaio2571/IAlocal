@@ -57,6 +57,8 @@ const CHAT_STATE_KEY = "ialocal.chat.v1";
 const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
 const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
 const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files";
+const CHAT_STREAM_URL = "http://127.0.0.1:47653/v1/chat/stream";
+const CHAT_FILES_STREAM_URL = "http://127.0.0.1:47653/v1/chat/files/stream";
 const CHAT_EXECUTE_URL = "http://127.0.0.1:47653/v1/runtime/execute";
 
 function isChatFileCreationRequest(value){
@@ -1121,6 +1123,52 @@ function setupChat(){
       ?"Preparando uma geração estruturada de arquivos no Ollama local…"
       :"Preparando sua solicitação para o modelo local…");
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    async function readEventStream(response,onEvent){
+      if(!response.ok){
+        const result=await readResponse(response);
+        return result;
+      }
+      if(!response.body||!response.body.getReader)throw new Error("Este navegador não oferece suporte ao recebimento progressivo.");
+      const reader=response.body.getReader(),decoder=new TextDecoder();
+      let buffer="",finalResult=null;
+      function handleLine(line){
+        if(!line.trim())return;
+        let event;
+        try{event=JSON.parse(line);}catch{throw new Error("O agente enviou um evento de geração inválido.");}
+        if(event.type==="error"){
+          const errors={
+            ollama_unavailable:"O Ollama parou de responder. Inicie o runtime e tente novamente.",
+            ollama_model_not_available:"O modelo não está mais disponível no Ollama. Atualize a lista de modelos.",
+            invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
+            invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
+            ollama_file_generation_failed:"O Ollama não conseguiu concluir a geração estruturada. Tente novamente com um pedido menor.",
+            ollama_generation_failed:"A geração foi interrompida pelo Ollama.",
+            ollama_stream_incomplete:"A conexão terminou antes do Ollama confirmar a conclusão.",
+            ollama_response_too_large:"A resposta excedeu o limite de segurança do IAlocal.",
+            file_generation_failed:"O agente não conseguiu montar os arquivos."
+          };
+          throw new Error(errors[event.error]||event.error||"Falha durante a geração.");
+        }
+        if(event.type==="complete")finalResult=event.result||null;
+        onEvent?.(event);
+      }
+      try{
+        while(true){
+          const part=await reader.read();
+          if(part.done)break;
+          buffer+=decoder.decode(part.value,{stream:true});
+          const lines=buffer.split("\n");buffer=lines.pop()||"";
+          for(const line of lines)handleLine(line);
+        }
+        buffer+=decoder.decode();
+        if(buffer.trim())handleLine(buffer);
+      }catch(error){
+        try{await reader.cancel();}catch{}
+        throw error;
+      }
+      if(!finalResult)throw new Error("O agente encerrou a conexão sem confirmar a conclusão da geração.");
+      return finalResult;
+    }
     async function readResponse(response){
       let result={};
       try{result=await response.json();}catch{}
@@ -1143,13 +1191,19 @@ function setupChat(){
       if(fileRequested){
         setThinking(true,"Ollama está gerando os arquivos solicitados…");
         setNotice("O Ollama está trabalhando na geração dos arquivos. Isso pode levar alguns minutos…");
-        const response=await fetch(CHAT_FILES_URL,{
+        const response=await fetch(CHAT_FILES_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
           targetAddressSpace:"loopback",
           body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))})
         });
-        const result=await readResponse(response);
+        const result=await readEventStream(response,event=>{
+          if(event.type==="status")setThinking(true,event.message||"Preparando a geração estruturada…");
+          if(event.type==="progress"){
+            setThinking(true,"Recebendo a estrutura dos arquivos · "+Number(event.received_chars||0).toLocaleString("pt-BR")+" caracteres");
+            setNotice("Ollama está produzindo a estrutura dos arquivos. O conteúdo será validado antes de aparecer.");
+          }
+        });
         if(!Array.isArray(result.files)||!result.files.length||result.files.length>12)throw new Error("O agente retornou uma estrutura de arquivos inválida.");
         const files=result.files.filter(file=>
           file&&typeof file.filename==="string"&&typeof file.language==="string"&&
@@ -1171,13 +1225,33 @@ function setupChat(){
         setThinking(true,"O modelo está elaborando sua resposta…");
         setNotice("Solicitação enviada ao Ollama. Aguardando a resposta do modelo…");
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
-        const response=await fetch(CHAT_URL,{
+        const response=await fetch(CHAT_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
           targetAddressSpace:"loopback",
           body:JSON.stringify({model:selected.name,messages:conversation})
         });
-        const result=await readResponse(response);
+        let liveArticle=null,liveBubble=null,receivedChars=0;
+        const result=await readEventStream(response,event=>{
+          if(event.type==="status"){setThinking(true,event.message||"Ollama está iniciando a geração…");return;}
+          if(event.type==="delta"){
+            if(!liveArticle){
+              setThinking(false);
+              liveArticle=document.createElement("article");liveArticle.className="chat-message assistant chat-message-streaming";
+              const meta=document.createElement("div");meta.className="chat-message-meta";meta.textContent=selected.name;
+              liveBubble=document.createElement("div");liveBubble.className="chat-bubble";
+              liveBubble.textContent="";
+              liveArticle.append(meta,liveBubble);messagesNode.appendChild(liveArticle);
+            }
+            liveBubble.textContent+=event.content||"";
+            receivedChars+=String(event.content||"").length;
+            messagesNode.scrollTop=messagesNode.scrollHeight;
+            setNotice("Gerando resposta · "+receivedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama…");
+          }
+          if(event.type==="metrics"){
+            setNotice("Ollama concluiu a geração · "+Number(event.eval_count||0).toLocaleString("pt-BR")+" tokens.");
+          }
+        });
         if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
         state.messages.push({role:"assistant",content:result.content,model:selected.name,eval_count:result.eval_count||0});
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
