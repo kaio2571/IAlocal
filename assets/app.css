@@ -230,3 +230,20 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .setup-note{margin:12px 0 0;padding:12px;border-left:2px solid #555;background:#141414;color:#aaa;font-size:.7rem;line-height:1.6}
 .setup-section-copy{max-width:780px;color:var(--muted);font-size:.73rem;line-height:1.7}
 @media(max-width:780px){.setup-grid{grid-template-columns:1fr}}
+
+
+/* Lightweight local-model thinking indicator */
+.chat-thinking{gap:7px}
+.chat-thinking-meta{color:var(--muted)}
+.chat-thinking-bubble{min-width:66px;min-height:42px;display:flex;align-items:center;justify-content:center;padding:0 15px}
+.chat-thinking-dots{display:inline-flex;align-items:center;gap:5px;height:12px}
+.chat-thinking-dots span{width:5px;height:5px;border-radius:50%;background:#e5e5e5;opacity:.35;animation:chat-thinking-pulse 1.05s ease-in-out infinite}
+.chat-thinking-dots span:nth-child(2){animation-delay:.15s}
+.chat-thinking-dots span:nth-child(3){animation-delay:.3s}
+@keyframes chat-thinking-pulse{
+  0%,60%,100%{opacity:.35;transform:translateY(0)}
+  30%{opacity:1;transform:translateY(-4px)}
+}
+@media(prefers-reduced-motion:reduce){
+  .chat-thinking-dots span{animation:none;opacity:.8}
+}
