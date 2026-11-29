@@ -85,16 +85,17 @@ assert.match(appSource, /try\{restoreChatMath\(target,equations\);\}catch/);
 
 
 
+
 const retryStart = appSource.indexOf("const CHAT_FILE_REPAIR_PROMPT");
 const retryEnd = appSource.indexOf("const CHAT_SYSTEM_PROMPT", retryStart);
 assert.ok(retryStart >= 0 && retryEnd > retryStart, "automatic file retry helpers must exist");
 const retryContext = {};
 vm.runInNewContext(
-  'const CHAT_NON_FILE_CODE_LANGUAGES = new Set(["math","latex","tex","formula"]);\\n' +
+  'const CHAT_NON_FILE_CODE_LANGUAGES = new Set(["math","latex","tex","formula"]);\n' +
   appSource.slice(retryStart, retryEnd) +
-  "\\n;globalThis.isChatFileCreationRequest = isChatFileCreationRequest;" +
-  "\\n;globalThis.hasChatDownloadableCodeBlock = hasChatDownloadableCodeBlock;" +
-  "\\n;globalThis.CHAT_FILE_REPAIR_PROMPT = CHAT_FILE_REPAIR_PROMPT;",
+  "\n;globalThis.isChatFileCreationRequest = isChatFileCreationRequest;" +
+  "\n;globalThis.hasChatDownloadableCodeBlock = hasChatDownloadableCodeBlock;" +
+  "\n;globalThis.CHAT_FILE_REPAIR_PROMPT = CHAT_FILE_REPAIR_PROMPT;",
   retryContext
 );
 const isFileRequest = retryContext.isChatFileCreationRequest;
@@ -104,9 +105,9 @@ assert.equal(isFileRequest("crie um codigo de jogo da cobrinha"), true);
 assert.equal(isFileRequest("gere uma calculadora em HTML"), true);
 assert.equal(isFileRequest("explique como funciona a relatividade"), false);
 assert.equal(hasFileBlock("Claro! Salve como snake_game.html."), false);
-assert.equal(hasFileBlock(fenceForRetryTest+"math\\nE=mc^2\\n"+fenceForRetryTest), false);
-assert.equal(hasFileBlock(fenceForRetryTest+"html filename=\\\"snake_game.html\\\"\\n<!doctype html>\\n"+fenceForRetryTest), true);
-assert.equal(hasFileBlock("~~~python\\ndef main(): pass\\n~~~"), true);
+assert.equal(hasFileBlock(fenceForRetryTest+"math\nE=mc^2\n"+fenceForRetryTest), false);
+assert.equal(hasFileBlock(fenceForRetryTest+"html filename=\"snake_game.html\"\n<!doctype html>\n"+fenceForRetryTest), true);
+assert.equal(hasFileBlock("~~~python\ndef main(): pass\n~~~"), true);
 assert.match(retryContext.CHAT_FILE_REPAIR_PROMPT, /conteúdo real, completo e funcional/);
 assert.match(appSource, /Solicitando automaticamente o conteúdo completo/);
 assert.match(appSource, /620000/);
