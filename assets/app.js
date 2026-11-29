@@ -56,6 +56,14 @@ const INVENTORY_KEY = "ialocal.inventory.v1";
 const CHAT_STATE_KEY = "ialocal.chat.v1";
 const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
 const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
+const CHAT_SYSTEM_PROMPT = [
+  "Você é o assistente local integrado ao IAlocal.",
+  "Quando o usuário solicitar a criação de um arquivo, programa, página, script ou projeto pronto para salvar, entregue o conteúdo completo de cada arquivo em seu próprio bloco de código Markdown.",
+  "Na abertura de cada bloco, informe a linguagem e o nome do arquivo usando filename, por exemplo: \`\`\`html filename=\"index.html\".",
+  "Para projetos com vários arquivos, use um bloco separado por arquivo e nomes distintos; explique brevemente como os arquivos se relacionam antes ou depois dos blocos.",
+  "Não misture arquivos diferentes no mesmo bloco, não substitua conteúdo por reticências ou placeholders e não coloque o código integral apenas como texto corrido.",
+  "Quando o usuário pedir somente uma explicação ou um pequeno trecho, responda normalmente sem criar um arquivo desnecessário."
+].join("\n");
 const SETUP_STATUS_URL = "http://127.0.0.1:47653/v1/setup/status";
 const RUNTIME_ACTION_URL = "http://127.0.0.1:47653/v1/runtime";
 const COLLAPSE_KEY = "ialocal.sidebar.collapsed";
@@ -415,6 +423,113 @@ function loadChatState(){
   return {model:"",messages:[]};
 }
 function saveChatState(state){safeSet(CHAT_STATE_KEY,JSON.stringify({model:state.model,messages:state.messages.slice(-40)}));}
+const CHAT_CODE_FORMATS = Object.freeze({
+  html:{extension:"html",mimeType:"text/html;charset=utf-8"},
+  htm:{extension:"html",mimeType:"text/html;charset=utf-8"},
+  css:{extension:"css",mimeType:"text/css;charset=utf-8"},
+  js:{extension:"js",mimeType:"text/javascript;charset=utf-8"},
+  javascript:{extension:"js",mimeType:"text/javascript;charset=utf-8"},
+  mjs:{extension:"mjs",mimeType:"text/javascript;charset=utf-8"},
+  ts:{extension:"ts",mimeType:"text/plain;charset=utf-8"},
+  typescript:{extension:"ts",mimeType:"text/plain;charset=utf-8"},
+  jsx:{extension:"jsx",mimeType:"text/javascript;charset=utf-8"},
+  tsx:{extension:"tsx",mimeType:"text/plain;charset=utf-8"},
+  py:{extension:"py",mimeType:"text/x-python;charset=utf-8"},
+  python:{extension:"py",mimeType:"text/x-python;charset=utf-8"},
+  rs:{extension:"rs",mimeType:"text/plain;charset=utf-8"},
+  rust:{extension:"rs",mimeType:"text/plain;charset=utf-8"},
+  sh:{extension:"sh",mimeType:"text/x-shellscript;charset=utf-8"},
+  bash:{extension:"sh",mimeType:"text/x-shellscript;charset=utf-8"},
+  shell:{extension:"sh",mimeType:"text/x-shellscript;charset=utf-8"},
+  zsh:{extension:"zsh",mimeType:"text/x-shellscript;charset=utf-8"},
+  json:{extension:"json",mimeType:"application/json;charset=utf-8"},
+  yaml:{extension:"yaml",mimeType:"text/yaml;charset=utf-8"},
+  yml:{extension:"yaml",mimeType:"text/yaml;charset=utf-8"},
+  toml:{extension:"toml",mimeType:"text/plain;charset=utf-8"},
+  md:{extension:"md",mimeType:"text/markdown;charset=utf-8"},
+  markdown:{extension:"md",mimeType:"text/markdown;charset=utf-8"},
+  sql:{extension:"sql",mimeType:"text/plain;charset=utf-8"},
+  xml:{extension:"xml",mimeType:"application/xml;charset=utf-8"},
+  svg:{extension:"svg",mimeType:"image/svg+xml;charset=utf-8"},
+  c:{extension:"c",mimeType:"text/plain;charset=utf-8"},
+  h:{extension:"h",mimeType:"text/plain;charset=utf-8"},
+  cpp:{extension:"cpp",mimeType:"text/plain;charset=utf-8"},
+  "c++":{extension:"cpp",mimeType:"text/plain;charset=utf-8"},
+  java:{extension:"java",mimeType:"text/plain;charset=utf-8"},
+  go:{extension:"go",mimeType:"text/plain;charset=utf-8"},
+  php:{extension:"php",mimeType:"text/plain;charset=utf-8"},
+  rb:{extension:"rb",mimeType:"text/plain;charset=utf-8"},
+  ruby:{extension:"rb",mimeType:"text/plain;charset=utf-8"},
+  swift:{extension:"swift",mimeType:"text/plain;charset=utf-8"},
+  kt:{extension:"kt",mimeType:"text/plain;charset=utf-8"},
+  kotlin:{extension:"kt",mimeType:"text/plain;charset=utf-8"},
+  dart:{extension:"dart",mimeType:"text/plain;charset=utf-8"},
+  lua:{extension:"lua",mimeType:"text/plain;charset=utf-8"},
+  r:{extension:"r",mimeType:"text/plain;charset=utf-8"},
+  txt:{extension:"txt",mimeType:"text/plain;charset=utf-8"},
+  text:{extension:"txt",mimeType:"text/plain;charset=utf-8"}
+});
+function sanitizeChatFilename(value,extension,index){
+  let filename=String(value||"").trim().replace(/\\/g,"/").split("/").pop()||"";
+  filename=filename.replace(/[\u0000-\u001f\u007f<>:"|?*]/g,"_").replace(/^\.+/,"").trim().slice(0,100);
+  if(!filename)filename=index>0?"codigo-"+(index+1):"codigo";
+  if(!/\.[a-z0-9]{1,12}$/i.test(filename))filename+="."+extension;
+  return filename;
+}
+function parseChatCodeInfo(info,index){
+  const source=String(info||"").trim();
+  const match=source.match(/^([^\s{]+)/);
+  const language=match?match[1].toLowerCase():"";
+  const format=CHAT_CODE_FORMATS[language]||{extension:"txt",mimeType:"text/plain;charset=utf-8"};
+  const named=source.match(/(?:filename|file|title)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s}]+))/i);
+  const requested=named?(named[1]||named[2]||named[3]):"";
+  return {
+    language,
+    filename:sanitizeChatFilename(requested,format.extension,index),
+    mimeType:format.mimeType
+  };
+}
+function downloadChatCodeFile(content,filename,mimeType){
+  const blob=new Blob([String(content??"")],{type:mimeType||"text/plain;charset=utf-8"});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement("a");
+  link.href=url;
+  link.download=filename;
+  link.hidden=true;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+function attachChatCodeDownloads(target){
+  const blocks=target.querySelectorAll("pre > code[data-chat-code='true']");
+  blocks.forEach((code,index)=>{
+    const pre=code.parentElement;
+    if(!pre||pre.parentElement.classList.contains("chat-code-artifact"))return;
+    const details=parseChatCodeInfo(code.dataset.chatCodeInfo,index);
+    const wrapper=document.createElement("div");
+    wrapper.className="chat-code-artifact";
+    const toolbar=document.createElement("div");
+    toolbar.className="chat-code-toolbar";
+    const fileLabel=document.createElement("span");
+    fileLabel.className="chat-code-filename";
+    fileLabel.textContent=details.filename;
+    const button=document.createElement("button");
+    button.className="chat-code-download";
+    button.type="button";
+    button.textContent="Baixar arquivo";
+    button.setAttribute("aria-label","Baixar "+details.filename);
+    button.addEventListener("click",()=>{
+      downloadChatCodeFile(code.textContent,details.filename,details.mimeType);
+      button.textContent="Download iniciado";
+      button.disabled=true;
+      setTimeout(()=>{button.textContent="Baixar arquivo";button.disabled=false;},1400);
+    });
+    toolbar.append(fileLabel,button);
+    pre.parentNode.insertBefore(wrapper,pre);
+    wrapper.append(toolbar,pre);
+  });
+}
 // Chat response renderer: Markdown + syntax highlighting + TeX/LaTeX.
 // Raw HTML and remote Markdown images are disabled; KaTeX runs with trust:false.
 function createChatMarkdownRenderer(){
@@ -433,6 +548,14 @@ function createChatMarkdownRenderer(){
     }
   });
   parser.disable(["image"]);
+  parser.renderer.rules.fence=function(tokens,index,options){
+    const token=tokens[index];
+    const details=parseChatCodeInfo(token.info,index);
+    const languageClass=details.language?' class="language-'+esc(details.language)+'"':"";
+    const highlighted=options.highlight?options.highlight(token.content,details.language,token.info):"";
+    const codeHtml=highlighted||esc(token.content);
+    return '<pre><code data-chat-code="true" data-chat-code-info="'+esc(token.info)+'"'+languageClass+'>'+codeHtml+'</code></pre>\n';
+  };
   const defaultLinkOpen=parser.renderer.rules.link_open||
     function(tokens,index,options,env,self){return self.renderToken(tokens,index,options);};
   parser.renderer.rules.link_open=function(tokens,index,options,env,self){
@@ -528,7 +651,7 @@ function restoreChatMath(target,equations){
     }
   }
 }
-function renderChatMessageContent(target,content,parser){
+function renderChatMessageContent(target,content,parser,allowDownloads){
   const source=String(content??"");
   if(!parser){target.textContent=source;return;}
   try{
@@ -536,6 +659,7 @@ function renderChatMessageContent(target,content,parser){
       ?normalizeChatMath(source):{text:source,equations:[]};
     target.innerHTML=parser.render(math.text);
     restoreChatMath(target,math.equations);
+    if(allowDownloads)attachChatCodeDownloads(target);
   }catch(error){
     target.textContent=source;
   }
@@ -602,7 +726,7 @@ function setupChat(){
       meta.textContent=item.role==="user"?"Você":(item.model||state.model||"Modelo local");
       const bubble=document.createElement("div");
       bubble.className="chat-bubble";
-      renderChatMessageContent(bubble,item.content,markdownRenderer);
+      renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
       article.append(meta,bubble);
       if(item.eval_count){
         const metrics=document.createElement("div");
@@ -690,7 +814,7 @@ function setupChat(){
         method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
         targetAddressSpace:"loopback",signal:controller.signal,
-        body:JSON.stringify({model:selected.name,messages:state.messages.slice(-40).map(item=>({role:item.role,content:item.content}))})
+        body:JSON.stringify({model:selected.name,messages:[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))]})
       });
       let result={};try{result=await response.json();}catch{}
       if(!response.ok){

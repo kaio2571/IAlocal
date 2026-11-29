@@ -48,3 +48,8 @@ Security configuration:
 ## Model equation normalization
 
 Before Markdown parsing, the chat protects recognized math expressions from Markdown escape processing and restores them with KaTeX. In addition to standard dollar and LaTeX delimiters, the renderer recognizes math-like expressions emitted as square-bracket display equations and parenthesized inline equations. Fenced and inline code spans are excluded from math normalization.
+
+
+## Chat code artifact downloads
+
+Assistant fenced code blocks can be downloaded as files generated locally in the browser. The interface uses the browser Blob and object-URL APIs; no code content is sent to a file-conversion service. Supported language labels map to common file extensions and MIME types. An assistant may specify a filename in the fence info string, such as `html filename="index.html"`. Requested filenames are reduced to a safe basename and invalid filesystem characters are replaced before starting a download.

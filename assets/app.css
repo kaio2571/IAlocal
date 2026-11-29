@@ -284,3 +284,18 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-bubble .chat-math-display{display:block;max-width:100%;margin:14px 0;padding:5px 0;overflow-x:auto;overflow-y:hidden;text-align:center}
 .chat-bubble .chat-math-inline{display:inline}
 .chat-bubble .chat-math-display .katex-display{margin:0}
+
+
+/* Downloadable source files generated in assistant chat messages */
+.chat-code-artifact{max-width:100%;margin:12px 0;border:1px solid #373737;border-radius:6px;background:#0b0b0b;overflow:hidden}
+.chat-code-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-bottom:1px solid #303030;background:#141414}
+.chat-code-filename{min-width:0;overflow:hidden;color:#ccc;font:.68rem/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;text-overflow:ellipsis;white-space:nowrap}
+.chat-code-download{flex:0 0 auto;min-height:30px;padding:0 10px;border:1px solid #777;border-radius:4px;background:#eee;color:#080808;font-size:.66rem;font-weight:700;cursor:pointer}
+.chat-code-download:hover:not(:disabled){background:#fff}
+.chat-code-download:disabled{opacity:.6;cursor:default}
+.chat-bubble .chat-code-artifact pre{margin:0;border:0;border-radius:0}
+.chat-bubble .chat-code-artifact pre code{padding:1px 2px}
+@media(max-width:560px){
+  .chat-code-toolbar{align-items:flex-start}
+  .chat-code-download{min-height:34px;padding:0 9px}
+}
