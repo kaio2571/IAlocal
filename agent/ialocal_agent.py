@@ -542,7 +542,7 @@ def ollama_chat_files(
         format_schema=FILE_OUTPUT_SCHEMA,
         options={"temperature": 0.1, "num_ctx": 8192, "num_predict": -1},
         timeout=90,
-        on_chunk=observe_generation,
+        on_chunk=observe_generation if on_progress is not None else None,
     )
     generation_guard_instance.finish()
     if result.get("done_reason") == "length":
