@@ -28,6 +28,19 @@ assert.ok(appSource.includes('const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/
 assert.ok(appSource.includes("fetch(CHAT_FILES_STREAM_URL"));
 assert.ok(appSource.includes("fetch(CHAT_STREAM_URL"));
 assert.ok(appSource.includes("function readEventStream"));
+const runtimeFrameStart=appSource.indexOf("function extractRuntimeEventFrames");
+const runtimeFrameEnd=appSource.indexOf("function isChatFileCreationRequest",runtimeFrameStart);
+assert.ok(runtimeFrameStart>=0&&runtimeFrameEnd>runtimeFrameStart,"runtime NDJSON frame parser must exist");
+const extractRuntimeEventFrames=new Function(appSource.slice(runtimeFrameStart,runtimeFrameEnd)+";return extractRuntimeEventFrames;")();
+const eventA=JSON.stringify({type:"output",content:"texto com } e { dentro da string"});
+const eventB=JSON.stringify({type:"complete",result:{success:true}});
+assert.deepEqual(extractRuntimeEventFrames(eventA+"\n"+eventB,true).frames,[eventA,eventB]);
+assert.deepEqual(extractRuntimeEventFrames(eventA+eventB,true).frames,[eventA,eventB]);
+const partial=extractRuntimeEventFrames(eventA.slice(0,-3),false);
+assert.equal(partial.frames.length,0);
+assert.equal(partial.remainder,eventA.slice(0,-3));
+assert.throws(()=>extractRuntimeEventFrames(eventA+" lixo",true),/evento inválido/);
+
 assert.ok(appSource.includes("agentStreamingReady"));
 assert.ok(appSource.includes("versionParts[1]>=9"));
 assert.ok(appSource.includes("Aguardando o primeiro fragmento do Ollama"));
@@ -98,7 +111,7 @@ assert.ok(agentSource.includes('"ProtectHome=read-only"'));
 assert.ok(agentSource.includes("inaccessible_candidates"));
 assert.ok(agentSource.includes("if path.exists()"));
 assert.ok(agentSource.includes('"InaccessiblePaths=" + " ".join(inaccessible_paths)'));
-assert.ok(pageSource.includes("app.js?v=python-runtime-5"));
-assert.ok(pageSource.includes("app.css?v=python-runtime-5"));
+assert.ok(pageSource.includes("app.js?v=python-runtime-6"));
+assert.ok(pageSource.includes("app.css?v=python-runtime-6"));
 
 console.log("Structured file generation frontend contract tests passed.");

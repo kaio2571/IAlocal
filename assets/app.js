@@ -61,6 +61,37 @@ const CHAT_STREAM_URL = "http://127.0.0.1:47653/v1/chat/stream";
 const CHAT_FILES_STREAM_URL = "http://127.0.0.1:47653/v1/chat/files/stream";
 const CHAT_EXECUTE_URL = "http://127.0.0.1:47653/v1/runtime/execute";
 
+function extractRuntimeEventFrames(buffer,final=false){
+  const frames=[];
+  let start=-1,depth=0,inString=false,escaped=false,lastComplete=0;
+  for(let i=0;i<buffer.length;i++){
+    const ch=buffer[i];
+    if(start<0){
+      if(/\s/.test(ch)){lastComplete=i+1;continue;}
+      if(ch!=="{")throw new Error("Fluxo do agente contém um evento inválido perto de: "+buffer.slice(i,i+80));
+      start=i;depth=1;inString=false;escaped=false;continue;
+    }
+    if(inString){
+      if(escaped){escaped=false;continue;}
+      if(ch==="\\"){escaped=true;continue;}
+      if(ch==='"')inString=false;
+      continue;
+    }
+    if(ch==='"'){inString=true;continue;}
+    if(ch==="{")depth++;
+    else if(ch==="}"){
+      depth--;
+      if(depth===0){
+        frames.push(buffer.slice(start,i+1));
+        start=-1;lastComplete=i+1;
+      }
+    }
+  }
+  if(final&&start>=0)throw new Error("O agente encerrou um evento JSON incompleto.");
+  if(final&&start<0&&buffer.slice(lastComplete).trim())throw new Error("O agente enviou dados extras fora dos eventos JSON.");
+  return {frames,remainder:start>=0?buffer.slice(start):""};
+}
+
 function isChatFileCreationRequest(value){
   const text=String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
   const action=/\b(crie|criar|gere|gerar|faca|fazer|monte|montar|desenvolva|desenvolver|escreva|escrever|construa|construir|programe|programar|produza|produzir)\b/.test(text);
@@ -959,11 +990,11 @@ function setupChat(){
         while(true){
           const {value,done}=await reader.read();
           pending+=decoder.decode(value||new Uint8Array(),{stream:!done});
-          const lines=pending.split("\n");pending=lines.pop()||"";
-          for(const line of lines){if(line.trim())handleEvent(JSON.parse(line));}
+          const parsed=extractRuntimeEventFrames(pending,done);
+          pending=parsed.remainder;
+          for(const frame of parsed.frames)handleEvent(JSON.parse(frame));
           if(done)break;
         }
-        if(pending.trim())handleEvent(JSON.parse(pending));
         if(!result)throw new Error("O agente encerrou o fluxo sem retornar o resultado final.");
         if(result.source&&result.source!==runtimeEditor.value){
           runtimeEditor.value=result.source;
