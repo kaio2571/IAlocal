@@ -442,3 +442,11 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-runtime-input-row button,.chat-runtime-stop{padding:8px 12px;border:1px solid #555;border-radius:5px;background:#242424;color:#eee;font:inherit;cursor:pointer}
 .chat-runtime-input-row button:disabled,.chat-runtime-stop:disabled{opacity:.45;cursor:wait}
 .chat-runtime-stop{justify-self:start;padding:5px 9px;color:#f0aaaa}
+
+.chat-cancel{min-height:37px;padding:0 12px;border:1px solid #8b3838;border-radius:4px;background:#241010;color:#ffb0a8;font-size:.7rem;font-weight:700;cursor:pointer}
+.chat-cancel:hover{background:#3a1717}
+.chat-cancel[hidden]{display:none}
+.chat-validation-note{margin:8px 0 0;padding:9px 11px;border:1px solid #333;border-radius:5px;color:#aaa;font-size:.68rem;line-height:1.5;overflow-wrap:anywhere}
+.chat-validation-note.is-ok{border-color:#285c43;color:#9bd9b5}
+.chat-validation-note.is-warning{border-color:#76602e;color:#e7ca83}
+.chat-validation-note.is-error{border-color:#853b3b;color:#ffaaa2}
