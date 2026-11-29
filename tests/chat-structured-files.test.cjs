@@ -10,6 +10,7 @@ const appSource = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const agentSource = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const cssSource = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 const pageSource = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
+const installerSource = fs.readFileSync(path.join(root, "agent", "install.sh"), "utf8");
 
 const start = appSource.indexOf("function isChatFileCreationRequest");
 const end = appSource.indexOf("const CHAT_SYSTEM_PROMPT", start);
@@ -36,15 +37,18 @@ assert.ok(appSource.includes("Visualizar código"));
 assert.ok(appSource.includes("function buildGeneratedPreviewDocument"));
 assert.ok(appSource.includes("function findGeneratedAsset"));
 assert.ok(appSource.includes('setAttribute("sandbox","allow-scripts")'));
-assert.ok(appSource.includes('frame.srcdoc=buildGeneratedPreviewDocument(selected,files)'));
+assert.ok(appSource.includes("frame.srcdoc=buildGeneratedPreviewDocument(file,selectedRuntimeFiles)"));
 assert.ok(appSource.includes('script-src \'unsafe-inline\'; style-src \'unsafe-inline\''));
 assert.ok(appSource.includes("connect-src 'none'"));
 assert.ok(appSource.includes("form-action 'none'"));
 assert.ok(appSource.includes('querySelectorAll("script[src]")'));
 assert.ok(appSource.includes("link[rel~="));
 assert.ok(appSource.includes('chat-message-generated-files'));
-assert.ok(appSource.includes('chat-live-preview-pane'));
-assert.ok(appSource.includes('Pré-visualização'));
+assert.ok(appSource.includes('chat-runtime-dock'));
+assert.ok(appSource.includes('Execução em tempo real'));
+assert.ok(appSource.includes("CHAT_EXECUTE_URL"));
+assert.ok(appSource.includes("Executar Python"));
+assert.ok(appSource.includes("ialocal:select-artifact"));
 
 
 assert.ok(agentSource.includes("FILE_OUTPUT_SCHEMA"));
@@ -57,7 +61,15 @@ assert.ok(agentSource.includes('route == "/v1/chat/files"'));
 
 assert.ok(cssSource.includes(".chat-generated-file{"));
 assert.ok(cssSource.includes(".chat-generated-file-head{"));
-assert.ok(pageSource.includes("app.js?v=live-preview-1"));
-assert.ok(pageSource.includes("app.css?v=live-preview-1"));
+assert.ok(cssSource.includes(".chat-runtime-dock{position:sticky"));
+assert.ok(cssSource.includes(".chat-workbench{display:grid"));
+assert.ok(pageSource.includes('id="runtimeFrame"'));
+assert.ok(pageSource.includes('id="runtimeEditor"'));
+assert.ok(agentSource.includes('VERSION = "0.7.0"'));
+assert.ok(agentSource.includes("def execute_local_code("));
+assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
+assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
+assert.ok(pageSource.includes("app.js?v=runtime-workbench-1"));
+assert.ok(pageSource.includes("app.css?v=runtime-workbench-1"));
 
 console.log("Structured file generation frontend contract tests passed.");
