@@ -894,6 +894,8 @@ function setupChat(){
   const runtimeFrame=$("runtimeFrame"),runtimeEditor=$("runtimeEditor"),runtimeOutput=$("runtimeOutput");
   const runtimeFileName=$("runtimeFileName"),runtimeFileLanguage=$("runtimeFileLanguage");
   const runtimeRunButton=$("runtimeRunButton"),runtimeStatus=$("runtimeStatus");
+  const runtimeInputForm=$("runtimeInputForm"),runtimeInput=$("runtimeInput"),runtimeInputSend=$("runtimeInputSend"),runtimeStopButton=$("runtimeStopButton");
+  let runtimeSessionId=null;
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
   let availableModels=[],ollamaOnline=false,agentStreamingReady=false,busy=false,thinkingNode=null;
@@ -957,6 +959,7 @@ function setupChat(){
     const isPython=["python","python3","py"].includes(language)||filename.endsWith(".py");
     if(isPython){
       runtimeRunButton.disabled=true;runtimeRunButton.textContent="Executando…";
+      runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;if(runtimeInput)runtimeInput.value="";
       runtimeOutput.textContent="Executando em ambiente isolado…";
       setRuntimeStatus("Executando Python");
       try{
@@ -978,6 +981,10 @@ function setupChat(){
           if(event.type==="output"){
             runtimeOutput.textContent=(runtimeOutput.textContent+String(event.content||"")).slice(-24000);
             runtimeOutput.scrollTop=runtimeOutput.scrollHeight;
+          }else if(event.type==="input_ready"){
+            runtimeSessionId=event.session_id||null;
+            if(runtimeInputForm){runtimeInputForm.hidden=!runtimeSessionId;if(runtimeSessionId){runtimeInput.disabled=false;runtimeInputSend.disabled=false;runtimeInput.focus();}}
+            if(runtimeSessionId)setRuntimeStatus("Terminal interativo disponível","ready");
           }else if(event.type==="status"){
             if(event.reset_output)runtimeOutput.textContent="";
             setRuntimeStatus(event.message||"Executando Python");
@@ -996,6 +1003,7 @@ function setupChat(){
           if(done)break;
         }
         if(!result)throw new Error("O agente encerrou o fluxo sem retornar o resultado final.");
+        runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;
         if(result.source&&result.source!==runtimeEditor.value){
           runtimeEditor.value=result.source;
           selectedRuntimeArtifact={...selectedRuntimeArtifact,content:result.source};
@@ -1014,9 +1022,11 @@ function setupChat(){
         }
         setRuntimeStatus(result.success?"Execução concluída":result.execution_limit==="cpu"?"Interrompido · limite de CPU":result.execution_limit==="wall_time"||result.timed_out?"Interrompido · tempo máximo":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
       }catch(error){
+        runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;
         runtimeOutput.textContent=error.message||"Falha ao executar Python.";
         setRuntimeStatus("Falha na execução","error");
       }finally{
+        runtimeSessionId=null;if(runtimeInputForm)runtimeInputForm.hidden=true;
         runtimeRunButton.disabled=false;runtimeRunButton.textContent="Executar novamente";
       }
       return;
@@ -1040,6 +1050,38 @@ function setupChat(){
     runtimeOutput.textContent=(runtimeOutput.textContent+"\n"+line).trim().slice(-24000);
   });
   runtimeRunButton?.addEventListener("click",runSelectedArtifact);
+  runtimeInputForm?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    if(!runtimeSessionId||!runtimeInput||!runtimeInput.value.trim())return;
+    const sessionId=runtimeSessionId,value=runtimeInput.value;
+    runtimeInput.disabled=true;runtimeInputSend.disabled=true;
+    try{
+      const response=await fetch(CHAT_EXECUTE_URL.replace("/execute","/input"),{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({session_id:sessionId,input:value})
+      });
+      const data=await response.json();
+      if(!response.ok||!data.success)throw new Error(data.error||"A sessão não aceita mais entradas.");
+      runtimeOutput.textContent+="\n"+value+"\n";runtimeOutput.scrollTop=runtimeOutput.scrollHeight;runtimeInput.value="";
+    }catch(error){setRuntimeStatus(error.message||"Falha ao enviar entrada","error");}
+    finally{if(runtimeSessionId===sessionId){runtimeInput.disabled=false;runtimeInputSend.disabled=false;runtimeInput.focus();}}
+  });
+  runtimeStopButton?.addEventListener("click",async()=>{
+    if(!runtimeSessionId)return;
+    const sessionId=runtimeSessionId;runtimeStopButton.disabled=true;
+    try{
+      const response=await fetch(CHAT_EXECUTE_URL.replace("/execute","/stop"),{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({session_id:sessionId})
+      });
+      const data=await response.json();
+      if(!response.ok||!data.success)throw new Error(data.error||"Não foi possível encerrar a sessão.");
+      setRuntimeStatus("Encerrando execução…");
+    }catch(error){setRuntimeStatus(error.message||"Falha ao encerrar","error");}
+    finally{runtimeStopButton.disabled=false;}
+  });
   const markdownRenderer=createChatMarkdownRenderer();
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
