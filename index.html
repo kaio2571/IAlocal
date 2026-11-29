@@ -3,162 +3,196 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10151d">
-  <meta name="description" content="Inventário local de modelos, executores de IA e hardware do computador.">
-  <title>IAlocal — Local AI Detector</title>
+  <meta name="theme-color" content="#080808">
+  <meta name="description" content="Inventário local de modelos, executores de IA e hardware.">
+  <title>IAlocal — Inventário local</title>
   <style>
     :root {
       color-scheme: dark;
-      --bg:#0b1017; --panel:#121a24; --panel2:#172230; --line:#28384a;
-      --text:#edf4fb; --muted:#9aabbd; --accent:#67e0b0; --blue:#83b9ff;
-      --warn:#f3c875; --danger:#ff8888;
-      font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      --bg: #080808;
+      --surface: #101010;
+      --surface-2: #151515;
+      --line: #303030;
+      --line-soft: #222;
+      --text: #f4f4f4;
+      --muted: #a1a1a1;
+      --dim: #737373;
+      --white: #fff;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
-    *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;color:var(--text);background:radial-gradient(ellipse at 15% 0%,rgba(63,132,177,.18),transparent 38rem),radial-gradient(ellipse at 90% 15%,rgba(45,175,130,.12),transparent 34rem),var(--bg)}
-    .shell{width:min(1120px,calc(100% - 32px));margin:0 auto;padding:42px 0 64px}
-    header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:42px}
-    .brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.03em}
-    .brand-mark{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;color:#07140f;background:var(--accent);font-size:21px;font-weight:900;box-shadow:0 0 28px rgba(103,224,176,.2)}
-    .eyebrow{color:var(--accent);font-size:.75rem;text-transform:uppercase;letter-spacing:.16em;font-weight:800}
-    h1{margin:12px 0;font-size:clamp(2.2rem,6vw,4.25rem);line-height:1.03;letter-spacing:-.05em}
-    h2{margin:0;font-size:1.22rem;letter-spacing:-.02em}
-    h3{margin:0;font-size:1rem}
-    p{line-height:1.65}
-    .lead{max-width:760px;color:var(--muted);font-size:1.04rem}
-    .actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:24px 0 14px}
-    button{appearance:none;border:1px solid transparent;border-radius:11px;padding:12px 17px;color:#07140f;background:var(--accent);font:inherit;font-weight:800;cursor:pointer;transition:transform .15s,filter .15s}
-    button:hover{filter:brightness(1.08);transform:translateY(-1px)}
-    button:disabled{opacity:.6;cursor:wait;transform:none}
-    button.secondary{color:var(--text);background:var(--panel2);border-color:var(--line)}
-    .scan-state{min-height:1.4em;color:var(--muted);font-size:.88rem;margin-bottom:16px}
-    .notice{border:1px solid rgba(243,200,117,.35);border-left:3px solid var(--warn);background:rgba(243,200,117,.07);padding:15px 17px;border-radius:10px;color:#dfd3b8;line-height:1.6;font-size:.92rem}
-    .notice strong{color:var(--warn)}
-    .section-head{display:flex;justify-content:space-between;align-items:end;gap:16px;margin:34px 0 14px}
-    .summary{color:var(--muted);font-size:.88rem;text-align:right}
-    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-    .card{min-width:0;border:1px solid var(--line);border-radius:15px;background:linear-gradient(145deg,rgba(23,34,48,.96),rgba(16,24,34,.96));padding:18px}
-    .card-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
-    .product{display:flex;align-items:center;gap:11px;min-width:0}
-    .icon{flex:0 0 40px;height:40px;display:grid;place-items:center;border-radius:11px;background:#203347;color:var(--blue);font-weight:850}
-    .product p{margin:4px 0 0;color:var(--muted);font-size:.8rem;line-height:1.4}
-    .status{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;padding:6px 9px;border-radius:999px;font-size:.75rem;font-weight:800;background:rgba(154,171,189,.1);color:var(--muted)}
-    .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
-    .status.ok{color:var(--accent);background:rgba(103,224,176,.1)}
-    .status.warn{color:var(--warn);background:rgba(243,200,117,.1)}
-    .status.fail{color:var(--danger);background:rgba(255,136,136,.09)}
-    .detail{margin:15px 0 0;padding-top:13px;border-top:1px solid var(--line);color:var(--muted);font-size:.84rem;line-height:1.55;overflow-wrap:anywhere}
-    .detail strong{color:var(--text);font-weight:650}
-    .empty{grid-column:1/-1;border:1px dashed var(--line);border-radius:14px;padding:25px;text-align:center;color:var(--muted);line-height:1.65}
-    .agent-panel{border:1px solid var(--line);border-radius:16px;padding:18px;background:linear-gradient(145deg,rgba(18,30,42,.96),rgba(14,22,32,.96))}
-    .agent-panel.ready{border-color:rgba(103,224,176,.45)}
-    .agent-panel.install{border-color:rgba(243,200,117,.35)}
-    .agent-row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-    .agent-title{display:flex;align-items:center;gap:11px}
-    .agent-mark{width:42px;height:42px;display:grid;place-items:center;border-radius:12px;background:rgba(103,224,176,.12);color:var(--accent);font-weight:900;font-size:1.2rem}
-    .agent-copy{color:var(--muted);font-size:.9rem;line-height:1.6;margin:12px 0 0}
-    .install-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:14px}
-    .command{flex:1 1 470px;min-width:0;overflow-wrap:anywhere;padding:11px 12px;border:1px solid var(--line);border-radius:9px;background:#080e15;color:#c7d8e8;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.78rem;line-height:1.5}
-    .small-link{color:var(--blue);font-size:.85rem;text-decoration:none}.small-link:hover{text-decoration:underline}
-    .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
-    .metric{padding:14px;border:1px solid var(--line);border-radius:12px;background:rgba(8,14,21,.45)}
-    .metric .value{font-size:1.35rem;font-weight:850;letter-spacing:-.03em}
-    .metric .label{color:var(--muted);font-size:.78rem;margin-top:4px}
-    .models{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-    .model{border:1px solid var(--line);border-radius:11px;background:rgba(8,14,21,.45);padding:12px;min-width:0}
-    .model-name{font-weight:750;overflow-wrap:anywhere}
-    .model-meta{margin-top:5px;color:var(--muted);font-size:.77rem;line-height:1.5;overflow-wrap:anywhere}
-    .chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
-    .chip{border:1px solid var(--line);background:#0d151f;border-radius:7px;padding:5px 8px;color:#c9d8e7;font-size:.78rem}
-    .subsection{margin-top:18px}
-    .subsection h3{margin-bottom:10px}
-    .hardware-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-    .hardware-item{padding:12px;border:1px solid var(--line);border-radius:10px;background:rgba(8,14,21,.35);font-size:.84rem;line-height:1.55;overflow-wrap:anywhere}
-    .hardware-item strong{display:block;margin-bottom:3px}
-    .warnings{margin-top:14px;color:var(--muted);font-size:.8rem;line-height:1.55}
-    .foot{color:var(--muted);border-top:1px solid var(--line);margin-top:34px;padding-top:18px;font-size:.82rem;line-height:1.65}
-    a{color:var(--blue)}
-    @media(max-width:720px){.shell{width:min(100% - 24px,560px);padding-top:28px}header{margin-bottom:30px}.grid,.models,.hardware-list{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.section-head{align-items:start;flex-direction:column}.summary{text-align:left}}
+    * { box-sizing: border-box; }
+    html { background: var(--bg); }
+    body { margin: 0; min-height: 100vh; color: var(--text); background: var(--bg); }
+    button { font: inherit; }
+    a { color: inherit; }
+    .shell { width: min(920px, calc(100% - 40px)); margin: 0 auto; padding: 30px 0 56px; }
+    .topbar { display:flex; justify-content:space-between; align-items:center; gap:20px; padding-bottom:18px; border-bottom:1px solid var(--line); }
+    .brand { display:flex; align-items:center; gap:10px; font-size:.88rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; }
+    .mark { display:grid; place-items:center; width:28px; height:28px; background:var(--white); color:#000; font-size:.8rem; font-weight:900; letter-spacing:0; }
+    .top-note,.eyebrow { color:var(--muted); font-size:.68rem; letter-spacing:.14em; text-transform:uppercase; }
+    .hero { padding:64px 0 36px; }
+    .eyebrow { color:var(--muted); }
+    h1 { max-width:760px; margin:15px 0 14px; font-size:clamp(2.25rem,6.5vw,4.6rem); line-height:.99; letter-spacing:-.065em; font-weight:650; }
+    .lead { max-width:610px; margin:0; color:var(--muted); font-size:1rem; line-height:1.7; }
+    .actions { display:flex; flex-wrap:wrap; gap:9px; margin:25px 0 10px; }
+    button { min-height:42px; padding:0 16px; border:1px solid var(--white); border-radius:3px; background:var(--white); color:#050505; font-size:.83rem; font-weight:750; cursor:pointer; }
+    button:hover { background:#dedede; border-color:#dedede; }
+    button.secondary { background:transparent; color:var(--text); border-color:var(--line); font-weight:600; }
+    button.secondary:hover { background:#1a1a1a; border-color:#555; }
+    button:disabled { opacity:.5; cursor:wait; }
+    .scan-state { min-height:1.4em; color:var(--dim); font-size:.78rem; line-height:1.5; }
+    .section { margin-top:28px; }
+    .section-head { display:flex; justify-content:space-between; align-items:baseline; gap:14px; margin-bottom:12px; }
+    h2 { margin:0; font-size:1rem; font-weight:650; letter-spacing:-.02em; }
+    h3 { margin:0; font-size:.88rem; font-weight:650; }
+    .section-index { margin-bottom:6px; color:var(--dim); font-size:.65rem; letter-spacing:.13em; text-transform:uppercase; }
+    .summary,.muted { color:var(--muted); font-size:.76rem; }
+    .agent-strip { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:14px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+    .agent-main { display:flex; align-items:center; gap:10px; min-width:0; }
+    .agent-symbol { display:grid; place-items:center; flex:0 0 30px; height:30px; border:1px solid #555; color:var(--white); font-size:.72rem; font-weight:800; }
+    .agent-text { min-width:0; }
+    .agent-text strong { display:block; font-size:.83rem; font-weight:650; }
+    .agent-text small { display:block; margin-top:3px; color:var(--muted); font-size:.72rem; }
+    .status { display:inline-flex; align-items:center; gap:7px; color:var(--muted); font-size:.72rem; white-space:nowrap; }
+    .status:before { content:""; width:6px; height:6px; border-radius:50%; background:#777; }
+    .status.ok { color:var(--white); }
+    .status.ok:before { background:var(--white); }
+    .status.warn { color:#bbb; }
+    .install { margin-top:12px; }
+    .install details { border-bottom:1px solid var(--line-soft); padding:10px 0; }
+    .install summary { color:var(--muted); font-size:.76rem; cursor:pointer; }
+    .install-row { display:flex; align-items:center; flex-wrap:wrap; gap:9px; padding-top:12px; }
+    .command { flex:1 1 400px; min-width:0; padding:10px; background:var(--surface); border:1px solid var(--line); color:#ddd; font: .72rem/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; }
+    .small-link { color:var(--muted); font-size:.75rem; text-decoration:underline; text-underline-offset:3px; }
+    .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+    .metric { padding:15px 14px 14px 0; }
+    .metric + .metric { padding-left:14px; border-left:1px solid var(--line); }
+    .metric-value { font-size:1.75rem; line-height:1; font-weight:600; letter-spacing:-.06em; }
+    .metric-label { margin-top:7px; color:var(--muted); font-size:.71rem; }
+    .data-section { margin-top:24px; }
+    .data-head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding-bottom:9px; border-bottom:1px solid var(--line); }
+    .data-list { margin:0; padding:0; list-style:none; }
+    .data-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:15px; padding:12px 0; border-bottom:1px solid var(--line-soft); }
+    .data-name { font-size:.82rem; font-weight:620; overflow-wrap:anywhere; }
+    .data-meta { margin-top:4px; color:var(--muted); font-size:.72rem; line-height:1.5; overflow-wrap:anywhere; }
+    .data-value { color:#ddd; font-size:.76rem; text-align:right; white-space:nowrap; }
+    .inline-note { color:var(--dim); font-size:.7rem; }
+    .hardware-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; }
+    .hardware-item { padding:11px 0; border-bottom:1px solid var(--line-soft); }
+    .hardware-item strong { display:block; margin-bottom:4px; font-size:.76rem; font-weight:650; }
+    .hardware-item span { display:block; color:var(--muted); font-size:.72rem; line-height:1.55; overflow-wrap:anywhere; }
+    .chips { display:flex; flex-wrap:wrap; gap:6px; padding-top:11px; }
+    .chip { padding:5px 8px; border:1px solid var(--line); color:#ccc; font-size:.7rem; }
+    .empty { padding:18px 0; border-bottom:1px solid var(--line-soft); color:var(--muted); font-size:.78rem; line-height:1.6; }
+    .warning { margin-top:12px; color:var(--dim); font-size:.7rem; line-height:1.6; }
+    .runtime-list { border-top:1px solid var(--line); }
+    .runtime { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:13px 0; border-bottom:1px solid var(--line-soft); }
+    .runtime-name { font-size:.81rem; font-weight:650; }
+    .runtime-meta { margin-top:3px; color:var(--muted); font-size:.7rem; }
+    .runtime-right { text-align:right; }
+    .runtime-count { margin-top:4px; color:var(--muted); font-size:.7rem; }
+    footer { margin-top:42px; padding-top:14px; border-top:1px solid var(--line); color:var(--dim); font-size:.7rem; line-height:1.65; }
+    [hidden] { display:none !important; }
+    @media(max-width:620px) {
+      .shell { width:calc(100% - 28px); padding-top:18px; }
+      .hero { padding:48px 0 26px; }
+      .top-note { font-size:.58rem; }
+      .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .metric:nth-child(3) { padding-left:0; border-left:0; border-top:1px solid var(--line); }
+      .metric:nth-child(4) { border-top:1px solid var(--line); }
+      .hardware-grid { grid-template-columns:1fr; }
+      .runtime { align-items:flex-start; }
+    }
   </style>
 </head>
 <body>
 <main class="shell">
-  <header>
-    <div class="brand"><span class="brand-mark">I</span><span>IALOCAL DETECTOR</span></div>
-    <span class="eyebrow">Local inventory</span>
+  <header class="topbar">
+    <div class="brand"><span class="mark">I</span><span>IAlocal</span></div>
+    <span class="top-note">Inventário local · Linux preview</span>
   </header>
 
   <section class="hero">
-    <div class="eyebrow">Inventário local de IA</div>
-    <h1>Conheça a infraestrutura<br>de IA do seu computador.</h1>
-    <p class="lead">Identifique modelos instalados, executores, bibliotecas e componentes de hardware. O inventário é coletado localmente e exibido nesta página.</p>
+    <div class="eyebrow">Local AI inventory</div>
+    <h1>Seu computador.<br>Toda a IA instalada.</h1>
+    <p class="lead">Um inventário direto dos modelos, executores e recursos de hardware disponíveis no seu sistema. Os dados permanecem no próprio computador.</p>
     <div class="actions">
-      <button id="scanButton" type="button">⌕ &nbsp; Examinar meu computador</button>
-      <button id="clearButton" class="secondary" type="button">Limpar resultados</button>
+      <button id="scanButton" type="button">Examinar computador</button>
+      <button id="clearButton" class="secondary" type="button">Limpar</button>
     </div>
-    <div id="scanState" class="scan-state" role="status" aria-live="polite">Pronto. A análise começa somente quando você clicar em examinar.</div>
-    <div class="notice"><strong>Privacidade:</strong> o agente local funciona no seu computador, em modo somente leitura. O site consulta o agente por loopback e não envia o inventário ao GitHub Pages. O navegador pode pedir autorização para acessar a rede local; permita apenas se você iniciou a verificação neste site.</div>
+    <div id="scanState" class="scan-state" role="status" aria-live="polite">A análise começa somente quando você solicitar.</div>
   </section>
 
-  <section aria-labelledby="agentHeading">
+  <section class="section" aria-labelledby="agentHeading">
     <div class="section-head">
-      <div><div class="eyebrow">01 / Local agent</div><h2 id="agentHeading">Conexão com o agente</h2></div>
+      <div><div class="section-index">01 / Conexão</div><h2 id="agentHeading">Agente local</h2></div>
       <div id="agentSummary" class="summary">Aguardando verificação</div>
     </div>
-    <div id="agentPanel" class="agent-panel">
-      <div class="agent-row">
-        <div class="agent-title"><span class="agent-mark">A</span><div><h3>IAlocal Agent</h3><div class="hint">Componente local de inventário</div></div></div>
-        <span class="status"><span class="dot"></span> Ainda não verificado</span>
-      </div>
-      <p class="agent-copy">Para identificar modelos que estão apenas armazenados no disco, executores instalados e hardware, instale o agente local. A primeira versão oferece suporte a Linux com systemd e Python 3.10 ou superior.</p>
-      <div class="install-row">
-        <code class="command">curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash</code>
-        <button id="copyInstall" class="secondary" type="button">Copiar instalação</button>
-        <a class="small-link" href="https://github.com/kaio2571/IAlocal/tree/main/agent" target="_blank" rel="noopener">Ver código e instruções</a>
-      </div>
+    <div id="agentPanel" class="agent-strip">
+      <div class="agent-main"><span class="agent-symbol">A</span><div class="agent-text"><strong>IAlocal Agent</strong><small>Componente local de inventário</small></div></div>
+      <span class="status">Não verificado</span>
+    </div>
+    <div class="install">
+      <details id="installDetails">
+        <summary>Como instalar o agente (Linux · Python 3.10+ · systemd)</summary>
+        <div class="install-row">
+          <code class="command" id="installCommand"></code>
+          <button id="copyInstall" class="secondary" type="button">Copiar</button>
+          <a class="small-link" href="https://github.com/kaio2571/IAlocal/tree/main/agent" target="_blank" rel="noopener">Código e instruções</a>
+        </div>
+      </details>
     </div>
   </section>
 
-  <section id="inventorySection" hidden aria-labelledby="inventoryHeading">
+  <section id="inventorySection" class="section" hidden aria-labelledby="inventoryHeading">
     <div class="section-head">
-      <div><div class="eyebrow">02 / Hardware & models</div><h2 id="inventoryHeading">Inventário do computador</h2></div>
+      <div><div class="section-index">02 / Sistema</div><h2 id="inventoryHeading">Inventário do computador</h2></div>
       <div id="inventoryTimestamp" class="summary"></div>
     </div>
     <div id="inventoryMetrics" class="metrics"></div>
-    <div class="card">
-      <div class="subsection"><h3>Modelos encontrados</h3><div id="modelResults" class="models"></div></div>
-      <div class="subsection"><h3>Hardware</h3><div id="hardwareResults" class="hardware-list"></div></div>
-      <div class="subsection"><h3>Bibliotecas Python</h3><div id="libraryResults" class="chips"></div></div>
-      <div id="inventoryWarnings" class="warnings"></div>
+
+    <div class="data-section">
+      <div class="data-head"><h3>Modelos encontrados</h3><span id="modelSummary" class="summary"></span></div>
+      <ul id="modelResults" class="data-list"></ul>
     </div>
+
+    <div class="data-section">
+      <div class="data-head"><h3>Hardware</h3><span class="summary">Componentes detectados</span></div>
+      <div id="hardwareResults" class="hardware-grid"></div>
+    </div>
+
+    <div class="data-section">
+      <div class="data-head"><h3>Bibliotecas Python</h3><span id="librarySummary" class="summary"></span></div>
+      <div id="libraryResults" class="chips"></div>
+    </div>
+    <div id="inventoryWarnings" class="warning"></div>
   </section>
 
-  <section aria-labelledby="servicesTitle">
+  <section class="section" aria-labelledby="servicesTitle">
     <div class="section-head">
-      <div><div class="eyebrow">03 / Runtime</div><h2 id="servicesTitle">Executores detectados</h2></div>
-      <div id="summary" class="summary">Nenhuma verificação executada</div>
+      <div><div class="section-index">03 / Execução</div><h2 id="servicesTitle">Executores detectados</h2></div>
+      <div id="summary" class="summary">Nenhuma verificação</div>
     </div>
-    <div id="results" class="grid">
-      <div class="empty">O inventário dos executores aparecerá aqui após a verificação.</div>
-    </div>
+    <div id="results" class="runtime-list"><div class="empty">Os executores identificados aparecerão aqui após a análise.</div></div>
   </section>
 
-  <footer class="foot"><strong>Escopo:</strong> o agente verifica informações do sistema, binários conhecidos, aplicações Flatpak e diretórios comuns de modelos. Não percorre todo o disco nem lê o conteúdo dos pesos. A primeira versão é Linux; Windows e macOS ainda não estão disponíveis. Nenhum resultado é enviado para servidores externos.</footer>
+  <footer>O agente opera localmente e em modo somente leitura. A varredura cobre caminhos conhecidos, caches comuns, executores reconhecidos e componentes de hardware; não percorre indiscriminadamente todo o disco. Nenhum inventário é enviado ao GitHub Pages.</footer>
 </main>
 <script>
 "use strict";
 const AGENT_URL = "http://127.0.0.1:47653/v1/inventory";
 const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash";
 const checks = [
-  {id:"ollama",name:"Ollama",description:"API local de modelos",initial:"O",base:"http://127.0.0.1:11434",endpoint:"/api/tags",parse:data=>(data.models||[]).map(m=>({name:m.name||m.model||"Modelo sem nome",size:formatBytes(m.size)}))},
-  {id:"lmstudio",name:"LM Studio",description:"Servidor local compatível com API OpenAI",initial:"LM",base:"http://127.0.0.1:1234",endpoint:"/v1/models",parse:data=>(data.data||[]).map(m=>({name:m.id||"Modelo sem nome",size:""}))},
-  {id:"localai",name:"LocalAI",description:"API local multimodelo",initial:"LA",base:"http://127.0.0.1:8080",endpoint:"/v1/models",parse:data=>(data.data||data.models||[]).map(m=>({name:m.id||m.name||String(m),size:""}))},
-  {id:"jan",name:"Jan",description:"Servidor local do Jan",initial:"J",base:"http://127.0.0.1:1337",endpoint:"/v1/models",parse:data=>(data.data||[]).map(m=>({name:m.id||"Modelo sem nome",size:""}))}
+  {id:"ollama",name:"Ollama",base:"http://127.0.0.1:11434",endpoint:"/api/tags",parse:data=>(data.models||[]).map(m=>({name:m.name||m.model||"Modelo sem nome",size:formatBytes(m.size)}))},
+  {id:"lmstudio",name:"LM Studio",base:"http://127.0.0.1:1234",endpoint:"/v1/models",parse:data=>(data.data||[]).map(m=>({name:m.id||"Modelo sem nome",size:""}))},
+  {id:"localai",name:"LocalAI",base:"http://127.0.0.1:8080",endpoint:"/v1/models",parse:data=>(data.data||data.models||[]).map(m=>({name:m.id||m.name||String(m),size:""}))},
+  {id:"jan",name:"Jan",base:"http://127.0.0.1:1337",endpoint:"/v1/models",parse:data=>(data.data||[]).map(m=>({name:m.id||"Modelo sem nome",size:""}))}
 ];
 const $ = id => document.getElementById(id);
-const results = $("results"), summary = $("summary"), state = $("scanState"), scanButton = $("scanButton");
+const results=$("results"), summary=$("summary"), state=$("scanState"), scanButton=$("scanButton");
+$("installCommand").textContent=INSTALL_COMMAND;
 function formatBytes(value){if(!Number.isFinite(Number(value))||Number(value)<=0)return "—";let n=Number(value),u=["B","KB","MB","GB","TB"],i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(i>=3?2:1)+" "+u[i];}
-function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);}
+function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 async function inspectAgent(){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),25000);
   try{
@@ -178,72 +212,85 @@ async function inspectDirect(service){
 }
 function renderAgentConnected(data){
   const info=data.agent||{},os=info.platform||{};
-  $("agentSummary").textContent="Agente "+(info.version||"")+" · "+(os.distribution||os.system||"Linux");
-  $("agentPanel").className="agent-panel ready";
-  $("agentPanel").innerHTML='<div class="agent-row"><div class="agent-title"><span class="agent-mark">A</span><div><h3>IAlocal Agent</h3><div class="hint">Versão '+escapeHtml(info.version||"desconhecida")+' · '+escapeHtml(os.distribution||os.system||"Sistema local")+'</div></div></div><span class="status ok"><span class="dot"></span> Conectado</span></div><p class="agent-copy">Inventário coletado localmente. Os dados permanecem no navegador e não são enviados ao site.</p>';
+  $("agentSummary").textContent="v"+(info.version||"")+" · "+(os.distribution||os.system||"Linux");
+  $("agentPanel").innerHTML='<div class="agent-main"><span class="agent-symbol">A</span><div class="agent-text"><strong>IAlocal Agent</strong><small>v'+escapeHtml(info.version||"—")+' · '+escapeHtml(os.distribution||os.system||"Sistema local")+'</small></div></div><span class="status ok">Conectado</span>';
   const hardware=data.hardware||{},cpu=hardware.cpu||{},mem=hardware.memory||{},gpus=hardware.gpus||[],disks=hardware.disks||[],models=data.models||[],executors=data.executors||[];
-  const metrics=[ [models.length,"Modelos encontrados"],[executors.length,"Executores"],[gpus.length,"GPUs"],[disks.length,"Discos físicos"] ];
-  $("inventoryMetrics").innerHTML=metrics.map(([n,l])=>'<div class="metric"><div class="value">'+escapeHtml(n)+'</div><div class="label">'+escapeHtml(l)+'</div></div>').join("");
+  const metrics=[[models.length,"Modelos únicos"],[executors.length,"Executores"],[gpus.length,"GPUs"],[disks.length,"Discos"]];
+  $("inventoryMetrics").innerHTML=metrics.map(([n,l])=>'<div class="metric"><div class="metric-value">'+escapeHtml(n)+'</div><div class="metric-label">'+escapeHtml(l)+'</div></div>').join("");
   $("inventoryTimestamp").textContent=data.generated_at?new Date(data.generated_at).toLocaleString():"";
-  $("modelResults").innerHTML=models.length?models.map(m=>'<article class="model"><div class="model-name">'+escapeHtml(m.name)+'</div><div class="model-meta">'+escapeHtml(m.family||m.source||"Modelo local")+' · '+escapeHtml(formatBytes(m.size_bytes))+(m.quantization?' · '+escapeHtml(m.quantization):'')+'<br>'+escapeHtml(m.path||"Localização não informada")+'</div></article>').join(""):'<div class="empty">Nenhum modelo foi encontrado nos caminhos conhecidos.</div>';
+  $("modelSummary").textContent=models.length+" itens";
+  $("modelResults").innerHTML=models.length?models.map(m=>{
+    const locations=Array.isArray(m.locations)?m.locations:[m.path].filter(Boolean);
+    const copyNote=locations.length>1?" · "+locations.length+" cópias":"";
+    const meta=[m.family||m.source||"Modelo local",formatBytes(m.size_bytes),m.quantization].filter(Boolean).join(" · ");
+    return '<li class="data-row"><div><div class="data-name">'+escapeHtml(m.name)+'</div><div class="data-meta">'+escapeHtml(meta)+copyNote+'<br>'+escapeHtml(locations[0]||"Localização não informada")+'</div></div><div class="data-value">'+escapeHtml(m.source||"Local")+'</div></li>';
+  }).join(""):'<li class="empty">Nenhum modelo foi encontrado nos diretórios conhecidos.</li>';
   const hardwareItems=[];
-  hardwareItems.push('<div class="hardware-item"><strong>CPU</strong>'+escapeHtml(cpu.name||"Não identificada")+'<br>'+escapeHtml(cpu.logical_threads||0)+' threads lógicas · '+escapeHtml(cpu.architecture||"")+'</div>');
-  hardwareItems.push('<div class="hardware-item"><strong>Memória RAM</strong>'+escapeHtml(formatBytes(mem.total_bytes))+' total<br>'+escapeHtml(formatBytes(mem.available_bytes))+' disponível</div>');
-  gpus.forEach(g=>hardwareItems.push('<div class="hardware-item"><strong>GPU · '+escapeHtml(g.vendor||"GPU")+'</strong>'+escapeHtml(g.name||"Não identificada")+'<br>VRAM: '+escapeHtml(formatBytes(g.vram_bytes))+' · Driver: '+escapeHtml(g.driver||"não informado")+'</div>'));
-  disks.forEach(d=>hardwareItems.push('<div class="hardware-item"><strong>Disco · '+escapeHtml(d.path||d.name)+'</strong>'+escapeHtml(d.model||"Modelo não informado")+'<br>'+escapeHtml(formatBytes(d.size_bytes))+' · '+escapeHtml(d.transport||"interface desconhecida")+'</div>'));
-  $("hardwareResults").innerHTML=hardwareItems.join("");
+  hardwareItems.push(['CPU',(cpu.name||"Não identificada")+" · "+(cpu.logical_threads||0)+" threads · "+(cpu.architecture||"")]);
+  hardwareItems.push(['Memória RAM',formatBytes(mem.total_bytes)+" total · "+formatBytes(mem.available_bytes)+" disponível"]);
+  gpus.forEach((g,i)=>hardwareItems.push(['GPU '+(i+1),(g.name||"GPU não identificada")+" · "+(g.vendor||"")+' · VRAM '+formatBytes(g.vram_bytes)+' · '+(g.driver||"driver não informado")]));
+  disks.forEach(d=>hardwareItems.push(['Disco · '+(d.path||d.name),(d.model||"Modelo não informado")+" · "+formatBytes(d.size_bytes)+" · "+(d.transport||"interface desconhecida")]));
+  $("hardwareResults").innerHTML=hardwareItems.map(([label,value])=>'<div class="hardware-item"><strong>'+escapeHtml(label)+'</strong><span>'+escapeHtml(value)+'</span></div>').join("");
   const libs=data.python_libraries||[];
-  $("libraryResults").innerHTML=libs.length?libs.map(l=>'<span class="chip">'+escapeHtml(l.name||l.module)+'</span>').join(""):'<span class="hint">Nenhuma biblioteca da lista monitorada detectada no Python do agente.</span>';
-  const warnings=data.warnings||[];
-  $("inventoryWarnings").textContent=warnings.join(" ");
+  $("librarySummary").textContent=libs.length+" detectadas";
+  $("libraryResults").innerHTML=libs.length?libs.map(l=>'<span class="chip">'+escapeHtml(l.name||l.module)+'</span>').join(""):'<span class="muted">Nenhuma biblioteca monitorada encontrada.</span>';
+  $("inventoryWarnings").textContent=(data.warnings||[]).join(" ");
   $("inventorySection").hidden=false;
   renderExecutors(executors);
   summary.textContent=executors.length+" executores · "+models.length+" modelos";
-  state.textContent="Inventário concluído. Nenhum dado foi enviado para um servidor externo.";
+  state.textContent="Inventário concluído localmente.";
 }
 function renderExecutors(items){
-  if(!items.length){results.innerHTML='<div class="empty">Nenhum executor conhecido foi identificado. Os modelos encontrados podem estar armazenados sem um executor instalado.</div>';return;}
+  if(!items.length){results.innerHTML='<div class="empty">Nenhum executor conhecido foi identificado.</div>';return;}
   results.innerHTML=items.map(item=>{
     const label=item.running?"API ativa":item.installed?"Instalado":"Detectado";
-    const cls=item.running?"ok":"warn";
     const models=item.models||[];
-    const list=models.length?'<div class="chips">'+models.map(m=>'<span class="chip">'+escapeHtml(m.name)+'</span>').join("")+'</div>':'';
-    return '<article class="card"><div class="card-top"><div class="product"><span class="icon">'+escapeHtml(item.name.slice(0,2).toUpperCase())+'</span><div><h3>'+escapeHtml(item.name)+'</h3><p>'+escapeHtml(item.version||item.binary||"Executor reconhecido")+'</p></div></div><span class="status '+cls+'"><span class="dot"></span>'+label+'</span></div><div class="detail">'+escapeHtml(item.models_count||0)+' modelos associados'+(item.flatpak?' · Flatpak':'')+'</div>'+list+'</article>';
+    const modelLine=models.length?'<div class="chips">'+models.map(m=>'<span class="chip">'+escapeHtml(m.name)+'</span>').join("")+'</div>':'';
+    return '<article class="runtime"><div><div class="runtime-name">'+escapeHtml(item.name)+'</div><div class="runtime-meta">'+escapeHtml(item.version||item.binary||"Executor reconhecido")+'</div></div><div class="runtime-right"><span class="status '+(item.running?"ok":"")+'">'+label+'</span><div class="runtime-count">'+escapeHtml(item.models_count||0)+' modelos</div></div></article>'+modelLine;
   }).join("");
 }
 function renderDirect(items){
-  results.innerHTML=items.map(({service,online,models,error})=>'<article class="card"><div class="card-top"><div class="product"><span class="icon">'+escapeHtml(service.initial)+'</span><div><h3>'+escapeHtml(service.name)+'</h3><p>'+escapeHtml(service.description)+'</p></div></div><span class="status '+(online?'ok':'')+'"><span class="dot"></span>'+(online?'API acessível':'Não detectado')+'</span></div><div class="detail">'+(online?escapeHtml(models.length+' modelos informados'):escapeHtml(error+'. Pode estar desligado ou bloqueado por CORS/permissões do navegador.'))+'</div>'+(models.length?'<div class="chips">'+models.map(m=>'<span class="chip">'+escapeHtml(m.name)+(m.size?' · '+escapeHtml(m.size):'')+'</span>').join('')+'</div>':'')+'</article>').join("");
+  results.innerHTML=items.map(({service,online,models,error})=>{
+    const label=online?"API acessível":"Não detectado";
+    const line=models.length?'<div class="chips">'+models.map(m=>'<span class="chip">'+escapeHtml(m.name)+'</span>').join("")+'</div>':'';
+    return '<article class="runtime"><div><div class="runtime-name">'+escapeHtml(service.name)+'</div><div class="runtime-meta">'+escapeHtml(online?service.endpoint:error)+'</div></div><span class="status '+(online?"ok":"")+'">'+label+'</span></article>'+line;
+  }).join("");
+}
+function renderAgentUnavailable(error){
+  $("agentSummary").textContent="Não conectado";
+  $("agentPanel").innerHTML='<div class="agent-main"><span class="agent-symbol">A</span><div class="agent-text"><strong>IAlocal Agent</strong><small>'+escapeHtml(error.message||"Não foi possível conectar")+'</small></div></div><span class="status warn">Desconectado</span>';
 }
 async function runScan(){
-  scanButton.disabled=true;$ ("clearButton").disabled=true;
-  state.textContent="Tentando conectar ao agente local…";
+  scanButton.disabled=true;$("clearButton").disabled=true;
+  state.textContent="Conectando ao agente local…";
   try{
     const inventory=await inspectAgent();
+    $("installDetails").open=false;
     renderAgentConnected(inventory);
   }catch(agentError){
-    $("agentSummary").textContent="Agente não acessível";
-    $("agentPanel").className="agent-panel install";
-    $("agentPanel").innerHTML='<div class="agent-row"><div class="agent-title"><span class="agent-mark">A</span><div><h3>IAlocal Agent</h3><div class="hint">Não foi possível estabelecer conexão local</div></div></div><span class="status warn"><span class="dot"></span> Não conectado</span></div><p class="agent-copy">Para fazer o inventário completo, instale e inicie o agente. Se ele já estiver instalado, confira se o serviço está ativo e permita o acesso à rede local/loopback nas configurações do navegador. Detalhe: '+escapeHtml(agentError.message||"conexão bloqueada")+'</p><div class="install-row"><code class="command">'+escapeHtml(INSTALL_COMMAND)+'</code><button id="copyInstall" class="secondary" type="button">Copiar instalação</button><a class="small-link" href="https://github.com/kaio2571/IAlocal/tree/main/agent" target="_blank" rel="noopener">Ver instruções</a></div>';
-    bindCopyButton();
-    state.textContent="Agente indisponível. Tentando detectar apenas APIs de executores ativos…";
+    renderAgentUnavailable(agentError);
+    state.textContent="Agente indisponível. Verificando APIs de executores ativos…";
     const scanned=await Promise.all(checks.map(inspectDirect));renderDirect(scanned);
     const online=scanned.filter(x=>x.online).length,modelCount=scanned.reduce((sum,x)=>sum+x.models.length,0);
-    summary.textContent=online+" de "+checks.length+" APIs acessíveis · "+modelCount+" modelos listados";
-    state.textContent="Verificação limitada concluída. Instale o agente para examinar modelos em disco e hardware.";
+    summary.textContent=online+" de "+checks.length+" APIs · "+modelCount+" modelos";
+    state.textContent="Verificação limitada. Instale o agente para examinar modelos em disco e hardware.";
     $("inventorySection").hidden=true;
   }finally{scanButton.disabled=false;$("clearButton").disabled=false;}
 }
-function bindCopyButton(){const button=$("copyInstall");if(button)button.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(INSTALL_COMMAND);button.textContent="Comando copiado";}catch{button.textContent="Copie o comando manualmente";}});}
+async function copyInstall(){
+  const button=$("copyInstall");
+  try{await navigator.clipboard.writeText(INSTALL_COMMAND);button.textContent="Copiado";}catch{button.textContent="Copie manualmente";}
+}
 function clearResults(){
   $("agentSummary").textContent="Aguardando verificação";
-  $("agentPanel").className="agent-panel";
-  $("agentPanel").innerHTML='<div class="agent-row"><div class="agent-title"><span class="agent-mark">A</span><div><h3>IAlocal Agent</h3><div class="hint">Componente local de inventário</div></div></div><span class="status"><span class="dot"></span> Ainda não verificado</span></div><p class="agent-copy">Para identificar modelos que estão apenas armazenados no disco, executores instalados e hardware, instale o agente local. A primeira versão oferece suporte a Linux com systemd e Python 3.10 ou superior.</p><div class="install-row"><code class="command">'+escapeHtml(INSTALL_COMMAND)+'</code><button id="copyInstall" class="secondary" type="button">Copiar instalação</button><a class="small-link" href="https://github.com/kaio2571/IAlocal/tree/main/agent" target="_blank" rel="noopener">Ver código e instruções</a></div>';
-  bindCopyButton();$("inventorySection").hidden=true;results.innerHTML='<div class="empty">O inventário dos executores aparecerá aqui após a verificação.</div>';
-  summary.textContent="Nenhuma verificação executada";state.textContent="Resultados removidos. Nenhum dado foi salvo.";
+  $("agentPanel").innerHTML='<div class="agent-main"><span class="agent-symbol">A</span><div class="agent-text"><strong>IAlocal Agent</strong><small>Componente local de inventário</small></div></div><span class="status">Não verificado</span>';
+  $("inventorySection").hidden=true;
+  results.innerHTML='<div class="empty">Os executores identificados aparecerão aqui após a análise.</div>';
+  summary.textContent="Nenhuma verificação";state.textContent="Resultados limpos. Nenhum dado foi salvo.";
 }
 scanButton.addEventListener("click",runScan);
 $("clearButton").addEventListener("click",clearResults);
-bindCopyButton();
+$("copyInstall").addEventListener("click",copyInstall);
 </script>
 </body>
 </html>

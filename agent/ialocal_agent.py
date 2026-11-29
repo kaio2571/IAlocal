@@ -205,10 +205,10 @@ def _ollama_roots() -> list[Path]:
     if configured:
         candidates.append(Path(configured).expanduser())
     candidates.extend([
+        Path("/mnt/AILocal/AI/Executors/Ollama/models"),
         home / ".ollama" / "models",
         home / ".local" / "share" / "ollama" / "models",
         home / "AI" / "Executors" / "Ollama" / "models",
-        Path("/mnt/AILocal/AI/Executors/Ollama/models"),
     ])
     unique: list[Path] = []
     for path in candidates:
@@ -276,8 +276,8 @@ def _huggingface_models() -> list[dict[str, Any]]:
     if os.environ.get("HF_HUB_CACHE"):
         candidates.append(Path(os.environ["HF_HUB_CACHE"]).expanduser())
     candidates.extend([
-        home / ".cache" / "huggingface" / "hub",
         Path("/mnt/AILocal/AI/Caches/HuggingFace/hub"),
+        home / ".cache" / "huggingface" / "hub",
     ])
     found: list[dict[str, Any]] = []
     seen: set[Path] = set()
@@ -308,11 +308,12 @@ def _huggingface_models() -> list[dict[str, Any]]:
 def _other_model_files() -> list[dict[str, Any]]:
     home = Path.home()
     roots = [
+        Path("/mnt/AILocal/AI/Memory/AI-Memory/models"),
+        Path("/mnt/AILocal/AI/Models"),
+        Path("/mnt/AILocal/AI/Embeddings"),
         home / "Models", home / "models", home / "AI" / "Models", home / "AI" / "models",
         home / "Documents" / "AI" / "models", home / ".cache" / "lm-studio" / "models",
         home / ".lmstudio" / "models", home / ".local" / "share" / "ai-memory" / "models",
-        Path("/mnt/AILocal/AI/Memory/AI-Memory/models"), Path("/mnt/AILocal/AI/Models"),
-        Path("/mnt/AILocal/AI/Embeddings"),
     ]
     found: list[dict[str, Any]] = []
     seen: set[Path] = set()
@@ -342,7 +343,8 @@ def _other_model_files() -> list[dict[str, Any]]:
                 except OSError:
                     size = 0
                 found.append({"name": filename, "size_bytes": size, "family": "File model",
-                              "quantization": "", "source": "model-file", "path": str(path)})
+                              "quantization": "", "source": "model-file", "path": str(path),
+                              "relative_path": path.relative_to(root).as_posix()})
     return found
 
 
@@ -416,12 +418,52 @@ def _executors(ollama_models: list[dict[str, Any]], ollama_api_online: bool,
     return found
 
 
+def _deduplicate_models(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse multiple storage copies into one logical model while retaining locations."""
+    grouped: dict[tuple[str, ...], dict[str, Any]] = {}
+    for model in items:
+        source = str(model.get("source") or "")
+        name = str(model.get("name") or "Unknown").strip()
+        path = str(model.get("path") or "")
+        size = int(model.get("size_bytes") or 0)
+
+        if source.startswith("ollama-"):
+            identity = ("ollama", name.casefold())
+        elif source == "huggingface-cache":
+            identity = ("huggingface", name.casefold())
+        elif source == "model-file":
+            relative_path = str(model.get("relative_path") or name).casefold()
+            identity = ("model-file", relative_path, str(size))
+        else:
+            identity = (source, name.casefold(), path)
+
+        existing = grouped.get(identity)
+        if existing is None:
+            entry = dict(model)
+            entry["locations"] = [path] if path else []
+            grouped[identity] = entry
+            continue
+
+        locations = existing.setdefault("locations", [])
+        if path and path not in locations:
+            locations.append(path)
+        if size > int(existing.get("size_bytes") or 0):
+            existing["size_bytes"] = size
+        if source.endswith("-api") and not str(existing.get("source", "")).endswith("-api"):
+            existing.update({key: value for key, value in model.items() if key != "path"})
+            if path and path not in locations:
+                locations.append(path)
+
+    return list(grouped.values())
+
+
 def collect_inventory() -> dict[str, Any]:
     ollama_roots = _ollama_roots()
     ollama_models, ollama_online = _ollama_api()
     if not ollama_models:
         for root in ollama_roots:
             ollama_models.extend(_ollama_manifest_models(root))
+    ollama_models = _deduplicate_models(ollama_models)
     hf_models = _huggingface_models()
     other_models = _other_model_files()
     flatpak_apps = _installed_flatpak_apps()
@@ -429,13 +471,7 @@ def collect_inventory() -> dict[str, Any]:
     gpus = _gpu_info()
     disks = _disk_info()
     executors = _executors(ollama_models, ollama_online, flatpak_apps)
-    all_models: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
-    for model in ollama_models + hf_models + other_models:
-        key = (str(model.get("name", "")), str(model.get("path", "")))
-        if key not in seen:
-            seen.add(key)
-            all_models.append(model)
+    all_models = _deduplicate_models(ollama_models + hf_models + other_models)
 
     os_info = {"system": platform.system(), "release": platform.release(),
                "distribution": "", "machine": platform.machine()}

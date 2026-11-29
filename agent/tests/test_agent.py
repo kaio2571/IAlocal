@@ -43,6 +43,29 @@ class UtilityTests(unittest.TestCase):
             models = agent._ollama_manifest_models(root)
             self.assertEqual(models[0]["name"], "example:latest")
 
+    def test_duplicate_ollama_and_huggingface_copies_are_grouped(self):
+        models = agent._deduplicate_models([
+            {"name": "qwen3.5:9b", "size_bytes": 100, "source": "ollama-manifest", "path": "/mnt/AI/ollama"},
+            {"name": "qwen3.5:9b", "size_bytes": 100, "source": "ollama-manifest", "path": "/home/user/.ollama"},
+            {"name": "org/model", "size_bytes": 50, "source": "huggingface-cache", "path": "/mnt/AI/hf"},
+            {"name": "org/model", "size_bytes": 50, "source": "huggingface-cache", "path": "/home/user/.cache/huggingface"},
+        ])
+        self.assertEqual(len(models), 2)
+        self.assertEqual(len(models[0]["locations"]), 2)
+        self.assertEqual(len(models[1]["locations"]), 2)
+
+    def test_duplicate_model_files_are_grouped_by_relative_path_and_size(self):
+        models = agent._deduplicate_models([
+            {"name": "model.safetensors", "size_bytes": 1024, "source": "model-file",
+             "path": "/mnt/AI/Memory/models/all-MiniLM-L6-v2/model.safetensors",
+             "relative_path": "all-MiniLM-L6-v2/model.safetensors"},
+            {"name": "model.safetensors", "size_bytes": 1024, "source": "model-file",
+             "path": "/home/user/.local/share/ai-memory/models/all-MiniLM-L6-v2/model.safetensors",
+             "relative_path": "all-MiniLM-L6-v2/model.safetensors"},
+        ])
+        self.assertEqual(len(models), 1)
+        self.assertEqual(len(models[0]["locations"]), 2)
+
 
 class HttpSecurityTests(unittest.TestCase):
     @classmethod
