@@ -58,12 +58,12 @@ if [[ -n "$SYSTEM_LOAD" && "$SYSTEM_LOAD" != "not-found" ]]; then
     fi
   fi
 elif [[ -n "$USER_LOAD" && "$USER_LOAD" != "not-found" ]]; then
-  OLLAMA_MANAGER="user"
+  OLLAMA_MANAGER="user-existing"
 else
-  OLLAMA_MANAGER="user"
+  OLLAMA_MANAGER="user-new"
 fi
 
-if [[ "$OLLAMA_MANAGER" == "user" ]]; then
+if [[ "$OLLAMA_MANAGER" == "user-new" ]]; then
   # Prefer an explicitly configured store, then a populated IAlocal SSD store.
   # Otherwise keep the user's current Ollama store to avoid moving any weights.
   if [[ -n "$REQUESTED_MODEL_DIR" ]]; then
@@ -77,7 +77,66 @@ if [[ "$OLLAMA_MANAGER" == "user" ]]; then
   fi
 
   case "$MODEL_DIR" in
-    *'"'*|*'\'*|*$'\n'*) fail "O caminho de modelos contém caracteres não suportados pelo arquivo systemd: $MODEL_DIR" ;;
+    *'"'*|*'\'*|*
+
+log "Instalando o IAlocal Agent."
+mkdir -p "$APP_DIR" "$SERVICE_DIR"
+TMP_AGENT="$(mktemp "$APP_DIR/agent.XXXXXX")"
+trap 'rm -f "$TMP_AGENT"' EXIT
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/ialocal_agent.py" -o "$TMP_AGENT"
+python3 -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$TMP_AGENT"
+install -m 0644 "$TMP_AGENT" "$AGENT_FILE"
+
+cat > "$AGENT_SERVICE" <<EOF
+[Unit]
+Description=IAlocal local computer and runtime agent
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=$(command -v python3) $AGENT_FILE --serve
+Restart=on-failure
+RestartSec=3
+Environment=PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=-/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
+EOF
+
+systemctl --user daemon-reload
+systemctl --user enable ialocal-agent.service
+if systemctl --user is-active --quiet ialocal-agent.service; then
+  systemctl --user restart ialocal-agent.service
+else
+  systemctl --user start ialocal-agent.service
+fi
+sleep 1
+systemctl --user is-active --quiet ialocal-agent.service || {
+  systemctl --user status ialocal-agent.service --no-pager || true
+  journalctl --user -u ialocal-agent.service -n 40 --no-pager || true
+  fail "O IAlocal Agent não iniciou."
+}
+
+printf '\n[OK] IAlocal preparado.\n'
+printf 'Ollama: %s\n' "$OLLAMA_BIN"
+printf 'Gerenciador Ollama: %s\n' "$OLLAMA_MANAGER"
+if [[ "$OLLAMA_MANAGER" == "user" ]]; then printf 'Modelos: %s\n' "$MODEL_DIR"; fi
+printf 'Agent: systemctl --user status ialocal-agent.service\n'
+printf 'Runtime: systemctl --user status ollama.service (quando gerenciado pelo usuário)\n'
+printf '\nAbra https://kaio2571.github.io/IAlocal/pages/setup.html para verificar e controlar o ambiente.\n'
+\n'*) fail "O caminho de modelos contém caracteres não suportados pelo arquivo systemd: $MODEL_DIR" ;;
   esac
   mkdir -p "$MODEL_DIR" "$HOME/.ollama" "$SERVICE_DIR"
 
@@ -105,19 +164,17 @@ WantedBy=default.target
 EOF
 
   systemctl --user daemon-reload
+elif [[ "$OLLAMA_MANAGER" == "user-existing" ]]; then
+  log "Preservando a unidade ollama.service existente no systemd do usuário."
+  MODEL_DIR="(configuração existente)"
+fi
+
+if [[ "$OLLAMA_MANAGER" == user* ]]; then
   systemctl --user enable ollama.service
 
-  # Do not terminate a manually started Ollama process. If it already owns
-  # port 11434, leave it running and let systemd start the unit next login.
-  if [[ -n "$USER_LOAD" && "$USER_LOAD" != "not-found" ]]; then
-    systemctl --user restart ollama.service || {
-      systemctl --user status ollama.service --no-pager || true
-      journalctl --user -u ollama.service -n 35 --no-pager || true
-      fail "O serviço do Ollama não reiniciou."
-    }
-  elif curl --silent --fail --max-time 1 http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
-    log "Ollama já está respondendo por outro processo. O processo atual será preservado."
-    log "A inicialização automática pelo systemd estará habilitada para os próximos logins."
+  # Never stop or restart a runtime that is already answering requests.
+  if curl --silent --fail --max-time 1 http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+    log "Ollama já está respondendo. O processo atual será preservado."
   else
     systemctl --user start ollama.service || {
       systemctl --user status ollama.service --no-pager || true
