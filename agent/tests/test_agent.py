@@ -217,7 +217,7 @@ class OllamaChatTests(unittest.TestCase):
         sent = json.loads(request.data.decode("utf-8"))
         self.assertEqual(sent["format"], agent.FILE_OUTPUT_SCHEMA)
         self.assertEqual(sent["options"]["temperature"], 0.1)
-        self.assertEqual(sent["options"]["num_predict"], 8192)
+        self.assertEqual(sent["options"]["num_predict"], -1)
         self.assertIsNone(opener.open.call_args.kwargs["timeout"])
         self.assertEqual(result["file_count"], 2)
         self.assertEqual(result["files"][0]["filename"], "calculadora.html")
@@ -246,6 +246,34 @@ class OllamaChatTests(unittest.TestCase):
                     agent.ollama_chat_files("qwen3.5:9b", [
                         {"role": "user", "content": "crie um arquivo"}
                     ])
+
+    def test_chat_stream_forwards_real_chunks_and_final_metrics(self):
+        class FakeResponse:
+            def __init__(self):
+                self.lines = [
+                    b'{"message":{"role":"assistant","content":"Ola"},"done":false}\\n',
+                    b'{"message":{"role":"assistant","content":" mundo"},"done":false}\\n',
+                    b'{"done":true,"eval_count":2,"prompt_eval_count":9,"total_duration":1234}\\n',
+                ]
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self): return self.lines.pop(0) if self.lines else b""
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        chunks = []
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat("qwen3.5:9b", [
+                {"role": "user", "content": "Olá"},
+            ], on_chunk=lambda chunk, metadata: chunks.append((chunk, metadata)))
+        sent = json.loads(opener.open.call_args.args[0].data.decode("utf-8"))
+        self.assertTrue(sent["stream"])
+        self.assertEqual(chunks[0][0], "Ola")
+        self.assertEqual(chunks[1][0], " mundo")
+        self.assertEqual(chunks[-1][1]["eval_count"], 2)
+        self.assertEqual(result["content"], "Ola mundo")
+        self.assertEqual(result["eval_count"], 2)
 
     def test_chat_forwards_only_bounded_messages_to_ollama(self):
         class FakeResponse:
