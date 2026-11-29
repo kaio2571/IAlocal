@@ -466,6 +466,7 @@ function loadChatState(){
     if(parsed&&Array.isArray(parsed.messages)){
       const messages=parsed.messages.filter(item=>item&&["user","assistant"].includes(item.role)&&typeof item.content==="string").slice(-40).map(item=>{
         const normalized={role:item.role,content:item.content,model:item.model||"",eval_count:Number(item.eval_count)||0};
+      if(Array.isArray(item.activity))normalized.activity=item.activity.filter(step=>step&&typeof step.label==="string").slice(-12).map(step=>({label:step.label,detail:String(step.detail||""),kind:step.kind==="done"?"done":step.kind==="error"?"error":"active"}));
         if(item.role==="assistant"&&Array.isArray(item.files)){
           const files=item.files.filter(file=>file&&typeof file.filename==="string"&&typeof file.language==="string"&&typeof file.content==="string").slice(0,12);
           const total=files.reduce((sum,file)=>sum+file.content.length,0);
@@ -1124,6 +1125,43 @@ function setupChat(){
     finally{runtimeStopButton.disabled=false;}
   });
   const markdownRenderer=createChatMarkdownRenderer();
+  let cognitiveEvents=[],cognitivePanel=null,cognitiveCurrent="";
+  function renderCognitivePanel(){
+    if(!cognitivePanel)return;
+    const list=cognitivePanel.querySelector(".chat-cognitive-steps");
+    list.replaceChildren();
+    cognitiveEvents.slice(-12).forEach(step=>{
+      const item=document.createElement("li");item.className="chat-cognitive-step is-"+step.kind;
+      const label=document.createElement("strong");label.textContent=step.label;item.appendChild(label);
+      if(step.detail){const detail=document.createElement("span");detail.textContent=step.detail;item.appendChild(detail);}
+      list.appendChild(item);
+    });
+    const latest=cognitiveEvents[cognitiveEvents.length-1],state=cognitivePanel.querySelector(".chat-cognitive-state");
+    if(state&&latest)state.textContent=latest.kind==="done"?"Concluído":latest.kind==="error"?"Interrompido":"Em andamento";
+  }
+  function beginCognitivePanel(){
+    cognitiveEvents=[];cognitiveCurrent="";
+    const article=document.createElement("article");article.className="chat-cognitive-panel";
+    const details=document.createElement("details");details.open=true;
+    const summary=document.createElement("summary");
+    const heading=document.createElement("span");heading.className="chat-cognitive-heading";heading.textContent="Atividade do modelo";
+    const state=document.createElement("span");state.className="chat-cognitive-state";state.textContent="Iniciando";
+    summary.append(heading,state);
+    const list=document.createElement("ol");list.className="chat-cognitive-steps";
+    details.append(summary,list);article.appendChild(details);messagesNode.appendChild(article);cognitivePanel=article;
+    messagesNode.scrollTop=messagesNode.scrollHeight;
+    setCognitiveStatus("Preparando solicitação","Validando a mensagem e selecionando o modelo local.","active");
+  }
+  function setCognitiveStatus(label,detail="",kind="active"){
+    if(!cognitivePanel)return;
+    const key=label+"|"+detail;if(key===cognitiveCurrent&&kind==="active")return;
+    cognitiveCurrent=key;cognitiveEvents.push({label,detail,kind});cognitiveEvents=cognitiveEvents.slice(-12);
+    renderCognitivePanel();messagesNode.scrollTop=messagesNode.scrollHeight;
+  }
+  function finishCognitivePanel(label,detail="",kind="done"){
+    setCognitiveStatus(label,detail,kind);
+    if(cognitivePanel){const details=cognitivePanel.querySelector("details");if(details)details.open=false;}
+  }
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
@@ -1192,6 +1230,16 @@ function setupChat(){
         renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
       }
       article.appendChild(meta);
+      if(item.role==="assistant"&&Array.isArray(item.activity)&&item.activity.length){
+        const activity=document.createElement("section");activity.className="chat-cognitive-panel chat-cognitive-history";
+        const details=document.createElement("details"),summary=document.createElement("summary");
+        const heading=document.createElement("span");heading.className="chat-cognitive-heading";heading.textContent="Atividade do modelo";
+        const state=document.createElement("span");state.className="chat-cognitive-state";state.textContent="Histórico";
+        summary.append(heading,state);
+        const list=document.createElement("ol");list.className="chat-cognitive-steps";
+        item.activity.forEach(step=>{const li=document.createElement("li");li.className="chat-cognitive-step is-"+step.kind;const strong=document.createElement("strong");strong.textContent=step.label;li.appendChild(strong);if(step.detail){const span=document.createElement("span");span.textContent=step.detail;li.appendChild(span);}list.appendChild(li);});
+        details.append(summary,list);activity.appendChild(details);article.appendChild(activity);
+      }
       if(item.role==="assistant"&&typeof item.thinking==="string"&&item.thinking.trim()){
         const details=document.createElement("details");
         details.className="chat-thinking-details";
@@ -1298,6 +1346,7 @@ function setupChat(){
     busy=true;generationController=new AbortController();cancelGenerationButton.hidden=false;
     updateSendState();sendLabel.textContent="Gerando…";
     const fileRequested=isChatFileCreationRequest(content);
+    beginCognitivePanel();
     setThinking(true,fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
     setNotice(fileRequested
       ?"Preparando uma geração estruturada de arquivos no Ollama local…"
@@ -1398,10 +1447,11 @@ function setupChat(){
           body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content})),think:thinkEnabled})
         });
         const result=await readEventStream(response,event=>{
-          if(event.type==="status")setThinking(true,event.message||"Preparando a geração estruturada…");
+          if(event.type==="status"){setThinking(true,event.message||"Preparando a geração estruturada…");setCognitiveStatus("Processamento local",event.message||"Etapa operacional do agente.","active");}
           if(event.type==="progress"){
             streamedChars=Number(event.received_chars||0);
             setThinking(true,"Recebendo a estrutura dos arquivos · "+streamedChars.toLocaleString("pt-BR")+" caracteres");
+            setCognitiveStatus("Recebendo arquivos",streamedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama.","active");
             setNotice("Ollama está produzindo a estrutura dos arquivos. O conteúdo será validado antes de aparecer.");
           }
         });
@@ -1411,6 +1461,7 @@ function setupChat(){
           typeof file.content==="string"&&file.content.trim()
         );
         if(files.length!==result.files.length)throw new Error("Um dos arquivos retornados veio sem conteúdo.");
+        setCognitiveStatus("Validando arquivos","Conferindo a estrutura e os resultados da validação estática.","active");
         const assistant={
           role:"assistant",
           content:result.summary||String(files.length)+" arquivo(s) gerado(s).",
@@ -1419,15 +1470,18 @@ function setupChat(){
           model:selected.name,
           eval_count:result.eval_count||0,
           thinking:result.thinking||"",
-          validation:result.validation||null
+          validation:result.validation||null,
+          activity:[...cognitiveEvents,{label:"Geração concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)
         };
         state.messages.push(assistant);
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
         const validation=result.validation||{};
         const validationText=validation.status==="failed"?"Validação encontrou erros":validation.status==="passed_with_warnings"?"Validação encontrou pontos de atenção":"Verificações estáticas aprovadas";
+        finishCognitivePanel("Geração concluída",files.length+" arquivo(s) · "+validationText+".","done");
         setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+validationText+" · "+(result.eval_count||0)+" tokens.");
       }else{
         setThinking(true,"O modelo está elaborando sua resposta…");
+        setCognitiveStatus("Enviando ao Ollama","Solicitação encaminhada ao runtime local.","active");
         setNotice("Solicitação enviada ao Ollama. Aguardando a resposta do modelo…");
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
         const response=await fetch(CHAT_STREAM_URL,{
@@ -1448,7 +1502,7 @@ function setupChat(){
           messagesNode.appendChild(liveArticle);
         }
         const result=await readEventStream(response,event=>{
-          if(event.type==="status"){setThinking(true,event.message||"Ollama está iniciando a geração…");return;}
+          if(event.type==="status"){setThinking(true,event.message||"Ollama está iniciando a geração…");setCognitiveStatus("Processamento local",event.message||"Ollama iniciou a solicitação.","active");return;}
           if(event.type==="thinking"){
             ensureLiveArticle();
             if(!liveThinkingDetails){
@@ -1463,9 +1517,11 @@ function setupChat(){
             }
             liveThinkingContent.textContent+=(event.content||"");
             messagesNode.scrollTop=messagesNode.scrollHeight;
+            setCognitiveStatus("Raciocínio do modelo","Ollama está transmitindo metadados do canal de pensamento.","active");
             setThinking(true,"O modelo está elaborando o raciocínio…");
           }
           if(event.type==="delta"){
+            setCognitiveStatus("Gerando resposta","Recebendo conteúdo em fluxo contínuo do modelo local.","active");
             setThinking(false);
             ensureLiveArticle();
             if(!liveBubble){
@@ -1483,11 +1539,14 @@ function setupChat(){
           }
         });
         if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
-        state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,eval_count:result.eval_count||0});
+        state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,eval_count:result.eval_count||0,
+          activity:[...cognitiveEvents,{label:"Resposta concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)});
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
+        finishCognitivePanel("Resposta concluída",(result.eval_count||0)+" tokens gerados.","done");
         setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
       }
     }catch(error){
+      finishCognitivePanel(error.name==="AbortError"?"Geração cancelada":"Falha no processamento",error.message||"A solicitação foi interrompida.","error");
       setThinking(false);
       state.messages.pop();saveChatState(state);renderMessages();input.value=content;
       setNotice(error.name==="AbortError"?"Geração cancelada. O processamento foi interrompido.":"Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
