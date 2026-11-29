@@ -412,6 +412,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-main-column .chat-generated-files{margin:12px 0}
 .chat-main-column .chat-message-generated-files{max-width:100%;width:100%;align-self:stretch;align-items:stretch}
 .chat-main-column .chat-message-generated-files .chat-bubble{max-width:100%;width:100%;white-space:normal}
+.chat-generated-file-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
 .chat-generated-file-select{min-height:29px;padding:0 9px;border:1px solid #555;border-radius:4px;background:#222;color:#eee;font-size:.61rem;cursor:pointer}
 .chat-generated-file-select:hover{background:#333}
 .chat-generated-file.is-active{border-color:#888}
