@@ -404,6 +404,19 @@ class LocalExecutionTests(unittest.TestCase):
         self.assertIn('"exit_code": returncode', implementation)
         self.assertNotIn('"success": result.returncode == 0', implementation)
 
+    def test_python_sandbox_has_wall_cpu_and_process_tree_limits(self):
+        import inspect
+        implementation = inspect.getsource(agent.execute_local_code)
+        for setting in ("RuntimeMaxSec=8s", "TimeoutStopSec=1s", "KillMode=control-group", "SendSIGKILL=yes", "CPUQuota=50%", "LimitCPU=5", "MemoryMax=256M"):
+            self.assertIn(setting, implementation)
+
+    def test_runtime_limit_result_is_reported_to_user(self):
+        import inspect
+        implementation = inspect.getsource(agent.execute_local_code)
+        self.assertIn('execution_limit = "cpu"', implementation)
+        self.assertIn('execution_limit = "wall_time"', implementation)
+        self.assertIn('"execution_limit": execution_limit', implementation)
+
     def test_python_execution_timeout_is_reported(self):
         import subprocess
         with tempfile.TemporaryDirectory() as runtime_dir, \
