@@ -13,6 +13,7 @@ import platform
 import importlib.util
 import re
 import selectors
+import socket
 import shutil
 import subprocess
 import sys
@@ -387,6 +388,8 @@ def ollama_chat(
         except (OSError, ValueError, json.JSONDecodeError):
             detail = ""
         raise RuntimeError("ollama_http_error" + (": " + str(detail)[:240] if detail else "")) from None
+    except socket.timeout as exc:
+        raise RuntimeError("generation_idle_timeout") from exc
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         raise ConnectionError("ollama_connection_failed") from exc
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
@@ -1752,7 +1755,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                             emit({"type": "metrics", "eval_count": int(metadata.get("eval_count") or 0),
                                   "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
                                   "total_duration_ns": int(metadata.get("total_duration") or 0)})
-                    result = ollama_chat(model, messages, on_chunk=chunk)
+                    result = ollama_chat(model, messages, timeout=90, on_chunk=chunk)
                     emit({"type": "complete", "result": result})
             except ValueError:
                 emit({"type": "error", "error": "invalid_file_request" if is_files else "invalid_chat_request"})
