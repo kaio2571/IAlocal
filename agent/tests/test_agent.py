@@ -689,7 +689,7 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
         self.assertEqual(json.loads(response_body)["content"], "Olá!")
-        chat.assert_called_once_with("qwen3.5:9b", body["messages"])
+        chat.assert_called_once_with("qwen3.5:9b", body["messages"], think=False)
 
     def test_chat_files_post_returns_structured_files(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie uma calculadora"}]}
@@ -706,7 +706,7 @@ class HttpSecurityTests(unittest.TestCase):
         result = json.loads(response_body)
         self.assertTrue(result["success"])
         self.assertEqual(result["files"][0]["filename"], "calculadora.html")
-        generate.assert_called_once_with("qwen3.5:9b", body["messages"])
+        generate.assert_called_once_with("qwen3.5:9b", body["messages"], think=False)
 
     def test_chat_files_post_returns_structured_file_objects(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "crie uma calculadora"}]}
@@ -924,6 +924,33 @@ class ArtifactValidatorTests(unittest.TestCase):
         ])
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["error_count"], 1)
+
+
+class ThinkAndGpuPowerTests(unittest.TestCase):
+    def test_ollama_chat_sends_explicit_think_mode(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({"message": {"role": "assistant", "content": "ok"}}).encode()
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "test"}], think=True)
+        sent = json.loads(opener.open.call_args.args[0].data.decode())
+        self.assertIs(sent["think"], True)
+
+    def test_gpu_power_rejects_out_of_range_values(self):
+        for value in (True, False, 0, 29, 101, "80", 80.0):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                agent.gpu_power.apply(value)
+
+    def test_gpu_power_reports_unavailable_when_no_amd_hwmon(self):
+        with mock.patch.object(agent.gpu_power, "_candidate", return_value=None):
+            result = agent.gpu_power.status()
+        self.assertFalse(result["supported"])
+        self.assertFalse(result["writable"])
 
 
 if __name__ == "__main__":
