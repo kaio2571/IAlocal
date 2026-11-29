@@ -341,6 +341,30 @@ class LocalExecutionTests(unittest.TestCase):
             self.assertTrue(any(item.startswith("--setenv=MPLBACKEND=Agg") for item in command))
             self.assertTrue(any(item.startswith("--setenv=MPLCONFIGDIR=") for item in command))
 
+    def test_targeted_patch_requires_unique_exact_matches(self):
+        source = "print('before')\\nraise ValueError('bad')\\n"
+        patched = agent._apply_targeted_python_patches(source, [{
+            "find": "raise ValueError('bad')",
+            "replace": "print('fixed')",
+        }])
+        self.assertEqual(patched, "print('before')\\nprint('fixed')\\n")
+        self.assertIsNone(agent._apply_targeted_python_patches(source, [{
+            "find": "print",
+            "replace": "pass",
+        }]))
+        self.assertIsNone(agent._apply_targeted_python_patches(source, []))
+
+    def test_targeted_repair_calls_local_model_with_error_context(self):
+        execution = {"success": False, "exit_code": 1, "output": "NameError: x"}
+        response = {"content": json.dumps({"patches": [{
+            "find": "print(x)", "replace": "print(1)"
+        }]})}
+        with mock.patch.object(agent, "ollama_chat", return_value=response) as chat:
+            result = agent.repair_python_after_error("qwen3.5:9b", "print(x)", execution)
+        self.assertTrue(result["applied"])
+        self.assertEqual(result["source"], "print(1)")
+        self.assertIn("NameError: x", chat.call_args.args[1][0]["content"])
+
     def test_python_execution_reports_nonzero_exit_without_output(self):
         with tempfile.TemporaryDirectory() as runtime_dir, \
              mock.patch.object(agent.shutil, "which", return_value="/usr/bin/systemd-run"), \
