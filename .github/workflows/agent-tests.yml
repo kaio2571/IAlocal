@@ -27,6 +27,8 @@ jobs:
         run: bash -n agent/install.sh
       - name: Validate browser JavaScript
         run: node --check assets/app.js
+      - name: Test chat math normalization
+        run: node tests/chat-math-normalization.test.cjs
       - name: Compile agent
         run: python -m py_compile agent/ialocal_agent.py
       - name: Run unit and security tests
