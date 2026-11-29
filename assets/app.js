@@ -1008,7 +1008,7 @@ function setupChat(){
         }else if(result.repair?.attempted){
           runtimeOutput.textContent+="\n\nNão foi possível aplicar uma correção pontual segura. O código original foi preservado.";
         }
-        setRuntimeStatus(result.success?"Execução concluída":result.timed_out?"Tempo limite":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
+        setRuntimeStatus(result.success?"Execução concluída":result.execution_limit==="cpu"?"Interrompido · limite de CPU":result.execution_limit==="wall_time"||result.timed_out?"Interrompido · tempo máximo":"Código retornou erro · saída "+String(result.exit_code??"desconhecida"),result.success?"ready":"error");
       }catch(error){
         runtimeOutput.textContent=error.message||"Falha ao executar Python.";
         setRuntimeStatus("Falha na execução","error");
