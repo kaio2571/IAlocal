@@ -19,3 +19,27 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
 OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+## Local chat formatting libraries
+
+The chat interface loads these version-pinned browser libraries for client-side rendering:
+
+| Library | Version | License | Purpose |
+|---|---:|---|---|
+| markdown-it | 14.3.3 | MIT | Markdown parsing |
+| highlight.js (@highlightjs/cdn-assets) | 11.12.0 | BSD License | Source-code syntax highlighting |
+| KaTeX | 0.19.1 | MIT | TeX/LaTeX math rendering |
+
+Project and license sources:
+- [markdown-it](https://github.com/markdown-it/markdown-it)
+- [highlight.js](https://github.com/highlightjs/highlight.js)
+- [KaTeX](https://github.com/KaTeX/KaTeX)
+
+These libraries execute in the browser. Chat requests are sent only to the configured local IAlocal Agent/Ollama endpoint. The libraries are fetched as static, version-pinned assets; conversation content is not submitted to their hosting CDN or to a third-party rendering API.
+
+Security configuration:
+- Markdown raw HTML is disabled.
+- Markdown image embedding is disabled to prevent model output from triggering remote image requests.
+- KaTeX runs with trust disabled, bounded expansion, and bounded size.
+- Markdown links open in a separate tab with noopener noreferrer.
