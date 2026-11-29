@@ -208,8 +208,7 @@ class OllamaChatTests(unittest.TestCase):
 
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
-        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \\
-             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat_files("qwen3.5:9b", [
                 {"role": "user", "content": "me gere uma calculadora"}
             ])
