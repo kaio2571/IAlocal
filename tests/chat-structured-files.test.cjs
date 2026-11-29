@@ -86,7 +86,7 @@ assert.ok(cssSource.includes(".chat-runtime-dock{position:sticky"));
 assert.ok(cssSource.includes(".chat-workbench{display:grid"));
 assert.ok(pageSource.includes('id="runtimeFrame"'));
 assert.ok(pageSource.includes('id="runtimeEditor"'));
-assert.ok(agentSource.includes('VERSION = "0.11.0"'));
+assert.ok(agentSource.includes('VERSION = "0.12.0"'));
 assert.ok(agentSource.includes('route == "/v1/runtime/input"'));
 assert.ok(agentSource.includes('route == "/v1/runtime/stop"'));
 assert.ok(agentSource.includes("write_runtime_input"));
