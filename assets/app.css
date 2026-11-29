@@ -299,3 +299,11 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .chat-code-toolbar{align-items:flex-start}
   .chat-code-download{min-height:34px;padding:0 9px}
 }
+
+.chat-code-preview>summary{display:flex;align-items:center;gap:7px;padding:9px 11px;color:#aaa;font-size:.66rem;cursor:pointer;list-style:none;user-select:none}
+.chat-code-preview>summary::-webkit-details-marker{display:none}
+.chat-code-preview>summary::before{content:"›";display:inline-block;color:#ddd;font-size:1rem;line-height:1;transition:transform .15s ease}
+.chat-code-preview[open]>summary{border-bottom:1px solid #303030;color:#ddd}
+.chat-code-preview[open]>summary::before{transform:rotate(90deg)}
+.chat-bubble .chat-code-preview pre{margin:0;border:0;border-radius:0}
+.chat-bubble .chat-code-preview pre code{padding:12px}
