@@ -146,3 +146,10 @@ A atualização é aplicada pelo instalador oficial. Reinicie o serviço do IAlo
 O chat usa os endpoints locais `POST /v1/chat/stream` e `POST /v1/chat/files/stream`, que encaminham o streaming JSON nativo do `/api/chat` do Ollama como eventos NDJSON ao navegador. Respostas de texto aparecem progressivamente. Na geração estruturada, a interface informa o volume de estrutura recebido sem exibir o JSON parcial; os arquivos só aparecem após a conclusão e validação do resultado.
 
 O campo `num_predict: -1` remove o teto fixo de tokens da geração de arquivos segundo a semântica do Ollama. O agente mantém limites de segurança próprios: resposta de até 8 MB, até 12 arquivos, até 1,5 MB por arquivo e até 6 MB no total. Não existe garantia de conclusão quando o modelo entra em repetição, excede contexto/memória ou o processo/runtime é encerrado. O streaming permite observar fragmentos reais recebidos, não o raciocínio interno do modelo.
+
+
+## Python runtime dependencies and diagnostics (Agent 0.9.1)
+
+The isolated Python executor uses the interpreter's system site-packages while retaining isolated mode (`-I`); it does not disable site initialization with `-S`. This permits system-installed libraries such as Matplotlib to be imported when they are installed for the agent's interpreter. User-site packages and arbitrary `PYTHONPATH` injection remain disabled. The executor sets Matplotlib's non-interactive `Agg` backend and a private writable config directory so plotting code can initialize without an X11/Wayland display. A script that calls `plt.show()` will not open a desktop window in this sandbox; save figures to a file or use a future image-artifact output capability to display them in the browser.
+
+If a Python process exits unsuccessfully without stdout/stderr, the agent returns its exit code and a diagnostic instead of an empty output. Tracebacks from missing dependencies or script errors are preserved for the user.
