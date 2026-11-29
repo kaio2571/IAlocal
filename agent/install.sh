@@ -61,6 +61,8 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
+# Explicitly allow writes only to recognized Ollama model directories.
+ReadWritePaths=-/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

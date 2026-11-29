@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -249,6 +249,189 @@ def _ollama_manifest_models(root: Path) -> list[dict[str, Any]]:
                 except (OSError, ValueError, json.JSONDecodeError):
                     continue
     return found
+
+
+
+def _manifest_model_name(file_path: Path, manifest_root: Path) -> str:
+    """Return the canonical Ollama model:tag name for a manifest path."""
+    try:
+        relative = file_path.relative_to(manifest_root).parts
+    except ValueError:
+        return ""
+    if len(relative) < 2:
+        return ""
+    model_name, tag = relative[-2], relative[-1]
+    namespace = relative[-3] if len(relative) >= 3 else "library"
+    if namespace not in {"library", "registry.ollama.ai", "ollama.com"}:
+        return f"{namespace}/{model_name}:{tag}"
+    return f"{model_name}:{tag}"
+
+
+def _manifest_digests(manifest: dict[str, Any]) -> set[str]:
+    digests: set[str] = set()
+    layers = list(manifest.get("layers") or [])
+    config = manifest.get("config")
+    if isinstance(config, dict):
+        layers.append(config)
+    for layer in layers:
+        if isinstance(layer, dict):
+            digest = str(layer.get("digest") or "")
+            if re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                digests.add(digest)
+    return digests
+
+
+def _ollama_manifests_for_model(root: Path, model_name: str) -> list[Path]:
+    matches: list[Path] = []
+    examined = 0
+    for manifest_root in (root / "manifests", root / "manifests-v2"):
+        if not manifest_root.is_dir() or manifest_root.is_symlink():
+            continue
+        for current, dirs, files in os.walk(manifest_root, followlinks=False):
+            dirs[:] = [name for name in dirs if not name.startswith(".")]
+            for filename in files:
+                examined += 1
+                if examined > 5000:
+                    return matches
+                path = Path(current) / filename
+                if not path.is_symlink() and path.is_file() and _manifest_model_name(path, manifest_root) == model_name:
+                    matches.append(path)
+    return matches
+
+
+def _remaining_ollama_digests(root: Path) -> set[str] | None:
+    """Return referenced blobs; None means the scan was incomplete, so GC must stop."""
+    references: set[str] = set()
+    examined = 0
+    for manifest_root in (root / "manifests", root / "manifests-v2"):
+        if not manifest_root.is_dir() or manifest_root.is_symlink():
+            continue
+        for current, dirs, files in os.walk(manifest_root, followlinks=False):
+            dirs[:] = [name for name in dirs if not name.startswith(".")]
+            for filename in files:
+                examined += 1
+                if examined > 10000:
+                    return None
+                path = Path(current) / filename
+                if path.is_symlink() or not path.is_file():
+                    continue
+                try:
+                    manifest = json.loads(path.read_text(encoding="utf-8"))
+                    if not isinstance(manifest, dict):
+                        return None
+                    references.update(_manifest_digests(manifest))
+                except (OSError, ValueError, json.JSONDecodeError):
+                    return None
+    return references
+
+
+def _delete_ollama_api_model(model_name: str) -> bool:
+    """Delete through the running Ollama API when that server currently lists the model."""
+    payload = _local_json_api("http://127.0.0.1:11434/api/tags")
+    if payload is None:
+        return False
+    names = {
+        str(item.get("name") or item.get("model") or "")
+        for item in payload.get("models", [])
+        if isinstance(item, dict)
+    }
+    if model_name not in names:
+        return False
+    request = urllib.request.Request(
+        "http://127.0.0.1:11434/api/delete",
+        data=json.dumps({"name": model_name}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="DELETE",
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=30) as response:
+            result = json.loads(response.read(1_000_000).decode("utf-8") or "{}")
+        if isinstance(result, dict) and result.get("error"):
+            raise RuntimeError("ollama_api_delete_failed")
+        return True
+    except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise RuntimeError("ollama_api_delete_failed") from exc
+
+
+def uninstall_ollama_model(model_name: str) -> dict[str, Any]:
+    """Remove one exact Ollama model from recognized stores, retaining shared blobs."""
+    if not isinstance(model_name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", model_name):
+        raise ValueError("invalid_model_name")
+
+    api_removed = _delete_ollama_api_model(model_name)
+    removed_manifests = 0
+    deleted_blobs = 0
+    preserved_shared_blobs = 0
+    removed_roots: list[str] = []
+
+    for root in _ollama_roots():
+        root = root.resolve()
+        matches = _ollama_manifests_for_model(root, model_name)
+        if not matches:
+            continue
+
+        candidate_digests: set[str] = set()
+        removed_here = 0
+        for manifest_path in matches:
+            try:
+                resolved = manifest_path.resolve(strict=True)
+                resolved.relative_to(root)
+                allowed_roots = {(root / "manifests").resolve(), (root / "manifests-v2").resolve()}
+                if not any(resolved.is_relative_to(allowed) for allowed in allowed_roots):
+                    continue
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(manifest, dict):
+                    candidate_digests.update(_manifest_digests(manifest))
+                manifest_path.unlink()
+                removed_here += 1
+            except (OSError, ValueError, json.JSONDecodeError):
+                continue
+
+        if removed_here:
+            removed_manifests += removed_here
+            removed_roots.append(str(root))
+            references = _remaining_ollama_digests(root)
+            if references is None:
+                preserved_shared_blobs += len(candidate_digests)
+                continue
+
+            blobs_dir = root / "blobs"
+            if not blobs_dir.is_dir() or blobs_dir.is_symlink():
+                continue
+            try:
+                safe_blobs_dir = blobs_dir.resolve(strict=True)
+                safe_blobs_dir.relative_to(root)
+            except (OSError, ValueError):
+                continue
+
+            for digest in candidate_digests:
+                if digest in references:
+                    preserved_shared_blobs += 1
+                    continue
+                blob_path = safe_blobs_dir / ("sha256-" + digest.split(":", 1)[1])
+                try:
+                    if blob_path.is_symlink() or not blob_path.is_file():
+                        continue
+                    resolved_blob = blob_path.resolve(strict=True)
+                    if resolved_blob.parent != safe_blobs_dir:
+                        continue
+                    blob_path.unlink()
+                    deleted_blobs += 1
+                except OSError:
+                    continue
+
+    if not api_removed and removed_manifests == 0:
+        raise FileNotFoundError("ollama_model_not_found")
+
+    return {
+        "model": model_name,
+        "removed_manifests": removed_manifests,
+        "deleted_blobs": deleted_blobs,
+        "preserved_shared_blobs": preserved_shared_blobs,
+        "removed_from": removed_roots,
+        "removed_by_running_ollama": api_removed,
+    }
 
 
 def _bounded_directory_size(root: Path, max_files: int = 12000, max_seconds: float = 0.6) -> tuple[int, int]:
@@ -523,8 +706,8 @@ class AgentHandler(BaseHTTPRequestHandler):
         if origin in allowed_origins():
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type")
             self.send_header("Access-Control-Max-Age", "600")
 
     def _json(self, status: int, payload: dict[str, Any], cors: bool = True) -> None:
@@ -543,9 +726,16 @@ class AgentHandler(BaseHTTPRequestHandler):
         if not self._host_allowed() or not self._origin_allowed():
             self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
             return
+        requested_method = self.headers.get("Access-Control-Request-Method", "").upper()
+        if requested_method not in {"GET", "POST"}:
+            self._json(403, {"error": "method_not_allowed"}, cors=False)
+            return
         requested = {item.strip().lower() for item in self.headers.get("Access-Control-Request-Headers", "").split(",") if item.strip()}
-        if CLIENT_HEADER.lower() not in requested:
-            self._json(403, {"error": "required_client_header_missing"}, cors=False)
+        required_headers = {CLIENT_HEADER.lower()}
+        if requested_method == "POST":
+            required_headers.add("content-type")
+        if not required_headers.issubset(requested):
+            self._json(403, {"error": "required_request_headers_missing"}, cors=False)
             return
         self.send_response(204)
         self._cors_headers()
@@ -571,7 +761,48 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not_found"})
 
     def do_POST(self) -> None:
-        self._json(405, {"error": "method_not_allowed"}, cors=False)
+        if not self._host_allowed() or not self._origin_allowed():
+            self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
+            return
+        if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE:
+            self._json(403, {"error": "client_header_required"})
+            return
+        if urlparse(self.path).path != "/v1/models/uninstall":
+            self._json(405, {"error": "method_not_allowed"})
+            return
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            self._json(415, {"error": "application_json_required"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length < 2 or length > 8192:
+            self._json(413, {"error": "invalid_request_size"})
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._json(400, {"error": "invalid_json"})
+            return
+        if not isinstance(payload, dict):
+            self._json(400, {"error": "invalid_request"})
+            return
+        model_name = payload.get("model")
+        if not isinstance(model_name, str) or payload.get("confirm_model") != model_name:
+            self._json(400, {"error": "model_confirmation_mismatch"})
+            return
+        try:
+            result = uninstall_ollama_model(model_name)
+            self._json(200, {"success": True, **result})
+        except ValueError:
+            self._json(400, {"error": "invalid_model_name"})
+        except FileNotFoundError:
+            self._json(404, {"error": "ollama_model_not_found"})
+        except RuntimeError:
+            self._json(409, {"error": "ollama_delete_failed"})
+        except Exception as exc:
+            self._json(500, {"error": "uninstall_failed", "message": type(exc).__name__})
 
     do_PUT = do_POST
     do_DELETE = do_POST
@@ -582,7 +813,7 @@ def serve() -> None:
     server = ThreadingHTTPServer((HOST, PORT), AgentHandler)
     server.daemon_threads = True
     print(f"IAlocal Agent {VERSION} listening on http://{HOST}:{PORT}", flush=True)
-    print("Read-only inventory endpoint: /v1/inventory", flush=True)
+    print("Inventory: /v1/inventory; confirmed Ollama removal: /v1/models/uninstall", flush=True)
     server.serve_forever(poll_interval=0.5)
 
 

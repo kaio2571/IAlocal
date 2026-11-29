@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve e somente de leitura para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.1.1 oferece suporte inicial a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.2.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -33,7 +33,8 @@ Depois abra o site, clique em **Examinar meu computador** e conceda a permissão
 - `GET /health`
 - `GET /v1/inventory`
 - `OPTIONS` para CORS preflight
-- Somente métodos de leitura; `POST`, `PUT`, `PATCH` e `DELETE` não são implementados.
+- `POST /v1/models/uninstall` remove um modelo Ollama pelo nome exato e exige confirmação explícita no corpo JSON.
+- Os demais métodos de alteração continuam bloqueados.
 
 O servidor exige `Origin: https://kaio2571.github.io`, `Host` local esperado e o cabeçalho `X-IAlocal-Client: web-v1`. Não habilite origens arbitrárias. Para desenvolvimento local, configure `IALOCAL_EXTRA_ORIGINS` no ambiente do serviço apenas com uma origem de confiança.
 
@@ -44,8 +45,10 @@ O navegador deve iniciar a conexão após uma ação explícita do usuário. A p
 - O agente vincula o servidor somente a `127.0.0.1`.
 - O agente não possui telemetria e não envia dados para a internet.
 - O site consulta o agente diretamente no computador; o inventário não é enviado ao GitHub Pages.
-- O agente é executado como usuário comum, com sandbox systemd (`ProtectSystem=strict`, `ProtectHome=read-only`, `NoNewPrivileges=yes`).
-- A API é somente leitura. Não há comandos remotos, terminal remoto, upload, exclusão ou alteração de configurações.
+- O agente é executado como usuário comum, com sandbox systemd (`ProtectSystem=strict`, `ProtectHome=read-only`, `NoNewPrivileges=yes`). Escrita é liberada somente para diretórios conhecidos de modelos Ollama.
+- A única ação destrutiva disponível é remover um modelo Ollama específico, após confirmação no site. Manifests correspondentes são removidos; blobs compartilhados com outros modelos são preservados.
+- A API não oferece terminal remoto, comandos arbitrários, upload ou exclusão de caminhos fornecidos pelo navegador.
+- Modelos Hugging Face e arquivos genéricos aparecem no inventário, mas não podem ser removidos pelo site nesta versão.
 - Caminhos e nomes dos modelos podem aparecer na página local; feche a página se não quiser exibi-los na tela.
 
 O cabeçalho de origem e o CORS limitam quais páginas no navegador podem ler o inventário. Isto não é uma fronteira contra malware ou outros processos que já executam sob a mesma conta do usuário.
@@ -76,4 +79,4 @@ A desinstalação remove somente o agente e a unidade systemd. Não remove model
 
 ## Estado
 
-Preview técnico. Linux é a primeira plataforma. Instaladores Windows/macOS e detecção de diretórios personalizados com configuração explícita ainda serão desenvolvidos.
+Preview técnico 0.2.0. Linux é a primeira plataforma. A remoção pelo site está limitada aos modelos Ollama encontrados nos diretórios reconhecidos. Instaladores Windows/macOS e detecção de diretórios personalizados com configuração explícita ainda serão desenvolvidos.
