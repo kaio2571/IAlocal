@@ -616,6 +616,7 @@ def ollama_chat_files(
         "summary": summary.strip()[:4000] or f"{len(files)} arquivo(s) gerado(s).",
         "files": files,
         "file_count": len(files),
+        "thinking": result.get("thinking", ""),
         "prompt_eval_count": result.get("prompt_eval_count", 0),
         "eval_count": result.get("eval_count", 0),
         "total_duration_ns": result.get("total_duration_ns", 0),
