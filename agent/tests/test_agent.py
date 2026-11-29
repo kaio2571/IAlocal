@@ -321,6 +321,9 @@ class LocalExecutionTests(unittest.TestCase):
             self.assertEqual(result["output"], "2\n")
             self.assertTrue(result["success"])
             self.assertEqual(captured["source"], "print(1 + 1)")
+            workdir_property = next(item for item in command if item.startswith("--property=WorkingDirectory="))
+            self.assertFalse(workdir_property.split("=", 2)[-1].startswith(runtime_dir))
+            self.assertTrue(workdir_property.split("=", 2)[-1].startswith(tempfile.gettempdir()))
             self.assertIn("--property=PrivateNetwork=yes", command)
             self.assertIn("--property=ProtectHome=yes", command)
             self.assertIn("--property=ProtectSystem=strict", command)
@@ -344,6 +347,15 @@ class LocalExecutionTests(unittest.TestCase):
         self.assertEqual(result["exit_code"], 1)
         self.assertIn("sem produzir stdout ou stderr", result["output"])
         self.assertIn("Código de saída: 1", result["output"])
+
+    def test_python_execution_explains_systemd_chdir_exit_200(self):
+        with tempfile.TemporaryDirectory() as runtime_dir, \
+             mock.patch.object(agent.shutil, "which", return_value="/usr/bin/systemd-run"), \
+             mock.patch.dict("os.environ", {"XDG_RUNTIME_DIR": runtime_dir}), \
+             mock.patch.object(agent.subprocess, "run", return_value=mock.Mock(returncode=200, stdout="", stderr="")):
+            result = agent.execute_local_code("python", "pass")
+        self.assertFalse(result["success"])
+        self.assertIn("status CHDIR/200", result["output"])
 
     def test_python_execution_rejects_unsupported_languages_and_large_source(self):
         with self.assertRaises(ValueError):
