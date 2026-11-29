@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.2.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.3.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -33,7 +33,10 @@ Depois abra o site, clique em **Examinar meu computador** e conceda a permissão
 - `GET /health`
 - `GET /v1/inventory`
 - `OPTIONS` para CORS preflight
-- `POST /v1/models/uninstall` remove um modelo Ollama pelo nome exato e exige confirmação explícita no corpo JSON.
+- `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
+  - Ollama: remove o modelo e blobs que não sejam compartilhados.
+  - Hugging Face: remove a pasta de cache exata do repositório selecionado.
+  - Arquivo local: remove somente o arquivo de pesos selecionado, mantendo metadados e arquivos vizinhos.
 - Os demais métodos de alteração continuam bloqueados.
 
 O servidor exige `Origin: https://kaio2571.github.io`, `Host` local esperado e o cabeçalho `X-IAlocal-Client: web-v1`. Não habilite origens arbitrárias. Para desenvolvimento local, configure `IALOCAL_EXTRA_ORIGINS` no ambiente do serviço apenas com uma origem de confiança.
@@ -45,10 +48,12 @@ O navegador deve iniciar a conexão após uma ação explícita do usuário. A p
 - O agente vincula o servidor somente a `127.0.0.1`.
 - O agente não possui telemetria e não envia dados para a internet.
 - O site consulta o agente diretamente no computador; o inventário não é enviado ao GitHub Pages.
-- O agente é executado como usuário comum, com sandbox systemd (`ProtectSystem=strict`, `ProtectHome=read-only`, `NoNewPrivileges=yes`). Escrita é liberada somente para diretórios conhecidos de modelos Ollama.
-- A única ação destrutiva disponível é remover um modelo Ollama específico, após confirmação no site. Manifests correspondentes são removidos; blobs compartilhados com outros modelos são preservados.
-- A API não oferece terminal remoto, comandos arbitrários, upload ou exclusão de caminhos fornecidos pelo navegador.
-- Modelos Hugging Face e arquivos genéricos aparecem no inventário, mas não podem ser removidos pelo site nesta versão.
+- O agente é executado como usuário comum, com sandbox systemd (`ProtectSystem=strict`, `ProtectHome=read-only`, `NoNewPrivileges=yes`). Escrita é liberada somente para raízes reconhecidas de armazenamento de modelos.
+- A remoção exige origem, identificador e confirmação compatíveis com um registro recém-coletado pelo agente.
+- Ollama: remove manifests e blobs exclusivos; blobs compartilhados são preservados.
+- Hugging Face: remove somente a pasta de cache `models--org--repo` selecionada dentro de uma raiz conhecida.
+- Arquivos genéricos: remove somente o arquivo de pesos identificado, sem aceitar caminhos do navegador; metadados e arquivos vizinhos são mantidos.
+- A API não oferece terminal remoto, comandos arbitrários, upload ou exclusão de caminhos arbitrários.
 - Caminhos e nomes dos modelos podem aparecer na página local; feche a página se não quiser exibi-los na tela.
 
 O cabeçalho de origem e o CORS limitam quais páginas no navegador podem ler o inventário. Isto não é uma fronteira contra malware ou outros processos que já executam sob a mesma conta do usuário.
@@ -79,4 +84,4 @@ A desinstalação remove somente o agente e a unidade systemd. Não remove model
 
 ## Estado
 
-Preview técnico 0.2.0. Linux é a primeira plataforma. A remoção pelo site está limitada aos modelos Ollama encontrados nos diretórios reconhecidos. Instaladores Windows/macOS e detecção de diretórios personalizados com configuração explícita ainda serão desenvolvidos.
+Preview técnico 0.2.0. Linux é a primeira plataforma. A remoção pelo site cobre Ollama, caches Hugging Face e arquivos de pesos encontrados em diretórios reconhecidos. Instaladores Windows/macOS e detecção de diretórios personalizados com configuração explícita ainda serão desenvolvidos.

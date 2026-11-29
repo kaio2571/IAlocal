@@ -76,6 +76,76 @@ class UtilityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.uninstall_ollama_model("../remove-everything")
 
+    def test_huggingface_uninstall_removes_only_selected_repo_cache(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            selected = root / "models--Systran--faster-whisper-base"
+            neighbor = root / "models--another--model"
+            (selected / "snapshots" / "abc").mkdir(parents=True)
+            (selected / "blobs").mkdir()
+            neighbor.mkdir()
+            (selected / "blobs" / "weight.bin").write_bytes(b"weights")
+            (neighbor / "keep.bin").write_bytes(b"keep")
+            record = {
+                "name": "Systran/faster-whisper-base", "source": "huggingface-cache",
+                "path": str(selected), "locations": [str(selected)],
+            }
+            with mock.patch.object(agent, "_huggingface_hub_roots", return_value=[root]):
+                result = agent.uninstall_huggingface_model(record)
+            self.assertEqual(result["removed_cache_dirs"], 1)
+            self.assertFalse(selected.exists())
+            self.assertTrue((neighbor / "keep.bin").exists())
+
+    def test_huggingface_uninstall_rejects_unsafe_repo_id(self):
+        with self.assertRaises(ValueError):
+            agent.uninstall_huggingface_model({
+                "name": "../outside", "path": "/tmp/outside", "locations": ["/tmp/outside"]
+            })
+
+    def test_model_file_uninstall_removes_only_selected_weights(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            model_dir = root / "all-MiniLM-L6-v2"
+            model_dir.mkdir()
+            weights = model_dir / "model.safetensors"
+            config = model_dir / "config.json"
+            weights.write_bytes(b"weights")
+            config.write_text("{}", encoding="utf-8")
+            record = {
+                "name": "model.safetensors", "source": "model-file",
+                "relative_path": "all-MiniLM-L6-v2/model.safetensors",
+                "path": str(weights), "locations": [str(weights)],
+            }
+            with mock.patch.object(agent, "_other_model_roots", return_value=[root]):
+                result = agent.uninstall_model_file_record(record)
+            self.assertEqual(result["removed_files"], 1)
+            self.assertFalse(weights.exists())
+            self.assertTrue(config.exists())
+            self.assertTrue(model_dir.exists())
+
+    def test_model_file_uninstall_rejects_path_traversal(self):
+        with self.assertRaises(ValueError):
+            agent.uninstall_model_file_record({
+                "relative_path": "../outside.safetensors",
+                "path": "/tmp/outside.safetensors",
+                "locations": ["/tmp/outside.safetensors"],
+            })
+
+    def test_uninstall_dispatch_requires_a_fresh_inventory_match(self):
+        fake_inventory = {"models": [{
+            "name": "Systran/faster-whisper-base", "source": "huggingface-cache",
+            "path": "/tmp/models--Systran--faster-whisper-base",
+            "locations": ["/tmp/models--Systran--faster-whisper-base"],
+        }]}
+        expected = {"model": "Systran/faster-whisper-base", "removed_cache_dirs": 1}
+        with mock.patch.object(agent, "collect_inventory", return_value=fake_inventory), \
+             mock.patch.object(agent, "uninstall_huggingface_model", return_value=expected) as remove:
+            result = agent.uninstall_detected_model(
+                "huggingface-cache", "Systran/faster-whisper-base", "Systran/faster-whisper-base"
+            )
+        self.assertEqual(result["source"], "huggingface-cache")
+        remove.assert_called_once_with(fake_inventory["models"][0])
+
     def test_duplicate_ollama_and_huggingface_copies_are_grouped(self):
         models = agent._deduplicate_models([
             {"name": "qwen3.5:9b", "size_bytes": 100, "source": "ollama-manifest", "path": "/mnt/AI/ollama"},
@@ -163,29 +233,29 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertIn("POST", headers.get("Access-Control-Allow-Methods", ""))
 
     def test_uninstall_requires_exact_confirmation(self):
-        body = {"model": "qwen3.5:9b", "confirm_model": "qwen3.5:9b"}
+        body = {"source": "ollama-manifest", "model_id": "qwen3.5:9b", "confirm_model": "qwen3.5:9b"}
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
         expected = {"model": "qwen3.5:9b", "removed_manifests": 1, "deleted_blobs": 2}
-        with mock.patch.object(agent, "uninstall_ollama_model", return_value=expected) as remove:
+        with mock.patch.object(agent, "uninstall_detected_model", return_value=expected) as remove:
             status, response_headers, response_body = self.request("POST", "/v1/models/uninstall", headers, body)
         self.assertEqual(status, 200)
         self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
         self.assertTrue(json.loads(response_body)["success"])
-        remove.assert_called_once_with("qwen3.5:9b")
+        remove.assert_called_once_with("ollama-manifest", "qwen3.5:9b", "qwen3.5:9b")
 
     def test_uninstall_rejects_confirmation_mismatch(self):
-        body = {"model": "qwen3.5:9b", "confirm_model": "different-model"}
+        body = {"source": "ollama-manifest", "model_id": "qwen3.5:9b", "confirm_model": "different-model"}
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
-        with mock.patch.object(agent, "uninstall_ollama_model") as remove:
+        with mock.patch.object(agent, "uninstall_detected_model") as remove:
             status, _, response_body = self.request("POST", "/v1/models/uninstall", headers, body)
         self.assertEqual(status, 400)
         self.assertIn(b"model_confirmation_mismatch", response_body)
         remove.assert_not_called()
 
     def test_disallowed_origin_cannot_uninstall(self):
-        body = {"model": "qwen3.5:9b", "confirm_model": "qwen3.5:9b"}
+        body = {"source": "ollama-manifest", "model_id": "qwen3.5:9b", "confirm_model": "qwen3.5:9b"}
         headers = {"Origin": "https://attacker.invalid", agent.CLIENT_HEADER: agent.CLIENT_VALUE}
-        with mock.patch.object(agent, "uninstall_ollama_model") as remove:
+        with mock.patch.object(agent, "uninstall_detected_model") as remove:
             status, _, response_body = self.request("POST", "/v1/models/uninstall", headers, body)
         self.assertEqual(status, 403)
         self.assertIn(b"origin_or_host_not_allowed", response_body)

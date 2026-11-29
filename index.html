@@ -138,7 +138,7 @@
 
     <div class="section-heading" style="margin-top:27px"><h2>Modelos</h2><span id="modelSummary" class="section-meta"></span></div>
     <ul id="modelResults" class="list"></ul>
-    <p id="uninstallScopeNote" class="uninstall-note" hidden>A remoção pelo site está disponível para modelos do Ollama. Outros arquivos permanecem apenas no inventário.</p>
+    <p id="uninstallScopeNote" class="uninstall-note" hidden>A remoção está disponível para modelos Ollama, caches Hugging Face e arquivos de pesos identificados.</p>
 
     <div class="section-heading" style="margin-top:27px"><h2>Executores</h2><span id="executorSummary" class="section-meta"></span></div>
     <div id="executorResults" class="executor-list"></div>
@@ -235,8 +235,9 @@ function renderInventory(data){
     const pathText=locations.length?locations.join("\n"):"Localização não informada";
     const copyText=locations.length>1?locations.length+" cópias":locations.length+" localização";
     const details='<details class="model-details"><summary>Detalhes</summary><p>'+escapeHtml(formatBytes(model.size_bytes))+' · '+escapeHtml(model.quantization||"Quantização não informada")+'<br>'+escapeHtml(copyText)+'<br>'+escapeHtml(pathText).replace(/\n/g,"<br>")+'</p></details>';
-    const canUninstall=String(model.source||"").startsWith("ollama");
-    const action=canUninstall?'<button class="uninstall-button" type="button" data-uninstall="'+escapeHtml(model.name)+'">Desinstalar</button>':'';
+    const canUninstall=String(model.source||"").startsWith("ollama")||model.source==="huggingface-cache"||model.source==="model-file";
+    const modelId=model.source==="model-file"?(model.relative_path||""):model.name;
+    const action=canUninstall?'<button class="uninstall-button" type="button" data-uninstall-id="'+escapeHtml(modelId)+'" data-uninstall-source="'+escapeHtml(model.source)+'" data-uninstall-label="'+escapeHtml(name)+'">Remover</button>':'';
     return '<li class="model-row"><div class="model-main"><div class="model-name">'+escapeHtml(name)+'</div>'+details+'</div><div class="model-actions"><div class="model-type">'+escapeHtml(source)+'</div>'+action+'</div></li>';
   }).join(""):'<li class="empty">Nenhum modelo encontrado nos diretórios examinados.</li>';
   $("executorSummary").textContent=executors.length+" encontrados";
@@ -263,29 +264,33 @@ function renderInventory(data){
   $("libraryResults").innerHTML=(libs.length?'<strong>Bibliotecas</strong><div class="chips">'+libs.map(lib=>'<span class="chip">'+escapeHtml(lib.name||lib.module)+'</span>').join("")+'</div>':'')+(warnings.length?'<p class="detail-note">'+warnings.map(escapeHtml).join("<br>")+'</p>':'');
   $("inventorySection").hidden=false;
 }
-async function uninstallModel(modelName,button){
-  const message='Desinstalar "'+modelName+'" de todos os armazenamentos Ollama reconhecidos? Esta ação não pode ser desfeita. Blobs compartilhados com outros modelos serão preservados.';
+async function uninstallModel(modelId,source,displayName,button){
+  let scope="somente o arquivo de pesos identificado";
+  if(source.startsWith("ollama"))scope="o modelo e os blobs exclusivos do Ollama; blobs compartilhados serão preservados";
+  else if(source==="huggingface-cache")scope="a pasta de cache local deste repositório Hugging Face";
+  const message='Remover "'+displayName+'" ('+source+')? Serão removidos '+scope+'. Esta ação não pode ser desfeita.';
   if(!window.confirm(message))return;
   button.disabled=true;
   button.textContent="Removendo…";
   scanButton.disabled=true;
   $("clearButton").disabled=true;
-  $("scanState").textContent="Removendo "+modelName+"…";
+  $("scanState").textContent="Removendo "+displayName+"…";
   try{
     const response=await fetch("http://127.0.0.1:47653/v1/models/uninstall",{
       method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
       headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
       targetAddressSpace:"loopback",
-      body:JSON.stringify({model:modelName,confirm_model:modelName})
+      body:JSON.stringify({source,model_id:modelId,confirm_model:displayName})
     });
     let result={};
     try{result=await response.json();}catch{}
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
     const inventory=await inspectAgent();
     renderInventory(inventory);
-    $("scanState").textContent=modelName+" desinstalado. "+(result.deleted_blobs||0)+" blobs exclusivos removidos.";
+    const removed=result.removed_cache_dirs??result.removed_files??result.deleted_blobs??0;
+    $("scanState").textContent=displayName+" removido. "+removed+" item(ns) de armazenamento excluído(s).";
   }catch(error){
-    $("scanState").textContent="Não foi possível desinstalar "+modelName+": "+(error.message||"erro de conexão");
+    $("scanState").textContent="Não foi possível remover "+displayName+": "+(error.message||"erro de conexão");
     button.disabled=false;
     button.textContent="Tentar novamente";
   }finally{
@@ -336,9 +341,9 @@ function clearResults(){
   $("scanState").textContent="A análise só começa quando você solicitar.";
 }
 $("modelResults").addEventListener("click",event=>{
-  const button=event.target.closest("[data-uninstall]");
+  const button=event.target.closest("[data-uninstall-id]");
   if(!button)return;
-  uninstallModel(button.dataset.uninstall,button);
+  uninstallModel(button.dataset.uninstallId,button.dataset.uninstallSource,button.dataset.uninstallLabel,button);
 });
 scanButton.addEventListener("click",runScan);
 $("clearButton").addEventListener("click",clearResults);

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -451,7 +451,7 @@ def _bounded_directory_size(root: Path, max_files: int = 12000, max_seconds: flo
     return total, count
 
 
-def _huggingface_models() -> list[dict[str, Any]]:
+def _huggingface_hub_roots() -> list[Path]:
     home = Path.home()
     candidates: list[Path] = []
     if os.environ.get("HF_HOME"):
@@ -462,16 +462,23 @@ def _huggingface_models() -> list[dict[str, Any]]:
         Path("/mnt/AILocal/AI/Caches/HuggingFace/hub"),
         home / ".cache" / "huggingface" / "hub",
     ])
-    found: list[dict[str, Any]] = []
+    roots: list[Path] = []
     seen: set[Path] = set()
-    for hub in candidates:
+    for candidate in candidates:
         try:
-            hub = hub.resolve()
+            root = candidate.resolve()
         except OSError:
-            pass
-        if hub in seen or not hub.is_dir():
             continue
-        seen.add(hub)
+        if root in seen or not root.is_dir():
+            continue
+        seen.add(root)
+        roots.append(root)
+    return roots
+
+
+def _huggingface_models() -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for hub in _huggingface_hub_roots():
         try:
             entries = list(hub.iterdir())[:100]
         except OSError:
@@ -479,18 +486,19 @@ def _huggingface_models() -> list[dict[str, Any]]:
         for entry in entries:
             if len(found) >= 20:
                 return found
-            if entry.is_dir() and entry.name.startswith("models--"):
-                total, count = _bounded_directory_size(entry)
-                model_name = entry.name[len("models--"):].replace("--", "/")
-                found.append({"name": model_name, "size_bytes": total, "family": "Hugging Face",
-                              "quantization": "", "source": "huggingface-cache", "path": str(entry),
-                              "files_count": count})
+            if entry.is_symlink() or not entry.is_dir() or not entry.name.startswith("models--"):
+                continue
+            total, count = _bounded_directory_size(entry)
+            model_name = entry.name[len("models--"):].replace("--", "/")
+            found.append({"name": model_name, "size_bytes": total, "family": "Hugging Face",
+                          "quantization": "", "source": "huggingface-cache", "path": str(entry),
+                          "files_count": count})
     return found
 
 
-def _other_model_files() -> list[dict[str, Any]]:
+def _other_model_roots() -> list[Path]:
     home = Path.home()
-    roots = [
+    candidates = [
         Path("/mnt/AILocal/AI/Memory/AI-Memory/models"),
         Path("/mnt/AILocal/AI/Models"),
         Path("/mnt/AILocal/AI/Embeddings"),
@@ -498,17 +506,24 @@ def _other_model_files() -> list[dict[str, Any]]:
         home / "Documents" / "AI" / "models", home / ".cache" / "lm-studio" / "models",
         home / ".lmstudio" / "models", home / ".local" / "share" / "ai-memory" / "models",
     ]
-    found: list[dict[str, Any]] = []
+    roots: list[Path] = []
     seen: set[Path] = set()
-    budget = 2500
-    for root in roots:
+    for candidate in candidates:
         try:
-            root = root.resolve()
+            root = candidate.resolve()
         except OSError:
-            pass
+            continue
         if root in seen or not root.is_dir():
             continue
         seen.add(root)
+        roots.append(root)
+    return roots
+
+
+def _other_model_files() -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    budget = 2500
+    for root in _other_model_roots():
         for current, dirs, files in os.walk(root, followlinks=False):
             depth = len(Path(current).relative_to(root).parts)
             if depth >= 4:
@@ -519,7 +534,7 @@ def _other_model_files() -> list[dict[str, Any]]:
                     return found
                 budget -= 1
                 path = Path(current) / filename
-                if path.suffix.lower() not in MODEL_EXTENSIONS:
+                if path.is_symlink() or path.suffix.lower() not in MODEL_EXTENSIONS:
                     continue
                 try:
                     size = path.stat(follow_symlinks=False).st_size
@@ -680,6 +695,151 @@ def collect_inventory() -> dict[str, Any]:
     }
 
 
+
+
+def _model_display_label(model: dict[str, Any]) -> str:
+    if model.get("source") == "model-file":
+        relative = Path(str(model.get("relative_path") or ""))
+        if len(relative.parts) > 1:
+            return relative.parts[0]
+    return str(model.get("name") or "")
+
+
+def uninstall_huggingface_model(model: dict[str, Any]) -> dict[str, Any]:
+    repo_id = str(model.get("name") or "")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*", repo_id):
+        raise ValueError("invalid_huggingface_model_id")
+    expected_dir = "models--" + repo_id.replace("/", "--")
+    allowed_roots = set(_huggingface_hub_roots())
+    locations = list(model.get("locations") or [])
+    if model.get("path"):
+        locations.append(model["path"])
+    removed: list[str] = []
+    freed_bytes = 0
+    seen: set[Path] = set()
+
+    for location in locations:
+        candidate = Path(str(location))
+        if candidate.name != expected_dir or candidate.is_symlink():
+            continue
+        try:
+            hub = candidate.parent.resolve(strict=True)
+            resolved = candidate.resolve(strict=True)
+            if hub not in allowed_roots or resolved.parent != hub or resolved.name != expected_dir:
+                continue
+            if resolved in seen or not resolved.is_dir():
+                continue
+            size, _ = _bounded_directory_size(resolved, max_files=50000, max_seconds=5.0)
+            shutil.rmtree(resolved)
+            removed.append(str(resolved))
+            freed_bytes += size
+            seen.add(resolved)
+        except OSError:
+            continue
+
+    if not removed:
+        raise FileNotFoundError("huggingface_cache_model_not_found")
+    return {"model": repo_id, "removed_cache_dirs": len(removed), "freed_bytes": freed_bytes,
+            "removed_from": removed}
+
+
+def uninstall_model_file_record(model: dict[str, Any]) -> dict[str, Any]:
+    relative_text = str(model.get("relative_path") or "")
+    relative = Path(relative_text)
+    if (not relative_text or "\\\\" in relative_text or relative.is_absolute() or
+            any(part in {"", ".", ".."} for part in relative.parts) or
+            relative.suffix.lower() not in MODEL_EXTENSIONS):
+        raise ValueError("invalid_model_file_id")
+
+    allowed_roots = _other_model_roots()
+    locations = list(model.get("locations") or [])
+    if model.get("path"):
+        locations.append(model["path"])
+    removed: list[str] = []
+    freed_bytes = 0
+    seen: set[Path] = set()
+
+    for location in locations:
+        candidate = Path(str(location))
+        if candidate.is_symlink() or candidate.name != relative.name:
+            continue
+        for root in allowed_roots:
+            try:
+                lexical_relative = candidate.relative_to(root)
+                if lexical_relative.as_posix() != relative.as_posix():
+                    continue
+                cursor = root
+                safe_components = True
+                for component in lexical_relative.parts[:-1]:
+                    cursor = cursor / component
+                    if cursor.is_symlink():
+                        safe_components = False
+                        break
+                if not safe_components or not candidate.is_file():
+                    continue
+                resolved = candidate.resolve(strict=True)
+                resolved.relative_to(root)
+                if resolved in seen or resolved.suffix.lower() not in MODEL_EXTENSIONS:
+                    continue
+                size = resolved.stat().st_size
+                resolved.unlink()
+                removed.append(str(resolved))
+                freed_bytes += size
+                seen.add(resolved)
+
+                parent_dir = resolved.parent
+                while parent_dir != root:
+                    try:
+                        parent_dir.rmdir()
+                    except OSError:
+                        break
+                    parent_dir = parent_dir.parent
+                break
+            except (OSError, ValueError):
+                continue
+
+    if not removed:
+        raise FileNotFoundError("model_file_not_found")
+    return {"model": relative_text, "removed_files": len(removed), "freed_bytes": freed_bytes,
+            "removed_from": removed}
+
+
+def uninstall_detected_model(source: str, model_id: str, confirm_model: str) -> dict[str, Any]:
+    """Uninstall exactly one freshly inventoried model from an explicitly supported store."""
+    if not isinstance(source, str) or not isinstance(model_id, str) or not isinstance(confirm_model, str):
+        raise ValueError("invalid_uninstall_request")
+    if source not in {"ollama-api", "ollama-manifest", "huggingface-cache", "model-file"}:
+        raise ValueError("unsupported_model_source")
+
+    inventory = collect_inventory()
+    records = inventory.get("models") or []
+    if source.startswith("ollama-"):
+        record = next((item for item in records
+                       if str(item.get("source", "")).startswith("ollama-")
+                       and item.get("name") == model_id), None)
+    elif source == "huggingface-cache":
+        record = next((item for item in records
+                       if item.get("source") == source and item.get("name") == model_id), None)
+    else:
+        record = next((item for item in records
+                       if item.get("source") == source and item.get("relative_path") == model_id), None)
+
+    if record is None:
+        raise FileNotFoundError("model_not_found_in_current_inventory")
+    expected_label = _model_display_label(record)
+    if confirm_model != expected_label:
+        raise ValueError("model_confirmation_mismatch")
+
+    if source.startswith("ollama-"):
+        result = uninstall_ollama_model(str(record["name"]))
+    elif source == "huggingface-cache":
+        result = uninstall_huggingface_model(record)
+    else:
+        result = uninstall_model_file_record(record)
+    result["source"] = source
+    result["display_name"] = expected_label
+    return result
+
 def allowed_origins() -> set[str]:
     origins = {PUBLIC_ORIGIN}
     extra = os.environ.get("IALOCAL_EXTRA_ORIGINS", "")
@@ -788,19 +948,23 @@ class AgentHandler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             self._json(400, {"error": "invalid_request"})
             return
-        model_name = payload.get("model")
-        if not isinstance(model_name, str) or payload.get("confirm_model") != model_name:
-            self._json(400, {"error": "model_confirmation_mismatch"})
+        source = payload.get("source", "ollama-manifest")
+        model_id = payload.get("model_id", payload.get("model"))
+        confirm_model = payload.get("confirm_model")
+        if not all(isinstance(value, str) for value in (source, model_id, confirm_model)):
+            self._json(400, {"error": "invalid_uninstall_request"})
             return
         try:
-            result = uninstall_ollama_model(model_name)
+            result = uninstall_detected_model(source, model_id, confirm_model)
             self._json(200, {"success": True, **result})
         except ValueError:
-            self._json(400, {"error": "invalid_model_name"})
+            self._json(400, {"error": "invalid_model_or_confirmation"})
         except FileNotFoundError:
-            self._json(404, {"error": "ollama_model_not_found"})
+            self._json(404, {"error": "model_not_found"})
         except RuntimeError:
-            self._json(409, {"error": "ollama_delete_failed"})
+            self._json(409, {"error": "model_uninstall_failed"})
+        except PermissionError:
+            self._json(403, {"error": "model_store_not_writable"})
         except Exception as exc:
             self._json(500, {"error": "uninstall_failed", "message": type(exc).__name__})
 
