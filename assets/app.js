@@ -987,6 +987,7 @@ function setupChat(){
       const article=document.createElement("article");
       article.className="chat-message "+item.role;
       if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length)article.classList.add("chat-message-generated-files");
+      if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length)article.classList.add("chat-message-generated-files");
       const meta=document.createElement("div");
       meta.className="chat-message-meta";
       meta.textContent=item.role==="user"?"Você":(item.model||state.model||"Modelo local");
