@@ -356,7 +356,8 @@ def ollama_chat(
                     if not isinstance(event, dict):
                         raise RuntimeError("ollama_invalid_stream")
                     if event.get("error"):
-                        raise RuntimeError("ollama_stream_error")
+                        detail = str(event.get("error") or "unknown")[:240]
+                        raise RuntimeError("ollama_stream_error: " + detail)
                     message = event.get("message") or {}
                     delta = message.get("content", "")
                     if delta:
@@ -394,6 +395,7 @@ def ollama_chat(
         "content": content,
         "prompt_eval_count": int(result.get("prompt_eval_count") or 0),
         "eval_count": int(result.get("eval_count") or 0),
+        "done_reason": str(result.get("done_reason") or ""),
         "total_duration_ns": int(result.get("total_duration") or 0),
     }
 
@@ -526,9 +528,11 @@ def ollama_chat_files(
         model,
         normalized_messages,
         format_schema=FILE_OUTPUT_SCHEMA,
-        options={"temperature": 0.1, "num_predict": -1},
+        options={"temperature": 0.1, "num_ctx": 8192, "num_predict": -1},
         on_chunk=(lambda chunk, _meta: on_progress(len(chunk)) if chunk and on_progress else None) if on_progress else None,
     )
+    if result.get("done_reason") == "length":
+        raise RuntimeError("ollama_output_context_limit")
     try:
         payload = json.loads(result["content"])
     except (TypeError, json.JSONDecodeError) as exc:
