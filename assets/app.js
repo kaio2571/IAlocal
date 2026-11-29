@@ -687,16 +687,18 @@ function restoreChatMath(target,equations){
 function renderChatMessageContent(target,content,parser,allowDownloads){
   const source=String(content??"");
   if(!parser){target.textContent=source;return;}
+  let equations=[];
   try{
     const math=window.katex&&typeof window.katex.renderToString==="function"
       ?normalizeChatMath(source):{text:source,equations:[]};
+    equations=math.equations;
     target.innerHTML=parser.render(math.text);
   }catch(error){
     target.textContent=source;
     return;
   }
   // A math rendering edge case must never suppress the source-file download controls.
-  try{restoreChatMath(target,typeof math!=="undefined"?math.equations:[]);}catch(error){}
+  try{restoreChatMath(target,equations);}catch(error){}
   if(allowDownloads){
     try{attachChatCodeDownloads(target);}catch(error){
       console.warn("IAlocal: não foi possível adicionar controles de arquivo ao bloco de código.",error);
