@@ -220,7 +220,7 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(sent["options"]["temperature"], 0.1)
         self.assertEqual(sent["options"]["num_predict"], -1)
         self.assertEqual(sent["options"]["num_ctx"], 8192)
-        self.assertIsNone(opener.open.call_args.kwargs["timeout"])
+        self.assertEqual(opener.open.call_args.kwargs["timeout"], 90)
         self.assertEqual(result["file_count"], 2)
         self.assertEqual(result["files"][0]["filename"], "calculadora.html")
         self.assertEqual(result["files"][1]["filename"], "calculadora-2.html")
