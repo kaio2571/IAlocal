@@ -108,26 +108,37 @@ function setupSidebar(){
   function closeDrawer(){
     sidebar.classList.remove("open");backdrop.classList.remove("visible");
     toggle.setAttribute("aria-expanded","false");
-    toggle.setAttribute("aria-label","Expandir ou recolher menu");
+    toggle.setAttribute("aria-label","Abrir menu");
+    if(mobile())toggle.textContent="☰";
   }
+  if(!mobile())toggle.textContent=document.body.classList.contains("sidebar-collapsed")?"›":"‹";
   toggle.addEventListener("click",()=>{
     if(mobile()){
       const open=!sidebar.classList.contains("open");
       sidebar.classList.toggle("open",open);backdrop.classList.toggle("visible",open);
       toggle.setAttribute("aria-expanded",String(open));
       toggle.setAttribute("aria-label",open?"Fechar menu":"Abrir menu");
+      toggle.textContent=open?"×":"☰";
     }else{
       const next=!document.body.classList.contains("sidebar-collapsed");
       document.body.classList.toggle("sidebar-collapsed",next);
       try{localStorage.setItem(COLLAPSE_KEY,next?"1":"0");}catch{}
       toggle.setAttribute("aria-label",next?"Expandir menu":"Recolher menu");
       toggle.title=next?"Expandir menu":"Recolher menu";
+      toggle.textContent=next?"›":"‹";
     }
   });
   backdrop.addEventListener("click",closeDrawer);
   sidebar.querySelectorAll("[data-page-link]").forEach(link=>link.addEventListener("click",()=>{if(mobile())closeDrawer();}));
   document.addEventListener("keydown",event=>{if(event.key==="Escape")closeDrawer();});
-  window.addEventListener("resize",()=>{if(!mobile())closeDrawer();});
+  window.addEventListener("resize",()=>{
+    if(!mobile()){
+      closeDrawer();
+      toggle.textContent=document.body.classList.contains("sidebar-collapsed")?"›":"‹";
+    }else{
+      toggle.textContent="☰";
+    }
+  });
 }
 function shellMarkup(pageName){
   const navItems=[
@@ -229,10 +240,15 @@ function renderSoftware(data){
 }
 function renderCurrentPage(payload){
   if(!payload||!payload.data)return;
+  const pageData=$("pageData"),pageContent=$("pageContent");
   if(payload.mode!=="agent"){
+    if(pageData)pageData.hidden=true;
+    if(pageContent)pageContent.hidden=false;
     const note=$("pageNotice");if(note)note.textContent="O inventário completo exige o agente local. A verificação direta de APIs não fornece dados desta página.";
     return;
   }
+  if(pageData)pageData.hidden=false;
+  if(pageContent)pageContent.hidden=true;
   const data=payload.data;
   if(page==="overview")renderOverview(data);
   if(page==="models")renderModels(data);
@@ -244,8 +260,12 @@ function renderCurrentPage(payload){
   setAgentStatus(true,info.version||"",platform.distribution||platform.system||"Linux");
 }
 function showInventoryRequired(){
-  const target=$("pageContent");
-  if(target)target.innerHTML='<div class="empty-state">Ainda não existe um inventário nesta sessão. Volte ao início e examine o computador.<br><a href="../index.html">Ir para o início</a></div>';
+  const target=$("pageContent"),pageData=$("pageData");
+  if(pageData)pageData.hidden=true;
+  if(target){
+    target.hidden=false;
+    target.innerHTML='Nenhum inventário nesta sessão. Volte ao início e clique em <strong>Examinar computador</strong> para começar.<br><a href="../index.html">Ir para o início</a>';
+  }
   setAgentStatus(false,"","","Aguardando análise");
 }
 async function removeModel(modelId,source,displayName,button){
@@ -344,9 +364,15 @@ function initialize(){
   if(payload&&payload.mode==="agent"){
     renderCurrentPage(payload);
   }else if(payload&&payload.mode==="direct"&&page==="executors"){
+    const pageData=$("pageData"),pageContent=$("pageContent");
+    if(pageData)pageData.hidden=false;
+    if(pageContent)pageContent.hidden=true;
     const target=$("executorList");
-    if(target)target.innerHTML=payload.data.direct.map(item=>'<div class="executor-row"><div class="executor-name">'+esc(item.service.name)+'</div><span class="status '+(item.online?"ok":"")+'">'+(item.online?"API acessível":"Não detectado")+'</span></div>').join("");
-    const notice=$("pageNotice");if(notice)notice.textContent="Este resultado limitado identifica apenas APIs ativas. Instale o agente para obter o inventário completo.";
+    const active=payload.data.direct||[];
+    if(target)target.innerHTML=active.map(item=>'<div class="executor-row"><div class="executor-name">'+esc(item.service.name)+'</div><span class="status '+(item.online?"ok":"")+'">'+(item.online?"API acessível":"Não detectado")+'</span></div>').join("");
+    const count=$("executorCount");if(count)count.textContent=active.filter(item=>item.online).length+" APIs acessíveis";
+    const notice=$("pageNotice");if(notice)notice.textContent="Resultado limitado às APIs ativas. Instale o agente para obter o inventário completo.";
+    setAgentStatus(false,"","","Agente necessário");
   }else{
     showInventoryRequired();
   }
