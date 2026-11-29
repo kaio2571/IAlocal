@@ -104,6 +104,7 @@ assert.ok(appSource.includes("caracteres recebidos do Ollama"));
 assert.ok(agentSource.includes('"num_predict": -1'));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
+assert.ok(installerSource.includes("IALOCAL_AGENT_SOURCE_REF"));
 assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.10.4"'));
 assert.ok(installerSource.includes("ialocal_agent.py?cache=$(date +%s)"));
 assert.ok(agentSource.includes('runtime_workdir = Path(runtime_dir) / "ialocal-agent"'));
