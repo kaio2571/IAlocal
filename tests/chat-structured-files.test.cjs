@@ -69,7 +69,7 @@ assert.ok(agentSource.includes('VERSION = "0.7.0"'));
 assert.ok(agentSource.includes("def execute_local_code("));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
-assert.ok(pageSource.includes("app.js?v=runtime-workbench-1"));
-assert.ok(pageSource.includes("app.css?v=runtime-workbench-1"));
+assert.ok(pageSource.includes("app.js?v=runtime-workbench-2"));
+assert.ok(pageSource.includes("app.css?v=runtime-workbench-2"));
 
 console.log("Structured file generation frontend contract tests passed.");
