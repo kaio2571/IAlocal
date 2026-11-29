@@ -85,7 +85,12 @@ assert.ok(appSource.includes("caracteres recebidos do Ollama"));
 assert.ok(agentSource.includes('"num_predict": -1'));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
-assert.ok(pageSource.includes("app.js?v=python-runtime-2"));
-assert.ok(pageSource.includes("app.css?v=python-runtime-2"));
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.9.3"'));
+assert.ok(installerSource.includes("ialocal_agent.py?cache=$(date +%s)"));
+assert.ok(agentSource.includes('runtime_workdir = Path(runtime_dir) / "ialocal-agent"'));
+assert.ok(agentSource.includes('"ProtectHome=read-only"'));
+assert.ok(agentSource.includes('"InaccessiblePaths=/home /root "'));
+assert.ok(pageSource.includes("app.js?v=python-runtime-3"));
+assert.ok(pageSource.includes("app.css?v=python-runtime-3"));
 
 console.log("Structured file generation frontend contract tests passed.");
