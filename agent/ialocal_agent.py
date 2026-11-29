@@ -476,8 +476,16 @@ def execute_local_code(language: str, source: str) -> dict[str, Any]:
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "")
     if not systemd_run or not runtime_dir or not Path(runtime_dir).is_dir():
         raise RuntimeError("python_runtime_unavailable")
+    runtime_workdir = Path(runtime_dir) / "ialocal-agent"
+    try:
+        runtime_workdir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if runtime_workdir.stat().st_uid != os.getuid():
+            raise RuntimeError("python_runtime_unavailable")
+        runtime_workdir.chmod(0o700)
+    except OSError as exc:
+        raise RuntimeError("python_runtime_unavailable") from exc
 
-    with tempfile.TemporaryDirectory(prefix="ialocal-run-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="ialocal-run-", dir=runtime_workdir) as temporary:
         workdir = Path(temporary)
         script = workdir / "main.py"
         script.write_text(source, encoding="utf-8")
