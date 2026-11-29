@@ -92,11 +92,16 @@ function extractRuntimeEventFrames(buffer,final=false){
   return {frames,remainder:start>=0?buffer.slice(start):""};
 }
 
-function isChatFileCreationRequest(value){
+function isChatFileCreationRequest(value,messages=[]){
   const text=String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
   const action=/\b(crie|criar|gere|gerar|faca|fazer|monte|montar|desenvolva|desenvolver|escreva|escrever|construa|construir|programe|programar|produza|produzir)\b/.test(text);
   const target=/\b(arquivo|codigo|programa|jogo|site|pagina|script|calculadora|aplicativo|app|ferramenta|projeto|html|python|javascript)\b/.test(text);
-  return action&&target;
+  if(action&&target)return true;
+  // Keep contextual edits in the structured file pipeline when an earlier turn produced files.
+  const hasPreviousArtifact=messages.some(item=>item.role==="assistant"&&Array.isArray(item.files)&&item.files.length>0);
+  const editAction=/\b(deixe|deixa|faca|fazer|torne|tornar|melhore|melhorar|corrija|corrigir|ajuste|ajustar|modifique|modificar|atualize|atualizar|adicione|adicionar|remova|remover|troque|trocar|mude|mudar|otimize|otimizar|refatore|refatorar|implemente|implementar|conserte|consertar|arrume|arrumar)\b/.test(text);
+  const refersToArtifact=/\b(ele|ela|isso|esse|essa|aquele|aquela|arquivo|pagina|codigo|projeto)\b/.test(text)||/\b(responsiv[oa]|formatacao|layout|estilo|design|interface|mobile|celular|desktop)\b/.test(text);
+  return hasPreviousArtifact&&editAction&&refersToArtifact;
 }
 const CHAT_SYSTEM_PROMPT = [
   "Você é o assistente local integrado ao IAlocal.",
@@ -1345,7 +1350,7 @@ function setupChat(){
     saveChatState(state);renderMessages();input.value="";
     busy=true;generationController=new AbortController();cancelGenerationButton.hidden=false;
     updateSendState();sendLabel.textContent="Gerando…";
-    const fileRequested=isChatFileCreationRequest(content);
+    const fileRequested=isChatFileCreationRequest(content,state.messages);
     beginCognitivePanel();
     setThinking(true,fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
     setNotice(fileRequested
@@ -1444,7 +1449,13 @@ function setupChat(){
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
           targetAddressSpace:"loopback",signal:generationController.signal,
-          body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>({role:item.role,content:item.content})),think:thinkEnabled})
+          body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>{
+            if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length){
+              const fileContext=item.files.map(file=>"\n\nArquivo anterior: "+file.filename+" ("+file.language+")\n"+"\x60\x60\x60"+(file.language||"")+"\n"+file.content+"\n\x60\x60\x60").join("");
+              return {role:"assistant",content:(item.summary||item.content||"Arquivos gerados anteriormente.")+fileContext};
+            }
+            return {role:item.role,content:item.content};
+          }),think:thinkEnabled})
         });
         const result=await readEventStream(response,event=>{
           if(event.type==="status"){setThinking(true,event.message||"Preparando a geração estruturada…");setCognitiveStatus("Processamento local",event.message||"Etapa operacional do agente.","active");}
