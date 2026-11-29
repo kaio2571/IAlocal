@@ -1561,7 +1561,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/execute"}:
+        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/execute", "/v1/runtime/execute/stream"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1571,7 +1571,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route == "/v1/runtime" else 131072 if route == "/v1/runtime/execute" else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route == "/v1/runtime" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -1656,6 +1656,55 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(409, {"error": error})
             except Exception as exc:
                 self._json(500, {"error": "runtime_action_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/runtime/execute/stream":
+            language, source, model = payload.get("language"), payload.get("source"), payload.get("model")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self._cors_headers()
+            self.end_headers()
+
+            def emit(event: dict[str, Any]) -> None:
+                line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\\n"
+                self.wfile.write(line)
+                self.wfile.flush()
+
+            try:
+                emit({"type": "status", "message": "Executando no sandbox isolado…"})
+                result = execute_local_code(language, source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
+                if not result.get("success") and not result.get("timed_out") and result.get("exit_code") not in (None, 0):
+                    if isinstance(model, str) and model.strip():
+                        emit({"type": "status", "message": "Erro detectado. Solicitando correção pontual ao modelo local…"})
+                        try:
+                            repair = repair_python_after_error(model, source, result)
+                        except Exception:
+                            repair = {"attempted": True, "applied": False, "reason": "repair_unavailable"}
+                        if repair.get("applied"):
+                            corrected_source = repair["source"]
+                            emit({"type": "status", "message": "Correção pontual aplicada. Reexecutando para validar…"})
+                            result = execute_local_code(language, corrected_source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
+                            result["source"] = corrected_source
+                            result["repair"] = {"attempted": True, "applied": True, "validated": bool(result.get("success"))}
+                        else:
+                            result["repair"] = {"attempted": True, "applied": False}
+                    else:
+                        result["repair"] = {"attempted": False}
+                emit({"type": "complete", "result": result})
+            except ValueError:
+                emit({"type": "error", "error": "invalid_runtime_request"})
+            except RuntimeError as exc:
+                error = str(exc)
+                emit({"type": "error", "error": error if error == "python_runtime_unavailable" else "runtime_execution_failed"})
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception:
+                try:
+                    emit({"type": "error", "error": "runtime_execution_failed"})
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
             return
 
         if route == "/v1/runtime/execute":
