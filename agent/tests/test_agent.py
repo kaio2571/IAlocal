@@ -306,6 +306,7 @@ class OllamaChatTests(unittest.TestCase):
 class LocalExecutionTests(unittest.TestCase):
     def test_python_execution_uses_restricted_systemd_sandbox(self):
         with tempfile.TemporaryDirectory() as runtime_dir:
+            (Path(runtime_dir) / "bus").mkdir()
             captured = {}
             def fake_run(command, **kwargs):
                 captured["command"] = command
@@ -332,7 +333,9 @@ class LocalExecutionTests(unittest.TestCase):
             self.assertIn("--property=CPUQuota=50%", command)
             self.assertIn("--property=TasksMax=16", command)
             self.assertIn("--property=NoNewPrivileges=yes", command)
-            self.assertTrue(any("InaccessiblePaths=" in item and "/bus" in item for item in command))
+            inaccessible = next(item.split("=", 1)[1] for item in command if item.startswith("--property=InaccessiblePaths="))
+            self.assertIn(str(Path(runtime_dir) / "bus"), inaccessible)
+            self.assertNotIn(str(Path(runtime_dir) / "keyring"), inaccessible)
             self.assertIn("-I", command)
             self.assertNotIn("-S", command)
             self.assertTrue(any(item.startswith("--setenv=MPLBACKEND=Agg") for item in command))
