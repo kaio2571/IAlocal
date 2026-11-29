@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.8.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.9.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -101,7 +101,7 @@ A desinstalação remove somente o agente e a unidade systemd. Não remove model
 
 ## Estado
 
-Preview técnico 0.8.0. Linux com systemd é a primeira plataforma. A instalação, diagnóstico e gerenciamento do runtime Ollama estão disponíveis no site. Instaladores Windows/macOS e controles de runtime para serviços globais ainda serão desenvolvidos.
+Preview técnico 0.9.0. Linux com systemd é a primeira plataforma. A instalação, diagnóstico e gerenciamento do runtime Ollama estão disponíveis no site. Instaladores Windows/macOS e controles de runtime para serviços globais ainda serão desenvolvidos.
 
 ## Geração estruturada de arquivos
 
@@ -113,7 +113,7 @@ Para atualizar uma instalação existente, execute novamente o instalador oficia
 curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash
 ```
 
-Depois confirme a versão 0.8.0 na página Configuração.
+Depois confirme a versão 0.9.0 na página Configuração.
 
 
 ## Pré-visualização de arquivos HTML gerados
@@ -121,7 +121,7 @@ Depois confirme a versão 0.8.0 na página Configuração.
 O chat exibe os arquivos gerados e, quando existe HTML, uma pré-visualização ao lado. A prévia é executada em um `iframe` sandbox sem `allow-same-origin`, com política CSP que bloqueia conexões externas, formulários, objetos e frames. Arquivos CSS e JavaScript irmãos referenciados localmente podem ser incorporados à prévia; dependências remotas não são carregadas.
 
 
-## Ambiente de execução do chat (Agent 0.8.0)
+## Ambiente de execução do chat (Agent 0.9.0)
 
 O chat oferece um painel persistente à direita. HTML é renderizado em iframe sandbox; JavaScript isolado pode ser executado nesse painel; arquivos Python podem ser enviados pelo endpoint local POST /v1/runtime/execute.
 
@@ -130,10 +130,17 @@ A execução Python requer Linux com systemd de usuário (systemd-run). Cada exe
 O instalador configura RuntimeDirectory=ialocal-agent para manter os diretórios temporários dentro do runtime privado do agente. Linguagens compiladas e outros runtimes não são habilitados automaticamente; cada executor adicional precisa de isolamento e limites próprios.
 
 
-## Geração sem timeout fixo e feedback de atividade (Agent 0.8.0)
+## Geração sem timeout fixo e feedback de atividade (Agent 0.9.0)
 
-O chat não impõe mais um prazo máximo fixo à geração. O agente usa conexão HTTP sem timeout de leitura configurado para as chamadas de geração ao Ollama; o navegador também não aborta automaticamente solicitações longas. Falhas de conexão, encerramento do runtime, falta de memória e limites de contexto/tokens continuam sendo possíveis. A geração estruturada mantém `num_predict: 8192`; esse limite de saída é independente do timeout e será tratado em uma evolução própria.
+O chat não impõe mais um prazo máximo fixo à geração. O agente usa conexão HTTP sem timeout de leitura configurado para as chamadas de geração ao Ollama; o navegador também não aborta automaticamente solicitações longas. Falhas de conexão, encerramento do runtime, falta de memória e limites de contexto/tokens continuam sendo possíveis. A geração estruturada usa `num_predict: -1` (sem limite fixo de tokens), respeitando os limites de segurança de conteúdo, quantidade de arquivos e tamanho total do agente. Isso não remove limites de contexto, memória, runtime ou interrupções externas.
 
 Durante a solicitação, a interface informa etapas reais do fluxo da aplicação, como preparação, envio ao Ollama e geração de resposta ou arquivos. Essas mensagens indicam o estado conhecido da operação, não uma interpretação interna do raciocínio do modelo.
 
 A atualização é aplicada pelo instalador oficial. Reinicie o serviço do IAlocal Agent após atualizar.
+
+
+## Streaming e progresso de geração (Agent 0.9.0)
+
+O chat usa os endpoints locais `POST /v1/chat/stream` e `POST /v1/chat/files/stream`, que encaminham o streaming JSON nativo do `/api/chat` do Ollama como eventos NDJSON ao navegador. Respostas de texto aparecem progressivamente. Na geração estruturada, a interface informa o volume de estrutura recebido sem exibir o JSON parcial; os arquivos só aparecem após a conclusão e validação do resultado.
+
+O campo `num_predict: -1` remove o teto fixo de tokens da geração de arquivos segundo a semântica do Ollama. O agente mantém limites de segurança próprios: resposta de até 8 MB, até 12 arquivos, até 1,5 MB por arquivo e até 6 MB no total. Não existe garantia de conclusão quando o modelo entra em repetição, excede contexto/memória ou o processo/runtime é encerrado. O streaming permite observar fragmentos reais recebidos, não o raciocínio interno do modelo.
