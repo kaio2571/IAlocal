@@ -1445,7 +1445,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
             def emit(event: dict[str, Any]) -> None:
-                line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\\n"
+                line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
                 self.wfile.write(line)
                 self.wfile.flush()
 
@@ -1462,7 +1462,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     result = ollama_chat_files(model, messages, on_progress=progress)
                     emit({"type": "complete", "result": result})
                 else:
-                    emit({"type": "status", "phase": "generating", "message": "Ollama iniciou a geração; recebendo conteúdo em tempo real."})
+                    emit({"type": "status", "phase": "generating", "message": "Enviando a solicitação ao Ollama e aguardando os primeiros fragmentos."})
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
                         if delta:
                             emit({"type": "delta", "content": delta})
