@@ -28,6 +28,8 @@ assert.ok(appSource.includes('const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/
 assert.ok(appSource.includes("fetch(CHAT_FILES_STREAM_URL"));
 assert.ok(appSource.includes("fetch(CHAT_STREAM_URL"));
 assert.ok(appSource.includes("function readEventStream"));
+assert.ok(appSource.includes("agentStreamingReady"));
+assert.ok(appSource.includes("versionParts[1]>=9"));
 assert.ok(appSource.includes("Aguardando o primeiro fragmento do Ollama"));
 assert.ok(appSource.includes("window.clearInterval(progressTimer)"));
 assert.ok(appSource.includes('event.type==="delta"'));
