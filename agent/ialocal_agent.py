@@ -13,7 +13,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import uuid
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,7 +23,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -461,6 +463,81 @@ def ollama_chat_files(model: str, messages: list[dict[str, str]]) -> dict[str, A
         "eval_count": result.get("eval_count", 0),
         "total_duration_ns": result.get("total_duration_ns", 0),
     }
+
+
+
+def execute_local_code(language: str, source: str) -> dict[str, Any]:
+    """Execute a user-requested Python run in a short-lived systemd sandbox."""
+    if not isinstance(language, str) or language.strip().lower() not in {"python", "python3", "py"}:
+        raise ValueError("unsupported_runtime_language")
+    if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 65536:
+        raise ValueError("invalid_runtime_source")
+    systemd_run = shutil.which("systemd-run")
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not systemd_run or not runtime_dir or not Path(runtime_dir).is_dir():
+        raise RuntimeError("python_runtime_unavailable")
+
+    with tempfile.TemporaryDirectory(prefix="ialocal-run-") as temporary:
+        workdir = Path(temporary)
+        script = workdir / "main.py"
+        script.write_text(source, encoding="utf-8")
+        script.chmod(0o600)
+        unit = "ialocal-code-" + uuid.uuid4().hex[:12]
+        properties = [
+            "RuntimeMaxSec=8s",
+            "MemoryMax=256M",
+            "CPUQuota=50%",
+            "TasksMax=16",
+            "LimitCPU=5",
+            "LimitFSIZE=1048576",
+            "LimitNOFILE=32",
+            "NoNewPrivileges=yes",
+            "PrivateNetwork=yes",
+            "PrivateDevices=yes",
+            "PrivateTmp=no",
+            "ProtectSystem=strict",
+            "ProtectHome=yes",
+            "ProtectKernelTunables=yes",
+            "ProtectKernelModules=yes",
+            "ProtectControlGroups=yes",
+            "ProtectProc=invisible",
+            "ProcSubset=pid",
+            "RestrictAddressFamilies=AF_UNIX",
+            "RestrictSUIDSGID=yes",
+            "LockPersonality=yes",
+            "WorkingDirectory=" + str(workdir),
+            "ReadWritePaths=" + str(workdir),
+        ]
+        command = [
+            systemd_run, "--user", "--quiet", "--pipe", "--wait", "--collect",
+            "--unit=" + unit,
+        ]
+        command.extend("--property=" + item for item in properties)
+        command.extend([sys.executable, "-I", "-S", str(script)])
+        try:
+            result = subprocess.run(
+                command, capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=12, check=False,
+                env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
+            )
+        except subprocess.TimeoutExpired as exc:
+            stdout = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+            stderr = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+            return {"success": False, "timed_out": True, "exit_code": None,
+                    "stdout": stdout[-32768:], "stderr": stderr[-32768:],
+                    "output": (stdout + stderr)[-65536:]}
+        except OSError as exc:
+            raise RuntimeError("python_runtime_unavailable") from exc
+
+        stdout, stderr = result.stdout[-32768:], result.stderr[-32768:]
+        return {
+            "success": result.returncode == 0,
+            "timed_out": False,
+            "exit_code": result.returncode,
+            "stdout": stdout,
+            "stderr": stderr,
+            "output": (stdout + (("\\n" if stdout and stderr else "") + stderr))[-65536:],
+        }
 
 
 def _ollama_roots() -> list[Path]:
@@ -1263,6 +1340,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, ollama_setup_status())
             except Exception as exc:
                 self._json(500, {"error": "setup_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/runtime/capabilities":
+            self._json(200, {"python": bool(shutil.which("systemd-run") and os.environ.get("XDG_RUNTIME_DIR"))})
         else:
             self._json(404, {"error": "not_found"})
 
@@ -1274,7 +1353,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/runtime"}:
+        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/runtime", "/v1/runtime/execute"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1284,7 +1363,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route == "/v1/runtime" else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route == "/v1/runtime" else 131072 if route == "/v1/runtime/execute" else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -1314,6 +1393,22 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(409, {"error": error})
             except Exception as exc:
                 self._json(500, {"error": "runtime_action_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/runtime/execute":
+            language, source = payload.get("language"), payload.get("source")
+            try:
+                result = execute_local_code(language, source)
+                self._json(200, result)
+            except ValueError:
+                self._json(400, {"error": "invalid_runtime_request"})
+            except RuntimeError as exc:
+                error = str(exc)
+                if error not in {"python_runtime_unavailable"}:
+                    error = "runtime_execution_failed"
+                self._json(503, {"error": error})
+            except Exception as exc:
+                self._json(500, {"error": "runtime_execution_failed", "message": type(exc).__name__})
             return
 
         if route == "/v1/chat/files":
