@@ -13,7 +13,7 @@ SERVICE_DIR="$CONFIG_BASE/systemd/user"
 AGENT_SERVICE="$SERVICE_DIR/ialocal-agent.service"
 OLLAMA_USER_SERVICE="$SERVICE_DIR/ollama.service"
 AGENT_FILE="$APP_DIR/ialocal_agent.py"
-EXPECTED_AGENT_VERSION="0.13.0"
+EXPECTED_AGENT_VERSION="0.14.0"
 SSD_MODEL_DIR="/mnt/AILocal/AI/Executors/Ollama/models"
 REQUESTED_MODEL_DIR="$(printenv OLLAMA_MODELS 2>/dev/null || true)"
 
@@ -136,10 +136,12 @@ python3 -c 'import ast,re,sys; source=open(sys.argv[1],encoding="utf-8").read();
 install -m 0644 "$TMP_AGENT" "$AGENT_FILE"
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/dependency_manager.py?cache=$(date +%s)" -o "$APP_DIR/dependency_manager.py"
 python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$APP_DIR/dependency_manager.py"
-for module in generation_guard.py artifact_validator.py; do
+for module in generation_guard.py artifact_validator.py gpu_power.py; do
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$module?cache=$(date +%s)" -o "$APP_DIR/$module"
   python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$APP_DIR/$module"
 done
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/configure-gpu-power-permissions.sh?cache=$(date +%s)" -o "$APP_DIR/configure-gpu-power-permissions.sh"
+chmod 0755 "$APP_DIR/configure-gpu-power-permissions.sh"
 
 cat > "$AGENT_SERVICE" <<EOF
 [Unit]
