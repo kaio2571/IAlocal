@@ -1648,7 +1648,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/execute", "/v1/runtime/execute/stream"}:
+        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1658,7 +1658,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route == "/v1/runtime" else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream"} else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route in {"/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -1726,6 +1726,28 @@ class AgentHandler(BaseHTTPRequestHandler):
                 emit({"type": "error", "error": "file_generation_failed" if is_files else "chat_failed"})
             return
 
+        if route == "/v1/runtime/input":
+            session_id, value = payload.get("session_id"), payload.get("input")
+            if not isinstance(session_id, str) or not isinstance(value, str):
+                self._json(400, {"error": "invalid_runtime_input"})
+                return
+            try:
+                accepted = write_runtime_input(session_id, value)
+            except ValueError:
+                self._json(400, {"error": "invalid_runtime_input"})
+                return
+            self._json(200 if accepted else 404, {"success": accepted, "error": None if accepted else "runtime_session_not_found"})
+            return
+
+        if route == "/v1/runtime/stop":
+            session_id = payload.get("session_id")
+            if not isinstance(session_id, str):
+                self._json(400, {"error": "invalid_runtime_session"})
+                return
+            stopped = stop_runtime_session(session_id)
+            self._json(200 if stopped else 404, {"success": stopped, "error": None if stopped else "runtime_session_not_found"})
+            return
+
         if route == "/v1/runtime":
             action = payload.get("action")
             if not isinstance(action, str):
@@ -1761,7 +1783,11 @@ class AgentHandler(BaseHTTPRequestHandler):
 
             try:
                 emit({"type": "status", "message": "Executando no sandbox isolado…"})
-                result = execute_local_code(language, source, on_output=lambda chunk: emit({"type": "output", "content": chunk}))
+                result = execute_local_code(
+                    language, source,
+                    on_output=lambda chunk: emit({"type": "output", "content": chunk}),
+                    on_session=lambda session_id: emit({"type": "input_ready", "session_id": session_id}),
+                )
                 if not result.get("success") and not result.get("timed_out") and result.get("exit_code") not in (None, 0):
                     # Resource-limit termination is not a source defect: never ask the model to
                     # "repair" an infinite/over-budget workload.
