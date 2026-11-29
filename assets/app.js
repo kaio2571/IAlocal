@@ -1,4 +1,45 @@
 "use strict";
+// Lucide Icons — ISC License. SVGs are bundled locally; no external icon requests.
+const LUCIDE_PATHS = {
+  house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  "layout-dashboard": '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  brain: '<path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 01-3-4 4.17 4.17 0 01-3 4"/><path d="M17.707 6.294A3 3 0 1012 5a3 3 0 10-5.707 1.294"/><path d="M17.996 5.125a4 4 0 012.526 5.77"/><path d="M18 18a4 4 0 002-7.465"/><path d="M19.967 17.482a4 4 0 11-7.967.517 4 4 0 11-7.967-.517"/><path d="M6 18a4 4 0 01-2-7.465"/><path d="M6.004 5.125a4 4 0 00-2.526 5.77"/>',
+  cpu: '<path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+  monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+  "hard-drive": '<path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 00-.212.896V18a2 2 0 002 2h16a2 2 0 002-2v-5.527a2 2 0 00-.212-.896L18.55 5.11A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/>',
+  code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+  "panel-left-close": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+  "panel-left-open": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
+  menu: '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
+};
+function lucideSvg(name, className = "") {
+  const paths = LUCIDE_PATHS[name];
+  if (!paths) return "";
+  const classAttr = className ? ' class="'+className+'"' : "";
+  return '<svg'+classAttr+' xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths+'</svg>';
+}
+const NAV_ICONS = {
+  home: "house",
+  overview: "layout-dashboard",
+  models: "brain",
+  executors: "cpu",
+  hardware: "monitor",
+  storage: "hard-drive",
+  software: "code"
+};
+function renderNavigationIcons() {
+  document.querySelectorAll("[data-page-link]").forEach(link => {
+    const icon = link.querySelector(".nav-icon");
+    const name = NAV_ICONS[link.dataset.pageLink];
+    if (icon && name) icon.innerHTML = lucideSvg(name, "lucide-icon");
+  });
+}
+function setSidebarToggleIcon(name) {
+  const toggle = $("sidebarToggle");
+  if (toggle) toggle.innerHTML = lucideSvg(name, "lucide-toggle-icon");
+}
+
 const AGENT_URL = "http://127.0.0.1:47653/v1/inventory";
 const UNINSTALL_URL = "http://127.0.0.1:47653/v1/models/uninstall";
 const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash";
@@ -109,23 +150,23 @@ function setupSidebar(){
     sidebar.classList.remove("open");backdrop.classList.remove("visible");
     toggle.setAttribute("aria-expanded","false");
     toggle.setAttribute("aria-label","Abrir menu");
-    if(mobile())toggle.textContent="☰";
+    if(mobile())setSidebarToggleIcon("menu");
   }
-  if(!mobile())toggle.textContent=document.body.classList.contains("sidebar-collapsed")?"›":"‹";
+  setSidebarToggleIcon(mobile()?"menu":document.body.classList.contains("sidebar-collapsed")?"panel-left-open":"panel-left-close");
   toggle.addEventListener("click",()=>{
     if(mobile()){
       const open=!sidebar.classList.contains("open");
       sidebar.classList.toggle("open",open);backdrop.classList.toggle("visible",open);
       toggle.setAttribute("aria-expanded",String(open));
       toggle.setAttribute("aria-label",open?"Fechar menu":"Abrir menu");
-      toggle.textContent=open?"×":"☰";
+      setSidebarToggleIcon(open?"x":"menu");
     }else{
       const next=!document.body.classList.contains("sidebar-collapsed");
       document.body.classList.toggle("sidebar-collapsed",next);
       try{localStorage.setItem(COLLAPSE_KEY,next?"1":"0");}catch{}
       toggle.setAttribute("aria-label",next?"Expandir menu":"Recolher menu");
       toggle.title=next?"Expandir menu":"Recolher menu";
-      toggle.textContent=next?"›":"‹";
+      setSidebarToggleIcon(next?"panel-left-open":"panel-left-close");
     }
   });
   backdrop.addEventListener("click",closeDrawer);
@@ -134,9 +175,9 @@ function setupSidebar(){
   window.addEventListener("resize",()=>{
     if(!mobile()){
       closeDrawer();
-      toggle.textContent=document.body.classList.contains("sidebar-collapsed")?"›":"‹";
+      setSidebarToggleIcon(document.body.classList.contains("sidebar-collapsed")?"panel-left-open":"panel-left-close");
     }else{
-      toggle.textContent="☰";
+      setSidebarToggleIcon("menu");
     }
   });
 }
@@ -350,6 +391,7 @@ function setupCopyButton(){
   });
 }
 function initialize(){
+  renderNavigationIcons();
   const title=titles[page]||titles.home;
   const heading=$("pageHeading");
   if(heading)heading.textContent=title[1];

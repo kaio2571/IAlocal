@@ -25,7 +25,9 @@ body.sidebar-collapsed .app-shell{grid-template-columns:var(--sidebar-small) min
 .nav-link:hover{color:#fff;background:#151515}
 .nav-link.active{color:#fff;background:#191919;border-color:#303030}
 .nav-link.is-disabled{opacity:.28;pointer-events:none}
-.nav-icon{width:22px;flex:0 0 22px;color:#aaa;text-align:center;font-size:.9rem}
+.nav-icon{width:22px;height:22px;flex:0 0 22px;display:grid;place-items:center;color:#aaa}
+.nav-icon svg{display:block;width:18px;height:18px;stroke-width:1.7}
+.nav-link.active .nav-icon{color:#fff}
 .nav-text{overflow:hidden;text-overflow:ellipsis}
 .sidebar-spacer{flex:1;min-height:20px}
 .sidebar-agent{padding:12px 11px;border:1px solid var(--line);border-radius:6px;background:#111;overflow:hidden}
@@ -48,7 +50,7 @@ body.sidebar-collapsed .sidebar-agent-name,
 body.sidebar-collapsed .sidebar-agent-version,
 body.sidebar-collapsed .sidebar-agent-link{display:none}
 body.sidebar-collapsed .nav-link{justify-content:center;padding:0;gap:0}
-body.sidebar-collapsed .nav-icon{width:auto;flex:0 0 auto;font-size:1rem}
+body.sidebar-collapsed .nav-icon{width:22px;height:22px;flex:0 0 22px}
 body.sidebar-collapsed .nav-group{margin-top:17px}
 body.sidebar-collapsed .sidebar-agent{display:flex;justify-content:center;padding:11px 4px}
 body.sidebar-collapsed .sidebar-agent-row{margin:0}
@@ -57,8 +59,9 @@ body.sidebar-collapsed .sidebar-agent-row .status:before{width:8px;height:8px;fl
 .workspace{min-width:0}
 .topbar{position:sticky;top:0;z-index:15;height:60px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 clamp(20px,3.6vw,48px);border-bottom:1px solid var(--line-soft);background:rgba(8,8,8,.94);backdrop-filter:blur(12px)}
 .topbar-left{display:flex;align-items:center;gap:13px;min-width:0}
-.sidebar-toggle{width:34px;height:34px;display:inline-grid;place-items:center;padding:0;border:1px solid var(--line);border-radius:4px;background:transparent;color:#eee;font-size:1rem;cursor:pointer}
+.sidebar-toggle{width:34px;height:34px;display:inline-grid;place-items:center;padding:0;border:1px solid var(--line);border-radius:4px;background:transparent;color:#eee;cursor:pointer}
 .sidebar-toggle:hover{background:#1a1a1a}
+.sidebar-toggle svg{display:block;width:17px;height:17px;stroke-width:1.8}
 .breadcrumb{color:var(--muted);font-size:.7rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .breadcrumb strong{color:#eee;font-weight:650}
 .topbar-right{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:.59rem;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
@@ -135,7 +138,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .sidebar.open{transform:translateX(0)}
   body.sidebar-collapsed .brand-name-wrap,body.sidebar-collapsed .nav-label,body.sidebar-collapsed .nav-text,body.sidebar-collapsed .sidebar-agent-label,body.sidebar-collapsed .sidebar-agent-name,body.sidebar-collapsed .sidebar-agent-version,body.sidebar-collapsed .sidebar-agent-link{display:initial}
   body.sidebar-collapsed .nav-link{justify-content:flex-start;padding:0 11px;gap:11px}
-  body.sidebar-collapsed .nav-icon{width:22px;flex:0 0 22px}
+  body.sidebar-collapsed .nav-icon{width:22px;height:22px;flex:0 0 22px}
   body.sidebar-collapsed .sidebar-brand{justify-content:flex-start;padding-left:9px;padding-right:9px}
   body.sidebar-collapsed .sidebar-agent{display:block;padding:12px 11px}
   body.sidebar-collapsed .sidebar-agent-row{margin-top:9px}
