@@ -865,7 +865,7 @@ function setupChat(){
   const runtimeRunButton=$("runtimeRunButton"),runtimeStatus=$("runtimeStatus");
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
-  let availableModels=[],ollamaOnline=false,busy=false,thinkingNode=null;
+  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,busy=false,thinkingNode=null;
   function setRuntimeStatus(message,kind){
     runtimeStatus.textContent=message;
     runtimeStatus.className="runtime-status"+(kind?" is-"+kind:"");
@@ -974,7 +974,7 @@ function setupChat(){
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
     send.disabled=busy||!ollamaOnline||!selected||!selected.ready||!input.value.trim();
-    input.disabled=busy||!ollamaOnline||!selected||!selected.ready;
+    input.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready;
     select.disabled=busy||availableModels.length===0;
   }
   function setThinking(visible,message){
@@ -1065,6 +1065,8 @@ function setupChat(){
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
       availableModels=Array.isArray(data.models)?data.models:[];
       ollamaOnline=Boolean(data.online);
+      const versionParts=String(data.agent?.version||"0").split(".").map(part=>Number.parseInt(part,10)||0);
+      agentStreamingReady=versionParts[0]>0||(versionParts[0]===0&&versionParts[1]>=9);
       setAgentStatus(true,data.agent?.version||"","Linux");
       select.replaceChildren();
       if(availableModels.length){
@@ -1087,6 +1089,8 @@ function setupChat(){
       runtime.textContent=ollamaOnline?"Ollama conectado":"Ollama offline";
       if(!ollamaOnline){
         setNotice("O agente está conectado, mas o Ollama não está respondendo. Inicie ollama serve no computador e atualize os modelos.");
+      }else if(!agentStreamingReady){
+        setNotice("Atualize o IAlocal Agent para a versão 0.9.0 na página Configuração para habilitar o streaming e a geração longa.");
       }else if(!availableModels.length){
         setNotice("O Ollama está ativo, mas não há modelos instalados para conversar. Baixe um modelo com ollama pull e atualize a lista.");
       }else{
