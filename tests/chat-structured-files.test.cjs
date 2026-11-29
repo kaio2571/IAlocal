@@ -36,7 +36,7 @@ assert.ok(appSource.includes("Visualizar código"));
 
 assert.ok(appSource.includes("function buildGeneratedPreviewDocument"));
 assert.ok(appSource.includes("function findGeneratedAsset"));
-assert.ok(appSource.includes('setAttribute("sandbox","allow-scripts")'));
+assert.ok(pageSource.includes('sandbox="allow-scripts"'));
 assert.ok(appSource.includes("frame.srcdoc=buildGeneratedPreviewDocument(file,selectedRuntimeFiles)"));
 assert.ok(appSource.includes('script-src \'unsafe-inline\'; style-src \'unsafe-inline\''));
 assert.ok(appSource.includes("connect-src 'none'"));
