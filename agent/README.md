@@ -187,3 +187,12 @@ Streaming chat and structured file generation are supervised independently of th
 Generated Python files are syntax-compiled without execution. HTML files are parsed for document structure and duplicate IDs; inline JavaScript is syntax-checked with Node when available, and high-confidence no-op function bodies and placeholder markers are reported. These are static checks only: they do not prove the application behaves correctly. Findings are shown alongside the generated artifact.
 
 The Python runtime keeps its systemd CPU, memory, task, and 120-second wall-clock constraints. Streamed stdout/stderr is capped at 256 KiB; exceeding it stops the transient systemd unit. Missing imports or system libraries are classified as environment/dependency errors and do not trigger a model-based source repair.
+
+
+## GPU power cap and Think mode — Agent 0.14.0
+
+The setup page exposes the AMDGPU hardware power cap when Linux exports the standard hwmon `power1_cap`, `power1_cap_min`, and `power1_cap_max` files. The slider sets a percentage of the driver's maximum supported board-power cap, clamped to the driver's minimum. This is a power-consumption ceiling, not a guaranteed GPU-utilization percentage; a workload can still keep the GPU at 100% utilization under a lower power ceiling.
+
+The control is read-only when the agent lacks sysfs write permission. An optional, explicit privileged helper installs a udev rule limited to the AMDGPU `power1_cap` attribute and adds the current user to a dedicated `ialocal-gpu` group. It does not change clocks, voltage, or overdrive settings. A new login is required for group membership. Unsupported drivers report unavailable rather than simulating a limit.
+
+The chat toolbar includes a persistent per-browser Think / Sem Think selector. The agent forwards the boolean `think` field to Ollama's `/api/chat` for both normal chat and structured file generation. Actual reasoning behavior depends on the selected model and its Ollama template support.
