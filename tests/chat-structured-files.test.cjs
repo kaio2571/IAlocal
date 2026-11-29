@@ -75,7 +75,7 @@ assert.ok(appSource.includes("O modelo está elaborando sua resposta…"));
 assert.ok(appSource.includes("Ollama está gerando os arquivos solicitados…"));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
-assert.ok(pageSource.includes("app.js?v=runtime-workbench-2"));
-assert.ok(pageSource.includes("app.css?v=runtime-workbench-2"));
+assert.ok(pageSource.includes("app.js?v=unbounded-generation-1"));
+assert.ok(pageSource.includes("app.css?v=unbounded-generation-1"));
 
 console.log("Structured file generation frontend contract tests passed.");
