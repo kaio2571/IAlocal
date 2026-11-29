@@ -1,0 +1,79 @@
+# IAlocal Agent (Linux preview)
+
+Agente local, leve e somente de leitura para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). Esta primeira versão oferece suporte inicial a Linux com systemd e Python 3.10+.
+
+## O que inventaria
+
+- CPU, arquitetura, threads e memória RAM/swap;
+- GPUs NVIDIA (via `nvidia-smi`) e GPUs expostas em `/sys/class/drm` (AMD/Intel);
+- discos e partições via `lsblk`;
+- executores conhecidos por binários no `PATH` e aplicações Flatpak;
+- modelos do Ollama via API quando o servidor responde e via manifests quando está desligado;
+- modelos em cache do Hugging Face;
+- arquivos de modelo em diretórios conhecidos (`.gguf`, `.safetensors`, `.onnx`, `.pt`, `.pth`, `.ggml`, `.model`);
+- algumas bibliotecas Python instaladas no mesmo interpretador do agente.
+
+A busca é intencionalmente limitada a caminhos conhecidos. Não percorre todo o disco, não lê o conteúdo dos pesos e não tenta descobrir modelos em diretórios arbitrários. O resultado informa os limites da varredura.
+
+## Instalação rápida (Linux com systemd)
+
+Revise o código deste diretório e execute no terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash
+```
+
+O instalador baixa o agente para `~/.local/share/ialocal-agent/`, cria uma unidade `systemd --user` e inicia o serviço sem privilégios de root. O agente não instala dependências Python de terceiros.
+
+Depois abra o site, clique em **Examinar meu computador** e conceda a permissão de acesso à rede local/loopback caso o navegador solicite.
+
+## API local
+
+- Bind: `127.0.0.1:47653` (não escuta na rede LAN)
+- `GET /health`
+- `GET /v1/inventory`
+- `OPTIONS` para CORS preflight
+- Somente métodos de leitura; `POST`, `PUT`, `PATCH` e `DELETE` não são implementados.
+
+O servidor exige `Origin: https://kaio2571.github.io`, `Host` local esperado e o cabeçalho `X-IAlocal-Client: web-v1`. Não habilite origens arbitrárias. Para desenvolvimento local, configure `IALOCAL_EXTRA_ORIGINS` no ambiente do serviço apenas com uma origem de confiança.
+
+O navegador deve iniciar a conexão após uma ação explícita do usuário. A página usa `targetAddressSpace: "loopback"` para navegadores Chromium que aplicam Local Network Access. O navegador ainda pode mostrar um pedido de permissão; isso é comportamento de segurança esperado.
+
+## Privacidade e segurança
+
+- O agente vincula o servidor somente a `127.0.0.1`.
+- O agente não possui telemetria e não envia dados para a internet.
+- O site consulta o agente diretamente no computador; o inventário não é enviado ao GitHub Pages.
+- O agente é executado como usuário comum, com sandbox systemd (`ProtectSystem=strict`, `ProtectHome=read-only`, `NoNewPrivileges=yes`).
+- A API é somente leitura. Não há comandos remotos, terminal remoto, upload, exclusão ou alteração de configurações.
+- Caminhos e nomes dos modelos podem aparecer na página local; feche a página se não quiser exibi-los na tela.
+
+O cabeçalho de origem e o CORS limitam quais páginas no navegador podem ler o inventário. Isto não é uma fronteira contra malware ou outros processos que já executam sob a mesma conta do usuário.
+
+## Diagnóstico
+
+```bash
+systemctl --user status ialocal-agent.service --no-pager
+journalctl --user -u ialocal-agent.service -n 50 --no-pager
+curl -i http://127.0.0.1:47653/health
+```
+
+O `curl` acima pode receber HTTP 403 porque a API exige cabeçalhos do site. Isso não significa que o serviço esteja desligado; use o site autorizado para o fluxo normal.
+
+Para executar um inventário local no terminal (sem servidor):
+
+```bash
+python3 ~/.local/share/ialocal-agent/ialocal_agent.py --once
+```
+
+## Desinstalação
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/uninstall.sh | bash
+```
+
+A desinstalação remove somente o agente e a unidade systemd. Não remove modelos, datasets, caches ou diretórios pessoais.
+
+## Estado
+
+Preview técnico. Linux é a primeira plataforma. Instaladores Windows/macOS e detecção de diretórios personalizados com configuração explícita ainda serão desenvolvidos.

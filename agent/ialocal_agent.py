@@ -1,0 +1,569 @@
+#!/usr/bin/env python3
+"""IAlocal Agent: read-only local AI and hardware inventory for Linux."""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import glob
+import json
+import os
+import platform
+import importlib.util
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+VERSION = "0.1.0"
+HOST = "127.0.0.1"
+PORT = 47653
+PUBLIC_ORIGIN = "https://kaio2571.github.io"
+CLIENT_HEADER = "X-IAlocal-Client"
+CLIENT_VALUE = "web-v1"
+MODEL_EXTENSIONS = {".gguf", ".safetensors", ".onnx", ".pt", ".pth", ".ggml", ".model", ".bin"}
+
+
+def _run(command: list[str], timeout: float = 3.0) -> str:
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        return result.stdout.strip() if result.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def _read_text(path: str | Path) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace").strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def _format_bytes(value: int | None) -> str:
+    if not value or value < 0:
+        return ""
+    amount = float(value)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if amount < 1024 or unit == "TB":
+            return f"{amount:.1f} {unit}" if unit in {"MB", "GB", "TB"} else f"{int(amount)} {unit}"
+        amount /= 1024
+    return ""
+
+
+def _cpu_info() -> dict[str, Any]:
+    name = platform.processor() or platform.machine() or "Unknown"
+    if sys.platform.startswith("linux"):
+        for line in _read_text("/proc/cpuinfo").splitlines():
+            if line.lower().startswith(("model name", "hardware")) and ":" in line:
+                name = line.split(":", 1)[1].strip()
+                break
+    return {"name": name, "logical_threads": os.cpu_count() or 0, "architecture": platform.machine()}
+
+
+def _memory_info() -> dict[str, Any]:
+    if sys.platform.startswith("linux"):
+        values: dict[str, int] = {}
+        for line in _read_text("/proc/meminfo").splitlines():
+            match = re.match(r"^(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+)\s+kB", line)
+            if match:
+                values[match.group(1)] = int(match.group(2)) * 1024
+        return {
+            "total_bytes": values.get("MemTotal", 0),
+            "available_bytes": values.get("MemAvailable", 0),
+            "swap_total_bytes": values.get("SwapTotal", 0),
+            "swap_free_bytes": values.get("SwapFree", 0),
+        }
+    return {"total_bytes": 0, "available_bytes": 0, "swap_total_bytes": 0, "swap_free_bytes": 0}
+
+
+def _gpu_info() -> list[dict[str, Any]]:
+    gpus: list[dict[str, Any]] = []
+    nvidia = _run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], timeout=2.5)
+    if nvidia:
+        for line in nvidia.splitlines():
+            parts = [part.strip() for part in line.split(",", 1)]
+            if not parts:
+                continue
+            memory = 0
+            if len(parts) > 1:
+                try:
+                    memory = int(float(parts[1]) * 1024 * 1024)
+                except ValueError:
+                    pass
+            gpus.append({"name": parts[0], "vendor": "NVIDIA", "vram_bytes": memory, "driver": "nvidia"})
+        return gpus
+
+    lspci = _run(["lspci", "-nn"], timeout=2.0)
+    pci_names = [line.split(": ", 1)[1] for line in lspci.splitlines()
+                 if any(token in line.lower() for token in ("vga compatible controller", "3d controller", "display controller"))
+                 and ": " in line]
+    seen: set[str] = set()
+    for device_dir in glob.glob("/sys/class/drm/card[0-9]*/device"):
+        vendor_id = _read_text(Path(device_dir) / "vendor")
+        device_id = _read_text(Path(device_dir) / "device")
+        key = vendor_id + ":" + device_id
+        if key in seen:
+            continue
+        seen.add(key)
+        vendor = {"0x1002": "AMD", "0x10de": "NVIDIA", "0x8086": "Intel"}.get(vendor_id.lower(), "Unknown")
+        driver_path = Path(device_dir) / "driver"
+        try:
+            driver = driver_path.resolve().name
+        except OSError:
+            driver = ""
+        vram = 0
+        try:
+            vram = int(_read_text(Path(device_dir) / "mem_info_vram_total") or "0")
+        except ValueError:
+            pass
+        vendor_terms = {
+            "AMD": ("amd", "advanced micro devices"),
+            "NVIDIA": ("nvidia",),
+            "Intel": ("intel",),
+        }.get(vendor, (vendor.lower(),))
+        matched_name = next((name for name in pci_names if any(term in name.lower() for term in vendor_terms)), "")
+        name = matched_name or (f"{vendor} GPU ({device_id})" if device_id else f"{vendor} GPU")
+        gpus.append({"name": name, "vendor": vendor, "vram_bytes": vram, "driver": driver})
+    return gpus
+
+
+def _disk_info() -> list[dict[str, Any]]:
+    output = _run(["lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,TYPE,TRAN,MODEL,FSTYPE,MOUNTPOINTS"], timeout=3.0)
+    if not output:
+        return []
+    try:
+        payload = json.loads(output)
+    except json.JSONDecodeError:
+        return []
+    disks = []
+    for item in payload.get("blockdevices", []):
+        if item.get("type") != "disk" or str(item.get("name", "")).startswith(("zram", "loop")):
+            continue
+        disks.append({
+            "name": item.get("name", ""),
+            "path": item.get("path", ""),
+            "model": (item.get("model") or "").strip(),
+            "transport": item.get("tran") or "unknown",
+            "size_bytes": int(item.get("size") or 0),
+            "filesystem": item.get("fstype") or "",
+            "partitions": [
+                {"name": child.get("name", ""), "size_bytes": int(child.get("size") or 0),
+                 "filesystem": child.get("fstype") or "", "mountpoints": child.get("mountpoints") or []}
+                for child in item.get("children", [])
+            ],
+        })
+    return disks
+
+
+def _version(binary: str) -> str:
+    path = shutil.which(binary)
+    if not path:
+        return ""
+    output = _run([path, "--version"], timeout=2.0)
+    return output.splitlines()[0][:160] if output else "installed (version not reported)"
+
+
+def _local_json_api(url: str, timeout: float = 0.7) -> dict[str, Any] | None:
+    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=timeout) as response:
+            payload = json.loads(response.read(2_000_000).decode("utf-8"))
+        return payload if isinstance(payload, dict) else None
+    except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        return None
+
+
+def _ollama_api() -> tuple[list[dict[str, Any]], bool]:
+    payload = _local_json_api("http://127.0.0.1:11434/api/tags")
+    if payload is None:
+        return [], False
+    models = []
+    for model in payload.get("models", []):
+        details = model.get("details") or {}
+        models.append({
+            "name": model.get("name") or model.get("model") or "Unknown",
+            "size_bytes": int(model.get("size") or 0),
+            "family": details.get("family") or "",
+            "quantization": details.get("quantization_level") or "",
+            "source": "ollama-api",
+            "path": "",
+        })
+    return models, True
+
+
+def _ollama_roots() -> list[Path]:
+    home = Path.home()
+    candidates: list[Path] = []
+    configured = os.environ.get("OLLAMA_MODELS", "").strip()
+    if configured:
+        candidates.append(Path(configured).expanduser())
+    candidates.extend([
+        home / ".ollama" / "models",
+        home / ".local" / "share" / "ollama" / "models",
+        home / "AI" / "Executors" / "Ollama" / "models",
+        Path("/mnt/AILocal/AI/Executors/Ollama/models"),
+    ])
+    unique: list[Path] = []
+    for path in candidates:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            resolved = path
+        if resolved.is_dir() and resolved not in unique:
+            unique.append(resolved)
+    return unique
+
+
+def _ollama_manifest_models(root: Path) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    examined = 0
+    for manifest_root in (root / "manifests", root / "manifests-v2"):
+        if not manifest_root.is_dir():
+            continue
+        for current, dirs, files in os.walk(manifest_root, followlinks=False):
+            dirs[:] = [directory for directory in dirs if not directory.startswith(".")]
+            for filename in files:
+                examined += 1
+                if examined > 500:
+                    return found
+                file_path = Path(current) / filename
+                try:
+                    relative = file_path.relative_to(manifest_root).parts
+                    if len(relative) < 2:
+                        continue
+                    model_name, tag = relative[-2], relative[-1]
+                    namespace = relative[-3] if len(relative) >= 3 else "library"
+                    name = f"{namespace}/{model_name}:{tag}" if namespace not in {"library", "registry.ollama.ai", "ollama.com"} else f"{model_name}:{tag}"
+                    manifest = json.loads(file_path.read_text(encoding="utf-8"))
+                    size = sum(int(layer.get("size") or 0) for layer in manifest.get("layers", [])
+                               if "model" in str(layer.get("mediaType", "")))
+                    found.append({"name": name, "size_bytes": size, "family": "", "quantization": "",
+                                  "source": "ollama-manifest", "path": str(root)})
+                except (OSError, ValueError, json.JSONDecodeError):
+                    continue
+    return found
+
+
+def _bounded_directory_size(root: Path, max_files: int = 12000, max_seconds: float = 0.6) -> tuple[int, int]:
+    total = 0
+    count = 0
+    deadline = time.monotonic() + max_seconds
+    for current, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = [name for name in dirs if name not in {".git", "__pycache__", "node_modules"}]
+        for filename in files:
+            count += 1
+            if count > max_files or time.monotonic() > deadline:
+                return total, count
+            try:
+                total += (Path(current) / filename).stat(follow_symlinks=False).st_size
+            except OSError:
+                pass
+    return total, count
+
+
+def _huggingface_models() -> list[dict[str, Any]]:
+    home = Path.home()
+    candidates: list[Path] = []
+    if os.environ.get("HF_HOME"):
+        candidates.append(Path(os.environ["HF_HOME"]).expanduser() / "hub")
+    if os.environ.get("HF_HUB_CACHE"):
+        candidates.append(Path(os.environ["HF_HUB_CACHE"]).expanduser())
+    candidates.extend([
+        home / ".cache" / "huggingface" / "hub",
+        Path("/mnt/AILocal/AI/Caches/HuggingFace/hub"),
+    ])
+    found: list[dict[str, Any]] = []
+    seen: set[Path] = set()
+    for hub in candidates:
+        try:
+            hub = hub.resolve()
+        except OSError:
+            pass
+        if hub in seen or not hub.is_dir():
+            continue
+        seen.add(hub)
+        try:
+            entries = list(hub.iterdir())[:100]
+        except OSError:
+            continue
+        for entry in entries:
+            if len(found) >= 20:
+                return found
+            if entry.is_dir() and entry.name.startswith("models--"):
+                total, count = _bounded_directory_size(entry)
+                model_name = entry.name[len("models--"):].replace("--", "/")
+                found.append({"name": model_name, "size_bytes": total, "family": "Hugging Face",
+                              "quantization": "", "source": "huggingface-cache", "path": str(entry),
+                              "files_count": count})
+    return found
+
+
+def _other_model_files() -> list[dict[str, Any]]:
+    home = Path.home()
+    roots = [
+        home / "Models", home / "models", home / "AI" / "Models", home / "AI" / "models",
+        home / "Documents" / "AI" / "models", home / ".cache" / "lm-studio" / "models",
+        home / ".lmstudio" / "models", home / ".local" / "share" / "ai-memory" / "models",
+        Path("/mnt/AILocal/AI/Memory/AI-Memory/models"), Path("/mnt/AILocal/AI/Models"),
+        Path("/mnt/AILocal/AI/Embeddings"),
+    ]
+    found: list[dict[str, Any]] = []
+    seen: set[Path] = set()
+    budget = 2500
+    for root in roots:
+        try:
+            root = root.resolve()
+        except OSError:
+            pass
+        if root in seen or not root.is_dir():
+            continue
+        seen.add(root)
+        for current, dirs, files in os.walk(root, followlinks=False):
+            depth = len(Path(current).relative_to(root).parts)
+            if depth >= 4:
+                dirs[:] = []
+            dirs[:] = [name for name in dirs if name not in {".git", "node_modules", "__pycache__"}]
+            for filename in files:
+                if budget <= 0:
+                    return found
+                budget -= 1
+                path = Path(current) / filename
+                if path.suffix.lower() not in MODEL_EXTENSIONS:
+                    continue
+                try:
+                    size = path.stat(follow_symlinks=False).st_size
+                except OSError:
+                    size = 0
+                found.append({"name": filename, "size_bytes": size, "family": "File model",
+                              "quantization": "", "source": "model-file", "path": str(path)})
+    return found
+
+
+def _installed_flatpak_apps() -> list[dict[str, str]]:
+    output = _run(["flatpak", "list", "--app", "--columns=application,name"], timeout=3.0)
+    apps = []
+    markers = ("ollama", "lm studio", "lmstudio", "localai", "local-ai", "llama", "jan.ai", "ai.jan", "kobold", "gpt4all", "vllm")
+    for line in output.splitlines():
+        parts = line.split("\t", 1)
+        app_id = parts[0].strip() if parts else ""
+        name = parts[1].strip() if len(parts) > 1 else app_id
+        if app_id and any(marker in (app_id + " " + name).lower() for marker in markers):
+            apps.append({"id": app_id, "name": name})
+    return apps
+
+
+def _python_libraries() -> list[dict[str, str]]:
+    libraries = {
+        "torch": "PyTorch", "transformers": "Transformers", "vllm": "vLLM",
+        "llama_cpp": "llama-cpp-python", "sentence_transformers": "Sentence Transformers",
+        "onnxruntime": "ONNX Runtime", "mlx": "MLX",
+    }
+    found = []
+    for module, label in libraries.items():
+        try:
+            if importlib.util.find_spec(module) is not None:
+                found.append({"module": module, "name": label})
+        except (ImportError, ValueError):
+            pass
+    return found
+
+
+def _executors(ollama_models: list[dict[str, Any]], ollama_api_online: bool,
+              flatpak_apps: list[dict[str, str]]) -> list[dict[str, Any]]:
+    specs = [
+        ("ollama", "Ollama", ["ollama"], "http://127.0.0.1:11434/api/tags"),
+        ("llama-cpp", "llama.cpp", ["llama-server", "llama-cli", "llama-cpp"], ""),
+        ("lm-studio", "LM Studio", ["lms"], "http://127.0.0.1:1234/v1/models"),
+        ("localai", "LocalAI", ["local-ai"], "http://127.0.0.1:8080/v1/models"),
+        ("vllm", "vLLM", ["vllm"], "http://127.0.0.1:8000/v1/models"),
+        ("jan", "Jan", ["jan"], "http://127.0.0.1:1337/v1/models"),
+        ("koboldcpp", "KoboldCpp", ["koboldcpp"], "http://127.0.0.1:5001/api/v1/model"),
+        ("gpt4all", "GPT4All", ["gpt4all"], ""),
+    ]
+    found = []
+    flatpak_text = " ".join(app["id"] + " " + app["name"] for app in flatpak_apps).lower()
+    app_markers = {
+        "ollama": ("ollama",), "llama-cpp": ("llama.cpp", "llama-cpp"),
+        "lm-studio": ("lm studio", "lmstudio"), "localai": ("localai", "local-ai"),
+        "vllm": ("vllm",), "jan": ("jan.ai", "ai.jan", " jan "),
+        "koboldcpp": ("kobold",), "gpt4all": ("gpt4all", "gpt4 all"),
+    }
+    for executor_id, name, binaries, endpoint in specs:
+        binary = next((item for item in binaries if shutil.which(item)), "")
+        flatpak_installed = any(marker in flatpak_text for marker in app_markers.get(executor_id, ()))
+        api_payload = _local_json_api(endpoint) if endpoint and executor_id != "ollama" else None
+        api_online = ollama_api_online if executor_id == "ollama" else api_payload is not None
+        models = ollama_models if executor_id == "ollama" else []
+        if executor_id != "ollama" and api_payload is not None:
+            api_models = api_payload.get("data") or api_payload.get("models") or []
+            if isinstance(api_models, list):
+                models = [{"name": item.get("id") or item.get("name") or "Unknown" if isinstance(item, dict) else str(item),
+                           "size_bytes": 0, "family": "", "quantization": "",
+                           "source": executor_id + "-api", "path": ""} for item in api_models]
+        installed = bool(binary or flatpak_installed)
+        if installed or api_online or (executor_id == "ollama" and models):
+            found.append({"id": executor_id, "name": name, "installed": installed,
+                          "binary": binary, "flatpak": flatpak_installed,
+                          "version": _version(binary) if binary else "",
+                          "running": api_online, "models_count": len(models), "models": models})
+    return found
+
+
+def collect_inventory() -> dict[str, Any]:
+    ollama_roots = _ollama_roots()
+    ollama_models, ollama_online = _ollama_api()
+    if not ollama_models:
+        for root in ollama_roots:
+            ollama_models.extend(_ollama_manifest_models(root))
+    hf_models = _huggingface_models()
+    other_models = _other_model_files()
+    flatpak_apps = _installed_flatpak_apps()
+    python_libraries = _python_libraries()
+    gpus = _gpu_info()
+    disks = _disk_info()
+    executors = _executors(ollama_models, ollama_online, flatpak_apps)
+    all_models: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for model in ollama_models + hf_models + other_models:
+        key = (str(model.get("name", "")), str(model.get("path", "")))
+        if key not in seen:
+            seen.add(key)
+            all_models.append(model)
+
+    os_info = {"system": platform.system(), "release": platform.release(),
+               "distribution": "", "machine": platform.machine()}
+    if Path("/etc/os-release").is_file():
+        for line in _read_text("/etc/os-release").splitlines():
+            if line.startswith("PRETTY_NAME="):
+                os_info["distribution"] = line.split("=", 1)[1].strip().strip('"')
+                break
+
+    return {
+        "agent": {"name": "IAlocal Agent", "version": VERSION, "platform": os_info},
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "hardware": {"cpu": _cpu_info(), "memory": _memory_info(), "gpus": gpus, "disks": disks},
+        "executors": executors,
+        "python_libraries": python_libraries,
+        "installed_apps": flatpak_apps,
+        "models": all_models,
+        "summary": {"models": len(all_models), "executors": len(executors),
+                    "gpus": len(gpus), "disks": len(disks), "python_libraries": len(python_libraries)},
+        "scope": "local-read-only",
+        "warnings": ["A varredura cobre caminhos conhecidos e caches comuns; não examina todo o disco.",
+                      "Modelos de executores não reconhecidos podem exigir adição explícita de diretórios."]
+    }
+
+
+def allowed_origins() -> set[str]:
+    origins = {PUBLIC_ORIGIN}
+    extra = os.environ.get("IALOCAL_EXTRA_ORIGINS", "")
+    origins.update(item.strip() for item in extra.split(",") if item.strip())
+    return origins
+
+
+class AgentHandler(BaseHTTPRequestHandler):
+    server_version = "IAlocalAgent/" + VERSION
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # Do not write request headers, paths, or inventory data to logs.
+        return
+
+    def _host_allowed(self) -> bool:
+        host = self.headers.get("Host", "").lower()
+        return host in {f"{HOST}:{PORT}", f"localhost:{PORT}"}
+
+    def _origin_allowed(self) -> bool:
+        return self.headers.get("Origin", "") in allowed_origins()
+
+    def _cors_headers(self) -> None:
+        origin = self.headers.get("Origin", "")
+        if origin in allowed_origins():
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER)
+            self.send_header("Access-Control-Max-Age", "600")
+
+    def _json(self, status: int, payload: dict[str, Any], cors: bool = True) -> None:
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if cors:
+            self._cors_headers()
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self) -> None:
+        if not self._host_allowed() or not self._origin_allowed():
+            self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
+            return
+        requested = {item.strip().lower() for item in self.headers.get("Access-Control-Request-Headers", "").split(",") if item.strip()}
+        if CLIENT_HEADER.lower() not in requested:
+            self._json(403, {"error": "required_client_header_missing"}, cors=False)
+            return
+        self.send_response(204)
+        self._cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        if not self._host_allowed() or not self._origin_allowed():
+            self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
+            return
+        if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE:
+            self._json(403, {"error": "client_header_required"})
+            return
+        route = urlparse(self.path).path
+        if route == "/health":
+            self._json(200, {"status": "ok", "agent": "IAlocal Agent", "version": VERSION})
+        elif route == "/v1/inventory":
+            try:
+                self._json(200, collect_inventory())
+            except Exception as exc:  # Keep diagnostics local; never expose stack traces.
+                self._json(500, {"error": "inventory_failed", "message": type(exc).__name__})
+        else:
+            self._json(404, {"error": "not_found"})
+
+    def do_POST(self) -> None:
+        self._json(405, {"error": "method_not_allowed"}, cors=False)
+
+    do_PUT = do_POST
+    do_DELETE = do_POST
+    do_PATCH = do_POST
+
+
+def serve() -> None:
+    server = ThreadingHTTPServer((HOST, PORT), AgentHandler)
+    server.daemon_threads = True
+    print(f"IAlocal Agent {VERSION} listening on http://{HOST}:{PORT}", flush=True)
+    print("Read-only inventory endpoint: /v1/inventory", flush=True)
+    server.serve_forever(poll_interval=0.5)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="IAlocal local inventory agent")
+    parser.add_argument("--serve", action="store_true", help="run the local read-only API")
+    parser.add_argument("--once", action="store_true", help="print a local inventory JSON snapshot and exit")
+    args = parser.parse_args()
+    if args.once:
+        print(json.dumps(collect_inventory(), ensure_ascii=False, indent=2))
+        return 0
+    if args.serve:
+        serve()
+        return 0
+    parser.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
