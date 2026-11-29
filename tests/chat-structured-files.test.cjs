@@ -29,7 +29,7 @@ assert.ok(appSource.includes("function renderGeneratedFiles"));
 assert.ok(appSource.includes("renderGeneratedFiles(bubble,item.files"));
 assert.ok(appSource.includes('typeof file.content==="string"&&file.content.trim()'));
 assert.ok(appSource.includes("normalized.files=files"));
-assert.ok(appSource.includes("new Blob([String(content??"")]"));
+assert.ok(appSource.includes('new Blob([String(content??"")],{type:'));
 assert.ok(appSource.includes("Baixar arquivo"));
 assert.ok(appSource.includes("Visualizar código"));
 
