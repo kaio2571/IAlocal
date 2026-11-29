@@ -132,7 +132,7 @@ O instalador configura RuntimeDirectory=ialocal-agent para manter os diretórios
 
 ## Geração sem timeout fixo e feedback de atividade (Agent 0.8.0)
 
-O chat não impõe mais um prazo máximo fixo à geração. O agente usa conexão HTTP sem timeout de leitura configurado para as chamadas de geração ao Ollama; o navegador também não aborta automaticamente solicitações longas. Falhas de conexão, encerramento do runtime, falta de memória e limites de contexto/tokens continuam sendo possíveis.
+O chat não impõe mais um prazo máximo fixo à geração. O agente usa conexão HTTP sem timeout de leitura configurado para as chamadas de geração ao Ollama; o navegador também não aborta automaticamente solicitações longas. Falhas de conexão, encerramento do runtime, falta de memória e limites de contexto/tokens continuam sendo possíveis. A geração estruturada mantém `num_predict: 8192`; esse limite de saída é independente do timeout e será tratado em uma evolução própria.
 
 Durante a solicitação, a interface informa etapas reais do fluxo da aplicação, como preparação, envio ao Ollama e geração de resposta ou arquivos. Essas mensagens indicam o estado conhecido da operação, não uma interpretação interna do raciocínio do modelo.
 
