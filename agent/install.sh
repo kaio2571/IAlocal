@@ -49,6 +49,7 @@ OLLAMA_MANAGER=""
 
 if [[ -n "$SYSTEM_LOAD" && "$SYSTEM_LOAD" != "not-found" ]]; then
   OLLAMA_MANAGER="system"
+  MODEL_DIR="gerenciado pelo sistema"
   if ! systemctl is-active --quiet ollama.service; then
     log "O serviço global do Ollama existe, mas está parado."
     if command -v sudo >/dev/null 2>&1 && sudo -v; then
@@ -59,6 +60,7 @@ if [[ -n "$SYSTEM_LOAD" && "$SYSTEM_LOAD" != "not-found" ]]; then
   fi
 elif [[ -n "$USER_LOAD" && "$USER_LOAD" != "not-found" ]]; then
   OLLAMA_MANAGER="user-existing"
+  MODEL_DIR="configuração existente"
 else
   OLLAMA_MANAGER="user-new"
 fi
@@ -77,69 +79,10 @@ if [[ "$OLLAMA_MANAGER" == "user-new" ]]; then
   fi
 
   case "$MODEL_DIR" in
-    *'"'*|*'\'*|*
-
-log "Instalando o IAlocal Agent."
-mkdir -p "$APP_DIR" "$SERVICE_DIR"
-TMP_AGENT="$(mktemp "$APP_DIR/agent.XXXXXX")"
-trap 'rm -f "$TMP_AGENT"' EXIT
-curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/ialocal_agent.py" -o "$TMP_AGENT"
-python3 -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' "$TMP_AGENT"
-install -m 0644 "$TMP_AGENT" "$AGENT_FILE"
-
-cat > "$AGENT_SERVICE" <<EOF
-[Unit]
-Description=IAlocal local computer and runtime agent
-After=default.target
-
-[Service]
-Type=simple
-ExecStart=$(command -v python3) $AGENT_FILE --serve
-Restart=on-failure
-RestartSec=3
-Environment=PYTHONDONTWRITEBYTECODE=1
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-ProtectHome=read-only
-ReadWritePaths=-/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-RestrictSUIDSGID=yes
-LockPersonality=yes
-UMask=0077
-
-[Install]
-WantedBy=default.target
-EOF
-
-systemctl --user daemon-reload
-systemctl --user enable ialocal-agent.service
-if systemctl --user is-active --quiet ialocal-agent.service; then
-  systemctl --user restart ialocal-agent.service
-else
-  systemctl --user start ialocal-agent.service
-fi
-sleep 1
-systemctl --user is-active --quiet ialocal-agent.service || {
-  systemctl --user status ialocal-agent.service --no-pager || true
-  journalctl --user -u ialocal-agent.service -n 40 --no-pager || true
-  fail "O IAlocal Agent não iniciou."
-}
-
-printf '\n[OK] IAlocal preparado.\n'
-printf 'Ollama: %s\n' "$OLLAMA_BIN"
-printf 'Gerenciador Ollama: %s\n' "$OLLAMA_MANAGER"
-if [[ "$OLLAMA_MANAGER" == "user" ]]; then printf 'Modelos: %s\n' "$MODEL_DIR"; fi
-printf 'Agent: systemctl --user status ialocal-agent.service\n'
-printf 'Runtime: systemctl --user status ollama.service (quando gerenciado pelo usuário)\n'
-printf '\nAbra https://kaio2571.github.io/IAlocal/pages/setup.html para verificar e controlar o ambiente.\n'
-\n'*) fail "O caminho de modelos contém caracteres não suportados pelo arquivo systemd: $MODEL_DIR" ;;
+    *'"'*|*\\*) fail "O caminho dos modelos contém aspas ou barras invertidas não suportadas pelo instalador." ;;
   esac
-  mkdir -p "$MODEL_DIR" "$HOME/.ollama" "$SERVICE_DIR"
 
+  mkdir -p "$MODEL_DIR" "$HOME/.ollama" "$SERVICE_DIR"
   cat > "$OLLAMA_USER_SERVICE" <<EOF
 [Unit]
 Description=Ollama Local Runtime (IAlocal)
@@ -162,16 +105,13 @@ UMask=0077
 [Install]
 WantedBy=default.target
 EOF
-
   systemctl --user daemon-reload
 elif [[ "$OLLAMA_MANAGER" == "user-existing" ]]; then
   log "Preservando a unidade ollama.service existente no systemd do usuário."
-  MODEL_DIR="(configuração existente)"
 fi
 
 if [[ "$OLLAMA_MANAGER" == user* ]]; then
   systemctl --user enable ollama.service
-
   # Never stop or restart a runtime that is already answering requests.
   if curl --silent --fail --max-time 1 http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
     log "Ollama já está respondendo. O processo atual será preservado."
@@ -237,7 +177,6 @@ systemctl --user is-active --quiet ialocal-agent.service || {
 printf '\n[OK] IAlocal preparado.\n'
 printf 'Ollama: %s\n' "$OLLAMA_BIN"
 printf 'Gerenciador Ollama: %s\n' "$OLLAMA_MANAGER"
-if [[ "$OLLAMA_MANAGER" == "user" ]]; then printf 'Modelos: %s\n' "$MODEL_DIR"; fi
+printf 'Armazenamento de modelos: %s\n' "$MODEL_DIR"
 printf 'Agent: systemctl --user status ialocal-agent.service\n'
-printf 'Runtime: systemctl --user status ollama.service (quando gerenciado pelo usuário)\n'
 printf '\nAbra https://kaio2571.github.io/IAlocal/pages/setup.html para verificar e controlar o ambiente.\n'
