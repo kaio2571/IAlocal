@@ -34,7 +34,7 @@ import artifact_validator
 import gpu_power
 import model_organization
 
-VERSION = "0.16.0"
+VERSION = "0.17.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
