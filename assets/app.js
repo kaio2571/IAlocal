@@ -2249,6 +2249,7 @@ const MODEL_STORE_CATALOG=[
 ];
 const MODEL_FIT_LABELS={green:"Roda com folga",yellow:"Roda no limite",red:"Muito pesado"};
 const MODEL_BRAND_ICONS={qwen:"../assets/model-brands/qwen.svg",gemma:"../assets/model-brands/google.svg",llama:"../assets/model-brands/meta.svg",deepseek:"../assets/model-brands/deepseek.svg",nomic:"https://www.nomic.ai/images/favicon.png"};
+const MODEL_FAMILY_BRANDS={Qwen:"qwen",Gemma:"gemma",Llama:"llama",DeepSeek:"deepseek",Nomic:"nomic"};
 
 function formatBytes(value){
   let bytes=Number(value)||0;if(bytes<=0)return "0 B";
@@ -2273,11 +2274,12 @@ function setupModelStore(){
     list.replaceChildren();
     if(!filtered.length){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum modelo corresponde à busca.";list.appendChild(empty);return;}
     filtered.forEach(item=>{
-      const card=document.createElement("article");card.className="model-store-card fit-"+item.fit+" brand-"+item.brand;
+      const card=document.createElement("article");const brand=item.brand||MODEL_FAMILY_BRANDS[item.family]||"qwen";
+      card.className="model-store-card fit-"+item.fit+" brand-"+brand;
       const top=document.createElement("div");top.className="model-store-card-top";
       const identity=document.createElement("div");identity.className="model-store-identity";
       const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");
-      const logo=document.createElement("img");logo.className="model-brand-logo";logo.src=MODEL_BRAND_ICONS[item.brand]||MODEL_BRAND_ICONS.qwen;logo.alt="";logo.loading="lazy";logo.decoding="async";
+      const logo=document.createElement("img");logo.className="model-brand-logo";logo.src=MODEL_BRAND_ICONS[brand]||MODEL_BRAND_ICONS.qwen;logo.alt="";logo.loading="lazy";logo.decoding="async";
       mark.appendChild(logo);
       const titleWrap=document.createElement("div");titleWrap.className="model-store-title-wrap";
       const title=document.createElement("strong");title.textContent=item.name;
