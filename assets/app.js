@@ -2248,7 +2248,7 @@ const MODEL_STORE_CATALOG=[
   {name:"llama3.3:70b",family:"Llama",familyLabel:"Llama 3.3",category:"Muito grande",task:"Assistente geral",description:"Modelo de 70B que exige uma plataforma de memória muito maior.",fit:"red",memory:"~40 GB",reason:"Muito acima da capacidade prática deste computador."}
 ];
 const MODEL_FIT_LABELS={green:"Roda com folga",yellow:"Roda no limite",red:"Muito pesado"};
-const MODEL_BRAND_LABELS={qwen:"Q",gemma:"G",llama:"L",deepseek:"D",nomic:"N"};
+const MODEL_BRAND_ICONS={qwen:"../assets/model-brands/qwen.svg",gemma:"../assets/model-brands/google.svg",llama:"../assets/model-brands/meta.svg",deepseek:"../assets/model-brands/deepseek.svg",nomic:"https://www.nomic.ai/images/favicon.png"};
 
 function formatBytes(value){
   let bytes=Number(value)||0;if(bytes<=0)return "0 B";
@@ -2276,7 +2276,9 @@ function setupModelStore(){
       const card=document.createElement("article");card.className="model-store-card fit-"+item.fit+" brand-"+item.brand;
       const top=document.createElement("div");top.className="model-store-card-top";
       const identity=document.createElement("div");identity.className="model-store-identity";
-      const mark=document.createElement("span");mark.className="model-brand-mark";mark.textContent=MODEL_BRAND_LABELS[item.brand]||"M";
+      const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");
+      const logo=document.createElement("img");logo.className="model-brand-logo";logo.src=MODEL_BRAND_ICONS[item.brand]||MODEL_BRAND_ICONS.qwen;logo.alt="";logo.loading="lazy";logo.decoding="async";
+      mark.appendChild(logo);
       const titleWrap=document.createElement("div");titleWrap.className="model-store-title-wrap";
       const title=document.createElement("strong");title.textContent=item.name;
       const family=document.createElement("span");family.className="model-store-family";family.textContent=item.familyLabel+" · "+item.task;

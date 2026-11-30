@@ -14,6 +14,10 @@ assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models
 assert.match(app, /function setupModelStore\(/);
 assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MODEL_FIT_LABELS/);
+assert.match(app, /MODEL_BRAND_ICONS/);
+assert.match(app, /model-brand-logo/);
+assert.doesNotMatch(app, /MODEL_BRAND_LABELS/);
+assert.match(h.result.content, /model-brand-0\.18\.0/);
 assert.match(app, /fit:"green"/);
 assert.match(app, /fit:"yellow"/);
 assert.match(app, /fit:"red"/);
