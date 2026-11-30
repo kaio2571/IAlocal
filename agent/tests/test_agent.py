@@ -171,6 +171,25 @@ class UtilityTests(unittest.TestCase):
         self.assertEqual(len(models[0]["locations"]), 2)
 
 
+
+class OllamaModelPullValidationTests(unittest.TestCase):
+    def test_accepts_common_ollama_model_references(self):
+        for name in ("qwen3:4b", "gemma3:1b", "org/model:latest", "nomic-embed-text"):
+            self.assertEqual(agent.validate_ollama_model_name(name), name)
+
+    def test_rejects_urls_paths_and_shell_input(self):
+        for name in ("https://example.com/model", "../outside", "/tmp/model", "org/../model", "model;rm", "model name", ""):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    agent.validate_ollama_model_name(name)
+
+    def test_rejects_non_string_and_overlong_names(self):
+        for name in (None, 42, "a" * 193):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    agent.validate_ollama_model_name(name)
+
+
 class OllamaChatTests(unittest.TestCase):
     def test_chat_rejects_uninstalled_model(self):
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)):
