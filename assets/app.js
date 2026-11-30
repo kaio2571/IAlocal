@@ -1236,18 +1236,6 @@ function setupChat(){
     if(cognitivePanel){const details=cognitivePanel.querySelector("details");if(details)details.open=false;}
   }
   function setNotice(message){notice.textContent=message||"";}
-  function updateChatFontSize(){
-    if(!chatFontSizeRange)return;
-    const size=applyChatFontSize(chatFontSizeRange.value);
-    try{localStorage.setItem(CHAT_FONT_SIZE_KEY,String(size));}catch{}
-    if(chatFontSizeValue)chatFontSizeValue.textContent=size+" px";
-  }
-  if(chatFontSizeRange){
-    chatFontSizeRange.value=String(getChatFontSize());
-    applyChatFontSize(chatFontSizeRange.value);
-    if(chatFontSizeValue)chatFontSizeValue.textContent=chatFontSizeRange.value+" px";
-    chatFontSizeRange.addEventListener("input",updateChatFontSize);
-  }
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
     send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||!input.value.trim();
@@ -1672,6 +1660,18 @@ function setupSetupPage(){
   if(!notice||!checks||!runtimeInfo||!refresh)return;
 
   function setNotice(message){notice.textContent=message||"";}
+  function updateChatFontSize(){
+    if(!chatFontSizeRange)return;
+    const size=applyChatFontSize(chatFontSizeRange.value);
+    try{localStorage.setItem(CHAT_FONT_SIZE_KEY,String(size));}catch{}
+    if(chatFontSizeValue)chatFontSizeValue.textContent=size+" px";
+  }
+  if(chatFontSizeRange){
+    chatFontSizeRange.value=String(getChatFontSize());
+    applyChatFontSize(chatFontSizeRange.value);
+    if(chatFontSizeValue)chatFontSizeValue.textContent=chatFontSizeRange.value+" px";
+    chatFontSizeRange.addEventListener("input",updateChatFontSize);
+  }
   function appendCheck(label,detail,ok){
     const row=document.createElement("div");
     row.className="setup-check";
