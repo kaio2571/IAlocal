@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=chat-font-size-0.14.6">
+<title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=chat-history-0.15.0">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
 </head><body data-page="chat">
 <div class="app-shell">
@@ -18,10 +18,13 @@
 <main class="content chat-content">
 <div class="chat-workbench"><div class="chat-main-column"><div class="page-head">
   <div><div id="pageEyebrow" class="eyebrow">CONVERSA LOCAL</div><h1 id="pageHeading">Chat</h1><p id="pageDescription" class="page-description">Converse diretamente com os modelos instalados no seu computador.</p></div>
-  <div class="page-action"><button id="chatNewButton" class="text-button" type="button">Nova conversa</button></div>
+  <div class="page-action chat-page-actions">
+    <button id="chatHistoryButton" class="text-button chat-history-tab" type="button" aria-pressed="false">Histórico <span id="chatHistoryCount" class="chat-history-count">0</span></button>
+    <button id="chatNewButton" class="text-button" type="button">Nova conversa</button>
+  </div>
 </div>
 <div id="chatNotice" class="page-status" role="status" aria-live="polite">Conectando ao agente local…</div>
-<section class="chat-panel" aria-label="Conversa com modelo local">
+<section id="chatPanel" class="chat-panel" aria-label="Conversa com modelo local">
   <div class="chat-toolbar">
     <div class="chat-model-control">
       <label for="chatModelSelect">Modelo local</label>
@@ -40,7 +43,15 @@
   </form>
   <div class="chat-footnote">Pedidos de criação geram arquivos estruturados no Ollama local. O navegador recebe os arquivos e oferece o download sem serviços externos.</div>
 </section>
-<section class="panel chat-info">
+<section id="chatHistoryView" class="panel chat-history-view" aria-label="Histórico de conversas" hidden>
+  <div class="chat-history-toolbar">
+    <div><h2>Conversas salvas</h2><p class="panel-description">As conversas ficam armazenadas localmente neste navegador.</p></div>
+    <label class="chat-history-search-label" for="chatHistorySearch">Buscar</label>
+    <input id="chatHistorySearch" class="chat-history-search" type="search" placeholder="Buscar no histórico…" autocomplete="off">
+  </div>
+  <div id="chatHistoryList" class="chat-history-list" aria-live="polite"></div>
+</section>
+<section id="chatInfo" class="panel chat-info">
   <div class="panel-heading"><h2>Execução local</h2><span class="section-meta">Sem API externa</span></div>
   <p class="panel-description">O IAlocal usa o agente local como ponte para o Ollama em <code>127.0.0.1:11434</code>. Use a página <a href="setup.html" style="text-decoration:underline;text-underline-offset:3px">Configuração</a> para verificar e iniciar o runtime quando ele estiver parado.</p>
 </section>
@@ -80,5 +91,5 @@
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous" defer></script>
-<script src="../assets/app.js?v=chat-font-size-0.14.6" defer></script>
+<script src="../assets/app.js?v=chat-history-0.15.0" defer></script>
 </body></html>

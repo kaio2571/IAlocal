@@ -33,6 +33,8 @@ jobs:
         run: node tests/chat-code-artifacts.test.cjs
       - name: Test structured file generation
         run: node tests/chat-structured-files.test.cjs
+      - name: Test local chat history and intent titles
+        run: node tests/chat-history.test.cjs
       - name: Compile agent
         run: python -m py_compile agent/ialocal_agent.py
       - name: Run unit and security tests
