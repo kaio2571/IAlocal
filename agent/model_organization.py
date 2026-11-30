@@ -19,6 +19,13 @@ from pathlib import Path
 from typing import Any
 
 LAYOUT = (
+    "Agents/Registry",
+    "Agents/Profiles",
+    "Agents/Instances",
+    "Agents/Memory",
+    "Agents/Tools",
+    "Agents/Workflows",
+    "Agents/Logs",
     "Backups",
     "Caches/HuggingFace",
     "Catalog",
