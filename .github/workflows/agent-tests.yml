@@ -27,6 +27,10 @@ jobs:
         run: bash -n agent/install.sh
       - name: Validate browser JavaScript
         run: node --check assets/app.js
+      - name: Validate TTS browser integration
+        run: node --check assets/tts/tts-integration.js
+      - name: Validate TTS installer
+        run: bash -n agent/tts/install-tts.sh
       - name: Validate floating avatar integration JavaScript
         run: node --check assets/avatar/avatar-integration.js
       - name: Test chat math normalization
@@ -39,7 +43,7 @@ jobs:
         run: node tests/chat-history.test.cjs
       - name: Test model store and generated-file library
         run: node tests/model-store-library.test.cjs
-      - name: Compile agent
-        run: python -m py_compile agent/ialocal_agent.py
+      - name: Compile agent and Kokoro service
+        run: python -m py_compile agent/ialocal_agent.py agent/tts/kokoro_server.py
       - name: Run unit and security tests
         run: python -m unittest discover -s agent/tests -v
