@@ -686,15 +686,17 @@ async function clearGeneratedLibrary(){
   }finally{db.close();}
 }
 async function migrateChatFilesToLibrary(){
-  const history=loadChatHistory();let imported=0;
+  const history=loadChatHistory();let imported=0,historyChanged=false;
   for(const conversation of history.conversations){
     for(let index=0;index<conversation.messages.length;index++){
       const message=conversation.messages[index];
       if(message.role==="assistant"&&Array.isArray(message.files)&&message.files.length){
-        imported+=await saveGeneratedFilesToLibrary(message.files,conversation,message.generatedAt||conversation.updatedAt||conversation.createdAt+index);
+        if(!Number(message.generatedAt)){message.generatedAt=(Number(conversation.createdAt)||1)+index+1;historyChanged=true;}
+        imported+=await saveGeneratedFilesToLibrary(message.files,conversation,message.generatedAt);
       }
     }
   }
+  if(historyChanged)saveChatHistory(history,history.activeId);
   return imported;
 }
 
@@ -2247,7 +2249,7 @@ function setupModelStore(){
   const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName");
   const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),refresh=$("modelStoreRefresh");
   if(!list||!customForm)return;
-  let installed=new Set(),pulling=false,controller=null;
+  let installed=new Set(),pulling=false,controller=null,pullSupported=false,ollamaOnline=false;
   function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
   function updateProgress(label,percent=null){
     progress.hidden=false;progressLabel.textContent=label;
@@ -2267,7 +2269,7 @@ function setupModelStore(){
       top.append(title,state);
       const family=document.createElement("div");family.className="model-store-family";family.textContent=item.family+" · "+item.task;
       const desc=document.createElement("p");desc.textContent=item.description;
-      const action=document.createElement("button");action.type="button";action.className="model-store-install";action.textContent=installed.has(item.name)?"Já instalado":"Instalar modelo";action.disabled=installed.has(item.name)||pulling;action.addEventListener("click",()=>pullModel(item.name));
+      const action=document.createElement("button");action.type="button";action.className="model-store-install";action.textContent=installed.has(item.name)?"Já instalado":"Instalar modelo";action.disabled=installed.has(item.name)||pulling||!pullSupported||!ollamaOnline;action.addEventListener("click",()=>pullModel(item.name));
       card.append(top,family,desc,action);list.appendChild(card);
     });
   }
@@ -2276,13 +2278,19 @@ function setupModelStore(){
       const response=await fetch(CHAT_MODELS_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
       const data=await response.json();if(!response.ok)throw new Error(data.error||"Agente indisponível");
       installed=new Set((data.models||[]).filter(model=>model.ready!==false).map(model=>model.name));
+      ollamaOnline=Boolean(data.online);
+      const version=String(data.agent?.version||"0").split(".").map(part=>Number(part)||0);
+      pullSupported=version[0]>0||version[1]>15||(version[1]===15&&version[2]>=0);
       render();
-      if(!data.online)setNotice("O agente respondeu, mas o Ollama está offline. Inicie o runtime na página Configuração.","warn");
+      if(!pullSupported)setNotice("Atualize o IAlocal Agent para a versão 0.15.0 ou superior na página Configuração para habilitar instalações.","warn");
+      else if(!ollamaOnline)setNotice("O agente respondeu, mas o Ollama está offline. Inicie o runtime na página Configuração.","warn");
     }catch{setNotice("Não foi possível consultar o Ollama. Verifique se o IAlocal Agent e o runtime estão ativos.","warn");}
   }
   async function pullModel(rawName){
     const name=String(rawName||"").trim();
     if(!name||pulling)return;
+    if(!pullSupported){setNotice("Atualize o IAlocal Agent para a versão 0.15.0 ou superior na página Configuração.","warn");return;}
+    if(!ollamaOnline){setNotice("O Ollama está offline. Inicie o runtime na página Configuração antes de instalar modelos.","warn");return;}
     if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(name)||name.includes("..")){
       setNotice("Identificador inválido. Informe um nome de modelo do catálogo Ollama, não uma URL ou caminho.","error");return;
     }
