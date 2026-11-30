@@ -1,0 +1,29 @@
+name: Avatar integration checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "assets/avatar/**"
+      - "pages/chat.html"
+      - ".github/workflows/avatar-integration.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  browser-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate avatar integration syntax
+        run: node --check assets/avatar/avatar-integration.js
+      - name: Verify Chat loads avatar assets
+        run: |
+          grep -q 'assets/avatar/avatar.css' pages/chat.html
+          grep -q 'assets/avatar/avatar-integration.js' pages/chat.html
+          grep -q 'sandbox="allow-scripts"' assets/avatar/avatar-integration.js
+          grep -q 'response.clone()' assets/avatar/avatar-integration.js
