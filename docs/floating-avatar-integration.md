@@ -9,6 +9,9 @@
 - Observação passiva do clone da resposta NDJSON em `/v1/chat/stream`; o consumidor original do chat mantém seu stream.
 - Mapeamento heurístico de texto para expressões faciais.
 
+## Composição de poses
+As expressões emocionais permanecem ativas enquanto a mandíbula recebe valores transitórios do fluxo textual; os dois canais são combinados antes de serem enviados ao laboratório facial.
+
 ## Limitações
 - A mandíbula nesta versão reage aos fragmentos de texto. Isso **não é sincronização labial com áudio**.
 - O TTS ainda não está conectado ao chat do IAlocal.
