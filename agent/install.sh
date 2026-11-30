@@ -181,7 +181,7 @@ fi
 
 OLLAMA_AGENT_ENV=""
 if [[ "$MODEL_DIR" == /* ]]; then
-  OLLAMA_AGENT_ENV="Environment=\\"OLLAMA_MODELS=$MODEL_DIR\\""
+  OLLAMA_AGENT_ENV='Environment="OLLAMA_MODELS='"$MODEL_DIR"'"'
 fi
 cat > "$AGENT_SERVICE" <<EOF
 [Unit]
