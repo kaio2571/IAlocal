@@ -394,8 +394,9 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-workbench{display:grid;grid-template-columns:minmax(360px,1.08fr) minmax(340px,.92fr);gap:16px;align-items:start;width:100%}
 .chat-main-column{min-width:0}
 .chat-main-column .page-head{margin-bottom:16px}
-.chat-main-column .chat-panel{min-height:calc(100vh - 255px)}
-.chat-main-column .chat-messages{max-height:calc(100vh - 410px);min-height:300px;padding:20px clamp(12px,2vw,28px)}
+/* Let the conversation grow with its content; the document owns vertical scrolling. */
+.chat-main-column .chat-panel{min-height:0;height:auto}
+.chat-main-column .chat-messages{flex:0 0 auto;min-height:0;max-height:none;overflow:visible;padding:20px clamp(12px,2vw,28px)}
 .chat-main-column .chat-message{max-width:96%}
 .chat-runtime-dock{position:sticky;top:76px;display:flex;flex-direction:column;min-width:0;height:calc(100vh - 96px);min-height:540px;max-height:900px;border:1px solid #353535;border-radius:8px;background:#101010;overflow:hidden}
 .chat-runtime-dock-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:15px 16px;border-bottom:1px solid #303030;background:#151515}
@@ -438,8 +439,8 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 @media(max-width:850px){
   .chat-workbench{grid-template-columns:minmax(0,1fr)}
   .chat-runtime-dock{position:relative;top:auto;height:72vh;min-height:500px;max-height:760px}
-  .chat-main-column .chat-panel{min-height:520px}
-  .chat-main-column .chat-messages{max-height:calc(100vh - 390px)}
+  .chat-main-column .chat-panel{min-height:0;height:auto}
+  .chat-main-column .chat-messages{flex:0 0 auto;min-height:0;max-height:none;overflow:visible}
 }
 @media(max-width:560px){
   .chat-content{width:calc(100% - 24px);padding-top:18px}
