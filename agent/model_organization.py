@@ -19,6 +19,13 @@ from pathlib import Path
 from typing import Any
 
 LAYOUT = (
+    "Agents/Registry",
+    "Agents/Profiles",
+    "Agents/Instances",
+    "Agents/Memory",
+    "Agents/Tools",
+    "Agents/Workflows",
+    "Agents/Logs",
     "Backups",
     "Caches/HuggingFace",
     "Catalog",
@@ -116,6 +123,12 @@ def create_layout(root: Path) -> list[Path]:
         readme.write_text(
             "IAlocal AI workspace\n"
             "Providers/: provider/family/model metadata; model weights are not stored here.\n"
+            "Agents/: agent definitions and runtime metadata; model weights remain managed by their executor.\n"
+            "Agents/Registry/: index of registered agent profiles.\n"
+            "Agents/Profiles/: versioned agent configurations referencing installed models.\n"
+            "Agents/Instances/: runtime instance state; Agents/Memory/: agent-scoped memory.\n"
+            "Agents/Tools/ and Agents/Workflows/: approved tool and workflow definitions.\n"
+            "Agents/Logs/: agent execution logs.\n"
             "Models/Installers/: installer definitions and installation tooling; no model weights.\n"
             "Models/Downloads/: staging area for downloads before validation/import.\n"
             "Models/Registry/: model registry metadata; Catalog/ remains the compatibility catalog.\n"
