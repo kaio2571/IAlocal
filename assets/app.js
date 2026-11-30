@@ -617,25 +617,33 @@ function renderGeneratedFiles(target,files,summary){
   files.forEach((file,index)=>{
     const details=parseChatCodeInfo(file.language,index);
     const filename=sanitizeChatFilename(file.filename,details.filename.split(".").pop(),index);
+    const extension=filename.split(".").pop().toLowerCase();
+    const language=String(file.language||extension||"text").toUpperCase();
+    const lineCount=String(file.content||"").split(/\r\n|\r|\n/).length;
     const card=document.createElement("section");
     card.className="chat-generated-file";
     card.dataset.filename=filename;
+    card.dataset.fileType=extension;
     const head=document.createElement("div");
     head.className="chat-generated-file-head";
     const meta=document.createElement("div");
     meta.className="chat-generated-file-meta";
     const icon=document.createElement("span");
     icon.className="chat-generated-file-icon";
-    icon.textContent="{}";
+    icon.textContent=extension.slice(0,4).toUpperCase()||"FILE";
+    icon.setAttribute("aria-hidden","true");
     const nameBox=document.createElement("div");
     nameBox.className="chat-generated-file-namebox";
+    const kicker=document.createElement("span");
+    kicker.className="chat-generated-file-kicker";
+    kicker.textContent="ARQUIVO GERADO";
     const name=document.createElement("strong");
     name.className="chat-generated-file-name";
     name.textContent=filename;
-    const language=document.createElement("span");
-    language.className="chat-generated-file-language";
-    language.textContent=String(file.language||"text").toUpperCase()+" · "+file.content.length.toLocaleString("pt-BR")+" caracteres";
-    nameBox.append(name,language);
+    const languageMeta=document.createElement("span");
+    languageMeta.className="chat-generated-file-language";
+    languageMeta.textContent=language+" · "+file.content.length.toLocaleString("pt-BR")+" caracteres · "+lineCount.toLocaleString("pt-BR")+" linhas";
+    nameBox.append(kicker,name,languageMeta);
     meta.append(icon,nameBox);
     const actions=document.createElement("div");
     actions.className="chat-generated-file-actions";
@@ -643,6 +651,7 @@ function renderGeneratedFiles(target,files,summary){
     open.className="chat-generated-file-select";
     open.type="button";
     open.textContent="Abrir à direita";
+    open.title="Abrir este arquivo no ambiente de execução";
     open.addEventListener("click",()=>{
       window.dispatchEvent(new CustomEvent("ialocal:select-artifact",{detail:{file,files}}));
       card.scrollIntoView({block:"nearest",behavior:"smooth"});
@@ -650,12 +659,13 @@ function renderGeneratedFiles(target,files,summary){
     const download=document.createElement("button");
     download.className="chat-code-download";
     download.type="button";
-    download.textContent="Baixar";
+    download.textContent="Baixar arquivo";
+    download.title="Baixar "+filename;
     download.addEventListener("click",()=>{
       downloadChatCodeFile(file.content,filename,details.mimeType);
-      download.textContent="Baixado";
+      download.textContent="Arquivo baixado";
       download.disabled=true;
-      setTimeout(()=>{download.textContent="Baixar";download.disabled=false;},1500);
+      setTimeout(()=>{download.textContent="Baixar arquivo";download.disabled=false;},1500);
     });
     actions.append(open,download);
     head.append(meta,actions);
@@ -663,7 +673,11 @@ function renderGeneratedFiles(target,files,summary){
     const source=document.createElement("details");
     source.className="chat-code-preview";
     const label=document.createElement("summary");
-    label.textContent="Visualizar código";
+    label.textContent="Código-fonte";
+    const sourceMeta=document.createElement("span");
+    sourceMeta.className="chat-generated-file-source-meta";
+    sourceMeta.textContent=lineCount.toLocaleString("pt-BR")+" linhas";
+    label.appendChild(sourceMeta);
     const pre=document.createElement("pre");
     const code=document.createElement("code");
     code.className="language-"+String(file.language||"text").toLowerCase();
