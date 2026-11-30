@@ -1164,17 +1164,29 @@ function setupChat(){
     setNotice("Conversa restaurada do histórico local.");
     input.focus();
   }
-  const thinkSelect=$("chatThinkMode");
+  const thinkToggle=$("chatThinkToggle");
   const chatHistoryTrigger=$("chatHistoryButton");
   if(chatHistoryTrigger)chatHistoryTrigger.addEventListener("click",showHistoryView);
   if(historySearch)historySearch.addEventListener("input",renderChatHistory);
   let thinkEnabled=false;
   try{thinkEnabled=localStorage.getItem(CHAT_THINK_KEY)==="true";}catch{}
-  if(thinkSelect){thinkSelect.value=String(thinkEnabled);thinkSelect.addEventListener("change",()=>{
-    thinkEnabled=thinkSelect.value==="true";
-    try{localStorage.setItem(CHAT_THINK_KEY,String(thinkEnabled));}catch{}
-    setNotice(thinkEnabled?"Modo Think ativado para as próximas mensagens.":"Modo Think desativado para respostas mais diretas.");
-  });}
+  function updateThinkToggle(){
+    if(!thinkToggle)return;
+    thinkToggle.classList.toggle("is-active",thinkEnabled);
+    thinkToggle.setAttribute("aria-pressed",String(thinkEnabled));
+    const action=thinkEnabled?"Desativar":"Ativar";
+    thinkToggle.setAttribute("aria-label",action+" modo Think");
+    thinkToggle.title=action+" modo Think";
+  }
+  if(thinkToggle){
+    updateThinkToggle();
+    thinkToggle.addEventListener("click",()=>{
+      thinkEnabled=!thinkEnabled;
+      try{localStorage.setItem(CHAT_THINK_KEY,String(thinkEnabled));}catch{}
+      updateThinkToggle();
+      setNotice(thinkEnabled?"Modo Think ativado para as próximas mensagens.":"Modo Think desativado para respostas mais diretas.");
+    });
+  }
   const runtimeFrame=$("runtimeFrame"),runtimeEditor=$("runtimeEditor"),runtimeOutput=$("runtimeOutput"),runtimeDock=$("chatRuntimeDock");
   const runtimeFileName=$("runtimeFileName"),runtimeFileLanguage=$("runtimeFileLanguage");
   const runtimeRunButton=$("runtimeRunButton"),runtimeStatus=$("runtimeStatus");
