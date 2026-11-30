@@ -8,7 +8,7 @@ DATA_BASE="$(printenv XDG_DATA_HOME 2>/dev/null || true)"
 CONFIG_BASE="$(printenv XDG_CONFIG_HOME 2>/dev/null || true)"
 [[ -n "$DATA_BASE" ]] || DATA_BASE="$HOME/.local/share"
 [[ -n "$CONFIG_BASE" ]] || CONFIG_BASE="$HOME/.config"
-APP_DIR="$DATA_BASE/ialocal-agent"
+APP_DIR=""
 SERVICE_DIR="$CONFIG_BASE/systemd/user"
 AGENT_SERVICE="$SERVICE_DIR/ialocal-agent.service"
 OLLAMA_USER_SERVICE="$SERVICE_DIR/ollama.service"
@@ -26,8 +26,27 @@ elif [[ -d "/mnt/AILocal" && -w "/mnt/AILocal" ]]; then
 else
   AI_ROOT="$DATA_BASE/ialocal/AI"
 fi
+# Validate the selected storage before creating application data.
+if [[ -e "$AI_ROOT" && ! -d "$AI_ROOT" ]]; then
+  fail "O destino existe, mas não é um diretório: $AI_ROOT"
+fi
 mkdir -p "$AI_ROOT" || fail "Não foi possível criar o diretório principal de IA: $AI_ROOT"
-[[ -w "$AI_ROOT" ]] || fail "O diretório de IA não permite escrita: $AI_ROOT"
+AI_ROOT="$(realpath -e "$AI_ROOT")" || fail "Não foi possível resolver o caminho do workspace."
+[[ -d "$AI_ROOT" && -r "$AI_ROOT" && -w "$AI_ROOT" && -x "$AI_ROOT" ]] || fail "O workspace precisa permitir leitura, escrita e travessia: $AI_ROOT"
+[[ "$(stat -c '%u' "$AI_ROOT")" == "$(id -u)" ]] || fail "O workspace não pertence ao usuário atual; ajuste a propriedade antes de instalar: $AI_ROOT"
+WRITE_PROBE="$(mktemp "$AI_ROOT/.ialocal-write-test.XXXXXX")" || fail "O workspace não permite gravação atômica: $AI_ROOT"
+rm -f "$WRITE_PROBE" || fail "Não foi possível limpar o teste temporário do workspace."
+AVAILABLE_BYTES="$(df -PB1 "$AI_ROOT" | awk 'NR==2 {print $4}')"
+[[ "$AVAILABLE_BYTES" =~ ^[0-9]+$ ]] || fail "Não foi possível verificar o espaço livre em $AI_ROOT."
+(( AVAILABLE_BYTES >= 134217728 )) || fail "Espaço insuficiente em $AI_ROOT: são necessários pelo menos 128 MiB livres."
+if [[ "$AI_ROOT" == /mnt/AILocal/* || "$AI_ROOT" == /mnt/AILocal ]]; then
+  command -v findmnt >/dev/null 2>&1 || fail "findmnt é necessário para validar o armazenamento em /mnt/AILocal."
+  findmnt -T "$AI_ROOT" >/dev/null 2>&1 || fail "O volume de /mnt/AILocal não está montado."
+fi
+APP_DIR="$AI_ROOT/Agents/ialocal-agent"
+mkdir -p "$APP_DIR/app" "$APP_DIR/config" "$APP_DIR/state" "$APP_DIR/logs" "$APP_DIR/runtime" "$SERVICE_DIR" || fail "Não foi possível preparar o diretório isolado do agente."
+APP_DIR="$APP_DIR/app"
+[[ -w "$(dirname "$APP_DIR")" ]] || fail "O diretório isolado do agente não permite escrita."
 case "$AI_ROOT" in *'"'*|*\\*) fail "IALOCAL_AI_ROOT contém aspas ou barras invertidas não suportadas." ;; esac
 SSD_MODEL_DIR="$AI_ROOT/Executors/Ollama/models"
 REQUESTED_MODEL_DIR="$(printenv OLLAMA_MODELS 2>/dev/null || true)"
@@ -200,9 +219,13 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
+StateDirectory=ialocal-agent
+StateDirectoryMode=0700
+LogsDirectory=ialocal-agent
+LogsDirectoryMode=0700
 RuntimeDirectory=ialocal-agent
 RuntimeDirectoryMode=0700
-ReadWritePaths="$AI_ROOT/Providers" "$AI_ROOT/Catalog" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
+ReadWritePaths="$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
@@ -235,4 +258,5 @@ printf 'Gerenciador Ollama: %s\n' "$OLLAMA_MANAGER"
 printf 'Workspace de IA: %s\n' "$AI_ROOT"
 printf 'Armazenamento de modelos: %s\n' "$MODEL_DIR"
 printf 'Agent: systemctl --user status ialocal-agent.service\n'
+printf 'Diretório isolado do agente: %s\n' "$(dirname "$APP_DIR")"
 printf '\nAbra https://kaio2571.github.io/IAlocal/pages/setup.html para verificar e controlar o ambiente.\n'
