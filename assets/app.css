@@ -487,3 +487,11 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-cognitive-step.is-error::before{border-color:#b66;background:#b66}
 .chat-cognitive-history{margin-top:0}
 @media(prefers-reduced-motion:reduce){.chat-cognitive-panel details>summary::before{transition:none}}
+
+/* O ambiente de execução só ocupa espaço depois da seleção explícita de um arquivo. */
+.chat-runtime-dock[hidden]{display:none!important}
+.chat-runtime-header-actions{display:flex;align-items:center;gap:8px;min-width:0}
+.chat-runtime-close{display:grid;place-items:center;width:29px;height:29px;flex:0 0 29px;border:1px solid #555;border-radius:5px;background:#222;color:#eee;font-size:1.15rem;line-height:1;cursor:pointer}
+.chat-runtime-close:hover{border-color:#999;background:#333}
+.chat-workbench:not(:has(.chat-runtime-dock:not([hidden]))){grid-template-columns:minmax(0,1fr)}
+@media(max-width:850px){.chat-workbench:not(:has(.chat-runtime-dock:not([hidden]))){grid-template-columns:minmax(0,1fr)}}

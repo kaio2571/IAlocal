@@ -907,7 +907,7 @@ function setupChat(){
     try{localStorage.setItem(CHAT_THINK_KEY,String(thinkEnabled));}catch{}
     setNotice(thinkEnabled?"Modo Think ativado para as próximas mensagens.":"Modo Think desativado para respostas mais diretas.");
   });}
-  const runtimeFrame=$("runtimeFrame"),runtimeEditor=$("runtimeEditor"),runtimeOutput=$("runtimeOutput");
+  const runtimeFrame=$("runtimeFrame"),runtimeEditor=$("runtimeEditor"),runtimeOutput=$("runtimeOutput"),runtimeDock=$("chatRuntimeDock");
   const runtimeFileName=$("runtimeFileName"),runtimeFileLanguage=$("runtimeFileLanguage");
   const runtimeRunButton=$("runtimeRunButton"),runtimeStatus=$("runtimeStatus");
   const runtimeInputForm=$("runtimeInputForm"),runtimeInput=$("runtimeInput"),runtimeInputSend=$("runtimeInputSend"),runtimeStopButton=$("runtimeStopButton");
@@ -1086,8 +1086,29 @@ function setupChat(){
       }
     }
   }
+  const runtimeCloseButton=$("runtimeCloseButton");
+  function closeRuntimeDock(){
+    if(runtimeSessionId&&runtimeStopButton)runtimeStopButton.click();
+    if(runtimeFrame){runtimeFrame.srcdoc="";runtimeFrame.removeAttribute("srcdoc");}
+    if(runtimeInputForm)runtimeInputForm.hidden=true;
+    if(runtimeOutput){runtimeOutput.textContent="";runtimeOutput.hidden=true;}
+    if(runtimeEditor){runtimeEditor.value="";runtimeEditor.hidden=true;}
+    if(runtimeFrame)runtimeFrame.hidden=true;
+    selectedRuntimeArtifact=null;selectedRuntimeFiles=[];
+    document.querySelectorAll(".chat-generated-file.is-active").forEach(card=>card.classList.remove("is-active"));
+    if(runtimePlaceholder)runtimePlaceholder.hidden=false;
+    if(runtimeRunButton){runtimeRunButton.disabled=true;runtimeRunButton.textContent="Executar";}
+    if(runtimeFileName)runtimeFileName.textContent="Nenhum arquivo selecionado";
+    if(runtimeFileLanguage)runtimeFileLanguage.textContent="Selecione um arquivo para abrir";
+    if(runtimeFooterText)runtimeFooterText.textContent="Selecione um arquivo gerado para iniciar a visualização.";
+    setRuntimeStatus("Aguardando arquivo");
+    if(runtimeDock)runtimeDock.hidden=true;
+  }
+  runtimeCloseButton?.addEventListener("click",closeRuntimeDock);
   window.addEventListener("ialocal:select-artifact",event=>{
     const detail=event.detail||{};
+    if(!detail.file)return;
+    if(runtimeDock)runtimeDock.hidden=false;
     setRuntimeArtifact(detail.file,detail.files);
   });
   window.addEventListener("message",event=>{
@@ -1291,9 +1312,6 @@ function setupChat(){
       }
       messagesNode.appendChild(article);
     }
-    const latestFiles=[...state.messages].reverse().find(item=>item.role==="assistant"&&Array.isArray(item.files)&&item.files.length);
-    if(latestFiles)setRuntimeArtifact(latestFiles.files[0],latestFiles.files);
-    else setRuntimeArtifact(null,[]);
     messagesNode.scrollTop=messagesNode.scrollHeight;
   }
   async function loadModels(){
