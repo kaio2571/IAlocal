@@ -2225,6 +2225,158 @@ function setupSetupPage(){
   refreshGpuPower();
 }
 
+
+const MODEL_STORE_CATALOG=[
+  {name:"qwen3:0.6b",family:"Qwen 3",category:"Compacto",task:"Assistente geral",description:"Modelo compacto para conversas, perguntas e tarefas cotidianas."},
+  {name:"qwen3:1.7b",family:"Qwen 3",category:"Equilibrado",task:"Assistente geral",description:"Mais capacidade mantendo uma escala relativamente enxuta."},
+  {name:"qwen3:4b",family:"Qwen 3",category:"Equilibrado",task:"Raciocínio e código",description:"Modelo geral para instruções, análise e programação."},
+  {name:"gemma3:1b",family:"Gemma 3",category:"Compacto",task:"Assistente geral",description:"Alternativa compacta para execução local."},
+  {name:"gemma3:4b",family:"Gemma 3",category:"Multimodal",task:"Texto e visão",description:"Modelo multimodal para conversas e compreensão de imagens."},
+  {name:"llama3.2:1b",family:"Llama 3.2",category:"Compacto",task:"Assistente geral",description:"Modelo pequeno para tarefas rápidas e instruções."},
+  {name:"deepseek-r1:1.5b",family:"DeepSeek R1",category:"Raciocínio",task:"Raciocínio",description:"Modelo destilado voltado a tarefas com etapas de raciocínio."},
+  {name:"nomic-embed-text",family:"Nomic",category:"Embeddings",task:"Vetorização",description:"Embeddings para busca semântica e recuperação de contexto."}
+];
+function formatBytes(value){
+  let bytes=Number(value)||0;if(bytes<=0)return "0 B";
+  const units=["B","KB","MB","GB","TB"];let index=0;
+  while(bytes>=1024&&index<units.length-1){bytes/=1024;index++;}
+  return bytes.toFixed(index>1?1:0)+" "+units[index];
+}
+function setupModelStore(){
+  const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName");
+  const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),refresh=$("modelStoreRefresh");
+  if(!list||!customForm)return;
+  let installed=new Set(),pulling=false,controller=null;
+  function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
+  function updateProgress(label,percent=null){
+    progress.hidden=false;progressLabel.textContent=label;
+    progressBar.style.width=percent===null?"32%":Math.max(0,Math.min(100,percent))+"%";
+    progressBar.classList.toggle("is-indeterminate",percent===null);
+  }
+  function render(){
+    const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
+    const filtered=MODEL_STORE_CATALOG.filter(item=>(item.name+" "+item.family+" "+item.task+" "+item.description).toLocaleLowerCase("pt-BR").includes(query));
+    list.replaceChildren();
+    if(!filtered.length){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum modelo corresponde à busca.";list.appendChild(empty);return;}
+    filtered.forEach(item=>{
+      const card=document.createElement("article");card.className="model-store-card";
+      const top=document.createElement("div");top.className="model-store-card-top";
+      const title=document.createElement("strong");title.textContent=item.name;
+      const state=document.createElement("span");state.className="model-store-state"+(installed.has(item.name)?" is-installed":"");state.textContent=installed.has(item.name)?"Instalado":item.category;
+      top.append(title,state);
+      const family=document.createElement("div");family.className="model-store-family";family.textContent=item.family+" · "+item.task;
+      const desc=document.createElement("p");desc.textContent=item.description;
+      const action=document.createElement("button");action.type="button";action.className="model-store-install";action.textContent=installed.has(item.name)?"Já instalado":"Instalar modelo";action.disabled=installed.has(item.name)||pulling;action.addEventListener("click",()=>pullModel(item.name));
+      card.append(top,family,desc,action);list.appendChild(card);
+    });
+  }
+  async function refreshInstalled(){
+    try{
+      const response=await fetch(CHAT_MODELS_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||"Agente indisponível");
+      installed=new Set((data.models||[]).filter(model=>model.ready!==false).map(model=>model.name));
+      render();
+      if(!data.online)setNotice("O agente respondeu, mas o Ollama está offline. Inicie o runtime na página Configuração.","warn");
+    }catch{setNotice("Não foi possível consultar o Ollama. Verifique se o IAlocal Agent e o runtime estão ativos.","warn");}
+  }
+  async function pullModel(rawName){
+    const name=String(rawName||"").trim();
+    if(!name||pulling)return;
+    if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(name)||name.includes("..")){
+      setNotice("Identificador inválido. Informe um nome de modelo do catálogo Ollama, não uma URL ou caminho.","error");return;
+    }
+    pulling=true;controller=new AbortController();render();progress.hidden=false;updateProgress("Preparando instalação de "+name);
+    setNotice("A instalação acontece no armazenamento configurado pelo Ollama. O download pode ser grande.");
+    try{
+      const response=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
+        signal:controller.signal,body:JSON.stringify({model:name})});
+      if(!response.ok){let data={};try{data=await response.json();}catch{};const messages={ollama_unavailable:"O Ollama está offline.",invalid_model_name:"Identificador de modelo inválido."};throw new Error(messages[data.error]||data.error||("HTTP "+response.status));}
+      if(!response.body?.getReader)throw new Error("Este navegador não oferece suporte ao progresso de download.");
+      const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",completed=false;
+      const handleLine=line=>{
+        if(!line.trim())return;
+        const event=JSON.parse(line);
+        if(event.type==="status")updateProgress(event.status||"Conectando ao Ollama");
+        if(event.type==="progress"){
+          const total=Number(event.total)||0,done=Number(event.completed)||0;
+          updateProgress((event.status||"Baixando modelo")+(total?" · "+formatBytes(done)+" / "+formatBytes(total):""),total?done/total*100:null);
+        }
+        if(event.type==="error"){
+          const errors={ollama_unavailable:"O Ollama está offline.",ollama_pull_failed:"O Ollama não conseguiu baixar esse modelo. Verifique o identificador e a conexão.",ollama_pull_incomplete:"O download foi interrompido antes da confirmação.",ollama_pull_invalid_stream:"O Ollama retornou um fluxo de download inválido."};
+          throw new Error(errors[event.error]||event.error||"Falha na instalação.");
+        }
+        if(event.type==="complete")completed=true;
+      };
+      while(true){
+        const {value,done}=await reader.read();if(done)break;
+        buffer+=decoder.decode(value,{stream:true});
+        const lines=buffer.split("\n");buffer=lines.pop()||"";lines.forEach(handleLine);
+      }
+      buffer+=decoder.decode();if(buffer.trim())handleLine(buffer);
+      if(!completed)throw new Error("O fluxo terminou sem confirmar a instalação.");
+      installed.add(name);setNotice(name+" instalado com sucesso. O modelo já pode ser selecionado no Chat.","success");
+      updateProgress("Instalação concluída",100);await refreshInstalled();
+    }catch(error){
+      setNotice(error.name==="AbortError"?"Instalação interrompida.":error.message||"Falha na instalação.","error");
+    }finally{pulling=false;controller=null;render();}
+  }
+  search?.addEventListener("input",render);
+  customForm.addEventListener("submit",event=>{event.preventDefault();pullModel(customInput.value);});
+  refresh?.addEventListener("click",refreshInstalled);
+  render();refreshInstalled();
+}
+function setupLibrary(){
+  const list=$("generatedLibraryList"),search=$("generatedLibrarySearch"),filter=$("generatedLibraryFilter");
+  const count=$("generatedLibraryCount"),notice=$("generatedLibraryNotice"),clear=$("generatedLibraryClear");
+  if(!list)return;
+  let files=[];
+  function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
+  function render(){
+    const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR"),type=filter?.value||"all";
+    const visible=files.filter(file=>(type==="all"||file.filename.split(".").pop().toLowerCase()===type)&&
+      (file.filename+" "+file.conversationTitle+" "+file.model+" "+file.language).toLocaleLowerCase("pt-BR").includes(query));
+    count.textContent=visible.length+" de "+files.length+" arquivo(s)";
+    list.replaceChildren();
+    if(!visible.length){const empty=document.createElement("div");empty.className="empty-state";empty.textContent=files.length?"Nenhum arquivo corresponde aos filtros.":"Sua biblioteca está vazia. Os arquivos gerados no Chat serão salvos aqui automaticamente.";list.appendChild(empty);return;}
+    visible.forEach(file=>{
+      const card=document.createElement("article");card.className="library-file-card";
+      const head=document.createElement("div");head.className="library-file-head";
+      const meta=document.createElement("div");meta.className="library-file-meta";
+      const icon=document.createElement("span");icon.className="chat-generated-file-icon";icon.textContent=file.filename.split(".").pop().slice(0,4).toUpperCase()||"FILE";
+      const info=document.createElement("div");info.className="library-file-info";
+      const name=document.createElement("strong");name.textContent=file.filename;
+      const sub=document.createElement("span");sub.textContent=[file.language,file.model,file.conversationTitle,new Date(file.createdAt).toLocaleString("pt-BR")].filter(Boolean).join(" · ");
+      info.append(name,sub);meta.append(icon,info);
+      const actions=document.createElement("div");actions.className="library-file-actions";
+      const download=document.createElement("button");download.type="button";download.className="model-store-install";download.textContent="Baixar";
+      download.addEventListener("click",()=>downloadChatCodeFile(file.content,file.filename,parseChatCodeInfo(file.language,0).mimeType));
+      const remove=document.createElement("button");remove.type="button";remove.className="library-file-delete";remove.textContent="Excluir";
+      remove.addEventListener("click",async()=>{if(!window.confirm("Excluir "+file.filename+" da biblioteca local?"))return;try{await deleteGeneratedLibraryFile(file.id);files=files.filter(item=>item.id!==file.id);render();setNotice("Arquivo removido da biblioteca.");}catch(error){setNotice(error.message||"Não foi possível excluir o arquivo.","error");}});
+      actions.append(download,remove);head.append(meta,actions);
+      const details=document.createElement("details");details.className="library-file-source";
+      const summary=document.createElement("summary");summary.textContent="Visualizar conteúdo";
+      const pre=document.createElement("pre");const code=document.createElement("code");code.textContent=file.content;pre.appendChild(code);
+      details.append(summary,pre);card.append(head,details);list.appendChild(card);
+    });
+  }
+  async function load(){
+    setNotice("Reunindo arquivos das conversas salvas e da biblioteca local…");
+    try{
+      await migrateChatFilesToLibrary();
+      files=await listGeneratedLibraryFiles();render();
+      setNotice("Biblioteca local atualizada. Os arquivos permanecem neste navegador.");
+      if(navigator.storage?.estimate){
+        const estimate=await navigator.storage.estimate();
+        if(estimate.quota&&estimate.usage)setNotice("Biblioteca local · "+formatBytes(estimate.usage)+" usados no armazenamento do navegador.");
+      }
+    }catch(error){setNotice(error.message||"Não foi possível abrir a biblioteca local.","error");}
+  }
+  search?.addEventListener("input",render);filter?.addEventListener("change",render);
+  clear?.addEventListener("click",async()=>{if(!files.length||!window.confirm("Excluir todos os arquivos da biblioteca local? Essa ação não remove os arquivos dos históricos do chat."))return;try{await clearGeneratedLibrary();files=[];render();setNotice("Biblioteca esvaziada.");}catch(error){setNotice(error.message||"Falha ao limpar a biblioteca.","error");}});
+  load();
+}
+
 function initialize(){
   applyChatFontSize();
   renderNavigationIcons();
@@ -2238,6 +2390,8 @@ function initialize(){
   document.title="IAlocal — "+title[0];
   setupSidebar();setupCopyButton();
   if(page==="setup"){setupSetupPage();return;}
+  if(page==="store"){setupModelStore();return;}
+  if(page==="library"){setupLibrary();return;}
   if(page==="chat"){setupChat();return;}
   const payload=getInventory();
   if(page==="home"){setupHome(payload);return;}
