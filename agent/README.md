@@ -60,6 +60,10 @@ O navegador deve iniciar a conexão após uma ação explícita do usuário. A p
 
 A página Chat usa somente modelos servidos pelo Ollama neste computador. O agente encaminha as mensagens para `http://127.0.0.1:11434/api/chat` em loopback. Use a página **Configuração** para verificar o runtime e controlar os serviços gerenciados pelo systemd do usuário. Serviços globais já existentes são detectados e preservados, mas não são controlados pelo agente por exigirem privilégios administrativos. A conversa fica na sessão atual do navegador; não é enviada ao GitHub Pages.
 
+## Loja de modelos e biblioteca local
+
+A Loja usa `POST /v1/models/pull` para solicitar ao Ollama local a instalação de um identificador validado e retransmitir o progresso. O agente não aceita URLs, caminhos ou comandos fornecidos pelo navegador. Os arquivos estruturados gerados pelo Chat são reunidos no IndexedDB do navegador; a Biblioteca permite pesquisar, visualizar, baixar e excluir arquivos. O acervo não é enviado ao agente, ao GitHub Pages ou a serviços externos.
+
 ## Privacidade e segurança
 
 - O agente vincula o servidor somente a `127.0.0.1`.
@@ -103,7 +107,7 @@ A desinstalação remove somente o agente e a unidade systemd. Não remove model
 
 ## Estado
 
-Preview técnico 0.9.0. Linux com systemd é a primeira plataforma. A instalação, diagnóstico e gerenciamento do runtime Ollama estão disponíveis no site. Instaladores Windows/macOS e controles de runtime para serviços globais ainda serão desenvolvidos.
+Preview técnico 0.15.0. Linux com systemd é a primeira plataforma. A instalação, diagnóstico e gerenciamento do runtime Ollama estão disponíveis no site. Instaladores Windows/macOS e controles de runtime para serviços globais ainda serão desenvolvidos.
 
 ## Geração estruturada de arquivos
 
