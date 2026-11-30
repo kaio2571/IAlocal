@@ -48,6 +48,10 @@ class SpeechRuntime:
         self.lock = threading.Lock()
         self.engine = load_engine(model_path, cache_dir, voice_id)
 
+    def cancel(self) -> None:
+        # MediaPipe documents cancel() for in-flight unary and streaming synthesis.
+        self.engine.cancel()
+
     def synthesize(self, text: str, voice_id: str):
         if voice_id not in VOICES:
             raise ValueError("invalid_voice")
@@ -126,6 +130,16 @@ class Handler(BaseHTTPRequestHandler):
         })
 
     def do_POST(self) -> None:
+        if self.path == "/v1/cancel":
+            if not self._origin_allowed() or self.headers.get(CLIENT_HEADER) != CLIENT_VALUE:
+                self._json(403, {"type": "error", "error": "origin_or_client_not_allowed"})
+                return
+            try:
+                self.runtime.cancel()
+                self._json(200, {"type": "cancelled"})
+            except Exception:
+                self._json(500, {"type": "error", "error": "cancel_failed"})
+            return
         if self.path != "/v1/speech":
             self._json(404, {"type": "error", "error": "not_found"})
             return
