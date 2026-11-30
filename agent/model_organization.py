@@ -31,6 +31,9 @@ LAYOUT = (
     "FineTuning",
     "Logs",
     "Memory/AI-Memory",
+    "Models/Downloads",
+    "Models/Installers",
+    "Models/Registry",
     "Providers",
 )
 
@@ -113,6 +116,9 @@ def create_layout(root: Path) -> list[Path]:
         readme.write_text(
             "IAlocal AI workspace\n"
             "Providers/: provider/family/model metadata; model weights are not stored here.\n"
+            "Models/Installers/: installer definitions and installation tooling; no model weights.\n"
+            "Models/Downloads/: staging area for downloads before validation/import.\n"
+            "Models/Registry/: model registry metadata; Catalog/ remains the compatibility catalog.\n"
             "Executors/Ollama/models/: Ollama's shared content-addressed weight store.\n"
             "Caches/, Datasets/, Embeddings/, Environments/, FineTuning/, Memory/, Logs/ and Backups/: dedicated resources.\n"
             "Existing model files are never moved by the installer.\n",
