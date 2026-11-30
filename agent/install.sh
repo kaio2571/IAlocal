@@ -42,9 +42,10 @@ if [[ "$AI_ROOT" == /mnt/AILocal/* || "$AI_ROOT" == /mnt/AILocal ]]; then
   command -v findmnt >/dev/null 2>&1 || fail "findmnt é necessário para validar o armazenamento em /mnt/AILocal."
   findmnt -T "$AI_ROOT" >/dev/null 2>&1 || fail "O volume de /mnt/AILocal não está montado."
 fi
-APP_DIR="$AI_ROOT/Agents/ialocal-agent"
-mkdir -p "$APP_DIR/app" "$APP_DIR/config" "$APP_DIR/state" "$APP_DIR/logs" "$APP_DIR/runtime" "$SERVICE_DIR" || fail "Não foi possível preparar o diretório isolado do agente."
-APP_DIR="$APP_DIR/app"
+AGENT_ROOT="$AI_ROOT/Agents/ialocal-agent"
+mkdir -p "$AGENT_ROOT/app" "$AGENT_ROOT/config" "$AGENT_ROOT/state" "$AGENT_ROOT/logs" "$AGENT_ROOT/runtime" "$SERVICE_DIR" || fail "Não foi possível preparar o diretório isolado do agente."
+APP_DIR="$AGENT_ROOT/app"
+AGENT_FILE="$APP_DIR/ialocal_agent.py"
 [[ -w "$(dirname "$APP_DIR")" ]] || fail "O diretório isolado do agente não permite escrita."
 case "$AI_ROOT" in *'"'*|*\\*) fail "IALOCAL_AI_ROOT contém aspas ou barras invertidas não suportadas." ;; esac
 SSD_MODEL_DIR="$AI_ROOT/Executors/Ollama/models"
