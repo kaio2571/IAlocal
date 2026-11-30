@@ -251,6 +251,25 @@ systemctl --user is-active --quiet ialocal-agent.service || {
   journalctl --user -u ialocal-agent.service -n 40 --no-pager || true
   fail "O IAlocal Agent não iniciou."
 }
+# Confirm the HTTP endpoint is reachable using the same origin/client policy as the UI.
+AGENT_HEALTH_URL="http://127.0.0.1:47653/health"
+AGENT_HEALTH_ORIGIN="https://kaio2571.github.io"
+AGENT_HEALTH_OK=0
+for attempt in 1 2 3 4 5; do
+  if curl --fail --silent --max-time 1 \\
+    -H "Origin: $AGENT_HEALTH_ORIGIN" \\
+    -H 'X-IAlocal-Client: web-v1' \\
+    "$AGENT_HEALTH_URL" >/dev/null 2>&1; then
+    AGENT_HEALTH_OK=1
+    break
+  fi
+  sleep 1
+done
+if [[ "$AGENT_HEALTH_OK" != "1" ]]; then
+  systemctl --user status ialocal-agent.service --no-pager || true
+  journalctl --user -u ialocal-agent.service -n 40 --no-pager || true
+  fail "O IAlocal Agent iniciou, mas o endpoint HTTP de saúde não respondeu."
+fi
 
 printf '\n[OK] IAlocal preparado.\n'
 printf 'Ollama: %s\n' "$OLLAMA_BIN"
