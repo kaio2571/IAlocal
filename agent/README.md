@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.9.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.15.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -46,7 +46,7 @@ Depois abra a página **Configuração** do site para conferir os serviços. O n
 - `POST /v1/chat/stream` transmite fragmentos reais da resposta do Ollama como NDJSON.
 - `POST /v1/chat/files/stream` transmite o progresso da geração estruturada e entrega os arquivos somente após validação.
 - `OPTIONS` para CORS preflight
-- `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
+- `POST /v1/models/pull` instala um modelo pelo identificador Ollama validado e transmite o progresso do download.\n- `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
   - Ollama: remove o modelo e blobs que não sejam compartilhados.
   - Hugging Face: remove a pasta de cache exata do repositório selecionado.
   - Arquivo local: remove somente o arquivo de pesos selecionado, mantendo metadados e arquivos vizinhos.
