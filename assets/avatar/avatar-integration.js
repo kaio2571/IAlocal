@@ -6,7 +6,7 @@ const dock=document.createElement("section");dock.id="ialocalAvatarDock";dock.in
 const setup=document.createElement("div");setup.id="ialocalAvatarSetup";setup.innerHTML='<span id="ialocalAvatarHelp">Importe o HTML V9 do MetaHuman. O arquivo fica somente neste navegador.</span><button id="ialocalAvatarImport">Importar MetaHuman</button><button id="ialocalAvatarForget" hidden>Remover</button><input id="ialocalAvatarFile" type="file" accept=".html,.htm,text/html">';
 document.body.append(dock,setup);
 const $=id=>document.getElementById(id),frame=$("ialocalAvatarFrame"),status=$("ialocalAvatarStatus"),input=$("ialocalAvatarFile");
-let pinned=false,visible=false,ready=false,last={x:innerWidth*.72,y:innerHeight*.55},pos={x:last.x,y:last.y},target={x:last.x,y:last.y},emotion="",activePose={}; 
+let pinned=false,visible=false,ready=false,audioJaw=0,last={x:innerWidth*.72,y:innerHeight*.55},pos={x:last.x,y:last.y},target={x:last.x,y:last.y},emotion="",activePose={}; 
 function db(){return new Promise((ok,no)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 async function put(blob){const d=await db();return new Promise((ok,no)=>{const t=d.transaction(STORE,"readwrite");t.objectStore(STORE).put(blob,KEY);t.oncomplete=()=>{d.close();ok()};t.onerror=()=>{d.close();no(t.error)}})}
 async function get(){const d=await db();return new Promise((ok,no)=>{const r=d.transaction(STORE).objectStore(STORE).get(KEY);r.onsuccess=()=>{d.close();ok(r.result||null)};r.onerror=()=>{d.close();no(r.error)}})}
@@ -32,6 +32,7 @@ $("ialocalAvatarClose").onclick=hide;
 frame.onload=()=>{ready=true;status.textContent="MetaHuman ativo · seguindo cursor";send({type:"ialocal-avatar-neutral"})};
 window.addEventListener("pointermove",e=>{last={x:e.clientX,y:e.clientY};if(!pinned&&!e.target.closest("#ialocalAvatarToolbar")){locate();follow()}send({type:"ialocal-avatar-gaze",x:(e.clientX/innerWidth-.5)*.44,y:(.5-e.clientY/innerHeight)*.24})},{passive:true});
 window.addEventListener("resize",()=>{if(!pinned){locate();follow()}});
+window.addEventListener("ialocal-avatar-jaw",e=>{audioJaw=Math.max(0,Math.min(.42,Number(e.detail&&e.detail.jawOpen)||0));if(ready)send({type:"ialocal-avatar-pose",pose:Object.assign({},activePose,{jawOpen:audioJaw})})});
 const poses={happy:{mouthSmileLeft:.58,mouthSmileRight:.58,cheekSquintLeft:.16,cheekSquintRight:.16},sad:{browInnerUp:.48,mouthFrownLeft:.3,mouthFrownRight:.3},surprise:{browInnerUp:.5,eyeWideLeft:.35,eyeWideRight:.35,jawOpen:.15},curious:{browInnerUp:.25,browOuterUpLeft:.15,browOuterUpRight:.15},focused:{browDownLeft:.22,browDownRight:.22,eyeSquintLeft:.12,eyeSquintRight:.12},neutral:{}};
 function classify(t){if(/erro|falha|problema|risco|desculp|triste|infelizmente/i.test(t))return"sad";if(/surpre|incr[ií]vel|uau|inesperad/i.test(t))return"surprise";if(/obrigad|ótim|excelente|perfeito|feliz|sucesso|parab[eé]ns/i.test(t))return"happy";if(/por qu[eê]|como|investig|analis|entender|curios/i.test(t))return"curious";if(/aten[cç][aã]o|importante|cr[ií]tico|seguran[cç]a|precisamos/i.test(t))return"focused";return"neutral"}
 function pose(t){if(!ready)return;const e=classify(t);if(e!==emotion){emotion=e;activePose=poses[e]||{};send({type:"ialocal-avatar-pose",pose:activePose})}}
