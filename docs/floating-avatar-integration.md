@@ -21,7 +21,7 @@ As expressões emocionais permanecem ativas enquanto a mandíbula recebe valores
 
 ## Limitações
 - A movimentação mandibular é dirigida pelo envelope de amplitude do áudio, não por visemas fonéticos precisos.
-- Abortando a conexão HTTP, o navegador para de receber/reproduzir, mas esta versão não garante cancelar imediatamente o cálculo TTS em andamento no servidor.
+- Ao interromper ou iniciar uma nova resposta, o navegador aborta a entrega e chama `/v1/cancel`, que delega o cancelamento ao MediaPipe. O tempo real de cancelamento ainda precisa ser medido no host.
 - O serviço serializa sínteses; não há mistura simultânea de vozes nem fila prioritária implementada.
 - A síntese e o benchmark real precisam ser validados em hosts Linux suportados. A aceleração GPU não está habilitada no baseline CPU.
 - O arquivo MetaHuman deve ser importado uma vez em cada perfil de navegador.
