@@ -28,7 +28,7 @@ else
 fi
 mkdir -p "$AI_ROOT" || fail "Não foi possível criar o diretório principal de IA: $AI_ROOT"
 [[ -w "$AI_ROOT" ]] || fail "O diretório de IA não permite escrita: $AI_ROOT"
-case "$AI_ROOT" in *'"'*|*\\*|*
+case "$AI_ROOT" in *'"'*|*\\*) fail "IALOCAL_AI_ROOT contém aspas ou barras invertidas não suportadas." ;; esac
 SSD_MODEL_DIR="$AI_ROOT/Executors/Ollama/models"
 REQUESTED_MODEL_DIR="$(printenv OLLAMA_MODELS 2>/dev/null || true)"
 
