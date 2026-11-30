@@ -191,6 +191,19 @@ for module in generation_guard.py artifact_validator.py gpu_power.py model_organ
 done
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/configure-gpu-power-permissions.sh?cache=$(date +%s)" -o "$APP_DIR/configure-gpu-power-permissions.sh"
 chmod 0755 "$APP_DIR/configure-gpu-power-permissions.sh"
+
+# Provision the resident Portuguese TTS in an isolated environment.
+log "Preparando o Kokoro TTS local (modelo ~295 MB)."
+mkdir -p "$APP_DIR/tts"
+for tts_file in kokoro_server.py requirements.txt install-tts.sh; do
+  curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+    "$REPO_RAW/tts/$tts_file?cache=$(date +%s)" -o "$APP_DIR/tts/$tts_file" \
+    || fail "Não foi possível baixar o componente TTS: $tts_file"
+done
+chmod 0755 "$APP_DIR/tts/install-tts.sh"
+IALOCAL_AI_ROOT="$AI_ROOT" IALOCAL_AGENT_APP="$APP_DIR" \
+  bash "$APP_DIR/tts/install-tts.sh" || fail "A instalação do Kokoro TTS falhou."
+
 # Register installed Ollama models as provider/family metadata, never moving weights.
 if [[ "$MODEL_DIR" == /* && "$MODEL_DIR" != "gerenciado pelo sistema" && "$MODEL_DIR" != "configuração existente" ]]; then
   python3 "$APP_DIR/model_organization.py" --root "$AI_ROOT" --seed-ollama --weights-root "$MODEL_DIR" || log "Aviso: não foi possível catalogar todos os modelos existentes."
