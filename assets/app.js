@@ -1063,6 +1063,7 @@ function setupChat(){
     chatHistory.conversations=chatHistory.conversations.filter(item=>item.id!==activeConversation.id);
     if(activeConversation.messages.length)chatHistory.conversations.push(activeConversation);
     saveChatHistory(chatHistory,activeConversation.id);
+    if(historyCount)historyCount.textContent=String(chatHistory.conversations.length);
     updateConversationHeading();
     if(historyView&&!historyView.hidden)renderChatHistory();
   }
@@ -1886,6 +1887,7 @@ function setupChat(){
     setNotice("Nova conversa iniciada. As conversas anteriores continuam salvas no histórico.");
     input.focus();
   });
+  renderChatHistory();
   showConversationView();
   renderMessages();loadModels();
 }
