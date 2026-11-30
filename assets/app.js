@@ -1099,7 +1099,7 @@ function setupChat(){
     const ordered=chatHistory.conversations.slice().sort((a,b)=>b.updatedAt-a.updatedAt);
     if(historyCount)historyCount.textContent=String(ordered.length);
     historyList.replaceChildren();
-    const visible=ordered.filter(item=>!query||(item.title+" "+item.messages.map(message=>message.content).join(" ")).toLocaleLowerCase("pt-BR").includes(query));
+    const visible=ordered.filter(item=>!query||(item.title+" "+item.messages.filter(message=>message.role==="user").slice(-5).map(message=>message.content.slice(0,500)).join(" ")).toLocaleLowerCase("pt-BR").includes(query));
     if(!visible.length){
       const empty=document.createElement("div");
       empty.className="chat-history-empty";
@@ -1120,7 +1120,7 @@ function setupChat(){
       const lastUser=conversation.messages.slice().reverse().find(message=>message.role==="user");
       const preview=document.createElement("span");
       preview.className="chat-history-preview";
-      preview.textContent=lastUser?lastUser.content.replace(/\s+/g," ").trim():"Conversa sem mensagem";
+      preview.textContent=lastUser?truncateChatTitle(lastUser.content.replace(/\s+/g," ").trim(),140):"Conversa sem mensagem";
       const meta=document.createElement("span");
       meta.className="chat-history-meta";
       meta.textContent=formatHistoryDate(conversation.updatedAt)+" · "+conversation.messages.length+" mensagens"+(conversation.model?" · "+conversation.model:"");
