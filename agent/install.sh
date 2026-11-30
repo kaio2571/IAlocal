@@ -179,6 +179,10 @@ else
   python3 "$APP_DIR/model_organization.py" --root "$AI_ROOT" --seed-ollama || log "Aviso: não foi possível catalogar todos os modelos existentes."
 fi
 
+OLLAMA_AGENT_ENV=""
+if [[ "$MODEL_DIR" == /* ]]; then
+  OLLAMA_AGENT_ENV="Environment=\\"OLLAMA_MODELS=$MODEL_DIR\\""
+fi
 cat > "$AGENT_SERVICE" <<EOF
 [Unit]
 Description=IAlocal local computer and runtime agent
@@ -191,6 +195,7 @@ Restart=on-failure
 RestartSec=3
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment="IALOCAL_AI_ROOT=$AI_ROOT"
+$OLLAMA_AGENT_ENV
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
