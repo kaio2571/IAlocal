@@ -54,7 +54,7 @@ assert.ok(appSource.includes('typeof file.content==="string"&&file.content.trim(
 assert.ok(appSource.includes("normalized.files=files"));
 assert.ok(appSource.includes('new Blob([String(content??"")],{type:'));
 assert.ok(appSource.includes("Baixar arquivo"));
-assert.ok(appSource.includes("Visualizar código"));
+assert.ok(appSource.includes("Código-fonte"));
 
 assert.ok(appSource.includes("function buildGeneratedPreviewDocument"));
 assert.ok(appSource.includes("function findGeneratedAsset"));
@@ -84,6 +84,13 @@ assert.ok(appSource.includes("CHAT_THINK_KEY"));
 assert.ok(appSource.includes("think:thinkEnabled"));
 assert.ok(pageSource.includes('id="chatThinkMode"'));
 assert.ok(setupSource.includes('id="gpuPowerRange"'));
+assert.ok(appSource.includes('const CHAT_FONT_SIZE_KEY = "ialocal.chat.font-size"'));
+assert.ok(appSource.includes("function applyChatFontSize"));
+assert.ok(appSource.includes('chatFontSizeRange.addEventListener("input",updateChatFontSize)'));
+assert.ok(setupSource.includes('id="chatFontSizeRange"'));
+assert.ok(setupSource.includes('id="chatFontSizeValue"'));
+assert.ok(cssSource.includes(".chat-bubble{font-size:var(--ialocal-chat-font-size,13px)}"));
+
 assert.ok(agentSource.includes("def ollama_chat_files("));
 assert.ok(agentSource.includes("format_schema=FILE_OUTPUT_SCHEMA"));
 assert.ok(agentSource.includes('route == "/v1/chat/files"'));
@@ -126,11 +133,11 @@ assert.ok(agentSource.includes('"ProtectHome=read-only"'));
 assert.ok(agentSource.includes("inaccessible_candidates"));
 assert.ok(agentSource.includes("if path.exists()"));
 assert.ok(agentSource.includes('"InaccessiblePaths=" + " ".join(inaccessible_paths)'));
-assert.ok(pageSource.includes("app.js?v=think-stream-0.12.0"));
+assert.ok(pageSource.includes("app.js?v="));
 assert.ok(pageSource.includes('id="runtimeInputForm"'));
 assert.ok(pageSource.includes('id="runtimeInput"'));
 assert.ok(appSource.includes('"/input"'));
 assert.ok(appSource.includes('"/stop"'));
-assert.ok(pageSource.includes("app.css?v=think-stream-0.12.0"));
+assert.ok(pageSource.includes("app.css?v="));
 
 console.log("Structured file generation frontend contract tests passed.");

@@ -115,6 +115,22 @@ const CHAT_SYSTEM_PROMPT = [
 const SETUP_STATUS_URL = "http://127.0.0.1:47653/v1/setup/status";
 const GPU_POWER_URL = "http://127.0.0.1:47653/v1/settings/gpu";
 const CHAT_THINK_KEY = "ialocal.chat.think";
+const CHAT_FONT_SIZE_KEY = "ialocal.chat.font-size";
+const DEFAULT_CHAT_FONT_SIZE = 13;
+function getChatFontSize(){
+  try{
+    const saved=Number(localStorage.getItem(CHAT_FONT_SIZE_KEY));
+    return Number.isFinite(saved)&&saved>=12&&saved<=20?saved:DEFAULT_CHAT_FONT_SIZE;
+  }catch{return DEFAULT_CHAT_FONT_SIZE;}
+}
+function applyChatFontSize(value=getChatFontSize()){
+  const size=Math.min(20,Math.max(12,Number(value)||DEFAULT_CHAT_FONT_SIZE));
+  document.documentElement.style.setProperty("--ialocal-chat-font-size",size+"px");
+  return size;
+}
+window.addEventListener("storage",event=>{
+  if(event.key===CHAT_FONT_SIZE_KEY)applyChatFontSize();
+});
 const RUNTIME_ACTION_URL = "http://127.0.0.1:47653/v1/runtime";
 const COLLAPSE_KEY = "ialocal.sidebar.collapsed";
 const API_CHECKS = [
@@ -1639,9 +1655,23 @@ function setupSetupPage(){
   const gpuRange=$("gpuPowerRange"),gpuDetail=$("gpuPowerDetail"),gpuApply=$("gpuPowerApply");
   const gpuRefresh=$("gpuPowerRefresh"),gpuPermissionCommand=$("gpuPowerPermissionCommand");
   const gpuCopyPermission=$("gpuPowerCopyPermission");
+  const chatFontSizeRange=$("chatFontSizeRange");
+  const chatFontSizeValue=$("chatFontSizeValue");
   if(!notice||!checks||!runtimeInfo||!refresh)return;
 
   function setNotice(message){notice.textContent=message||"";}
+  function updateChatFontSize(){
+    if(!chatFontSizeRange)return;
+    const size=applyChatFontSize(chatFontSizeRange.value);
+    try{localStorage.setItem(CHAT_FONT_SIZE_KEY,String(size));}catch{}
+    if(chatFontSizeValue)chatFontSizeValue.textContent=size+" px";
+  }
+  if(chatFontSizeRange){
+    chatFontSizeRange.value=String(getChatFontSize());
+    applyChatFontSize(chatFontSizeRange.value);
+    if(chatFontSizeValue)chatFontSizeValue.textContent=chatFontSizeRange.value+" px";
+    chatFontSizeRange.addEventListener("input",updateChatFontSize);
+  }
   function appendCheck(label,detail,ok){
     const row=document.createElement("div");
     row.className="setup-check";
@@ -1852,6 +1882,7 @@ function setupSetupPage(){
 }
 
 function initialize(){
+  applyChatFontSize();
   renderNavigationIcons();
   const title=titles[page]||titles.home;
   const heading=$("pageHeading");

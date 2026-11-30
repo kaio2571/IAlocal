@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=think-stream-0.12.0">
+<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=chat-font-size-0.14.6">
 </head><body data-page="setup">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -24,6 +24,23 @@
   <div class="panel-heading"><h2>Estado do ambiente</h2><button id="setupRefreshButton" class="text-button" type="button"><span data-lucide="refresh-cw"></span> Verificar novamente</button></div>
   <p class="panel-description">O diagnóstico consulta apenas o agente e os serviços locais. Nenhum inventário ou conversa é enviado ao site.</p>
   <div id="setupChecks" class="setup-grid"><div class="setup-check"><span class="setup-indicator">…</span><div class="setup-check-text"><strong>Verificando</strong><span>Aguardando resposta do agente local.</span></div></div></div>
+</section>
+
+<section class="panel" id="chatAppearancePanel">
+  <div class="panel-heading"><h2>Aparência do chat</h2><span class="section-meta">Preferência neste navegador</span></div>
+  <p class="panel-description">Ajuste o tamanho das letras das mensagens e do conteúdo textual das respostas. A mudança é aplicada imediatamente e também será usada nas próximas conversas.</p>
+  <div class="chat-font-settings">
+    <div class="chat-font-control">
+      <div class="chat-font-control-heading"><label for="chatFontSizeRange">Tamanho das letras</label><output id="chatFontSizeValue" for="chatFontSizeRange">13 px</output></div>
+      <input id="chatFontSizeRange" type="range" min="12" max="20" step="1" value="13">
+      <div class="chat-font-scale"><span>Menor</span><span>Maior</span></div>
+    </div>
+    <div class="chat-font-preview" aria-live="polite">
+      <span class="chat-font-preview-caption">PRÉVIA DAS MENSAGENS</span>
+      <p class="chat-font-preview-sample">Esta é uma prévia do tamanho das letras nas mensagens do chat.</p>
+    </div>
+  </div>
+  <p class="setup-note">Padrão: 13 px. A preferência é salva localmente no navegador e não altera as demais páginas.</p>
 </section>
 
 <section class="panel">
@@ -65,5 +82,5 @@
 </section>
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=think-stream-0.12.0" defer></script>
+<script src="../assets/app.js?v=chat-font-size-0.14.6" defer></script>
 </body></html>

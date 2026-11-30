@@ -559,3 +559,25 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .chat-generated-file-actions>*{flex:1 1 0}
   .chat-generated-file-select,.chat-generated-file .chat-code-download{min-height:36px;padding-inline:8px}
 }
+
+
+/* Chat typography preference */
+.chat-bubble{font-size:var(--ialocal-chat-font-size,13px)}
+.chat-bubble h1{font-size:1.38em}
+.chat-bubble h2{font-size:1.26em}
+.chat-bubble h3{font-size:1.12em}
+.chat-bubble h4{font-size:1.03em}
+.chat-bubble table{font-size:.94em}
+.chat-bubble pre code{font-size:.92em}
+.chat-thinking-content{font-size:calc(var(--ialocal-chat-font-size,13px)*.9)}
+.chat-font-settings{display:grid;grid-template-columns:minmax(240px,1fr) minmax(220px,.9fr);gap:22px;align-items:center;margin-top:18px}
+.chat-font-control{display:grid;gap:10px;min-width:0}
+.chat-font-control-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.chat-font-control-heading label{color:#eee;font-size:.72rem;font-weight:650}
+.chat-font-control-heading output{color:#f3f3f3;font-size:.8rem;font-weight:750;font-variant-numeric:tabular-nums}
+.chat-font-control input[type=range]{width:100%;margin:4px 0;accent-color:#eee;cursor:pointer}
+.chat-font-scale{display:flex;justify-content:space-between;color:#777;font-size:.61rem}
+.chat-font-preview{min-width:0;padding:13px 15px;border:1px solid #353535;border-radius:6px;background:#0c0c0c}
+.chat-font-preview-caption{color:#777;font-size:.52rem;font-weight:750;letter-spacing:.13em}
+.chat-font-preview-sample{margin:8px 0 0;color:#e6e6e6;font-size:var(--ialocal-chat-font-size,13px);line-height:1.55}
+@media(max-width:680px){.chat-font-settings{grid-template-columns:minmax(0,1fr);gap:14px}}
