@@ -22,7 +22,7 @@ for (const family of ["Qwen", "Gemma", "Llama", "DeepSeek", "Nomic"]) {
 }
 assert.match(app, /model-brand-logo/);
 assert.doesNotMatch(app, /MODEL_BRAND_LABELS/);
-assert.match(h.result.content, /model-brand-0\.18\.0/);
+assert.match(store, /model-type-0\.18\.2/);
 assert.match(app, /fit:"green"/);
 assert.match(app, /fit:"yellow"/);
 assert.match(app, /fit:"red"/);
