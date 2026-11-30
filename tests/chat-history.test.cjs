@@ -10,7 +10,7 @@ const deriveChatTitle = new Function(appSource.slice(titleStart, titleEnd) + ";r
 assert.equal(deriveChatTitle("Crie uma página de mídia social em HTML"), "Criar página de mídia social");
 assert.equal(deriveChatTitle("Poderia fazer uma tela de login em HTML, por favor?"), "Criar tela de login");
 assert.equal(deriveChatTitle("Corrija o erro de conexão do Ollama"), "Corrigir erro de conexão do Ollama");
-assert.equal(deriveChatTitle("Como funciona a memória virtual?"), "Entender a memória virtual");
+assert.equal(deriveChatTitle("Como funciona a memória virtual?"), "Entender memória virtual");
 assert.equal(deriveChatTitle("Compare Ollama e LM Studio"), "Comparar Ollama e LM Studio");
 assert.equal(deriveChatTitle(""), "Nova conversa");
 assert.ok(deriveChatTitle("Crie um sistema completo com muitos recursos e várias telas diferentes para administrar uma loja virtual").length <= 48);
