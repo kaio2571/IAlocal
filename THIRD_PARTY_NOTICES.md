@@ -56,3 +56,17 @@ Assistant fenced code blocks can be downloaded as files generated locally in the
 
 
 Generated code is presented as a downloadable file card. Its source is collapsed by default and can be expanded with “Mostrar código”. Mathematical code fences such as `math`, `latex`, and `tex` are excluded from file download controls.
+
+
+## Local speech synthesis — Kokoro and MediaPipe
+
+The optional local speech component downloads and executes the following upstream packages and model bundle on the user's computer:
+
+| Component | Upstream | Declared license | Use |
+|---|---|---|---|
+| Kokoro-82M LiteRT bundle | [litert-community/Kokoro-82M](https://huggingface.co/litert-community/Kokoro-82M) | Apache-2.0 (verify exact model revision metadata) | Portuguese (Brazil) speech synthesis |
+| MediaPipe Tasks Audio | [google-ai-edge/mediapipe](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 | Text-to-speech runtime |
+| Hugging Face Hub Python client | [huggingface/huggingface_hub](https://github.com/huggingface/huggingface_hub) | Apache-2.0 | Model acquisition |
+| NumPy | [numpy/numpy](https://github.com/numpy/numpy) | BSD-3-Clause | PCM array handling |
+
+The model weights are not committed to this repository. The installer stores the downloaded bundle locally and records its SHA-256 digest. Confirm the license and notices for the exact upstream revision and installed dependency versions when preparing a release. This notice does not relicense any third-party component.
