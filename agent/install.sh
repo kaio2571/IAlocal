@@ -33,7 +33,6 @@ fi
 mkdir -p "$AI_ROOT" || fail "Não foi possível criar o diretório principal de IA: $AI_ROOT"
 AI_ROOT="$(realpath -e "$AI_ROOT")" || fail "Não foi possível resolver o caminho do workspace."
 [[ -d "$AI_ROOT" && -r "$AI_ROOT" && -w "$AI_ROOT" && -x "$AI_ROOT" ]] || fail "O workspace precisa permitir leitura, escrita e travessia: $AI_ROOT"
-[[ "$(stat -c '%u' "$AI_ROOT")" == "$(id -u)" ]] || fail "O workspace não pertence ao usuário atual; ajuste a propriedade antes de instalar: $AI_ROOT"
 WRITE_PROBE="$(mktemp "$AI_ROOT/.ialocal-write-test.XXXXXX")" || fail "O workspace não permite gravação atômica: $AI_ROOT"
 rm -f "$WRITE_PROBE" || fail "Não foi possível limpar o teste temporário do workspace."
 AVAILABLE_BYTES="$(df -PB1 "$AI_ROOT" | awk 'NR==2 {print $4}')"
