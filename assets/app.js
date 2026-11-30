@@ -2230,15 +2230,26 @@ function setupSetupPage(){
 
 
 const MODEL_STORE_CATALOG=[
-  {name:"qwen3:0.6b",family:"Qwen 3",category:"Compacto",task:"Assistente geral",description:"Modelo compacto para conversas, perguntas e tarefas cotidianas."},
-  {name:"qwen3:1.7b",family:"Qwen 3",category:"Equilibrado",task:"Assistente geral",description:"Mais capacidade mantendo uma escala relativamente enxuta."},
-  {name:"qwen3:4b",family:"Qwen 3",category:"Equilibrado",task:"Raciocínio e código",description:"Modelo geral para instruções, análise e programação."},
-  {name:"gemma3:1b",family:"Gemma 3",category:"Compacto",task:"Assistente geral",description:"Alternativa compacta para execução local."},
-  {name:"gemma3:4b",family:"Gemma 3",category:"Multimodal",task:"Texto e visão",description:"Modelo multimodal para conversas e compreensão de imagens."},
-  {name:"llama3.2:1b",family:"Llama 3.2",category:"Compacto",task:"Assistente geral",description:"Modelo pequeno para tarefas rápidas e instruções."},
-  {name:"deepseek-r1:1.5b",family:"DeepSeek R1",category:"Raciocínio",task:"Raciocínio",description:"Modelo destilado voltado a tarefas com etapas de raciocínio."},
-  {name:"nomic-embed-text",family:"Nomic",category:"Embeddings",task:"Vetorização",description:"Embeddings para busca semântica e recuperação de contexto."}
+  {name:"qwen3:0.6b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Compacto",task:"Assistente geral",description:"Modelo ultracompacto para conversas e tarefas cotidianas.",fit:"green",memory:"~0,5 GB",reason:"Cabe com ampla folga na memória disponível."},
+  {name:"qwen3:1.7b",family:"Qwen",familyLabel:"Qwen 3",category:"Compacto",task:"Assistente geral",description:"Boa capacidade para tarefas gerais com baixo consumo.",fit:"green",memory:"~1,4 GB",reason:"Execução confortável com espaço para contexto."},
+  {name:"qwen3:4b",family:"Qwen",familyLabel:"Qwen 3",category:"Equilibrado",task:"Raciocínio e código",description:"Modelo geral para instruções, análise e programação.",fit:"green",memory:"~2,8 GB",reason:"Boa margem para GPU e RAM neste computador."},
+  {name:"gemma3:1b",family:"Gemma",familyLabel:"Gemma 3",category:"Compacto",task:"Assistente geral",description:"Alternativa compacta para execução local.",fit:"green",memory:"~0,8 GB",reason:"Cabe com ampla folga na memória disponível."},
+  {name:"gemma3:4b",family:"Gemma",familyLabel:"Gemma 3",category:"Multimodal",task:"Texto e visão",description:"Modelo multimodal para conversas e compreensão de imagens.",fit:"green",memory:"~3,3 GB",reason:"Compatível; mantenha contexto moderado para visão."},
+  {name:"llama3.2:1b",family:"Llama",familyLabel:"Llama 3.2",category:"Compacto",task:"Assistente geral",description:"Modelo pequeno para tarefas rápidas e instruções.",fit:"green",memory:"~1,3 GB",reason:"Cabe com ampla folga na memória disponível."},
+  {name:"deepseek-r1:1.5b",family:"DeepSeek",familyLabel:"DeepSeek R1",category:"Raciocínio",task:"Raciocínio",description:"Modelo destilado voltado a tarefas com etapas de raciocínio.",fit:"green",memory:"~1,1 GB",reason:"Execução confortável; adequado para testes de raciocínio."},
+  {name:"nomic-embed-text",family:"Nomic",familyLabel:"Nomic",category:"Embeddings",task:"Vetorização",description:"Embeddings para busca semântica e recuperação de contexto.",fit:"green",memory:"~0,3 GB",reason:"Modelo de embeddings pequeno e leve."},
+  {name:"llama3.1:8b",family:"Llama",familyLabel:"Llama 3.1",category:"Avançado",task:"Assistente geral",description:"Modelo de 8B com maior capacidade para instruções e análise.",fit:"yellow",memory:"~5,0 GB",reason:"Roda, mas divide recursos entre VRAM e RAM; contexto longo aumenta a pressão."},
+  {name:"qwen3.5:9b",family:"Qwen",familyLabel:"Qwen 3.5",category:"Avançado",task:"Raciocínio e multimodal",description:"Modelo mais capaz; já houve execução confirmada neste hardware.",fit:"yellow",memory:"~6,5 GB",reason:"Funciona, mas fica próximo do limite confortável da VRAM; evite concorrência e contexto excessivo."},
+  {name:"deepseek-r1:8b",family:"DeepSeek",familyLabel:"DeepSeek R1",category:"Raciocínio",task:"Raciocínio",description:"Modelo destilado de maior porte para tarefas analíticas.",fit:"yellow",memory:"~5,2 GB",reason:"Executável com offload parcial; a RAM e o contexto passam a ser importantes."},
+  {name:"qwen3:14b",family:"Qwen",familyLabel:"Qwen 3",category:"Avançado",task:"Raciocínio e código",description:"Modelo maior para instruções complexas e programação.",fit:"yellow",memory:"~9,5 GB",reason:"Pode rodar com offload para RAM, mas tende a ser mais lento e sensível ao contexto."},
+  {name:"gemma3:12b",family:"Gemma",familyLabel:"Gemma 3",category:"Avançado",task:"Texto e visão",description:"Modelo multimodal de porte elevado.",fit:"yellow",memory:"~8,5 GB",reason:"Possível com offload para RAM; contexto e imagens elevam o consumo."},
+  {name:"qwen3:32b",family:"Qwen",familyLabel:"Qwen 3",category:"Muito grande",task:"Raciocínio e código",description:"Modelo de grande porte, voltado a tarefas complexas.",fit:"red",memory:"~20 GB",reason:"Ultrapassa a margem confortável de memória após sistema, contexto e runtime; não recomendado."},
+  {name:"gemma3:27b",family:"Gemma",familyLabel:"Gemma 3",category:"Muito grande",task:"Texto e visão",description:"Modelo multimodal de grande porte.",fit:"red",memory:"~17 GB",reason:"Pressão severa de memória e provável paginação; experiência local pouco prática."},
+  {name:"llama3.3:70b",family:"Llama",familyLabel:"Llama 3.3",category:"Muito grande",task:"Assistente geral",description:"Modelo de 70B que exige uma plataforma de memória muito maior.",fit:"red",memory:"~40 GB",reason:"Muito acima da capacidade prática deste computador."}
 ];
+const MODEL_FIT_LABELS={green:"Roda com folga",yellow:"Roda no limite",red:"Muito pesado"};
+const MODEL_BRAND_LABELS={qwen:"Q",gemma:"G",llama:"L",deepseek:"D",nomic:"N"};
+
 function formatBytes(value){
   let bytes=Number(value)||0;if(bytes<=0)return "0 B";
   const units=["B","KB","MB","GB","TB"];let index=0;
@@ -2258,19 +2269,28 @@ function setupModelStore(){
   }
   function render(){
     const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
-    const filtered=MODEL_STORE_CATALOG.filter(item=>(item.name+" "+item.family+" "+item.task+" "+item.description).toLocaleLowerCase("pt-BR").includes(query));
+    const filtered=MODEL_STORE_CATALOG.filter(item=>(item.name+" "+item.familyLabel+" "+item.task+" "+item.description+" "+MODEL_FIT_LABELS[item.fit]).toLocaleLowerCase("pt-BR").includes(query));
     list.replaceChildren();
     if(!filtered.length){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum modelo corresponde à busca.";list.appendChild(empty);return;}
     filtered.forEach(item=>{
-      const card=document.createElement("article");card.className="model-store-card";
+      const card=document.createElement("article");card.className="model-store-card fit-"+item.fit+" brand-"+item.brand;
       const top=document.createElement("div");top.className="model-store-card-top";
+      const identity=document.createElement("div");identity.className="model-store-identity";
+      const mark=document.createElement("span");mark.className="model-brand-mark";mark.textContent=MODEL_BRAND_LABELS[item.brand]||"M";
+      const titleWrap=document.createElement("div");titleWrap.className="model-store-title-wrap";
       const title=document.createElement("strong");title.textContent=item.name;
-      const state=document.createElement("span");state.className="model-store-state"+(installed.has(item.name)?" is-installed":"");state.textContent=installed.has(item.name)?"Instalado":item.category;
-      top.append(title,state);
-      const family=document.createElement("div");family.className="model-store-family";family.textContent=item.family+" · "+item.task;
+      const family=document.createElement("span");family.className="model-store-family";family.textContent=item.familyLabel+" · "+item.task;
+      titleWrap.append(title,family);identity.append(mark,titleWrap);
+      const status=document.createElement("span");status.className="model-store-fit";status.textContent=MODEL_FIT_LABELS[item.fit];
+      top.append(identity,status);
       const desc=document.createElement("p");desc.textContent=item.description;
+      const meta=document.createElement("div");meta.className="model-store-meta";
+      const memory=document.createElement("span");memory.textContent="Memória estimada: "+item.memory;
+      const category=document.createElement("span");category.textContent=item.category;
+      meta.append(memory,category);
+      const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=item.reason;
       const action=document.createElement("button");action.type="button";action.className="model-store-install";action.textContent=installed.has(item.name)?"Já instalado":"Instalar modelo";action.disabled=installed.has(item.name)||pulling||!pullSupported||!ollamaOnline;action.addEventListener("click",()=>pullModel(item.name));
-      card.append(top,family,desc,action);list.appendChild(card);
+      card.append(top,desc,meta,reason,action);list.appendChild(card);
     });
   }
   async function refreshInstalled(){
