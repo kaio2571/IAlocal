@@ -15,6 +15,11 @@ assert.match(app, /function setupModelStore\(/);
 assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
+assert.match(app, /MODEL_FAMILY_BRANDS/);
+assert.match(app, /item\.brand\|\|MODEL_FAMILY_BRANDS\[item\.family\]/);
+for (const family of ["Qwen", "Gemma", "Llama", "DeepSeek", "Nomic"]) {
+  assert.match(app, new RegExp(family + ':"'));
+}
 assert.match(app, /model-brand-logo/);
 assert.doesNotMatch(app, /MODEL_BRAND_LABELS/);
 assert.match(h.result.content, /model-brand-0\.18\.0/);
