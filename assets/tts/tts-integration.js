@@ -84,7 +84,8 @@ function extractSentences(buffer,flush){
 }
 function observe(response){
  if(!response?.body)return;
- const token=++generation;
+ generation++;activeController?.abort();scheduled=[];nextStart=0;dispatchJaw(0);
+ const token=generation;
  (async()=>{
   const reader=response.clone().body.getReader(),decoder=new TextDecoder();let buffer="",queue=Promise.resolve();
   try{
