@@ -13,6 +13,9 @@ import kokoro_server as tts
 class FakeRuntime:
     voice_id = "pf_dora"
 
+    def cancel(self):
+        self.cancelled = True
+
     def synthesize(self, text, voice_id):
         yield {"type": "audio", "sample_rate_hz": 24000, "samples_f32le": "AAAAAA==", "sample_count": 1, "word_timestamps": []}
 
@@ -60,6 +63,12 @@ class TtsHttpTests(unittest.TestCase):
         events = [json.loads(line) for line in data.splitlines()]
         self.assertEqual([event["type"] for event in events], ["audio", "complete"])
         self.assertEqual(events[0]["sample_rate_hz"], 24000)
+
+    def test_cancel_endpoint_calls_runtime_cancel(self):
+        status, origin, data = self.request("POST", "/v1/cancel")
+        self.assertEqual(status, 200)
+        self.assertEqual(origin, tts.ALLOWED_ORIGIN)
+        self.assertEqual(json.loads(data)["type"], "cancelled")
 
     def test_rejects_untrusted_origin(self):
         status, _, data = self.request("POST", "/v1/speech", {"text": "Olá"}, origin="https://attacker.invalid")
