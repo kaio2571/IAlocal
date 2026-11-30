@@ -47,3 +47,5 @@ jobs:
         run: python -m py_compile agent/ialocal_agent.py agent/tts/kokoro_server.py
       - name: Run unit and security tests
         run: python -m unittest discover -s agent/tests -v
+      - name: Test Kokoro HTTP contract
+        run: python -m unittest agent/tests/test_kokoro_server.py -v
