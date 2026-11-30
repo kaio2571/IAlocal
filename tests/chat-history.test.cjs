@@ -26,6 +26,40 @@ assert.ok(appSource.includes("function showConversationView()"));
 assert.ok(appSource.includes('activeConversation.title=deriveChatTitle(firstUser.content)'));
 assert.ok(appSource.includes("As conversas anteriores continuam salvas no histórico."));
 assert.ok(appSource.includes("MAX_CHAT_HISTORY_CONVERSATIONS=30"));
+const helperStart = appSource.indexOf("function normalizeChatMessages");
+const helperEnd = appSource.indexOf("\nconst CHAT_CODE_FORMATS", helperStart);
+assert.ok(helperStart >= 0 && helperEnd > helperStart, "chat history storage helpers must exist");
+let storedHistory = null;
+let generatedId = 0;
+const localStorageMock = {
+  getItem(key) { return key === "ialocal.chat.history.v1" ? storedHistory : null; },
+  setItem(key, value) { if (key === "ialocal.chat.history.v1") storedHistory = value; }
+};
+const safeGetLegacy = key => key === "ialocal.chat.v1" ? JSON.stringify({
+  model: "qwen3.5:9b",
+  messages: [{ role: "user", content: "Crie um plano cartesiano em HTML" }]
+}) : null;
+const historyApi = new Function("window", "localStorage", "safeGet",
+  'const CHAT_STATE_KEY = "ialocal.chat.v1";' +
+  appSource.slice(helperStart, helperEnd) +
+  ";return {loadChatHistory,saveChatHistory,createChatConversation};"
+)({ crypto: { randomUUID: () => "migrated-" + (++generatedId) } }, localStorageMock, safeGetLegacy);
+const migratedHistory = historyApi.loadChatHistory();
+assert.equal(migratedHistory.conversations.length, 1);
+assert.equal(migratedHistory.conversations[0].title, "Criar plano cartesiano");
+assert.equal(migratedHistory.conversations[0].model, "qwen3.5:9b");
+assert.ok(storedHistory, "legacy conversation should be written to the persistent store");
+const secondConversation = historyApi.createChatConversation("qwen3.5:9b", [
+  { role: "user", content: "Compare Ollama e LM Studio" },
+  { role: "assistant", content: "Comparação local." }
+]);
+migratedHistory.conversations.push(secondConversation);
+historyApi.saveChatHistory(migratedHistory, secondConversation.id);
+const restoredHistory = historyApi.loadChatHistory();
+assert.equal(restoredHistory.conversations.length, 2);
+assert.equal(restoredHistory.activeId, secondConversation.id);
+assert.ok(restoredHistory.conversations.some(item => item.title === "Comparar Ollama e LM Studio"));
+
 const pageSource = fs.readFileSync(path.join(__dirname, "..", "pages", "chat.html"), "utf8");
 assert.ok(pageSource.includes('id="chatHistoryButton"'));
 assert.ok(pageSource.includes('id="chatHistoryView"'));
