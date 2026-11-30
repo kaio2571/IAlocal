@@ -33,7 +33,7 @@ import generation_guard
 import artifact_validator
 import gpu_power
 
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -229,6 +229,72 @@ def _ollama_api() -> tuple[list[dict[str, Any]], bool]:
             "path": "",
         })
     return models, True
+
+
+
+def validate_ollama_model_name(value: Any) -> str:
+    """Accept an Ollama model reference, never a URL, path, or shell expression."""
+    if not isinstance(value, str):
+        raise ValueError("invalid_model_name")
+    model = value.strip()
+    if len(model) > 192 or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?",
+        model,
+    ):
+        raise ValueError("invalid_model_name")
+    repository = model.split(":", 1)[0]
+    parts = repository.split("/")
+    if any(part in {"", ".", ".."} for part in parts) or ".." in repository:
+        raise ValueError("invalid_model_name")
+    return model
+
+
+def ollama_pull_model(model: str, on_progress: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+    """Pull one validated model from the local Ollama registry and forward progress."""
+    model = validate_ollama_model_name(model)
+    request = urllib.request.Request(
+        "http://127.0.0.1:11434/api/pull",
+        data=json.dumps({"model": model, "stream": True}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/x-ndjson"},
+        method="POST",
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    completed = total = 0
+    last_status = "Iniciando instalação"
+    try:
+        with opener.open(request, timeout=60) as response:
+            while True:
+                line = response.readline(1_000_001)
+                if not line:
+                    break
+                if len(line) > 1_000_000:
+                    raise RuntimeError("ollama_pull_response_too_large")
+                try:
+                    event = json.loads(line.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    raise RuntimeError("ollama_pull_invalid_stream") from None
+                if not isinstance(event, dict):
+                    continue
+                if event.get("error"):
+                    raise RuntimeError("ollama_pull_failed")
+                last_status = str(event.get("status") or last_status)[:160]
+                if isinstance(event.get("completed"), (int, float)):
+                    completed = max(0, int(event["completed"]))
+                if isinstance(event.get("total"), (int, float)):
+                    total = max(0, int(event["total"]))
+                on_progress({
+                    "status": last_status,
+                    "completed": completed,
+                    "total": total,
+                })
+    except urllib.error.HTTPError:
+        raise RuntimeError("ollama_pull_failed") from None
+    except (OSError, urllib.error.URLError, TimeoutError):
+        raise ConnectionError("ollama_unavailable") from None
+    if not last_status.lower().startswith(("success", "pull complete")) and last_status.lower() not in {"success", "pull complete"}:
+        # Ollama streams a final success status; EOF without it is not a completed install.
+        raise RuntimeError("ollama_pull_incomplete")
+    return {"model": model, "status": last_status, "completed": completed, "total": total}
 
 
 
@@ -1724,7 +1790,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/settings/gpu", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
+        if route not in {"/v1/models/uninstall", "/v1/models/pull", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/settings/gpu", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1745,6 +1811,39 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
         if not isinstance(payload, dict):
             self._json(400, {"error": "invalid_request"})
+            return
+
+
+        if route == "/v1/models/pull":
+            try:
+                model = validate_ollama_model_name(payload.get("model"))
+            except ValueError:
+                self._json(400, {"error": "invalid_model_name"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self._cors_headers()
+            self.end_headers()
+
+            def emit_pull(event: dict[str, Any]) -> None:
+                line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\\n"
+                self.wfile.write(line)
+                self.wfile.flush()
+
+            try:
+                emit_pull({"type": "status", "status": "Conectando ao Ollama local"})
+                result = ollama_pull_model(model, lambda progress: emit_pull({"type": "progress", **progress}))
+                emit_pull({"type": "complete", "result": result})
+            except ConnectionError:
+                try: emit_pull({"type": "error", "error": "ollama_unavailable"})
+                except (BrokenPipeError, ConnectionResetError): pass
+            except RuntimeError as exc:
+                try: emit_pull({"type": "error", "error": str(exc) if str(exc) in {"ollama_pull_incomplete", "ollama_pull_invalid_stream", "ollama_pull_response_too_large"} else "ollama_pull_failed"})
+                except (BrokenPipeError, ConnectionResetError): pass
+            except (BrokenPipeError, ConnectionResetError):
+                return
             return
 
         if route == "/v1/settings/gpu":
