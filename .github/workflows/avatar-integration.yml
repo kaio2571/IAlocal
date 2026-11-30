@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "assets/avatar/**"
+      - "assets/tts/**"
       - "pages/chat.html"
       - ".github/workflows/avatar-integration.yml"
 
@@ -21,9 +22,13 @@ jobs:
           node-version: "22"
       - name: Validate avatar integration syntax
         run: node --check assets/avatar/avatar-integration.js
+      - name: Validate TTS integration syntax
+        run: node --check assets/tts/tts-integration.js
       - name: Verify Chat loads avatar assets
         run: |
           grep -q 'assets/avatar/avatar.css' pages/chat.html
           grep -q 'assets/avatar/avatar-integration.js' pages/chat.html
           grep -q 'sandbox="allow-scripts"' assets/avatar/avatar-integration.js
           grep -q 'response.clone()' assets/avatar/avatar-integration.js
+          grep -q 'ialocal-avatar-jaw' assets/avatar/avatar-integration.js
+          grep -q 'assets/tts/tts-integration.js' pages/chat.html
