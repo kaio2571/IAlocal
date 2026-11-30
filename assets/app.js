@@ -29,6 +29,7 @@ const NAV_ICONS = {
   home: "house",
   overview: "layout-dashboard",
   models: "brain",
+  agents: "cpu",
   store: "shopping-bag",
   library: "library",
   executors: "cpu",
@@ -152,6 +153,7 @@ const titles = {
   home:["Início","Seu ambiente de IA","Examine seu computador para encontrar modelos, executores e recursos locais."],
   overview:["Visão geral","Resumo do computador","Uma visão rápida dos recursos de IA encontrados nesta máquina."],
   models:["Modelos","Modelos instalados","Consulte e gerencie os modelos reconhecidos nos armazenamentos locais."],
+  agents:["Agentes","Agentes especializados","Configure agentes leves que reutilizam modelos locais, perfis e ferramentas."],
   store:["Loja","Descubra modelos","Explore modelos disponíveis no Ollama e instale-os no runtime local."],
   library:["Biblioteca","Arquivos gerados","Reúna, pesquise, visualize o código e baixe os arquivos criados nas conversas."],
   executors:["Executores","Ferramentas de execução","Veja quais runtimes e ferramentas estão instalados ou ativos."],
@@ -2410,6 +2412,16 @@ function setupLibrary(){
   load();
 }
 
+function setupAgentsPage(){
+  const notice=$("agentsNotice");
+  const registry=$("agentsRegistryPath");
+  if(registry)registry.textContent="Agents/Registry/";
+  if(notice){
+    notice.textContent="Área de agentes preparada. Nesta primeira etapa, a estrutura persistente e a interface estão disponíveis; criação, execução e memória operacional serão habilitadas nas próximas etapas.";
+    notice.className="page-status";
+  }
+}
+
 function initialize(){
   applyChatFontSize();
   renderNavigationIcons();
@@ -2423,6 +2435,7 @@ function initialize(){
   document.title="IAlocal — "+title[0];
   setupSidebar();setupCopyButton();
   if(page==="setup"){setupSetupPage();return;}
+  if(page==="agents"){setupAgentsPage();return;}
   if(page==="store"){setupModelStore();return;}
   if(page==="library"){setupLibrary();return;}
   if(page==="chat"){setupChat();return;}
