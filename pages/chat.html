@@ -4,6 +4,7 @@
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
 <title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=model-store-library-0.16.0">
 <link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.1.0">
+<link rel="stylesheet" href="../assets/tts/tts.css?v=0.1.0">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
 </head><body data-page="chat">
 <div class="app-shell">
@@ -33,6 +34,7 @@
       <button id="chatRefreshButton" class="chat-refresh" type="button" aria-label="Atualizar modelos" title="Atualizar modelos"><span data-lucide="refresh-cw"></span></button>
     </div>
     <span id="chatRuntimeStatus" class="status">Verificando Ollama</span>
+    <div class="chat-tts-controls"><label class="chat-tts-label" for="chatTtsVoice">Voz</label><select id="chatTtsVoice" aria-label="Voz em português"><option value="pf_dora">Dora</option><option value="pm_alex">Alex</option><option value="pm_santa">Santa</option></select><button id="chatTtsToggle" type="button" aria-pressed="true">Voz ligada</button><span id="chatTtsStatus" role="status">Verificando Kokoro…</span></div>
   </div>
   <div id="chatMessages" class="chat-messages" aria-live="polite" aria-relevant="additions text">
     <div class="chat-welcome"><span class="chat-welcome-icon" data-lucide="message-circle"></span><h2>Comece uma conversa</h2><p>Escolha um modelo local e envie sua primeira mensagem.</p></div>
@@ -98,4 +100,5 @@
 <script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous" defer></script>
 <script src="../assets/app.js?v=model-store-library-0.16.0" defer></script>
 <script src="../assets/avatar/avatar-integration.js?v=0.1.0" defer></script>
+<script src="../assets/tts/tts-integration.js?v=0.1.0" defer></script>
 </body></html>
