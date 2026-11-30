@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.9.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.15.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -46,7 +46,7 @@ Depois abra a página **Configuração** do site para conferir os serviços. O n
 - `POST /v1/chat/stream` transmite fragmentos reais da resposta do Ollama como NDJSON.
 - `POST /v1/chat/files/stream` transmite o progresso da geração estruturada e entrega os arquivos somente após validação.
 - `OPTIONS` para CORS preflight
-- `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
+- `POST /v1/models/pull` instala um modelo pelo identificador Ollama validado e transmite o progresso do download.\n- `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
   - Ollama: remove o modelo e blobs que não sejam compartilhados.
   - Hugging Face: remove a pasta de cache exata do repositório selecionado.
   - Arquivo local: remove somente o arquivo de pesos selecionado, mantendo metadados e arquivos vizinhos.
@@ -59,6 +59,10 @@ O navegador deve iniciar a conexão após uma ação explícita do usuário. A p
 ## Chat local
 
 A página Chat usa somente modelos servidos pelo Ollama neste computador. O agente encaminha as mensagens para `http://127.0.0.1:11434/api/chat` em loopback. Use a página **Configuração** para verificar o runtime e controlar os serviços gerenciados pelo systemd do usuário. Serviços globais já existentes são detectados e preservados, mas não são controlados pelo agente por exigirem privilégios administrativos. A conversa fica na sessão atual do navegador; não é enviada ao GitHub Pages.
+
+## Loja de modelos e biblioteca local
+
+A Loja usa `POST /v1/models/pull` para solicitar ao Ollama local a instalação de um identificador validado e retransmitir o progresso. O agente não aceita URLs, caminhos ou comandos fornecidos pelo navegador. Os arquivos estruturados gerados pelo Chat são reunidos no IndexedDB do navegador; a Biblioteca permite pesquisar, visualizar, baixar e excluir arquivos. O acervo não é enviado ao agente, ao GitHub Pages ou a serviços externos.
 
 ## Privacidade e segurança
 
@@ -103,7 +107,7 @@ A desinstalação remove somente o agente e a unidade systemd. Não remove model
 
 ## Estado
 
-Preview técnico 0.9.0. Linux com systemd é a primeira plataforma. A instalação, diagnóstico e gerenciamento do runtime Ollama estão disponíveis no site. Instaladores Windows/macOS e controles de runtime para serviços globais ainda serão desenvolvidos.
+Preview técnico 0.15.0. Linux com systemd é a primeira plataforma. A instalação, diagnóstico e gerenciamento do runtime Ollama estão disponíveis no site. Instaladores Windows/macOS e controles de runtime para serviços globais ainda serão desenvolvidos.
 
 ## Geração estruturada de arquivos
 
@@ -115,7 +119,7 @@ Para atualizar uma instalação existente, execute novamente o instalador oficia
 curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash
 ```
 
-Depois confirme a versão 0.9.0 na página Configuração.
+Depois confirme a versão 0.15.0 ou superior na página Configuração.
 
 
 ## Pré-visualização de arquivos HTML gerados
