@@ -32,8 +32,9 @@ import dependency_manager
 import generation_guard
 import artifact_validator
 import gpu_power
+import model_organization
 
-VERSION = "0.15.0"
+VERSION = "0.16.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -1835,6 +1836,13 @@ class AgentHandler(BaseHTTPRequestHandler):
             try:
                 emit_pull({"type": "status", "status": "Conectando ao Ollama local"})
                 result = ollama_pull_model(model, lambda progress: emit_pull({"type": "progress", **progress}))
+                try:
+                    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                    weights_root = os.environ.get("OLLAMA_MODELS", "").strip()
+                    model_organization.create_layout(ai_root)
+                    model_organization.register_model(ai_root, model, weights_root)
+                except (OSError, ValueError) as exc:
+                    print(f"IAlocal: model installed but provider metadata registration failed: {type(exc).__name__}", flush=True)
                 emit_pull({"type": "complete", "result": result})
             except ConnectionError:
                 try: emit_pull({"type": "error", "error": "ollama_unavailable"})

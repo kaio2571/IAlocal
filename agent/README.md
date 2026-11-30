@@ -27,10 +27,18 @@ O instalador:
 - instala o Ollama pela fonte oficial somente quando ele ainda não existe;
 - preserva um serviço global do Ollama já existente;
 - quando não há serviço global, cria e habilita `ollama.service` no systemd do usuário;
+- prepara automaticamente a árvore de diretórios do IAlocal;
 - seleciona um diretório de modelos já existente quando reconhece o armazenamento SSD do IAlocal;
+- registra modelos Ollama existentes em `Providers/<fabricante>/<família>/<modelo>/model.json`;
 - instala o agente em `~/.local/share/ialocal-agent/` e o inicia como serviço do usuário.
 
-A criação do serviço do usuário e a instalação do agente não exigem root. A instalação oficial do Ollama pode solicitar autorização administrativa. O instalador nunca encerra um processo Ollama iniciado manualmente e não move nem apaga pesos existentes.
+Por padrão, o workspace fica em `/mnt/AILocal/AI` quando `/mnt/AILocal` existe e permite escrita; caso contrário, usa `$XDG_DATA_HOME/ialocal/AI` (normalmente `~/.local/share/ialocal/AI`). É possível escolher outro caminho absoluto com `IALOCAL_AI_ROOT=/caminho` antes do comando de instalação.
+
+A árvore inclui `Backups`, `Caches/HuggingFace`, `Catalog`, `Datasets`, `Embeddings`, `Environments`, `Executors/Ollama/{models,config,logs}`, `FineTuning`, `Logs`, `Memory/AI-Memory` e `Providers`.
+
+**Os pesos continuam sob controle do Ollama** em seu armazenamento compartilhado e content-addressed. `Providers/` contém apenas identidade e metadados por fabricante/família/modelo; não duplica os arquivos grandes. Modelos instalados posteriormente pela Loja também recebem seu registro automaticamente. Nenhum peso ou arquivo existente é movido ou apagado pelo instalador.
+
+A criação do serviço do usuário e a instalação do agente não exigem root. A instalação oficial do Ollama pode solicitar autorização administrativa. O instalador nunca encerra um processo Ollama iniciado manualmente.
 
 Depois abra a página **Configuração** do site para conferir os serviços. O navegador pode solicitar permissão de acesso à rede local/loopback.
 
