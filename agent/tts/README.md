@@ -14,10 +14,11 @@ Primeira integração do serviço residente. O bundle e as dependências são in
 ## Contrato HTTP
 - `GET /health`: readiness, modelo, voz e formato de áudio.
 - `POST /v1/speech`: JSON `{"text":"...","voice_id":"pf_dora"}`.
+- `POST /v1/cancel`: cancels an in-flight synthesis through MediaPipe `TextToSpeech.cancel()`.
 - Cabeçalhos obrigatórios: `Origin: https://kaio2571.github.io` e `X-IAlocal-Client: web-v1`.
 - A resposta contém eventos `audio` e termina com `complete`; erros são normalizados.
 
-O serviço escuta somente em loopback. Chamadas de síntese são serializadas para não assumir thread-safety do runtime. A desconexão do cliente interrompe a entrega; a API Python documentada não oferece, nesta implementação, garantia de cancelamento imediato do cálculo já iniciado.
+O serviço escuta somente em loopback. Chamadas de síntese são serializadas para não assumir thread-safety do runtime. A desconexão do cliente interrompe a entrega. O endpoint `/v1/cancel` também chama a API documentada `TextToSpeech.cancel()` para cancelar a síntese em andamento.
 
 ## Segurança
 - Sem bind público, autenticação externa ou acesso a arquivos solicitado pelo cliente.
@@ -34,6 +35,7 @@ O instalador principal chama este provisionador após instalar o agente. O provi
 - [ ] `/health` retorna ready.
 - [ ] Três vozes sintetizam corretamente em pt-BR.
 - [ ] Streaming NDJSON reproduzível e sem áudio truncado.
+- [ ] Cancelamento imediato confirmado durante síntese real.
 - [ ] Benchmark TTFA/RTF/RSS/CPU.
 - [ ] Integração no navegador e sincronização facial com o relógio de áudio.
 - [ ] Teste real de interrupção e concorrência.
