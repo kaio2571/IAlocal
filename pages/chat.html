@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=chat-history-0.15.0">
+<title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=composer-think-0.15.1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
 </head><body data-page="chat">
 <div class="app-shell">
@@ -31,7 +31,6 @@
       <select id="chatModelSelect" class="chat-select" disabled><option>Carregando modelos…</option></select>
       <button id="chatRefreshButton" class="chat-refresh" type="button" aria-label="Atualizar modelos" title="Atualizar modelos"><span data-lucide="refresh-cw"></span></button>
     </div>
-    <label class="chat-think-control" for="chatThinkMode"><span>Raciocínio</span><select id="chatThinkMode" class="chat-select" aria-label="Modo de raciocínio"><option value="false">Sem Think</option><option value="true">Think</option></select></label>
     <span id="chatRuntimeStatus" class="status">Verificando Ollama</span>
   </div>
   <div id="chatMessages" class="chat-messages" aria-live="polite" aria-relevant="additions text">
@@ -39,7 +38,12 @@
   </div>
   <form id="chatForm" class="chat-composer">
     <textarea id="chatInput" rows="1" maxlength="131072" placeholder="Escreva sua mensagem…" aria-label="Sua mensagem" disabled></textarea>
-    <button id="chatSendButton" class="chat-send" type="submit" disabled><span data-lucide="arrow-up"></span><span id="chatSendLabel">Enviar</span></button>
+    <div class="chat-composer-actions">
+      <button id="chatThinkToggle" class="chat-think-toggle" type="button" aria-pressed="false" aria-label="Ativar modo Think" title="Ativar modo Think">
+        <span class="chat-think-toggle-icon" data-lucide="brain"></span><span>Think</span>
+      </button>
+      <button id="chatSendButton" class="chat-send" type="submit" disabled><span data-lucide="arrow-up"></span><span id="chatSendLabel">Enviar</span></button>
+    </div>
   </form>
   <div class="chat-footnote">Pedidos de criação geram arquivos estruturados no Ollama local. O navegador recebe os arquivos e oferece o download sem serviços externos.</div>
 </section>
@@ -91,5 +95,5 @@
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous" defer></script>
-<script src="../assets/app.js?v=chat-history-0.15.0" defer></script>
+<script src="../assets/app.js?v=composer-think-0.15.1" defer></script>
 </body></html>
