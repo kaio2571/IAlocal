@@ -495,6 +495,7 @@ function normalizeChatMessages(items){
     .slice(-40)
     .map(item=>{
       const normalized={role:item.role,content:item.content,model:item.model||"",eval_count:Number(item.eval_count)||0};
+      if(Number.isFinite(Number(item.generatedAt))&&Number(item.generatedAt)>0)normalized.generatedAt=Number(item.generatedAt);
       if(Array.isArray(item.activity))normalized.activity=item.activity.filter(step=>step&&typeof step.label==="string").slice(-12).map(step=>({label:step.label,detail:String(step.detail||""),kind:step.kind==="done"?"done":step.kind==="error"?"error":"active"}));
       if(item.role==="assistant"&&Array.isArray(item.files)){
         const files=item.files.filter(file=>file&&typeof file.filename==="string"&&typeof file.language==="string"&&typeof file.content==="string").slice(0,12);
