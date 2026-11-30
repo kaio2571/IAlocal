@@ -581,3 +581,32 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-font-preview-caption{color:#777;font-size:.52rem;font-weight:750;letter-spacing:.13em}
 .chat-font-preview-sample{margin:8px 0 0;color:#e6e6e6;font-size:var(--ialocal-chat-font-size,13px);line-height:1.55}
 @media(max-width:680px){.chat-font-settings{grid-template-columns:minmax(0,1fr);gap:14px}}
+
+
+/* Local chat history */
+.chat-page-actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.chat-history-tab{display:inline-flex;align-items:center;gap:7px;text-decoration:none}
+.chat-history-tab.is-active{color:#fff}
+.chat-history-count{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border:1px solid #444;border-radius:20px;color:#bbb;font-size:.58rem;font-variant-numeric:tabular-nums}
+.chat-history-view{display:grid;gap:16px;min-height:460px}
+.chat-history-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(180px,260px);gap:12px;align-items:end}
+.chat-history-toolbar h2{font-size:.88rem}
+.chat-history-search-label{color:#999;font-size:.65rem}
+.chat-history-search{width:100%;min-width:0;height:36px;padding:0 10px;border:1px solid #383838;border-radius:5px;background:#0b0b0b;color:#eee;font:inherit;font-size:.68rem;outline:none}
+.chat-history-search:focus{border-color:#888}
+.chat-history-list{display:grid;gap:8px;align-content:start}
+.chat-history-entry{display:flex;align-items:stretch;gap:8px;min-width:0;border:1px solid #303030;border-radius:6px;background:#0d0d0d;transition:border-color .14s ease,background .14s ease}
+.chat-history-entry:hover,.chat-history-entry.is-current{border-color:#555;background:#141414}
+.chat-history-open{display:grid;gap:5px;flex:1;min-width:0;padding:12px 13px;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
+.chat-history-title{overflow:hidden;color:#eee;font-size:.75rem;font-weight:680;text-overflow:ellipsis;white-space:nowrap}
+.chat-history-preview{overflow:hidden;color:#999;font-size:.65rem;line-height:1.45;text-overflow:ellipsis;white-space:nowrap}
+.chat-history-meta{color:#6f6f6f;font-size:.57rem;line-height:1.4}
+.chat-history-delete{align-self:center;display:grid;place-items:center;width:32px;height:32px;flex:0 0 32px;margin-right:9px;border:1px solid transparent;border-radius:5px;background:transparent;color:#888;font-size:1.1rem;cursor:pointer}
+.chat-history-delete:hover{border-color:#714040;background:#241010;color:#ffb0a8}
+.chat-history-empty{padding:38px 18px;border:1px dashed #393939;border-radius:6px;color:#888;font-size:.7rem;line-height:1.6;text-align:center}
+@media(max-width:680px){
+  .chat-page-actions{gap:10px}
+  .chat-history-toolbar{grid-template-columns:minmax(0,1fr)}
+  .chat-history-search-label{margin-bottom:-7px}
+  .chat-history-view{min-height:380px}
+}
