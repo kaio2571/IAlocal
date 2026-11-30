@@ -13,6 +13,13 @@ const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8"
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
 assert.match(app, /MODEL_STORE_CATALOG/);
+assert.match(app, /MODEL_FIT_LABELS/);
+assert.match(app, /fit:"green"/);
+assert.match(app, /fit:"yellow"/);
+assert.match(app, /fit:"red"/);
+assert.match(app, /Roda com folga/);
+assert.match(store, /model-fit-guide/);
+assert.match(store, /RX 5700 XT 8 GB/);
 assert.match(app, /function setupLibrary\(/);
 assert.match(app, /indexedDB\.open\(GENERATED_LIBRARY_DB,1\)/);
 assert.match(app, /await saveGeneratedFilesToLibrary\(files,activeConversation,assistant\.generatedAt\)/);
