@@ -495,3 +495,16 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-runtime-close:hover{border-color:#999;background:#333}
 .chat-workbench:not(:has(.chat-runtime-dock:not([hidden]))){grid-template-columns:minmax(0,1fr)}
 @media(max-width:850px){.chat-workbench:not(:has(.chat-runtime-dock:not([hidden]))){grid-template-columns:minmax(0,1fr)}}
+
+
+/* Keep the chat column visually centered and comfortably narrow on wide displays. */
+.chat-content{width:min(1080px,calc(100% - 48px));max-width:1080px;margin-inline:auto}
+.chat-content:has(.chat-runtime-dock:not([hidden])){width:calc(100% - 48px);max-width:1320px}
+@media(max-width:1100px){
+  .chat-content{width:calc(100% - 32px);max-width:1080px}
+  .chat-content:has(.chat-runtime-dock:not([hidden])){width:calc(100% - 32px);max-width:none}
+}
+@media(max-width:560px){
+  .chat-content{width:calc(100% - 24px)}
+  .chat-content:has(.chat-runtime-dock:not([hidden])){width:calc(100% - 24px)}
+}
