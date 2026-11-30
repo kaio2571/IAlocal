@@ -720,3 +720,15 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .model-store-fit{font-size:.53rem;padding:4px 6px}
   .model-store-meta{flex-direction:column;gap:4px}
 }
+
+
+/* Replace letter placeholders with recognizable, locally bundled brand marks */
+.model-brand-mark{
+  width:32px;height:32px;display:grid;place-items:center;flex:0 0 32px;
+  border:0;border-radius:7px;background:transparent;overflow:hidden;
+}
+.model-brand-logo{display:block;width:27px;height:27px;object-fit:contain}
+.model-store-card.brand-nomic .model-brand-logo{
+  width:25px;height:25px;object-fit:contain;background:#fff;border-radius:5px;padding:2px
+}
+.model-store-card.brand-gemma .model-brand-logo{width:25px;height:25px}
