@@ -30,8 +30,17 @@
   </div>
   <div class="model-store-footnote">A instalação ocupa espaço no diretório configurado em OLLAMA_MODELS. Verifique o tamanho e os requisitos do modelo antes de iniciar.</div>
 </section>
+<section class="model-fit-guide" aria-label="Legenda de compatibilidade">
+  <div class="model-fit-guide-head"><strong>Compatibilidade com este computador</strong><span>Perfil de hardware local</span></div>
+  <div class="model-fit-legend">
+    <span class="model-fit-legend-item"><i class="model-fit-dot"></i> Verde · Roda com folga</span>
+    <span class="model-fit-legend-item"><i class="model-fit-dot yellow"></i> Amarelo · Roda no limite</span>
+    <span class="model-fit-legend-item"><i class="model-fit-dot red"></i> Vermelho · Muito pesado</span>
+  </div>
+  <p class="model-fit-profile">Perfil considerado: Intel Core i5-12400F · Radeon RX 5700 XT 8 GB · RAM 16 GB. Estimativas aproximadas para quantização Q4 e contexto moderado; contexto longo, visão e outros programas podem elevar o consumo.</p>
+</section>
 <section class="panel">
-  <div class="panel-heading"><div><h2>Catálogo rápido</h2><p class="panel-description">Seleção inicial de modelos conhecidos. A lista não limita os identificadores aceitos pelo Ollama.</p></div><button id="modelStoreRefresh" class="chat-refresh" type="button" title="Atualizar modelos instalados" aria-label="Atualizar modelos instalados"><span data-lucide="refresh-cw"></span></button></div>
+  <div class="panel-heading"><div><h2>Catálogo rápido</h2><p class="panel-description">Modelos classificados pela capacidade estimada de execução neste computador. A lista não limita os identificadores aceitos pelo Ollama.</p></div><button id="modelStoreRefresh" class="chat-refresh" type="button" title="Atualizar modelos instalados" aria-label="Atualizar modelos instalados"><span data-lucide="refresh-cw"></span></button></div>
   <div class="model-store-search-wrap"><input id="modelStoreSearch" type="search" placeholder="Buscar por nome, família ou finalidade…" autocomplete="off"></div>
   <div id="modelStoreList" class="model-store-grid"></div>
   <p class="note">Catálogo completo e tags disponíveis: <a href="https://ollama.com/library" target="_blank" rel="noopener">biblioteca oficial do Ollama</a>. Os identificadores precisam corresponder a uma tag publicada.</p>
