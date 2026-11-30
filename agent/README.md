@@ -30,11 +30,11 @@ O instalador:
 - prepara automaticamente a árvore de diretórios do IAlocal;
 - seleciona um diretório de modelos já existente quando reconhece o armazenamento SSD do IAlocal;
 - registra modelos Ollama existentes em `Providers/<fabricante>/<família>/<modelo>/model.json`;
-- instala o agente em `~/.local/share/ialocal-agent/` e o inicia como serviço do usuário.
+- instala cada agente em `AI/Agents/<id>/`, com subdiretórios próprios `app/`, `config/`, `state/`, `logs/` e `runtime/`; o serviço systemd do usuário permanece independente.
 
 Por padrão, o workspace fica em `/mnt/AILocal/AI` quando `/mnt/AILocal` existe e permite escrita; caso contrário, usa `$XDG_DATA_HOME/ialocal/AI` (normalmente `~/.local/share/ialocal/AI`). É possível escolher outro caminho absoluto com `IALOCAL_AI_ROOT=/caminho` antes do comando de instalação.
 
-A árvore inclui `Backups`, `Caches/HuggingFace`, `Catalog`, `Datasets`, `Embeddings`, `Environments`, `Executors/Ollama/{models,config,logs}`, `FineTuning`, `Logs`, `Memory/AI-Memory` e `Providers`.
+A árvore inclui `Agents/<id>/{app,config,state,logs,runtime}` para isolamento por agente, além de `Backups`, `Caches/HuggingFace`, `Catalog`, `Datasets`, `Embeddings`, `Environments`, `Executors/Ollama/{models,config,logs}`, `FineTuning`, `Logs`, `Memory/AI-Memory` e `Providers`.
 
 **Os pesos continuam sob controle do Ollama** em seu armazenamento compartilhado e content-addressed. `Providers/` contém apenas identidade e metadados por fabricante/família/modelo; não duplica os arquivos grandes. Modelos instalados posteriormente pela Loja também recebem seu registro automaticamente. Nenhum peso ou arquivo existente é movido ou apagado pelo instalador.
 
@@ -208,3 +208,10 @@ The setup page exposes the AMDGPU hardware power cap when Linux exports the stan
 The control is read-only when the agent lacks sysfs write permission. An optional, explicit privileged helper installs a udev rule limited to the AMDGPU `power1_cap` attribute and adds the current user to a dedicated `ialocal-gpu` group. It does not change clocks, voltage, or overdrive settings. A new login is required for group membership. Unsupported drivers report unavailable rather than simulating a limit.
 
 The chat toolbar includes a persistent per-browser Think / Sem Think selector. The agent forwards the boolean `think` field to Ollama's `/api/chat` for both normal chat and structured file generation. Actual reasoning behavior depends on the selected model and its Ollama template support.
+
+
+## Validação de armazenamento e isolamento por agente (0.17.0)
+
+Antes de instalar, o script valida se o workspace é um diretório real, resolve o caminho canônico, verifica leitura/escrita/travessia, propriedade do usuário, gravação temporária, espaço livre (mínimo de 128 MiB) e montagem do volume quando o destino está em `/mnt/AILocal`. Falhas interrompem a instalação antes da instalação do agente; o instalador não altera permissões nem propriedade automaticamente.
+
+Cada agente recebe um identificador e uma raiz própria em `AI/Agents/<id>/`, dividida em `app/`, `config/`, `state/`, `logs/` e `runtime/`. Os dados compartilháveis (por exemplo, pesos do Ollama) permanecem em seus armazenamentos próprios. A atualização do agente IAlocal não remove nem migra automaticamente a instalação legada em `~/.local/share/ialocal-agent/`.
