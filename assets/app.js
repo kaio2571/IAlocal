@@ -14,6 +14,8 @@ const LUCIDE_PATHS = {
   settings: '<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/>',
   "panel-left-close": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
   "panel-left-open": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
+  "shopping-bag": '<path d="M6 7h12l1 14H5L6 7Z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
+  library: '<path d="m16 6 4 14"/><path d="m12 6 4 14"/><path d="M4 6h3l4 14H4z"/>',
   menu: '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
 };
@@ -27,6 +29,8 @@ const NAV_ICONS = {
   home: "house",
   overview: "layout-dashboard",
   models: "brain",
+  store: "shopping-bag",
+  library: "library",
   executors: "cpu",
   hardware: "monitor",
   storage: "hard-drive",
@@ -59,6 +63,9 @@ const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
 const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files";
 const CHAT_STREAM_URL = "http://127.0.0.1:47653/v1/chat/stream";
 const CHAT_FILES_STREAM_URL = "http://127.0.0.1:47653/v1/chat/files/stream";
+const MODEL_PULL_URL = "http://127.0.0.1:47653/v1/models/pull";
+const GENERATED_LIBRARY_DB = "ialocal.generated-library.v1";
+const GENERATED_LIBRARY_STORE = "files";
 const CHAT_EXECUTE_URL = "http://127.0.0.1:47653/v1/runtime/execute";
 
 function extractRuntimeEventFrames(buffer,final=false){
@@ -145,6 +152,8 @@ const titles = {
   home:["Início","Seu ambiente de IA","Examine seu computador para encontrar modelos, executores e recursos locais."],
   overview:["Visão geral","Resumo do computador","Uma visão rápida dos recursos de IA encontrados nesta máquina."],
   models:["Modelos","Modelos instalados","Consulte e gerencie os modelos reconhecidos nos armazenamentos locais."],
+  store:["Loja","Descubra modelos","Explore modelos disponíveis no Ollama e instale-os no runtime local."],
+  library:["Biblioteca","Arquivos gerados","Reúna, pesquise, visualize o código e baixe os arquivos criados nas conversas."],
   executors:["Executores","Ferramentas de execução","Veja quais runtimes e ferramentas estão instalados ou ativos."],
   hardware:["Hardware","Recursos do computador","Processador, memória e aceleradores gráficos detectados localmente."],
   storage:["Armazenamento","Discos e modelos","Veja os discos encontrados e onde os modelos estão armazenados."],
@@ -614,6 +623,80 @@ function saveChatHistory(history,activeId){
     }
   }
 }
+
+function generatedFileHash(value){
+  let hash=2166136261;
+  for(let i=0;i<value.length;i++){hash^=value.charCodeAt(i);hash=Math.imul(hash,16777619);}
+  return (hash>>>0).toString(16).padStart(8,"0");
+}
+function openGeneratedLibrary(){
+  return new Promise((resolve,reject)=>{
+    if(!("indexedDB" in window)){reject(new Error("Este navegador não oferece armazenamento persistente IndexedDB."));return;}
+    const request=indexedDB.open(GENERATED_LIBRARY_DB,1);
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      if(!db.objectStoreNames.contains(GENERATED_LIBRARY_STORE)){
+        const store=db.createObjectStore(GENERATED_LIBRARY_STORE,{keyPath:"id"});
+        store.createIndex("createdAt","createdAt",{unique:false});
+      }
+    };
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error||new Error("Não foi possível abrir a biblioteca local."));
+    request.onblocked=()=>reject(new Error("A biblioteca está sendo atualizada em outra aba. Feche abas antigas do IAlocal e tente novamente."));
+  });
+}
+async function saveGeneratedFilesToLibrary(files,conversation,createdAt=Date.now()){
+  if(!Array.isArray(files)||!files.length)return 0;
+  const db=await openGeneratedLibrary();
+  try{
+    const tx=db.transaction(GENERATED_LIBRARY_STORE,"readwrite"),store=tx.objectStore(GENERATED_LIBRARY_STORE);
+    files.forEach((file,index)=>{
+      const filename=sanitizeChatFilename(file.filename,"txt",index),content=String(file.content??"");
+      const id=[conversation?.id||"conversation",createdAt,index,generatedFileHash(filename+"|"+content)].join(":");
+      store.put({id,filename,language:String(file.language||filename.split(".").pop()||"text"),content,
+        conversationId:conversation?.id||"",conversationTitle:conversation?.title||"Conversa sem título",
+        model:conversation?.model||"",createdAt:Number(createdAt)||Date.now()});
+    });
+    await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("Falha ao salvar os arquivos."));});
+    return files.length;
+  }finally{db.close();}
+}
+async function listGeneratedLibraryFiles(){
+  const db=await openGeneratedLibrary();
+  try{
+    const tx=db.transaction(GENERATED_LIBRARY_STORE,"readonly");
+    return await new Promise((resolve,reject)=>{
+      const request=tx.objectStore(GENERATED_LIBRARY_STORE).getAll();
+      request.onsuccess=()=>resolve((request.result||[]).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)));
+      request.onerror=()=>reject(request.error);
+    });
+  }finally{db.close();}
+}
+async function deleteGeneratedLibraryFile(id){
+  const db=await openGeneratedLibrary();
+  try{const tx=db.transaction(GENERATED_LIBRARY_STORE,"readwrite");tx.objectStore(GENERATED_LIBRARY_STORE).delete(id);
+    await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
+  }finally{db.close();}
+}
+async function clearGeneratedLibrary(){
+  const db=await openGeneratedLibrary();
+  try{const tx=db.transaction(GENERATED_LIBRARY_STORE,"readwrite");tx.objectStore(GENERATED_LIBRARY_STORE).clear();
+    await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
+  }finally{db.close();}
+}
+async function migrateChatFilesToLibrary(){
+  const history=loadChatHistory();let imported=0;
+  for(const conversation of history.conversations){
+    for(let index=0;index<conversation.messages.length;index++){
+      const message=conversation.messages[index];
+      if(message.role==="assistant"&&Array.isArray(message.files)&&message.files.length){
+        imported+=await saveGeneratedFilesToLibrary(message.files,conversation,message.generatedAt||conversation.updatedAt||conversation.createdAt+index);
+      }
+    }
+  }
+  return imported;
+}
+
 const CHAT_CODE_FORMATS = Object.freeze({
   html:{extension:"html",mimeType:"text/html;charset=utf-8"},
   htm:{extension:"html",mimeType:"text/html;charset=utf-8"},
@@ -1793,6 +1876,7 @@ function setupChat(){
           content:result.summary||String(files.length)+" arquivo(s) gerado(s).",
           summary:result.summary||"",
           files,
+          generatedAt:Date.now(),
           model:selected.name,
           eval_count:result.eval_count||0,
           thinking:result.thinking||"",
@@ -1800,6 +1884,8 @@ function setupChat(){
           activity:[...cognitiveEvents,{label:"Geração concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)
         };
         state.messages.push(assistant);
+        try{await saveGeneratedFilesToLibrary(files,activeConversation,assistant.generatedAt);}
+        catch(error){console.warn("IAlocal: biblioteca local indisponível.",error);}
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
         const validation=result.validation||{};
         const validationText=validation.status==="failed"?"Validação encontrou erros":validation.status==="passed_with_warnings"?"Validação encontrou pontos de atenção":"Verificações estáticas aprovadas";
