@@ -119,7 +119,7 @@ Para atualizar uma instalação existente, execute novamente o instalador oficia
 curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash
 ```
 
-Depois confirme a versão 0.9.0 na página Configuração.
+Depois confirme a versão 0.15.0 ou superior na página Configuração.
 
 
 ## Pré-visualização de arquivos HTML gerados
