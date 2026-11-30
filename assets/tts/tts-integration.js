@@ -24,6 +24,12 @@ function context(){
  if(audioContext.state==="suspended")audioContext.resume().catch(()=>{});
  return audioContext;
 }
+function cancelEngine(){
+ fetch(ENDPOINT+"/v1/cancel",{method:"POST",mode:"cors",credentials:"omit",headers:CLIENT,targetAddressSpace:"loopback",keepalive:true}).catch(()=>{});
+}
+function stopSpeech(){
+ generation++;activeController?.abort();activeController=null;scheduled=[];nextStart=0;dispatchJaw(0);cancelEngine();
+}
 function dispatchJaw(value){
  window.dispatchEvent(new CustomEvent("ialocal-avatar-jaw",{detail:{jawOpen:Math.max(0,Math.min(.42,value))}}));
 }
@@ -84,7 +90,7 @@ function extractSentences(buffer,flush){
 }
 function observe(response){
  if(!response?.body)return;
- generation++;activeController?.abort();scheduled=[];nextStart=0;dispatchJaw(0);
+ stopSpeech();
  const token=generation;
  (async()=>{
   const reader=response.clone().body.getReader(),decoder=new TextDecoder();let buffer="",queue=Promise.resolve();
@@ -113,9 +119,9 @@ window.fetch=function(input,init){
   return response;
  });
 };
-toggle.addEventListener("click",()=>{setEnabled(!enabled);if(!enabled){generation++;activeController?.abort();scheduled=[];nextStart=0;dispatchJaw(0);setStatus("Voz desligada")}else setStatus("Kokoro · pt-BR")});
+toggle.addEventListener("click",()=>{setEnabled(!enabled);if(!enabled){stopSpeech();setStatus("Voz desligada")}else setStatus("Kokoro · pt-BR")});
 voice.addEventListener("change",()=>{setStatus("Voz: "+voice.options[voice.selectedIndex].text)});
-window.addEventListener("ialocal-tts-stop",()=>{generation++;activeController?.abort();scheduled=[];nextStart=0;dispatchJaw(0)});
+window.addEventListener("ialocal-tts-stop",stopSpeech);
 window.addEventListener("beforeunload",()=>{activeController?.abort();audioContext?.close()});
 window.addEventListener("ialocal-avatar-jaw",()=>{});
 const raf=()=>{animateJaw();requestAnimationFrame(raf)};requestAnimationFrame(raf);
