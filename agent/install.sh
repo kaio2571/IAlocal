@@ -13,6 +13,9 @@ SERVICE_DIR="$CONFIG_BASE/systemd/user"
 AGENT_SERVICE="$SERVICE_DIR/ialocal-agent.service"
 OLLAMA_USER_SERVICE="$SERVICE_DIR/ollama.service"
 AGENT_FILE="$APP_DIR/ialocal_agent.py"
+
+log() { printf '\n[IAlocal] %s\n' "$*"; }
+fail() { printf '\n[ERRO] %s\n' "$*" >&2; exit 1; }
 EXPECTED_AGENT_VERSION="0.16.0"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
@@ -28,8 +31,6 @@ mkdir -p "$AI_ROOT" || fail "Não foi possível criar o diretório principal de 
 SSD_MODEL_DIR="$AI_ROOT/Executors/Ollama/models"
 REQUESTED_MODEL_DIR="$(printenv OLLAMA_MODELS 2>/dev/null || true)"
 
-log() { printf '\n[IAlocal] %s\n' "$*"; }
-fail() { printf '\n[ERRO] %s\n' "$*" >&2; exit 1; }
 
 printf '\n IAlocal — instalador Linux\n\n'
 
