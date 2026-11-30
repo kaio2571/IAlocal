@@ -1056,7 +1056,8 @@ function setupChat(){
     const firstUser=currentState.messages.find(item=>item.role==="user");
     activeConversation.model=currentState.model||"";
     activeConversation.messages=currentState.messages.slice(-40);
-    activeConversation.title=firstUser?deriveChatTitle(firstUser.content):"Nova conversa";
+    if(firstUser&&(!activeConversation.title||activeConversation.title==="Nova conversa"))activeConversation.title=deriveChatTitle(firstUser.content);
+    else if(!firstUser)activeConversation.title="Nova conversa";
     activeConversation.updatedAt=Date.now();
     chatHistory.model=activeConversation.model;
     chatHistory.conversations=chatHistory.conversations.filter(item=>item.id!==activeConversation.id);
