@@ -480,28 +480,140 @@ function setupCopyButton(){
     try{await navigator.clipboard.writeText(INSTALL_COMMAND);button.textContent="Copiado";}catch{button.textContent="Copie o comando acima";}
   });
 }
+function normalizeChatMessages(items){
+  return (Array.isArray(items)?items:[])
+    .filter(item=>item&&["user","assistant"].includes(item.role)&&typeof item.content==="string")
+    .slice(-40)
+    .map(item=>{
+      const normalized={role:item.role,content:item.content,model:item.model||"",eval_count:Number(item.eval_count)||0};
+      if(Array.isArray(item.activity))normalized.activity=item.activity.filter(step=>step&&typeof step.label==="string").slice(-12).map(step=>({label:step.label,detail:String(step.detail||""),kind:step.kind==="done"?"done":step.kind==="error"?"error":"active"}));
+      if(item.role==="assistant"&&Array.isArray(item.files)){
+        const files=item.files.filter(file=>file&&typeof file.filename==="string"&&typeof file.language==="string"&&typeof file.content==="string").slice(0,12);
+        const total=files.reduce((sum,file)=>sum+file.content.length,0);
+        if(files.length&&total<=1200000)normalized.files=files;
+      }
+      if(typeof item.summary==="string")normalized.summary=item.summary;
+      if(typeof item.thinking==="string")normalized.thinking=item.thinking;
+      if(item.validation&&typeof item.validation==="object")normalized.validation=item.validation;
+      return normalized;
+    });
+}
 function loadChatState(){
   try{
     const raw=safeGet(CHAT_STATE_KEY);
     const parsed=raw?JSON.parse(raw):null;
-    if(parsed&&Array.isArray(parsed.messages)){
-      const messages=parsed.messages.filter(item=>item&&["user","assistant"].includes(item.role)&&typeof item.content==="string").slice(-40).map(item=>{
-        const normalized={role:item.role,content:item.content,model:item.model||"",eval_count:Number(item.eval_count)||0};
-      if(Array.isArray(item.activity))normalized.activity=item.activity.filter(step=>step&&typeof step.label==="string").slice(-12).map(step=>({label:step.label,detail:String(step.detail||""),kind:step.kind==="done"?"done":step.kind==="error"?"error":"active"}));
-        if(item.role==="assistant"&&Array.isArray(item.files)){
-          const files=item.files.filter(file=>file&&typeof file.filename==="string"&&typeof file.language==="string"&&typeof file.content==="string").slice(0,12);
-          const total=files.reduce((sum,file)=>sum+file.content.length,0);
-          if(files.length&&total<=1200000)normalized.files=files;
-        }
-        if(typeof item.summary==="string")normalized.summary=item.summary;
-        return normalized;
-      });
-      return {model:parsed.model||"",messages};
-    }
+    if(parsed&&Array.isArray(parsed.messages))return {model:parsed.model||"",messages:normalizeChatMessages(parsed.messages)};
   }catch{}
   return {model:"",messages:[]};
 }
 function saveChatState(state){safeSet(CHAT_STATE_KEY,JSON.stringify({model:state.model,messages:state.messages.slice(-40)}));}
+const CHAT_HISTORY_KEY="ialocal.chat.history.v1";
+const MAX_CHAT_HISTORY_CONVERSATIONS=30;
+function createChatId(){
+  try{if(window.crypto&&typeof window.crypto.randomUUID==="function")return window.crypto.randomUUID();}catch{}
+  return "chat-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);
+}
+function truncateChatTitle(value,maxLength=48){
+  const text=String(value||"").replace(/\s+/g," ").trim();
+  if(text.length<=maxLength)return text;
+  const shortened=text.slice(0,maxLength-1).replace(/\s+\S*$/,"").trim();
+  return (shortened||text.slice(0,maxLength-1).trim())+"…";
+}
+function deriveChatTitle(firstMessage){
+  const original=String(firstMessage||"").replace(/\s+/g," ").trim().replace(/[.!?]+$/,"");
+  if(!original)return "Nova conversa";
+  const normalized=original.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  const actions=[
+    {pattern:/\b(crie|criar|gere|gerar|faca|fazer|monte|montar|desenvolva|desenvolver|escreva|escrever|construa|construir|programe|programar|produza|produzir|implemente|implementar)\b/,label:"Criar"},
+    {pattern:/\b(corrija|corrigir|conserte|consertar|resolva|resolver|depure|depurar)\b/,label:"Corrigir"},
+    {pattern:/\b(melhore|melhorar|otimize|otimizar|aperfeicoe|aperfeicoar)\b/,label:"Melhorar"},
+    {pattern:/\b(ajuste|ajustar|modifique|modificar|altere|alterar|mude|mudar|adicione|adicionar|remova|remover|atualize|atualizar)\b/,label:"Ajustar"},
+    {pattern:/\b(explique|explicar|entenda|entender|compreenda|compreender)\b/,label:"Entender"},
+    {pattern:/\b(compare|comparar)\b/,label:"Comparar"},
+    {pattern:/\b(liste|listar|enumere|enumerar)\b/,label:"Listar"},
+    {pattern:/\b(planeje|planejar|organize|organizar)\b/,label:"Planejar"},
+    {pattern:/\b(pesquise|pesquisar|investigue|investigar)\b/,label:"Pesquisar"}
+  ];
+  let label="",subject="";
+  for(const action of actions){
+    const match=action.pattern.exec(normalized);
+    if(!match)continue;
+    label=action.label;
+    subject=original.slice(match.index+match[0].length);
+    break;
+  }
+  if(!label){
+    const question=/^(?:como|porque|por que|o que e|qual|quais|quem|quando|onde)\b/.exec(normalized);
+    if(question){
+      label="Entender";
+      subject=original.slice(question[0].length).replace(/^\s*(?:e|eh|funciona|funcionam|significa|sao|seria)\s+/i,"");
+    }else{
+      subject=original.replace(/^(?:(?:oi|ola|bom dia|boa tarde|boa noite)[,! .-]*|por favor[,: ]*|poderia me ajudar a[,: ]*|voce pode[,: ]*|quero saber[,: ]*)+/i,"").trim();
+    }
+  }
+  subject=subject
+    .replace(/^\s*(?:(?:um|uma|uns|umas|o|a|os|as|me|para mim|por favor|por gentileza)\s+)+/i,"")
+    .replace(/\s+(?:por favor|por gentileza|agora)$/i,"")
+    .replace(/\s+(?:em|usando|utilizando|no formato|na linguagem)\s+(?:html|htm|css|javascript|js|typescript|ts|python|py|rust|java|c\+\+|cpp|json|xml|svg)\b.*$/i,"")
+    .replace(/\s+com\s+(?:html|css|javascript|js|python|rust)(?:\s*,?\s*(?:css|javascript|js|python|rust))*$/i,"")
+    .replace(/\s+/g," ").trim();
+  subject=subject.split(" ").filter(Boolean).slice(0,7).join(" ").replace(/[,;:]+$/,"").trim();
+  if(!subject)subject=original;
+  const title=(label?label+" ":"")+subject;
+  return truncateChatTitle(title.charAt(0).toLocaleUpperCase("pt-BR")+title.slice(1));
+}
+function createChatConversation(model="",messages=[]){
+  const normalizedMessages=normalizeChatMessages(messages);
+  const firstUser=normalizedMessages.find(item=>item.role==="user");
+  const now=Date.now();
+  return {id:createChatId(),title:firstUser?deriveChatTitle(firstUser.content):"Nova conversa",createdAt:now,updatedAt:now,model:model||"",messages:normalizedMessages};
+}
+function normalizeChatConversation(item){
+  if(!item||typeof item!=="object")return null;
+  const messages=normalizeChatMessages(item.messages);
+  if(!messages.length)return null;
+  const firstUser=messages.find(message=>message.role==="user");
+  const createdAt=Number(item.createdAt)||Date.now();
+  return {
+    id:typeof item.id==="string"&&item.id?item.id:createChatId(),
+    title:typeof item.title==="string"&&item.title!=="Nova conversa"?truncateChatTitle(item.title):(firstUser?deriveChatTitle(firstUser.content):"Nova conversa"),
+    createdAt,updatedAt:Number(item.updatedAt)||createdAt,
+    model:typeof item.model==="string"?item.model:"",
+    messages
+  };
+}
+function loadChatHistory(){
+  try{
+    const raw=localStorage.getItem(CHAT_HISTORY_KEY);
+    const parsed=raw?JSON.parse(raw):null;
+    if(parsed&&Array.isArray(parsed.conversations)){
+      const conversations=parsed.conversations.map(normalizeChatConversation).filter(Boolean).sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,MAX_CHAT_HISTORY_CONVERSATIONS);
+      const activeId=conversations.some(item=>item.id===parsed.activeId)?parsed.activeId:(conversations[0]?.id||"");
+      return {version:1,activeId,model:typeof parsed.model==="string"?parsed.model:"",conversations};
+    }
+  }catch{}
+  // Migrate the previous single-chat sessionStorage state without discarding the existing conversation.
+  const legacy=loadChatState();
+  const migrated=legacy.messages.length?createChatConversation(legacy.model,legacy.messages):null;
+  const history={version:1,activeId:migrated?.id||"",model:legacy.model||"",conversations:migrated?[migrated]:[]};
+  if(migrated){try{localStorage.setItem(CHAT_HISTORY_KEY,JSON.stringify(history));}catch{}}
+  return history;
+}
+function saveChatHistory(history,activeId){
+  let conversations=history.conversations.filter(item=>item&&item.messages&&item.messages.length).sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,MAX_CHAT_HISTORY_CONVERSATIONS);
+  history.activeId=activeId||history.activeId||"";
+  while(true){
+    try{
+      localStorage.setItem(CHAT_HISTORY_KEY,JSON.stringify({version:1,activeId:history.activeId,model:history.model||"",conversations}));
+      history.conversations=conversations;
+      return true;
+    }catch{
+      const removable=conversations.filter(item=>item.id!==activeId).sort((a,b)=>a.updatedAt-b.updatedAt)[0];
+      if(!removable)return false;
+      conversations=conversations.filter(item=>item.id!==removable.id);
+    }
+  }
+}
 const CHAT_CODE_FORMATS = Object.freeze({
   html:{extension:"html",mimeType:"text/html;charset=utf-8"},
   htm:{extension:"html",mimeType:"text/html;charset=utf-8"},
@@ -928,8 +1040,132 @@ function renderChatMessageContent(target,content,parser,allowDownloads){
 function setupChat(){
   const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel");
   if(!select||!form||!input||!send||!messagesNode)return;
-  const state=loadChatState();
+  const chatHistory=loadChatHistory();
+  let activeConversation=chatHistory.conversations.find(item=>item.id===chatHistory.activeId)||chatHistory.conversations[0]||createChatConversation(chatHistory.model||"");
+  const state={model:activeConversation.model||chatHistory.model||"",messages:activeConversation.messages.slice(-40)};
+  const historyButton=$("chatHistoryButton"),historyCount=$("chatHistoryCount"),historyView=$("chatHistoryView");
+  const historyList=$("chatHistoryList"),historySearch=$("chatHistorySearch"),chatPanel=$("chatPanel"),chatInfo=$("chatInfo");
+  function updateConversationHeading(){
+    const heading=$("pageHeading");
+    if(heading)heading.textContent=activeConversation.title||"Nova conversa";
+    const description=$("pageDescription");
+    if(description)description.textContent="Conversa local · histórico salvo neste navegador.";
+    document.title="IAlocal — "+(activeConversation.title||"Nova conversa");
+  }
+  function saveChatState(currentState){
+    const firstUser=currentState.messages.find(item=>item.role==="user");
+    activeConversation.model=currentState.model||"";
+    activeConversation.messages=currentState.messages.slice(-40);
+    activeConversation.title=firstUser?deriveChatTitle(firstUser.content):"Nova conversa";
+    activeConversation.updatedAt=Date.now();
+    chatHistory.model=activeConversation.model;
+    chatHistory.conversations=chatHistory.conversations.filter(item=>item.id!==activeConversation.id);
+    if(activeConversation.messages.length)chatHistory.conversations.push(activeConversation);
+    saveChatHistory(chatHistory,activeConversation.id);
+    updateConversationHeading();
+    if(historyView&&!historyView.hidden)renderChatHistory();
+  }
+  function showConversationView(){
+    if(historyView)historyView.hidden=true;
+    if(chatPanel)chatPanel.hidden=false;
+    if(chatInfo)chatInfo.hidden=false;
+    if(notice)notice.hidden=false;
+    if(historyButton){historyButton.setAttribute("aria-pressed","false");historyButton.classList.remove("is-active");}
+    updateConversationHeading();
+  }
+  function showHistoryView(){
+    if(busy)return;
+    saveChatState(state);
+    renderChatHistory();
+    if(historyView)historyView.hidden=false;
+    if(chatPanel)chatPanel.hidden=true;
+    if(chatInfo)chatInfo.hidden=true;
+    if(notice)notice.hidden=true;
+    if(historyButton){historyButton.setAttribute("aria-pressed","true");historyButton.classList.add("is-active");}
+    const heading=$("pageHeading");
+    if(heading)heading.textContent="Histórico de conversas";
+    const description=$("pageDescription");
+    if(description)description.textContent="Retome uma conversa anterior ou remova registros que não precisa mais.";
+    document.title="IAlocal — Histórico";
+  }
+  function formatHistoryDate(timestamp){
+    try{return new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short"}).format(new Date(timestamp));}
+    catch{return new Date(timestamp).toLocaleString("pt-BR");}
+  }
+  function renderChatHistory(){
+    if(!historyList)return;
+    const query=String(historySearch?.value||"").trim().toLocaleLowerCase("pt-BR");
+    const ordered=chatHistory.conversations.slice().sort((a,b)=>b.updatedAt-a.updatedAt);
+    if(historyCount)historyCount.textContent=String(ordered.length);
+    historyList.replaceChildren();
+    const visible=ordered.filter(item=>!query||(item.title+" "+item.messages.map(message=>message.content).join(" ")).toLocaleLowerCase("pt-BR").includes(query));
+    if(!visible.length){
+      const empty=document.createElement("div");
+      empty.className="chat-history-empty";
+      empty.textContent=ordered.length?"Nenhuma conversa corresponde à busca.":"Suas conversas aparecerão aqui depois da primeira mensagem.";
+      historyList.appendChild(empty);
+      return;
+    }
+    visible.forEach(conversation=>{
+      const row=document.createElement("article");
+      row.className="chat-history-entry"+(conversation.id===activeConversation.id?" is-current":"");
+      const open=document.createElement("button");
+      open.type="button";
+      open.className="chat-history-open";
+      open.addEventListener("click",()=>openConversation(conversation.id));
+      const title=document.createElement("strong");
+      title.className="chat-history-title";
+      title.textContent=conversation.title;
+      const lastUser=conversation.messages.slice().reverse().find(message=>message.role==="user");
+      const preview=document.createElement("span");
+      preview.className="chat-history-preview";
+      preview.textContent=lastUser?lastUser.content.replace(/\s+/g," ").trim():"Conversa sem mensagem";
+      const meta=document.createElement("span");
+      meta.className="chat-history-meta";
+      meta.textContent=formatHistoryDate(conversation.updatedAt)+" · "+conversation.messages.length+" mensagens"+(conversation.model?" · "+conversation.model:"");
+      open.append(title,preview,meta);
+      const remove=document.createElement("button");
+      remove.type="button";
+      remove.className="chat-history-delete";
+      remove.textContent="×";
+      remove.setAttribute("aria-label","Excluir conversa "+conversation.title);
+      remove.title="Excluir conversa";
+      remove.addEventListener("click",event=>{
+        event.stopPropagation();
+        if(busy||!window.confirm("Excluir a conversa “"+conversation.title+"”? Esta ação não pode ser desfeita."))return;
+        chatHistory.conversations=chatHistory.conversations.filter(item=>item.id!==conversation.id);
+        if(activeConversation.id===conversation.id){
+          activeConversation=createChatConversation(select.value||state.model||"");
+          state.model=activeConversation.model;
+          state.messages=[];
+          renderMessages();
+          showConversationView();
+        }
+        saveChatHistory(chatHistory,activeConversation.id);
+        renderChatHistory();
+      });
+      row.append(open,remove);
+      historyList.appendChild(row);
+    });
+  }
+  function openConversation(id){
+    if(busy)return;
+    saveChatState(state);
+    const selectedConversation=chatHistory.conversations.find(item=>item.id===id);
+    if(!selectedConversation)return;
+    activeConversation=selectedConversation;
+    state.model=activeConversation.model||"";
+    state.messages=activeConversation.messages.slice(-40);
+    if(state.model&&Array.from(select.options).some(option=>option.value===state.model))select.value=state.model;
+    renderMessages();
+    showConversationView();
+    setNotice("Conversa restaurada do histórico local.");
+    input.focus();
+  }
   const thinkSelect=$("chatThinkMode");
+  const chatHistoryTrigger=$("chatHistoryButton");
+  if(chatHistoryTrigger)chatHistoryTrigger.addEventListener("click",showHistoryView);
+  if(historySearch)historySearch.addEventListener("input",renderChatHistory);
   let thinkEnabled=false;
   try{thinkEnabled=localStorage.getItem(CHAT_THINK_KEY)==="true";}catch{}
   if(thinkSelect){thinkSelect.value=String(thinkEnabled);thinkSelect.addEventListener("change",()=>{
@@ -1640,9 +1876,16 @@ function setupChat(){
   refresh.addEventListener("click",loadModels);
   newButton.addEventListener("click",()=>{
     if(busy)return;
-    state.messages=[];saveChatState(state);renderMessages();
-    setNotice("Nova conversa iniciada. O histórico anterior foi removido desta sessão.");input.focus();
+    saveChatState(state);
+    activeConversation=createChatConversation(select.value||state.model||"");
+    state.model=activeConversation.model;
+    state.messages=[];
+    renderMessages();
+    showConversationView();
+    setNotice("Nova conversa iniciada. As conversas anteriores continuam salvas no histórico.");
+    input.focus();
   });
+  showConversationView();
   renderMessages();loadModels();
 }
 
