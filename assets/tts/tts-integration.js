@@ -14,7 +14,7 @@ function setStatus(text){status.textContent=text;}
 function setEnabled(value){enabled=Boolean(value)&&available;toggle.setAttribute("aria-pressed",String(enabled));toggle.textContent=enabled?"Voz ligada":"Voz desligada";}
 async function check(){
  try{
-  const r=await fetch(ENDPOINT+"/health",{cache:"no-store",mode:"cors",credentials:"omit"});
+  const r=await fetch(ENDPOINT+"/health",{cache:"no-store",mode:"cors",credentials:"omit",targetAddressSpace:"loopback"});
   const data=await r.json();available=Boolean(r.ok&&data.ready&&data.engine==="Kokoro-82M");
   setEnabled(enabled);setStatus(available?"Kokoro · pt-BR":"TTS indisponível");
  }catch{available=false;setEnabled(false);setStatus("Inicie o TTS pelo instalador");}
@@ -57,7 +57,7 @@ async function speak(text,token){
  const controller=new AbortController();activeController=controller;
  try{
   const response=await fetch(ENDPOINT+"/v1/speech",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
-   headers:{...CLIENT,"Content-Type":"application/json"},signal:controller.signal,
+   headers:{...CLIENT,"Content-Type":"application/json"},targetAddressSpace:"loopback",signal:controller.signal,
    body:JSON.stringify({text,voice_id:voice.value})});
   if(!response.ok||!response.body)throw new Error("TTS HTTP "+response.status);
   const reader=response.body.getReader(),decoder=new TextDecoder();let pending="";
@@ -79,7 +79,7 @@ function extractSentences(buffer,flush){
  const re=/[.!?;:\n]+(?:["'”’)]*)\s+/g;let match;
  while((match=re.exec(buffer))){const end=match.index+match[0].length;const part=buffer.slice(start,end).trim();if(part)out.push(part);start=end;}
  if(flush&&buffer.slice(start).trim())out.push(buffer.slice(start).trim());
- else if(buffer.length-start>420){const segment=buffer.slice(start,buffer.lastIndexOf(" ",start+380));if(segment.trim()){out.push(segment.trim());start+=segment.length;}}
+ else if(buffer.length-start>420){let cut=buffer.lastIndexOf(" ",start+380);if(cut<=start)cut=Math.min(start+380,buffer.length);const segment=buffer.slice(start,cut);if(segment.trim()){out.push(segment.trim());start=cut;}}
  return {parts:out,remainder:buffer.slice(start)};
 }
 function observe(response){
