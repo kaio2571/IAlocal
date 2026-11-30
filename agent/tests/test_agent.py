@@ -190,6 +190,52 @@ class OllamaModelPullValidationTests(unittest.TestCase):
                     agent.validate_ollama_model_name(name)
 
 
+
+class OllamaModelPullTests(unittest.TestCase):
+    def test_pull_streams_progress_from_local_ollama(self):
+        events = [
+            {"status": "pulling manifest"},
+            {"status": "downloading", "completed": 50, "total": 100},
+            {"status": "success"},
+        ]
+
+        class FakeResponse:
+            def __init__(self, payloads):
+                self.lines = [json.dumps(item).encode("utf-8") + b"\n" for item in payloads]
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self, limit): return self.lines.pop(0) if self.lines else b""
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse(events)
+        progress = []
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_pull_model("qwen3:4b", progress.append)
+
+        request = opener.open.call_args.args[0]
+        self.assertEqual(request.full_url, "http://127.0.0.1:11434/api/pull")
+        self.assertEqual(json.loads(request.data.decode("utf-8")), {"model": "qwen3:4b", "stream": True})
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(progress[1]["completed"], 50)
+        self.assertEqual(progress[1]["total"], 100)
+
+    def test_pull_rejects_incomplete_stream(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self, limit):
+                if not hasattr(self, "sent"):
+                    self.sent = True
+                    return b'{"status":"downloading"}\n'
+                return b""
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            with self.assertRaisesRegex(RuntimeError, "ollama_pull_incomplete"):
+                agent.ollama_pull_model("qwen3:4b", lambda event: None)
+
+
 class OllamaChatTests(unittest.TestCase):
     def test_chat_rejects_uninstalled_model(self):
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)):
