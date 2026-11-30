@@ -23,7 +23,7 @@ assert.ok(appSource.includes("function renderChatHistory()"));
 assert.ok(appSource.includes("function openConversation(id)"));
 assert.ok(appSource.includes("function showHistoryView()"));
 assert.ok(appSource.includes("function showConversationView()"));
-assert.ok(appSource.includes("activeConversation.title=firstUser?deriveChatTitle(firstUser.content)"));
+assert.ok(appSource.includes('activeConversation.title=deriveChatTitle(firstUser.content)'));
 assert.ok(appSource.includes("As conversas anteriores continuam salvas no histórico."));
 assert.ok(appSource.includes("MAX_CHAT_HISTORY_CONVERSATIONS=30"));
 const pageSource = fs.readFileSync(path.join(__dirname, "..", "pages", "chat.html"), "utf8");
