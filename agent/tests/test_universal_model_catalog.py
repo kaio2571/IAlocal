@@ -81,7 +81,7 @@ class CatalogRecordTests(unittest.TestCase):
             def fake_request(url):
                 requested.append(url)
                 return pages.pop(0)
-            with mock.patch.object(catalog, "_request_json", side_effect=fake_request):
+            with mock.patch.object(catalog, "PAGE_SIZE", 1), mock.patch.object(catalog, "_request_json", side_effect=fake_request):
                 result = db.scan(["huggingface"])
             self.assertEqual(result["seen"], 2)
             self.assertEqual(result["inserted"], 2)
