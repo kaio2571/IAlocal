@@ -1,10 +1,12 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.19.0 oferece suporte a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.20.0 oferece suporte a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
 - CPU, arquitetura, threads e memória RAM/swap;
+- snapshots rápidos de CPU, RAM e GPU via `GET /v1/hardware`, sem varredura de discos, caches ou modelos;
+- VRAM total/usada/livre e utilização da GPU quando o driver expõe esses sensores;
 - GPUs NVIDIA (via `nvidia-smi`) e GPUs expostas em `/sys/class/drm` (AMD/Intel);
 - discos e partições via `lsblk`;
 - executores conhecidos por binários no `PATH` e aplicações Flatpak;
@@ -44,7 +46,7 @@ Depois abra a página **Configuração** do site para conferir os serviços. O n
 
 ## Downloads de modelos especializados
 
-A versão 0.19.0 adiciona downloads de snapshots Hugging Face para os modelos explicitamente allowlisted na Loja. O instalador prepara o ambiente isolado `Environments/MediaDownloader`; o agente não instala as dependências de inferência de TTS ou imagem nesse ambiente.
+A versão 0.20.0 adiciona downloads de snapshots Hugging Face para os modelos explicitamente allowlisted na Loja. O instalador prepara o ambiente isolado `Environments/MediaDownloader`; o agente não instala as dependências de inferência de TTS ou imagem nesse ambiente.
 
 - Pesos TTS: `Models/Downloads/TTS/<modelo>/`
 - Pesos de imagem: `Models/Downloads/Image/<modelo>/`
@@ -68,6 +70,7 @@ Endpoints locais adicionais:
 
 - Bind: `127.0.0.1:47653` (não escuta na rede LAN)
 - `GET /health`
+- `GET /v1/hardware` retorna somente CPU, RAM e GPUs atuais, com timestamp de coleta; é adequado para atualização frequente da Loja.
 - `GET /v1/inventory`
 - `GET /v1/chat/models` lista modelos Ollama encontrados e indica se o runtime está ativo.
 - `GET /v1/setup/status` informa a versão do agente, localização do binário Ollama, estado do runtime e tipo de serviço systemd.
