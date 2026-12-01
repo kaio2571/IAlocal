@@ -33,7 +33,10 @@
         vendor: String(item && item.vendor || "Unknown"),
         vramGb: finitePositive(item && item.vram_bytes) / GIB,
         vramUsedGb: finitePositive(item && item.vram_used_bytes) / GIB,
-        vramFreeGb: Number.isFinite(Number(item && item.vram_free_bytes)) && Number(item.vram_free_bytes) >= 0
+        vramUsedKnown: Boolean(item && item.vram_used_bytes !== undefined && item.vram_used_bytes !== null
+          && Number.isFinite(Number(item.vram_used_bytes)) && Number(item.vram_used_bytes) >= 0),
+        vramFreeGb: Boolean(item && item.vram_free_bytes !== undefined && item.vram_free_bytes !== null
+          && Number.isFinite(Number(item.vram_free_bytes)) && Number(item.vram_free_bytes) >= 0)
           ? Number(item.vram_free_bytes) / GIB : null,
         utilizationPercent: Number.isFinite(Number(item && item.utilization_percent))
           && Number(item.utilization_percent) >= 0 && Number(item.utilization_percent) <= 100
@@ -54,6 +57,7 @@
       gpuDriver: gpu ? gpu.driver : "",
       vramGb: gpu ? gpu.vramGb : 0,
       vramUsedGb: gpu ? gpu.vramUsedGb : 0,
+      vramUsedKnown: Boolean(gpu && gpu.vramUsedKnown),
       vramFreeGb: gpu ? gpu.vramFreeGb : null,
       vramFreeKnown: Boolean(gpu && gpu.vramFreeGb !== null),
       gpuUtilizationPercent: gpu ? gpu.utilizationPercent : null
@@ -130,8 +134,11 @@
     const ram = "RAM " + hardware.totalRamGb.toFixed(1) + " GB (" + hardware.availableRamGb.toFixed(1) + " GB disponível)";
     const gpu = hardware.gpuName
       ? hardware.gpuName + (hardware.vramGb ? " · VRAM " + hardware.vramGb.toFixed(1) + " GB" : "")
-        + (hardware.vramFreeKnown ? " (" + hardware.vramFreeGb.toFixed(1) + " GB livre)" : "")
+        + (hardware.vramUsedKnown || hardware.vramFreeKnown
+          ? " (" + (hardware.vramUsedKnown ? hardware.vramUsedGb.toFixed(1) + " GB usada" : "uso não informado")
+            + (hardware.vramFreeKnown ? " · " + hardware.vramFreeGb.toFixed(1) + " GB livre" : "") + ")" : "")
         + (hardware.gpuUtilizationPercent !== null ? " · GPU " + hardware.gpuUtilizationPercent.toFixed(0) + "%" : "")
+        + (hardware.gpuDriver ? " · driver " + hardware.gpuDriver : "")
       : "GPU não identificada";
     return cpu + " · " + ram + " · " + gpu;
   }
