@@ -372,11 +372,11 @@ def _extract_model_recommendations(markdown: str, evidence_url: str) -> dict[str
     relevant = []
     values: dict[str, Any] = {"evidence_url": evidence_url}
     patterns = {
-        "ram_min_gb": (r"(?:minimum|min(?:imum)?|at least|required)[^\\n]{0,40}(?:ram|system memory|memory)[^\\n]{0,50}?(\\d+(?:\\.\\d+)?)\\s*(?:gb|gib)", "ram"),
-        "ram_recommended_gb": (r"(?:recommended|recommendation)[^\\n]{0,50}(?:ram|system memory|memory)[^\\n]{0,50}?(\\d+(?:\\.\\d+)?)\\s*(?:gb|gib)", "ram"),
-        "vram_min_gb": (r"(?:minimum|min(?:imum)?|at least|required)[^\\n]{0,40}(?:vram|gpu memory|graphics memory)[^\\n]{0,50}?(\\d+(?:\\.\\d+)?)\\s*(?:gb|gib)", "vram"),
-        "vram_recommended_gb": (r"(?:recommended|recommendation)[^\\n]{0,50}(?:vram|gpu memory|graphics memory)[^\\n]{0,50}?(\\d+(?:\\.\\d+)?)\\s*(?:gb|gib)", "vram"),
-        "cpu_min_cores": (r"(?:minimum|min(?:imum)?|at least|required)[^\\n]{0,50}(?:cpu|processor|cores?|threads?)[^\\n]{0,50}?(\\d+)\\s*(?:cores?|threads?)", "cpu"),
+        "ram_min_gb": (r"(?:minimum|min(?:imum)?|at least|required)[^\n]{0,40}(?:ram|system memory|memory)[^\n]{0,50}?(\d+(?:\.\d+)?)\s*(?:gb|gib)", "ram"),
+        "ram_recommended_gb": (r"(?:recommended|recommendation)[^\n]{0,50}(?:ram|system memory|memory)[^\n]{0,50}?(\d+(?:\.\d+)?)\s*(?:gb|gib)", "ram"),
+        "vram_min_gb": (r"(?:minimum|min(?:imum)?|at least|required)[^\n]{0,40}(?:vram|gpu memory|graphics memory)[^\n]{0,50}?(\d+(?:\.\d+)?)\s*(?:gb|gib)", "vram"),
+        "vram_recommended_gb": (r"(?:recommended|recommendation)[^\n]{0,50}(?:vram|gpu memory|graphics memory)[^\n]{0,50}?(\d+(?:\.\d+)?)\s*(?:gb|gib)", "vram"),
+        "cpu_min_cores": (r"(?:minimum|min(?:imum)?|at least|required)[^\n]{0,50}(?:cpu|processor|cores?|threads?)[^\n]{0,50}?(\d+)\s*(?:cores?|threads?)", "cpu"),
     }
     for line in lines:
         if not line:
@@ -393,7 +393,7 @@ def _extract_model_recommendations(markdown: str, evidence_url: str) -> dict[str
                     values[key] = number
     if relevant:
         values["notes"] = " | ".join(relevant)
-    gpu_match = re.search(r"(?:gpu|graphics card)\\s*[:=-]\\s*([^.;\\n]{2,100})", text, re.IGNORECASE)
+    gpu_match = re.search(r"(?:gpu|graphics card)\s*[:=-]\s*([^.;\n]{2,100})", text, re.IGNORECASE)
     if gpu_match:
         values["gpu_vendor"] = gpu_match.group(1).strip()[:100]
     fallback_match = re.search(r"(?:cpu[- ]only|without (?:a )?gpu|no gpu required)", text, re.IGNORECASE)
@@ -992,6 +992,8 @@ class UniversalModelCatalog:
                 (SELECT MAX(r.disk_gb) FROM requirements r WHERE r.model_pk=m.model_pk) AS disk_gb,
                 (SELECT r.ram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.ram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS ram_min_gb,
                 (SELECT r.vram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.vram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS vram_min_gb,
+                (SELECT r.gpu_min_vram_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.gpu_min_vram_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS gpu_min_vram_gb,
+                (SELECT r.gpu_recommended_vram_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.gpu_recommended_vram_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS gpu_recommended_vram_gb,
                 (SELECT r.confidence FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS requirement_confidence,
                 (SELECT r.ram_recommended_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS ram_recommended_gb,
                 (SELECT r.vram_recommended_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS vram_recommended_gb,
@@ -1018,6 +1020,7 @@ class UniversalModelCatalog:
             item["official"] = bool(metadata.get("official"))
             item["provider_brand"] = metadata.get("provider_brand")
             item["recommendations"] = metadata.get("model_recommendations") or {}
+            item["requirements"] = item["recommendations"]
             items.append(item)
         return {"total": total, "limit": limit, "offset": offset, "items": items}
 
