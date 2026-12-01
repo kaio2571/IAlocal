@@ -77,7 +77,7 @@ for (const invented of [
     invented + " must not be a hand-drawn placeholder");
 }
 const brandLoader = fs.readFileSync(path.join(root, "assets", "model-brand-icons.js"), "utf8");
-assert.ok(brandLoader.includes('coqui: "coqui.svg"'),
+assert.ok(brandLoader.includes('coqui: "coqui-color.svg"'),
   "Coqui must use the canonical local provider SVG");
 assert.ok(brandLoader.includes('fishaudio: "fishaudio.svg"'),
   "Fish Audio must use the canonical local provider SVG");
