@@ -316,6 +316,11 @@ class CatalogRecordTests(unittest.TestCase):
             self.assertEqual(result["inserted"], 2)
             self.assertEqual(result["errors"], 0)
             self.assertEqual(len(requested), 3)
+            for url in requested:
+                query = catalog.urllib.parse.parse_qs(catalog.urllib.parse.urlparse(url).query)
+                self.assertEqual(query.get("fetch_config"), ["true"])
+                self.assertEqual(query.get("full"), ["true"])
+                self.assertEqual(query.get("cardData"), ["true"])
             status = db.status()
             self.assertEqual(status["models"], 2)
             self.assertTrue(next(x for x in status["sources"] if x["source_id"] == "huggingface")["scan_complete"])
