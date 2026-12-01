@@ -91,6 +91,27 @@ class CatalogRecordTests(unittest.TestCase):
             self.assertEqual(status["models"], 2)
             self.assertTrue(next(x for x in status["sources"] if x["source_id"] == "huggingface")["scan_complete"])
 
+    def test_civitai_variant_records_source_backed_disk_requirement(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            record = catalog._civitai_record({
+                "id": 88, "name": "Disk Estimate Model", "type": "Checkpoint",
+                "modelVersions": [{
+                    "id": 99, "name": "v1", "baseModel": "SD 1.5",
+                    "files": [{"name": "model.safetensors", "sizeKB": 1048576,
+                               "metadata": {"format": "SafeTensor"}, "downloadUrl": "https://example.invalid/model"}],
+                }],
+            })
+            with db.connect() as conn:
+                db._upsert(conn, record)
+                requirement = conn.execute(
+                    "SELECT disk_gb,confidence,ram_min_gb,vram_min_gb FROM requirements WHERE variant_pk IS NOT NULL"
+                ).fetchone()
+            self.assertEqual(requirement["disk_gb"], 1.0)
+            self.assertEqual(requirement["confidence"], "source_metadata")
+            self.assertIsNone(requirement["ram_min_gb"])
+            self.assertIsNone(requirement["vram_min_gb"])
+
     def test_scan_rejects_unknown_sources_and_invalid_limits(self):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
