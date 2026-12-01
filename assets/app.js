@@ -2684,7 +2684,8 @@ const license=document.createElement("span");license.textContent="Licença: "+(i
 const formats=document.createElement("span");formats.textContent="Formatos: "+((item.formats||[]).join(", ")||"Não identificados");
 const disk=document.createElement("span");disk.textContent="Arquivo/variante: "+formatGb(item.disk_gb);
 const memory=document.createElement("span");memory.textContent="RAM: "+formatGb(item.ram_min_gb)+" · VRAM: "+formatGb(item.vram_min_gb)+" · "+(item.requirement_confidence==="source_metadata"?"Publicado pela fonte":item.requirement_confidence==="estimated"?"Estimativa do AI Local":"Não avaliado");
-const fit=compatibility&&hardwareProfile?compatibility.evaluateModelFit({ramGb:item.ram_min_gb,vramGb:item.vram_min_gb,cpuFallback:true},hardwareProfile):{fit:"unknown",label:"Não verificado",reason:"Motor de compatibilidade indisponível."};
+const hasMemoryEvidence=Number(item.ram_min_gb)>0&&Number(item.vram_min_gb)>0;
+const fit=compatibility&&hardwareProfile&&hasMemoryEvidence?compatibility.evaluateModelFit({ramGb:item.ram_min_gb,vramGb:item.vram_min_gb,cpuFallback:false},hardwareProfile):{fit:"unknown",label:"Não avaliado",reason:"Requisitos incompletos ou hardware local indisponível; não foi presumido fallback de CPU."};
 const fitBadge=document.createElement("span");fitBadge.className="model-store-fit fit-"+fit.fit;fitBadge.textContent=fit.label;fitBadge.title=fit.reason||"";
 const variants=document.createElement("span");variants.textContent=Number(item.variants_count||0)+" variante(s)";
 meta.append(license,formats,disk,memory,variants);
@@ -2733,7 +2734,7 @@ scanPolling=true;scanButton.disabled=true;scanButton.textContent="Coleta em anda
 try{
 const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface"],max_records:maxRecords})});
 if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
-else setStatus("Extração iniciada. O catálogo será atualizado em segundo plano; os pesos dos modelos não serão baixados.");
+else setStatus("Extração iniciada. O catálogo anterior foi removido e será substituído pelos resultados desta coleta; os pesos dos modelos não serão baixados.");
 let current,statusFailures=0;
 while(true){
 await new Promise(resolve=>window.setTimeout(resolve,2500));
