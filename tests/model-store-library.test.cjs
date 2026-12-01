@@ -22,7 +22,7 @@ const mediaRendererEnd = app.indexOf("\nfunction setupLibrary(){", mediaRenderer
 assert.ok(mediaRendererStart >= 0 && mediaRendererEnd > mediaRendererStart);
 assert.doesNotMatch(app.slice(mediaRendererStart, mediaRendererEnd), /Ver fonte oficial|media-model-source|target=_blank/);
 assert.match(store, /mediaHardwareProfile/);
-assert.match(store, /media-model-compatibility\\.js/);
+assert.ok(store.includes("media-model-compatibility.js"));
 assert.match(app, /const downloadUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/download"/);
 assert.match(app, /const jobsUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/downloads"/);
 assert.match(app, /downloadId:"kokoro-82m"/);
