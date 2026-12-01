@@ -27,6 +27,9 @@ jobs:
         run: bash -n agent/install.sh
       - name: Validate browser JavaScript
         run: node --check assets/app.js
+        # Validate the independently loaded catalog branding layer as well.
+      - name: Validate catalog brand icon JavaScript
+        run: node --check assets/model-brand-icons.js
       - name: Test chat math normalization
         run: node tests/chat-math-normalization.test.cjs
       - name: Test chat code artifacts
@@ -35,6 +38,8 @@ jobs:
         run: node tests/chat-structured-files.test.cjs
       - name: Test local chat history and intent titles
         run: node tests/chat-history.test.cjs
+      - name: Test catalog brand icon integration
+        run: node tests/model-brand-icons.test.cjs
       - name: Test model store and generated-file library
         run: node tests/model-store-library.test.cjs
       - name: Test media model hardware compatibility
