@@ -1,10 +1,9 @@
 # Atribuição dos ícones do catálogo
 
-Os cards exibem somente imagens locais derivadas do pacote `AI-Local-Icons-Transparent-v4.zip`.
+Os cards exibem somente imagens locais do pacote `AI-Local-Icons-Transparent-v4.zip` cuja marca identificada corresponde exatamente à marca do card.
 
-- **Google / Gemma:** `google-gemini.webp`, derivado de `02_Google_Gemini.png`. É a arte Google Gemini do pacote, usada como identificador da marca Google, não como símbolo exclusivo Gemma.
 - **Black Forest Labs / FLUX:** `black-forest-labs.webp`, derivado de `16_Black_Forest_Labs.png`.
 
-Sem imagem identificada no pacote, o card exibe iniciais neutras. Símbolos não confirmados não são associados a marcas. Os SVGs legados não são usados pelos renderizadores do catálogo.
+O ícone Google Gemini não é aplicado ao card Gemma: são nomes de marcas/famílias diferentes. Os demais PNGs identificados permanecem sem uso enquanto não existir card da mesma marca. Símbolos não confirmados nunca são associados.
 
 As marcas pertencem aos titulares. O ZIP não declara licença específica dos logotipos; este documento não lhes atribui GPL-3.0 nem outra licença de software. Uso identificativo, sem indicação de patrocínio ou afiliação.
