@@ -93,6 +93,24 @@ class CatalogRecordTests(unittest.TestCase):
             self.assertEqual(status["models"], 2)
             self.assertTrue(next(x for x in status["sources"] if x["source_id"] == "huggingface")["scan_complete"])
 
+    def test_civitai_files_with_same_name_remain_version_scoped(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            record = catalog._civitai_record({
+                "id": 90, "name": "Multi Version Model", "type": "Checkpoint",
+                "modelVersions": [
+                    {"id": 901, "name": "v1", "files": [{"name": "model.safetensors", "sizeKB": 100,
+                     "metadata": {"format": "SafeTensor"}, "downloadUrl": "https://example.invalid/v1"}]},
+                    {"id": 902, "name": "v2", "files": [{"name": "model.safetensors", "sizeKB": 200,
+                     "metadata": {"format": "SafeTensor"}, "downloadUrl": "https://example.invalid/v2"}]},
+                ],
+            })
+            with db.connect() as conn:
+                db._upsert(conn, record)
+                files = conn.execute("SELECT source_variant_id,download_url FROM model_files ORDER BY source_variant_id").fetchall()
+            self.assertEqual(len(files), 2)
+            self.assertEqual([row["source_variant_id"] for row in files], ["901", "902"])
+
     def test_civitai_variant_records_source_backed_disk_requirement(self):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
