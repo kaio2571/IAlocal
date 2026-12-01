@@ -51,7 +51,7 @@ assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(ite
   ["FLUX.1 Schnell", "FLUX.1 Dev"], "BFL mark must remain exclusive to FLUX cards");
 
 const providerMapStart = app.indexOf("const MODEL_PROVIDER_ICON_FILES=");
-const providerMapEnd = app.indexOf("const MODEL_BRAND_MONOGRAMS=", providerMapStart);
+const providerMapEnd = app.indexOf("const MODEL_PROVIDER_ICON_MONOCHROME=", providerMapStart);
 assert.ok(providerMapStart >= 0 && providerMapEnd > providerMapStart,
   "canonical provider icon map must exist");
 const providerMapSource = app.slice(providerMapStart, providerMapEnd)
