@@ -9,6 +9,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -112,6 +113,8 @@ class ImageGenerationManager:
         steps = self._positive_int(payload.get("steps", 20), "steps", 1, 50)
         seed = payload.get("seed", 0)
         seed = self._positive_int(seed, "seed", 0, 2**32 - 1)
+        if seed == 0:
+            seed = secrets.randbelow(2**32)
         cfg = payload.get("cfg", 7.0)
         if isinstance(cfg, bool) or not isinstance(cfg, (int, float)) or not 1 <= float(cfg) <= 20:
             raise ValueError("invalid_cfg")
@@ -136,7 +139,7 @@ class ImageGenerationManager:
         prompt_id = result.get("prompt_id") if isinstance(result, dict) else None
         if not isinstance(prompt_id, str) or not PROMPT_ID_RE.fullmatch(prompt_id):
             raise RuntimeError("comfyui_invalid_prompt_response")
-        return {"backend": "ComfyUI", "prompt_id": prompt_id, "status": "queued"}
+        return {"backend": "ComfyUI", "prompt_id": prompt_id, "status": "queued", "seed": seed}
 
     def history(self, prompt_id: str) -> dict[str, Any]:
         if not isinstance(prompt_id, str) or not PROMPT_ID_RE.fullmatch(prompt_id):
