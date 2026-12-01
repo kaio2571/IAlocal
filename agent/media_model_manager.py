@@ -399,7 +399,7 @@ class MediaDownloadManager:
         try:
             process = subprocess.Popen(
                 [str(self.python), str(self.worker), "--download",
-                 "--repo", definition["repo_id"], "--revision", str(info["revision"]),
+                 "--repo", download_plan[0]["repo_id"], "--revision", str(download_plan[0]["revision"]),
                  "--destination", str(target), "--state", str(state_path)],
                 cwd=str(self.agent_dir), env=self._worker_env(token or None),
                 stdin=subprocess.DEVNULL, stdout=log_handle, stderr=subprocess.STDOUT,
