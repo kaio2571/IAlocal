@@ -657,6 +657,53 @@ class HttpSecurityTests(unittest.TestCase):
         denied, _, _ = self.request("GET", "/v1/models/media/downloads")
         self.assertEqual(denied, 403)
 
+    def test_catalog_status_route_uses_local_catalog_database(self):
+        expected = {"models": 12, "by_category": {"text-generation": 12}}
+        with mock.patch.object(agent.universal_model_catalog, "UniversalModelCatalog") as catalog_class:
+            catalog_class.return_value.status.return_value = expected
+            status, _, body = self.request("GET", "/v1/catalog/status", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+
+    def test_catalog_scan_route_starts_only_validated_sources(self):
+        expected = {"job_id": "a" * 32, "status": "queued", "sources": ["huggingface", "civitai"]}
+        with mock.patch.object(agent.universal_model_catalog, "UniversalModelCatalog") as catalog_class:
+            catalog_class.return_value.start_scan.return_value = expected
+            status, _, body = self.request("POST", "/v1/catalog/scan", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"sources": ["huggingface", "civitai"], "max_records": 0})
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body), expected)
+
+    def test_catalog_scan_route_rejects_unknown_source(self):
+        with mock.patch.object(agent.universal_model_catalog, "UniversalModelCatalog") as catalog_class:
+            catalog_class.return_value.start_scan.side_effect = ValueError("invalid_catalog_sources")
+            status, _, body = self.request("POST", "/v1/catalog/scan", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"sources": ["arbitrary-url"], "max_records": 0})
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"], "invalid_catalog_sources")
+
+    def test_catalog_models_route_validates_query_pagination(self):
+        expected = {"total": 1, "limit": 20, "offset": 0, "items": [{"name": "Example"}]}
+        with mock.patch.object(agent.universal_model_catalog, "UniversalModelCatalog") as catalog_class:
+            catalog_class.return_value.list_models.return_value = expected
+            status, _, body = self.request("GET", "/v1/catalog/models?q=Example&limit=20&offset=0", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+
     def test_speech_route_rejects_invalid_voice_before_upstream(self):
         status, _, body = self.request("POST", "/v1/speech", {
             "Host": f"{agent.HOST}:{self.port}",
