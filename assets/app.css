@@ -1056,9 +1056,9 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 }
 
 
-/* Settings card hover focus: blur siblings only while a card in the same group is hovered. */
+/* Global settings-card focus: one hovered card focuses; every other section softens. */
 @media(hover:hover) and (pointer:fine){
   .settings-card-grid .settings-card{position:relative;transition:filter .18s ease,opacity .18s ease,transform .18s ease,border-color .18s ease,box-shadow .18s ease}
-  .settings-card-grid:has(.settings-card:hover) .settings-card:not(:hover){filter:blur(1.5px);opacity:.48}
-  .settings-card-grid:has(.settings-card:hover) .settings-card:hover{z-index:1;transform:translateY(-2px);border-color:#5a5a5a;box-shadow:0 14px 34px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.045)}
+  body:has(.settings-card:hover) .settings-card-grid .settings-card:not(:hover){filter:blur(1.5px);opacity:.48}
+  .settings-card-grid .settings-card:hover{z-index:1;transform:translateY(-2px);border-color:#5a5a5a;box-shadow:0 14px 34px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.045)}
 }
