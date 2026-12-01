@@ -504,6 +504,7 @@ class UniversalModelCatalog:
                 parsed = urllib.parse.urlparse(str(next_url))
                 if parsed.scheme != "https" or parsed.hostname != "huggingface.co" or parsed.path != "/api/models":
                     errors += 1
+                    next_url = None
                     break
                 url = str(next_url)
             else:
@@ -561,6 +562,7 @@ class UniversalModelCatalog:
                 next_page = urllib.parse.urlparse(str(cursor))
                 if next_page.scheme != "https" or next_page.hostname != "civitai.com" or next_page.path != "/api/v1/models":
                     errors += 1
+                    cursor = None
                     break
                 url = str(cursor)
             else:
