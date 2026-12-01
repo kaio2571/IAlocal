@@ -11,7 +11,7 @@ const docs = fs.readFileSync(path.join(root, "assets/model-brands/AI-LOCAL-ICONS
 const attribution = fs.readFileSync(path.join(root, "assets/model-brands/ATTRIBUTION.md"), "utf8");
 
 const mapStart = app.indexOf("const MODEL_BRAND_ICONS=");
-const mapEnd = app.indexOf("const MODEL_BRAND_MONOGRAMS=", mapStart);
+const mapEnd = app.indexOf("const MODEL_PROVIDER_ICON_FILES=", mapStart);
 assert.ok(mapStart >= 0 && mapEnd > mapStart, "central brand icon map must exist");
 const mapSource = app.slice(mapStart, mapEnd).replace("const MODEL_BRAND_ICONS=", "").trim().replace(/;$/, "");
 const iconMap = new Function("return (" + mapSource + ");")();
