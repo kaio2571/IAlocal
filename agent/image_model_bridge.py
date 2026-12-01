@@ -114,7 +114,8 @@ class ImageModelBridge:
             raise ValueError("image_model_path_outside_workspace")
         destination_dir = self.managed / category
         destination_dir.mkdir(parents=True, exist_ok=True)
-        destination = destination_dir / model_id
+        destination_name = model_id + model["extension"] if category == "checkpoints" else model_id
+        destination = destination_dir / destination_name
         if destination.exists() or destination.is_symlink():
             if destination.is_symlink() and destination.resolve() == source:
                 pass
