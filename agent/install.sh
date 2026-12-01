@@ -16,7 +16,7 @@ AGENT_FILE="$APP_DIR/ialocal_agent.py"
 
 log() { printf '\n[IAlocal] %s\n' "$*"; }
 fail() { printf '\n[ERRO] %s\n' "$*" >&2; exit 1; }
-EXPECTED_AGENT_VERSION="0.17.0"
+EXPECTED_AGENT_VERSION="0.18.0"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -43,7 +43,10 @@ if [[ "$AI_ROOT" == /mnt/AILocal/* || "$AI_ROOT" == /mnt/AILocal ]]; then
   findmnt -T "$AI_ROOT" >/dev/null 2>&1 || fail "O volume de /mnt/AILocal não está montado."
 fi
 AGENT_ROOT="$AI_ROOT/Agents/ialocal-agent"
-mkdir -p "$AGENT_ROOT/app" "$AGENT_ROOT/config" "$AGENT_ROOT/state" "$AGENT_ROOT/logs" "$AGENT_ROOT/runtime" "$SERVICE_DIR" || fail "Não foi possível preparar o diretório isolado do agente."
+SPEECH_ROOT="$AI_ROOT/Speech/Kokoro"
+mkdir -p "$AGENT_ROOT/app" "$AGENT_ROOT/config" "$AGENT_ROOT/state" "$AGENT_ROOT/logs" "$AGENT_ROOT/runtime" \
+  "$SPEECH_ROOT/app" "$SPEECH_ROOT/config" "$SPEECH_ROOT/models" "$SPEECH_ROOT/voices" \
+  "$SPEECH_ROOT/logs" "$SPEECH_ROOT/runtime" "$SERVICE_DIR" || fail "Não foi possível preparar os diretórios isolados do agente e do mecanismo de voz."
 APP_DIR="$AGENT_ROOT/app"
 AGENT_FILE="$APP_DIR/ialocal_agent.py"
 [[ -w "$(dirname "$APP_DIR")" ]] || fail "O diretório isolado do agente não permite escrita."
@@ -161,6 +164,24 @@ fi
 
 # Create the shared workspace without moving or deleting any existing model weights.
 log "Preparando a organização local de IA em $AI_ROOT."
+mkdir -p "$SPEECH_ROOT/app" "$SPEECH_ROOT/config" "$SPEECH_ROOT/models" "$SPEECH_ROOT/voices" "$SPEECH_ROOT/logs" "$SPEECH_ROOT/runtime" || fail "Não foi possível preparar a estrutura de voz."
+cat > "$SPEECH_ROOT/README.md" <<'EOF'
+# Kokoro TTS — estrutura local
+
+Diretórios reservados para a integração de voz do IAlocal:
+
+- app/: servidor e adaptadores do mecanismo TTS
+- config/: configuração local e seleção de voz
+- models/: pesos do modelo, quando provisionados
+- voices/: metadados e recursos de vozes
+- logs/: registros do serviço
+- runtime/: estado transitório
+
+O instalador do IAlocal prepara esta estrutura, mas não baixa pesos nem instala
+um servidor Kokoro. O runtime Kokoro deve ser provisionado por um instalador
+específico, validado e compatível com a plataforma. Não coloque credenciais
+neste diretório; use arquivos de configuração protegidos (permissão 0600).
+EOF
 mkdir -p \
   "$AI_ROOT/Backups" \
   "$AI_ROOT/Caches/HuggingFace" \
