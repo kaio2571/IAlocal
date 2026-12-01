@@ -120,11 +120,12 @@ CREATE TABLE IF NOT EXISTS model_files (
   file_pk INTEGER PRIMARY KEY AUTOINCREMENT,
   model_pk INTEGER NOT NULL REFERENCES models(model_pk) ON DELETE CASCADE,
   filename TEXT NOT NULL,
+  source_variant_id TEXT NOT NULL DEFAULT '',
   size_bytes INTEGER,
   file_type TEXT,
   download_url TEXT,
   metadata_json TEXT NOT NULL DEFAULT '{}',
-  UNIQUE(model_pk, filename)
+  UNIQUE(model_pk, source_variant_id, filename)
 );
 CREATE TABLE IF NOT EXISTS model_variants (
   variant_pk INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -334,13 +335,13 @@ def _civitai_record(item: dict[str, Any]) -> dict[str, Any] | None:
             first_size = first_size or size_bytes
             if file.get("primary") and size_bytes:
                 primary_size = size_bytes
-            files.append({"filename": file.get("name") or "unknown", "size_bytes": size_bytes,
-                          "file_type": fmt, "download_url": file.get("downloadUrl"),
+            files.append({"filename": file.get("name") or "unknown", "source_variant_id": version_id,
+                          "size_bytes": size_bytes, "file_type": fmt, "download_url": file.get("downloadUrl"),
                           "metadata": {"primary": bool(file.get("primary"))}})
         if version_id:
             variants.append({"source_variant_id": version_id, "name": version.get("name"),
                              "base_model": version.get("baseModel"), "size_bytes": primary_size or first_size,
-                             "format": version_format,
+                             "format": version_format, "download_url": version.get("downloadUrl"),
                              "metadata": {"created_at": version.get("createdAt"),
                                           "trained_words": version.get("trainedWords", [])[:100],
                                           "allow_commercial_use": version.get("allowCommercialUse"),
@@ -386,6 +387,23 @@ class UniversalModelCatalog:
     def _initialize(self) -> None:
         with self.connect() as db:
             db.executescript(SCHEMA)
+            file_columns = {row["name"] for row in db.execute("PRAGMA table_info(model_files)")}
+            if "source_variant_id" not in file_columns:
+                db.execute("ALTER TABLE model_files RENAME TO model_files_legacy")
+                db.execute("""CREATE TABLE model_files (
+                    file_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+                    model_pk INTEGER NOT NULL REFERENCES models(model_pk) ON DELETE CASCADE,
+                    filename TEXT NOT NULL,
+                    source_variant_id TEXT NOT NULL DEFAULT '',
+                    size_bytes INTEGER,
+                    file_type TEXT,
+                    download_url TEXT,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    UNIQUE(model_pk, source_variant_id, filename)
+                )""")
+                db.execute("""INSERT INTO model_files(model_pk,filename,source_variant_id,size_bytes,file_type,download_url,metadata_json)
+                    SELECT model_pk,filename,'',size_bytes,file_type,download_url,metadata_json FROM model_files_legacy""")
+                db.execute("DROP TABLE model_files_legacy")
             requirement_columns = {
                 "cpu_min_cores": "REAL",
                 "cpu_architectures_json": "TEXT NOT NULL DEFAULT '[]'",
@@ -453,16 +471,6 @@ class UniversalModelCatalog:
         return result
 
     def _upsert_children(self, db: sqlite3.Connection, model_pk: int, record: dict[str, Any]) -> None:
-        for file in record.get("files", []):
-            filename = file.get("filename")
-            if not isinstance(filename, str) or not filename:
-                continue
-            db.execute("""INSERT INTO model_files(model_pk,filename,size_bytes,file_type,download_url,metadata_json)
-                VALUES(?,?,?,?,?,?) ON CONFLICT(model_pk,filename) DO UPDATE SET
-                size_bytes=excluded.size_bytes,file_type=excluded.file_type,
-                download_url=excluded.download_url,metadata_json=excluded.metadata_json""",
-                (model_pk, filename, file.get("size_bytes"), file.get("file_type"),
-                 file.get("download_url"), _json(file.get("metadata") or {})))
         for variant in record.get("variants", []):
             variant_id = str(variant.get("source_variant_id") or "")
             if not variant_id:
@@ -492,6 +500,23 @@ class UniversalModelCatalog:
                 else:
                     db.execute("INSERT INTO requirements(model_pk,variant_pk,disk_gb,confidence,evidence_url,calculation_method,updated_at) VALUES(?,?,?,'source_metadata',?,?,?)",
                                (model_pk, variant_pk, disk_gb, record.get("official_url"), method, utcnow()))
+
+        for file in record.get("files", []):
+            filename = file.get("filename")
+            if not isinstance(filename, str) or not filename:
+                continue
+            source_variant_id = str(file.get("source_variant_id") or "")
+            values = (file.get("size_bytes"), file.get("file_type"), file.get("download_url"),
+                      _json(file.get("metadata") or {}))
+            existing_file = db.execute(
+                "SELECT file_pk FROM model_files WHERE model_pk=? AND source_variant_id=? AND filename=?",
+                (model_pk, source_variant_id, filename)).fetchone()
+            if existing_file:
+                db.execute("""UPDATE model_files SET size_bytes=?,file_type=?,download_url=?,metadata_json=?
+                    WHERE file_pk=?""", values + (existing_file["file_pk"],))
+            else:
+                db.execute("""INSERT INTO model_files(model_pk,filename,source_variant_id,size_bytes,file_type,download_url,metadata_json)
+                    VALUES(?,?,?,?,?,?,?)""", (model_pk, filename, source_variant_id) + values)
 
     def _scan_huggingface(self, run_id: str, max_records: int = 0) -> dict[str, int]:
         seen = inserted = updated = errors = 0
