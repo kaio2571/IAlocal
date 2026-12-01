@@ -1,0 +1,116 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import universal_model_catalog as catalog
+
+
+class CatalogRecordTests(unittest.TestCase):
+    def test_huggingface_record_extracts_description_license_and_formats(self):
+        record = catalog._hf_record({
+            "id": "Example/Small-LLM",
+            "author": "Example",
+            "pipeline_tag": "text-generation",
+            "tags": ["transformers", "safetensors"],
+            "cardData": {"description": "A small language model.", "license": "apache-2.0"},
+            "config": {"model_type": "llama", "num_parameters": 7000000000},
+            "siblings": [{"rfilename": "model.safetensors"}, {"rfilename": "tokenizer.json"}],
+            "downloads": 100,
+            "likes": 5,
+            "gated": False,
+        })
+        self.assertEqual(record["source_model_id"], "Example/Small-LLM")
+        self.assertEqual(record["category"], "text-generation")
+        self.assertEqual(record["description"], "A small language model.")
+        self.assertEqual(record["license"], "apache-2.0")
+        self.assertEqual(record["formats"], ["safetensors"])
+        self.assertEqual(record["parameter_count"], "7000000000")
+
+    def test_huggingface_unknown_task_is_not_misclassified_as_text(self):
+        record = catalog._hf_record({"id": "Example/Unknown", "pipeline_tag": "tabular-classification"})
+        self.assertEqual(record["category"], "other")
+        self.assertEqual(record["modalities"], ["unknown"])
+
+    def test_civitai_extracts_versions_and_file_sizes(self):
+        record = catalog._civitai_record({
+            "id": 123,
+            "name": "Example SDXL LoRA",
+            "type": "LORA",
+            "creator": {"username": "creator"},
+            "description": "<p>Example <b>LoRA</b></p>",
+            "modelVersions": [{
+                "id": 456, "name": "v1", "baseModel": "SDXL 1.0",
+                "files": [{"name": "weights.safetensors", "sizeKB": 2048,
+                           "metadata": {"format": "SafeTensor"}, "downloadUrl": "https://example.invalid/file"}],
+            }],
+        })
+        self.assertEqual(record["source_model_id"], "123")
+        self.assertEqual(record["description"], "Example LoRA")
+        self.assertEqual(record["variants"][0]["source_variant_id"], "456")
+        self.assertEqual(record["files"][0]["size_bytes"], 2 * 1024 * 1024)
+
+    def test_upsert_is_idempotent_and_creates_unknown_requirements(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            record = catalog._hf_record({
+                "id": "Example/Idempotent", "pipeline_tag": "text-generation",
+                "cardData": {"description": "Test", "license": "mit"},
+            })
+            with db.connect() as conn:
+                self.assertEqual(db._upsert(conn, record), "inserted")
+            with db.connect() as conn:
+                self.assertEqual(db._upsert(conn, record), "seen")
+                count = conn.execute("SELECT COUNT(*) FROM models").fetchone()[0]
+                req = conn.execute("SELECT confidence,ram_min_gb,vram_min_gb FROM requirements").fetchone()
+            self.assertEqual(count, 1)
+            self.assertEqual(tuple(req), ("unknown", None, None))
+
+    def test_huggingface_scan_paginates_and_persists_checkpoint(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            pages = [
+                [{"id": "Example/A", "pipeline_tag": "text-generation"}],
+                [{"id": "Example/B", "pipeline_tag": "text-to-speech"}],
+                [],
+            ]
+            requested = []
+            def fake_request(url):
+                requested.append(url)
+                return pages.pop(0)
+            with mock.patch.object(catalog, "_request_json", side_effect=fake_request):
+                result = db.scan(["huggingface"])
+            self.assertEqual(result["seen"], 2)
+            self.assertEqual(result["inserted"], 2)
+            self.assertEqual(result["errors"], 0)
+            self.assertEqual(len(requested), 3)
+            status = db.status()
+            self.assertEqual(status["models"], 2)
+            self.assertTrue(next(x for x in status["sources"] if x["source_id"] == "huggingface")["scan_complete"])
+
+    def test_scan_rejects_unknown_sources_and_invalid_limits(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            with self.assertRaises(ValueError):
+                db.scan(["unknown"])
+            with self.assertRaises(ValueError):
+                db.scan(["huggingface"], -1)
+
+    def test_list_models_validates_pagination_and_filters(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            record = catalog._hf_record({"id": "Example/FilterMe", "pipeline_tag": "text-generation"})
+            with db.connect() as conn:
+                db._upsert(conn, record)
+            result = db.list_models(query="FilterMe", category="text-generation", limit=10)
+            self.assertEqual(result["total"], 1)
+            self.assertEqual(result["items"][0]["name"], "FilterMe")
+            with self.assertRaises(ValueError):
+                db.list_models(limit=0)
+
+
+if __name__ == "__main__":
+    unittest.main()
