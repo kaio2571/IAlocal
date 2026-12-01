@@ -183,6 +183,7 @@ function bytes(value){
   return n.toFixed(i>=3?2:1)+" "+u[i];
 }
 function modelName(model){
+  if(model.display_name)return model.display_name;
   if(model.source==="model-file"&&model.relative_path){
     const first=model.relative_path.split("/")[0];
     if(first&&first!=="."&&first!=="model")return first;
