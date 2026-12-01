@@ -10,6 +10,13 @@ import universal_model_catalog as catalog
 
 
 class RedirectSecurityTests(unittest.TestCase):
+    def test_legacy_civitai_selection_falls_back_to_official_huggingface_only(self):
+        self.assertEqual(catalog._select_official_sources(["huggingface", "civitai"]), ["huggingface"])
+        with self.assertRaisesRegex(ValueError, "invalid_catalog_sources"):
+            catalog._select_official_sources(["civitai"])
+        with self.assertRaisesRegex(ValueError, "invalid_catalog_sources"):
+            catalog._select_official_sources(["huggingface", "unknown"])
+
     def test_api_urls_reject_nonstandard_ports_credentials_and_wrong_paths(self):
         invalid_urls = [
             "https://huggingface.co:8443/api/models",

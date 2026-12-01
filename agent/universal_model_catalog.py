@@ -60,6 +60,20 @@ OFFICIAL_PUBLISHERS = {
     "apple": "apple", "salesforce": "salesforce", "openai-community": "openai",
 }
 OFFICIAL_SOURCES = ("huggingface",)
+LEGACY_UNVERIFIED_SOURCES = ("civitai",)
+
+
+def _select_official_sources(sources: list[str] | None) -> list[str]:
+    """Accept the former HF+Civitai client payload without scanning unverified sources."""
+    selected = list(sources or OFFICIAL_SOURCES)
+    if not selected or any(not isinstance(source, str) for source in selected):
+        raise ValueError("invalid_catalog_sources")
+    unsupported = [source for source in selected if source not in OFFICIAL_SOURCES]
+    if unsupported and all(source in LEGACY_UNVERIFIED_SOURCES for source in unsupported):
+        selected = [source for source in selected if source in OFFICIAL_SOURCES]
+    if not selected or any(source not in OFFICIAL_SOURCES for source in selected):
+        raise ValueError("invalid_catalog_sources")
+    return list(dict.fromkeys(selected))
 
 CATEGORY_MAP = {
     "text-generation": ("text-generation", ["text"]),
@@ -718,9 +732,7 @@ class UniversalModelCatalog:
         return {"seen": seen, "inserted": inserted, "updated": updated, "errors": errors}
 
     def scan(self, sources: list[str] | None = None, max_records: int = 0) -> dict[str, Any]:
-        selected = sources or list(OFFICIAL_SOURCES)
-        if not selected or any(source not in OFFICIAL_SOURCES for source in selected):
-            raise ValueError("invalid_catalog_sources")
+        selected = _select_official_sources(sources)
         if isinstance(max_records, bool) or not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
             raise ValueError("invalid_catalog_limit")
         totals = {"seen": 0, "inserted": 0, "updated": 0, "errors": 0, "sources": {}}
@@ -751,9 +763,7 @@ class UniversalModelCatalog:
 
     def start_scan(self, sources: list[str] | None = None, max_records: int = 0) -> dict[str, Any]:
         global SCAN_THREAD
-        selected = sources or list(OFFICIAL_SOURCES)
-        if not selected or any(source not in OFFICIAL_SOURCES for source in selected):
-            raise ValueError("invalid_catalog_sources")
+        selected = _select_official_sources(sources)
         if isinstance(max_records, bool) or not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
             raise ValueError("invalid_catalog_limit")
         with SCAN_LOCK:
