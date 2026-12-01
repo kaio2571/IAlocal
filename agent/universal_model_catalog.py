@@ -247,7 +247,8 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         "download_url": f"https://huggingface.co/{repo_id}", "model_card_url": f"https://huggingface.co/{repo_id}",
         "created": item.get("createdAt"), "updated": item.get("lastModified"),
         "downloads": item.get("downloads"), "likes": item.get("likes"), "gated": item.get("gated"),
-        "files": [{"filename": name, "size_bytes": None, "file_type": Path(name).suffix.lower().lstrip(".") or None}
+        "files": [{"filename": name, "size_bytes": None, "file_type": Path(name).suffix.lower().lstrip(".") or None,
+                   "download_url": "https://huggingface.co/" + repo_id + "/resolve/" + str(item.get("sha") or "main") + "/" + urllib.parse.quote(name, safe="/")}
                   for name in filenames[:500]],
         "variants": [],
         "metadata": {"pipeline_tag": item.get("pipeline_tag"), "library_name": item.get("library_name"),
