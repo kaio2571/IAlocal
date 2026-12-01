@@ -335,6 +335,8 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         if any(name.lower().endswith(suffix) for name in filenames) and label not in formats:
             formats.append(label)
     category, modalities, tasks = classify_huggingface(item)
+    if provider_brand == "google" and repo_id.rsplit("/", 1)[-1].casefold().startswith("gemma"):
+        provider_brand = "gemma"
     return {
         "source_id": "huggingface", "source_model_id": repo_id,
         "name": repo_id.rsplit("/", 1)[-1], "namespace": namespace,
@@ -476,6 +478,15 @@ class UniversalModelCatalog:
                     name=excluded.name, website_url=excluded.website_url, api_url=excluded.api_url,
                     terms_url=excluded.terms_url""",
                     (source_id, source["name"], source["url"], source["api"], source["terms"]))
+            official_filter_version = db.execute(
+                "SELECT meta_value FROM catalog_meta WHERE meta_key='official_filter_version'"
+            ).fetchone()
+            if not official_filter_version or official_filter_version["meta_value"] != "1":
+                # Previous cursors may have traversed community uploads. Restart HF
+                # pagination so official publishers earlier in the result set are not skipped.
+                db.execute("UPDATE sources SET last_cursor=NULL,scan_complete=0 WHERE source_id='huggingface'")
+                db.execute("""INSERT INTO catalog_meta(meta_key,meta_value) VALUES('official_filter_version','1')
+                              ON CONFLICT(meta_key) DO UPDATE SET meta_value=excluded.meta_value""")
 
     def _upsert(self, db: sqlite3.Connection, record: dict[str, Any]) -> str:
         now = utcnow()
