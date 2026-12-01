@@ -12,6 +12,22 @@ const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8"
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
+assert.match(app, /function groupInventoryModels\(/);
+assert.match(app, /Origem: /);
+assert.match(app, /ollama_model_download_in_progress/);
+const groupStart = app.indexOf("function groupInventoryModels(models){");
+const groupEnd = app.indexOf("\\nfunction renderModels(data){", groupStart);
+assert.ok(groupStart >= 0 && groupEnd > groupStart, "logical model grouping helper must be present");
+const groupInventoryModels = new Function(app.slice(groupStart, groupEnd) + "\\nreturn groupInventoryModels;")();
+const groupedArtifacts = groupInventoryModels([
+  {name:"pytorch_model.fp16.bin",source:"model-file",relative_path:"Downloads/Image/stable-diffusion-1-5/text_encoder/pytorch_model.fp16.bin",path:"/AI/Models/Downloads/Image/stable-diffusion-1-5/text_encoder/pytorch_model.fp16.bin",size_bytes:100},
+  {name:"diffusion_pytorch_model.fp16.bin",source:"model-file",relative_path:"Downloads/Image/stable-diffusion-1-5/unet/diffusion_pytorch_model.fp16.bin",path:"/AI/Models/Downloads/Image/stable-diffusion-1-5/unet/diffusion_pytorch_model.fp16.bin",size_bytes:200}
+]);
+assert.equal(groupedArtifacts.length, 1, "weight files from one model directory should be shown as one logical model");
+assert.equal(groupedArtifacts[0].display_name, "stable-diffusion-1-5");
+assert.equal(groupedArtifacts[0].artifact_count, 2);
+assert.equal(groupedArtifacts[0].size_bytes, 300);
+
 assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
