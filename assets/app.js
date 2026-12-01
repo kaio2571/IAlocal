@@ -2770,7 +2770,7 @@ card.append(top,desc,meta,reason,actions);target.appendChild(card);
 }
 }
 search?.addEventListener("input",render);
-updateHardwareSummary();render();
+render();
 // Hardware polling is shared with the Ollama catalog by IAlocalMediaCompatibility.
 (async()=>{
 try{
