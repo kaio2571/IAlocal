@@ -604,9 +604,9 @@ class HttpSecurityTests(unittest.TestCase):
         }
         headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
                    agent.CLIENT_HEADER: agent.CLIENT_VALUE}
-        with mock.patch.object(agent, "collect_hardware_snapshot", return_value=expected) as collect, \\
-             mock.patch.object(agent, "collect_inventory", side_effect=AssertionError("full inventory must not run")):
-            status, _, body = self.request("GET", "/v1/hardware", headers)
+        with mock.patch.object(agent, "collect_hardware_snapshot", return_value=expected) as collect:
+            with mock.patch.object(agent, "collect_inventory", side_effect=AssertionError("full inventory must not run")):
+                status, _, body = self.request("GET", "/v1/hardware", headers)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), expected)
         collect.assert_called_once_with()
@@ -1215,28 +1215,6 @@ class HardwareSnapshotTests(unittest.TestCase):
         self.assertEqual(result[0]["vram_free_bytes"], 5 * 1024 ** 3)
         self.assertEqual(result[0]["utilization_percent"], 68)
 
-    def test_hardware_endpoint_returns_fresh_cpu_ram_gpu_snapshot_without_full_inventory(self):
-        expected = {
-            "generated_at": "2026-12-01T12:00:00+00:00",
-            "hardware": {"cpu": {"name": "CPU test"}, "memory": {"total_bytes": 16},
-                         "gpus": [{"name": "GPU test", "vram_free_bytes": 8}]},
-            "scope": "local-read-only",
-        }
-        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
-                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
-        with mock.patch.object(agent, "collect_hardware_snapshot", return_value=expected) as collect:
-            with mock.patch.object(agent, "collect_inventory", side_effect=AssertionError("full inventory must not run")):
-                status, _, body = self.request("GET", "/v1/hardware", headers)
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), expected)
-        collect.assert_called_once_with()
-
-    def test_hardware_endpoint_rejects_missing_client_header(self):
-        status, _, body = self.request("GET", "/v1/hardware", {
-            "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
-        })
-        self.assertEqual(status, 403)
-        self.assertIn(b"client_header_required", body)
 
 
 if __name__ == "__main__":
