@@ -42,7 +42,7 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
-  const scriptVersion = file === "pages/store.html" ? "store-universal-bottom-0.1.0" : "provider-icons-1.0.0";
+  const scriptVersion = file === "pages/store.html" ? "store-bottom-accordions-0.2.0" : "provider-icons-1.0.0";
   assert.ok(html.includes("assets/app.js?v=" + scriptVersion),
     file + " must load the updated preference integration");
 }
