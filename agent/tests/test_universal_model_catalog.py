@@ -10,6 +10,34 @@ import universal_model_catalog as catalog
 
 
 class RedirectSecurityTests(unittest.TestCase):
+    def test_api_urls_reject_nonstandard_ports_credentials_and_wrong_paths(self):
+        invalid_urls = [
+            "https://huggingface.co:8443/api/models",
+            "https://user@huggingface.co/api/models",
+            "https://huggingface.co/other/path",
+            "http://huggingface.co/api/models",
+            "https://civitai.com:444/api/v1/models",
+            "https://civitai.com/api/v1/models#fragment",
+        ]
+        for url in invalid_urls:
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "catalog_source_url_rejected"):
+                catalog._validated_api_url(url)
+
+    def test_api_urls_accept_only_official_https_api_origins(self):
+        self.assertEqual(catalog._validated_api_url(
+            "https://huggingface.co/api/models?limit=100"
+        ).hostname, "huggingface.co")
+        self.assertEqual(catalog._validated_api_url(
+            "https://civitai.com/api/v1/models?limit=100"
+        ).hostname, "civitai.com")
+
+    def test_default_opener_keeps_system_proxy_support(self):
+        opener = catalog.urllib.request.build_opener(catalog._SafeRedirectHandler())
+        self.assertTrue(any(
+            isinstance(handler, catalog.urllib.request.ProxyHandler)
+            for handler in opener.handlers
+        ))
+
     def test_redirect_handler_rejects_cross_host_redirect(self):
         handler = catalog._SafeRedirectHandler()
         request = catalog.urllib.request.Request("https://huggingface.co/api/models")
@@ -25,7 +53,6 @@ class RedirectSecurityTests(unittest.TestCase):
             request, None, 302, "Found", {}, "https://huggingface.co/api/models?cursor=next"
         )
         self.assertEqual(redirected.full_url, "https://huggingface.co/api/models?cursor=next")
-
 
 class CatalogRecordTests(unittest.TestCase):
     def test_huggingface_record_extracts_description_license_and_formats(self):
