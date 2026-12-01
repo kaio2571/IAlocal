@@ -331,6 +331,26 @@ def classify_huggingface(item: dict[str, Any]) -> tuple[str, list[str], list[str
         category, modalities = "other", ["unknown"]
     return category, modalities, ([task] if task else tags[:40])
 
+
+
+def _estimate_hardware_requirements(record: dict[str, Any]) -> dict[str, Any]:
+    """Conservative, explicitly estimated memory envelope from parameter count and weight format."""
+    raw = record.get("parameter_count")
+    try:
+        params = float(raw)
+    except (TypeError, ValueError):
+        return {}
+    if not (0 < params <= 2_000_000_000_000):
+        return {}
+    formats = {str(value).casefold() for value in (record.get("formats") or [])}
+    bytes_per_parameter = 0.65 if "gguf" in formats else 2.0
+    weight_gib = params * bytes_per_parameter / (1024 ** 3)
+    ram_gib = max(1.5, weight_gib * 1.35 + 1.0)
+    vram_gib = max(0.5, weight_gib * 1.15) if formats else 0.0
+    return {"ram_min_gb": round(ram_gib, 2), "vram_min_gb": round(vram_gib, 2),
+            "confidence": "estimated",
+            "calculation_method": f"Estimated from {params:g} parameters and {'GGUF quantized' if bytes_per_parameter < 1 else 'FP16'} weight assumption; runtime/context may increase memory."}
+
 def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
     repo_id = item.get("id")
     if not isinstance(repo_id, str) or "/" not in repo_id:
@@ -564,6 +584,14 @@ class UniversalModelCatalog:
                 (hardware.get("ram_min_gb"), hardware.get("ram_recommended_gb"), hardware.get("vram_min_gb"),
                  hardware.get("vram_recommended_gb"), hardware.get("gpu_min_vram_gb"), hardware.get("gpu_recommended_vram_gb"),
                  hardware.get("gpu_vendor"), record.get("official_url"), "Explicit hardware fields published in official Hugging Face cardData; no inferred values.", now, model_pk))
+        elif not hardware:
+            estimate = _estimate_hardware_requirements(record)
+            if estimate:
+                db.execute("""UPDATE requirements SET ram_min_gb=COALESCE(ram_min_gb,?),
+                    vram_min_gb=COALESCE(vram_min_gb,?), confidence='estimated', evidence_url=?,
+                    calculation_method=?, updated_at=? WHERE model_pk=? AND variant_pk IS NULL""",
+                    (estimate["ram_min_gb"], estimate["vram_min_gb"] or None, record.get("official_url"),
+                     estimate["calculation_method"], now, model_pk))
         self._upsert_children(db, model_pk, record)
         return result
 
@@ -754,6 +782,11 @@ class UniversalModelCatalog:
         selected = _select_official_sources(sources)
         if isinstance(max_records, bool) or not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
             raise ValueError("invalid_catalog_limit")
+        # A refresh replaces the model catalog; schema, source registry and run history remain.
+        # Foreign-key cascades consistently remove files, variants and hardware assessments.
+        with self.connect() as db:
+            db.execute("DELETE FROM models")
+            db.execute("UPDATE sources SET last_cursor=NULL, scan_complete=0")
         totals = {"seen": 0, "inserted": 0, "updated": 0, "errors": 0, "sources": {}}
         for index, source in enumerate(selected):
             remaining = max_records - totals["seen"] if max_records else 0
@@ -864,6 +897,7 @@ class UniversalModelCatalog:
                 (SELECT MAX(r.disk_gb) FROM requirements r WHERE r.model_pk=m.model_pk) AS disk_gb,
                 (SELECT r.ram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.ram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS ram_min_gb,
                 (SELECT r.vram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.vram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS vram_min_gb,
+                (SELECT r.confidence FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS requirement_confidence,
                 (SELECT COUNT(*) FROM model_variants v WHERE v.model_pk=m.model_pk) AS variants_count,
                 (SELECT f.download_url FROM model_files f WHERE f.model_pk=m.model_pk AND f.download_url LIKE 'https://huggingface.co/%/resolve/%'
                     AND (lower(f.filename) LIKE '%.gguf' OR lower(f.filename) LIKE '%.safetensors' OR lower(f.filename) LIKE '%.onnx' OR lower(f.filename) LIKE '%.bin' OR lower(f.filename) LIKE '%.pt')
