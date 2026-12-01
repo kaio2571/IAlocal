@@ -2545,8 +2545,7 @@ function setupModelStore(){
       const category=document.createElement("span");category.textContent=item.category;
       const quantization=document.createElement("span");quantization.textContent="Quantização: "+item.requirements.quantization+" · contexto-base "+item.requirements.contextTokens+" tokens";
       meta.append(memory,category,quantization);
-      const actions=document.createElement("div");actions.className="media-model-actions";
-const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=result.reason+" Modo estimado: "+result.executionMode+".";
+      const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=result.reason+" Modo estimado: "+result.executionMode+".";
       const action=document.createElement("button");action.type="button";action.className="model-store-install";action.textContent=installed.has(item.name)?"Já instalado":"Instalar modelo";action.disabled=installed.has(item.name)||pulling||!pullSupported||!ollamaOnline;action.addEventListener("click",()=>pullModel(item.name));
       card.append(top,desc,meta,reason,action);list.appendChild(card);
     });
@@ -2702,6 +2701,7 @@ const cpu=document.createElement("span");cpu.textContent="CPU: "+(item.cpu_min_c
 const confidence=document.createElement("span");confidence.textContent=item.requirement_confidence==="source_metadata"?"Requisitos publicados pela fonte":item.requirement_confidence==="estimated"?"Requisitos estimados pelo AI Local":"Requisitos não avaliados";
 const variants=document.createElement("span");variants.textContent=Number(item.variants_count||0)+" variante(s)";
 meta.append(license,formats,disk,memory,recommended,cpu,confidence,variants);
+const actions=document.createElement("div");actions.className="media-model-actions";
 const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=fit.reason+" Modo estimado: "+fit.executionMode+".";
 const evidence=document.createElement("p");evidence.className="model-store-evidence";
 evidence.textContent=item.requirement_notes||item.requirement_calculation_method||"A fonte não publicou requisitos detalhados de hardware.";
