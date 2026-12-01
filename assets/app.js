@@ -2709,13 +2709,12 @@ apple:"../assets/provider-icons/icons/apple.svg",
 salesforce:"",
 openai:"../assets/provider-icons/icons/openai.svg",
 anthropic:"../assets/provider-icons/icons/anthropic.svg",
-fishaudio:"../assets/provider-icons/icons/fishaudio.svg",
 ollama:"../assets/provider-icons/icons/ollama.svg",
 huggingface:"../assets/provider-icons/icons/huggingface-color.svg",
 llamaindex:"../assets/provider-icons/icons/llamaindex-color.svg",
 ai2:"../assets/provider-icons/icons/ai2.svg"
 };
-const MODEL_BRAND_MONOGRAMS={google:"GO",microsoft:"MS",mistral:"MI",nvidia:"NV",ibm:"IBM",tii:"TII",baai:"BAAI",allenai:"AI2","01ai":"01",internlm:"IL",cohere:"CO",apple:"AP",salesforce:"SF",openai:"OA",qwen:"QW","qwen-tts":"QT",gemma:"GM",llama:"LL",deepseek:"DS",nomic:"NO",piper:"PI",espeak:"ES",kokoro:"KO",coqui:"CQ",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",fishaudio:"FA",stability:"SD",pixart:"PA",playground:"PG",luma:"LU",azureai:"AZ",bfl:"BFL"};
+const MODEL_BRAND_MONOGRAMS={google:"GO",microsoft:"MS",mistral:"MI",nvidia:"NV",ibm:"IBM",tii:"TII",baai:"BAAI",allenai:"AI2","01ai":"01",internlm:"IL",cohere:"CO",apple:"AP",salesforce:"SF",openai:"OA",qwen:"QW","qwen-tts":"QT",gemma:"GM",llama:"LL",deepseek:"DS",nomic:"NO",piper:"PI",espeak:"ES",kokoro:"KO",coqui:"CQ",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",fishaudio:"FA",stability:"SD",pixart:"PA",playground:"PG",luma:"LU",azureai:"AZ",bfl:"BFL",anthropic:"AN",ollama:"OL",huggingface:"HF",llamaindex:"LI",ai2:"AI2"};
 const MODEL_FAMILY_BRANDS={Qwen:"qwen",Gemma:"gemma",Llama:"llama",DeepSeek:"deepseek",Nomic:"nomic",Luma:"luma","Azure AI":"azureai"};
 function appendModelBrandFallback(mark,brand){const key=String(brand||"").toLowerCase();const fallback=document.createElement("span");fallback.className="model-brand-monogram";fallback.textContent=MODEL_BRAND_MONOGRAMS[key]||key.slice(0,2).toUpperCase()||"?";mark.replaceChildren(fallback);}
 function appendModelBrandVisual(mark,brand){const key=String(brand||"").toLowerCase();const source=MODEL_BRAND_ICONS[key];if(!source){appendModelBrandFallback(mark,key);return;}const logo=document.createElement("img");logo.className="model-brand-logo";logo.alt="";logo.loading="lazy";logo.decoding="async";logo.dataset.localBrandAsset=key;logo.addEventListener("error",()=>appendModelBrandFallback(mark,key),{once:true});logo.src=source;mark.replaceChildren(logo);}
