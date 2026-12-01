@@ -2501,7 +2501,115 @@ image:[
 ]};
 function setupMediaModelCatalog(){
 const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList")};
+const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs");
 if(!targets.tts||!targets.image)return;
+const downloadUrl="http://127.0.0.1:47653/v1/models/media/download";
+const jobsUrl="http://127.0.0.1:47653/v1/models/media/downloads";
+const cancelUrl="http://127.0.0.1:47653/v1/models/media/cancel";
+const liveJobs=new Map();
+function setDownloadNotice(message,kind=""){if(!notice)return;notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
+function errorMessage(code){
+const messages={
+media_downloader_not_installed:"Atualize o IAlocal Agent pelo instalador curl para preparar o ambiente isolado de download.",
+huggingface_auth_required:"Acesso negado pelo Hugging Face. Aceite os termos do modelo e informe um token hf_ válido.",
+huggingface_repo_not_found:"O repositório Hugging Face não foi encontrado ou não está acessível.",
+huggingface_connection_failed:"Não foi possível conectar ao Hugging Face. Verifique a rede e tente novamente.",
+huggingface_metadata_incomplete:"O Hugging Face não forneceu metadados de tamanho suficientes; download automático bloqueado.",
+huggingface_inspection_failed:"Falha ao consultar os metadados oficiais do modelo.",
+media_model_size_out_of_policy:"O tamanho informado excede o limite de segurança de 100 GB.",
+media_download_start_failed:"Não foi possível iniciar o processo de download.",
+insufficient_disk_space:"Espaço livre insuficiente no volume de armazenamento de modelos.",
+invalid_huggingface_token:"O token informado não tem o formato esperado.",
+media_model_not_supported:"Este item ainda não tem download automático validado."
+};
+return messages[code]||("Falha no download: "+String(code||"erro desconhecido"));
+}
+function terminalStatus(status){return ["completed","failed","interrupted","cancelled"].includes(status);}
+function createJobView(data,itemName="",button=null){
+if(!jobsRoot)return null;
+let view=liveJobs.get(data.job_id);
+if(view)return view;
+const card=document.createElement("article");card.className="media-download-job";card.dataset.jobId=data.job_id;
+const header=document.createElement("div");header.className="media-download-job-head";
+const title=document.createElement("strong");title.textContent=itemName||data.model||data.model_id||"Modelo";
+const status=document.createElement("span");status.className="media-download-job-status";
+header.append(title,status);
+const track=document.createElement("div");track.className="model-pull-track media-download-track";
+const bar=document.createElement("span");track.appendChild(bar);
+const detail=document.createElement("p");detail.className="media-download-job-detail";
+const path=document.createElement("code");path.className="media-download-job-path";
+const cancel=document.createElement("button");cancel.type="button";cancel.className="chat-refresh media-download-cancel";cancel.textContent="Cancelar";
+const actions=document.createElement("div");actions.className="media-download-job-actions";actions.append(path,cancel);
+card.append(header,track,detail,actions);jobsRoot.prepend(card);
+view={card,status,bar,detail,path,cancel,button,itemName};liveJobs.set(data.job_id,view);
+cancel.addEventListener("click",async()=>{
+cancel.disabled=true;cancel.textContent="Cancelando…";
+try{
+const response=await fetch(cancelUrl,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({job_id:data.job_id})});
+const result=await response.json();if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+updateJobView(view,result);
+}catch(error){detail.textContent=error.message||"Falha ao cancelar o download.";}
+finally{cancel.disabled=false;cancel.textContent="Cancelar";}
+});
+return view;
+}
+function updateJobView(view,data){
+const state=data.status||"running";
+const labels={running:"Baixando",completed:"Download concluído",failed:"Falha no download",interrupted:"Download interrompido",cancelled:"Download cancelado",downloaded:"Já baixado"};
+view.status.textContent=labels[state]||state;
+view.status.className="media-download-job-status "+(state==="completed"||state==="downloaded"?"success":state==="failed"||state==="interrupted"?"error":"");
+const done=Number(data.downloaded_bytes)||0,total=Number(data.total_bytes)||0;
+const percent=state==="completed"||state==="downloaded"?100:Number(data.progress)||0;
+view.bar.style.width=percent?Math.max(0,Math.min(100,percent))+"%":"0%";
+view.bar.classList.toggle("is-indeterminate",state==="running"&&done===0);
+if(total) view.detail.textContent=formatBytes(done)+" / "+formatBytes(total)+" · "+percent.toFixed(1)+"%";
+else view.detail.textContent=labels[state]||state;
+if(data.error)view.detail.textContent=errorMessage(data.error)+(done?" · Parcial preservado para retomada.":"");
+view.path.textContent=data.target||data.path||"";
+view.cancel.hidden=terminalStatus(state)||state==="downloaded";
+if(view.button&&terminalStatus(state)){view.button.disabled=false;view.button.textContent=state==="completed"?"Baixado":state==="cancelled"||state==="interrupted"?"Retomar download":"Tentar novamente";if(state==="completed")view.button.disabled=true;}
+}
+async function pollJob(job,view){
+while(!terminalStatus(job.status||"running")){
+await new Promise(resolve=>setTimeout(resolve,1800));
+let response,data;
+try{
+response=await fetch(jobsUrl+"/"+encodeURIComponent(job.job_id),{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
+data=await response.json();
+if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+}catch(error){view.detail.textContent="Não foi possível atualizar o progresso. O processo local pode continuar; recarregue a página para consultar novamente.";return;}
+job=data;updateJobView(view,data);
+}
+if(job.status==="completed"){setDownloadNotice("Download de "+(view.itemName||job.model)+" concluído. Os pesos estão na pasta de downloads; ainda não foram ativados.","success");}
+else if(job.status==="failed"||job.status==="interrupted"){setDownloadNotice(errorMessage(job.error)+" O conteúdo parcial não foi apagado.","warn");}
+else if(job.status==="cancelled"){setDownloadNotice("Download cancelado. Os arquivos parciais foram mantidos para uma possível retomada.","warn");}
+}
+async function startDownload(item,category,button){
+if(!item.downloadId||button.disabled)return;
+button.disabled=true;button.textContent="Consultando repositório…";
+setDownloadNotice("Consultando tamanho, revisão e espaço livre antes de iniciar o download.");
+try{
+const token=String(tokenInput?.value||"").trim();
+const response=await fetch(downloadUrl,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
+body:JSON.stringify({category,model_id:item.downloadId,hf_token:token})});
+let data={};try{data=await response.json();}catch{}
+if(!response.ok)throw new Error(errorMessage(data.error||("HTTP "+response.status)));
+if(data.already_downloaded){
+button.textContent="Baixado";button.disabled=true;
+setDownloadNotice("Este modelo já está baixado em "+(data.target||"Models/Downloads/"+category.toUpperCase())+".","success");
+return;
+}
+button.textContent=data.already_running?"Acompanhando…":"Download iniciado…";
+const view=createJobView(data,item.name,button);if(!view)throw new Error("Painel de progresso indisponível.");
+updateJobView(view,data);
+setDownloadNotice("Download iniciado. Os arquivos serão gravados na pasta de staging correspondente.","");
+await pollJob(data,view);
+}catch(error){
+button.disabled=false;button.textContent="Tentar novamente";
+setDownloadNotice(error.message||"Não foi possível iniciar o download.","warn");
+}
+}
 function render(){
 const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
 for(const [kind,target] of Object.entries(targets)){
@@ -2520,14 +2628,30 @@ const desc=document.createElement("p");desc.textContent=item.description;
 const meta=document.createElement("div");meta.className="model-store-meta";
 const fit=document.createElement("span");fit.textContent="Zyphon: "+item.fit;
 const license=document.createElement("span");license.textContent="Licença: "+item.license;meta.append(fit,license);
-const action=document.createElement("a");action.className="model-store-install media-model-source";action.href=item.source;action.target="_blank";action.rel="noopener noreferrer";action.textContent="Ver fonte oficial";
-card.append(top,desc,meta,action);target.appendChild(card);
+const actions=document.createElement("div");actions.className="media-model-actions";
+if(item.downloadId){
+const download=document.createElement("button");download.type="button";download.className="model-store-install media-model-download";download.textContent="Baixar modelo";
+download.addEventListener("click",()=>startDownload(item,kind,download));actions.appendChild(download);
+}else{
+const unavailable=document.createElement("span");unavailable.className="media-model-download-note";unavailable.textContent=item.downloadDisabledReason||"Download automático ainda não disponível.";actions.appendChild(unavailable);
+}
+const source=document.createElement("a");source.className="model-store-install media-model-source";source.href=item.source;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Ver fonte oficial";actions.appendChild(source);
+card.append(top,desc,meta,actions);target.appendChild(card);
 }
 }
 }
 search?.addEventListener("input",render);render();
+(async()=>{
+try{
+const response=await fetch(jobsUrl,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
+if(!response.ok)return;const result=await response.json();
+for(const job of (result.jobs||[]).slice(0,12)){
+const view=createJobView(job,job.model||job.model_id,null);updateJobView(view,job);
+if(!terminalStatus(job.status))pollJob(job,view);
 }
-
+}catch{}
+})();
+}
 function setupLibrary(){
   const list=$("generatedLibraryList"),search=$("generatedLibrarySearch"),filter=$("generatedLibraryFilter");
   const count=$("generatedLibraryCount"),notice=$("generatedLibraryNotice"),clear=$("generatedLibraryClear");
