@@ -922,11 +922,14 @@ class UniversalModelCatalog:
                 parsed_cursor = urllib.parse.urlparse(str(next_url))
                 cursor_query = urllib.parse.parse_qs(parsed_cursor.query)
                 cursor_query["limit"] = [str(page_limit)]
+                cursor_query["full"] = ["true"]
+                cursor_query["cardData"] = ["true"]
+                cursor_query["fetch_config"] = ["true"]
                 url = urllib.parse.urlunparse(parsed_cursor._replace(query=urllib.parse.urlencode(cursor_query, doseq=True)))
             else:
                 page_limit = min(PAGE_SIZE, max_records - seen) if max_records else PAGE_SIZE
                 query = urllib.parse.urlencode({"limit": page_limit, "full": "true", "cardData": "true",
-                                                "sort": "downloads", "direction": "-1"})
+                                                "fetch_config": "true", "sort": "downloads", "direction": "-1"})
                 url = SOURCES["huggingface"]["api"] + "?" + query
             try:
                 payload, headers = _request_json(url, return_headers=True)
