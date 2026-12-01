@@ -230,7 +230,7 @@ class MediaDownloadManager:
     def catalog() -> dict[str, dict[str, dict[str, str]]]:
         return MEDIA_MODELS
 
-    def _definition(self, category: str, model_id: str) -> dict[str, str]:
+    def _definition(self, category: str, model_id: str) -> dict[str, Any]:
         if category not in MEDIA_MODELS or model_id not in MEDIA_MODELS[category]:
             raise KeyError("media_model_not_supported")
         return MEDIA_MODELS[category][model_id]
@@ -454,6 +454,7 @@ class MediaDownloadManager:
                     "name": state["model"], "repo_id": state["repo_id"],
                     "revision": state["revision"], "license": state["license"],
                     "path": state["target"], "downloaded_at": state.get("completed_at") or _now(),
+                    "download_plan": state.get("download_plan") or [],
                     "verified_by": "huggingface_hub.snapshot_download",
                     "activated": False,
                 }
