@@ -325,7 +325,8 @@ function renderModels(data){
     const locations=Array.isArray(model.locations)?model.locations:[model.path].filter(Boolean);
     const pathText=locations.length?locations.join("\n"):"Localização não informada";
     const copyCount=locations.length>1?locations.length+" cópias":locations.length+" localização";
-    const details='<details class="model-details"><summary>Detalhes</summary><p>'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>'+esc(copyCount)+'<br>'+esc(pathText).replace(/\n/g,"<br>")+'</p></details>';
+    const origin=model.origin_label||"Origem não verificada";
+    const details='<details class="model-details"><summary>Detalhes</summary><p>'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>Origem: '+esc(origin)+'<br>'+esc(copyCount)+'<br>'+esc(pathText).replace(/\n/g,"<br>")+'</p></details>';
     const supported=String(model.source||"").startsWith("ollama")||model.source==="huggingface-cache"||model.source==="model-file";
     const id=model.source==="model-file"?(model.relative_path||""):model.name;
     const action=supported?'<button class="uninstall-button" type="button" data-remove-id="'+esc(id)+'" data-remove-source="'+esc(model.source)+'" data-remove-label="'+esc(name)+'">Remover</button>':'';
