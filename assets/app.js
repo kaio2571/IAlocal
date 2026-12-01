@@ -2915,6 +2915,7 @@ image:[
 function setupUniversalCatalog(){
 const list=$("universalCatalogList"),search=$("universalCatalogSearch"),category=$("universalCatalogCategory");
 const status=$("universalCatalogStatus"),scanButton=$("universalCatalogScan"),more=$("universalCatalogMore"),count=$("universalCatalogCount"),limitInput=$("universalCatalogLimit");
+const summaryCount=$("universalCatalogSummaryCount"),universalAccordion=$("universalCatalogAccordion");
 const progressPanel=$("universalCatalogProgress"),progressLabel=$("universalCatalogProgressLabel"),progressValue=$("universalCatalogProgressValue"),progressTrack=$("universalCatalogProgressTrack"),progressBar=$("universalCatalogProgressBar"),progressDetail=$("universalCatalogProgressDetail");
 if(!list||!status||!scanButton)return;
 const base="http://127.0.0.1:47653/v1/catalog";
@@ -2939,6 +2940,7 @@ function renderScanProgress(data){
   progressTrack.classList.remove("is-complete");
   if(limit>0){
    const percent=Math.min(99,Math.max(0,Math.floor(seen/limit*100)));
+   if(summaryCount)summaryCount.textContent=percent+"% · "+seen.toLocaleString("pt-BR")+"/"+limit.toLocaleString("pt-BR");
    progressTrack.classList.remove("is-indeterminate");
    progressTrack.removeAttribute("aria-valuetext");
    progressTrack.setAttribute("aria-valuenow",String(percent));
@@ -2947,6 +2949,7 @@ function renderScanProgress(data){
    if(progressLabel)progressLabel.textContent=active.status==="queued"?"Preparando a extração…":"Extraindo metadados do Hugging Face";
    if(progressDetail)progressDetail.textContent=seen.toLocaleString("pt-BR")+" de "+limit.toLocaleString("pt-BR")+" modelos aceitos nesta execução · os registros são gravados em lotes.";
   }else{
+   if(summaryCount)summaryCount.textContent=seen.toLocaleString("pt-BR")+" analisados · em andamento";
    progressTrack.classList.add("is-indeterminate");
    progressTrack.removeAttribute("aria-valuenow");
    progressTrack.setAttribute("aria-valuetext","Progresso indeterminado");
@@ -2970,6 +2973,7 @@ function renderScanProgress(data){
   progressTrack.setAttribute("aria-valuenow","100");
   progressBar.style.width="100%";
   if(progressValue)progressValue.textContent="100%";
+  if(summaryCount)summaryCount.textContent=seen.toLocaleString("pt-BR")+" analisados";
   if(progressLabel)progressLabel.textContent=last.status==="limited"?"Limite da extração atingido":"Extração concluída";
   if(progressDetail)progressDetail.textContent=seen.toLocaleString("pt-BR")+" modelos analisados · "+(Number(progress.inserted)||0).toLocaleString("pt-BR")+" novos · "+(Number(progress.updated)||0).toLocaleString("pt-BR")+" atualizados.";
  }else{
@@ -2978,6 +2982,7 @@ function renderScanProgress(data){
   progressBar.style.width=limit>0?percent+"%":"0%";
   if(limit>0)progressTrack.setAttribute("aria-valuenow",String(percent));else progressTrack.removeAttribute("aria-valuenow");
   if(progressValue)progressValue.textContent=limit>0?percent+"%":"Interrompida";
+  if(summaryCount)summaryCount.textContent="Extração interrompida · "+seen.toLocaleString("pt-BR")+" analisados";
   if(progressLabel)progressLabel.textContent="Extração não concluída";
   if(progressDetail)progressDetail.textContent=seen.toLocaleString("pt-BR")+" modelos analisados antes da interrupção · o checkpoint foi preservado quando aplicável.";
  }
@@ -3106,6 +3111,7 @@ category?.addEventListener("change",()=>load(false));
 more?.addEventListener("click",()=>load(true));
 scanButton.addEventListener("click",startScan);
 refreshStatus().then(async data=>{
+ if(data?.active_job&&universalAccordion)universalAccordion.open=true;
  await load(false);
  if(data?.active_job&&!scanPolling){
   scanPolling=true;
