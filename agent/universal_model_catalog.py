@@ -192,15 +192,34 @@ def _clean_text(value: Any, limit: int = 12000) -> str | None:
     return value[:limit] or None
 
 def _request_json(url: str) -> Any:
-    request = urllib.request.Request(url, headers={
-        "User-Agent": USER_AGENT,
-        "Accept": "application/json",
-    })
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-        payload = response.read(MAX_PAGE_BYTES + 1)
-    if len(payload) > MAX_PAGE_BYTES:
-        raise ValueError("catalog_response_too_large")
-    return json.loads(payload.decode("utf-8"))
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in {"huggingface.co", "civitai.com"}:
+        raise ValueError("catalog_source_url_rejected")
+    for attempt in range(5):
+        request = urllib.request.Request(url, headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+        })
+        try:
+            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+                final_url = urllib.parse.urlparse(response.geturl())
+                if final_url.scheme != "https" or final_url.hostname not in {"huggingface.co", "civitai.com"}:
+                    raise ValueError("catalog_redirect_rejected")
+                payload = response.read(MAX_PAGE_BYTES + 1)
+            if len(payload) > MAX_PAGE_BYTES:
+                raise ValueError("catalog_response_too_large")
+            return json.loads(payload.decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code not in {429, 500, 502, 503, 504} or attempt == 4:
+                raise
+            retry_after = exc.headers.get("Retry-After", "")
+            delay = float(retry_after) if retry_after.isdigit() else min(2 ** attempt, 20)
+            time.sleep(delay)
+        except urllib.error.URLError:
+            if attempt == 4:
+                raise
+            time.sleep(min(2 ** attempt, 20))
+    raise RuntimeError("catalog_request_retries_exhausted")
 
 def classify_huggingface(item: dict[str, Any]) -> tuple[str, list[str], list[str]]:
     task = str(item.get("pipeline_tag") or "").lower()
@@ -461,7 +480,10 @@ class UniversalModelCatalog:
             db.execute("UPDATE sources SET scan_complete=0 WHERE source_id='civitai'")
         while True:
             params = {"limit": PAGE_SIZE, "sort": "Highest Rated"}
-            if cursor and str(cursor).startswith("https://civitai.com/api/"):
+            if cursor and str(cursor).startswith("https://"):
+                next_page = urllib.parse.urlparse(str(cursor))
+                if next_page.scheme != "https" or next_page.hostname != "civitai.com" or next_page.path != "/api/v1/models":
+                    raise ValueError("civitai_next_page_rejected")
                 url = str(cursor)
             else:
                 if cursor:
