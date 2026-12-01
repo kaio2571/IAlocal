@@ -40,6 +40,7 @@ class ImageGenerationTests(unittest.TestCase):
                 "width": 512, "height": 512, "steps": 20, "cfg": 7.0, "seed": 42,
             })
         self.assertEqual(result["status"], "queued")
+        self.assertGreater(result["seed"], 0)
         payload = request.call_args.args[1]
         self.assertEqual(payload["prompt"]["1"]["inputs"]["ckpt_name"], "sd15.safetensors")
         self.assertEqual(payload["prompt"]["4"]["inputs"]["width"], 512)
