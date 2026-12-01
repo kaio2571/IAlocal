@@ -49,8 +49,6 @@ assert.match(mediaRenderer, /evaluateModelFit/);
 assert.match(mediaRenderer, /127\.0\.0\.1:47653\/v1\/hardware/);
 assert.match(mediaRenderer, /updateHardwareSummary/);
 assert.match(mediaRenderer, /normalizeHardware\(null\)/);
-assert.match(mediaRenderer, /scheduleHardwareRefresh/);
-assert.match(mediaRenderer, /setTimeout\(async\(\)=>/);
 assert.doesNotMatch(mediaRenderer, /fetchAgentInventory\(\)/, "media fit must use the light hardware endpoint, not full inventory");
 assert.doesNotMatch(mediaRenderer, /getInventory\(\)/, "media fit must not use stale session inventory");
 
@@ -111,8 +109,7 @@ assert.equal(multiGpuHost.gpuName, "GPU B livre", "choose the GPU with most usab
 const multiGpuFit = compatibility.evaluateModelFit({ vramGb: 5, ramGb: 8, cpuFallback: false }, multiGpuHost);
 assert.equal(multiGpuFit.fit, "green");
 assert.equal(multiGpuFit.selectedGpu, "GPU B livre");
-const noCpuFallback = compatibility.evaluateModelFit({ vramGb: 6, ramGb: 8, cpuFallback: false }, cpuHost);
-assert.equal(noCpuFallback.fit, "red", "GPU-required model must be incompatible when no GPU is present");
+
 assert.equal(compatibility.FIT_LABELS.green, "Compatível · estimativa");
 assert.equal(compatibility.FIT_LABELS.unknown, "Não verificado");
 
@@ -121,6 +118,8 @@ const cpuHost = compatibility.normalizeHardware({
   memory: { total_bytes: 16 * gib, available_bytes: 10 * gib }, gpus: []
 });
 assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, cpuHost).fit, "green");
+const noCpuFallback = compatibility.evaluateModelFit({ vramGb: 6, ramGb: 8, cpuFallback: false }, cpuHost);
+assert.equal(noCpuFallback.fit, "red", "GPU-required model must be incompatible when no GPU is present");
 const multiGpuHost = compatibility.normalizeHardware({
   memory: { total_bytes: 32 * gib, available_bytes: 24 * gib },
   gpus: [
@@ -185,3 +184,7 @@ for (const file of ["index.html", "pages/chat.html", "pages/models.html", "pages
 }
 
 console.log("Media model hardware compatibility and store regression tests passed.");
+
+assert.match(mediaRenderer, /startHardwareMonitor/);
+assert.match(mediaRenderer, /subscribeHardware\\(updateHardwareSummary\\)/);
+assert.doesNotMatch(mediaRenderer, /scheduleHardwareRefresh|refreshHardwareSnapshot|hardwareRefreshTimer/);
