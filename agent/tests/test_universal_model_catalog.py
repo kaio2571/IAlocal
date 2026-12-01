@@ -454,7 +454,7 @@ class CatalogRecordTests(unittest.TestCase):
             db = catalog.UniversalModelCatalog(temp)
             with db.connect() as conn:
                 conn.execute(
-                    "INSERT INTO scan_jobs(job_id,started_at,status,sources_json,max_records) VALUES(?,?,'running','[\\"huggingface\\"]',100)",
+                    "INSERT INTO scan_jobs(job_id,started_at,status,sources_json,max_records) VALUES(?,?,'running','[]',100)",
                     (job_id, catalog.utcnow()),
                 )
             status = db.status()
