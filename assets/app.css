@@ -843,3 +843,13 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .media-model-card.brand-fishaudio .model-brand-logo{filter:invert(1)}
 .media-model-card.brand-espeak .model-brand-logo{background:#202020;border-radius:4px}
 .model-brand-monogram{display:grid;place-items:center;width:27px;height:27px;color:var(--brand);font-size:.72rem;font-weight:850;letter-spacing:-.04em}
+
+
+/* Universal model catalog */
+.universal-catalog-toolbar{display:grid;grid-template-columns:minmax(0,2fr) minmax(190px,1fr);gap:12px;margin:14px 0}
+.universal-catalog-toolbar input,.universal-catalog-toolbar select{width:100%;min-width:0}
+.universal-catalog-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px}
+.universal-model-card .model-store-meta{flex-wrap:wrap;gap:8px 14px}
+.universal-model-card .media-model-source-link{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;color:var(--text);text-decoration:none;font-size:.86rem}
+.universal-model-card .media-model-source-link:hover{border-color:var(--accent);color:var(--accent)}
+@media(max-width:640px){.universal-catalog-toolbar{grid-template-columns:1fr}.universal-catalog-pagination{align-items:flex-start;flex-direction:column}}
