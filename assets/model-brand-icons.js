@@ -1,0 +1,62 @@
+/* Local provider marks derived from the user-supplied AI Local Icons v4 pack.
+ * Only confirmed marks with a matching catalog entry are activated.
+ */
+(() => {
+  "use strict";
+
+  const scriptUrl = document.currentScript && document.currentScript.src;
+  if (!scriptUrl) return;
+
+  const localAssets = {
+    bfl: new URL("./model-brands/black-forest-labs.webp", scriptUrl).href
+  };
+
+  function decorateCard(card) {
+    if (!card || !card.classList) return;
+    const brandClass = Array.from(card.classList).find(name => name.startsWith("brand-"));
+    if (!brandClass) return;
+
+    const brand = brandClass.slice(6);
+    const source = localAssets[brand];
+    if (!source) return;
+
+    const mark = card.querySelector(".model-brand-mark");
+    if (!mark) return;
+
+    let logo = mark.querySelector("img.model-brand-logo");
+    if (!logo) {
+      logo = document.createElement("img");
+      logo.className = "model-brand-logo";
+      logo.alt = "";
+      logo.loading = "lazy";
+      logo.decoding = "async";
+      mark.replaceChildren(logo);
+    }
+
+    if (logo.dataset.localBrandAsset === brand) return;
+    logo.dataset.localBrandAsset = brand;
+    logo.src = source;
+  }
+
+  function scan(root) {
+    if (!root || root.nodeType !== 1) return;
+    if (root.matches(".model-store-card")) decorateCard(root);
+    root.querySelectorAll(".model-store-card").forEach(decorateCard);
+  }
+
+  function init() {
+    scan(document.documentElement);
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) scan(node);
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
+})();
