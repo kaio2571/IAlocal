@@ -40,7 +40,7 @@
   <p id="modelStoreHardwareProfile" class="model-fit-profile" role="status" aria-live="polite">Consultando o hardware local. Sem snapshot atual, os modelos permanecem não verificados.</p>
 </section>
 <section class="panel">
-  <div class="panel-heading"><div><h2>Catálogo rápido</h2><p class="panel-description">Modelos classificados pela capacidade estimada de execução neste computador. A lista não limita os identificadores aceitos pelo Ollama.</p></div><button id="modelStoreRefresh" class="chat-refresh" type="button" title="Atualizar modelos instalados" aria-label="Atualizar modelos instalados"><span data-lucide="refresh-cw"></span></button></div>
+  <div class="panel-heading"><div><h2>Catálogo rápido</h2><p class="panel-description">Modelos classificados pela capacidade estimada de execução neste computador. A lista não limita os identificadores aceitos pelo Ollama. Downloads já existentes e instalações em andamento são verificados pelo agente antes de iniciar outra transferência.</p></div><button id="modelStoreRefresh" class="chat-refresh" type="button" title="Atualizar modelos instalados" aria-label="Atualizar modelos instalados"><span data-lucide="refresh-cw"></span></button></div>
   <div class="model-store-search-wrap"><input id="modelStoreSearch" type="search" placeholder="Buscar por nome, família ou finalidade…" autocomplete="off"></div>
   <div id="modelStoreList" class="model-store-grid"></div>
   <p class="note">Catálogo completo e tags disponíveis: <a href="https://ollama.com/library" target="_blank" rel="noopener">biblioteca oficial do Ollama</a>. Os identificadores precisam corresponder a uma tag publicada.</p>
@@ -53,7 +53,7 @@
 <label class="media-token-label" for="mediaDownloadToken">Token Hugging Face (opcional; necessário para repositórios gated)</label>
 <input id="mediaDownloadToken" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…">
 <p class="note">O token é enviado somente ao IAlocal Agent local durante a solicitação e não é salvo pelo IAlocal. Antes de baixar modelos gated, aceite os termos na página oficial do modelo. O download não ativa nem executa os pesos.</p>
-<div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">Os downloads ficam em Models/Downloads/TTS ou Models/Downloads/Image.</div>
+<div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">Os downloads ficam em Models/Downloads/TTS ou Models/Downloads/Image. Até 4 transferências paralelas por modelo; no máximo 2 downloads especializados simultâneos.</div>
 <div id="mediaDownloadJobs" class="media-download-jobs" aria-live="polite"></div>
 </section>
 <section class="panel media-catalog-panel">
