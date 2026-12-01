@@ -13,8 +13,8 @@ import media_model_manager as media
 
 class MediaManifestTests(unittest.TestCase):
     def test_manifest_only_contains_allowlisted_model_repositories(self):
-        self.assertEqual(len(media.MEDIA_MODELS["tts"]), 7)
-        self.assertEqual(len(media.MEDIA_MODELS["image"]), 9)
+        self.assertEqual(len(media.MEDIA_MODELS["tts"]), 8)
+        self.assertEqual(len(media.MEDIA_MODELS["image"]), 11)
         for category, items in media.MEDIA_MODELS.items():
             for model_id, definition in items.items():
                 with self.subTest(category=category, model_id=model_id):
@@ -22,10 +22,49 @@ class MediaManifestTests(unittest.TestCase):
                     self.assertRegex(definition["repo_id"], r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
                     self.assertTrue(definition["source"].startswith("https://huggingface.co/"))
 
-    def test_unselected_voice_engines_are_not_misrepresented_as_weight_repositories(self):
+    def test_piper_download_is_limited_to_the_selected_brazilian_voice_files(self):
+        piper = media.MEDIA_MODELS["tts"]["piper-cadu-medium"]
+        self.assertEqual(piper["repo_id"], "rhasspy/piper-voices")
+        self.assertEqual(piper["allow_patterns"], [
+            "pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx",
+            "pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx.json",
+        ])
+        self.assertIn("MIT", piper["license"])
+        self.assertIn("GPL-3.0", piper["license"])
         all_names = {item["name"] for items in media.MEDIA_MODELS.values() for item in items.values()}
-        self.assertNotIn("Piper TTS", all_names)
         self.assertNotIn("eSpeak NG", all_names)
+
+    def test_recommended_manifests_select_runtime_compatible_artifacts(self):
+        kokoro = media.MEDIA_MODELS["tts"]["kokoro-82m"]
+        self.assertEqual(kokoro["repo_id"], "simonfxr/kokoro.cpp-GGUF")
+        self.assertEqual(kokoro["allow_patterns"], [
+            "kokoro-82m-q8_0.gguf", "voices/kokoro-voice-pf_dora.gguf",
+        ])
+        dreamshaper = media.MEDIA_MODELS["image"]["dreamshaper-8-lcm"]
+        self.assertEqual(dreamshaper["allow_patterns"], ["DreamShaper8_LCM.safetensors"])
+        realistic = media.MEDIA_MODELS["image"]["realistic-vision-v6"]
+        self.assertEqual(len(realistic["sources"]), 2)
+        self.assertEqual(realistic["sources"][1]["repo_id"], "stabilityai/sd-vae-ft-mse-original")
+        self.assertEqual(realistic["sources"][1]["target_subdir"], "vae")
+
+    def test_artifact_inspection_filters_unselected_repository_files(self):
+        class Api:
+            def __init__(self, token=None):
+                pass
+            def model_info(self, repo_id, files_metadata=True):
+                siblings = [
+                    SimpleNamespace(rfilename="model.onnx", size=100),
+                    SimpleNamespace(rfilename="model.onnx.json", size=20),
+                    SimpleNamespace(rfilename="another-language/model.onnx", size=9000),
+                ]
+                return SimpleNamespace(sha="revision-1", siblings=siblings)
+
+        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+            result = media._inspect_repo("org/voices", None, ["model.onnx", "model.onnx.json"])
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["total_bytes"], 120)
+        self.assertEqual(result["file_count"], 2)
+        self.assertEqual(set(result["selected_files"]), {"model.onnx", "model.onnx.json"})
 
     def test_invalid_category_and_model_id_are_rejected(self):
         manager = media.MediaDownloadManager(Path("/tmp/ialocal-test"), Path(__file__).resolve().parents[1])
@@ -101,6 +140,61 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             self.assertTrue(receipt.is_file())
             self.assertEqual(json.loads(receipt.read_text(encoding="utf-8"))["status"], "downloaded")
             self.assertFalse(json.loads(receipt.read_text(encoding="utf-8"))["activated"])
+
+    def test_multi_source_model_plan_is_persisted_for_the_worker(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            agent_dir = Path(__file__).resolve().parents[1]
+            env_python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            env_python.parent.mkdir(parents=True)
+            env_python.write_text("isolated-python", encoding="utf-8")
+            env_python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
+            process = SimpleNamespace(pid=12345)
+            def inspect(repo_id, token, allow_patterns=None):
+                return {
+                    "ok": True, "revision": repo_id + "-rev",
+                    "total_bytes": 100 if "Realistic" in repo_id else 50, "file_count": 1,
+                }
+            with mock.patch.object(manager, "_inspect", side_effect=inspect),                  mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)),                  mock.patch.object(media.subprocess, "Popen", return_value=process):
+                result = manager.start("image", "realistic-vision-v6")
+            state = json.loads((manager.jobs_dir / (result["job_id"] + ".json")).read_text(encoding="utf-8"))
+            self.assertEqual(state["total_bytes"], 150)
+            self.assertEqual(len(state["download_plan"]), 2)
+            self.assertEqual(state["download_plan"][1]["target_subdir"], "vae")
+            self.assertEqual(
+                state["download_plan"][1]["allow_patterns"],
+                ["vae-ft-mse-840000-ema-pruned.safetensors"],
+            )
+
+    def test_worker_downloads_each_planned_source_into_its_target_folder(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            destination = root / "bundle"
+            state_path = root / "state.json"
+            media._write_json(state_path, {
+                "job_id": "a" * 32, "status": "running", "target": str(destination),
+                "download_plan": [
+                    {"repo_id": "models/main", "revision": "rev-main",
+                     "allow_patterns": ["model.safetensors"], "target_subdir": ""},
+                    {"repo_id": "models/vae", "revision": "rev-vae",
+                     "allow_patterns": ["vae.safetensors"], "target_subdir": "vae"},
+                ],
+            })
+            calls = []
+            def snapshot_download(**kwargs):
+                calls.append(kwargs)
+                return kwargs["local_dir"]
+            fake_hub = SimpleNamespace(snapshot_download=snapshot_download)
+            with mock.patch.dict(sys.modules, {"huggingface_hub": fake_hub}):
+                result = media._worker_download("fallback/model", "fallback-rev", destination, state_path)
+            self.assertEqual(result, 0)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0]["allow_patterns"], ["model.safetensors"])
+            self.assertEqual(calls[1]["allow_patterns"], ["vae.safetensors"])
+            self.assertEqual(Path(calls[1]["local_dir"]), destination / "vae")
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state["status"], "completed")
 
     def test_concurrent_downloads_are_capped_at_two(self):
         with tempfile.TemporaryDirectory() as temporary:
