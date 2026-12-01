@@ -54,6 +54,7 @@ class ImageModelBridgeTests(unittest.TestCase):
         link = self.root / "Models" / "ComfyUI" / "checkpoints" / "sd15.safetensors"
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), (model / "model.safetensors").resolve())
+        self.assertTrue(bridge.list_models()["models"][0]["activated"])
 
     def test_rejects_unsupported_multi_component_directory(self):
         model = self.downloads / "flux"
