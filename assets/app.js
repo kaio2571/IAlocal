@@ -63,6 +63,7 @@ const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
 const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files";
 const CHAT_STREAM_URL = "http://127.0.0.1:47653/v1/chat/stream";
 const CHAT_FILES_STREAM_URL = "http://127.0.0.1:47653/v1/chat/files/stream";
+const CHAT_SPEECH_URL = "http://127.0.0.1:47653/v1/speech";
 const MODEL_PULL_URL = "http://127.0.0.1:47653/v1/models/pull";
 const GENERATED_LIBRARY_DB = "ialocal.generated-library.v1";
 const GENERATED_LIBRARY_STORE = "files";
@@ -1614,6 +1615,107 @@ function setupChat(){
     thinkingNode=article;
     messagesNode.scrollTop=messagesNode.scrollHeight;
   }
+  let activeSpeech=null;
+  let speechGeneration=0;
+  function stopSpeech(){
+    speechGeneration++;
+    const current=activeSpeech;
+    activeSpeech=null;
+    if(!current)return;
+    current.stopped=true;
+    try{current.controller.abort();}catch{}
+    for(const source of current.nodes){try{source.stop();}catch{}}
+    current.nodes.clear();
+    try{current.context.close();}catch{}
+    if(current.button){current.button.disabled=false;current.button.textContent="🔊 Ouvir novamente";current.button.setAttribute("aria-label","Ouvir resposta");}
+  }
+  async function playSpeech(message,button){
+    if(activeSpeech&&activeSpeech.button===button){stopSpeech();return;}
+    stopSpeech();
+    const token=++speechGeneration;
+    const controller=new AbortController();
+    const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+    if(!AudioContextClass){button.textContent="Áudio indisponível";return;}
+    const context=new AudioContextClass();
+    const current={token,controller,context,nodes:new Set(),button,stopped:false,completed:false,nextTime:0};
+    activeSpeech=current;
+    button.disabled=false;button.textContent="⏳ Preparando áudio…";
+    try{
+      await context.resume();
+      const response=await fetch(CHAT_SPEECH_URL,{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",signal:controller.signal,
+        body:JSON.stringify({text:message.content,voice_id:"pf_dora"})
+      });
+      if(!response.ok){
+        let detail={};try{detail=await response.json();}catch{}
+        throw new Error(detail.error==="speech_not_configured"?"Credencial do Kokoro não configurada no Agent.":detail.error==="kokoro_unavailable"?"Servidor Kokoro indisponível.":"Falha ao solicitar áudio ("+response.status+").");
+      }
+      if(!response.body||!response.body.getReader)throw new Error("Navegador sem suporte a áudio em fluxo.");
+      const reader=response.body.getReader(),decoder=new TextDecoder();
+      let pending="",receivedAudio=false;
+      function consume(line){
+        if(!line.trim())return;
+        const event=JSON.parse(line);
+        if(event.type==="error")throw new Error(event.error||"Falha na síntese de voz.");
+        if(event.type!=="audio")return;
+        if(token!==speechGeneration||current.stopped)return;
+        const encoded=event.samples_f32le;
+        const rate=Number(event.sample_rate_hz||24000);
+        if(typeof encoded!=="string"||!Number.isFinite(rate)||rate<8000||rate>96000)throw new Error("Chunk de áudio inválido.");
+        const binary=atob(encoded),count=Math.floor(binary.length/4);
+        if(!count)return;
+        const samples=new Float32Array(count),view=new DataView(new ArrayBuffer(count*4));
+        for(let i=0;i<count;i++){
+          const value=(binary.charCodeAt(i*4)&255)|((binary.charCodeAt(i*4+1)&255)<<8)|((binary.charCodeAt(i*4+2)&255)<<16)|((binary.charCodeAt(i*4+3)&255)<<24);
+          view.setUint32(i*4,value>>>0,true);
+        }
+        for(let i=0;i<count;i++)samples[i]=view.getFloat32(i*4,true);
+        const buffer=context.createBuffer(1,count,rate);
+        buffer.copyToChannel(samples,0);
+        const source=context.createBufferSource();source.buffer=buffer;source.connect(context.destination);
+        current.nodes.add(source);
+        source.onended=()=>{
+          current.nodes.delete(source);
+          if(current.completed&&!current.nodes.size){
+            try{context.close();}catch{}
+            if(activeSpeech===current)activeSpeech=null;
+          }
+        };
+        current.nextTime=Math.max(current.nextTime,context.currentTime+0.025);
+        source.start(current.nextTime);
+        current.nextTime+=buffer.duration;
+        receivedAudio=true;
+        button.textContent="⏹ Parar áudio";
+      }
+      while(true){
+        const part=await reader.read();
+        if(part.done)break;
+        pending+=decoder.decode(part.value,{stream:true});
+        const lines=pending.split("\n");pending=lines.pop()||"";
+        for(const line of lines)consume(line);
+      }
+      pending+=decoder.decode();
+      if(pending.trim())consume(pending);
+      if(!receivedAudio)throw new Error("Kokoro não retornou amostras de áudio.");
+      current.completed=true;
+      button.textContent="🔊 Reproduzir novamente";
+      if(!current.nodes.size){
+        try{context.close();}catch{}
+        if(activeSpeech===current)activeSpeech=null;
+      }
+    }catch(error){
+      if(error.name!=="AbortError"&&token===speechGeneration){
+        for(const source of current.nodes){try{source.stop();}catch{}}
+        current.nodes.clear();
+        try{context.close();}catch{}
+        if(activeSpeech===current)activeSpeech=null;
+        button.textContent="🔊 Tentar novamente";
+        setNotice("Áudio: "+(error.message||"não foi possível reproduzir a resposta."));
+      }
+    }
+  }
   function renderMessages(){
     messagesNode.replaceChildren();
     if(!state.messages.length){
@@ -1661,6 +1763,13 @@ function setupChat(){
         article.appendChild(details);
       }
       article.appendChild(bubble);
+      if(item.role==="assistant"&&typeof item.content==="string"&&item.content.trim()&&!(Array.isArray(item.files)&&item.files.length)){
+        const speechButton=document.createElement("button");
+        speechButton.type="button";speechButton.className="chat-speech-button";
+        speechButton.textContent="🔊 Ouvir";speechButton.setAttribute("aria-label","Ouvir resposta");
+        speechButton.addEventListener("click",()=>playSpeech(item,speechButton));
+        article.appendChild(speechButton);
+      }
       if(item.role==="assistant"&&item.validation){
         const validation=document.createElement("div");
         validation.className="chat-validation-note "+(item.validation.status==="failed"?"is-error":item.validation.status==="passed_with_warnings"?"is-warning":"is-ok");
