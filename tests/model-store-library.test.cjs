@@ -112,7 +112,7 @@ for (const file of ["index.html", "pages/chat.html", "pages/models.html", "pages
 
 
 const navigationStart=app.indexOf("function makeModelCardNavigable(card,href,label){");
-const navigationEnd=app.indexOf("\\nfunction setupModelStore(){",navigationStart);
+const navigationEnd=app.indexOf("\nfunction setupModelStore(){",navigationStart);
 assert.ok(navigationStart>=0&&navigationEnd>navigationStart,"shared model-card navigation helper must exist");
 const navigationSource=app.slice(navigationStart,navigationEnd);
 let destination="";
@@ -153,13 +153,13 @@ card.listeners.keydown({target:new FakeElement("button"),key:"Enter",preventDefa
 assert.equal(destination,"","keyboard activation of the download button must not navigate the card");
 
 const quickRenderer=app.slice(app.indexOf("function setupModelStore(){"),app.indexOf("const MEDIA_MODEL_CATALOG"));
-assert.match(quickRenderer,/makeModelCardNavigable\\(card,details\\.href,item\\.name\\)/);
+assert.match(quickRenderer,/makeModelCardNavigable\(card,details\.href,item\.name\)/);
 const universalRendererStart=app.indexOf("function setupUniversalCatalog(){");
-const universalRendererEnd=app.indexOf("\\nfunction setupMediaModelCatalog(){",universalRendererStart);
-assert.match(app.slice(universalRendererStart,universalRendererEnd),/makeModelCardNavigable\\(card,details\\.href,item\\.name/);
+const universalRendererEnd=app.indexOf("\nfunction setupMediaModelCatalog(){",universalRendererStart);
+assert.match(app.slice(universalRendererStart,universalRendererEnd),/makeModelCardNavigable\(card,details\.href,item\.name/);
 const mediaRendererStart=app.indexOf("function setupMediaModelCatalog(){");
-const mediaRendererEnd=app.indexOf("\\nfunction setupLibrary(){",mediaRendererStart);
-assert.match(app.slice(mediaRendererStart,mediaRendererEnd),/makeModelCardNavigable\\(card,details\\.href,item\\.name\\)/);
-assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\\.model-card-navigable:focus-visible/);
+const mediaRendererEnd=app.indexOf("\nfunction setupLibrary(){",mediaRendererStart);
+assert.match(app.slice(mediaRendererStart,mediaRendererEnd),/makeModelCardNavigable\(card,details\.href,item\.name\)/);
+assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-card-navigable:focus-visible/);
 
 console.log("Model store and generated-file library tests passed.");
