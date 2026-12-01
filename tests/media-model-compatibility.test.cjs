@@ -94,7 +94,7 @@ const cpuHost = compatibility.normalizeHardware({
 assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, cpuHost).fit, "green");
 assert.match(compatibility.describeHardware(amdHost), /Radeon RX 5700 XT/);
 const busyHost = compatibility.normalizeHardware({
-  memory: { total_bytes: 16 * gib, available_bytes: 10 * gib },
+  memory: { total_bytes: 4 * gib, available_bytes: 3.5 * gib },
   cpu: { name: "Test CPU", logical_threads: 12, architecture: "x86_64" },
   gpus: [{ name: "GPU busy", vendor: "AMD", vram_bytes: 8 * gib,
     vram_used_bytes: 7 * gib, vram_free_bytes: 1 * gib, utilization_percent: 92 }]
