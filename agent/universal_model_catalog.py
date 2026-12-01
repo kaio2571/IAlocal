@@ -584,14 +584,14 @@ class UniversalModelCatalog:
                 (hardware.get("ram_min_gb"), hardware.get("ram_recommended_gb"), hardware.get("vram_min_gb"),
                  hardware.get("vram_recommended_gb"), hardware.get("gpu_min_vram_gb"), hardware.get("gpu_recommended_vram_gb"),
                  hardware.get("gpu_vendor"), record.get("official_url"), "Explicit hardware fields published in official Hugging Face cardData; no inferred values.", now, model_pk))
-        elif not hardware:
-            estimate = _estimate_hardware_requirements(record)
-            if estimate:
-                db.execute("""UPDATE requirements SET ram_min_gb=COALESCE(ram_min_gb,?),
-                    vram_min_gb=COALESCE(vram_min_gb,?), confidence='estimated', evidence_url=?,
-                    calculation_method=?, updated_at=? WHERE model_pk=? AND variant_pk IS NULL""",
-                    (estimate["ram_min_gb"], estimate["vram_min_gb"] or None, record.get("official_url"),
-                     estimate["calculation_method"], now, model_pk))
+        estimate = _estimate_hardware_requirements(record)
+        if estimate:
+            db.execute("""UPDATE requirements SET ram_min_gb=COALESCE(ram_min_gb,?),
+                vram_min_gb=COALESCE(vram_min_gb,?), confidence=CASE WHEN confidence='source_metadata' THEN confidence ELSE 'estimated' END,
+                evidence_url=COALESCE(evidence_url,?), calculation_method=CASE WHEN confidence='source_metadata' THEN calculation_method ELSE ? END,
+                updated_at=? WHERE model_pk=? AND variant_pk IS NULL""",
+                (estimate["ram_min_gb"], estimate["vram_min_gb"] or None, record.get("official_url"),
+                 estimate["calculation_method"], now, model_pk))
         self._upsert_children(db, model_pk, record)
         return result
 
