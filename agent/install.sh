@@ -229,7 +229,7 @@ After=default.target
 [Service]
 Type=simple
 EnvironmentFile=$SPEECH_ROOT/config/kokoro.env
-ExecStart=$KOKORO_PYTHON $SPEECH_ROOT/app/kokoro_server.py --model ${IALOCAL_KOKORO_MODEL} --cache ${IALOCAL_KOKORO_CACHE} --voice ${IALOCAL_KOKORO_VOICE}
+ExecStart=$KOKORO_PYTHON $SPEECH_ROOT/app/kokoro_server.py --model \${IALOCAL_KOKORO_MODEL} --cache \${IALOCAL_KOKORO_CACHE} --voice \${IALOCAL_KOKORO_VOICE}
 Restart=on-failure
 RestartSec=4
 Environment=PYTHONDONTWRITEBYTECODE=1
