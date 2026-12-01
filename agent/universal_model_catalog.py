@@ -399,7 +399,7 @@ def _extract_model_recommendations(markdown: str, evidence_url: str) -> dict[str
     fallback_match = re.search(r"(?:cpu[- ]only|without (?:a )?gpu|no gpu required)", text, re.IGNORECASE)
     if fallback_match:
         values["cpu_fallback"] = True
-    if len(values) == 1:
+    if not any(key not in {"evidence_url", "notes"} for key in values):
         return {}
     return values
 
