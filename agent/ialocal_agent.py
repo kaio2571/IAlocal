@@ -36,9 +36,11 @@ import model_organization
 import media_model_manager
 import self_update
 
-VERSION = "0.21.0"
+VERSION = "0.22.0"
 HOST = "127.0.0.1"
 PORT = 47653
+_OLLAMA_PULL_GUARD = threading.Lock()
+_OLLAMA_PULL_LOCKS: dict[str, threading.Lock] = {}
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
 CLIENT_HEADER = "X-IAlocal-Client"
 CLIENT_VALUE = "web-v1"
@@ -374,7 +376,7 @@ def ollama_chat_models() -> dict[str, Any]:
                 "family": str(item.get("family") or ""),
                 "ready": online,
             }
-    models = sorted(by_name.values(), key=lambda item: item["name"].lower())
+    models = sorted(_annotate_model_provenance(list(by_name.values())), key=lambda item: item["name"].lower())
     return {
         "online": online,
         "models": models,
@@ -1481,6 +1483,49 @@ def _deduplicate_models(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(grouped.values())
 
 
+def _annotate_model_provenance(models: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Attach only evidence-backed origin labels; absence of a receipt is not proof of external origin."""
+    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+    registry_roots = [ai_root / "Models" / "Registry" / "TTS", ai_root / "Models" / "Registry" / "Image"]
+    for model in models:
+        source = str(model.get("source") or "")
+        name = str(model.get("name") or "")
+        provenance: dict[str, Any] = {"origin": "unknown", "origin_label": "Origem não verificada",
+            "managed_by_ialocal": False, "provenance_status": "not_recorded"}
+        if source.startswith("ollama"):
+            provenance = model_organization.installation_provenance(ai_root, name)
+        elif source == "huggingface-cache":
+            locations = list(model.get("locations") or [])
+            if model.get("path"):
+                locations.append(model["path"])
+            for location in locations:
+                try:
+                    resolved = Path(str(location)).resolve()
+                    if not resolved.is_relative_to(ai_root.resolve()):
+                        continue
+                    for registry_root in registry_roots:
+                        for receipt_path in registry_root.glob("*.json"):
+                            try:
+                                receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+                            except (OSError, ValueError):
+                                continue
+                            receipt_target = receipt.get("path")
+                            if receipt.get("status") == "downloaded" and receipt_target:
+                                if Path(str(receipt_target)).resolve() == resolved:
+                                    provenance = {"origin": "ialocal", "origin_label": "Baixado pelo IAlocal",
+                                        "managed_by_ialocal": True, "provenance_status": "recorded",
+                                        "installed_at": receipt.get("downloaded_at")}
+                                    break
+                        if provenance["managed_by_ialocal"]:
+                            break
+                except (OSError, ValueError):
+                    continue
+                if provenance["managed_by_ialocal"]:
+                    break
+        model.update(provenance)
+    return models
+
+
 def collect_inventory() -> dict[str, Any]:
     ollama_roots = _ollama_roots()
     ollama_models, ollama_online = _ollama_api()
@@ -1495,7 +1540,7 @@ def collect_inventory() -> dict[str, Any]:
     gpus = _gpu_info()
     disks = _disk_info()
     executors = _executors(ollama_models, ollama_online, flatpak_apps)
-    all_models = _deduplicate_models(ollama_models + hf_models + other_models)
+    all_models = _annotate_model_provenance(_deduplicate_models(ollama_models + hf_models + other_models))
 
     os_info = {"system": platform.system(), "release": platform.release(),
                "distribution": "", "machine": platform.machine()}
@@ -1514,6 +1559,8 @@ def collect_inventory() -> dict[str, Any]:
         "installed_apps": flatpak_apps,
         "models": all_models,
         "summary": {"models": len(all_models), "executors": len(executors),
+                    "managed_by_ialocal": sum(1 for item in all_models if item.get("managed_by_ialocal")),
+                    "origin_unverified": sum(1 for item in all_models if item.get("provenance_status") != "recorded"),
                     "gpus": len(gpus), "disks": len(disks), "python_libraries": len(python_libraries)},
         "scope": "local-read-only",
         "warnings": ["A varredura cobre caminhos conhecidos e caches comuns; não examina todo o disco.",
@@ -2032,37 +2079,55 @@ class AgentHandler(BaseHTTPRequestHandler):
             except ValueError:
                 self._json(400, {"error": "invalid_model_name"})
                 return
-            self.send_response(200)
-            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self._cors_headers()
-            self.end_headers()
 
-            def emit_pull(event: dict[str, Any]) -> None:
-                line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
-                self.wfile.write(line)
-                self.wfile.flush()
-
-            try:
-                emit_pull({"type": "status", "status": "Conectando ao Ollama local"})
-                result = ollama_pull_model(model, lambda progress: emit_pull({"type": "progress", **progress}))
-                try:
-                    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                    weights_root = os.environ.get("OLLAMA_MODELS", "").strip()
-                    model_organization.create_layout(ai_root)
-                    model_organization.register_model(ai_root, model, weights_root)
-                except (OSError, ValueError) as exc:
-                    print(f"IAlocal: model installed but provider metadata registration failed: {type(exc).__name__}", flush=True)
-                emit_pull({"type": "complete", "result": result})
-            except ConnectionError:
-                try: emit_pull({"type": "error", "error": "ollama_unavailable"})
-                except (BrokenPipeError, ConnectionResetError): pass
-            except RuntimeError as exc:
-                try: emit_pull({"type": "error", "error": str(exc) if str(exc) in {"ollama_pull_incomplete", "ollama_pull_invalid_stream", "ollama_pull_response_too_large"} else "ollama_pull_failed"})
-                except (BrokenPipeError, ConnectionResetError): pass
-            except (BrokenPipeError, ConnectionResetError):
+            with _OLLAMA_PULL_GUARD:
+                pull_lock = _OLLAMA_PULL_LOCKS.setdefault(model.casefold(), threading.Lock())
+            if not pull_lock.acquire(blocking=False):
+                self._json(409, {"error": "ollama_model_download_in_progress"})
                 return
+            try:
+                installed_models, online = _ollama_api()
+                if not online:
+                    self._json(503, {"error": "ollama_unavailable"})
+                    return
+                if any(str(item.get("name") or "").casefold() == model.casefold() for item in installed_models):
+                    self._json(409, {"error": "ollama_model_already_installed"})
+                    return
+
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self._cors_headers()
+                self.end_headers()
+
+                def emit_pull(event: dict[str, Any]) -> None:
+                    line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\\n"
+                    self.wfile.write(line)
+                    self.wfile.flush()
+
+                try:
+                    emit_pull({"type": "status", "status": "Conectando ao Ollama local"})
+                    result = ollama_pull_model(model, lambda progress: emit_pull({"type": "progress", **progress}))
+                    try:
+                        ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                        weights_root = os.environ.get("OLLAMA_MODELS", "").strip()
+                        model_organization.create_layout(ai_root)
+                        model_organization.register_model(ai_root, model, weights_root)
+                        model_organization.record_installation(ai_root, model, weights_root)
+                    except (OSError, ValueError) as exc:
+                        print(f"IAlocal: model installed but provenance registration failed: {type(exc).__name__}", flush=True)
+                    emit_pull({"type": "complete", "result": result})
+                except ConnectionError:
+                    try: emit_pull({"type": "error", "error": "ollama_unavailable"})
+                    except (BrokenPipeError, ConnectionResetError): pass
+                except RuntimeError as exc:
+                    try: emit_pull({"type": "error", "error": str(exc) if str(exc) in {"ollama_pull_incomplete", "ollama_pull_invalid_stream", "ollama_pull_response_too_large"} else "ollama_pull_failed"})
+                    except (BrokenPipeError, ConnectionResetError): pass
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+            finally:
+                pull_lock.release()
             return
 
         if route == "/v1/settings/gpu":
