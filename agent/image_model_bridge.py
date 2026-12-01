@@ -69,8 +69,8 @@ class ImageModelBridge:
                         path = Path(current) / filename
                         if path.suffix.lower() in {".safetensors", ".ckpt"} and not path.is_symlink():
                             candidates.append(path)
-                model_type = "checkpoints" if len(candidates) == 1 else "unsupported"
-                entry = candidates[0] if len(candidates) == 1 else target
+                model_type = "checkpoints" if len(candidates) == 1 and candidates[0].parent == target else "unsupported"
+                entry = candidates[0] if model_type == "checkpoints" else target
                 extension = entry.suffix.lower() if model_type == "checkpoints" else ""
             models.append({
                 "model_id": model_id,
