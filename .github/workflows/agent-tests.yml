@@ -27,6 +27,8 @@ jobs:
         run: bash -n agent/install.sh
       - name: Validate browser JavaScript
         run: node --check assets/app.js
+      - name: Validate image studio JavaScript
+        run: node --check assets/image-studio.js
       - name: Test chat math normalization
         run: node tests/chat-math-normalization.test.cjs
       - name: Test chat code artifacts
