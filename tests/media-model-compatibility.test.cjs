@@ -25,7 +25,7 @@ assert.match(app, /downloadId:"flux-1-dev"/);
 assert.match(store, /mediaDownloadToken/);
 assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
-assert.match(store, /media-model-live-hardware-0\.22\.0/);
+assert.match(store, /compat-engine-0.1.0/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
 assert.match(agent, /\/v1\/models\/media\/cancel/);
@@ -121,6 +121,22 @@ const cpuHost = compatibility.normalizeHardware({
   memory: { total_bytes: 16 * gib, available_bytes: 10 * gib }, gpus: []
 });
 assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, cpuHost).fit, "green");
+const multiGpuHost = compatibility.normalizeHardware({
+  memory: { total_bytes: 32 * gib, available_bytes: 24 * gib },
+  gpus: [
+    { name: "GPU A quase cheia", vendor: "NVIDIA", vram_bytes: 16 * gib, vram_used_bytes: 15 * gib },
+    { name: "GPU B livre", vendor: "AMD", vram_bytes: 8 * gib, vram_free_bytes: 7 * gib }
+  ]
+});
+assert.equal(multiGpuHost.gpus.length, 2);
+assert.equal(multiGpuHost.gpuName, "GPU B livre", "choose the GPU with most usable VRAM, not simply the largest card");
+const multiGpuFit = compatibility.evaluateModelFit({ vramGb: 5, ramGb: 8, cpuFallback: false }, multiGpuHost);
+assert.equal(multiGpuFit.fit, "green");
+assert.equal(multiGpuFit.selectedGpu, "GPU B livre");
+assert.equal(compatibility.FIT_LABELS.green, "Compatível · estimativa");
+assert.equal(compatibility.FIT_LABELS.unknown, "Não verificado");
+const noCpuFallback = compatibility.evaluateModelFit({ vramGb: 6, ramGb: 8, cpuFallback: false }, cpuHost);
+assert.equal(noCpuFallback.fit, "red", "GPU-required model must be incompatible when no GPU is present");
 assert.match(compatibility.describeHardware(amdHost), /Radeon RX 5700 XT/);
 const busyHost = compatibility.normalizeHardware({
   memory: { total_bytes: 4 * gib, available_bytes: 3.5 * gib },
