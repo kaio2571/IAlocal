@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-import base64
 import json
 import threading
 import unittest
+import sys
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tts"))
 import kokoro_server as tts
 
 
