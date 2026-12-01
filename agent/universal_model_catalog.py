@@ -322,9 +322,10 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(repo_id, str) or "/" not in repo_id:
         return None
     namespace = repo_id.split("/", 1)[0]
-    author = item.get("author") or namespace
+    author = item.get("author")
     provider_brand = OFFICIAL_PUBLISHERS.get(namespace.casefold())
-    if not provider_brand or not isinstance(author, str) or author.casefold() != namespace.casefold():
+    if (not provider_brand or not isinstance(author, str) or not author.strip()
+            or author.strip().casefold() != namespace.casefold()):
         return None
     card = item.get("cardData") if isinstance(item.get("cardData"), dict) else {}
     config = item.get("config") if isinstance(item.get("config"), dict) else {}
