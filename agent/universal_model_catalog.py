@@ -448,7 +448,7 @@ class UniversalModelCatalog:
             offset = int(source["last_cursor"] or 0) if source and not source["scan_complete"] else 0
             db.execute("UPDATE sources SET scan_complete=0 WHERE source_id='huggingface'")
         while True:
-            query = urllib.parse.urlencode({"limit": PAGE_SIZE, "full": "true", "sort": "downloads",
+            query = urllib.parse.urlencode({"limit": PAGE_SIZE, "full": "true", "cardData": "true", "sort": "downloads",
                                             "direction": "-1", "offset": offset})
             url = SOURCES["huggingface"]["api"] + "?" + query
             try:
