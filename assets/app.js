@@ -2278,9 +2278,13 @@ function setupSetupPage(){
             setUpdateState("Atualização concluída","Commit "+String(status.commit||updateCommit).slice(0,12)+" instalado. Recarregando a interface…","ok");
             window.setTimeout(()=>window.location.reload(),1200);return;
           }
-          if(status.status==="failed")throw new Error(status.error||"A instalação falhou; o backup foi restaurado quando possível.");
+          if(status.status==="failed"){
+            const failure=new Error(status.error||"A instalação falhou; o backup foi restaurado quando possível.");
+            failure.updateFailed=true;throw failure;
+          }
         }catch(error){
-          if(error.message&&error.message!=="Failed to fetch")throw error;
+          if(error.updateFailed)throw error;
+          // The local agent intentionally restarts during installation; network errors are expected.
         }
       }
       throw new Error("Tempo de espera excedido. Verifique o serviço ialocal-agent e o estado da atualização.");

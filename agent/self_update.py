@@ -125,6 +125,7 @@ def apply_update() -> int:
     backup_root = state_dir / "update-backups"
     backup_dir = backup_root / (dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + commit[:8])
     installer_file: Path | None = None
+    backup_ready = False
     _write_status(ai_root, "running", commit=commit, message="Validando o commit e preparando backup")
     try:
         if latest_commit() != commit:
@@ -133,6 +134,7 @@ def apply_update() -> int:
             raise RuntimeError("agent_installation_not_found")
         backup_root.mkdir(parents=True, exist_ok=True)
         shutil.copytree(app_dir, backup_dir)
+        backup_ready = True
         installer_bytes = _request(f"{RAW_BASE}/{commit}/agent/install.sh", 1_000_000)
         state_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(prefix="ialocal-update-", suffix=".sh", dir=state_dir, delete=False) as handle:
@@ -156,7 +158,7 @@ def apply_update() -> int:
         _write_status(ai_root, "success", commit=commit, message="Atualização instalada e serviço reiniciado")
         return 0
     except Exception as exc:
-        if backup_dir.is_dir():
+        if backup_ready and backup_dir.is_dir():
             failed_dir = app_dir.with_name("app.failed")
             if failed_dir.exists():
                 shutil.rmtree(failed_dir)
