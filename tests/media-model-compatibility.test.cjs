@@ -25,7 +25,7 @@ assert.match(app, /downloadId:"flux-1-dev"/);
 assert.match(store, /mediaDownloadToken/);
 assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
-assert.match(store, /media-model-live-hardware-0\.22\.0/);
+assert.match(store, /compat-engine-0.1.0/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
 assert.match(agent, /\/v1\/models\/media\/cancel/);
@@ -46,11 +46,8 @@ assert.doesNotMatch(mediaRenderer, /Ver fonte oficial|media-model-source|target=
 assert.match(mediaRenderer, /fit-/);
 assert.match(mediaRenderer, /appendModelBrandVisual\(mark,item\.brand\)/);
 assert.match(mediaRenderer, /evaluateModelFit/);
-assert.match(mediaRenderer, /127\.0\.0\.1:47653\/v1\/hardware/);
 assert.match(mediaRenderer, /updateHardwareSummary/);
 assert.match(mediaRenderer, /normalizeHardware\(null\)/);
-assert.match(mediaRenderer, /scheduleHardwareRefresh/);
-assert.match(mediaRenderer, /setTimeout\(async\(\)=>/);
 assert.doesNotMatch(mediaRenderer, /fetchAgentInventory\(\)/, "media fit must use the light hardware endpoint, not full inventory");
 assert.doesNotMatch(mediaRenderer, /getInventory\(\)/, "media fit must not use stale session inventory");
 
@@ -93,15 +90,44 @@ const amdHost = compatibility.normalizeHardware({
 assert.equal(amdHost.gpuVendor, "AMD");
 assert.equal(amdHost.vramGb, 8);
 assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, amdHost).fit, "green");
-assert.equal(compatibility.evaluateModelFit({ vramGb: 4, ramGb: 8, cpuFallback: false, amdBackendUnverified: true }, amdHost).fit, "yellow",
+assert.equal(compatibility.evaluateModelFit({ vramGb: 4, ramGb: 8, cpuFallback: true, amdBackendUnverified: true }, amdHost).fit, "yellow",
   "unverified AMD backend must not be labeled as a comfortable confirmed run");
 assert.equal(compatibility.evaluateModelFit({ vramGb: 16, ramGb: 22, cpuFallback: false }, amdHost).fit, "red");
+
 assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).fit, "unknown");
+assert.match(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).evidence, /nenhuma execução foi comprovada/);
+
+assert.equal(compatibility.FIT_LABELS.green, "Compatível · estimativa");
+assert.equal(compatibility.FIT_LABELS.unknown, "Não verificado");
+
 
 const cpuHost = compatibility.normalizeHardware({
   memory: { total_bytes: 16 * gib, available_bytes: 10 * gib }, gpus: []
 });
 assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, cpuHost).fit, "green");
+const noCpuFallback = compatibility.evaluateModelFit({ vramGb: 6, ramGb: 6, cpuFallback: false }, cpuHost);
+assert.equal(noCpuFallback.fit, "red", "GPU-required model must be incompatible when no GPU is present");
+const multiGpuHost = compatibility.normalizeHardware({
+  memory: { total_bytes: 32 * gib, available_bytes: 24 * gib },
+  gpus: [
+    { name: "GPU A quase cheia", vendor: "NVIDIA", vram_bytes: 16 * gib, vram_used_bytes: 15 * gib },
+    { name: "GPU B livre", vendor: "AMD", vram_bytes: 8 * gib, vram_free_bytes: 7 * gib }
+  ]
+});
+assert.equal(multiGpuHost.gpus.length, 2);
+assert.equal(multiGpuHost.gpuName, "GPU B livre", "choose the GPU with most usable VRAM, not simply the largest card");
+const multiGpuFit = compatibility.evaluateModelFit({ vramGb: 5, ramGb: 8, cpuFallback: false }, multiGpuHost);
+assert.equal(multiGpuFit.fit, "green");
+assert.equal(multiGpuFit.selectedGpu, "GPU B livre");
+const exhaustedGpu = compatibility.normalizeHardware({
+  memory: { total_bytes: 32 * gib, available_bytes: 24 * gib },
+  gpus: [{ name: "GPU sem VRAM livre", vendor: "NVIDIA", vram_bytes: 8 * gib, vram_free_bytes: 0 }]
+});
+assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 6, cpuFallback: false }, exhaustedGpu).fit, "red",
+  "zero free VRAM must not fall back to total VRAM");
+
+assert.equal(compatibility.FIT_LABELS.green, "Compatível · estimativa");
+assert.equal(compatibility.FIT_LABELS.unknown, "Não verificado");
 assert.match(compatibility.describeHardware(amdHost), /Radeon RX 5700 XT/);
 const busyHost = compatibility.normalizeHardware({
   memory: { total_bytes: 4 * gib, available_bytes: 3.5 * gib },
@@ -150,3 +176,7 @@ for (const file of ["index.html", "pages/chat.html", "pages/models.html", "pages
 }
 
 console.log("Media model hardware compatibility and store regression tests passed.");
+
+assert.match(mediaRenderer, /startHardwareMonitor/);
+assert.ok(mediaRenderer.includes("compatibility.subscribeHardware(updateHardwareSummary)"));
+assert.doesNotMatch(mediaRenderer, /scheduleHardwareRefresh|refreshHardwareSnapshot|hardwareRefreshTimer/);

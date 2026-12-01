@@ -1217,5 +1217,49 @@ class HardwareSnapshotTests(unittest.TestCase):
 
 
 
+class ModelProvenanceTests(unittest.TestCase):
+    def test_existing_models_are_not_claimed_as_installed_by_ialocal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            unknown = agent.model_organization.installation_provenance(root, "qwen3:0.6b")
+            self.assertFalse(unknown["managed_by_ialocal"])
+            self.assertEqual(unknown["origin"], "unknown")
+            agent.model_organization.register_model(root, "qwen3:0.6b")
+            still_unknown = agent.model_organization.installation_provenance(root, "qwen3:0.6b")
+            self.assertFalse(still_unknown["managed_by_ialocal"],
+                             "metadata seeding must not falsely claim installation provenance")
+
+    def test_successful_store_install_is_recorded_as_ialocal_origin(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            record = agent.model_organization.record_installation(root, "qwen3:0.6b", "/models")
+            self.assertEqual(record["installed_by"], "IAlocal")
+            provenance = agent.model_organization.installation_provenance(root, "qwen3:0.6b")
+            self.assertTrue(provenance["managed_by_ialocal"])
+            self.assertEqual(provenance["origin_label"], "Instalado pelo IAlocal")
+
+    def test_inventory_attributes_files_inside_registered_media_download(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            target = root / "Models" / "Downloads" / "Image" / "stable-diffusion-1-5"
+            target.mkdir(parents=True)
+            weight = target / "text_encoder" / "pytorch_model.bin"
+            weight.parent.mkdir()
+            weight.write_bytes(b"weights")
+            registry = root / "Models" / "Registry" / "Image"
+            registry.mkdir(parents=True)
+            (registry / "stable-diffusion-1-5.json").write_text(json.dumps({
+                "status": "downloaded", "path": str(target),
+                "downloaded_at": "2026-12-01T00:00:00+00:00",
+            }), encoding="utf-8")
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": str(root)}):
+                models = agent._annotate_model_provenance([{
+                    "name": weight.name, "source": "model-file", "path": str(weight),
+                    "relative_path": "stable-diffusion-1-5/text_encoder/pytorch_model.bin",
+                }])
+            self.assertTrue(models[0]["managed_by_ialocal"])
+            self.assertEqual(models[0]["origin_label"], "Baixado pelo IAlocal")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

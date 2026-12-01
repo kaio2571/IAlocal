@@ -121,6 +121,34 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "media_download_concurrency_limit"):
                     manager.start("tts", "kokoro-82m")
 
+    def test_duplicate_active_model_download_returns_existing_job(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            agent_dir = Path(__file__).resolve().parents[1]
+            env_python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            env_python.parent.mkdir(parents=True)
+            env_python.write_text("#!/bin/sh\\n", encoding="utf-8")
+            env_python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
+            manager.jobs_dir.mkdir(parents=True)
+            job_id = "a" * 32
+            media._write_json(manager._state_path(job_id), {
+                "job_id": job_id, "category": "tts", "model_id": "kokoro-82m",
+                "status": "running", "pid": 54321,
+            })
+            with mock.patch.object(media, "_process_alive", return_value=True):
+                with mock.patch.object(manager, "_inspect") as inspect:
+                    with mock.patch.object(media.subprocess, "Popen") as popen:
+                        result = manager.start("tts", "kokoro-82m")
+            self.assertTrue(result["already_running"])
+            self.assertEqual(result["job_id"], job_id)
+            inspect.assert_not_called()
+            popen.assert_not_called()
+
+    def test_huggingface_worker_uses_bounded_parallelism(self):
+        self.assertEqual(media.HF_DOWNLOAD_WORKERS, 4)
+        self.assertLessEqual(media.HF_DOWNLOAD_WORKERS * media.MAX_CONCURRENT_DOWNLOADS, 8)
+
     def test_downloader_missing_is_reported_without_falling_back_to_system_python(self):
         with tempfile.TemporaryDirectory() as temporary:
             manager = media.MediaDownloadManager(Path(temporary) / "AI", Path(__file__).resolve().parents[1])

@@ -12,6 +12,22 @@ const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8"
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
+assert.match(app, /function groupInventoryModels\(/);
+assert.match(app, /Origem: /);
+assert.match(app, /ollama_model_download_in_progress/);
+const groupStart = app.indexOf("function groupInventoryModels(models){");
+const groupEnd = app.indexOf("\nfunction renderModels(data){", groupStart);
+assert.ok(groupStart >= 0 && groupEnd > groupStart, "logical model grouping helper must be present");
+const groupInventoryModels = new Function(app.slice(groupStart, groupEnd) + "\nreturn groupInventoryModels;")();
+const groupedArtifacts = groupInventoryModels([
+  {name:"pytorch_model.fp16.bin",source:"model-file",relative_path:"Downloads/Image/stable-diffusion-1-5/text_encoder/pytorch_model.fp16.bin",path:"/AI/Models/Downloads/Image/stable-diffusion-1-5/text_encoder/pytorch_model.fp16.bin",size_bytes:100},
+  {name:"diffusion_pytorch_model.fp16.bin",source:"model-file",relative_path:"Downloads/Image/stable-diffusion-1-5/unet/diffusion_pytorch_model.fp16.bin",path:"/AI/Models/Downloads/Image/stable-diffusion-1-5/unet/diffusion_pytorch_model.fp16.bin",size_bytes:200}
+]);
+assert.equal(groupedArtifacts.length, 1, "weight files from one model directory should be shown as one logical model");
+assert.equal(groupedArtifacts[0].display_name, "stable-diffusion-1-5");
+assert.equal(groupedArtifacts[0].artifact_count, 2);
+assert.equal(groupedArtifacts[0].size_bytes, 300);
+
 assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
@@ -35,7 +51,7 @@ assert.match(agent, /\/v1\/models\/media\/cancel/);
 assert.match(store, /ttsModelList/);
 assert.match(store, /imageModelList/);
 assert.match(store, /mediaModelSearch/);
-assert.match(store, /media-model-live-hardware-0.22.0/);
+assert.match(store, /compat-engine-0.1.0/);
 assert.match(store, /Os botões Baixar modelo transferem snapshots/);
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
@@ -46,14 +62,18 @@ for (const family of ["Qwen", "Gemma", "Llama", "DeepSeek", "Nomic"]) {
 }
 assert.match(app, /model-brand-logo/);
 assert.doesNotMatch(app, /MODEL_BRAND_LABELS/);
-assert.match(store, /media-model-live-hardware-0.22.0/);
-assert.match(app, /fit:"green"/);
-assert.match(app, /fit:"yellow"/);
-assert.match(app, /fit:"red"/);
-assert.match(app, /Roda com folga/);
+assert.match(store, /compat-engine-0.1.0/);
+assert.match(app, /requirements:\{ramGb:/);
+assert.match(app, /evaluateModelFit\(item\.requirements,hardwareProfile\)/);
+assert.doesNotMatch(app, /fit:"(?:green|yellow|red)"/, "Ollama catalog must not hardcode compatibility badges");
+assert.match(app, /Compatível · estimativa/);
+assert.match(app, /Quantização:/);
+assert.match(app, /contexto-base/);
+assert.match(app, /hardwareProfile=compatibility\.normalizeHardware\(null\)/);
+assert.match(app, /subscribeHardware\(updateStoreHardware\)/);
 assert.match(store, /model-fit-guide/);
 assert.doesNotMatch(store, /RX 5700 XT 8 GB/, "store must not hardcode one user machine");
-assert.match(store, /inventário atualizado do IAlocal Agent/);
+assert.match(store, /id="modelStoreHardwareProfile"/);
 assert.match(app, /function setupLibrary\(/);
 assert.match(app, /indexedDB\.open\(GENERATED_LIBRARY_DB,1\)/);
 assert.match(app, /await saveGeneratedFilesToLibrary\(files,activeConversation,assistant\.generatedAt\)/);
