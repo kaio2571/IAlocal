@@ -11,6 +11,10 @@
   const localAssets = {
     qwen: new URL("./model-brands/qwen.webp", scriptUrl).href,
     "qwen-tts": new URL("./model-brands/qwen-tts.webp", scriptUrl).href,
+    gemma: new URL("./model-brands/gemma.webp", scriptUrl).href,
+    piper: new URL("./model-brands/piper-tts.png", scriptUrl).href,
+    kokoro: new URL("./model-brands/kokoro.webp", scriptUrl).href,
+    f5: new URL("./model-brands/f5-tts.webp", scriptUrl).href,
     deepseek: new URL("./model-brands/deepseek.webp", scriptUrl).href,
     bfl: new URL("./model-brands/black-forest-labs.webp", scriptUrl).href,
     stability: new URL("./model-brands/stability.webp", scriptUrl).href,

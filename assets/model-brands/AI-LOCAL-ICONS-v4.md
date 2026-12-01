@@ -15,6 +15,10 @@ O catálogo usa somente marcas originais publicadas pelo próprio projeto/organi
 | Stability AI / Stable Diffusion | `stability.webp` | Logo enviado pelo usuário nesta atualização |
 | PixArt | `pixart.webp` | Logo enviado pelo usuário nesta atualização |
 | Playground | `playground.webp` | Arquivo WebP original enviado pelo usuário; preservado sem edição |
+| Gemma | `gemma.webp` | Logo fornecido pelo usuário (`gemma.jpg`); convertido para WebP para armazenamento local |
+| Piper TTS | `piper-tts.png` | Logo fornecido pelo usuário (`pipertts.png`); preservado em PNG |
+| Kokoro | `kokoro.webp` | Logo fornecido pelo usuário (`kokoro.webp`); armazenado localmente |
+| F5-TTS | `f5-tts.webp` | Logo fornecido pelo usuário (`f5TTS.webp`); fundo preto removido para transparência e contraste no card |
 
 ## Ativos originais externos verificados
 
@@ -27,7 +31,7 @@ Esses dois ativos são carregados diretamente das fontes originais, portanto dep
 
 ## Sem logotipo original confirmado
 
-Piper, eSpeak NG, Kokoro, F5-TTS, GPT-SoVITS e CosyVoice permanecem com iniciais neutras enquanto não houver um ativo original confirmado. Playground agora usa o arquivo original fornecido pelo usuário, sem transformação. Stability AI / Stable Diffusion e PixArt agora usam os arquivos de logo fornecidos pelo usuário.
+eSpeak NG, GPT-SoVITS e CosyVoice permanecem com iniciais neutras enquanto não houver um ativo original confirmado. Gemma, Piper TTS, Kokoro e F5-TTS agora usam os arquivos fornecidos pelo usuário, armazenados localmente. Playground, Stability AI / Stable Diffusion e PixArt também usam seus arquivos fornecidos pelo usuário.
 
 ## Integridade e licenças
 
@@ -38,7 +42,12 @@ Os logotipos e avatares pertencem aos respectivos titulares. Esta documentação
 
 - **Qwen3-TTS 0.6B** usa exclusivamente a chave `qwen-tts` e o ativo `qwen-tts.webp`; não reutilizar o ícone geral Qwen.
 - **DeepSeek** usa exclusivamente o ativo `deepseek.webp` nos cards da própria marca.
-- **Gemma** não recebe o ícone Google/Gemini por associação empresarial; permanece sem imagem própria enquanto não houver ativo oficial confirmado.
+- **Gemma** usa exclusivamente o ativo `gemma.webp` explicitamente fornecido pelo usuário; não reutilizar o ícone Google/Gemini.
 - Não associar ícones por semelhança visual, parentesco empresarial ou conveniência.
 
 Regra obrigatória: não associar por semelhança visual, parentesco empresarial ou conveniência. A chave da marca deve corresponder exatamente ao projeto representado pelo card.
+
+
+## Atualização de ativos enviados em 2026-12-01
+
+Gemma, Piper TTS, Kokoro, F5-TTS e PixArt foram integrados a partir dos arquivos fornecidos pelo usuário nesta atualização. O arquivo F5-TTS teve somente o fundo preto removido para transparência; o símbolo circular escuro foi preservado.

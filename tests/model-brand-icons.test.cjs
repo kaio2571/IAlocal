@@ -23,14 +23,18 @@ for (const [brand, file] of Object.entries({
   bfl: "black-forest-labs.webp",
   stability: "stability.webp",
   pixart: "pixart.webp",
-  playground: "playground.webp"
+  playground: "playground.webp",
+  gemma: "gemma.webp",
+  piper: "piper-tts.png",
+  kokoro: "kokoro.webp",
+  f5: "f5-tts.webp"
 })) {
   assert.equal(iconMap[brand], "../assets/model-brands/" + file,
     brand + " must map to its own supplied brand asset");
   assert.ok(fs.statSync(path.join(root, "assets/model-brands", file)).size > 0,
     brand + " asset must exist and be non-empty");
 }
-assert.equal(iconMap.gemma, "", "Google Gemini must not be misattributed to Gemma");
+assert.equal(iconMap.gemma, "../assets/model-brands/gemma.webp", "Gemma must use the user-supplied Gemma mark");
 
 const mediaStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
 const mediaEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", mediaStart);
@@ -44,6 +48,10 @@ assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(ite
 
 assert.ok(script.includes('qwen: new URL("./model-brands/qwen.webp"'));
 assert.ok(script.includes('"qwen-tts": new URL("./model-brands/qwen-tts.webp"'));
+assert.ok(script.includes('gemma: new URL("./model-brands/gemma.webp"'));
+assert.ok(script.includes('piper: new URL("./model-brands/piper-tts.png"'));
+assert.ok(script.includes('kokoro: new URL("./model-brands/kokoro.webp"'));
+assert.ok(script.includes('f5: new URL("./model-brands/f5-tts.webp"'));
 assert.ok(script.includes('deepseek: new URL("./model-brands/deepseek.webp"'));
 assert.ok(script.includes('bfl: new URL("./model-brands/black-forest-labs.webp"'));
 assert.ok(script.includes('stability: new URL("./model-brands/stability.webp"'));

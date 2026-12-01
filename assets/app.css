@@ -732,6 +732,9 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   width:25px;height:25px;object-fit:contain;background:#fff;border-radius:5px;padding:2px
 }
 .model-store-card.brand-gemma .model-brand-logo{width:25px;height:25px}
+.model-store-card.brand-piper .model-brand-logo{image-rendering:pixelated}
+.model-store-card.brand-f5 .model-brand-mark{background:#fff;border-color:#fff}
+.model-store-card.brand-f5 .model-brand-logo{width:25px;height:25px}
 
 
 /* Store catalog typography: improve legibility at normal desktop zoom */
