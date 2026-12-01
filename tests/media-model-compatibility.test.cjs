@@ -11,56 +11,60 @@ const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8");
 
-assert.match(app, /MODEL_PULL_URL\\s*=\\s*"http:\\/\\/127\\.0\\.0\\.1:47653\\/v1\\/models\\/pull"/);
-assert.match(app, /function setupModelStore\\(/);
+assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
+assert.match(app, /function setupModelStore\(/);
 assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
-assert.equal((app.match(/\\{name:"(?:Piper TTS|eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g)||[]).length,9,"all nine TTS entries must exist");
-assert.equal((app.match(/\\{name:"(?:Stable Diffusion 1\\.5|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\\.0|PixArt-Sigma|Playground v2\\.5|FLUX\\.1 Schnell|FLUX\\.1 Dev|Stable Diffusion 3\\.5 Medium)"/g)||[]).length,9,"all nine image entries must exist");
-assert.match(app, /const downloadUrl="http:\\/\\/127\\.0\\.0\\.1:47653\\/v1\\/models\\/media\\/download"/);
-assert.match(app, /const jobsUrl="http:\\/\\/127\\.0\\.0\\.1:47653\\/v1\\/models\\/media\\/downloads"/);
+assert.equal((app.match(/\{name:"(?:Piper TTS|eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g) || []).length, 9);
+assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium)"/g) || []).length, 9);
+assert.match(app, /const downloadUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/download"/);
+assert.match(app, /const jobsUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/downloads"/);
 assert.match(app, /downloadId:"kokoro-82m"/);
 assert.match(app, /downloadId:"flux-1-dev"/);
 assert.match(store, /mediaDownloadToken/);
 assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
-assert.match(store, /media-model-hardware-0\\.21\\.0/);
-assert.match(store, /media-model-compatibility\\.js/);
-assert.match(agent, /\\/v1\\/models\\/media\\/download/);
-assert.match(agent, /\\/v1\\/models\\/media\\/cancel/);
-
+assert.match(store, /media-model-hardware-0\.21\.0/);
+assert.match(store, /media-model-compatibility\.js/);
+assert.match(agent, /\/v1\/models\/media\/download/);
+assert.match(agent, /\/v1\/models\/media\/cancel/);
 assert.match(store, /ttsModelList/);
 assert.match(store, /imageModelList/);
 assert.match(store, /mediaModelSearch/);
 assert.match(store, /Os botões Baixar modelo transferem snapshots/);
-assert.match(app, /MODEL_FIT_LABELS/);
-assert.match(app, /MODEL_BRAND_ICONS/);
-assert.match(app, /IAlocalMediaCompatibility/);
-assert.match(app, /fetchAgentInventory\\(\\)/);
-const mediaRenderStart = app.indexOf("function setupMediaModelCatalog(){");
-const mediaRenderEnd = app.indexOf("\\nfunction setupLibrary(){", mediaRenderStart);
-assert.ok(mediaRenderStart >= 0 && mediaRenderEnd > mediaRenderStart);
-const mediaRender = app.slice(mediaRenderStart, mediaRenderEnd);
-assert.doesNotMatch(mediaRender, /Ver fonte oficial|media-model-source|target=_blank/);
-assert.match(mediaRender, /fit-"/);
-assert.match(mediaRender, /model-brand-logo/);
-assert.match(mediaRender, /evaluateModelFit/);
-assert.match(mediaRender, /updateHardwareSummary/);
+
+const mediaStart = app.indexOf("function setupMediaModelCatalog(){");
+const mediaEnd = app.indexOf("\nfunction setupLibrary(){", mediaStart);
+assert.ok(mediaStart >= 0 && mediaEnd > mediaStart, "media store renderer must exist");
+const mediaRenderer = app.slice(mediaStart, mediaEnd);
+assert.doesNotMatch(mediaRenderer, /Ver fonte oficial|media-model-source|target=_blank/);
+assert.match(mediaRenderer, /fit-/);
+assert.match(mediaRenderer, /model-brand-logo/);
+assert.match(mediaRenderer, /evaluateModelFit/);
+assert.match(mediaRenderer, /fetchAgentInventory\(\)/);
+assert.match(mediaRenderer, /updateHardwareSummary/);
 
 const catalogStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
-const catalogEnd = app.indexOf("\\nfunction setupMediaModelCatalog(){", catalogStart);
+const catalogEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", catalogStart);
 const catalogCode = app.slice(catalogStart, catalogEnd).replace("const MEDIA_MODEL_CATALOG=", "return ");
 const catalog = new Function(catalogCode)();
 for (const category of ["tts", "image"]) {
   for (const item of catalog[category]) {
     assert.ok(item.brand, item.name + " must have a brand icon");
-    assert.ok(item.requirements && item.requirements.ramGb > 0, item.name + " must have resource estimates");
+    assert.ok(item.requirements && item.requirements.ramGb > 0, item.name + " must have memory estimates");
     assert.ok(item.license, item.name + " must retain license metadata");
   }
 }
 assert.equal(catalog.tts.length, 9);
 assert.equal(catalog.image.length, 9);
+for (const icon of [
+  "piper.svg", "espeak.svg", "kokoro.svg", "coqui.svg", "f5.svg",
+  "gpt-sovits.svg", "cosyvoice.svg", "fishaudio.svg", "stability.svg",
+  "pixart.svg", "playground.svg", "black-forest-labs.svg"
+]) {
+  assert.ok(fs.existsSync(path.join(root, "assets", "model-brands", icon)), "missing local brand icon " + icon);
+}
 
 const gib = 1024 ** 3;
 const amdHost = compatibility.normalizeHardware({
@@ -69,22 +73,33 @@ const amdHost = compatibility.normalizeHardware({
 });
 assert.equal(amdHost.gpuVendor, "AMD");
 assert.equal(amdHost.vramGb, 8);
-assert.equal(compatibility.evaluateModelFit({vramGb:0,ramGb:1,cpuFallback:true},amdHost).fit,"green");
-assert.equal(compatibility.evaluateModelFit({vramGb:4,ramGb:8,cpuFallback:false,amdBackendUnverified:true},amdHost).fit,"yellow",
-  "AMD backend uncertainty must not be labeled as a confirmed comfortable run");
-assert.equal(compatibility.evaluateModelFit({vramGb:16,ramGb:22,cpuFallback:false},amdHost).fit,"red");
-assert.equal(compatibility.evaluateModelFit({vramGb:2,ramGb:3,cpuFallback:false},compatibility.normalizeHardware(null)).fit,"unknown");
-const cpuHost=compatibility.normalizeHardware({memory:{total_bytes:16*gib,available_bytes:10*gib},gpus:[]});
-assert.equal(compatibility.evaluateModelFit({vramGb:0,ramGb:1,cpuFallback:true},cpuHost).fit,"green");
-assert.match(compatibility.describeHardware(amdHost),/Radeon RX 5700 XT/);
+assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, amdHost).fit, "green");
+assert.equal(compatibility.evaluateModelFit({ vramGb: 4, ramGb: 8, cpuFallback: false, amdBackendUnverified: true }, amdHost).fit, "yellow",
+  "unverified AMD backend must not be labeled as a comfortable confirmed run");
+assert.equal(compatibility.evaluateModelFit({ vramGb: 16, ramGb: 22, cpuFallback: false }, amdHost).fit, "red");
+assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).fit, "unknown");
 
-assert.match(app, /function setupLibrary\\(/);
-assert.match(app, /indexedDB\\.open\\(GENERATED_LIBRARY_DB,1\\)/);
-assert.match(app, /await saveGeneratedFilesToLibrary\\(files,activeConversation,assistant\\.generatedAt\\)/);
-assert.match(app, /normalized\\.generatedAt=Number\\(item\\.generatedAt\\)/);
+const cpuHost = compatibility.normalizeHardware({
+  memory: { total_bytes: 16 * gib, available_bytes: 10 * gib }, gpus: []
+});
+assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, cpuHost).fit, "green");
+assert.match(compatibility.describeHardware(amdHost), /Radeon RX 5700 XT/);
+const ampleHost = compatibility.normalizeHardware({
+  memory: { total_bytes: 64 * gib, available_bytes: 52 * gib },
+  gpus: [{ name: "Large GPU", vendor: "NVIDIA", vram_bytes: 24 * gib }]
+});
+assert.equal(compatibility.evaluateModelFit({vramGb:16,ramGb:22,cpuFallback:false},ampleHost).fit,"green");
+
+assert.match(app, /MODEL_FIT_LABELS/);
+assert.match(app, /MODEL_BRAND_ICONS/);
+assert.match(app, /IAlocalMediaCompatibility/);
+assert.match(app, /function setupLibrary\(/);
+assert.match(app, /indexedDB\.open\(GENERATED_LIBRARY_DB,1\)/);
+assert.match(app, /await saveGeneratedFilesToLibrary\(files,activeConversation,assistant\.generatedAt\)/);
+assert.match(app, /normalized\.generatedAt=Number\(item\.generatedAt\)/);
 assert.match(agent, /def validate_ollama_model_name/);
 assert.match(agent, /def ollama_pull_model/);
-assert.match(agent, /"\\/v1\\/models\\/pull"/);
+assert.match(agent, /"\/v1\/models\/pull"/);
 for (const id of ["modelStoreList", "modelStoreCustomForm", "modelPullProgress"]) {
   assert.ok(store.includes('id="' + id + '"'), "store page must contain " + id);
 }
@@ -97,4 +112,4 @@ for (const file of ["index.html", "pages/chat.html", "pages/models.html", "pages
   assert.match(html, /data-page-link="library"/, file + " must link to the generated library");
 }
 
-console.log("Model store, media compatibility and generated-file library tests passed.");
+console.log("Media model hardware compatibility and store regression tests passed.");

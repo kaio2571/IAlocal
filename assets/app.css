@@ -806,3 +806,30 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .media-model-actions .model-store-install{width:100%}
   #mediaDownloadToken{max-width:none}
 }
+
+/* Media model cards reuse the Ollama fit colors and the same brand mark geometry. */
+.model-store-card.fit-unknown{--fit:#9ca3af;--fit-soft:rgba(156,163,175,.07);--fit-border:rgba(156,163,175,.3)}
+.model-store-card.brand-piper{--brand:#58d69b}
+.model-store-card.brand-espeak{--brand:#64c6f0}
+.model-store-card.brand-kokoro{--brand:#f18ac8}
+.model-store-card.brand-coqui{--brand:#58d4ce}
+.model-store-card.brand-f5{--brand:#eeb45a}
+.model-store-card.brand-gpt-sovits{--brand:#ae94f5}
+.model-store-card.brand-cosyvoice{--brand:#efb66c}
+.model-store-card.brand-fishaudio{--brand:#69b9f0}
+.model-store-card.brand-stability{--brand:#73d1db}
+.model-store-card.brand-pixart{--brand:#b69af7}
+.model-store-card.brand-playground{--brand:#7fc4ef}
+.model-store-card.brand-bfl{--brand:#c3c6d1}
+.media-hardware-profile{margin:8px 0 12px;padding:9px 11px;border:1px solid #303030;border-radius:5px;background:#0b0b0b;color:#bfc3c9;font-size:.68rem;line-height:1.55}
+.media-model-card .model-store-identity{flex:1}
+.media-model-card .model-brand-mark{width:32px;height:32px;flex:0 0 32px;padding:2px}
+.media-model-card .model-brand-logo{width:27px;height:27px;object-fit:contain}
+.media-model-card .model-store-fit{flex:0 0 auto}
+.media-model-card .model-store-fit-reason{color:var(--fit)!important}
+.media-model-card .media-model-actions{width:100%}
+.media-model-card .media-model-actions .model-store-install{align-self:flex-start}
+@media(max-width:760px){
+  .media-hardware-profile{font-size:.64rem}
+  .media-model-card .model-store-card-top{align-items:flex-start}
+}

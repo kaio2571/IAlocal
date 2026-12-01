@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=media-model-downloads-0.20.0">
+<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=media-model-hardware-0.21.0">
 </head><body data-page="store">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -47,7 +47,7 @@
 </section>
 
 
-<section class="panel media-catalog-search"><div class="panel-heading"><div><h2>Modelos especializados</h2><p class="panel-description">Pesquise nas bibliotecas de voz e geração de imagens.</p></div></div><input id="mediaModelSearch" type="search" placeholder="Buscar modelo, família ou capacidade…" autocomplete="off"></section>
+<section class="panel media-catalog-search"><div class="panel-heading"><div><h2>Modelos especializados</h2><p class="panel-description">Compatibilidade recalculada com a RAM e a GPU detectadas neste computador.</p></div></div><div id="mediaHardwareProfile" class="media-hardware-profile" role="status" aria-live="polite">Consultando o hardware local…</div><input id="mediaModelSearch" type="search" placeholder="Buscar modelo, família ou capacidade…" autocomplete="off"></section>
 <section class="panel media-download-panel">
 <div class="panel-heading"><div><h2>Downloads especializados</h2><p class="panel-description">Baixe snapshots de modelos aprovados para o workspace local, sem instalar dependências de execução.</p></div><span class="section-meta">Hugging Face Hub</span></div>
 <label class="media-token-label" for="mediaDownloadToken">Token Hugging Face (opcional; necessário para repositórios gated)</label>
@@ -64,9 +64,10 @@
 <div class="panel-heading"><div><h2>Catálogo de imagens</h2><p class="panel-description">9 modelos para geração visual, de opções leves a modelos experimentais de alta exigência.</p></div><span class="section-meta">9 opções</span></div>
 <div id="imageModelList" class="model-store-grid media-model-grid"></div>
 </section>
-<div class="model-fit-guide media-catalog-notice"><div class="model-fit-guide-head"><strong>Instalação e compatibilidade</strong><span>Catálogo de referência</span></div><p class="model-fit-profile">Os botões Baixar modelo transferem snapshots dos repositórios Hugging Face autorizados para Models/Downloads/{TTS,Image}; o registro de download é gravado em Models/Registry. Isso não instala executores, bibliotecas de inferência ou ativa os pesos. Piper exige seleção de uma voz específica e eSpeak NG é distribuído como software, por isso permanecem com link para a fonte. Revise as licenças e o tamanho antes de cada download. A compatibilidade de execução na RX 5700 XT ainda precisa de testes locais.</p></div>
+<div class="model-fit-guide media-catalog-notice"><div class="model-fit-guide-head"><strong>Instalação e compatibilidade</strong><span>Catálogo de referência</span></div><p class="model-fit-profile">Os botões Baixar modelo transferem snapshots dos repositórios Hugging Face autorizados para Models/Downloads/{TTS,Image}; o registro de download é gravado em Models/Registry. Isso não instala executores, bibliotecas de inferência ou ativa os pesos. Piper exige seleção de uma voz específica e eSpeak NG é distribuído como software, por isso não recebem botão de download de pesos. Revise as licenças e o tamanho antes de cada download. Os estados verde, amarelo e vermelho cruzam os requisitos estimados de RAM/VRAM de cada modelo com o hardware atual. Eles são uma triagem de memória, não uma garantia de execução: backend, driver, quantização, resolução e contexto ainda precisam ser validados no executor.</p></div>
 
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=media-model-catalog-0.19.0" defer></script>
+<script src="../assets/media-model-compatibility.js?v=media-model-hardware-0.21.0"></script>
+<script src="../assets/app.js?v=media-model-hardware-0.21.0" defer></script>
 </body></html>

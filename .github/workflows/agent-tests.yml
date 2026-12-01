@@ -37,6 +37,8 @@ jobs:
         run: node tests/chat-history.test.cjs
       - name: Test model store and generated-file library
         run: node tests/model-store-library.test.cjs
+      - name: Test media model hardware compatibility
+        run: node tests/media-model-compatibility.test.cjs
       - name: Compile agent
         run: python -m py_compile agent/ialocal_agent.py
       - name: Run unit and security tests
