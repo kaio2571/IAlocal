@@ -431,8 +431,6 @@ class UniversalModelCatalog:
                         seen += 1
                         page_inserted += result == "inserted"
                         page_updated += result == "updated"
-                        if max_records and seen >= max_records:
-                            break
                     inserted += page_inserted
                     updated += page_updated
                     offset += len(payload)
@@ -488,8 +486,6 @@ class UniversalModelCatalog:
                         seen += 1
                         page_inserted += result == "inserted"
                         page_updated += result == "updated"
-                        if max_records and seen >= max_records:
-                            break
                     inserted += page_inserted
                     updated += page_updated
                     metadata = payload.get("metadata") or {}
