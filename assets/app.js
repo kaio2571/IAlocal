@@ -2475,6 +2475,59 @@ function setupModelStore(){
   refresh?.addEventListener("click",refreshInstalled);
   render();refreshInstalled();
 }
+
+const MEDIA_MODEL_CATALOG={
+tts:[
+{name:"Piper TTS",family:"Piper",level:"Básico",task:"Síntese local leve",description:"Motor neural de fala com foco em baixa latência e baixo consumo.",fit:"Leve · CPU",source:"https://github.com/rhasspy/piper",license:"Verificar licença do motor e de cada voz"},
+{name:"eSpeak NG",family:"eSpeak NG",level:"Básico",task:"Fallback multilíngue",description:"Motor compacto; voz mais robótica, útil como fallback e em sistemas limitados.",fit:"Muito leve · CPU",source:"https://github.com/espeak-ng/espeak-ng",license:"GPL-3.0 para o motor; conferir componentes"},
+{name:"Kokoro TTS",family:"Kokoro · 82M",level:"Básico",task:"Voz natural compacta",description:"Modelo compacto com boa relação entre naturalidade e custo computacional.",fit:"Leve–moderado · validar backend",source:"https://github.com/hexgrad/kokoro",license:"Verificar licença dos pesos e dependências"},
+{name:"XTTS-v2",family:"Coqui TTS",level:"Intermediário",task:"Clonagem multilíngue",description:"Síntese multilíngue e clonagem por amostra de referência; usar somente vozes com autorização.",fit:"Pesado · validar AMD",source:"https://github.com/idiap/coqui-ai-TTS",license:"Coqui Public Model License para XTTS-v2"},
+{name:"F5-TTS",family:"F5-TTS",level:"Intermediário",task:"Zero-shot e prosódia",description:"Síntese com referência vocal e prosódia expressiva; runtime e dependências próprios.",fit:"Pesado · validar AMD",source:"https://github.com/SWivid/F5-TTS",license:"Revisar termos do código e dos pesos"},
+{name:"GPT-SoVITS",family:"GPT-SoVITS",level:"Intermediário",task:"Voz personalizada",description:"Pipeline de síntese e adaptação de identidade vocal com dados de áudio.",fit:"Pesado · validar AMD",source:"https://github.com/RVC-Boss/GPT-SoVITS",license:"Revisar licença do código, pesos e datasets"},
+{name:"Qwen3-TTS 0.6B",family:"Qwen3-TTS",level:"Avançado",task:"Clonagem e design de voz",description:"Família multilíngue com clonagem e criação de voz guiada por descrição; candidato prioritário para avaliação.",fit:"Experimental · validar AMD",source:"https://github.com/QwenLM/Qwen3-TTS",license:"Revisar licença de cada variante e pesos"},
+{name:"CosyVoice 3",family:"CosyVoice",level:"Avançado",task:"Streaming e estilo",description:"Síntese expressiva, clonagem e arquitetura voltada à geração em streaming.",fit:"Pesado · validar AMD",source:"https://github.com/FunAudioLLM/CosyVoice",license:"Revisar licença de cada checkpoint"},
+{name:"Fish Speech S2 Pro",family:"Fish Speech",level:"Avançado",task:"Expressividade vocal",description:"Projeto de síntese expressiva e clonagem; conferir especificamente a variante S2 Pro e seus pesos.",fit:"Muito pesado · experimental",source:"https://github.com/fishaudio/fish-speech",license:"Revisar licença comercial e dos pesos"}
+],
+image:[
+{name:"Stable Diffusion 1.5",family:"Stable Diffusion",level:"Básico",task:"Geração geral e LoRA",description:"Modelo difundido, com ampla oferta de checkpoints, LoRAs e ferramentas auxiliares.",fit:"Mais viável · validar AMD",source:"https://huggingface.co/runwayml/stable-diffusion-v1-5",license:"CreativeML Open RAIL-M; revisar derivados"},
+{name:"SDXL Turbo",family:"SDXL Turbo",level:"Básico",task:"Prototipagem rápida",description:"Variante destilada para geração em poucas etapas; qualidade depende da configuração.",fit:"No limite · otimização",source:"https://huggingface.co/stabilityai/sdxl-turbo",license:"Conferir licença Stability AI vigente"},
+{name:"PixArt-Alpha",family:"PixArt",level:"Básico",task:"Diffusion Transformer",description:"Arquitetura alternativa compacta para geração condicionada por texto.",fit:"Experimental · validar AMD",source:"https://github.com/PixArt-alpha/PixArt-alpha",license:"Verificar licença do código e checkpoint"},
+{name:"Stable Diffusion XL 1.0",family:"SDXL",level:"Intermediário",task:"Alta resolução e controle",description:"Modelo versátil com ecossistema de ControlNet, LoRA e inpainting.",fit:"Pesado · possível offload",source:"https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0",license:"CreativeML Open RAIL++-M"},
+{name:"PixArt-Sigma",family:"PixArt-Sigma",level:"Intermediário",task:"Alta resolução",description:"Evolução da família PixArt para geração detalhada e resoluções maiores.",fit:"Pesado · possível offload",source:"https://github.com/PixArt-alpha/PixArt-sigma",license:"Verificar licença do código e checkpoint"},
+{name:"Playground v2.5",family:"Playground",level:"Intermediário",task:"Estética e ilustração",description:"Modelo orientado à qualidade estética e composições artísticas.",fit:"Pesado · possível offload",source:"https://huggingface.co/playgroundai/playground-v2.5-1024px-aesthetic",license:"Conferir licença Playground vigente"},
+{name:"FLUX.1 Schnell",family:"FLUX.1",level:"Avançado",task:"Geração em poucas etapas",description:"Modelo de alta qualidade com geração em quatro etapas; exige gestão de memória.",fit:"Muito pesado · experimental",source:"https://huggingface.co/black-forest-labs/FLUX.1-schnell",license:"Apache-2.0 para Schnell; revisar componentes"},
+{name:"FLUX.1 Dev",family:"FLUX.1",level:"Avançado",task:"Composição e detalhamento",description:"Modelo de alta fidelidade para experimentação; não é indicado como primeira opção neste hardware.",fit:"Não recomendado · 8 GB VRAM",source:"https://huggingface.co/black-forest-labs/FLUX.1-dev",license:"FLUX.1-dev Non-Commercial License"},
+{name:"Stable Diffusion 3.5 Medium",family:"Stable Diffusion 3.5",level:"Avançado",task:"Composição moderna",description:"Modelo de 2,5B parâmetros com maior exigência de memória e dependências.",fit:"Não recomendado · 8 GB VRAM",source:"https://huggingface.co/stabilityai/stable-diffusion-3.5-medium",license:"Conferir Stability AI Community License"}
+]};
+function setupMediaModelCatalog(){
+const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList")};
+if(!targets.tts||!targets.image)return;
+function render(){
+const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
+for(const [kind,target] of Object.entries(targets)){
+const models=MEDIA_MODEL_CATALOG[kind].filter(item=>(item.name+" "+item.family+" "+item.level+" "+item.task+" "+item.description+" "+item.fit).toLocaleLowerCase("pt-BR").includes(query));
+target.replaceChildren();
+if(!models.length){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum item corresponde à busca.";target.appendChild(empty);continue;}
+for(const item of models){
+const card=document.createElement("article");card.className="model-store-card media-model-card";
+const top=document.createElement("div");top.className="model-store-card-top";
+const identity=document.createElement("div");identity.className="model-store-title-wrap";
+const title=document.createElement("strong");title.textContent=item.name;
+const family=document.createElement("span");family.className="model-store-family";family.textContent=item.family+" · "+item.task;
+identity.append(title,family);
+const level=document.createElement("span");level.className="model-store-fit media-model-level";level.textContent=item.level;top.append(identity,level);
+const desc=document.createElement("p");desc.textContent=item.description;
+const meta=document.createElement("div");meta.className="model-store-meta";
+const fit=document.createElement("span");fit.textContent="Zyphon: "+item.fit;
+const license=document.createElement("span");license.textContent="Licença: "+item.license;meta.append(fit,license);
+const action=document.createElement("a");action.className="model-store-install media-model-source";action.href=item.source;action.target="_blank";action.rel="noopener noreferrer";action.textContent="Ver fonte oficial";
+card.append(top,desc,meta,action);target.appendChild(card);
+}
+}
+}
+search?.addEventListener("input",render);render();
+}
+
 function setupLibrary(){
   const list=$("generatedLibraryList"),search=$("generatedLibrarySearch"),filter=$("generatedLibraryFilter");
   const count=$("generatedLibraryCount"),notice=$("generatedLibraryNotice"),clear=$("generatedLibraryClear");
@@ -2539,7 +2592,7 @@ function initialize(){
   document.title="IAlocal — "+title[0];
   setupSidebar();setupCopyButton();
   if(page==="setup"){setupSetupPage();return;}
-  if(page==="store"){setupModelStore();return;}
+  if(page==="store"){setupModelStore();setupMediaModelCatalog();return;}
   if(page==="library"){setupLibrary();return;}
   if(page==="chat"){setupChat();return;}
   const payload=getInventory();

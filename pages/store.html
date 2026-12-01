@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=model-type-0.18.2">
+<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=media-model-catalog-0.19.0">
 </head><body data-page="store">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -46,7 +46,19 @@
   <p class="note">Catálogo completo e tags disponíveis: <a href="https://ollama.com/library" target="_blank" rel="noopener">biblioteca oficial do Ollama</a>. Os identificadores precisam corresponder a uma tag publicada.</p>
 </section>
 
+
+<section class="panel media-catalog-search"><div class="panel-heading"><div><h2>Modelos especializados</h2><p class="panel-description">Pesquise nas bibliotecas de voz e geração de imagens.</p></div></div><input id="mediaModelSearch" type="search" placeholder="Buscar modelo, família ou capacidade…" autocomplete="off"></section>
+<section class="panel media-catalog-panel">
+<div class="panel-heading"><div><h2>Catálogo de voz · TTS</h2><p class="panel-description">9 projetos de síntese de voz, organizados por complexidade e custo estimado.</p></div><span class="section-meta">9 opções</span></div>
+<div id="ttsModelList" class="model-store-grid media-model-grid"></div>
+</section>
+<section class="panel media-catalog-panel">
+<div class="panel-heading"><div><h2>Catálogo de imagens</h2><p class="panel-description">9 modelos para geração visual, de opções leves a modelos experimentais de alta exigência.</p></div><span class="section-meta">9 opções</span></div>
+<div id="imageModelList" class="model-store-grid media-model-grid"></div>
+</section>
+<div class="model-fit-guide media-catalog-notice"><div class="model-fit-guide-head"><strong>Instalação e compatibilidade</strong><span>Catálogo de referência</span></div><p class="model-fit-profile">Estes 18 itens são entradas de catálogo com links para as fontes oficiais. Ainda não são instaláveis pelo fluxo Ollama: cada família exige executor, dependências, formato de pesos e procedimento de instalação próprios. As estimativas para RX 5700 XT 8 GB, 16 GB RAM e i5-12400F são preliminares; o backend AMD e o consumo real precisam ser medidos antes de liberar instalação automática. Confira a licença do código, dos pesos, das vozes e dos datasets antes de uso ou redistribuição.</p></div>
+
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=model-type-0.18.2" defer></script>
+<script src="../assets/app.js?v=media-model-catalog-0.19.0" defer></script>
 </body></html>

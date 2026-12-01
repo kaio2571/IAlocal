@@ -766,3 +766,14 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-speech-button:focus-visible{outline:2px solid #8ab4f8;outline-offset:2px}
 .chat-speech-button:disabled{opacity:.55;cursor:wait}
 @media(max-width:560px){.chat-speech-button{min-height:36px;padding:7px 11px}}
+
+
+/* Media model catalogs: metadata-only entries until dedicated executors are available. */
+.media-catalog-panel{margin-top:14px}
+.media-model-grid{margin-top:12px}
+.media-model-card{min-height:205px}
+.media-model-card .model-store-meta{display:grid;grid-template-columns:1fr;justify-content:start;gap:5px;line-height:1.5}
+.media-model-card .model-store-meta span{overflow-wrap:anywhere}
+.media-model-source{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;margin-top:auto}
+.media-catalog-notice{margin-top:14px}
+@media(max-width:760px){.media-model-card{min-height:0}.media-model-card .model-store-meta{flex-direction:column}}

@@ -13,6 +13,16 @@ const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8"
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
 assert.match(app, /MODEL_STORE_CATALOG/);
+assert.match(app, /MEDIA_MODEL_CATALOG/);
+assert.match(app, /setupMediaModelCatalog/);
+assert.equal((app.match(/\{name:"(?:Piper TTS|eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g)||[]).length,9,"all nine TTS entries must exist");
+assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium)"/g)||[]).length,9,"all nine image entries must exist");
+assert.match(app, /Ver fonte oficial/);
+assert.match(store, /ttsModelList/);
+assert.match(store, /imageModelList/);
+assert.match(store, /mediaModelSearch/);
+assert.match(store, /media-model-catalog-0\.19\.0/);
+assert.match(store, /não são instaláveis pelo fluxo Ollama/);
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
 assert.match(app, /MODEL_FAMILY_BRANDS/);
