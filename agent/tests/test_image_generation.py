@@ -73,8 +73,7 @@ class ImageGenerationTests(unittest.TestCase):
 
     def test_generate_builds_diffusers_workflow(self):
         manager = image_generation.ImageGenerationManager()
-        with mock.patch.object(manager, "models", return_value={"checkpoints": []}), \\
-             mock.patch.object(manager, "_json", return_value={"prompt_id": "d" * 32}) as request:
+        with mock.patch.object(manager, "models", return_value={"checkpoints": []}) as _models, mock.patch.object(manager, "_json", return_value={"prompt_id": "d" * 32}) as request:
             manager.generate({"prompt": "test", "model_type": "diffusers", "model": "sdxl-base"})
         workflow = request.call_args.args[1]["prompt"]
         self.assertEqual(workflow["1"]["class_type"], "DiffusersLoader")
