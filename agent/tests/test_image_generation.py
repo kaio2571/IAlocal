@@ -71,6 +71,21 @@ class ImageGenerationTests(unittest.TestCase):
                 with self.subTest(payload=payload), self.assertRaises(ValueError):
                     manager.generate(payload)
 
+    def test_generate_builds_diffusers_workflow(self):
+        manager = image_generation.ImageGenerationManager()
+        with mock.patch.object(manager, "models", return_value={"checkpoints": []}), \\
+             mock.patch.object(manager, "_json", return_value={"prompt_id": "d" * 32}) as request:
+            manager.generate({"prompt": "test", "model_type": "diffusers", "model": "sdxl-base"})
+        workflow = request.call_args.args[1]["prompt"]
+        self.assertEqual(workflow["1"]["class_type"], "DiffusersLoader")
+        self.assertEqual(workflow["1"]["inputs"]["model_path"], "sdxl-base")
+
+    def test_generate_rejects_unsafe_diffusers_model_name(self):
+        manager = image_generation.ImageGenerationManager()
+        for name in ("../escape", "/tmp/model", "model/name"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "invalid_diffusers_model"):
+                manager.generate({"prompt": "test", "model_type": "diffusers", "model": name})
+
     def test_history_extracts_only_safe_output_images(self):
         manager = image_generation.ImageGenerationManager()
         prompt_id = "b" * 32
