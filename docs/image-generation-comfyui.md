@@ -1,0 +1,42 @@
+# Geração local de imagens via ComfyUI
+
+**Estado:** integração inicial implementada na branch `feat/comfyui-image-generation`. A validação no hardware do usuário permanece pendente.
+
+## Arquitetura
+
+- O IAlocal Agent continua vinculado exclusivamente a `127.0.0.1:47653`.
+- O adaptador `agent/image_generation.py` conversa com a API HTTP do ComfyUI em `127.0.0.1:8188`.
+- O endereço do backend pode ser configurado por `IALOCAL_COMFYUI_URL`, mas o adaptador rejeita hosts que não sejam loopback.
+- O adaptador usa somente a biblioteca padrão Python; não instala PyTorch, Diffusers ou ComfyUI no ambiente do Agent.
+- A interface `pages/image-studio.html` permite selecionar um checkpoint, configurar prompt, dimensões, steps, CFG e seed.
+- Os resultados são servidos pelo Agent como bytes de imagem, sem expor diretamente o endpoint do ComfyUI ao navegador.
+
+## API local
+
+- `GET /v1/images/status` — disponibilidade do ComfyUI.
+- `GET /v1/images/models` — checkpoints listados pelo ComfyUI.
+- `POST /v1/images/generate` — enfileira um workflow padrão de checkpoint.
+- `GET /v1/images/history/{prompt_id}` — estado e imagens de uma geração.
+- `GET /v1/images/view?filename=...` — proxy restrito para imagens de saída.
+
+Todas as rotas usam a validação de host, Origin e `X-IAlocal-Client` já aplicada pelo Agent.
+
+## Workflow inicial suportado
+
+`CheckpointLoaderSimple → CLIPTextEncode (positivo/negativo) → EmptyLatentImage → KSampler → VAEDecode → SaveImage`.
+
+O adaptador valida prompt, checkpoint, dimensões múltiplas de 64 (256–1536), steps (1–50), CFG (1–20), seed e nomes de arquivos. Só aceita checkpoint que o próprio ComfyUI anuncia pela rota `/models/checkpoints`. Imagens retornadas são limitadas a 20 MiB e apenas ao tipo `output`.
+
+## Limitações explícitas
+
+1. O ComfyUI precisa ser instalado e iniciado separadamente pelo usuário. Esta alteração não baixa nem executa código do ComfyUI.
+2. A integração inicial usa checkpoints reconhecidos pelo ComfyUI. Snapshots Diffusers do catálogo `Models/Downloads/Image` não são ativados nem convertidos automaticamente.
+3. Workflows FLUX, SDXL Diffusers, PixArt e outros que exigem loaders especializados ainda precisam de templates específicos e validação por modelo.
+4. Nenhuma compatibilidade de ROCm/Vulkan ou execução na Radeon RX 5700 XT é presumida. O resultado depende da instalação e do backend configurado no ComfyUI.
+5. A API local não substitui os controles de segurança do ComfyUI; mantenha o serviço restrito a loopback.
+
+## Validação necessária
+
+- CI: sintaxe do Agent/instalador e testes unitários do adaptador.
+- Host Arch Linux: confirmar descoberta de checkpoint, geração real, saída PNG, memória máxima, VRAM, tempo de geração e recuperação após falha.
+- Testar ao menos um checkpoint SD 1.5 e um SDXL, separadamente; não extrapolar resultados entre famílias.
