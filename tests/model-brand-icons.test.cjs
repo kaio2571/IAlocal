@@ -50,7 +50,11 @@ assert.equal(qwenTts?.brand, "qwen-tts", "Qwen3-TTS must use its distinct Qwen T
 assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(item => item.name),
   ["FLUX.1 Schnell", "FLUX.1 Dev"], "BFL mark must remain exclusive to FLUX cards");
 
-const providerMapSource = app.slice(150276, 150849)
+const providerMapStart = app.indexOf("const MODEL_PROVIDER_ICON_FILES=");
+const providerMapEnd = app.indexOf("const MODEL_BRAND_MONOGRAMS=", providerMapStart);
+assert.ok(providerMapStart >= 0 && providerMapEnd > providerMapStart,
+  "canonical provider icon map must exist");
+const providerMapSource = app.slice(providerMapStart, providerMapEnd)
   .replace("const MODEL_PROVIDER_ICON_FILES=", "").trim().replace(/;$/, "");
 const providerMap = new Function("return (" + providerMapSource + ");")();
 for (const [brand, file] of Object.entries({
