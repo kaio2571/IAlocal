@@ -22,6 +22,8 @@ assert.ok(app.includes('const base="http://127.0.0.1:47653/v1/catalog"'));
 assert.ok(app.includes('request("/scan"'));
 assert.ok(app.includes('request("/models?"'));
 assert.ok(store.includes('id="universalCatalogScan"'));
+const mediaNoticeIndex = store.indexOf('class="model-fit-guide media-catalog-notice"');
+const storeFooterIndex = store.indexOf("<footer>");
 const bottomAccordionsIndex = store.indexOf('class="store-bottom-accordions"');
 const ollamaAccordionIndex = store.indexOf('id="modelStoreCustomAccordion"');
 const specializedAccordionIndex = store.indexOf('id="mediaDownloadsAccordion"');
@@ -46,8 +48,6 @@ assert.ok(app.includes("if(downloadsAccordion)downloadsAccordion.open=true"),
   "starting or recovering a specialized download should reveal its progress panel");
 assert.ok(app.includes("downloadsSummaryCount.textContent"),
   "specialized download status should be reflected in its collapsed summary");
-const mediaNoticeIndex = store.indexOf('class="model-fit-guide media-catalog-notice"');
-const storeFooterIndex = store.indexOf("<footer>");
 assert.ok(universalAccordionIndex > mediaNoticeIndex && universalAccordionIndex < storeFooterIndex,
   "the universal catalog must appear after specialized catalogs at the bottom of the store");
 assert.ok(store.includes('<details id="universalCatalogAccordion"'),
