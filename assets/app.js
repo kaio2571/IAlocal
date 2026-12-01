@@ -2657,11 +2657,12 @@ try{
 const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface","civitai"],max_records:0})});
 if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
 else setStatus("Extração iniciada. O catálogo será atualizado em segundo plano; os pesos dos modelos não serão baixados.");
-let current;
+let current,statusFailures=0;
 while(true){
 await new Promise(resolve=>window.setTimeout(resolve,2500));
 current=await refreshStatus();
-if(!current)continue;
+if(!current){statusFailures++;if(statusFailures>=4)break;continue;}
+statusFailures=0;
 if(!current.active_job)break;
 setStatus("Extraindo metadados… os registros são persistidos a cada página. "+(current.models||0).toLocaleString("pt-BR")+" modelos já disponíveis.");
 }
