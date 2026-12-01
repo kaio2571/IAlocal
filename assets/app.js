@@ -2658,18 +2658,44 @@ card.append(top,desc,meta,reason,actions);target.appendChild(card);
 }
 }
 }
-search?.addEventListener("input",render);updateHardwareSummary();render();
-(async()=>{
+search?.addEventListener("input",render);
+let hardwareRefreshTimer=null,hardwareRequestInFlight=false,lastHardwareSuccess=0;
+async function refreshHardware(){
+if(hardwareRequestInFlight)return;
+hardwareRequestInFlight=true;
 try{
-const inventory=await fetchAgentInventory();
-if(inventory&&inventory.hardware){
+const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),5000);
+let inventory;
+try{
+const response=await fetch("http://127.0.0.1:47653/v1/hardware",{
+method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback",signal:controller.signal
+});
+if(!response.ok)throw new Error("HTTP "+response.status);
+inventory=await response.json();
+}finally{clearTimeout(timeout);}
+if(!inventory||!inventory.hardware||!inventory.hardware.memory)throw new Error("invalid_hardware_payload");
 hardwareProfile=compatibility.normalizeHardware(inventory.hardware);
-updateHardwareSummary();render();
-}
+lastHardwareSuccess=Date.now();
+updateHardwareSummary();
+if(hardwareSummary)hardwareSummary.textContent+=" · Atualizado às "+new Date(lastHardwareSuccess).toLocaleTimeString("pt-BR");
+render();
 }catch{
-updateHardwareSummary();render();
+hardwareProfile=compatibility.normalizeHardware(null);
+updateHardwareSummary();
+if(hardwareSummary)hardwareSummary.textContent="Hardware não atualizado · verifique se o IAlocal Agent está ativo.";
+render();
+}finally{hardwareRequestInFlight=false;}
 }
-})();
+function startHardwareMonitoring(){
+if(hardwareRefreshTimer!==null)clearInterval(hardwareRefreshTimer);
+refreshHardware();
+hardwareRefreshTimer=setInterval(()=>{
+if(document.visibilityState==="visible")refreshHardware();
+},10000);
+}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")refreshHardware();});
+startHardwareMonitoring();
 (async()=>{
 try{
 const response=await fetch(jobsUrl,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
