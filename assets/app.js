@@ -2566,6 +2566,8 @@ async function startScan(){
  }
  scanPolling=true;
  setScanBusy(true);
+ progressWasShown=true;
+ renderScanProgress({active_job:{status:"queued",max_records:maxRecords,progress:{records_seen:0}}});
  try{
   const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface"],max_records:maxRecords})});
   if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
@@ -2573,6 +2575,8 @@ async function startScan(){
   const current=await refreshStatus();
   if(current?.active_job)await monitorScan(current);
  }catch(error){
+  if(progressPanel)progressPanel.hidden=true;
+  progressWasShown=false;
   setStatus("Não foi possível iniciar a extração: "+(error.message||"erro desconhecido"),"error");
  }finally{
   scanPolling=false;
