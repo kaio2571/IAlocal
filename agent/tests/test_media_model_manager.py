@@ -139,7 +139,9 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             self.assertEqual(result["status"], "completed")
             self.assertTrue(receipt.is_file())
             self.assertEqual(json.loads(receipt.read_text(encoding="utf-8"))["status"], "downloaded")
-            self.assertFalse(json.loads(receipt.read_text(encoding="utf-8"))["activated"])
+            saved_receipt = json.loads(receipt.read_text(encoding="utf-8"))
+            self.assertFalse(saved_receipt["activated"])
+            self.assertEqual(saved_receipt["download_plan"], [])
 
     def test_multi_source_model_plan_is_persisted_for_the_worker(self):
         with tempfile.TemporaryDirectory() as temporary:
