@@ -105,7 +105,7 @@ assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(ite
   ["FLUX.1 Schnell", "FLUX.1 Dev"], "BFL mark must remain exclusive to FLUX cards");
 
 assert.ok(!script.includes("https://"), "card logo resolution must not depend on external image hosts");
-assert.match(providerReadme, /1\.001 SVG/);
+assert.match(providerReadme, /1,001 SVG/);
 assert.match(providerReadme, /respective owners retain those rights/);
 assert.match(providerReadme, /No icon is selected merely because/);
 assert.match(curatedDocs, /Qwen3-TTS/);
