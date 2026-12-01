@@ -1767,6 +1767,15 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, collect_inventory())
             except Exception as exc:  # Keep diagnostics local; never expose stack traces.
                 self._json(500, {"error": "inventory_failed", "message": type(exc).__name__})
+        elif route == "/v1/hardware":
+            try:
+                self._json(200, {
+                    "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+                    "hardware": {"cpu": _cpu_info(), "memory": _memory_info(), "gpus": _gpu_info()},
+                    "scope": "local-read-only",
+                })
+            except Exception as exc:  # Keep diagnostics local; never expose stack traces.
+                self._json(500, {"error": "hardware_probe_failed", "message": type(exc).__name__})
         elif route == "/v1/chat/models":
             try:
                 self._json(200, ollama_chat_models())
