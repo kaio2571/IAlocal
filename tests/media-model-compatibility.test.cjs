@@ -96,7 +96,26 @@ assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: 
 assert.equal(compatibility.evaluateModelFit({ vramGb: 4, ramGb: 8, cpuFallback: false, amdBackendUnverified: true }, amdHost).fit, "yellow",
   "unverified AMD backend must not be labeled as a comfortable confirmed run");
 assert.equal(compatibility.evaluateModelFit({ vramGb: 16, ramGb: 22, cpuFallback: false }, amdHost).fit, "red");
+
 assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).fit, "unknown");
+assert.match(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).evidence, /não testados/);
+const multiGpuHost = compatibility.normalizeHardware({
+  memory: { total_bytes: 32 * gib, available_bytes: 24 * gib },
+  gpus: [
+    { name: "GPU A quase cheia", vendor: "NVIDIA", vram_bytes: 16 * gib, vram_used_bytes: 15 * gib },
+    { name: "GPU B livre", vendor: "AMD", vram_bytes: 8 * gib, vram_free_bytes: 7 * gib }
+  ]
+});
+assert.equal(multiGpuHost.gpus.length, 2);
+assert.equal(multiGpuHost.gpuName, "GPU B livre", "choose the GPU with most usable VRAM, not simply the largest card");
+const multiGpuFit = compatibility.evaluateModelFit({ vramGb: 5, ramGb: 8, cpuFallback: false }, multiGpuHost);
+assert.equal(multiGpuFit.fit, "green");
+assert.equal(multiGpuFit.selectedGpu, "GPU B livre");
+const noCpuFallback = compatibility.evaluateModelFit({ vramGb: 6, ramGb: 8, cpuFallback: false }, cpuHost);
+assert.equal(noCpuFallback.fit, "red", "GPU-required model must be incompatible when no GPU is present");
+assert.equal(compatibility.FIT_LABELS.green, "Compatível · estimativa");
+assert.equal(compatibility.FIT_LABELS.unknown, "Não verificado");
+
 
 const cpuHost = compatibility.normalizeHardware({
   memory: { total_bytes: 16 * gib, available_bytes: 10 * gib }, gpus: []
