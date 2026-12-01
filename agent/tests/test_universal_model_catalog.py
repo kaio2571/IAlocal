@@ -87,6 +87,13 @@ class CatalogRecordTests(unittest.TestCase):
         self.assertEqual(record["formats"], ["safetensors"])
         self.assertEqual(record["parameter_count"], "7000000000")
 
+    def test_hardware_estimator_uses_parameter_count_and_marks_estimate(self):
+        result = catalog._estimate_hardware_requirements({"parameter_count": "7000000000", "formats": ["GGUF"]})
+        self.assertEqual(result["confidence"], "estimated")
+        self.assertGreater(result["ram_min_gb"], 1)
+        self.assertGreater(result["vram_min_gb"], 0)
+        self.assertEqual(catalog._estimate_hardware_requirements({"parameter_count": None, "formats": []}), {})
+
     def test_huggingface_extracts_only_explicit_hardware_requirements(self):
         record = catalog._hf_record({"id": "Qwen/Hardware", "author": "Qwen",
             "cardData": {"ram_min_gb": 16, "vram_min_gb": 12, "gpu_vendor": "NVIDIA", "gpu_recommended_vram_gb": "24"}})
@@ -283,6 +290,21 @@ class CatalogRecordTests(unittest.TestCase):
                 columns = {row["name"] for row in conn.execute("PRAGMA table_info(requirements)")}
             self.assertTrue({"ram_min_gb", "cpu_min_cores", "gpu_vendor", "gpu_min_vram_gb",
                              "operating_systems_json", "disk_gb", "confidence"}.issubset(columns))
+
+    def test_catalog_refresh_deletes_models_and_cascades_children(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            with db.connect() as conn:
+                conn.execute("INSERT INTO models(source_id,source_model_id,name,first_seen_at,last_seen_at,content_hash) VALUES('huggingface','Qwen/test','test','now','now','hash')")
+                model_pk = conn.execute("SELECT model_pk FROM models").fetchone()[0]
+                conn.execute("INSERT INTO model_files(model_pk,filename) VALUES(?, 'weights.gguf')", (model_pk,))
+                conn.execute("INSERT INTO requirements(model_pk,confidence,updated_at) VALUES(?, 'unknown', 'now')", (model_pk,))
+            with mock.patch.object(db, "_scan_huggingface", return_value={"seen":0,"inserted":0,"updated":0,"errors":0}):
+                db.scan(["huggingface"], 100)
+            with db.connect() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM models").fetchone()[0], 0)
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM model_files").fetchone()[0], 0)
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM requirements").fetchone()[0], 0)
 
     def test_scan_rejects_unknown_sources_and_invalid_limits(self):
         with tempfile.TemporaryDirectory() as temp:

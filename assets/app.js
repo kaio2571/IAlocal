@@ -2645,7 +2645,11 @@ if(!list||!status||!scanButton)return;
 const base="http://127.0.0.1:47653/v1/catalog";
 const headers={"X-IAlocal-Client":"web-v1"};
 const pageSize=50;
+const compatibility=window.IAlocalMediaCompatibility;
+let hardwareProfile=compatibility?compatibility.normalizeHardware(null):null;
 let offset=0,total=0,loading=false,requestSequence=0,scanPolling=false;
+function updateHardware(state){hardwareProfile=state&&state.profile?state.profile:(compatibility?compatibility.normalizeHardware(null):null);}
+if(compatibility){compatibility.subscribeHardware(updateHardware);compatibility.startHardwareMonitor();}
 function setStatus(message,kind=""){status.textContent=message;status.className="page-status"+(kind?" "+kind:"");}
 async function request(path,options={}){
 const response=await fetch(base+path,{mode:"cors",credentials:"omit",cache:"no-store",targetAddressSpace:"loopback",...options,
@@ -2670,7 +2674,7 @@ const title=document.createElement("strong");title.textContent=item.name||item.s
 const family=document.createElement("span");family.className="model-store-family";family.textContent=(item.developer||item.namespace||"Desenvolvedor não informado")+" · "+(item.category||"other");
 titleWrap.append(title,family);identity.append(mark,titleWrap);
 const source=document.createElement("span");source.className="model-store-fit";source.textContent=item.source_name||item.source_id;
-top.append(identity,source);
+top.append(identity,source,fitBadge);
 const description=document.createElement("p");const fullDescription=item.description||"Descrição não publicada pela fonte. O registro foi mantido sem inventar conteúdo.";const descriptionLimit=420;const isLongDescription=fullDescription.length>descriptionLimit;
 description.textContent=isLongDescription?fullDescription.slice(0,descriptionLimit).trimEnd()+"…":fullDescription;
 const descriptionToggle=isLongDescription?document.createElement("button"):null;
@@ -2679,7 +2683,10 @@ const meta=document.createElement("div");meta.className="model-store-meta";
 const license=document.createElement("span");license.textContent="Licença: "+(item.license||"Não informada");
 const formats=document.createElement("span");formats.textContent="Formatos: "+((item.formats||[]).join(", ")||"Não identificados");
 const disk=document.createElement("span");disk.textContent="Arquivo/variante: "+formatGb(item.disk_gb);
-const memory=document.createElement("span");memory.textContent="RAM: "+formatGb(item.ram_min_gb)+" · VRAM: "+formatGb(item.vram_min_gb);
+const memory=document.createElement("span");memory.textContent="RAM: "+formatGb(item.ram_min_gb)+" · VRAM: "+formatGb(item.vram_min_gb)+" · "+(item.requirement_confidence==="source_metadata"?"Publicado pela fonte":item.requirement_confidence==="estimated"?"Estimativa do AI Local":"Não avaliado");
+const hasMemoryEvidence=Number(item.ram_min_gb)>0&&Number(item.vram_min_gb)>0;
+const fit=compatibility&&hardwareProfile&&hasMemoryEvidence?compatibility.evaluateModelFit({ramGb:item.ram_min_gb,vramGb:item.vram_min_gb,cpuFallback:false},hardwareProfile):{fit:"unknown",label:"Não avaliado",reason:"Requisitos incompletos ou hardware local indisponível; não foi presumido fallback de CPU."};
+const fitBadge=document.createElement("span");fitBadge.className="model-store-fit fit-"+fit.fit;fitBadge.textContent=fit.label;fitBadge.title=fit.reason||"";
 const variants=document.createElement("span");variants.textContent=Number(item.variants_count||0)+" variante(s)";
 meta.append(license,formats,disk,memory,variants);
 const actions=document.createElement("div");actions.className="media-model-actions";
@@ -2727,7 +2734,7 @@ scanPolling=true;scanButton.disabled=true;scanButton.textContent="Coleta em anda
 try{
 const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface"],max_records:maxRecords})});
 if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
-else setStatus("Extração iniciada. O catálogo será atualizado em segundo plano; os pesos dos modelos não serão baixados.");
+else setStatus("Extração iniciada. O catálogo anterior foi removido e será substituído pelos resultados desta coleta; os pesos dos modelos não serão baixados.");
 let current,statusFailures=0;
 while(true){
 await new Promise(resolve=>window.setTimeout(resolve,2500));
