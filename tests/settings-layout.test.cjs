@@ -63,7 +63,7 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const pageHtml = fs.readFileSync(path.join(root, file), "utf8");
-  assert.ok(pageHtml.includes("assets/app.css?v=settings-hover-focus-global-0.1.1"), file + " must use the refreshed shared stylesheet");
+  assert.ok(pageHtml.includes("assets/app.css?v=settings-card-equal-height-0.1.2"), file + " must use the refreshed shared stylesheet");
 }
 
 console.log("Friendly settings layout tests passed.");
