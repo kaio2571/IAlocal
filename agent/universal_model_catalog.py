@@ -665,15 +665,15 @@ class UniversalModelCatalog:
         try:
             result = self.scan(sources, max_records)
             status = "partial" if result["errors"] else "completed"
-            SCAN_STATE.update({"running": False, "status": status, "result": result, "finished_at": utcnow()})
             with self.connect() as db:
                 db.execute("UPDATE scan_jobs SET finished_at=?,status=?,progress_json=? WHERE job_id=?",
                            (utcnow(), status, _json(result), job_id))
+            SCAN_STATE.update({"running": False, "status": status, "result": result, "finished_at": utcnow()})
         except Exception as exc:
-            SCAN_STATE.update({"running": False, "status": "failed", "error": type(exc).__name__})
             with self.connect() as db:
                 db.execute("UPDATE scan_jobs SET finished_at=?,status='failed',error=? WHERE job_id=?",
                            (utcnow(), type(exc).__name__, job_id))
+            SCAN_STATE.update({"running": False, "status": "failed", "error": type(exc).__name__})
 
     def status(self) -> dict[str, Any]:
         with self.connect() as db:
@@ -685,6 +685,16 @@ class UniversalModelCatalog:
                 "SELECT run_id,source_id,started_at,finished_at,status,records_seen,records_inserted,records_updated,errors FROM ingestion_runs ORDER BY started_at DESC LIMIT 10")]
             latest_job = db.execute("SELECT * FROM scan_jobs ORDER BY started_at DESC LIMIT 1").fetchone()
         job = dict(latest_job) if latest_job else None
+        if job and job["status"] in {"queued", "running"} and not (
+            SCAN_STATE.get("running") and SCAN_STATE.get("job_id") == job["job_id"]
+        ):
+            interrupted_at = utcnow()
+            with self.connect() as db:
+                db.execute("UPDATE scan_jobs SET status='interrupted',finished_at=?,error='process_restarted' WHERE job_id=?",
+                           (interrupted_at, job["job_id"]))
+            job["status"] = "interrupted"
+            job["finished_at"] = interrupted_at
+            job["error"] = "process_restarted"
         if job:
             job["sources"] = json.loads(job.pop("sources_json"))
             job["progress"] = json.loads(job.pop("progress_json"))
