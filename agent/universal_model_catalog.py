@@ -423,6 +423,23 @@ class UniversalModelCatalog:
                 (model_pk, variant_id, variant.get("name"), variant.get("base_model"),
                  variant.get("quantization"), variant.get("format"), variant.get("size_bytes"),
                  variant.get("download_url"), _json(variant.get("metadata") or {})))
+            size_bytes = variant.get("size_bytes")
+            if isinstance(size_bytes, (int, float)) and size_bytes > 0:
+                variant_row = db.execute(
+                    "SELECT variant_pk FROM model_variants WHERE model_pk=? AND source_variant_id=?",
+                    (model_pk, variant_id)).fetchone()
+                variant_pk = int(variant_row["variant_pk"])
+                disk_gb = round(float(size_bytes) / (1024 ** 3), 3)
+                existing_req = db.execute(
+                    "SELECT requirement_pk FROM requirements WHERE model_pk=? AND variant_pk=?",
+                    (model_pk, variant_pk)).fetchone()
+                method = "Source-reported variant file size; excludes cache, temporary files and auxiliary components."
+                if existing_req:
+                    db.execute("UPDATE requirements SET disk_gb=?,confidence='source_metadata',evidence_url=?,calculation_method=?,updated_at=? WHERE requirement_pk=?",
+                               (disk_gb, record.get("official_url"), method, utcnow(), existing_req["requirement_pk"]))
+                else:
+                    db.execute("INSERT INTO requirements(model_pk,variant_pk,disk_gb,confidence,evidence_url,calculation_method,updated_at) VALUES(?,?,?,'source_metadata',?,?,?)",
+                               (model_pk, variant_pk, disk_gb, record.get("official_url"), method, utcnow()))
 
     def _scan_huggingface(self, run_id: str, max_records: int = 0) -> dict[str, int]:
         seen = inserted = updated = errors = 0
