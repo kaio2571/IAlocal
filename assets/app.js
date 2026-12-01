@@ -347,10 +347,10 @@ function renderOverview(data){
   const models=data.models||[],executors=data.executors||[],hardware=data.hardware||{};
   const gpus=hardware.gpus||[],disks=hardware.disks||[];
   const target=$("overviewMetrics");if(!target)return;
-  target.innerHTML=[[models.length,"Modelos"],[executors.length,"Executores"],[gpus.length+disks.length,"Dispositivos"]].map(([value,label])=>'<div class="stat"><div class="stat-value">'+esc(value)+'</div><div class="stat-label">'+label+'</div></div>').join("");
+  target.innerHTML=[[models.length,"Itens detectados"],[executors.length,"Executores"],[gpus.length+disks.length,"Dispositivos"]].map(([value,label])=>'<div class="stat"><div class="stat-value">'+esc(value)+'</div><div class="stat-label">'+label+'</div></div>').join("");
   const summary=$("overviewSummary");if(summary){
     const modelNames=models.slice(0,5).map(m=>modelName(m));
-    summary.innerHTML='<div class="resource-row"><div><div class="resource-name">Modelos encontrados</div><div class="resource-meta">'+(modelNames.length?modelNames.map(esc).join(" · "):"Nenhum modelo identificado")+'</div></div><a class="text-button" href="models.html">Ver modelos</a></div>'+
+    summary.innerHTML='<div class="resource-row"><div><div class="resource-name">Itens de modelos detectados</div><div class="resource-meta">'+(modelNames.length?modelNames.map(esc).join(" · "):"Nenhum modelo identificado")+'</div></div><a class="text-button" href="models.html">Ver modelos</a></div>'+
       '<div class="resource-row"><div><div class="resource-name">Executores</div><div class="resource-meta">'+(executors.length?executors.map(e=>esc(e.name)).join(" · "):"Nenhum executor reconhecido")+'</div></div><a class="text-button" href="executors.html">Ver executores</a></div>'+
       '<div class="resource-row"><div><div class="resource-name">Hardware</div><div class="resource-meta">'+gpus.length+" GPU(s) · "+disks.length+" disco(s) detectado(s)"+'</div></div><a class="text-button" href="hardware.html">Ver hardware</a></div>';
   }
