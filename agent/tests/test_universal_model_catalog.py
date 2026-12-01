@@ -148,6 +148,37 @@ class CatalogRecordTests(unittest.TestCase):
         self.assertAlmostEqual(estimates["bge-m3"] / 1_000_000, 568.0, delta=5.0)
         self.assertAlmostEqual(estimates["bert-base"] / 1_000_000, 110.0, delta=2.0)
 
+    def test_decoder_config_estimates_llama_parameter_count(self):
+        config = {
+            "model_type": "llama", "architectures": ["LlamaForCausalLM"],
+            "hidden_size": 4096, "intermediate_size": 14336,
+            "num_hidden_layers": 32, "num_attention_heads": 32,
+            "num_key_value_heads": 8, "vocab_size": 128256,
+            "tie_word_embeddings": False,
+        }
+        count = catalog._decoder_config_parameter_count(config)
+        self.assertIsNotNone(count)
+        self.assertAlmostEqual(count / 1_000_000_000, 8.0, delta=0.35)
+        self.assertIsNone(catalog._decoder_config_parameter_count({
+            "model_type": "llama", "hidden_size": 4096, "num_attention_heads": 0,
+        }))
+
+    def test_decoder_config_estimate_is_used_when_hub_parameter_count_is_absent(self):
+        record = catalog._hf_record({
+            "id": "meta-llama/Llama-Test", "author": "meta-llama",
+            "pipeline_tag": "text-generation",
+            "config": {
+                "model_type": "llama", "architectures": ["LlamaForCausalLM"],
+                "hidden_size": 4096, "intermediate_size": 14336,
+                "num_hidden_layers": 32, "num_attention_heads": 32,
+                "num_key_value_heads": 8, "vocab_size": 128256,
+                "tie_word_embeddings": False,
+            },
+            "siblings": [{"rfilename": "model.safetensors"}],
+        })
+        self.assertAlmostEqual(int(record["parameter_count"]) / 1_000_000_000, 8.0, delta=0.35)
+        self.assertEqual(record["metadata"]["parameter_count_source"], "transformer_config_formula")
+
     def test_huggingface_record_uses_safetensors_parameter_metadata(self):
         record = catalog._hf_record({
             "id": "BAAI/bge-small-en-v1.5", "author": "BAAI",
