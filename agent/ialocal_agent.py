@@ -1859,7 +1859,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     "media_downloader_not_installed", "huggingface_auth_required",
                     "huggingface_repo_not_found", "huggingface_connection_failed",
                     "huggingface_metadata_incomplete", "huggingface_inspection_failed",
-                    "media_model_size_out_of_policy", "media_download_start_failed",
+                    "media_model_size_out_of_policy", "media_download_start_failed", "media_download_concurrency_limit",
                 }
                 error = str(exc) if str(exc) in allowed else "media_download_start_failed"
                 self._json(503 if error in {"media_downloader_not_installed", "huggingface_connection_failed"} else 409, {"error": error})
