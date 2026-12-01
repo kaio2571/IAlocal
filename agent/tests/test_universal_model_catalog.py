@@ -438,6 +438,32 @@ class CatalogRecordTests(unittest.TestCase):
             self.assertEqual(status["last_job"]["status"], "interrupted")
             self.assertEqual(status["last_job"]["error"], "process_restarted")
 
+    def test_catalog_status_exposes_live_per_record_scan_progress(self):
+        job_id = "b" * 32
+        live_progress = {
+            "records_seen": 37,
+            "records_inserted": 30,
+            "records_updated": 7,
+            "errors": 0,
+            "source_id": "huggingface",
+        }
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(
+            catalog.SCAN_STATE,
+            {"running": True, "job_id": job_id, "progress": live_progress},
+        ):
+            db = catalog.UniversalModelCatalog(temp)
+            with db.connect() as conn:
+                conn.execute(
+                    "INSERT INTO scan_jobs(job_id,started_at,status,sources_json,max_records) VALUES(?,?,'running','[]',100)",
+                    (job_id, catalog.utcnow()),
+                )
+            status = db.status()
+            self.assertEqual(status["active_job"]["job_id"], job_id)
+            self.assertEqual(status["active_job"]["max_records"], 100)
+            self.assertEqual(status["active_job"]["progress"]["records_seen"], 37)
+            self.assertEqual(status["active_job"]["progress"]["records_inserted"], 30)
+            self.assertEqual(status["active_job"]["progress"]["records_updated"], 7)
+
     def test_requirements_schema_includes_cpu_gpu_and_os_fields(self):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)

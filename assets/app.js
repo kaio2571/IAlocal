@@ -2875,16 +2875,77 @@ image:[
 function setupUniversalCatalog(){
 const list=$("universalCatalogList"),search=$("universalCatalogSearch"),category=$("universalCatalogCategory");
 const status=$("universalCatalogStatus"),scanButton=$("universalCatalogScan"),more=$("universalCatalogMore"),count=$("universalCatalogCount"),limitInput=$("universalCatalogLimit");
+const progressPanel=$("universalCatalogProgress"),progressLabel=$("universalCatalogProgressLabel"),progressValue=$("universalCatalogProgressValue"),progressTrack=$("universalCatalogProgressTrack"),progressBar=$("universalCatalogProgressBar"),progressDetail=$("universalCatalogProgressDetail");
 if(!list||!status||!scanButton)return;
 const base="http://127.0.0.1:47653/v1/catalog";
 const headers={"X-IAlocal-Client":"web-v1"};
 const pageSize=50;
 const compatibility=window.IAlocalMediaCompatibility;
 let hardwareProfile=compatibility?compatibility.normalizeHardware(null):null;
-let offset=0,total=0,loading=false,requestSequence=0,scanPolling=false;
+let offset=0,total=0,loading=false,requestSequence=0,scanPolling=false,progressWasShown=false;
 function updateHardware(state){hardwareProfile=state&&state.profile?state.profile:(compatibility?compatibility.normalizeHardware(null):null);}
 if(compatibility){compatibility.subscribeHardware(updateHardware);compatibility.startHardwareMonitor();}
 function setStatus(message,kind=""){status.textContent=message;status.className="page-status"+(kind?" "+kind:"");}
+function renderScanProgress(data){
+ if(!progressPanel||!progressTrack||!progressBar)return;
+ const active=data?.active_job;
+ const last=data?.last_job;
+ if(active){
+  progressWasShown=true;
+  progressPanel.hidden=false;
+  const progress=active.progress||{};
+  const seen=Math.max(0,Number(progress.records_seen??progress.seen)||0);
+  const limit=Math.max(0,Number(active.max_records)||0);
+  progressTrack.classList.remove("is-complete");
+  if(limit>0){
+   const percent=Math.min(99,Math.max(0,Math.floor(seen/limit*100)));
+   progressTrack.classList.remove("is-indeterminate");
+   progressTrack.removeAttribute("aria-valuetext");
+   progressTrack.setAttribute("aria-valuenow",String(percent));
+   progressBar.style.width=percent+"%";
+   if(progressValue)progressValue.textContent=percent+"%";
+   if(progressLabel)progressLabel.textContent=active.status==="queued"?"Preparando a extração…":"Extraindo metadados do Hugging Face";
+   if(progressDetail)progressDetail.textContent=seen.toLocaleString("pt-BR")+" de "+limit.toLocaleString("pt-BR")+" modelos aceitos nesta execução · os registros são gravados em lotes.";
+  }else{
+   progressTrack.classList.add("is-indeterminate");
+   progressTrack.removeAttribute("aria-valuenow");
+   progressTrack.setAttribute("aria-valuetext","Progresso indeterminado");
+   progressBar.style.width="";
+   if(progressValue)progressValue.textContent="Em andamento";
+   if(progressLabel)progressLabel.textContent="Percorrendo o catálogo público";
+   if(progressDetail)progressDetail.textContent=seen.toLocaleString("pt-BR")+" modelos aceitos até agora · esta execução não possui limite de registros.";
+  }
+  return;
+ }
+ if(!progressWasShown||!last){progressPanel.hidden=true;return;}
+ const progress=last.progress||{};
+ const seen=Math.max(0,Number(progress.seen??progress.records_seen)||0);
+ const limit=Math.max(0,Number(last.max_records)||0);
+ const completed=["completed","limited"].includes(last.status);
+ progressPanel.hidden=false;
+ progressTrack.classList.remove("is-indeterminate");
+ progressTrack.removeAttribute("aria-valuetext");
+ if(completed){
+  progressTrack.classList.add("is-complete");
+  progressTrack.setAttribute("aria-valuenow","100");
+  progressBar.style.width="100%";
+  if(progressValue)progressValue.textContent="100%";
+  if(progressLabel)progressLabel.textContent=last.status==="limited"?"Limite da extração atingido":"Extração concluída";
+  if(progressDetail)progressDetail.textContent=seen.toLocaleString("pt-BR")+" modelos analisados · "+(Number(progress.inserted)||0).toLocaleString("pt-BR")+" novos · "+(Number(progress.updated)||0).toLocaleString("pt-BR")+" atualizados.";
+ }else{
+  const percent=limit>0?Math.min(99,Math.max(0,Math.floor(seen/limit*100))):0;
+  progressTrack.classList.remove("is-complete");
+  progressBar.style.width=limit>0?percent+"%":"0%";
+  if(limit>0)progressTrack.setAttribute("aria-valuenow",String(percent));else progressTrack.removeAttribute("aria-valuenow");
+  if(progressValue)progressValue.textContent=limit>0?percent+"%":"Interrompida";
+  if(progressLabel)progressLabel.textContent="Extração não concluída";
+  if(progressDetail)progressDetail.textContent=seen.toLocaleString("pt-BR")+" modelos analisados antes da interrupção · o checkpoint foi preservado quando aplicável.";
+ }
+}
+function setScanBusy(busy){
+ scanButton.disabled=busy;
+ scanButton.textContent=busy?"Coleta em andamento…":"Atualizar catálogo";
+}
 async function request(path,options={}){
 const response=await fetch(base+path,{mode:"cors",credentials:"omit",cache:"no-store",targetAddressSpace:"loopback",...options,
 headers:{...headers,...(options.headers||{})}});
@@ -2944,46 +3005,75 @@ more.hidden=offset>=total;
 finally{loading=false;}
 }
 async function refreshStatus(){
-try{
-const data=await request("/status");
-const sourceSummary=(data.sources||[]).map(source=>source.name+": "+(source.scan_complete?"concluído":"pendente")).join(" · ");
-const job=data.active_job;
-if(job)setStatus("Extração em andamento. As páginas concluídas já estão salvas no SQLite. "+sourceSummary);
-else if(data.last_job?.status==="partial")setStatus("Última extração parcial. O checkpoint foi preservado e pode ser retomado. "+sourceSummary,"warn");
-else setStatus((Number(data.models)||0).toLocaleString("pt-BR")+" modelos catalogados · "+sourceSummary);
-return data;
-}catch(error){setStatus("Catálogo local indisponível. Atualize o IAlocal Agent para a versão 0.23.0. "+(error.message||""),"warn");return null;}
+ try{
+  const data=await request("/status");
+  const sourceSummary=(data.sources||[]).map(source=>source.name+": "+(source.scan_complete?"concluído":"pendente")).join(" · ");
+  const job=data.active_job;
+  renderScanProgress(data);
+  if(job)setStatus("Extração em andamento. Os registros analisados são gravados no SQLite em lotes. "+sourceSummary);
+  else if(data.last_job?.status==="partial")setStatus("Última extração parcial. O checkpoint foi preservado e pode ser retomado. "+sourceSummary,"warn");
+  else setStatus((Number(data.models)||0).toLocaleString("pt-BR")+" modelos catalogados · "+sourceSummary);
+  return data;
+ }catch(error){
+  setStatus("Catálogo local indisponível. Atualize o IAlocal Agent para a versão 0.24.0. "+(error.message||""),"warn");
+  return null;
+ }
+}
+async function monitorScan(initial){
+ let current=initial,statusFailures=0;
+ while(current?.active_job){
+  await new Promise(resolve=>window.setTimeout(resolve,1800));
+  current=await refreshStatus();
+  if(!current){statusFailures++;if(statusFailures>=4)break;continue;}
+  statusFailures=0;
+ }
+ if(current){
+  await load(false);
+  if(current.last_job?.status==="partial")setStatus("Extração interrompida parcialmente. O checkpoint foi preservado para retomada.","warn");
+  else if(current.last_job?.status==="limited")setStatus("Limite atingido. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados nesta execução; os checkpoints permitem continuar depois.","success");
+  else if(current.last_job?.status==="completed")setStatus("Extração concluída. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados.","success");
+ }
 }
 async function startScan(){
-if(scanPolling)return;
-const maxRecords=Number(limitInput?.value);
-if(!Number.isSafeInteger(maxRecords)||maxRecords<1||maxRecords>1000000){setStatus("Informe um limite entre 1 e 1.000.000 de modelos.","error");limitInput?.focus();return;}
-scanPolling=true;scanButton.disabled=true;scanButton.textContent="Coleta em andamento…";
-try{
-const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface"],max_records:maxRecords})});
-if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
-else setStatus("Extração iniciada. O catálogo anterior foi removido e será substituído pelos resultados desta coleta; os pesos dos modelos não serão baixados.");
-let current,statusFailures=0;
-while(true){
-await new Promise(resolve=>window.setTimeout(resolve,2500));
-current=await refreshStatus();
-if(!current){statusFailures++;if(statusFailures>=4)break;continue;}
-statusFailures=0;
-if(!current.active_job)break;
-setStatus("Extraindo metadados… os registros são persistidos a cada página. "+(current.models||0).toLocaleString("pt-BR")+" modelos já disponíveis.");
-}
-await load(false);
-if(current?.last_job?.status==="partial")setStatus("Extração interrompida parcialmente. O checkpoint foi preservado para retomada.","warn");
-else if(current?.last_job?.status==="limited")setStatus("Limite atingido. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados nesta execução; os checkpoints permitem continuar depois.","success");
-else if(current?.last_job?.status==="completed")setStatus("Extração concluída. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados.","success");
-}catch(error){setStatus("Não foi possível iniciar a extração: "+(error.message||"erro desconhecido"),"error");}
-finally{scanPolling=false;scanButton.disabled=false;scanButton.textContent="Atualizar catálogo";}
+ if(scanPolling)return;
+ const maxRecords=Number(limitInput?.value);
+ if(!Number.isSafeInteger(maxRecords)||maxRecords<1||maxRecords>1000000){
+  setStatus("Informe um limite entre 1 e 1.000.000 de modelos.","error");
+  limitInput?.focus();
+  return;
+ }
+ scanPolling=true;
+ setScanBusy(true);
+ progressWasShown=true;
+ renderScanProgress({active_job:{status:"queued",max_records:maxRecords,progress:{records_seen:0}}});
+ try{
+  const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface"],max_records:maxRecords})});
+  if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
+  else setStatus("Extração iniciada. O catálogo anterior foi removido e será substituído pelos resultados desta coleta; os pesos dos modelos não serão baixados.");
+  const current=await refreshStatus();
+  if(current?.active_job)await monitorScan(current);
+ }catch(error){
+  if(progressPanel)progressPanel.hidden=true;
+  progressWasShown=false;
+  setStatus("Não foi possível iniciar a extração: "+(error.message||"erro desconhecido"),"error");
+ }finally{
+  scanPolling=false;
+  setScanBusy(false);
+ }
 }
 search?.addEventListener("input",()=>{window.clearTimeout(search._catalogTimer);search._catalogTimer=window.setTimeout(()=>load(false),250);});
 category?.addEventListener("change",()=>load(false));
 more?.addEventListener("click",()=>load(true));
 scanButton.addEventListener("click",startScan);
-refreshStatus().then(()=>load(false));
+refreshStatus().then(async data=>{
+ await load(false);
+ if(data?.active_job&&!scanPolling){
+  scanPolling=true;
+  setScanBusy(true);
+  monitorScan(data).catch(error=>setStatus("Falha ao acompanhar a extração: "+(error.message||"erro desconhecido"),"warn"))
+   .finally(()=>{scanPolling=false;setScanBusy(false);});
+ }
+});
 }
 function setupMediaModelCatalog(){
 const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList")};
