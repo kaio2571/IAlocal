@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=universal-catalog-estimates-0.2.0">
+<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=universal-catalog-progress-0.3.0">
 </head><body data-page="store">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -53,6 +53,16 @@
     <button id="universalCatalogScan" class="primary" type="button">Atualizar catálogo</button>
   </div>
   <div id="universalCatalogStatus" class="page-status" role="status" aria-live="polite">Consultando o catálogo local…</div>
+  <div id="universalCatalogProgress" class="universal-catalog-progress" hidden>
+    <div class="universal-catalog-progress-heading">
+      <span id="universalCatalogProgressLabel">Preparando extração…</span>
+      <strong id="universalCatalogProgressValue">0%</strong>
+    </div>
+    <div id="universalCatalogProgressTrack" class="universal-catalog-progress-track" role="progressbar" aria-label="Progresso da extração do catálogo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="universalCatalogProgressBar" class="universal-catalog-progress-fill"></div>
+    </div>
+    <p id="universalCatalogProgressDetail" class="universal-catalog-progress-detail">Aguardando os primeiros registros.</p>
+  </div>
   <div class="catalog-control-panel" aria-label="Configurações e filtros do catálogo">
     <div class="universal-catalog-limit">
       <div class="catalog-control-copy"><label for="universalCatalogLimit">Limite desta extração</label><span>Quantidade máxima de modelos oficiais consultados por execução.</span></div>
@@ -103,6 +113,6 @@
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/media-model-compatibility.js?v=compat-engine-0.1.0"></script>
-<script src="../assets/app.js?v=universal-catalog-estimates-0.2.0" defer></script>
+<script src="../assets/app.js?v=universal-catalog-progress-0.3.0" defer></script>
 <script src="../assets/model-brand-icons.js?v=local-user-brand-assets-v8" defer></script>
 </body></html>
