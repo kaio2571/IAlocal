@@ -24,6 +24,16 @@ FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,180}$")
 CHECKPOINT_EXTENSIONS = (".safetensors", ".ckpt", ".pt", ".pth")
 
 
+def _safe_checkpoint_name(value: Any) -> bool:
+    if not isinstance(value, str) or not value.lower().endswith(CHECKPOINT_EXTENSIONS):
+        return False
+    parts = value.split("/")
+    return all(
+        part not in ("", ".", "..") and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,180}", part)
+        for part in parts
+    )
+
+
 def _validated_base_url(value: str) -> str:
     parsed = urlparse(value)
     if parsed.scheme != "http" or not parsed.hostname or parsed.username or parsed.password:
@@ -83,11 +93,7 @@ class ImageGenerationManager:
         result = self._json("/models/checkpoints")
         if not isinstance(result, list):
             raise RuntimeError("comfyui_invalid_model_list")
-        checkpoints = sorted({
-            item for item in result
-            if isinstance(item, str) and item.lower().endswith(CHECKPOINT_EXTENSIONS)
-            and "/" not in item and "\\" not in item and item not in (".", "..")
-        })
+        checkpoints = sorted({item for item in result if _safe_checkpoint_name(item)})
         return {"backend": "ComfyUI", "checkpoints": checkpoints}
 
     @staticmethod
@@ -106,7 +112,7 @@ class ImageGenerationManager:
             raise ValueError("invalid_prompt")
         if not isinstance(negative, str) or len(negative) > 2000:
             raise ValueError("invalid_negative_prompt")
-        if not isinstance(checkpoint, str) or not FILENAME_RE.fullmatch(checkpoint) or not checkpoint.lower().endswith(CHECKPOINT_EXTENSIONS):
+        if not _safe_checkpoint_name(checkpoint):
             raise ValueError("invalid_checkpoint")
         width = self._positive_int(payload.get("width", 512), "width", 256, 1536, 64)
         height = self._positive_int(payload.get("height", 512), "height", 256, 1536, 64)
