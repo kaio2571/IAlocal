@@ -29,6 +29,10 @@ assert.match(store, /media-model-hardware-0\.21\.0/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
 assert.match(agent, /\/v1\/models\/media\/cancel/);
+assert.match(agent, /def collect_hardware_snapshot\(/);
+assert.match(agent, /elif route == "\/v1\/hardware"/);
+assert.match(agent, /vram_used_bytes/);
+assert.match(agent, /vram_free_bytes/);
 assert.match(store, /ttsModelList/);
 assert.match(store, /imageModelList/);
 assert.match(store, /mediaModelSearch/);
@@ -42,9 +46,12 @@ assert.doesNotMatch(mediaRenderer, /Ver fonte oficial|media-model-source|target=
 assert.match(mediaRenderer, /fit-/);
 assert.match(mediaRenderer, /model-brand-logo/);
 assert.match(mediaRenderer, /evaluateModelFit/);
-assert.match(mediaRenderer, /fetchAgentInventory\(\)/);
+assert.match(mediaRenderer, /127\.0\.0\.1:47653\/v1\/hardware/);
 assert.match(mediaRenderer, /updateHardwareSummary/);
 assert.match(mediaRenderer, /normalizeHardware\(null\)/);
+assert.match(mediaRenderer, /scheduleHardwareRefresh/);
+assert.match(mediaRenderer, /setTimeout\(async\(\)=>/);
+assert.doesNotMatch(mediaRenderer, /fetchAgentInventory\(\)/, "media fit must use the light hardware endpoint, not full inventory");
 assert.doesNotMatch(mediaRenderer, /getInventory\(\)/, "media fit must not use stale session inventory");
 
 const catalogStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
@@ -86,6 +93,18 @@ const cpuHost = compatibility.normalizeHardware({
 });
 assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, cpuHost).fit, "green");
 assert.match(compatibility.describeHardware(amdHost), /Radeon RX 5700 XT/);
+const busyHost = compatibility.normalizeHardware({
+  memory: { total_bytes: 16 * gib, available_bytes: 10 * gib },
+  cpu: { name: "Test CPU", logical_threads: 12, architecture: "x86_64" },
+  gpus: [{ name: "GPU busy", vendor: "AMD", vram_bytes: 8 * gib,
+    vram_used_bytes: 7 * gib, vram_free_bytes: 1 * gib, utilization_percent: 92 }]
+});
+assert.equal(busyHost.vramFreeKnown, true);
+assert.equal(busyHost.vramFreeGb, 1);
+assert.equal(busyHost.gpuUtilizationPercent, 92);
+assert.match(compatibility.describeHardware(busyHost), /Test CPU/);
+assert.match(compatibility.describeHardware(busyHost), /1\.0 GB livre/);
+assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, busyHost).fit, "red");
 const ampleHost = compatibility.normalizeHardware({
   memory: { total_bytes: 64 * gib, available_bytes: 52 * gib },
   gpus: [{ name: "Large GPU", vendor: "NVIDIA", vram_bytes: 24 * gib }]
@@ -94,6 +113,9 @@ assert.equal(compatibility.evaluateModelFit({vramGb:16,ramGb:22,cpuFallback:fals
 
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
+assert.match(app, /MODEL_BRAND_MONOGRAMS/);
+assert.match(app, /raw\.githubusercontent\.com\/rhasspy\/piper/);
+assert.match(app, /raw\.githubusercontent\.com\/fishaudio\/fish-speech/);
 assert.match(app, /IAlocalMediaCompatibility/);
 assert.match(app, /function setupLibrary\(/);
 assert.match(app, /indexedDB\.open\(GENERATED_LIBRARY_DB,1\)/);
