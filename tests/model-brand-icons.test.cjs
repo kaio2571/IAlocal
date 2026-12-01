@@ -63,7 +63,7 @@ for (const [brand, file] of Object.entries(providerIcons)) {
   const localPath = path.join(providerRoot, "icons", file);
   assert.ok(fs.statSync(localPath).size > 0, brand + " SVG must exist locally");
   const svg = fs.readFileSync(localPath, "utf8");
-  assert.match(svg, /^<svg\\b/, brand + " must remain a raw SVG asset");
+  assert.match(svg, /^<svg\b/, brand + " must remain a raw SVG asset");
   assert.match(svg, /<title>/, brand + " SVG must retain its original identity title");
   assert.ok(providerManifest.imported_assets.some(asset =>
     asset.file === file && asset.brand_keys.includes(brand)),
