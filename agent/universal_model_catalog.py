@@ -290,6 +290,8 @@ def _civitai_record(item: dict[str, Any]) -> dict[str, Any] | None:
         version_id = str(version.get("id") or "")
         version_files = version.get("files") if isinstance(version.get("files"), list) else []
         first_size = None
+        primary_size = None
+        version_format = None
         for file in version_files:
             if not isinstance(file, dict):
                 continue
@@ -297,18 +299,26 @@ def _civitai_record(item: dict[str, Any]) -> dict[str, Any] | None:
             fmt = metadata.get("format")
             if fmt and str(fmt) not in formats:
                 formats.append(str(fmt))
+            if fmt and version_format is None:
+                version_format = str(fmt)
             size_kb = file.get("sizeKB")
             size_bytes = int(float(size_kb) * 1024) if isinstance(size_kb, (int, float)) else None
             first_size = first_size or size_bytes
+            if file.get("primary") and size_bytes:
+                primary_size = size_bytes
             files.append({"filename": file.get("name") or "unknown", "size_bytes": size_bytes,
                           "file_type": fmt, "download_url": file.get("downloadUrl"),
                           "metadata": {"primary": bool(file.get("primary"))}})
         if version_id:
             variants.append({"source_variant_id": version_id, "name": version.get("name"),
-                             "base_model": version.get("baseModel"), "size_bytes": first_size,
-                             "format": formats[-1] if formats else None,
+                             "base_model": version.get("baseModel"), "size_bytes": primary_size or first_size,
+                             "format": version_format,
                              "metadata": {"created_at": version.get("createdAt"),
-                                          "trained_words": version.get("trainedWords", [])[:100]}})
+                                          "trained_words": version.get("trainedWords", [])[:100],
+                                          "allow_commercial_use": version.get("allowCommercialUse"),
+                                          "allow_derivatives": version.get("allowDerivatives"),
+                                          "allow_no_credit": version.get("allowNoCredit"),
+                                          "allow_different_license": version.get("allowDifferentLicense")}})
     model_type = str(item.get("type") or "Checkpoint")
     category = "image-generation"
     return {
@@ -500,7 +510,8 @@ class UniversalModelCatalog:
             if cursor and str(cursor).startswith("https://"):
                 next_page = urllib.parse.urlparse(str(cursor))
                 if next_page.scheme != "https" or next_page.hostname != "civitai.com" or next_page.path != "/api/v1/models":
-                    raise ValueError("civitai_next_page_rejected")
+                    errors += 1
+                    break
                 url = str(cursor)
             else:
                 if cursor:
