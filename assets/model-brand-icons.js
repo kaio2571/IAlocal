@@ -7,8 +7,8 @@
   const scriptUrl = document.currentScript && document.currentScript.src;
   if (!scriptUrl) return;
 
+  // Keys are exact catalog brand identifiers; never map a neighboring or parent brand.
   const localAssets = {
-    gemma: new URL("./model-brands/google-gemini.webp", scriptUrl).href,
     bfl: new URL("./model-brands/black-forest-labs.webp", scriptUrl).href
   };
 
