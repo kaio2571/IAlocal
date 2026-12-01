@@ -564,7 +564,11 @@ class UniversalModelCatalog:
                     errors += 1
                     next_url = None
                     break
-                url = str(next_url)
+                page_limit = min(PAGE_SIZE, max_records - seen) if max_records else PAGE_SIZE
+                parsed_cursor = urllib.parse.urlparse(str(next_url))
+                cursor_query = urllib.parse.parse_qs(parsed_cursor.query)
+                cursor_query["limit"] = [str(page_limit)]
+                url = urllib.parse.urlunparse(parsed_cursor._replace(query=urllib.parse.urlencode(cursor_query, doseq=True)))
             else:
                 page_limit = min(PAGE_SIZE, max_records - seen) if max_records else PAGE_SIZE
                 query = urllib.parse.urlencode({"limit": page_limit, "full": "true", "cardData": "true",
@@ -626,7 +630,11 @@ class UniversalModelCatalog:
                     errors += 1
                     cursor = None
                     break
-                url = str(cursor)
+                page_limit = min(PAGE_SIZE, max_records - seen) if max_records else PAGE_SIZE
+                parsed_cursor = urllib.parse.urlparse(str(cursor))
+                cursor_query = urllib.parse.parse_qs(parsed_cursor.query)
+                cursor_query["limit"] = [str(page_limit)]
+                url = urllib.parse.urlunparse(parsed_cursor._replace(query=urllib.parse.urlencode(cursor_query, doseq=True)))
             else:
                 if cursor:
                     params["cursor"] = cursor
