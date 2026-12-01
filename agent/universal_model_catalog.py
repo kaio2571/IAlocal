@@ -413,7 +413,7 @@ def _fetch_huggingface_model_card(repo_id: str, revision: str = "main") -> tuple
     url = f"https://huggingface.co/{repo_id}/raw/{revision}/README.md"
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/plain"})
     try:
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.urlopen(request, timeout=2) as response:
             final = urllib.parse.urlparse(response.geturl())
             if (final.scheme != "https" or final.hostname != "huggingface.co"
                     or final.username or final.password or final.port not in (None, 443)
@@ -661,10 +661,12 @@ class UniversalModelCatalog:
                 ram_recommended_gb=COALESCE(?,ram_recommended_gb), vram_min_gb=COALESCE(?,vram_min_gb),
                 vram_recommended_gb=COALESCE(?,vram_recommended_gb), gpu_min_vram_gb=COALESCE(?,gpu_min_vram_gb),
                 gpu_recommended_vram_gb=COALESCE(?,gpu_recommended_vram_gb), gpu_vendor=COALESCE(?,gpu_vendor),
+                cpu_min_cores=COALESCE(?,cpu_min_cores), notes=COALESCE(?,notes),
                 confidence='source_metadata', evidence_url=?, calculation_method=?, updated_at=? WHERE model_pk=? AND variant_pk IS NULL""",
                 (hardware.get("ram_min_gb"), hardware.get("ram_recommended_gb"), hardware.get("vram_min_gb"),
                  hardware.get("vram_recommended_gb"), hardware.get("gpu_min_vram_gb"), hardware.get("gpu_recommended_vram_gb"),
-                 hardware.get("gpu_vendor"), record.get("hardware_evidence_url") or record.get("official_url"), "Explicit hardware fields extracted from official Hugging Face cardData/model card; no inferred values.", now, model_pk))
+                 hardware.get("gpu_vendor"), hardware.get("cpu_min_cores"), hardware.get("notes"),
+                 record.get("hardware_evidence_url") or record.get("official_url"), "Explicit hardware fields extracted from official Hugging Face cardData/model card; no inferred values.", now, model_pk))
         estimate = _estimate_hardware_requirements(record)
         if estimate:
             db.execute("""UPDATE requirements SET ram_min_gb=COALESCE(ram_min_gb,?),
