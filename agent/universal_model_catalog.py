@@ -458,7 +458,7 @@ def _decoder_config_parameter_count(config: Any) -> int | None:
     if not (128 <= hidden <= 32768 and 1 <= layers <= 512
             and hidden <= intermediate <= hidden * 32 and 100 <= vocab <= 10_000_000
             and 1 <= heads <= 512 and 1 <= kv_heads <= heads
-            and heads <= 0 or hidden % heads == 0):
+            and hidden % heads == 0):
         return None
     if not 1 <= experts <= 256:
         return None
