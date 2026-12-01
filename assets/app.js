@@ -2501,8 +2501,16 @@ image:[
 ]};
 function setupMediaModelCatalog(){
 const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList")};
-const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs");
-if(!targets.tts||!targets.image)return;
+const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),hardwareSummary=$("mediaHardwareProfile");
+const compatibility=window.IAlocalMediaCompatibility;
+if(!targets.tts||!targets.image||!compatibility)return;
+const savedInventory=getInventory();
+let hardwareProfile=compatibility.normalizeHardware(savedInventory&&savedInventory.mode==="agent"?savedInventory.data?.hardware:null);
+function updateHardwareSummary(){
+if(hardwareSummary)hardwareSummary.textContent=hardwareProfile.detected
+?"Hardware detectado · "+compatibility.describeHardware(hardwareProfile)+" · estimativa de memória, não garantia de execução."
+:"Hardware não verificado · conecte o IAlocal Agent para classificar os modelos.";
+}
 const downloadUrl="http://127.0.0.1:47653/v1/models/media/download";
 const jobsUrl="http://127.0.0.1:47653/v1/models/media/downloads";
 const cancelUrl="http://127.0.0.1:47653/v1/models/media/cancel";
@@ -2614,21 +2622,31 @@ setDownloadNotice(error.message||"Não foi possível iniciar o download.","warn"
 function render(){
 const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
 for(const [kind,target] of Object.entries(targets)){
-const models=MEDIA_MODEL_CATALOG[kind].filter(item=>(item.name+" "+item.family+" "+item.level+" "+item.task+" "+item.description+" "+item.fit).toLocaleLowerCase("pt-BR").includes(query));
+const models=MEDIA_MODEL_CATALOG[kind].filter(item=>{
+const result=compatibility.evaluateModelFit(item.requirements,hardwareProfile);
+return (item.name+" "+item.family+" "+item.level+" "+item.task+" "+item.description+" "+result.label+" "+result.memory).toLocaleLowerCase("pt-BR").includes(query);
+});
 target.replaceChildren();
 if(!models.length){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum item corresponde à busca.";target.appendChild(empty);continue;}
 for(const item of models){
-const card=document.createElement("article");card.className="model-store-card media-model-card";
+const result=compatibility.evaluateModelFit(item.requirements,hardwareProfile);
+const card=document.createElement("article");card.className="model-store-card media-model-card fit-"+result.fit+" brand-"+item.brand;
 const top=document.createElement("div");top.className="model-store-card-top";
-const identity=document.createElement("div");identity.className="model-store-title-wrap";
+const identity=document.createElement("div");identity.className="model-store-identity";
+const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");
+const logo=document.createElement("img");logo.className="model-brand-logo";logo.src=MODEL_BRAND_ICONS[item.brand]||MODEL_BRAND_ICONS.qwen;logo.alt="";logo.loading="lazy";logo.decoding="async";mark.appendChild(logo);
+const titleWrap=document.createElement("div");titleWrap.className="model-store-title-wrap";
 const title=document.createElement("strong");title.textContent=item.name;
 const family=document.createElement("span");family.className="model-store-family";family.textContent=item.family+" · "+item.task;
-identity.append(title,family);
-const level=document.createElement("span");level.className="model-store-fit media-model-level";level.textContent=item.level;top.append(identity,level);
+titleWrap.append(title,family);identity.append(mark,titleWrap);
+const status=document.createElement("span");status.className="model-store-fit";status.textContent=result.label;top.append(identity,status);
 const desc=document.createElement("p");desc.textContent=item.description;
 const meta=document.createElement("div");meta.className="model-store-meta";
-const fit=document.createElement("span");fit.textContent="Zyphon: "+item.fit;
-const license=document.createElement("span");license.textContent="Licença: "+item.license;meta.append(fit,license);
+const memory=document.createElement("span");memory.textContent="Memória estimada: "+result.memory;
+const execution=document.createElement("span");execution.textContent=item.requirements.cpuFallback?"Perfil: CPU ou GPU":"Perfil: GPU + RAM";
+const license=document.createElement("span");license.textContent="Licença: "+item.license;
+meta.append(memory,execution,license);
+const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=result.reason;
 const actions=document.createElement("div");actions.className="media-model-actions";
 if(item.downloadId){
 const download=document.createElement("button");download.type="button";download.className="model-store-install media-model-download";download.textContent="Baixar modelo";
@@ -2636,12 +2654,22 @@ download.addEventListener("click",()=>startDownload(item,kind,download));actions
 }else{
 const unavailable=document.createElement("span");unavailable.className="media-model-download-note";unavailable.textContent=item.downloadDisabledReason||"Download automático ainda não disponível.";actions.appendChild(unavailable);
 }
-const source=document.createElement("a");source.className="model-store-install media-model-source";source.href=item.source;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Ver fonte oficial";actions.appendChild(source);
-card.append(top,desc,meta,actions);target.appendChild(card);
+card.append(top,desc,meta,reason,actions);target.appendChild(card);
 }
 }
 }
-search?.addEventListener("input",render);render();
+search?.addEventListener("input",render);updateHardwareSummary();render();
+(async()=>{
+try{
+const inventory=await fetchAgentInventory();
+if(inventory&&inventory.hardware){
+hardwareProfile=compatibility.normalizeHardware(inventory.hardware);
+updateHardwareSummary();render();
+}
+}catch{
+updateHardwareSummary();render();
+}
+})();
 (async()=>{
 try{
 const response=await fetch(jobsUrl,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
