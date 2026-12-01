@@ -235,6 +235,22 @@ class CatalogRecordTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 db.scan(["huggingface"], -1)
 
+    def test_scan_limit_is_total_across_sources_and_distributed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            budgets = []
+            def fake_hf(run_id, limit):
+                budgets.append(("huggingface", limit))
+                return {"seen": limit, "inserted": limit, "updated": 0, "errors": 0}
+            def fake_civitai(run_id, limit):
+                budgets.append(("civitai", limit))
+                return {"seen": limit, "inserted": limit, "updated": 0, "errors": 0}
+            with mock.patch.object(db, "_scan_huggingface", side_effect=fake_hf), mock.patch.object(db, "_scan_civitai", side_effect=fake_civitai):
+                result = db.scan(["huggingface", "civitai"], 101)
+            self.assertEqual(budgets, [("huggingface", 51), ("civitai", 50)])
+            self.assertEqual(result["seen"], 101)
+            self.assertEqual(result["status"], "limited")
+
     def test_list_models_validates_pagination_and_filters(self):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
