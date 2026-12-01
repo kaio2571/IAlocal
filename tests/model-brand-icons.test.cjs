@@ -17,20 +17,20 @@ const mapSource = app.slice(mapStart, mapEnd).replace("const MODEL_BRAND_ICONS="
 const iconMap = new Function("return (" + mapSource + ");")();
 
 for (const [brand, file] of Object.entries({
-  qwen: "qwen.webp",
-  llama: "meta.svg",
+  qwen: "qwen-color.svg",
+  llama: "meta-color.svg",
   "qwen-tts": "qwen-tts.webp",
-  deepseek: "deepseek.webp",
-  bfl: "black-forest-labs.webp",
-  stability: "stability.webp",
+  deepseek: "deepseek-color.svg",
+  bfl: "bfl.svg",
+  stability: "stability-color.svg",
   pixart: "pixart.webp",
   playground: "playground.webp",
-  gemma: "gemma.webp",
+  gemma: "gemma-color.svg",
   piper: "piper-tts.png",
   kokoro: "kokoro.webp",
   f5: "f5-tts.webp",
-  luma: "luma.webp",
-  azureai: "azureai.webp"
+  luma: "luma-color.svg",
+  azureai: "azureai-color.svg"
 })) {
   assert.equal(iconMap[brand], "../assets/model-brands/" + file,
     brand + " must map to its own supplied brand asset");
@@ -60,33 +60,40 @@ const providerMap = new Function("return (" + providerMapSource + ");")();
 for (const [brand, file] of Object.entries({
   openai: "openai.svg",
   anthropic: "anthropic.svg",
-  google: "google.svg",
-  microsoft: "microsoft.svg",
-  mistral: "mistral.svg",
-  nvidia: "nvidia.svg",
+  google: "google-color.svg",
+  microsoft: "microsoft-color.svg",
+  mistral: "mistral-color.svg",
+  nvidia: "nvidia-color.svg",
   ibm: "ibm.svg",
-  tii: "tii.svg",
+  tii: "tii-color.svg",
   baai: "baai.svg",
-  internlm: "internlm.svg",
-  cohere: "cohere.svg",
+  internlm: "internlm-color.svg",
+  cohere: "cohere-color.svg",
   apple: "apple.svg",
-  qwen: "qwen.svg",
-  gemma: "gemma.svg",
-  llama: "meta.svg",
-  deepseek: "deepseek.svg",
-  coqui: "coqui.svg",
+  qwen: "qwen-color.svg",
+  gemma: "gemma-color.svg",
+  llama: "meta-color.svg",
+  deepseek: "deepseek-color.svg",
+  coqui: "coqui-color.svg",
   fishaudio: "fishaudio.svg",
-  stability: "stability.svg",
-  luma: "luma.svg",
-  azureai: "azureai.svg",
+  stability: "stability-color.svg",
+  luma: "luma-color.svg",
+  azureai: "azureai-color.svg",
   bfl: "bfl.svg",
   ollama: "ollama.svg",
   lmstudio: "lmstudio.svg",
-  huggingface: "huggingface.svg",
-  perplexity: "perplexity.svg"
+  huggingface: "huggingface-color.svg",
+  perplexity: "perplexity-color.svg"
 })) {
   assert.equal(providerMap[brand], file, brand + " must resolve to its exact canonical provider SVG");
 }
+for (const file of new Set(Object.values(providerMap))) {
+  assert.ok(fs.statSync(path.join(root, "assets/provider-icons/icons", file)).size > 0,
+    file + " canonical provider asset must exist and be non-empty");
+}
+assert.ok(app.includes("MODEL_PROVIDER_ICON_MONOCHROME.has(key)"));
+assert.ok(script.includes("monochromeProviders.has(brand)"));
+
 assert.ok(app.includes("function modelProviderIconUrl(file)"), "the app must resolve provider assets relative to app.js");
 assert.ok(app.includes("sources.push(modelProviderIconUrl(providerFile))"), "canonical provider SVGs must be preferred");
 assert.ok(app.includes("sources.push(fallbackSource)"), "the existing local brand art must remain a fallback");
@@ -95,20 +102,20 @@ assert.ok(app.includes("appendModelBrandFallback(mark,key)"), "missing icons mus
 for (const [brand, file] of Object.entries({
   openai: "openai.svg",
   anthropic: "anthropic.svg",
-  qwen: "qwen.svg",
-  gemma: "gemma.svg",
-  llama: "meta.svg",
-  deepseek: "deepseek.svg",
-  coqui: "coqui.svg",
+  qwen: "qwen-color.svg",
+  gemma: "gemma-color.svg",
+  llama: "meta-color.svg",
+  deepseek: "deepseek-color.svg",
+  coqui: "coqui-color.svg",
   fishaudio: "fishaudio.svg",
-  stability: "stability.svg",
-  luma: "luma.svg",
-  azureai: "azureai.svg",
+  stability: "stability-color.svg",
+  luma: "luma-color.svg",
+  azureai: "azureai-color.svg",
   bfl: "bfl.svg",
   ollama: "ollama.svg",
   lmstudio: "lmstudio.svg",
-  huggingface: "huggingface.svg",
-  perplexity: "perplexity.svg"
+  huggingface: "huggingface-color.svg",
+  perplexity: "perplexity-color.svg"
 })) {
   assert.ok(script.includes(brand + ': "' + file + '"'),
     brand + " must use the matching provider icon in the shared card decorator");
