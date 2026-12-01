@@ -107,13 +107,21 @@ class ImageGenerationManager:
     def generate(self, payload: dict[str, Any]) -> dict[str, Any]:
         prompt = payload.get("prompt")
         negative = payload.get("negative_prompt", "")
+        model_type = payload.get("model_type", "checkpoint")
         checkpoint = payload.get("checkpoint")
+        model_path = payload.get("model")
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
             raise ValueError("invalid_prompt")
         if not isinstance(negative, str) or len(negative) > 2000:
             raise ValueError("invalid_negative_prompt")
-        if not _safe_checkpoint_name(checkpoint):
-            raise ValueError("invalid_checkpoint")
+        if model_type == "checkpoint":
+            if not _safe_checkpoint_name(checkpoint):
+                raise ValueError("invalid_checkpoint")
+        elif model_type == "diffusers":
+            if not isinstance(model_path, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}", model_path):
+                raise ValueError("invalid_diffusers_model")
+        else:
+            raise ValueError("invalid_image_model_type")
         width = self._positive_int(payload.get("width", 512), "width", 256, 1536, 64)
         height = self._positive_int(payload.get("height", 512), "height", 256, 1536, 64)
         steps = self._positive_int(payload.get("steps", 20), "steps", 1, 50)
@@ -126,10 +134,15 @@ class ImageGenerationManager:
             raise ValueError("invalid_cfg")
 
         available = self.models()["checkpoints"]
-        if checkpoint not in available:
+        if model_type == "checkpoint" and checkpoint not in available:
             raise ValueError("checkpoint_not_available")
+        loader = (
+            {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint}}
+            if model_type == "checkpoint" else
+            {"class_type": "DiffusersLoader", "inputs": {"model_path": model_path}}
+        )
         workflow = {
-            "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint}},
+            "1": loader,
             "2": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt.strip(), "clip": ["1", 1]}},
             "3": {"class_type": "CLIPTextEncode", "inputs": {"text": negative.strip(), "clip": ["1", 1]}},
             "4": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
