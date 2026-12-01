@@ -31,11 +31,13 @@ assert.match(html, /id="chatAppearancePanel"/);
 assert.match(html, /id="gpuPowerPanel"/);
 assert.match(html, /id="selfUpdatePanel"/);
 assert.match(html, /id="setupInstallPanel"/);
-assert.match(html, /assets\/app\.css\?v=settings-hover-focus-global-0\.1\.1/);
+assert.match(html, /assets\/app\.css\?v=settings-card-equal-height-0\.1\.2/);
 
 assert.match(css, /\.sidebar-toggle\{[^}]*display:none/);
 assert.match(css, /@media\(max-width:780px\)\{[\s\S]*?\.sidebar-toggle\{display:inline-grid\}/);
 assert.match(css, /\.settings-card-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+assert.match(css, /\.settings-card-grid>\.panel\.settings-card\{margin:0;align-self:stretch\}/,
+  "settings cards must ignore the generic adjacent-panel margin and stretch to the same row height");
 assert.match(css, /\.settings-card\{[^}]*border-radius:9px/);
 assert.match(css, /body:has\(\.settings-card:hover\) \.settings-card-grid \.settings-card:not\(:hover\)/,
   "every non-hovered settings card across all sections must blur while any settings card is hovered");
@@ -61,7 +63,7 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const pageHtml = fs.readFileSync(path.join(root, file), "utf8");
-  assert.ok(pageHtml.includes("assets/app.css?v=settings-hover-focus-global-0.1.1"), file + " must use the refreshed shared stylesheet");
+  assert.ok(pageHtml.includes("assets/app.css?v=settings-card-equal-height-0.1.2"), file + " must use the refreshed shared stylesheet");
 }
 
 console.log("Friendly settings layout tests passed.");
