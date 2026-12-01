@@ -2364,9 +2364,11 @@ const MODEL_STORE_CATALOG=[
   {name:"llama3.3:70b",family:"Llama",familyLabel:"Llama 3.3",category:"Muito grande",task:"Assistente geral",description:"Modelo de 70B que exige uma plataforma de memória muito maior.",fit:"red",memory:"~40 GB",reason:"Muito acima da capacidade prática deste computador."}
 ];
 const MODEL_FIT_LABELS={green:"Roda com folga",yellow:"Roda no limite",red:"Muito pesado"};
-const MODEL_BRAND_ICONS={qwen:"https://qianwen-res.oss-cn-beijing.aliyuncs.com/Qwen3-TTS-Repo/qwen3_tts_logo.png",gemma:"../assets/model-brands/google.svg",llama:"../assets/model-brands/meta.svg",deepseek:"../assets/model-brands/deepseek.svg",nomic:"https://www.nomic.ai/images/favicon.png",piper:"https://raw.githubusercontent.com/rhasspy/piper/master/etc/logo.svg",espeak:"https://raw.githubusercontent.com/espeak-ng/espeak-ng/master/android/icons/launcher.svg",kokoro:"",coqui:"https://raw.githubusercontent.com/idiap/coqui-ai-TTS/main/images/coqui-log-green-TTS.png",f5:"","gpt-sovits":"","cosyvoice":"",fishaudio:"https://raw.githubusercontent.com/fishaudio/fish-speech/main/docs/assets/logo.svg",stability:"",pixart:"https://raw.githubusercontent.com/PixArt-alpha/PixArt-alpha/master/asset/PixArt.svg",playground:"",bfl:"https://bfl.ai/brand/symbol-white.svg"};
-const MODEL_BRAND_MONOGRAMS={kokoro:"K",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",stability:"SD",playground:"PG"};
+const MODEL_BRAND_ICONS={qwen:"../assets/model-brands/qwen.webp","qwen-tts":"../assets/model-brands/qwen-tts.webp",gemma:"",llama:"",deepseek:"../assets/model-brands/deepseek.webp",nomic:"",piper:"",espeak:"",kokoro:"",coqui:"",f5:"","gpt-sovits":"","cosyvoice":"",fishaudio:"",stability:"",pixart:"",playground:"",bfl:"../assets/model-brands/black-forest-labs.webp"};
+const MODEL_BRAND_MONOGRAMS={qwen:"QW","qwen-tts":"QT",gemma:"GM",llama:"LL",deepseek:"DS",nomic:"NO",piper:"PI",espeak:"ES",kokoro:"KO",coqui:"CQ",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",fishaudio:"FA",stability:"SD",pixart:"PA",playground:"PG",bfl:"BFL"};
 const MODEL_FAMILY_BRANDS={Qwen:"qwen",Gemma:"gemma",Llama:"llama",DeepSeek:"deepseek",Nomic:"nomic"};
+function appendModelBrandFallback(mark,brand){const key=String(brand||"").toLowerCase();const fallback=document.createElement("span");fallback.className="model-brand-monogram";fallback.textContent=MODEL_BRAND_MONOGRAMS[key]||key.slice(0,2).toUpperCase()||"?";mark.replaceChildren(fallback);}
+function appendModelBrandVisual(mark,brand){const key=String(brand||"").toLowerCase();const source=MODEL_BRAND_ICONS[key];if(!source){appendModelBrandFallback(mark,key);return;}const logo=document.createElement("img");logo.className="model-brand-logo";logo.alt="";logo.loading="lazy";logo.decoding="async";logo.dataset.localBrandAsset=key;logo.addEventListener("error",()=>appendModelBrandFallback(mark,key),{once:true});logo.src=source;mark.replaceChildren(logo);}
 
 function formatBytes(value){
   let bytes=Number(value)||0;if(bytes<=0)return "0 B";
@@ -2396,8 +2398,7 @@ function setupModelStore(){
       const top=document.createElement("div");top.className="model-store-card-top";
       const identity=document.createElement("div");identity.className="model-store-identity";
       const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");
-      const logo=document.createElement("img");logo.className="model-brand-logo";logo.src=MODEL_BRAND_ICONS[brand]||MODEL_BRAND_ICONS.qwen;logo.alt="";logo.loading="lazy";logo.decoding="async";
-      mark.appendChild(logo);
+      appendModelBrandVisual(mark,brand);
       const titleWrap=document.createElement("div");titleWrap.className="model-store-title-wrap";
       const title=document.createElement("strong");title.textContent=item.name;
       const family=document.createElement("span");family.className="model-store-family";family.textContent=item.familyLabel+" · "+item.task;
@@ -2485,7 +2486,7 @@ tts:[
 {name:"XTTS-v2",brand:"coqui",requirements:{"vramGb":5,"ramGb":9,"cpuFallback":true,"amdBackendUnverified":true},downloadId:"xtts-v2",family:"Coqui TTS",level:"Intermediário",task:"Clonagem multilíngue",description:"Síntese multilíngue e clonagem por amostra de referência; usar somente vozes com autorização.",source:"https://github.com/idiap/coqui-ai-TTS",license:"Coqui Public Model License para XTTS-v2"},
 {name:"F5-TTS",brand:"f5",requirements:{"vramGb":5,"ramGb":9,"cpuFallback":true,"amdBackendUnverified":true},downloadId:"f5-tts",family:"F5-TTS",level:"Intermediário",task:"Zero-shot e prosódia",description:"Síntese com referência vocal e prosódia expressiva; runtime e dependências próprios.",source:"https://github.com/SWivid/F5-TTS",license:"Revisar termos do código e dos pesos"},
 {name:"GPT-SoVITS",brand:"gpt-sovits",requirements:{"vramGb":6,"ramGb":12,"cpuFallback":true,"amdBackendUnverified":true},downloadId:"gpt-sovits-pretrained",family:"GPT-SoVITS",level:"Intermediário",task:"Voz personalizada",description:"Pipeline de síntese e adaptação de identidade vocal com dados de áudio.",source:"https://github.com/RVC-Boss/GPT-SoVITS",license:"Revisar licença do código, pesos e datasets"},
-{name:"Qwen3-TTS 0.6B",brand:"qwen",requirements:{"vramGb":5,"ramGb":9,"cpuFallback":true,"amdBackendUnverified":true},downloadId:"qwen3-tts-0-6b",family:"Qwen3-TTS",level:"Avançado",task:"Clonagem e design de voz",description:"Família multilíngue com clonagem e criação de voz guiada por descrição; candidato prioritário para avaliação.",source:"https://github.com/QwenLM/Qwen3-TTS",license:"Revisar licença de cada variante e pesos"},
+{name:"Qwen3-TTS 0.6B",brand:"qwen-tts",requirements:{"vramGb":5,"ramGb":9,"cpuFallback":true,"amdBackendUnverified":true},downloadId:"qwen3-tts-0-6b",family:"Qwen3-TTS",level:"Avançado",task:"Clonagem e design de voz",description:"Família multilíngue com clonagem e criação de voz guiada por descrição; candidato prioritário para avaliação.",source:"https://github.com/QwenLM/Qwen3-TTS",license:"Revisar licença de cada variante e pesos"},
 {name:"CosyVoice 3",brand:"cosyvoice",requirements:{"vramGb":6,"ramGb":11,"cpuFallback":true,"amdBackendUnverified":true},downloadId:"cosyvoice3-0-5b",family:"CosyVoice",level:"Avançado",task:"Streaming e estilo",description:"Síntese expressiva, clonagem e arquitetura voltada à geração em streaming.",source:"https://github.com/FunAudioLLM/CosyVoice",license:"Revisar licença de cada checkpoint"},
 {name:"Fish Speech S2 Pro",brand:"fishaudio",requirements:{"vramGb":10,"ramGb":16,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"fish-speech-s2-pro",family:"Fish Speech",level:"Avançado",task:"Expressividade vocal",description:"Projeto de síntese expressiva e clonagem; conferir especificamente a variante S2 Pro e seus pesos.",source:"https://github.com/fishaudio/fish-speech",license:"Revisar licença comercial e dos pesos"}
 ],
@@ -2683,14 +2684,7 @@ const card=document.createElement("article");card.className="model-store-card me
 const top=document.createElement("div");top.className="model-store-card-top";
 const identity=document.createElement("div");identity.className="model-store-identity";
 const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");
-const iconSource=MODEL_BRAND_ICONS[item.brand];
-if(iconSource){
-const logo=document.createElement("img");logo.className="model-brand-logo";logo.src=iconSource;logo.alt="";logo.loading="lazy";logo.decoding="async";
-logo.addEventListener("error",()=>{const fallback=document.createElement("span");fallback.className="model-brand-monogram";fallback.textContent=MODEL_BRAND_MONOGRAMS[item.brand]||String(item.brand||"?").slice(0,2).toUpperCase();mark.replaceChildren(fallback);},{once:true});
-mark.appendChild(logo);
-}else{
-const fallback=document.createElement("span");fallback.className="model-brand-monogram";fallback.textContent=MODEL_BRAND_MONOGRAMS[item.brand]||String(item.brand||"?").slice(0,2).toUpperCase();mark.appendChild(fallback);
-}
+appendModelBrandVisual(mark,item.brand);
 const titleWrap=document.createElement("div");titleWrap.className="model-store-title-wrap";
 const title=document.createElement("strong");title.textContent=item.name;
 const family=document.createElement("span");family.className="model-store-family";family.textContent=item.family+" · "+item.task;

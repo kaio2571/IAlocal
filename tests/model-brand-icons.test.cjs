@@ -1,16 +1,50 @@
+"use strict";
+
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
+const app = fs.readFileSync(path.join(root, "assets/app.js"), "utf8");
 const script = fs.readFileSync(path.join(root, "assets/model-brand-icons.js"), "utf8");
-const page = fs.readFileSync(path.join(root, "pages/store.html"), "utf8");
-const asset = fs.readFileSync(path.join(root, "assets/model-brands/black-forest-labs.webp"));
+const docs = fs.readFileSync(path.join(root, "assets/model-brands/AI-LOCAL-ICONS-v4.md"), "utf8");
+const attribution = fs.readFileSync(path.join(root, "assets/model-brands/ATTRIBUTION.md"), "utf8");
 
-assert.match(script, /bfl:\s*new URL\("\.\/model-brands\/black-forest-labs\.webp", scriptUrl\)\.href/);
-assert.match(script, /new MutationObserver/);
-assert.match(page, /model-brand-icons\.js\?v=icons-v4-1/);
-assert.equal(asset.subarray(0, 4).toString("ascii"), "RIFF");
-assert.equal(asset.subarray(8, 12).toString("ascii"), "WEBP");
+const mapStart = app.indexOf("const MODEL_BRAND_ICONS=");
+const mapEnd = app.indexOf("const MODEL_BRAND_MONOGRAMS=", mapStart);
+assert.ok(mapStart >= 0 && mapEnd > mapStart, "central brand icon map must exist");
+const mapSource = app.slice(mapStart, mapEnd).replace("const MODEL_BRAND_ICONS=", "").trim().replace(/;$/, "");
+const iconMap = new Function("return (" + mapSource + ");")();
 
-console.log("Model brand icon integration: OK");
+for (const [brand, file] of Object.entries({
+  qwen: "qwen.webp",
+  "qwen-tts": "qwen-tts.webp",
+  deepseek: "deepseek.webp",
+  bfl: "black-forest-labs.webp"
+})) {
+  assert.equal(iconMap[brand], "../assets/model-brands/" + file,
+    brand + " must map to its own supplied brand asset");
+  assert.ok(fs.statSync(path.join(root, "assets/model-brands", file)).size > 0,
+    brand + " asset must exist and be non-empty");
+}
+assert.equal(iconMap.gemma, "", "Google Gemini must not be misattributed to Gemma");
+
+const mediaStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
+const mediaEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", mediaStart);
+assert.ok(mediaStart >= 0 && mediaEnd > mediaStart, "media model catalog must exist");
+const mediaSource = app.slice(mediaStart, mediaEnd).replace("const MEDIA_MODEL_CATALOG=", "return ");
+const mediaCatalog = new Function(mediaSource)();
+const qwenTts = mediaCatalog.tts.find(item => item.name === "Qwen3-TTS 0.6B");
+assert.equal(qwenTts?.brand, "qwen-tts", "Qwen3-TTS must use its distinct Qwen TTS mark");
+assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(item => item.name),
+  ["FLUX.1 Schnell", "FLUX.1 Dev"], "BFL mark must remain exclusive to FLUX cards");
+
+assert.ok(script.includes('qwen: new URL("./model-brands/qwen.webp"'));
+assert.ok(script.includes('"qwen-tts": new URL("./model-brands/qwen-tts.webp"'));
+assert.ok(script.includes('deepseek: new URL("./model-brands/deepseek.webp"'));
+assert.ok(script.includes('bfl: new URL("./model-brands/black-forest-labs.webp"'));
+assert.match(docs, /Qwen3-TTS/);
+assert.match(docs, /DeepSeek/);
+assert.match(attribution, /Qwen TTS/);
+assert.match(docs, /não associar por semelhança/i);
+console.log("Exact brand-to-card icon mapping tests passed.");
