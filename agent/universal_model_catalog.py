@@ -1,0 +1,646 @@
+#!/usr/bin/env python3
+"""Federated public model catalog for IAlocal.
+
+Collects metadata only. It never downloads model weights, imports remote code,
+or executes artifacts. All hardware requirements remain unknown until supported
+evidence or a variant-specific analyzer provides them.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import html
+import json
+import os
+import re
+import sqlite3
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+from typing import Any
+
+USER_AGENT = "IAlocal-Universal-Catalog/1.0 (+https://github.com/kaio2571/IAlocal)"
+PAGE_SIZE = 100
+REQUEST_TIMEOUT = 30
+MAX_PAGE_BYTES = 8 * 1024 * 1024
+SCAN_LOCK = threading.Lock()
+SCAN_THREAD: threading.Thread | None = None
+SCAN_STATE: dict[str, Any] = {"running": False, "job_id": None, "status": "idle"}
+
+SOURCES = {
+    "huggingface": {
+        "name": "Hugging Face Hub",
+        "url": "https://huggingface.co/models",
+        "api": "https://huggingface.co/api/models",
+        "terms": "https://huggingface.co/terms",
+    },
+    "civitai": {
+        "name": "Civitai",
+        "url": "https://civitai.com/models",
+        "api": "https://civitai.com/api/v1/models",
+        "terms": "https://civitai.com/content/tos",
+    },
+}
+
+CATEGORY_MAP = {
+    "text-generation": ("text-generation", ["text"]),
+    "conversational": ("text-generation", ["text"]),
+    "text2text-generation": ("text-generation", ["text"]),
+    "feature-extraction": ("text-embedding", ["text", "vector"]),
+    "sentence-similarity": ("text-embedding", ["text", "vector"]),
+    "automatic-speech-recognition": ("automatic-speech-recognition", ["audio", "text"]),
+    "audio-to-text": ("automatic-speech-recognition", ["audio", "text"]),
+    "text-to-speech": ("text-to-speech", ["text", "audio"]),
+    "text-to-audio": ("audio-generation", ["text", "audio"]),
+    "audio-to-audio": ("audio-generation", ["audio"]),
+    "text-to-image": ("image-generation", ["text", "image"]),
+    "image-to-image": ("image-to-image", ["image"]),
+    "text-to-video": ("video-generation", ["text", "video"]),
+    "image-to-video": ("video-generation", ["image", "video"]),
+    "image-classification": ("vision", ["image"]),
+    "object-detection": ("vision", ["image"]),
+    "image-segmentation": ("vision", ["image"]),
+    "document-question-answering": ("vision", ["image", "text"]),
+    "visual-question-answering": ("multimodal", ["image", "text"]),
+    "image-text-to-text": ("multimodal", ["image", "text"]),
+}
+
+SCHEMA = """
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS sources (
+  source_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  website_url TEXT NOT NULL,
+  api_url TEXT NOT NULL,
+  terms_url TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_scan_at TEXT,
+  last_cursor TEXT,
+  scan_complete INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS models (
+  model_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id TEXT NOT NULL REFERENCES sources(source_id),
+  source_model_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  namespace TEXT,
+  developer TEXT,
+  description TEXT,
+  category TEXT NOT NULL DEFAULT 'other',
+  modalities_json TEXT NOT NULL DEFAULT '[]',
+  tasks_json TEXT NOT NULL DEFAULT '[]',
+  parameter_count TEXT,
+  architecture TEXT,
+  license TEXT,
+  formats_json TEXT NOT NULL DEFAULT '[]',
+  official_url TEXT,
+  download_url TEXT,
+  model_card_url TEXT,
+  source_created_at TEXT,
+  source_updated_at TEXT,
+  downloads INTEGER,
+  likes INTEGER,
+  gated INTEGER,
+  public_status TEXT NOT NULL DEFAULT 'public',
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  UNIQUE(source_id, source_model_id)
+);
+CREATE INDEX IF NOT EXISTS idx_catalog_category ON models(category);
+CREATE INDEX IF NOT EXISTS idx_catalog_name ON models(name);
+CREATE INDEX IF NOT EXISTS idx_catalog_developer ON models(developer);
+CREATE TABLE IF NOT EXISTS model_files (
+  file_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+  model_pk INTEGER NOT NULL REFERENCES models(model_pk) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  size_bytes INTEGER,
+  file_type TEXT,
+  download_url TEXT,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  UNIQUE(model_pk, filename)
+);
+CREATE TABLE IF NOT EXISTS model_variants (
+  variant_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+  model_pk INTEGER NOT NULL REFERENCES models(model_pk) ON DELETE CASCADE,
+  source_variant_id TEXT NOT NULL,
+  name TEXT,
+  base_model TEXT,
+  quantization TEXT,
+  format TEXT,
+  size_bytes INTEGER,
+  download_url TEXT,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  UNIQUE(model_pk, source_variant_id)
+);
+CREATE TABLE IF NOT EXISTS requirements (
+  requirement_pk INTEGER PRIMARY KEY AUTOINCREMENT,
+  model_pk INTEGER NOT NULL REFERENCES models(model_pk) ON DELETE CASCADE,
+  variant_pk INTEGER REFERENCES model_variants(variant_pk) ON DELETE CASCADE,
+  ram_min_gb REAL,
+  ram_recommended_gb REAL,
+  vram_min_gb REAL,
+  vram_recommended_gb REAL,
+  disk_gb REAL,
+  confidence TEXT NOT NULL DEFAULT 'unknown',
+  evidence_url TEXT,
+  calculation_method TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ingestion_runs (
+  run_id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  status TEXT NOT NULL,
+  records_seen INTEGER NOT NULL DEFAULT 0,
+  records_inserted INTEGER NOT NULL DEFAULT 0,
+  records_updated INTEGER NOT NULL DEFAULT 0,
+  errors INTEGER NOT NULL DEFAULT 0,
+  cursor TEXT,
+  message TEXT
+);
+CREATE TABLE IF NOT EXISTS scan_jobs (
+  job_id TEXT PRIMARY KEY,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  status TEXT NOT NULL,
+  sources_json TEXT NOT NULL,
+  max_records INTEGER NOT NULL DEFAULT 0,
+  progress_json TEXT NOT NULL DEFAULT '{}',
+  error TEXT
+);
+"""
+
+def utcnow() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+def _clean_text(value: Any, limit: int = 12000) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = html.unescape(re.sub(r"<[^>]*>", " ", value))
+    value = re.sub(r"\s+", " ", value).strip()
+    return value[:limit] or None
+
+def _request_json(url: str) -> Any:
+    request = urllib.request.Request(url, headers={
+        "User-Agent": USER_AGENT,
+        "Accept": "application/json",
+    })
+    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+        payload = response.read(MAX_PAGE_BYTES + 1)
+    if len(payload) > MAX_PAGE_BYTES:
+        raise ValueError("catalog_response_too_large")
+    return json.loads(payload.decode("utf-8"))
+
+def classify_huggingface(item: dict[str, Any]) -> tuple[str, list[str], list[str]]:
+    task = str(item.get("pipeline_tag") or "").lower()
+    tags = [str(tag).lower() for tag in item.get("tags", []) if isinstance(tag, str)]
+    combined = set(tags + ([task] if task else []))
+    if task in CATEGORY_MAP:
+        category, modalities = CATEGORY_MAP[task]
+    elif any(tag in combined for tag in ("image-text-to-text", "visual-question-answering", "vision-language")):
+        category, modalities = "multimodal", ["text", "image"]
+    elif any(tag in combined for tag in ("text-to-video", "image-to-video", "video-generation")):
+        category, modalities = "video-generation", ["text", "video"]
+    elif any(tag in combined for tag in ("text-to-speech", "tts")):
+        category, modalities = "text-to-speech", ["text", "audio"]
+    elif any(tag in combined for tag in ("automatic-speech-recognition", "asr")):
+        category, modalities = "automatic-speech-recognition", ["audio", "text"]
+    elif task:
+        category, modalities = "other", ["unknown"]
+    else:
+        category, modalities = "other", ["unknown"]
+    return category, modalities, ([task] if task else tags[:40])
+
+def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
+    repo_id = item.get("id")
+    if not isinstance(repo_id, str) or "/" not in repo_id:
+        return None
+    card = item.get("cardData") if isinstance(item.get("cardData"), dict) else {}
+    config = item.get("config") if isinstance(item.get("config"), dict) else {}
+    siblings = item.get("siblings") if isinstance(item.get("siblings"), list) else []
+    filenames = [x.get("rfilename") for x in siblings if isinstance(x, dict) and isinstance(x.get("rfilename"), str)]
+    formats = []
+    for suffix, label in ((".safetensors", "safetensors"), (".gguf", "GGUF"), (".onnx", "ONNX"), (".bin", "PyTorch"), (".pt", "PyTorch")):
+        if any(name.lower().endswith(suffix) for name in filenames) and label not in formats:
+            formats.append(label)
+    category, modalities, tasks = classify_huggingface(item)
+    author = item.get("author") or repo_id.split("/", 1)[0]
+    return {
+        "source_id": "huggingface", "source_model_id": repo_id,
+        "name": repo_id.rsplit("/", 1)[-1], "namespace": repo_id.split("/", 1)[0],
+        "developer": author, "description": _clean_text(card.get("description") or item.get("description")),
+        "category": category, "modalities": modalities, "tasks": tasks,
+        "parameter_count": str(config.get("num_parameters")) if config.get("num_parameters") else None,
+        "architecture": config.get("model_type"), "license": card.get("license"),
+        "formats": formats, "official_url": f"https://huggingface.co/{repo_id}",
+        "download_url": f"https://huggingface.co/{repo_id}", "model_card_url": f"https://huggingface.co/{repo_id}",
+        "created": item.get("createdAt"), "updated": item.get("lastModified"),
+        "downloads": item.get("downloads"), "likes": item.get("likes"), "gated": item.get("gated"),
+        "files": [{"filename": name, "size_bytes": None, "file_type": Path(name).suffix.lower().lstrip(".") or None}
+                  for name in filenames[:500]],
+        "variants": [],
+        "metadata": {"pipeline_tag": item.get("pipeline_tag"), "library_name": item.get("library_name"),
+                     "tags": item.get("tags", [])[:100], "sha": item.get("sha"),
+                     "safetensors": item.get("safetensors"), "siblings_count": len(filenames)},
+    }
+
+def _civitai_record(item: dict[str, Any]) -> dict[str, Any] | None:
+    model_id = item.get("id")
+    if model_id is None:
+        return None
+    model_id = str(model_id)
+    versions = item.get("modelVersions") if isinstance(item.get("modelVersions"), list) else []
+    files: list[dict[str, Any]] = []
+    variants: list[dict[str, Any]] = []
+    formats: list[str] = []
+    for version in versions:
+        if not isinstance(version, dict):
+            continue
+        version_id = str(version.get("id") or "")
+        version_files = version.get("files") if isinstance(version.get("files"), list) else []
+        first_size = None
+        for file in version_files:
+            if not isinstance(file, dict):
+                continue
+            metadata = file.get("metadata") if isinstance(file.get("metadata"), dict) else {}
+            fmt = metadata.get("format")
+            if fmt and str(fmt) not in formats:
+                formats.append(str(fmt))
+            size_kb = file.get("sizeKB")
+            size_bytes = int(float(size_kb) * 1024) if isinstance(size_kb, (int, float)) else None
+            first_size = first_size or size_bytes
+            files.append({"filename": file.get("name") or "unknown", "size_bytes": size_bytes,
+                          "file_type": fmt, "download_url": file.get("downloadUrl"),
+                          "metadata": {"primary": bool(file.get("primary"))}})
+        if version_id:
+            variants.append({"source_variant_id": version_id, "name": version.get("name"),
+                             "base_model": version.get("baseModel"), "size_bytes": first_size,
+                             "format": formats[-1] if formats else None,
+                             "metadata": {"created_at": version.get("createdAt"),
+                                          "trained_words": version.get("trainedWords", [])[:100]}})
+    model_type = str(item.get("type") or "Checkpoint")
+    category = "image-generation"
+    return {
+        "source_id": "civitai", "source_model_id": model_id,
+        "name": item.get("name") or model_id,
+        "namespace": (item.get("creator") or {}).get("username"),
+        "developer": (item.get("creator") or {}).get("username"),
+        "description": _clean_text(item.get("description")),
+        "category": category, "modalities": ["text", "image"],
+        "tasks": [model_type], "parameter_count": None, "architecture": None,
+        "license": None, "formats": formats,
+        "official_url": f"https://civitai.com/models/{model_id}",
+        "download_url": None, "model_card_url": f"https://civitai.com/models/{model_id}",
+        "created": item.get("createdAt"), "updated": item.get("updatedAt"),
+        "downloads": (item.get("stats") or {}).get("downloadCount"),
+        "likes": (item.get("stats") or {}).get("thumbsUpCount"), "gated": False,
+        "files": files, "variants": variants,
+        "metadata": {"model_type": model_type, "nsfw": item.get("nsfw"),
+                     "tags": item.get("tags", [])[:100]},
+    }
+
+class UniversalModelCatalog:
+    def __init__(self, ai_root: str | Path):
+        self.ai_root = Path(ai_root).expanduser().resolve()
+        self.catalog_dir = self.ai_root / "Catalog"
+        self.catalog_dir.mkdir(parents=True, exist_ok=True)
+        self.db_path = self.catalog_dir / "universal-model-catalog.sqlite3"
+        self._initialize()
+
+    def connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.db_path, timeout=20)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA busy_timeout=20000")
+        return db
+
+    def _initialize(self) -> None:
+        with self.connect() as db:
+            db.executescript(SCHEMA)
+            for source_id, source in SOURCES.items():
+                db.execute("""INSERT INTO sources(source_id,name,website_url,api_url,terms_url)
+                    VALUES(?,?,?,?,?) ON CONFLICT(source_id) DO UPDATE SET
+                    name=excluded.name, website_url=excluded.website_url, api_url=excluded.api_url,
+                    terms_url=excluded.terms_url""",
+                    (source_id, source["name"], source["url"], source["api"], source["terms"]))
+
+    def _upsert(self, db: sqlite3.Connection, record: dict[str, Any]) -> str:
+        now = utcnow()
+        canonical = {k: record.get(k) for k in (
+            "name","developer","description","category","modalities","tasks","parameter_count",
+            "architecture","license","formats","updated","metadata")}
+        digest = hashlib.sha256(_json(canonical).encode("utf-8")).hexdigest()
+        existing = db.execute("SELECT model_pk,content_hash FROM models WHERE source_id=? AND source_model_id=?",
+                              (record["source_id"], record["source_model_id"])).fetchone()
+        fields = (
+            record["name"], record.get("namespace"), record.get("developer"), record.get("description"),
+            record.get("category") or "other", _json(record.get("modalities") or []),
+            _json(record.get("tasks") or []), record.get("parameter_count"), record.get("architecture"),
+            record.get("license"), _json(record.get("formats") or []), record.get("official_url"),
+            record.get("download_url"), record.get("model_card_url"), record.get("created"),
+            record.get("updated"), record.get("downloads"), record.get("likes"),
+            None if record.get("gated") is None else int(bool(record.get("gated"))),
+            _json(record.get("metadata") or {}), now, digest,
+        )
+        if existing:
+            model_pk = int(existing["model_pk"])
+            if existing["content_hash"] != digest:
+                db.execute("""UPDATE models SET name=?,namespace=?,developer=?,description=?,category=?,
+                    modalities_json=?,tasks_json=?,parameter_count=?,architecture=?,license=?,formats_json=?,
+                    official_url=?,download_url=?,model_card_url=?,source_created_at=?,source_updated_at=?,
+                    downloads=?,likes=?,gated=?,metadata_json=?,last_seen_at=?,content_hash=?
+                    WHERE model_pk=?""", fields + (model_pk,))
+                result = "updated"
+            else:
+                db.execute("UPDATE models SET last_seen_at=? WHERE model_pk=?", (now, model_pk))
+                result = "seen"
+        else:
+            cursor = db.execute("""INSERT INTO models(
+                source_id,source_model_id,name,namespace,developer,description,category,modalities_json,tasks_json,
+                parameter_count,architecture,license,formats_json,official_url,download_url,model_card_url,
+                source_created_at,source_updated_at,downloads,likes,gated,metadata_json,first_seen_at,last_seen_at,content_hash)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (record["source_id"], record["source_model_id"]) + fields)
+            model_pk = int(cursor.lastrowid)
+            db.execute("""INSERT INTO requirements(model_pk,confidence,updated_at,calculation_method)
+                VALUES(?, 'unknown', ?, ?)""",
+                (model_pk, now, "No verified variant-specific hardware analysis yet."))
+            result = "inserted"
+        self._upsert_children(db, model_pk, record)
+        return result
+
+    def _upsert_children(self, db: sqlite3.Connection, model_pk: int, record: dict[str, Any]) -> None:
+        for file in record.get("files", []):
+            filename = file.get("filename")
+            if not isinstance(filename, str) or not filename:
+                continue
+            db.execute("""INSERT INTO model_files(model_pk,filename,size_bytes,file_type,download_url,metadata_json)
+                VALUES(?,?,?,?,?,?) ON CONFLICT(model_pk,filename) DO UPDATE SET
+                size_bytes=excluded.size_bytes,file_type=excluded.file_type,
+                download_url=excluded.download_url,metadata_json=excluded.metadata_json""",
+                (model_pk, filename, file.get("size_bytes"), file.get("file_type"),
+                 file.get("download_url"), _json(file.get("metadata") or {})))
+        for variant in record.get("variants", []):
+            variant_id = str(variant.get("source_variant_id") or "")
+            if not variant_id:
+                continue
+            db.execute("""INSERT INTO model_variants(model_pk,source_variant_id,name,base_model,quantization,
+                format,size_bytes,download_url,metadata_json) VALUES(?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(model_pk,source_variant_id) DO UPDATE SET name=excluded.name,
+                base_model=excluded.base_model,format=excluded.format,size_bytes=excluded.size_bytes,
+                download_url=excluded.download_url,metadata_json=excluded.metadata_json""",
+                (model_pk, variant_id, variant.get("name"), variant.get("base_model"),
+                 variant.get("quantization"), variant.get("format"), variant.get("size_bytes"),
+                 variant.get("download_url"), _json(variant.get("metadata") or {})))
+
+    def _scan_huggingface(self, run_id: str, max_records: int = 0) -> dict[str, int]:
+        seen = inserted = updated = errors = 0
+        with self.connect() as db:
+            source = db.execute("SELECT last_cursor,scan_complete FROM sources WHERE source_id='huggingface'").fetchone()
+            offset = int(source["last_cursor"] or 0) if source and not source["scan_complete"] else 0
+            db.execute("UPDATE sources SET scan_complete=0 WHERE source_id='huggingface'")
+        while True:
+            query = urllib.parse.urlencode({"limit": PAGE_SIZE, "full": "true", "sort": "downloads",
+                                            "direction": "-1", "offset": offset})
+            url = SOURCES["huggingface"]["api"] + "?" + query
+            try:
+                payload = _request_json(url)
+                if not isinstance(payload, list) or not payload:
+                    break
+                page_inserted = page_updated = 0
+                with self.connect() as db:
+                    for item in payload:
+                        if not isinstance(item, dict):
+                            continue
+                        record = _hf_record(item)
+                        if not record:
+                            continue
+                        result = self._upsert(db, record)
+                        seen += 1
+                        page_inserted += result == "inserted"
+                        page_updated += result == "updated"
+                        if max_records and seen >= max_records:
+                            break
+                    inserted += page_inserted
+                    updated += page_updated
+                    offset += len(payload)
+                    db.execute("UPDATE sources SET last_cursor=?,last_scan_at=? WHERE source_id='huggingface'",
+                               (str(offset), utcnow()))
+                    db.execute("""UPDATE ingestion_runs SET records_seen=?,records_inserted=?,records_updated=?,cursor=?
+                                  WHERE run_id=?""", (seen, inserted, updated, str(offset), run_id))
+                if max_records and seen >= max_records:
+                    return {"seen": seen, "inserted": inserted, "updated": updated, "errors": errors}
+                if len(payload) < PAGE_SIZE:
+                    break
+                time.sleep(0.15)
+            except Exception as exc:
+                errors += 1
+                with self.connect() as db:
+                    db.execute("UPDATE ingestion_runs SET message=? WHERE run_id=?", (type(exc).__name__, run_id))
+                break
+        with self.connect() as db:
+            db.execute("UPDATE sources SET scan_complete=?,last_cursor=?,last_scan_at=? WHERE source_id='huggingface'",
+                       (int(errors == 0), str(offset), utcnow()))
+        return {"seen": seen, "inserted": inserted, "updated": updated, "errors": errors}
+
+    def _scan_civitai(self, run_id: str, max_records: int = 0) -> dict[str, int]:
+        seen = inserted = updated = errors = 0
+        with self.connect() as db:
+            source = db.execute("SELECT last_cursor,scan_complete FROM sources WHERE source_id='civitai'").fetchone()
+            cursor = source["last_cursor"] if source and not source["scan_complete"] else None
+            db.execute("UPDATE sources SET scan_complete=0 WHERE source_id='civitai'")
+        while True:
+            params = {"limit": PAGE_SIZE, "sort": "Highest Rated"}
+            if cursor:
+                params["cursor"] = cursor
+            url = SOURCES["civitai"]["api"] + "?" + urllib.parse.urlencode(params)
+            try:
+                payload = _request_json(url)
+                if not isinstance(payload, dict):
+                    raise ValueError("invalid_civitai_response")
+                items = payload.get("items") or []
+                if not items:
+                    break
+                page_inserted = page_updated = 0
+                with self.connect() as db:
+                    for item in items:
+                        if not isinstance(item, dict):
+                            continue
+                        record = _civitai_record(item)
+                        if not record:
+                            continue
+                        result = self._upsert(db, record)
+                        seen += 1
+                        page_inserted += result == "inserted"
+                        page_updated += result == "updated"
+                        if max_records and seen >= max_records:
+                            break
+                    inserted += page_inserted
+                    updated += page_updated
+                    cursor = (payload.get("metadata") or {}).get("nextCursor")
+                    db.execute("UPDATE sources SET last_cursor=?,last_scan_at=? WHERE source_id='civitai'",
+                               (cursor, utcnow()))
+                    db.execute("""UPDATE ingestion_runs SET records_seen=?,records_inserted=?,records_updated=?,cursor=?
+                                  WHERE run_id=?""", (seen, inserted, updated, cursor, run_id))
+                if max_records and seen >= max_records:
+                    return {"seen": seen, "inserted": inserted, "updated": updated, "errors": errors}
+                if not cursor:
+                    break
+                time.sleep(0.25)
+            except Exception as exc:
+                errors += 1
+                with self.connect() as db:
+                    db.execute("UPDATE ingestion_runs SET message=? WHERE run_id=?", (type(exc).__name__, run_id))
+                break
+        with self.connect() as db:
+            db.execute("UPDATE sources SET scan_complete=?,last_cursor=?,last_scan_at=? WHERE source_id='civitai'",
+                       (int(errors == 0), cursor, utcnow()))
+        return {"seen": seen, "inserted": inserted, "updated": updated, "errors": errors}
+
+    def scan(self, sources: list[str] | None = None, max_records: int = 0) -> dict[str, Any]:
+        selected = sources or list(SOURCES)
+        if not selected or any(source not in SOURCES for source in selected):
+            raise ValueError("invalid_catalog_sources")
+        if not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
+            raise ValueError("invalid_catalog_limit")
+        totals = {"seen": 0, "inserted": 0, "updated": 0, "errors": 0, "sources": {}}
+        for source in selected:
+            run_id = uuid.uuid4().hex
+            with self.connect() as db:
+                db.execute("""INSERT INTO ingestion_runs(run_id,source_id,started_at,status)
+                    VALUES(?,?,?,'running')""", (run_id, source, utcnow()))
+            if source == "huggingface":
+                result = self._scan_huggingface(run_id, max_records)
+            else:
+                result = self._scan_civitai(run_id, max_records)
+            status = "partial" if result["errors"] else ("limited" if max_records and result["seen"] >= max_records else "completed")
+            with self.connect() as db:
+                db.execute("""UPDATE ingestion_runs SET finished_at=?,status=?,records_seen=?,records_inserted=?,
+                    records_updated=?,errors=? WHERE run_id=?""",
+                    (utcnow(), status, result["seen"], result["inserted"], result["updated"], result["errors"], run_id))
+            totals["sources"][source] = {"run_id": run_id, "status": status, **result}
+            for key in ("seen", "inserted", "updated", "errors"):
+                totals[key] += result[key]
+        return totals
+
+    def start_scan(self, sources: list[str] | None = None, max_records: int = 0) -> dict[str, Any]:
+        global SCAN_THREAD
+        selected = sources or list(SOURCES)
+        if not selected or any(source not in SOURCES for source in selected):
+            raise ValueError("invalid_catalog_sources")
+        if not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
+            raise ValueError("invalid_catalog_limit")
+        with SCAN_LOCK:
+            if SCAN_STATE.get("running"):
+                return {"already_running": True, "job_id": SCAN_STATE.get("job_id"), "status": SCAN_STATE.get("status")}
+            job_id = uuid.uuid4().hex
+            SCAN_STATE.update({"running": True, "job_id": job_id, "status": "queued", "started_at": utcnow(),
+                               "result": None, "error": None})
+            with self.connect() as db:
+                db.execute("""INSERT INTO scan_jobs(job_id,started_at,status,sources_json,max_records)
+                    VALUES(?,?,'queued',?,?)""", (job_id, utcnow(), _json(selected), max_records))
+            SCAN_THREAD = threading.Thread(target=self._scan_worker, args=(job_id, selected, max_records),
+                                           name="ialocal-catalog-scan", daemon=True)
+            SCAN_THREAD.start()
+            return {"job_id": job_id, "status": "queued", "sources": selected}
+
+    def _scan_worker(self, job_id: str, sources: list[str], max_records: int) -> None:
+        SCAN_STATE["status"] = "running"
+        with self.connect() as db:
+            db.execute("UPDATE scan_jobs SET status='running' WHERE job_id=?", (job_id,))
+        try:
+            result = self.scan(sources, max_records)
+            status = "partial" if result["errors"] else "completed"
+            SCAN_STATE.update({"running": False, "status": status, "result": result, "finished_at": utcnow()})
+            with self.connect() as db:
+                db.execute("UPDATE scan_jobs SET finished_at=?,status=?,progress_json=? WHERE job_id=?",
+                           (utcnow(), status, _json(result), job_id))
+        except Exception as exc:
+            SCAN_STATE.update({"running": False, "status": "failed", "error": type(exc).__name__})
+            with self.connect() as db:
+                db.execute("UPDATE scan_jobs SET finished_at=?,status='failed',error=? WHERE job_id=?",
+                           (utcnow(), type(exc).__name__, job_id))
+
+    def status(self) -> dict[str, Any]:
+        with self.connect() as db:
+            sources = [dict(row) for row in db.execute("SELECT source_id,name,last_scan_at,last_cursor,scan_complete FROM sources ORDER BY source_id")]
+            counts = db.execute("SELECT COUNT(*) AS models, COUNT(DISTINCT category) AS categories FROM models").fetchone()
+            by_category = {row["category"]: row["count"] for row in db.execute(
+                "SELECT category,COUNT(*) AS count FROM models GROUP BY category ORDER BY category")}
+            recent_runs = [dict(row) for row in db.execute(
+                "SELECT run_id,source_id,started_at,finished_at,status,records_seen,records_inserted,records_updated,errors FROM ingestion_runs ORDER BY started_at DESC LIMIT 10")]
+            latest_job = db.execute("SELECT * FROM scan_jobs ORDER BY started_at DESC LIMIT 1").fetchone()
+        job = dict(latest_job) if latest_job else None
+        if job:
+            job["sources"] = json.loads(job.pop("sources_json"))
+            job["progress"] = json.loads(job.pop("progress_json"))
+        return {"database": str(self.db_path), "models": counts["models"], "categories": counts["categories"],
+                "by_category": by_category, "sources": sources, "recent_runs": recent_runs,
+                "active_job": job if job and job["status"] in {"queued", "running"} else None,
+                "last_job": job}
+
+    def list_models(self, query: str = "", category: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        if not isinstance(limit, int) or not 1 <= limit <= 200 or not isinstance(offset, int) or offset < 0:
+            raise ValueError("invalid_catalog_pagination")
+        clauses, params = [], []
+        if category:
+            clauses.append("category=?"); params.append(category)
+        if query:
+            clauses.append("(name LIKE ? OR developer LIKE ? OR description LIKE ? OR source_model_id LIKE ?)")
+            like = "%" + query[:120] + "%"
+            params.extend([like] * 4)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        with self.connect() as db:
+            total = db.execute("SELECT COUNT(*) FROM models" + where, params).fetchone()[0]
+            rows = db.execute("""SELECT source_id,source_model_id,name,namespace,developer,description,category,
+                modalities_json,tasks_json,parameter_count,architecture,license,formats_json,official_url,
+                download_url,source_updated_at,downloads,likes,gated FROM models""" + where +
+                " ORDER BY downloads DESC, name COLLATE NOCASE LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            for key in ("modalities_json", "tasks_json", "formats_json"):
+                item[key[:-5]] = json.loads(item.pop(key))
+            items.append(item)
+        return {"total": total, "limit": limit, "offset": offset, "items": items}
+
+    def scan_job(self, job_id: str) -> dict[str, Any]:
+        if not re.fullmatch(r"[a-f0-9]{32}", job_id or ""):
+            raise ValueError("invalid_catalog_job_id")
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM scan_jobs WHERE job_id=?", (job_id,)).fetchone()
+        if not row:
+            raise FileNotFoundError("catalog_job_not_found")
+        result = dict(row)
+        result["sources"] = json.loads(result.pop("sources_json"))
+        result["progress"] = json.loads(result.pop("progress_json"))
+        return result
+
+def _main() -> int:
+    parser = argparse.ArgumentParser(description="IAlocal Universal Model Catalog")
+    parser.add_argument("--root", default=os.environ.get("IALOCAL_AI_ROOT", str(Path.home()/".local/share/ialocal/AI")))
+    parser.add_argument("--scan", action="store_true")
+    parser.add_argument("--sources", default="huggingface,civitai")
+    parser.add_argument("--max-records", type=int, default=0)
+    args = parser.parse_args()
+    catalog = UniversalModelCatalog(args.root)
+    if args.scan:
+        print(json.dumps(catalog.scan([x.strip() for x in args.sources.split(",") if x.strip()], args.max_records),
+                         ensure_ascii=False, indent=2))
+    else:
+        print(json.dumps(catalog.status(), ensure_ascii=False, indent=2))
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(_main())
