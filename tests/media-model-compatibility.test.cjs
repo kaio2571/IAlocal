@@ -90,7 +90,7 @@ const amdHost = compatibility.normalizeHardware({
 assert.equal(amdHost.gpuVendor, "AMD");
 assert.equal(amdHost.vramGb, 8);
 assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, amdHost).fit, "green");
-assert.equal(compatibility.evaluateModelFit({ vramGb: 4, ramGb: 8, cpuFallback: false, amdBackendUnverified: true }, amdHost).fit, "yellow",
+assert.equal(compatibility.evaluateModelFit({ vramGb: 4, ramGb: 8, cpuFallback: true, amdBackendUnverified: true }, amdHost).fit, "yellow",
   "unverified AMD backend must not be labeled as a comfortable confirmed run");
 assert.equal(compatibility.evaluateModelFit({ vramGb: 16, ramGb: 22, cpuFallback: false }, amdHost).fit, "red");
 
@@ -105,7 +105,7 @@ const cpuHost = compatibility.normalizeHardware({
   memory: { total_bytes: 16 * gib, available_bytes: 10 * gib }, gpus: []
 });
 assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, cpuHost).fit, "green");
-const noCpuFallback = compatibility.evaluateModelFit({ vramGb: 6, ramGb: 8, cpuFallback: false }, cpuHost);
+const noCpuFallback = compatibility.evaluateModelFit({ vramGb: 6, ramGb: 6, cpuFallback: false }, cpuHost);
 assert.equal(noCpuFallback.fit, "red", "GPU-required model must be incompatible when no GPU is present");
 const multiGpuHost = compatibility.normalizeHardware({
   memory: { total_bytes: 32 * gib, available_bytes: 24 * gib },
@@ -119,6 +119,13 @@ assert.equal(multiGpuHost.gpuName, "GPU B livre", "choose the GPU with most usab
 const multiGpuFit = compatibility.evaluateModelFit({ vramGb: 5, ramGb: 8, cpuFallback: false }, multiGpuHost);
 assert.equal(multiGpuFit.fit, "green");
 assert.equal(multiGpuFit.selectedGpu, "GPU B livre");
+const exhaustedGpu = compatibility.normalizeHardware({
+  memory: { total_bytes: 32 * gib, available_bytes: 24 * gib },
+  gpus: [{ name: "GPU sem VRAM livre", vendor: "NVIDIA", vram_bytes: 8 * gib, vram_free_bytes: 0 }]
+});
+assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 6, cpuFallback: false }, exhaustedGpu).fit, "red",
+  "zero free VRAM must not fall back to total VRAM");
+
 assert.equal(compatibility.FIT_LABELS.green, "Compatível · estimativa");
 assert.equal(compatibility.FIT_LABELS.unknown, "Não verificado");
 const noCpuFallback = compatibility.evaluateModelFit({ vramGb: 6, ramGb: 8, cpuFallback: false }, cpuHost);
