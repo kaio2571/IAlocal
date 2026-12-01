@@ -1,32 +1,59 @@
-/* Local provider marks derived from the user-supplied AI Local Icons v4 pack.
- * Only confirmed marks with a matching catalog entry are activated.
- */
+/* Canonical provider SVGs are preferred. Existing project-local marks remain fallbacks. */
 (() => {
   "use strict";
 
   const scriptUrl = document.currentScript && document.currentScript.src;
   if (!scriptUrl) return;
 
-  // Keys are exact catalog brand identifiers; never map a neighboring or parent brand.
-  const localAssets = {
-    qwen: new URL("./model-brands/qwen.webp", scriptUrl).href,
-    "qwen-tts": new URL("./model-brands/qwen-tts.webp", scriptUrl).href,
-    gemma: new URL("./model-brands/gemma.webp", scriptUrl).href,
-    llama: new URL("./model-brands/meta.svg", scriptUrl).href,
-    piper: new URL("./model-brands/piper-tts.png", scriptUrl).href,
-    kokoro: new URL("./model-brands/kokoro.webp", scriptUrl).href,
-    f5: new URL("./model-brands/f5-tts.webp", scriptUrl).href,
-    deepseek: new URL("./model-brands/deepseek.webp", scriptUrl).href,
-    bfl: new URL("./model-brands/black-forest-labs.webp", scriptUrl).href,
-    stability: new URL("./model-brands/stability.webp", scriptUrl).href,
-    pixart: new URL("./model-brands/pixart.webp", scriptUrl).href,
-    playground: new URL("./model-brands/playground.webp", scriptUrl).href,
-    luma: new URL("./model-brands/luma.webp", scriptUrl).href,
-    azureai: new URL("./model-brands/azureai.webp", scriptUrl).href,
-    // Original project/organization marks; no hand-drawn substitutes.
-    coqui: "https://raw.githubusercontent.com/coqui-ai/TTS/dev/images/coqui-log-green-TTS.png",
-    fishaudio: "https://cdn-avatars.huggingface.co/v1/production/uploads/63124e13b843665ddc69837a/OwWIs3RNzXAdv4aSrV_xQ.png"
+  const providerIconFiles = {
+    openai: "openai.svg",
+    anthropic: "anthropic.svg",
+    google: "google-color.svg",
+    microsoft: "microsoft-color.svg",
+    mistral: "mistral-color.svg",
+    nvidia: "nvidia-color.svg",
+    ibm: "ibm.svg",
+    tii: "tii-color.svg",
+    baai: "baai.svg",
+    internlm: "internlm-color.svg",
+    cohere: "cohere-color.svg",
+    apple: "apple.svg",
+    qwen: "qwen-color.svg",
+    gemma: "gemma-color.svg",
+    llama: "meta-color.svg",
+    deepseek: "deepseek-color.svg",
+    coqui: "coqui-color.svg",
+    fishaudio: "fishaudio.svg",
+    stability: "stability-color.svg",
+    luma: "luma-color.svg",
+    azureai: "azureai-color.svg",
+    bfl: "bfl.svg",
+    ollama: "ollama.svg",
+    lmstudio: "lmstudio.svg",
+    huggingface: "huggingface-color.svg",
+    perplexity: "perplexity-color.svg"
   };
+  const monochromeProviders = new Set(["openai","anthropic","ibm","baai","apple","fishaudio","bfl","ollama","lmstudio"]);
+
+  const legacyAssets = {
+    qwen: "qwen.webp",
+    "qwen-tts": "qwen-tts.webp",
+    gemma: "gemma.webp",
+    llama: "meta.svg",
+    piper: "piper-tts.png",
+    kokoro: "kokoro.webp",
+    f5: "f5-tts.webp",
+    deepseek: "deepseek.webp",
+    bfl: "black-forest-labs.webp",
+    stability: "stability.webp",
+    pixart: "pixart.webp",
+    playground: "playground.webp",
+    luma: "luma.webp",
+    azureai: "azureai.webp"
+  };
+
+  const providerRoot = new URL("./provider-icons/icons/", scriptUrl);
+  const legacyRoot = new URL("./model-brands/", scriptUrl);
 
   function decorateCard(card) {
     if (!card || !card.classList) return;
@@ -34,8 +61,13 @@
     if (!brandClass) return;
 
     const brand = brandClass.slice(6);
-    const source = localAssets[brand];
-    if (!source) return;
+    const candidates = [];
+    if (providerIconFiles[brand]) candidates.push(new URL(providerIconFiles[brand], providerRoot).href);
+    if (legacyAssets[brand]) {
+      const legacy = new URL(legacyAssets[brand], legacyRoot).href;
+      if (!candidates.includes(legacy)) candidates.push(legacy);
+    }
+    if (!candidates.length) return;
 
     const mark = card.querySelector(".model-brand-mark");
     if (!mark) return;
@@ -50,9 +82,21 @@
       mark.replaceChildren(logo);
     }
 
+    logo.style.filter = monochromeProviders.has(brand) ? "brightness(0) invert(1)" : "";
     if (logo.dataset.localBrandAsset === brand) return;
     logo.dataset.localBrandAsset = brand;
-    logo.src = source;
+    let sourceIndex = 0;
+    logo.addEventListener("error", () => {
+      if (sourceIndex < candidates.length) {
+        logo.src = candidates[sourceIndex++];
+        return;
+      }
+      const fallback = document.createElement("span");
+      fallback.className = "model-brand-monogram";
+      fallback.textContent = brand.slice(0, 2).toUpperCase() || "?";
+      mark.replaceChildren(fallback);
+    });
+    logo.src = candidates[sourceIndex++];
   }
 
   function scan(root) {

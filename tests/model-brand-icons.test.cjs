@@ -11,7 +11,7 @@ const docs = fs.readFileSync(path.join(root, "assets/model-brands/AI-LOCAL-ICONS
 const attribution = fs.readFileSync(path.join(root, "assets/model-brands/ATTRIBUTION.md"), "utf8");
 
 const mapStart = app.indexOf("const MODEL_BRAND_ICONS=");
-const mapEnd = app.indexOf("const MODEL_BRAND_MONOGRAMS=", mapStart);
+const mapEnd = app.indexOf("const MODEL_PROVIDER_ICON_FILES=", mapStart);
 assert.ok(mapStart >= 0 && mapEnd > mapStart, "central brand icon map must exist");
 const mapSource = app.slice(mapStart, mapEnd).replace("const MODEL_BRAND_ICONS=", "").trim().replace(/;$/, "");
 const iconMap = new Function("return (" + mapSource + ");")();
@@ -50,20 +50,81 @@ assert.equal(qwenTts?.brand, "qwen-tts", "Qwen3-TTS must use its distinct Qwen T
 assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(item => item.name),
   ["FLUX.1 Schnell", "FLUX.1 Dev"], "BFL mark must remain exclusive to FLUX cards");
 
-assert.ok(script.includes('qwen: new URL("./model-brands/qwen.webp"'));
-assert.ok(script.includes('"qwen-tts": new URL("./model-brands/qwen-tts.webp"'));
-assert.ok(script.includes('gemma: new URL("./model-brands/gemma.webp"'));
-assert.ok(script.includes('llama: new URL("./model-brands/meta.svg"'));
-assert.ok(script.includes('piper: new URL("./model-brands/piper-tts.png"'));
-assert.ok(script.includes('kokoro: new URL("./model-brands/kokoro.webp"'));
-assert.ok(script.includes('f5: new URL("./model-brands/f5-tts.webp"'));
-assert.ok(script.includes('deepseek: new URL("./model-brands/deepseek.webp"'));
-assert.ok(script.includes('bfl: new URL("./model-brands/black-forest-labs.webp"'));
-assert.ok(script.includes('stability: new URL("./model-brands/stability.webp"'));
-assert.ok(script.includes('pixart: new URL("./model-brands/pixart.webp"'));
-assert.ok(script.includes('playground: new URL("./model-brands/playground.webp"'));
-assert.ok(script.includes('luma: new URL("./model-brands/luma.webp"'));
-assert.ok(script.includes('azureai: new URL("./model-brands/azureai.webp"'));
+const providerMapStart = app.indexOf("const MODEL_PROVIDER_ICON_FILES=");
+const providerMapEnd = app.indexOf("const MODEL_PROVIDER_ICON_MONOCHROME=", providerMapStart);
+assert.ok(providerMapStart >= 0 && providerMapEnd > providerMapStart,
+  "canonical provider icon map must exist");
+const providerMapSource = app.slice(providerMapStart, providerMapEnd)
+  .replace("const MODEL_PROVIDER_ICON_FILES=", "").trim().replace(/;$/, "");
+const providerMap = new Function("return (" + providerMapSource + ");")();
+for (const [brand, file] of Object.entries({
+  openai: "openai.svg",
+  anthropic: "anthropic.svg",
+  google: "google-color.svg",
+  microsoft: "microsoft-color.svg",
+  mistral: "mistral-color.svg",
+  nvidia: "nvidia-color.svg",
+  ibm: "ibm.svg",
+  tii: "tii-color.svg",
+  baai: "baai.svg",
+  internlm: "internlm-color.svg",
+  cohere: "cohere-color.svg",
+  apple: "apple.svg",
+  qwen: "qwen-color.svg",
+  gemma: "gemma-color.svg",
+  llama: "meta-color.svg",
+  deepseek: "deepseek-color.svg",
+  coqui: "coqui-color.svg",
+  fishaudio: "fishaudio.svg",
+  stability: "stability-color.svg",
+  luma: "luma-color.svg",
+  azureai: "azureai-color.svg",
+  bfl: "bfl.svg",
+  ollama: "ollama.svg",
+  lmstudio: "lmstudio.svg",
+  huggingface: "huggingface-color.svg",
+  perplexity: "perplexity-color.svg"
+})) {
+  assert.equal(providerMap[brand], file, brand + " must resolve to its exact canonical provider SVG");
+}
+for (const file of new Set(Object.values(providerMap))) {
+  assert.ok(fs.statSync(path.join(root, "assets/provider-icons/icons", file)).size > 0,
+    file + " canonical provider asset must exist and be non-empty");
+}
+assert.ok(app.includes("MODEL_PROVIDER_ICON_MONOCHROME.has(key)"));
+assert.ok(script.includes("monochromeProviders.has(brand)"));
+
+assert.ok(app.includes("function modelProviderIconUrl(file)"), "the app must resolve provider assets relative to app.js");
+assert.ok(app.includes("sources.push(modelProviderIconUrl(providerFile))"), "canonical provider SVGs must be preferred");
+assert.ok(app.includes("sources.push(fallbackSource)"), "the existing local brand art must remain a fallback");
+assert.ok(app.includes("appendModelBrandFallback(mark,key)"), "missing icons must degrade to a safe monogram");
+
+for (const [brand, file] of Object.entries({
+  openai: "openai.svg",
+  anthropic: "anthropic.svg",
+  qwen: "qwen-color.svg",
+  gemma: "gemma-color.svg",
+  llama: "meta-color.svg",
+  deepseek: "deepseek-color.svg",
+  coqui: "coqui-color.svg",
+  fishaudio: "fishaudio.svg",
+  stability: "stability-color.svg",
+  luma: "luma-color.svg",
+  azureai: "azureai-color.svg",
+  bfl: "bfl.svg",
+  ollama: "ollama.svg",
+  lmstudio: "lmstudio.svg",
+  huggingface: "huggingface-color.svg",
+  perplexity: "perplexity-color.svg"
+})) {
+  assert.ok(script.includes(brand + ': "' + file + '"'),
+    brand + " must use the matching provider icon in the shared card decorator");
+}
+assert.ok(script.includes('const providerRoot = new URL("./provider-icons/icons/", scriptUrl)'));
+assert.ok(script.includes('const legacyRoot = new URL("./model-brands/", scriptUrl)'));
+assert.ok(script.includes("if (sourceIndex < candidates.length)"), "provider SVG failures must fall back safely");
+assert.ok(!script.includes("raw.githubusercontent.com"), "provider marks must not depend on remote GitHub assets");
+assert.ok(!script.includes("cdn-avatars.huggingface.co"), "provider marks must not depend on remote avatar assets");
 assert.match(docs, /Qwen3-TTS/);
 assert.match(docs, /DeepSeek/);
 assert.match(attribution, /Qwen TTS/);
