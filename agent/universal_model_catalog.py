@@ -202,7 +202,7 @@ def _clean_text(value: Any, limit: int = 12000) -> str | None:
     value = re.sub(r"\s+", " ", value).strip()
     return value[:limit] or None
 
-def _request_json(url: str) -> Any:
+def _request_json(url: str, return_headers: bool = False) -> Any:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or parsed.hostname not in {"huggingface.co", "civitai.com"}:
         raise ValueError("catalog_source_url_rejected")
@@ -216,10 +216,12 @@ def _request_json(url: str) -> Any:
                 final_url = urllib.parse.urlparse(response.geturl())
                 if final_url.scheme != "https" or final_url.hostname not in {"huggingface.co", "civitai.com"}:
                     raise ValueError("catalog_redirect_rejected")
+                response_headers = dict(response.headers.items())
                 payload = response.read(MAX_PAGE_BYTES + 1)
             if len(payload) > MAX_PAGE_BYTES:
                 raise ValueError("catalog_response_too_large")
-            return json.loads(payload.decode("utf-8"))
+            decoded = json.loads(payload.decode("utf-8"))
+            return (decoded, response_headers) if return_headers else decoded
         except urllib.error.HTTPError as exc:
             if exc.code not in {429, 500, 502, 503, 504} or attempt == 4:
                 raise
@@ -231,6 +233,21 @@ def _request_json(url: str) -> Any:
                 raise
             time.sleep(min(2 ** attempt, 20))
     raise RuntimeError("catalog_request_retries_exhausted")
+
+def _next_link(link_header: str | None) -> str | None:
+    if not link_header:
+        return None
+    for entry in link_header.split(","):
+        if 'rel="next"' not in entry and "rel=next" not in entry:
+            continue
+        match = re.search(r"<([^>]+)>", entry)
+        if match:
+            candidate = urllib.parse.urlparse(match.group(1))
+            if candidate.scheme == "https" and candidate.hostname == "huggingface.co" and candidate.path == "/api/models":
+                return match.group(1)
+            raise ValueError("huggingface_next_page_rejected")
+    return None
+
 
 def classify_huggingface(item: dict[str, Any]) -> tuple[str, list[str], list[str]]:
     task = str(item.get("pipeline_tag") or "").lower()
@@ -480,15 +497,23 @@ class UniversalModelCatalog:
         seen = inserted = updated = errors = 0
         with self.connect() as db:
             source = db.execute("SELECT last_cursor,scan_complete FROM sources WHERE source_id='huggingface'").fetchone()
-            offset = int(source["last_cursor"] or 0) if source and not source["scan_complete"] else 0
+            next_url = source["last_cursor"] if source and not source["scan_complete"] else None
             db.execute("UPDATE sources SET scan_complete=0 WHERE source_id='huggingface'")
         while True:
-            query = urllib.parse.urlencode({"limit": PAGE_SIZE, "full": "true", "cardData": "true", "sort": "downloads",
-                                            "direction": "-1", "offset": offset})
-            url = SOURCES["huggingface"]["api"] + "?" + query
+            if next_url:
+                parsed = urllib.parse.urlparse(str(next_url))
+                if parsed.scheme != "https" or parsed.hostname != "huggingface.co" or parsed.path != "/api/models":
+                    errors += 1
+                    break
+                url = str(next_url)
+            else:
+                query = urllib.parse.urlencode({"limit": PAGE_SIZE, "full": "true", "cardData": "true",
+                                                "sort": "downloads", "direction": "-1"})
+                url = SOURCES["huggingface"]["api"] + "?" + query
             try:
-                payload = _request_json(url)
+                payload, headers = _request_json(url, return_headers=True)
                 if not isinstance(payload, list) or not payload:
+                    next_url = None
                     break
                 page_inserted = page_updated = 0
                 with self.connect() as db:
@@ -504,14 +529,14 @@ class UniversalModelCatalog:
                         page_updated += result == "updated"
                     inserted += page_inserted
                     updated += page_updated
-                    offset += len(payload)
+                    next_url = _next_link(headers.get("Link") or headers.get("link"))
                     db.execute("UPDATE sources SET last_cursor=?,last_scan_at=? WHERE source_id='huggingface'",
-                               (str(offset), utcnow()))
+                               (next_url, utcnow()))
                     db.execute("""UPDATE ingestion_runs SET records_seen=?,records_inserted=?,records_updated=?,cursor=?
-                                  WHERE run_id=?""", (seen, inserted, updated, str(offset), run_id))
+                                  WHERE run_id=?""", (seen, inserted, updated, next_url, run_id))
                 if max_records and seen >= max_records:
                     return {"seen": seen, "inserted": inserted, "updated": updated, "errors": errors}
-                if len(payload) < PAGE_SIZE:
+                if not next_url:
                     break
                 time.sleep(0.15)
             except Exception as exc:
@@ -521,7 +546,7 @@ class UniversalModelCatalog:
                 break
         with self.connect() as db:
             db.execute("UPDATE sources SET scan_complete=?,last_cursor=?,last_scan_at=? WHERE source_id='huggingface'",
-                       (int(errors == 0), str(offset), utcnow()))
+                       (int(errors == 0 and not next_url), next_url, utcnow()))
         return {"seen": seen, "inserted": inserted, "updated": updated, "errors": errors}
 
     def _scan_civitai(self, run_id: str, max_records: int = 0) -> dict[str, int]:
