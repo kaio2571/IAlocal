@@ -5,3 +5,6 @@
 - Nomic: official Nomic favicon loaded from https://www.nomic.ai/images/favicon.png (official asset; remains hosted by Nomic).
 
 The provider logos are trademarks of their respective owners and are used solely to identify model families in the catalog. No affiliation is implied.
+
+
+The following local SVG marks are original IAlocal mnemonic icons (not official provider logos): `piper.svg`, `espeak.svg`, `kokoro.svg`, `coqui.svg`, `f5.svg`, `gpt-sovits.svg`, `cosyvoice.svg`, `fishaudio.svg`, `stability.svg`, `pixart.svg`, `playground.svg`, and `black-forest-labs.svg`. They are used only to visually distinguish model families in the local catalog.
