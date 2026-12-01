@@ -105,11 +105,15 @@ function isChatFileCreationRequest(value,messages=[]){
   const action=/\b(crie|criar|gere|gerar|faca|fazer|monte|montar|desenvolva|desenvolver|escreva|escrever|construa|construir|programe|programar|produza|produzir)\b/.test(text);
   const target=/\b(arquivo|codigo|programa|jogo|site|pagina|script|calculadora|aplicativo|app|ferramenta|projeto|html|python|javascript)\b/.test(text);
   if(action&&target)return true;
-  // Keep contextual edits in the structured file pipeline when an earlier turn produced files.
+
+  // Contextual edits must use structured artifact generation, not the prose-only chat route.
   const hasPreviousArtifact=messages.some(item=>item.role==="assistant"&&Array.isArray(item.files)&&item.files.length>0);
-  const editAction=/\b(deixe|deixa|faca|fazer|torne|tornar|melhore|melhorar|corrija|corrigir|ajuste|ajustar|modifique|modificar|atualize|atualizar|adicione|adicionar|remova|remover|troque|trocar|mude|mudar|otimize|otimizar|refatore|refatorar|implemente|implementar|conserte|consertar|arrume|arrumar)\b/.test(text);
-  const refersToArtifact=/\b(ele|ela|isso|esse|essa|aquele|aquela|arquivo|pagina|codigo|projeto)\b/.test(text)||/\b(responsiv[oa]|formatacao|layout|estilo|design|interface|mobile|celular|desktop)\b/.test(text);
-  return hasPreviousArtifact&&editAction&&refersToArtifact;
+  if(!hasPreviousArtifact)return false;
+  const editAction=/\b(deixe|deixa|faca|fazer|torne|tornar|melhore|melhorar|corrija|corrigir|ajuste|ajustar|modifique|modificar|atualize|atualizar|adicione|adicionar|insira|inserir|inclua|incluir|coloque|colocar|remova|remover|retire|retirar|troque|trocar|substitua|substituir|mude|mudar|altere|alterar|otimize|otimizar|refatore|refatorar|implemente|implementar|conserte|consertar|arrume|arrumar)\b/.test(text);
+  const refersToArtifact=/\b(ele|ela|eles|elas|nele|nela|neles|nelas|isso|esse|essa|esses|essas|aquele|aquela|aqueles|aquelas|arquivo|pagina|codigo|projeto|jogo|site|aplicativo|app|documento|componente|tela|interface|html|script)\b/.test(text)
+    ||/\b(responsiv[oa]|formatacao|layout|estilo|design|mobile|celular|desktop)\b/.test(text)
+    ||/\b(?:nesse|nessa|neste|nesta|naquele|naquela|naqueles|naquelas|no|na|nos|nas|do|da|desse|dessa)\s+(?:arquivo|pagina|codigo|projeto|jogo|site|aplicativo|app|documento|componente|tela|interface|html|script)\b/.test(text);
+  return editAction&&refersToArtifact;
 }
 const CHAT_SYSTEM_PROMPT = [
   "Você é o assistente local integrado ao IAlocal.",
