@@ -78,9 +78,11 @@ class CatalogRecordTests(unittest.TestCase):
                 [],
             ]
             requested = []
-            def fake_request(url):
+            def fake_request(url, return_headers=False):
                 requested.append(url)
-                return pages.pop(0)
+                payload = pages.pop(0)
+                headers = {"Link": '<https://huggingface.co/api/models?cursor=next>; rel="next"'} if pages else {}
+                return (payload, headers) if return_headers else payload
             with mock.patch.object(catalog, "PAGE_SIZE", 1), mock.patch.object(catalog, "_request_json", side_effect=fake_request):
                 result = db.scan(["huggingface"])
             self.assertEqual(result["seen"], 2)
