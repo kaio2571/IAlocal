@@ -47,6 +47,20 @@ SOURCES = {
     },
 }
 
+# Exact Hugging Face organization handles whose publishers are recognized as official.
+# Civitai is excluded from official-only ingestion because its current public model
+# payload does not provide a reliable publisher-verification signal.
+OFFICIAL_PUBLISHERS = {
+    "qwen": "qwen", "google": "google", "google-bert": "google",
+    "meta-llama": "llama", "deepseek-ai": "deepseek",
+    "stabilityai": "stability", "black-forest-labs": "bfl",
+    "microsoft": "microsoft", "mistralai": "mistral", "nvidia": "nvidia",
+    "ibm-granite": "ibm", "tiiuae": "tii", "baai": "baai", "allenai": "allenai",
+    "01-ai": "01ai", "internlm": "internlm", "cohereforai": "cohere",
+    "apple": "apple", "salesforce": "salesforce", "openai-community": "openai",
+}
+OFFICIAL_SOURCES = ("huggingface",)
+
 CATEGORY_MAP = {
     "text-generation": ("text-generation", ["text"]),
     "conversational": ("text-generation", ["text"]),
@@ -307,6 +321,11 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
     repo_id = item.get("id")
     if not isinstance(repo_id, str) or "/" not in repo_id:
         return None
+    namespace = repo_id.split("/", 1)[0]
+    author = item.get("author") or namespace
+    provider_brand = OFFICIAL_PUBLISHERS.get(namespace.casefold())
+    if not provider_brand or not isinstance(author, str) or author.casefold() != namespace.casefold():
+        return None
     card = item.get("cardData") if isinstance(item.get("cardData"), dict) else {}
     config = item.get("config") if isinstance(item.get("config"), dict) else {}
     siblings = item.get("siblings") if isinstance(item.get("siblings"), list) else []
@@ -316,11 +335,10 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         if any(name.lower().endswith(suffix) for name in filenames) and label not in formats:
             formats.append(label)
     category, modalities, tasks = classify_huggingface(item)
-    author = item.get("author") or repo_id.split("/", 1)[0]
     return {
         "source_id": "huggingface", "source_model_id": repo_id,
-        "name": repo_id.rsplit("/", 1)[-1], "namespace": repo_id.split("/", 1)[0],
-        "developer": author, "description": _clean_text(card.get("description") or item.get("description")),
+        "name": repo_id.rsplit("/", 1)[-1], "namespace": namespace,
+        "developer": author, "description": _clean_text(card.get("description") or item.get("description"), limit=50000),
         "category": category, "modalities": modalities, "tasks": tasks,
         "parameter_count": str(config.get("num_parameters")) if config.get("num_parameters") else None,
         "architecture": config.get("model_type"), "license": card.get("license"),
@@ -334,7 +352,8 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         "variants": [],
         "metadata": {"pipeline_tag": item.get("pipeline_tag"), "library_name": item.get("library_name"),
                      "tags": item.get("tags", [])[:100], "sha": item.get("sha"),
-                     "safetensors": item.get("safetensors"), "siblings_count": len(filenames)},
+                     "safetensors": item.get("safetensors"), "siblings_count": len(filenames),
+                     "official": True, "provider_brand": provider_brand},
     }
 
 def _civitai_record(item: dict[str, Any]) -> dict[str, Any] | None:
@@ -687,8 +706,8 @@ class UniversalModelCatalog:
         return {"seen": seen, "inserted": inserted, "updated": updated, "errors": errors}
 
     def scan(self, sources: list[str] | None = None, max_records: int = 0) -> dict[str, Any]:
-        selected = sources or list(SOURCES)
-        if not selected or any(source not in SOURCES for source in selected):
+        selected = sources or list(OFFICIAL_SOURCES)
+        if not selected or any(source not in OFFICIAL_SOURCES for source in selected):
             raise ValueError("invalid_catalog_sources")
         if isinstance(max_records, bool) or not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
             raise ValueError("invalid_catalog_limit")
@@ -720,8 +739,8 @@ class UniversalModelCatalog:
 
     def start_scan(self, sources: list[str] | None = None, max_records: int = 0) -> dict[str, Any]:
         global SCAN_THREAD
-        selected = sources or list(SOURCES)
-        if not selected or any(source not in SOURCES for source in selected):
+        selected = sources or list(OFFICIAL_SOURCES)
+        if not selected or any(source not in OFFICIAL_SOURCES for source in selected):
             raise ValueError("invalid_catalog_sources")
         if isinstance(max_records, bool) or not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
             raise ValueError("invalid_catalog_limit")
@@ -759,9 +778,10 @@ class UniversalModelCatalog:
     def status(self) -> dict[str, Any]:
         with self.connect() as db:
             sources = [dict(row) for row in db.execute("SELECT source_id,name,last_scan_at,last_cursor,scan_complete FROM sources ORDER BY source_id")]
-            counts = db.execute("SELECT COUNT(*) AS models, COUNT(DISTINCT category) AS categories FROM models").fetchone()
+            official_filter = "json_extract(metadata_json, '$.official') = 1"
+            counts = db.execute("SELECT COUNT(*) AS models, COUNT(DISTINCT category) AS categories FROM models WHERE " + official_filter).fetchone()
             by_category = {row["category"]: row["count"] for row in db.execute(
-                "SELECT category,COUNT(*) AS count FROM models GROUP BY category ORDER BY category")}
+                "SELECT category,COUNT(*) AS count FROM models WHERE " + official_filter + " GROUP BY category ORDER BY category")}
             recent_runs = [dict(row) for row in db.execute(
                 "SELECT run_id,source_id,started_at,finished_at,status,records_seen,records_inserted,records_updated,errors FROM ingestion_runs ORDER BY started_at DESC LIMIT 10")]
             latest_job = db.execute("SELECT * FROM scan_jobs ORDER BY started_at DESC LIMIT 1").fetchone()
@@ -787,7 +807,7 @@ class UniversalModelCatalog:
     def list_models(self, query: str = "", category: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
         if not isinstance(limit, int) or not 1 <= limit <= 200 or not isinstance(offset, int) or offset < 0:
             raise ValueError("invalid_catalog_pagination")
-        clauses, params = [], []
+        clauses, params = ["json_extract(m.metadata_json, '$.official') = 1"], []
         if category:
             clauses.append("m.category=?"); params.append(category)
         if query:
@@ -799,7 +819,7 @@ class UniversalModelCatalog:
             total = db.execute("SELECT COUNT(*) FROM models m" + where, params).fetchone()[0]
             rows = db.execute("""SELECT m.source_id,m.source_model_id,m.name,m.namespace,m.developer,m.description,m.category,
                 m.modalities_json,m.tasks_json,m.parameter_count,m.architecture,m.license,m.formats_json,m.official_url,
-                m.download_url,m.source_updated_at,m.downloads,m.likes,m.gated,s.name AS source_name,
+                m.download_url,m.source_updated_at,m.downloads,m.likes,m.gated,m.metadata_json,s.name AS source_name,
                 (SELECT MAX(r.disk_gb) FROM requirements r WHERE r.model_pk=m.model_pk) AS disk_gb,
                 (SELECT r.ram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.ram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS ram_min_gb,
                 (SELECT r.vram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.vram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS vram_min_gb,
@@ -811,6 +831,9 @@ class UniversalModelCatalog:
             item = dict(row)
             for key in ("modalities_json", "tasks_json", "formats_json"):
                 item[key[:-5]] = json.loads(item.pop(key))
+            metadata = json.loads(item.pop("metadata_json") or "{}")
+            item["official"] = bool(metadata.get("official"))
+            item["provider_brand"] = metadata.get("provider_brand")
             items.append(item)
         return {"total": total, "limit": limit, "offset": offset, "items": items}
 
@@ -830,7 +853,7 @@ def _main() -> int:
     parser = argparse.ArgumentParser(description="IAlocal Universal Model Catalog")
     parser.add_argument("--root", default=os.environ.get("IALOCAL_AI_ROOT", str(Path.home()/".local/share/ialocal/AI")))
     parser.add_argument("--scan", action="store_true")
-    parser.add_argument("--sources", default="huggingface,civitai")
+    parser.add_argument("--sources", default=",".join(OFFICIAL_SOURCES))
     parser.add_argument("--max-records", type=int, default=0)
     args = parser.parse_args()
     catalog = UniversalModelCatalog(args.root)
