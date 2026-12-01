@@ -158,8 +158,13 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
                     "ok": True, "revision": repo_id + "-rev",
                     "total_bytes": 100 if "Realistic" in repo_id else 50, "file_count": 1,
                 }
-            with mock.patch.object(manager, "_inspect", side_effect=inspect),                  mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)),                  mock.patch.object(media.subprocess, "Popen", return_value=process):
+            with mock.patch.object(manager, "_inspect", side_effect=inspect),                  mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)),                  mock.patch.object(media.subprocess, "Popen", return_value=process) as popen:
                 result = manager.start("image", "realistic-vision-v6")
+            args, _ = popen.call_args
+            self.assertEqual(args[0][args[0].index("--repo") + 1],
+                             "SG161222/Realistic_Vision_V6.0_B1_noVAE")
+            self.assertEqual(args[0][args[0].index("--revision") + 1],
+                             "SG161222/Realistic_Vision_V6.0_B1_noVAE-rev")
             state = json.loads((manager.jobs_dir / (result["job_id"] + ".json")).read_text(encoding="utf-8"))
             self.assertEqual(state["total_bytes"], 150)
             self.assertEqual(len(state["download_plan"]), 2)
