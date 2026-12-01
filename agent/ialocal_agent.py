@@ -8,6 +8,7 @@ import codecs
 import datetime as dt
 import glob
 import json
+import logging
 import os
 import platform
 import importlib.util
@@ -1893,6 +1894,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 catalog = universal_model_catalog.UniversalModelCatalog(ai_root)
                 self._json(200, catalog.status())
             except Exception as exc:
+                logging.getLogger("ialocal.catalog").exception("GET /v1/catalog/status failed (db_root=%s)", os.environ.get("IALOCAL_AI_ROOT", "<default>"))
                 self._json(500, {"error": "catalog_status_failed", "message": type(exc).__name__})
         elif route == "/v1/catalog/models":
             try:
@@ -1907,6 +1909,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             except (ValueError, TypeError):
                 self._json(400, {"error": "invalid_catalog_query"})
             except Exception as exc:
+                logging.getLogger("ialocal.catalog").exception("GET /v1/catalog/models failed (db_root=%s)", os.environ.get("IALOCAL_AI_ROOT", "<default>"))
                 self._json(500, {"error": "catalog_models_failed", "message": type(exc).__name__})
         elif route.startswith("/v1/catalog/jobs/"):
             job_id = route.rsplit("/", 1)[-1]
