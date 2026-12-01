@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.22.0 oferece suporte a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.23.0 oferece suporte a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -46,28 +46,26 @@ Depois abra a página **Configuração** do site para conferir os serviços. O n
 
 ## Catálogo universal de modelos
 
-A versão 0.22.0 inclui um catálogo federado para descoberta pública de modelos. O banco SQLite é criado em
+A versão 0.23.0 inclui um catálogo de modelos de publicadores oficiais reconhecidos por uma allowlist explícita. O banco SQLite é criado em
 `$IALOCAL_AI_ROOT/Catalog/universal-model-catalog.sqlite3` (padrão: `~/.local/share/ialocal/AI/Catalog/`).
 
-A primeira etapa integra:
-- Hugging Face Hub: modelos públicos, Model Card disponível na resposta, tarefas, tags, licenças declaradas, revisões e nomes de arquivos;
-- Civitai: modelos públicos, descrições, criadores, versões, formatos e tamanhos de arquivos publicados.
+A coleta oficial usa o Hugging Face Hub e aceita somente namespaces de organizações reconhecidas na allowlist do agente (por exemplo: Qwen, Google, Meta/Llama, DeepSeek, Stability AI e Black Forest Labs). O namespace do repositório e o campo author precisam corresponder. Contas comunitárias e nomes que apenas imitam fabricantes são rejeitados. Civitai permanece fora da coleta oficial porque o payload público atualmente usado não fornece evidência confiável suficiente para certificar a identidade institucional do publicador. A allowlist deve ser ampliada somente após confirmar que o namespace pertence à organização responsável pelo modelo.
 
 A coleta é exclusivamente de metadados. Ela não baixa pesos, não executa código remoto e não tenta contornar repositórios gated. As requisições respeitam proxies do sistema, validam origem HTTPS, host, porta e caminho da API, e rejeitam redirecionamentos para outros destinos. Repositórios que exigem autenticação podem ser catalogados somente quando os metadados públicos estiverem disponíveis; conteúdo privado não é enumerado.
 
 Endpoints locais:
 - `GET /v1/catalog/status` — totais, distribuição por categoria, fontes e execuções recentes.
 - `GET /v1/catalog/models?q=texto&category=text-generation&limit=50&offset=0` — consulta paginada.
-- `POST /v1/catalog/scan` — inicia coleta em segundo plano. Exemplo: `{"sources":["huggingface","civitai"],"max_records":0}`. O valor `0` percorre todas as páginas públicas disponíveis.
+- `POST /v1/catalog/scan` — inicia coleta em segundo plano. Exemplo: `{"sources":["huggingface"],"max_records":0}`. O valor `0` percorre todas as páginas públicas disponíveis.
 - `GET /v1/catalog/jobs/<job_id>` — consulta uma execução.
 
-A coleta grava cada página em transação SQLite e persiste o cursor após cada página. Se a execução for interrompida, uma nova coleta retoma a fonte incompleta do último cursor salvo. Modelos são identificados pela combinação da fonte e do ID original, evitando duplicação dentro da mesma fonte; publicações em fontes diferentes permanecem relacionadas por seus identificadores de origem.
+Somente registros com metadata oficial reconhecida são exibidos pela API do catálogo; registros comunitários antigos permanecem preservados no SQLite, mas ficam ocultos da Loja. Cada página é gravada em transação SQLite e o cursor é persistido após cada página. Se a execução for interrompida, uma nova coleta retoma a fonte incompleta do último cursor salvo. Modelos são identificados pela combinação da fonte e do ID original, evitando duplicação dentro da mesma fonte; publicações em fontes diferentes permanecem relacionadas por seus identificadores de origem.
 
-Requisitos de RAM/VRAM/CPU/GPU não são inventados. Novos registros recebem estado `unknown` até que o analisador de variantes produza uma estimativa com método e evidência. Tamanhos publicados pelo Civitai são armazenados por arquivo/versão; arquivos do Hugging Face sem tamanho explícito permanecem sem tamanho.
+Requisitos de RAM/VRAM/CPU/GPU não são inventados. Novos registros recebem estado `unknown` até que o analisador de variantes produza uma estimativa com método e evidência. Arquivos do Hugging Face sem tamanho explícito permanecem sem tamanho.
 
 Para executar a coleta diretamente no host:
 ```bash
-python3 agent/universal_model_catalog.py --root "$IALOCAL_AI_ROOT" --scan --sources huggingface,civitai --max-records 0
+python3 agent/universal_model_catalog.py --root "$IALOCAL_AI_ROOT" --scan --sources huggingface --max-records 0
 ```
 
 A primeira execução completa pode levar bastante tempo e está sujeita aos limites das fontes. A loja deve consultar o agente local, não acessar as APIs externas diretamente.

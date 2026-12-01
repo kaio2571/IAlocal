@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=universal-catalog-v1">
+<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=official-catalog-v2">
 </head><body data-page="store">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -49,11 +49,11 @@
 
 <section class="panel universal-catalog-panel" aria-labelledby="universalCatalogHeading">
   <div class="panel-heading">
-    <div><h2 id="universalCatalogHeading">Catálogo universal</h2><p class="panel-description">Descoberta federada de modelos públicos do Hugging Face e Civitai. A coleta importa metadados; não baixa pesos automaticamente.</p></div>
+    <div><h2 id="universalCatalogHeading">Catálogo universal</h2><p class="panel-description">Catálogo de modelos publicados por organizações oficiais reconhecidas no Hugging Face. Publicações comunitárias e fontes sem verificação confiável de autoria ficam fora da extração. A coleta importa metadados; não baixa pesos automaticamente.</p></div>
     <button id="universalCatalogScan" class="primary" type="button">Atualizar catálogo</button>
   </div>
   <div id="universalCatalogStatus" class="page-status" role="status" aria-live="polite">Consultando o catálogo local…</div>
-  <div class="universal-catalog-limit"><label for="universalCatalogLimit">Limite desta extração (modelos)</label><input id="universalCatalogLimit" type="number" min="1" max="1000000" step="1" value="5000" inputmode="numeric"><span class="note">Máximo de registros consultados nesta execução, somando as fontes. O catálogo existente não é apagado.</span></div>
+  <div class="universal-catalog-limit"><label for="universalCatalogLimit">Limite desta extração (modelos)</label><input id="universalCatalogLimit" type="number" min="1" max="1000000" step="1" value="5000" inputmode="numeric"><span class="note">Máximo de modelos oficiais consultados nesta execução. O catálogo existente é preservado.</span></div>
   <div class="universal-catalog-toolbar">
     <input id="universalCatalogSearch" type="search" placeholder="Buscar nome, desenvolvedor ou descrição…" autocomplete="off">
     <select id="universalCatalogCategory" aria-label="Filtrar categoria">
@@ -97,6 +97,6 @@
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/media-model-compatibility.js?v=compat-engine-0.1.0"></script>
-<script src="../assets/app.js?v=universal-catalog-v1" defer></script>
+<script src="../assets/app.js?v=official-catalog-v2" defer></script>
 <script src="../assets/model-brand-icons.js?v=local-user-brand-assets-v8" defer></script>
 </body></html>

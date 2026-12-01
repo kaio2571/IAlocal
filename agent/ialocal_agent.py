@@ -37,7 +37,7 @@ import media_model_manager
 import universal_model_catalog
 import self_update
 
-VERSION = "0.22.0"
+VERSION = "0.23.0"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -1979,7 +1979,7 @@ class AgentHandler(BaseHTTPRequestHandler):
 
 
         if route == "/v1/catalog/scan":
-            sources = payload.get("sources", ["huggingface", "civitai"])
+            sources = payload.get("sources", ["huggingface"])
             max_records = payload.get("max_records", 0)
             if not isinstance(sources, list) or any(not isinstance(source, str) for source in sources):
                 self._json(400, {"error": "invalid_catalog_sources"})

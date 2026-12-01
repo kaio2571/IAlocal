@@ -2476,8 +2476,8 @@ const MODEL_STORE_CATALOG=[
   {name:"llama3.3:70b",family:"Llama",familyLabel:"Llama 3.3",brand:"llama",category:"Muito grande",task:"Assistente geral",description:"Modelo de 70B que exige uma plataforma de memória muito maior.",requirements:{ramGb:52,vramGb:40,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}}
 ];
 const MODEL_FIT_LABELS=window.IAlocalMediaCompatibility?.FIT_LABELS||{green:"Compatível · estimativa",yellow:"Limitado · estimativa",red:"Incompatível · estimativa",unknown:"Não verificado"};
-const MODEL_BRAND_ICONS={qwen:"../assets/model-brands/qwen.webp","qwen-tts":"../assets/model-brands/qwen-tts.webp",gemma:"../assets/model-brands/gemma.webp",llama:"../assets/model-brands/meta.svg",deepseek:"../assets/model-brands/deepseek.webp",nomic:"",piper:"../assets/model-brands/piper-tts.png",espeak:"",kokoro:"../assets/model-brands/kokoro.webp",coqui:"",f5:"../assets/model-brands/f5-tts.webp","gpt-sovits":"","cosyvoice":"",fishaudio:"",stability:"../assets/model-brands/stability.webp",pixart:"../assets/model-brands/pixart.webp",playground:"../assets/model-brands/playground.webp",luma:"../assets/model-brands/luma.webp",azureai:"../assets/model-brands/azureai.webp",bfl:"../assets/model-brands/black-forest-labs.webp"};
-const MODEL_BRAND_MONOGRAMS={qwen:"QW","qwen-tts":"QT",gemma:"GM",llama:"LL",deepseek:"DS",nomic:"NO",piper:"PI",espeak:"ES",kokoro:"KO",coqui:"CQ",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",fishaudio:"FA",stability:"SD",pixart:"PA",playground:"PG",luma:"LU",azureai:"AZ",bfl:"BFL"};
+const MODEL_BRAND_ICONS={qwen:"../assets/model-brands/qwen.webp","qwen-tts":"../assets/model-brands/qwen-tts.webp",gemma:"../assets/model-brands/gemma.webp",google:"../assets/model-brands/google.svg",llama:"../assets/model-brands/meta.svg",deepseek:"../assets/model-brands/deepseek.webp",nomic:"",piper:"../assets/model-brands/piper-tts.png",espeak:"",kokoro:"../assets/model-brands/kokoro.webp",coqui:"",f5:"../assets/model-brands/f5-tts.webp","gpt-sovits":"","cosyvoice":"",fishaudio:"",stability:"../assets/model-brands/stability.webp",pixart:"../assets/model-brands/pixart.webp",playground:"../assets/model-brands/playground.webp",luma:"../assets/model-brands/luma.webp",azureai:"../assets/model-brands/azureai.webp",bfl:"../assets/model-brands/black-forest-labs.webp"};
+const MODEL_BRAND_MONOGRAMS={google:"GO",microsoft:"MS",mistral:"MI",nvidia:"NV",ibm:"IBM",tii:"TII",baai:"BAAI",allenai:"AI2","01ai":"01",internlm:"IL",cohere:"CO",apple:"AP",salesforce:"SF",openai:"OA",qwen:"QW","qwen-tts":"QT",gemma:"GM",llama:"LL",deepseek:"DS",nomic:"NO",piper:"PI",espeak:"ES",kokoro:"KO",coqui:"CQ",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",fishaudio:"FA",stability:"SD",pixart:"PA",playground:"PG",luma:"LU",azureai:"AZ",bfl:"BFL"};
 const MODEL_FAMILY_BRANDS={Qwen:"qwen",Gemma:"gemma",Llama:"llama",DeepSeek:"deepseek",Nomic:"nomic",Luma:"luma","Azure AI":"azureai"};
 function appendModelBrandFallback(mark,brand){const key=String(brand||"").toLowerCase();const fallback=document.createElement("span");fallback.className="model-brand-monogram";fallback.textContent=MODEL_BRAND_MONOGRAMS[key]||key.slice(0,2).toUpperCase()||"?";mark.replaceChildren(fallback);}
 function appendModelBrandVisual(mark,brand){const key=String(brand||"").toLowerCase();const source=MODEL_BRAND_ICONS[key];if(!source){appendModelBrandFallback(mark,key);return;}const logo=document.createElement("img");logo.className="model-brand-logo";logo.alt="";logo.loading="lazy";logo.decoding="async";logo.dataset.localBrandAsset=key;logo.addEventListener("error",()=>appendModelBrandFallback(mark,key),{once:true});logo.src=source;mark.replaceChildren(logo);}
@@ -2659,15 +2659,22 @@ function renderItems(items,append=false){
 if(!append)list.replaceChildren();
 if(!items.length&&!append){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum modelo encontrado. Inicie uma atualização do catálogo ou altere os filtros.";list.appendChild(empty);}
 for(const item of items){
-const card=document.createElement("article");card.className="model-store-card universal-model-card";
+const brand=String(item.provider_brand||"").toLowerCase();
+const card=document.createElement("article");card.className="model-store-card universal-model-card"+(brand&&/^[a-z0-9-]+$/.test(brand)?" brand-"+brand:"");
 const top=document.createElement("div");top.className="model-store-card-top";
-const identity=document.createElement("div");identity.className="model-store-title-wrap";
+const identity=document.createElement("div");identity.className="model-store-identity";
+const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");
+if(brand&&/^[a-z0-9-]+$/.test(brand))appendModelBrandVisual(mark,brand);else appendModelBrandFallback(mark,"model");
+const titleWrap=document.createElement("div");titleWrap.className="model-store-title-wrap";
 const title=document.createElement("strong");title.textContent=item.name||item.source_model_id;
 const family=document.createElement("span");family.className="model-store-family";family.textContent=(item.developer||item.namespace||"Desenvolvedor não informado")+" · "+(item.category||"other");
-identity.append(title,family);
+titleWrap.append(title,family);identity.append(mark,titleWrap);
 const source=document.createElement("span");source.className="model-store-fit";source.textContent=item.source_name||item.source_id;
 top.append(identity,source);
-const description=document.createElement("p");description.textContent=item.description||"Descrição não publicada pela fonte. O registro foi mantido sem inventar conteúdo.";
+const description=document.createElement("p");const fullDescription=item.description||"Descrição não publicada pela fonte. O registro foi mantido sem inventar conteúdo.";const descriptionLimit=420;const isLongDescription=fullDescription.length>descriptionLimit;
+description.textContent=isLongDescription?fullDescription.slice(0,descriptionLimit).trimEnd()+"…":fullDescription;
+const descriptionToggle=isLongDescription?document.createElement("button"):null;
+if(descriptionToggle){descriptionToggle.type="button";descriptionToggle.className="universal-description-toggle";descriptionToggle.textContent="Ler descrição completa";descriptionToggle.setAttribute("aria-expanded","false");descriptionToggle.addEventListener("click",()=>{const expanded=descriptionToggle.getAttribute("aria-expanded")==="true";description.textContent=expanded?fullDescription.slice(0,descriptionLimit).trimEnd()+"…":fullDescription;descriptionToggle.setAttribute("aria-expanded",String(!expanded));descriptionToggle.textContent=expanded?"Ler descrição completa":"Recolher descrição";});}
 const meta=document.createElement("div");meta.className="model-store-meta";
 const license=document.createElement("span");license.textContent="Licença: "+(item.license||"Não informada");
 const formats=document.createElement("span");formats.textContent="Formatos: "+((item.formats||[]).join(", ")||"Não identificados");
@@ -2679,7 +2686,7 @@ const actions=document.createElement("div");actions.className="media-model-actio
 const link=document.createElement("a");link.className="media-model-source-link";link.textContent="Abrir fonte oficial";link.target="_blank";link.rel="noopener noreferrer";
 try{const url=new URL(item.official_url);if(url.protocol==="https:")link.href=url.href;else throw new Error("invalid");}catch{link.removeAttribute("href");link.textContent="Link da fonte indisponível";}
 actions.appendChild(link);
-card.append(top,description,meta,actions);list.appendChild(card);
+card.append(top,description);if(descriptionToggle)card.appendChild(descriptionToggle);card.append(meta,actions);list.appendChild(card);
 }
 }
 async function load(append=false){
@@ -2709,7 +2716,7 @@ if(job)setStatus("Extração em andamento. As páginas concluídas já estão sa
 else if(data.last_job?.status==="partial")setStatus("Última extração parcial. O checkpoint foi preservado e pode ser retomado. "+sourceSummary,"warn");
 else setStatus((Number(data.models)||0).toLocaleString("pt-BR")+" modelos catalogados · "+sourceSummary);
 return data;
-}catch(error){setStatus("Catálogo local indisponível. Atualize o IAlocal Agent para a versão 0.22.0. "+(error.message||""),"warn");return null;}
+}catch(error){setStatus("Catálogo local indisponível. Atualize o IAlocal Agent para a versão 0.23.0. "+(error.message||""),"warn");return null;}
 }
 async function startScan(){
 if(scanPolling)return;
@@ -2717,7 +2724,7 @@ const maxRecords=Number(limitInput?.value);
 if(!Number.isSafeInteger(maxRecords)||maxRecords<1||maxRecords>1000000){setStatus("Informe um limite entre 1 e 1.000.000 de modelos.","error");limitInput?.focus();return;}
 scanPolling=true;scanButton.disabled=true;scanButton.textContent="Coleta em andamento…";
 try{
-const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface","civitai"],max_records:maxRecords})});
+const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface"],max_records:maxRecords})});
 if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
 else setStatus("Extração iniciada. O catálogo será atualizado em segundo plano; os pesos dos modelos não serão baixados.");
 let current,statusFailures=0;
