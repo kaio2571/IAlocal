@@ -32,6 +32,27 @@ def _yaml_quote(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _has_diffusers_component(root: Path, component: str, filenames: set[str]) -> bool:
+    directory = root / component
+    return directory.is_dir() and any((directory / name).is_file() for name in filenames)
+
+
+def _is_supported_diffusers(root: Path) -> bool:
+    weights = {
+        "diffusion_pytorch_model.safetensors",
+        "diffusion_pytorch_model.fp16.safetensors",
+        "diffusion_pytorch_model.bin",
+        "diffusion_pytorch_model.fp16.bin",
+    }
+    text_weights = {"model.safetensors", "model.fp16.safetensors", "pytorch_model.bin", "pytorch_model.fp16.bin"}
+    return (
+        (root / "model_index.json").is_file()
+        and _has_diffusers_component(root, "unet", weights)
+        and _has_diffusers_component(root, "vae", weights)
+        and _has_diffusers_component(root, "text_encoder", text_weights)
+    )
+
+
 class ImageModelBridge:
     def __init__(self, ai_root: Path):
         self.root = Path(ai_root).expanduser().resolve()
@@ -57,7 +78,7 @@ class ImageModelBridge:
                 continue
             if receipt.get("path") and Path(receipt["path"]).resolve() != target:
                 continue
-            if (target / "model_index.json").is_file():
+            if _is_supported_diffusers(target):
                 model_type = "diffusers"
                 entry = target
                 extension = ""
