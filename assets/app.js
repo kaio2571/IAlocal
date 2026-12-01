@@ -57,6 +57,9 @@ const AGENT_URL = "http://127.0.0.1:47653/v1/inventory";
 const UNINSTALL_URL = "http://127.0.0.1:47653/v1/models/uninstall";
 const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash";
 const INVENTORY_KEY = "ialocal.inventory.v1";
+const AUTO_INVENTORY_MAX_AGE_MS = 5 * 60 * 1000;
+const INVENTORY_PAGES = new Set(["overview","models","executors","hardware","storage","software"]);
+let inventoryScanPromise = null;
 const CHAT_STATE_KEY = "ialocal.chat.v1";
 const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
 const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
@@ -352,6 +355,12 @@ function getInventory(){
   const saved=getSavedInventory();
   return saved&&saved.data?saved:null;
 }
+function isInventoryFresh(payload,now=Date.now()){
+  if(!payload||!payload.data)return false;
+  const scannedAt=Date.parse(payload.scanned_at||payload.data.generated_at||"");
+  const age=now-scannedAt;
+  return Number.isFinite(scannedAt)&&scannedAt>0&&age>=0&&age<AUTO_INVENTORY_MAX_AGE_MS;
+}
 async function fetchAgentInventory(){
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),25000);
@@ -385,6 +394,14 @@ function setAgentStatus(connected,version,system,message){
   if(versionNode)versionNode.textContent=connected?[version?"v"+version:"",system].filter(Boolean).join(" · "):message||"Aguardando conexão";
   const pageStatus=$("pageAgentStatus");
   if(pageStatus){pageStatus.className="status "+(connected?"ok":message?"warn":"");pageStatus.textContent=label;}
+}
+function setAgentScanningStatus(){
+  const status=$("sidebarAgentStatus");
+  if(status){status.className="status";status.textContent="Analisando";}
+  const versionNode=$("sidebarAgentVersion");
+  if(versionNode)versionNode.textContent="CPU · RAM · GPU · discos · modelos";
+  const pageStatus=$("pageAgentStatus");
+  if(pageStatus){pageStatus.className="status";pageStatus.textContent="Analisando computador";}
 }
 function setScanMessage(message){const node=$("scanState");if(node)node.textContent=message;}
 function setPageNotice(message){const node=$("pageNotice");if(node)node.textContent=message||"";}
@@ -649,6 +666,13 @@ function showInventoryRequired(){
   }
   setAgentStatus(false,"","","Aguardando análise");
 }
+function showInventoryScanning(){
+  const target=$("pageContent"),pageData=$("pageData");
+  if(pageData)pageData.hidden=true;
+  if(target){target.hidden=false;target.textContent="Examinando este computador automaticamente. Os dados permanecem no dispositivo.";}
+  setPageNotice("Leitura local em andamento…");
+  setAgentScanningStatus();
+}
 async function removeModel(modelId,source,displayName,button){
   let scope="somente o arquivo de pesos selecionado";
   if(source.startsWith("ollama"))scope="o modelo Ollama e blobs exclusivos; blobs compartilhados serão preservados";
@@ -675,53 +699,110 @@ async function removeModel(modelId,source,displayName,button){
     button.disabled=false;button.textContent="Tentar novamente";
   }
 }
-async function scanComputer(){
+async function scanComputer(options={}){
+  const automatic=options&&options.automatic===true;
+  const redirectToOverview=options&&options.redirectToOverview!==undefined
+    ?options.redirectToOverview===true:!automatic;
+  if(inventoryScanPromise)return inventoryScanPromise;
   const button=$("scanButton"),clear=$("clearButton");
-  if(!button)return;
-  button.disabled=true;if(clear)clear.hidden=true;
-  setScanMessage("Examinando o computador…");
-  try{
-    const data=await fetchAgentInventory();
-    const payload={mode:"agent",data:data,scanned_at:new Date().toISOString()};
-    saveInventory(payload);
-    const info=data.agent||{},platform=info.platform||{};
-    setAgentStatus(true,info.version||"",platform.distribution||platform.system||"Linux");
-    setScanMessage("Análise concluída. Abrindo o inventário…");
-    window.location.href="pages/overview.html";
-  }catch(error){
-    setAgentStatus(false,"","","Agente não encontrado");
-    setScanMessage("Agente indisponível. Verificando APIs de executores…");
-    const direct=await Promise.all(API_CHECKS.map(inspectApi));
-    const online=direct.filter(item=>item.online).length;
-    const payload={mode:"direct",data:{direct:direct},scanned_at:new Date().toISOString()};
-    saveInventory(payload);
-    if(online){
-      setScanMessage(online+" serviço(s) acessível(is). O agente é necessário para inventariar discos e modelos armazenados.");
-      window.location.href="pages/executors.html";
-    }else{
-      setScanMessage("Não foi possível conectar ao agente. Verifique se ele está instalado e em execução.");
-      button.disabled=false;
+  if(button)button.disabled=true;
+  if(clear)clear.hidden=true;
+  if(page==="home")setScanMessage(automatic?"Examinando o computador automaticamente…":"Examinando o computador…");
+  else if(INVENTORY_PAGES.has(page))showInventoryScanning();
+  else setAgentScanningStatus();
+
+  const operation=(async()=>{
+    try{
+      const data=await fetchAgentInventory();
+      const payload={mode:"agent",data:data,scanned_at:new Date().toISOString()};
+      saveInventory(payload);
+      const info=data.agent||{},platform=info.platform||{};
+      setAgentStatus(true,info.version||"",platform.distribution||platform.system||"Linux");
+      if(page==="home"){
+        setScanMessage(automatic
+          ?"Análise automática concluída. Hardware, armazenamento, executores e modelos foram identificados."
+          :"Análise concluída. Inventário atualizado.");
+        if(clear)clear.hidden=false;
+      }else if(INVENTORY_PAGES.has(page)){
+        renderCurrentPage(payload);
+        setPageNotice(automatic?"Inventário atualizado automaticamente ao abrir o site.":"Inventário atualizado.");
+      }
+      if(redirectToOverview&&page==="home")window.location.href="pages/overview.html";
+      return payload;
+    }catch(error){
+      setAgentStatus(false,"","","Agente não encontrado");
+      if(page==="home")setScanMessage("Agente local indisponível. Verificando APIs de executores…");
+      else if(INVENTORY_PAGES.has(page))setPageNotice("Agente local indisponível. Verificando APIs acessíveis…");
+      const direct=await Promise.all(API_CHECKS.map(inspectApi));
+      const online=direct.filter(item=>item.online).length;
+      const payload={mode:"direct",data:{direct:direct},scanned_at:new Date().toISOString()};
+      saveInventory(payload);
+      if(online){
+        if(page==="home")setScanMessage(online+" serviço(s) acessível(is). Instale o agente para inventariar discos e modelos armazenados.");
+        else if(page==="executors"){
+          const pageData=$("pageData"),pageContent=$("pageContent");
+          if(pageData)pageData.hidden=false;
+          if(pageContent)pageContent.hidden=true;
+          const target=$("executorList"),active=payload.data.direct||[];
+          if(target)target.innerHTML=active.map(item=>'<div class="executor-row"><div class="executor-name">'+esc(item.service.name)+'</div><span class="status '+(item.online?"ok":"")+'">'+(item.online?"API acessível":"Não detectado")+'</span></div>').join("");
+          const count=$("executorCount");if(count)count.textContent=online+" APIs acessíveis";
+          setPageNotice("Resultado limitado às APIs ativas. Instale o agente para obter o inventário completo.");
+        }else if(INVENTORY_PAGES.has(page)){
+          showInventoryRequired();
+          setPageNotice("Foram encontradas APIs locais, mas o inventário completo exige o IAlocal Agent.");
+        }
+        if(redirectToOverview&&page==="home")window.location.href="pages/executors.html";
+      }else{
+        const message="Não foi possível conectar ao IAlocal Agent. Verifique se ele está instalado e em execução.";
+        if(page==="home")setScanMessage(message);
+        else if(INVENTORY_PAGES.has(page)){showInventoryRequired();setPageNotice(message);}
+        setAgentStatus(false,"","",message);
+      }
+      return payload;
+    }finally{
+      if(button)button.disabled=false;
+      inventoryScanPromise=null;
     }
-  }
+  })();
+  inventoryScanPromise=operation;
+  return operation;
 }
+
 function setupHome(payload){
   const button=$("scanButton"),clear=$("clearButton");
-  if(button)button.addEventListener("click",scanComputer);
+  if(button){button.textContent=payload?"Examinar novamente":"Examinar computador";button.addEventListener("click",()=>scanComputer({redirectToOverview:true}));}
   if(clear)clear.addEventListener("click",()=>{
     try{sessionStorage.removeItem(INVENTORY_KEY);}catch{}
     setAgentStatus(false,"","","Aguardando conexão");
-    setScanMessage("Inventário limpo. A análise só começa quando você solicitar.");
+    setScanMessage("Inventário removido desta sessão. Uma nova leitura será feita ao entrar novamente.");
+    if(button)button.textContent="Examinar computador";
     clear.hidden=true;
   });
-  const saved=payload;
-  if(saved&&saved.mode==="agent"){
-    const info=saved.data.agent||{},platform=info.platform||{};
+  if(payload&&payload.mode==="agent"){
+    const info=payload.data.agent||{},platform=info.platform||{};
     setAgentStatus(true,info.version||"",platform.distribution||platform.system||"Linux");
-    setScanMessage("Existe um inventário nesta sessão. Você pode examiná-lo novamente.");
+    const scannedAt=Date.parse(payload.scanned_at||"");
+    const age=Number.isFinite(scannedAt)?Math.max(0,Math.round((Date.now()-scannedAt)/60000)):null;
+    setScanMessage(age===null?"Inventário disponível nesta sessão.": "Inventário local atualizado há "+age+" min. Atualize a leitura quando necessário.");
     if(clear)clear.hidden=false;
+  }else if(payload&&payload.mode==="direct"){
+    const online=(payload.data?.direct||[]).filter(item=>item.online).length;
+    setAgentStatus(false,"","","Agente necessário");
+    setScanMessage(online
+      ?online+" API(s) local(is) acessível(is). O agente é necessário para inventariar discos e modelos."
+      :"Agente local não detectado. A leitura completa será tentada novamente quando o inventário expirar.");
   }else{
-    setAgentStatus(false,"","","Pronto para conectar");
+    setAgentStatus(false,"","","Aguardando análise automática");
+    setScanMessage("A leitura local começa automaticamente ao entrar no IAlocal.");
   }
+}
+function startAutomaticInventoryScan(payload){
+  if(isInventoryFresh(payload))return false;
+  if(page==="home")setScanMessage("Examinando o computador automaticamente…");
+  else if(INVENTORY_PAGES.has(page))showInventoryScanning();
+  else setAgentScanningStatus();
+  void scanComputer({automatic:true,redirectToOverview:false});
+  return true;
 }
 function setupCopyButton(){
   const button=$("copyInstall");
@@ -3417,13 +3498,15 @@ async function initialize(){
   const crumb=$("breadcrumbCurrent");if(crumb)crumb.textContent=title[0];
   document.title="IAlocal — "+title[0];
   setupSidebar();setupCopyButton();
-  if(page==="setup"){setupSetupPage();return;}
-  if(page==="store"){setupModelStore();setupUniversalCatalog();setupMediaModelCatalog();return;}
-  if(page==="model"){setupModelDetail();return;}
-  if(page==="library"){setupLibrary();return;}
-  if(page==="chat"){setupChat();return;}
   const payload=getInventory();
-  if(page==="home"){setupHome(payload);return;}
+
+  if(page==="setup"){setupSetupPage();startAutomaticInventoryScan(payload);return;}
+  if(page==="store"){setupModelStore();setupUniversalCatalog();setupMediaModelCatalog();startAutomaticInventoryScan(payload);return;}
+  if(page==="model"){setupModelDetail();startAutomaticInventoryScan(payload);return;}
+  if(page==="library"){setupLibrary();startAutomaticInventoryScan(payload);return;}
+  if(page==="chat"){setupChat();startAutomaticInventoryScan(payload);return;}
+  if(page==="home"){setupHome(payload);startAutomaticInventoryScan(payload);return;}
+
   if(payload&&payload.mode==="agent"){
     renderCurrentPage(payload);
   }else if(payload&&payload.mode==="direct"&&page==="executors"){
@@ -3436,9 +3519,13 @@ async function initialize(){
     const count=$("executorCount");if(count)count.textContent=active.filter(item=>item.online).length+" APIs acessíveis";
     const notice=$("pageNotice");if(notice)notice.textContent="Resultado limitado às APIs ativas. Instale o agente para obter o inventário completo.";
     setAgentStatus(false,"","","Agente necessário");
-  }else{
+  }else if(payload&&payload.mode==="direct"){
     showInventoryRequired();
+    setPageNotice("O inventário completo exige o IAlocal Agent; APIs acessíveis não fornecem dados de discos e modelos armazenados.");
+  }else{
+    showInventoryScanning();
   }
+  startAutomaticInventoryScan(payload);
   const modelList=$("modelList");
   if(modelList)modelList.addEventListener("click",event=>{
     const button=event.target.closest("[data-remove-id]");
