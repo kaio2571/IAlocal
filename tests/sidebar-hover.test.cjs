@@ -21,7 +21,7 @@ assert.match(setup, /event\.pointerType==="touch"/);
 assert.match(setup, /keyboardNavigation/);
 assert.match(setup, /sidebar\.addEventListener\("focusin"/);
 assert.match(setup, /sidebar\.addEventListener\("focusout"/);
-assert.match(setup, /localStorage\.setItem\(SIDEBAR_PIN_KEY,pinnedExpanded\?"1":"0"\)/);
+assert.match(setup, /saveLocalPreference\\("sidebar_pinned_open",pinnedExpanded\\)/);
 
 assert.match(css, /body\.sidebar-collapsed \.app-shell\{grid-template-columns:var\(--sidebar-small\)/);
 assert.match(css, /@media\(max-width:780px\)/);
