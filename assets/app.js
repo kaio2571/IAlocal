@@ -2745,7 +2745,7 @@ function makeModelCardNavigable(card,href,label){
 }
 
 function setupModelStore(){
-  const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName");
+  const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName"),customAccordion=$("modelStoreCustomAccordion");
   const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),refresh=$("modelStoreRefresh");
   if(!list||!customForm)return;
   let installed=new Set(),pulling=false,controller=null,pullSupported=false,ollamaOnline=false;
@@ -2884,7 +2884,7 @@ function setupModelStore(){
     }finally{pulling=false;controller=null;render();}
   }
   search?.addEventListener("input",render);
-  customForm.addEventListener("submit",event=>{event.preventDefault();pullModel(customInput.value);});
+  customForm.addEventListener("submit",event=>{event.preventDefault();if(customAccordion)customAccordion.open=true;pullModel(customInput.value);});
   refresh?.addEventListener("click",refreshInstalled);
   render();refreshInstalled();
 }
@@ -3124,7 +3124,7 @@ refreshStatus().then(async data=>{
 }
 function setupMediaModelCatalog(){
 const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList")};
-const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),hardwareSummary=$("mediaHardwareProfile");
+const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),hardwareSummary=$("mediaHardwareProfile"),downloadsAccordion=$("mediaDownloadsAccordion"),downloadsSummaryCount=$("mediaDownloadSummaryCount");
 const compatibility=window.IAlocalMediaCompatibility;
 if(!targets.tts||!targets.image||!compatibility)return;
 // All catalogs consume one shared live hardware snapshot; no cached inventory is trusted.
@@ -3148,6 +3148,13 @@ const downloadUrl="http://127.0.0.1:47653/v1/models/media/download";
 const jobsUrl="http://127.0.0.1:47653/v1/models/media/downloads";
 const cancelUrl="http://127.0.0.1:47653/v1/models/media/cancel";
 const liveJobs=new Map();
+function updateDownloadSummary(){
+if(!downloadsSummaryCount)return;
+const jobs=Array.from(liveJobs.values());
+const active=jobs.filter(view=>view.state&&!terminalStatus(view.state)&&view.state!=="downloaded").length;
+const completed=jobs.filter(view=>view.state==="completed"||view.state==="downloaded").length;
+downloadsSummaryCount.textContent=active?active+" em andamento":completed?completed+" concluído(s)":jobs.length?jobs.length+" registro(s)":"Ver transferências";
+}
 function setDownloadNotice(message,kind=""){if(!notice)return;notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
 function errorMessage(code){
 const messages={
@@ -3183,7 +3190,7 @@ const path=document.createElement("code");path.className="media-download-job-pat
 const cancel=document.createElement("button");cancel.type="button";cancel.className="chat-refresh media-download-cancel";cancel.textContent="Cancelar";
 const actions=document.createElement("div");actions.className="media-download-job-actions";actions.append(path,cancel);
 card.append(header,track,detail,actions);jobsRoot.prepend(card);
-view={card,status,bar,detail,path,cancel,button,itemName};liveJobs.set(data.job_id,view);
+view={card,status,bar,detail,path,cancel,button,itemName,state:"running"};liveJobs.set(data.job_id,view);
 cancel.addEventListener("click",async()=>{
 cancel.disabled=true;cancel.textContent="Cancelando…";
 try{
@@ -3197,6 +3204,7 @@ return view;
 }
 function updateJobView(view,data){
 const state=data.status||"running";
+view.state=state;
 const labels={running:"Baixando",completed:"Download concluído",failed:"Falha no download",interrupted:"Download interrompido",cancelled:"Download cancelado",downloaded:"Já baixado"};
 view.status.textContent=labels[state]||state;
 view.status.className="media-download-job-status "+(state==="completed"||state==="downloaded"?"success":state==="failed"||state==="interrupted"?"error":"");
@@ -3210,6 +3218,7 @@ if(data.error)view.detail.textContent=errorMessage(data.error)+(done?" · Parcia
 view.path.textContent=data.target||data.path||"";
 view.cancel.hidden=terminalStatus(state)||state==="downloaded";
 if(view.button&&terminalStatus(state)){view.button.disabled=false;view.button.textContent=state==="completed"?"Baixado":state==="cancelled"||state==="interrupted"?"Retomar download":"Tentar novamente";if(state==="completed")view.button.disabled=true;}
+updateDownloadSummary();
 }
 async function pollJob(job,view){
 while(!terminalStatus(job.status||"running")){
@@ -3228,6 +3237,7 @@ else if(job.status==="cancelled"){setDownloadNotice("Download cancelado. Os arqu
 }
 async function startDownload(item,category,button){
 if(!item.downloadId||button.disabled)return;
+if(downloadsAccordion)downloadsAccordion.open=true;
 button.disabled=true;button.textContent="Consultando repositório…";
 setDownloadNotice("Consultando tamanho, revisão e espaço livre antes de iniciar o download.");
 try{
@@ -3294,7 +3304,10 @@ const response=await fetch(jobsUrl,{method:"GET",mode:"cors",credentials:"omit",
 if(!response.ok)return;const result=await response.json();
 for(const job of (result.jobs||[]).slice(0,12)){
 const view=createJobView(job,job.model||job.model_id,null);updateJobView(view,job);
-if(!terminalStatus(job.status))pollJob(job,view);
+if(!terminalStatus(job.status)&&job.status!=="downloaded"){
+if(downloadsAccordion)downloadsAccordion.open=true;
+pollJob(job,view);
+}
 }
 }catch{}
 })();
