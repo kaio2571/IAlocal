@@ -1165,13 +1165,13 @@ class HardwareSnapshotTests(unittest.TestCase):
         expected_cpu = {"name": "CPU test", "logical_threads": 12, "architecture": "x86_64"}
         expected_memory = {"total_bytes": 16, "available_bytes": 8}
         expected_gpus = [{"name": "GPU test", "vendor": "AMD", "vram_bytes": 8}]
-        with mock.patch.object(agent, "_cpu_info", return_value=expected_cpu), \
-             mock.patch.object(agent, "_memory_info", return_value=expected_memory), \
-             mock.patch.object(agent, "_gpu_info", return_value=expected_gpus), \
-             mock.patch.object(agent, "_disk_info", side_effect=AssertionError("disk scan must not run")), \
-             mock.patch.object(agent, "_other_model_files", side_effect=AssertionError("model scan must not run")), \
-             mock.patch.object(agent, "_huggingface_models", side_effect=AssertionError("cache scan must not run")):
-            result = agent.collect_hardware_snapshot()
+        with mock.patch.object(agent, "_cpu_info", return_value=expected_cpu):
+            with mock.patch.object(agent, "_memory_info", return_value=expected_memory):
+                with mock.patch.object(agent, "_gpu_info", return_value=expected_gpus):
+                    with mock.patch.object(agent, "_disk_info", side_effect=AssertionError("disk scan must not run")):
+                        with mock.patch.object(agent, "_other_model_files", side_effect=AssertionError("model scan must not run")):
+                            with mock.patch.object(agent, "_huggingface_models", side_effect=AssertionError("cache scan must not run")):
+                                result = agent.collect_hardware_snapshot()
         self.assertEqual(result["hardware"]["cpu"], expected_cpu)
         self.assertEqual(result["hardware"]["memory"], expected_memory)
         self.assertEqual(result["hardware"]["gpus"], expected_gpus)
@@ -1205,15 +1205,38 @@ class HardwareSnapshotTests(unittest.TestCase):
                 if command and command[0] == "lspci":
                     return "01:00.0 VGA compatible controller: Advanced Micro Devices, Inc. Navi 10 [Radeon RX 5700 XT]"
                 return ""
-            with mock.patch.object(agent.glob, "glob", return_value=[str(device)]), \
-                 mock.patch.object(agent, "_run", side_effect=fake_run):
-                result = agent._gpu_info()
+            with mock.patch.object(agent.glob, "glob", return_value=[str(device)]):
+                with mock.patch.object(agent, "_run", side_effect=fake_run):
+                    result = agent._gpu_info()
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["vendor"], "AMD")
         self.assertEqual(result[0]["vram_bytes"], 8 * 1024 ** 3)
         self.assertEqual(result[0]["vram_used_bytes"], 3 * 1024 ** 3)
         self.assertEqual(result[0]["vram_free_bytes"], 5 * 1024 ** 3)
         self.assertEqual(result[0]["utilization_percent"], 68)
+
+    def test_hardware_endpoint_returns_fresh_cpu_ram_gpu_snapshot_without_full_inventory(self):
+        expected = {
+            "generated_at": "2026-12-01T12:00:00+00:00",
+            "hardware": {"cpu": {"name": "CPU test"}, "memory": {"total_bytes": 16},
+                         "gpus": [{"name": "GPU test", "vram_free_bytes": 8}]},
+            "scope": "local-read-only",
+        }
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "collect_hardware_snapshot", return_value=expected) as collect:
+            with mock.patch.object(agent, "collect_inventory", side_effect=AssertionError("full inventory must not run")):
+                status, _, body = self.request("GET", "/v1/hardware", headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        collect.assert_called_once_with()
+
+    def test_hardware_endpoint_rejects_missing_client_header(self):
+        status, _, body = self.request("GET", "/v1/hardware", {
+            "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+        })
+        self.assertEqual(status, 403)
+        self.assertIn(b"client_header_required", body)
 
 
 if __name__ == "__main__":
