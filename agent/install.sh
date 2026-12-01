@@ -177,10 +177,11 @@ Diretórios reservados para a integração de voz do IAlocal:
 - logs/: registros do serviço
 - runtime/: estado transitório
 
-O instalador do IAlocal prepara esta estrutura, mas não baixa pesos nem instala
-um servidor Kokoro. O runtime Kokoro deve ser provisionado por um instalador
-específico, validado e compatível com a plataforma. Não coloque credenciais
-neste diretório; use arquivos de configuração protegidos (permissão 0600).
+O instalador prepara esta estrutura, instala o servidor e o runtime Python
+MediaPipe TTS em ambiente isolado e ativa o serviço somente quando encontra
+um modelo .litertlm válido. Os pesos não são baixados automaticamente sem
+URL upstream e checksum verificados. Não coloque credenciais neste diretório;
+o arquivo de configuração do runtime usa permissão 0600.
 EOF
 mkdir -p \
   "$AI_ROOT/Backups" \
