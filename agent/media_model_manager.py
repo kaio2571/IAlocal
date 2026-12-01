@@ -207,11 +207,16 @@ class MediaDownloadManager:
     def _inspect(self, repo_id: str, token: str | None) -> dict[str, Any]:
         if not self.python.is_file() or not self.worker.is_file():
             raise RuntimeError("media_downloader_not_installed")
-        result = subprocess.run(
-            [str(self.python), str(self.worker), "--inspect", "--repo", repo_id],
-            cwd=str(self.agent_dir), env=self._worker_env(token),
-            capture_output=True, text=True, timeout=120, check=False,
-        )
+        try:
+            result = subprocess.run(
+                [str(self.python), str(self.worker), "--inspect", "--repo", repo_id],
+                cwd=str(self.agent_dir), env=self._worker_env(token),
+                capture_output=True, text=True, timeout=120, check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("huggingface_inspection_failed") from None
+        except OSError:
+            raise RuntimeError("media_downloader_not_installed") from None
         try:
             payload = json.loads(result.stdout.strip().splitlines()[-1])
         except (IndexError, json.JSONDecodeError):
