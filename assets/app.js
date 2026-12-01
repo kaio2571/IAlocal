@@ -3045,6 +3045,7 @@ total=Number(data.total)||0;
 renderItems(data.items||[],append);
 offset+=Array.isArray(data.items)?data.items.length:0;
 count.textContent=total.toLocaleString("pt-BR")+" modelos no catálogo · exibindo "+offset.toLocaleString("pt-BR");
+if(summaryCount&&!scanPolling)summaryCount.textContent=total.toLocaleString("pt-BR")+" modelos catalogados";
 more.hidden=offset>=total;
 }catch(error){setStatus("Não foi possível consultar o catálogo local. Verifique se o IAlocal Agent está atualizado: "+(error.message||"erro de conexão"),"warn");}
 finally{loading=false;}
