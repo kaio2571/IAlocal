@@ -2682,19 +2682,36 @@ const meta=document.createElement("div");meta.className="model-store-meta";
 const license=document.createElement("span");license.textContent="Licença: "+(item.license||"Não informada");
 const formats=document.createElement("span");formats.textContent="Formatos: "+((item.formats||[]).join(", ")||"Não identificados");
 const disk=document.createElement("span");disk.textContent="Arquivo/variante: "+formatGb(item.disk_gb);
-const memory=document.createElement("span");memory.textContent="RAM: "+formatGb(item.ram_min_gb)+" · VRAM: "+formatGb(item.vram_min_gb)+" · "+(item.requirement_confidence==="source_metadata"?"Publicado pela fonte":item.requirement_confidence==="estimated"?"Estimativa do AI Local":"Não avaliado");
-const hasMemoryEvidence=Number(item.ram_min_gb)>0&&Number(item.vram_min_gb)>0;
-const fit=compatibility&&hardwareProfile&&hasMemoryEvidence?compatibility.evaluateModelFit({ramGb:item.ram_min_gb,vramGb:item.vram_min_gb,cpuFallback:false},hardwareProfile):{fit:"unknown",label:"Não avaliado",reason:"Requisitos incompletos ou hardware local indisponível; não foi presumido fallback de CPU."};
-const fitBadge=document.createElement("span");fitBadge.className="model-store-fit fit-"+fit.fit;fitBadge.textContent=fit.label;fitBadge.title=fit.reason||"";
+
+const requirements=item.requirements||{};
+const ramNeed=Number(item.ram_min_gb)||0;
+const vramNeed=Number(item.vram_min_gb)||Number(item.gpu_min_vram_gb)||0;
+const hasMemoryEvidence=ramNeed>0;
+const fit=compatibility&&hardwareProfile&&hasMemoryEvidence?compatibility.evaluateModelFit({
+ramGb:ramNeed,vramGb:vramNeed,cpuFallback:requirements.cpu_fallback===true,
+minCpuThreads:Number(item.cpu_min_cores)||undefined,
+backendUnverified:requirements.backend_unverified===true
+},hardwareProfile):{fit:"unknown",label:"Não verificado",memory:"RAM/VRAM não informadas",reason:"Requisitos incompletos ou hardware local indisponível.",executionMode:"unknown"};
+card.className+=" fit-"+fit.fit;
+const fitBadge=document.createElement("span");fitBadge.className="model-store-fit";fitBadge.textContent=fit.label;fitBadge.title=fit.reason||"";
 top.append(identity,source,fitBadge);
+const memory=document.createElement("span");memory.textContent="RAM mínima: "+formatGb(item.ram_min_gb)+" · VRAM mínima: "+formatGb(item.vram_min_gb||item.gpu_min_vram_gb);
+const recommended=document.createElement("span");recommended.textContent="Recomendado: RAM "+formatGb(item.ram_recommended_gb)+" · VRAM "+formatGb(item.vram_recommended_gb||item.gpu_recommended_vram_gb);
+const cpu=document.createElement("span");cpu.textContent="CPU: "+(item.cpu_min_cores?item.cpu_min_cores+" cores/threads mínimos":"Não especificada")+(item.gpu_vendor?" · GPU: "+item.gpu_vendor:"");
+const confidence=document.createElement("span");confidence.textContent=item.requirement_confidence==="source_metadata"?"Requisitos publicados pela fonte":item.requirement_confidence==="estimated"?"Requisitos estimados pelo AI Local":"Requisitos não avaliados";
 const variants=document.createElement("span");variants.textContent=Number(item.variants_count||0)+" variante(s)";
-meta.append(license,formats,disk,memory,variants);
+meta.append(license,formats,disk,memory,recommended,cpu,confidence,variants);
 const actions=document.createElement("div");actions.className="media-model-actions";
+const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=fit.reason+" Modo estimado: "+fit.executionMode+".";
+const evidence=document.createElement("p");evidence.className="model-store-evidence";
+evidence.textContent=item.requirement_notes||item.requirement_calculation_method||"A fonte não publicou requisitos detalhados de hardware.";
+if(item.requirement_evidence_url){const evidenceLink=document.createElement("a");evidenceLink.href=item.requirement_evidence_url;evidenceLink.target="_blank";evidenceLink.rel="noopener noreferrer";evidenceLink.textContent="Ver evidência da recomendação";evidenceLink.className="model-store-evidence-link";actions.appendChild(evidenceLink);}
+
 const link=document.createElement("a");link.className="media-model-source-link";link.textContent="Baixar arquivo de modelo";link.target="_blank";link.rel="noopener noreferrer";
 try{const url=new URL(item.direct_download_url||"");if(url.protocol==="https:"&&url.hostname==="huggingface.co"&&url.pathname.includes("/resolve/"))link.href=url.href;else throw new Error("invalid");}catch{link.removeAttribute("href");link.textContent="Download direto indisponível";link.setAttribute("aria-disabled","true");}
 if(item.direct_download_filename){link.title="Download direto: "+item.direct_download_filename+" (arquivo individual; modelos fragmentados podem exigir outros arquivos).";}
 actions.appendChild(link);
-card.append(top,description);if(descriptionToggle)card.appendChild(descriptionToggle);card.append(meta,actions);list.appendChild(card);
+card.append(top,description);if(descriptionToggle)card.appendChild(descriptionToggle);card.append(meta,reason,evidence,actions);list.appendChild(card);
 }
 }
 async function load(append=false){

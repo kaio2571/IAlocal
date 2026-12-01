@@ -362,6 +362,70 @@ def _estimate_hardware_requirements(record: dict[str, Any]) -> dict[str, Any]:
             "confidence": "estimated",
             "calculation_method": f"Estimated from {params:g} parameters and {'GGUF quantized' if bytes_per_parameter < 1 else 'FP16'} weight assumption; runtime/context may increase memory."}
 
+
+def _extract_model_recommendations(markdown: str, evidence_url: str) -> dict[str, Any]:
+    """Extract only explicit hardware/runtime statements from a publisher model card."""
+    if not isinstance(markdown, str):
+        return {}
+    text = markdown[:512_000]
+    lines = [re.sub(r"\s+", " ", line).strip(" -*#\t") for line in text.splitlines()]
+    relevant = []
+    values: dict[str, Any] = {"evidence_url": evidence_url}
+    patterns = {
+        "ram_min_gb": (r"(?:minimum|min(?:imum)?|at least|required)[^\n]{0,40}(?:ram|system memory|memory)[^\n]{0,50}?(\d+(?:\.\d+)?)\s*(?:gb|gib)", "ram"),
+        "ram_recommended_gb": (r"(?:recommended|recommendation)[^\n]{0,50}(?:ram|system memory|memory)[^\n]{0,50}?(\d+(?:\.\d+)?)\s*(?:gb|gib)", "ram"),
+        "vram_min_gb": (r"(?:minimum|min(?:imum)?|at least|required)[^\n]{0,40}(?:vram|gpu memory|graphics memory)[^\n]{0,50}?(\d+(?:\.\d+)?)\s*(?:gb|gib)", "vram"),
+        "vram_recommended_gb": (r"(?:recommended|recommendation)[^\n]{0,50}(?:vram|gpu memory|graphics memory)[^\n]{0,50}?(\d+(?:\.\d+)?)\s*(?:gb|gib)", "vram"),
+        "cpu_min_cores": (r"(?:minimum|min(?:imum)?|at least|required)[^\n]{0,50}(?:cpu|processor|cores?|threads?)[^\n]{0,50}?(\d+)\s*(?:cores?|threads?)", "cpu"),
+    }
+    for line in lines:
+        if not line:
+            continue
+        lowered = line.casefold()
+        if any(token in lowered for token in ("ram", "system memory", "vram", "gpu memory", "graphics memory", "cpu", "processor", "requirements", "hardware")):
+            if len(relevant) < 12:
+                relevant.append(line[:300])
+        for key, (pattern, _) in patterns.items():
+            match = re.search(pattern, line, re.IGNORECASE)
+            if match and key not in values:
+                number = float(match.group(1))
+                if 0 < number <= 2048:
+                    values[key] = number
+    if relevant:
+        values["notes"] = " | ".join(relevant)
+    gpu_match = re.search(r"(?:gpu|graphics card)\s*[:=-]\s*([^.;\n]{2,100})", text, re.IGNORECASE)
+    if gpu_match:
+        values["gpu_vendor"] = gpu_match.group(1).strip()[:100]
+    fallback_match = re.search(r"(?:cpu[- ]only|without (?:a )?gpu|no gpu required)", text, re.IGNORECASE)
+    if fallback_match:
+        values["cpu_fallback"] = True
+    if not any(key not in {"evidence_url", "notes"} for key in values):
+        return {}
+    return values
+
+
+def _fetch_huggingface_model_card(repo_id: str, revision: str = "main") -> tuple[str, str] | None:
+    """Fetch a bounded README from the canonical Hugging Face raw endpoint."""
+    if not isinstance(repo_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo_id):
+        return None
+    if not isinstance(revision, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", revision):
+        revision = "main"
+    url = f"https://huggingface.co/{repo_id}/raw/{revision}/README.md"
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/plain"})
+    try:
+        with urllib.request.urlopen(request, timeout=2) as response:
+            final = urllib.parse.urlparse(response.geturl())
+            if (final.scheme != "https" or final.hostname != "huggingface.co"
+                    or final.username or final.password or final.port not in (None, 443)
+                    or not final.path.startswith(f"/{repo_id}/raw/")):
+                return None
+            payload = response.read(512_001)
+        if len(payload) > 512_000:
+            payload = payload[:512_000]
+        return payload.decode("utf-8", errors="replace"), url
+    except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+        return None
+
 def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
     repo_id = item.get("id")
     if not isinstance(repo_id, str) or "/" not in repo_id:
@@ -597,10 +661,12 @@ class UniversalModelCatalog:
                 ram_recommended_gb=COALESCE(?,ram_recommended_gb), vram_min_gb=COALESCE(?,vram_min_gb),
                 vram_recommended_gb=COALESCE(?,vram_recommended_gb), gpu_min_vram_gb=COALESCE(?,gpu_min_vram_gb),
                 gpu_recommended_vram_gb=COALESCE(?,gpu_recommended_vram_gb), gpu_vendor=COALESCE(?,gpu_vendor),
+                cpu_min_cores=COALESCE(?,cpu_min_cores), notes=COALESCE(?,notes),
                 confidence='source_metadata', evidence_url=?, calculation_method=?, updated_at=? WHERE model_pk=? AND variant_pk IS NULL""",
                 (hardware.get("ram_min_gb"), hardware.get("ram_recommended_gb"), hardware.get("vram_min_gb"),
                  hardware.get("vram_recommended_gb"), hardware.get("gpu_min_vram_gb"), hardware.get("gpu_recommended_vram_gb"),
-                 hardware.get("gpu_vendor"), record.get("official_url"), "Explicit hardware fields published in official Hugging Face cardData; no inferred values.", now, model_pk))
+                 hardware.get("gpu_vendor"), hardware.get("cpu_min_cores"), hardware.get("notes"),
+                 record.get("hardware_evidence_url") or record.get("official_url"), "Explicit hardware fields extracted from official Hugging Face cardData/model card; no inferred values.", now, model_pk))
         estimate = _estimate_hardware_requirements(record)
         if estimate:
             db.execute("""UPDATE requirements SET ram_min_gb=COALESCE(ram_min_gb,?),
@@ -698,6 +764,22 @@ class UniversalModelCatalog:
                         record = _hf_record(item)
                         if not record:
                             continue
+                        card_result = _fetch_huggingface_model_card(record["source_model_id"], str(item.get("sha") or "main"))
+                        if card_result:
+                            card_text, card_url = card_result
+                            recommendations = _extract_model_recommendations(card_text, card_url)
+                            if recommendations:
+                                # Explicit cardData values take precedence over parsed README text.
+                                recommendations.update(record.get("hardware_requirements") or {})
+                                record["metadata"]["model_recommendations"] = recommendations
+                                record["hardware_requirements"] = {
+                                    key: recommendations[key] for key in (
+                                        "ram_min_gb", "ram_recommended_gb", "vram_min_gb",
+                                        "vram_recommended_gb", "gpu_min_vram_gb",
+                                        "gpu_recommended_vram_gb", "cpu_min_cores", "gpu_vendor", "notes"
+                                    ) if key in recommendations
+                                }
+                                record["hardware_evidence_url"] = card_url
                         result = self._upsert(db, record)
                         seen += 1
                         page_inserted += result == "inserted"
@@ -914,7 +996,16 @@ class UniversalModelCatalog:
                 (SELECT MAX(r.disk_gb) FROM requirements r WHERE r.model_pk=m.model_pk) AS disk_gb,
                 (SELECT r.ram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.ram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS ram_min_gb,
                 (SELECT r.vram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.vram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS vram_min_gb,
+                (SELECT r.gpu_min_vram_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.gpu_min_vram_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS gpu_min_vram_gb,
+                (SELECT r.gpu_recommended_vram_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.gpu_recommended_vram_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS gpu_recommended_vram_gb,
                 (SELECT r.confidence FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS requirement_confidence,
+                (SELECT r.ram_recommended_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS ram_recommended_gb,
+                (SELECT r.vram_recommended_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS vram_recommended_gb,
+                (SELECT r.cpu_min_cores FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS cpu_min_cores,
+                (SELECT r.gpu_vendor FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS gpu_vendor,
+                (SELECT r.notes FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS requirement_notes,
+                (SELECT r.evidence_url FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS requirement_evidence_url,
+                (SELECT r.calculation_method FROM requirements r WHERE r.model_pk=m.model_pk AND r.variant_pk IS NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS requirement_calculation_method,
                 (SELECT COUNT(*) FROM model_variants v WHERE v.model_pk=m.model_pk) AS variants_count,
                 (SELECT f.download_url FROM model_files f WHERE f.model_pk=m.model_pk AND f.download_url LIKE 'https://huggingface.co/%/resolve/%'
                     AND (lower(f.filename) LIKE '%.gguf' OR lower(f.filename) LIKE '%.safetensors' OR lower(f.filename) LIKE '%.onnx' OR lower(f.filename) LIKE '%.bin' OR lower(f.filename) LIKE '%.pt')
@@ -932,6 +1023,8 @@ class UniversalModelCatalog:
             metadata = json.loads(item.pop("metadata_json") or "{}")
             item["official"] = bool(metadata.get("official"))
             item["provider_brand"] = metadata.get("provider_brand")
+            item["recommendations"] = metadata.get("model_recommendations") or {}
+            item["requirements"] = item["recommendations"]
             items.append(item)
         return {"total": total, "limit": limit, "offset": offset, "items": items}
 

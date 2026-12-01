@@ -365,5 +365,24 @@ class CatalogRecordTests(unittest.TestCase):
                 db.list_models(limit=0)
 
 
+    def test_model_card_recommendations_extract_only_explicit_hardware_values(self):
+        markdown = """
+## Hardware requirements
+Minimum RAM: 16 GB
+Recommended VRAM: 24 GB
+Minimum CPU: 8 cores
+GPU: NVIDIA RTX 4090
+"""
+        result = catalog._extract_model_recommendations(markdown, "https://huggingface.co/Qwen/Test/raw/main/README.md")
+        self.assertEqual(result["ram_min_gb"], 16)
+        self.assertEqual(result["vram_recommended_gb"], 24)
+        self.assertEqual(result["cpu_min_cores"], 8)
+        self.assertIn("NVIDIA RTX 4090", result["gpu_vendor"])
+        self.assertIn("evidence_url", result)
+
+    def test_model_card_recommendations_ignore_unrelated_or_invalid_values(self):
+        result = catalog._extract_model_recommendations("This model is fast and uses 999999 GB of imaginary RAM.", "https://example.invalid")
+        self.assertEqual(result, {})
+
 if __name__ == "__main__":
     unittest.main()
