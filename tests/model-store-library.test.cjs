@@ -35,7 +35,7 @@ assert.match(agent, /\/v1\/models\/media\/cancel/);
 assert.match(store, /ttsModelList/);
 assert.match(store, /imageModelList/);
 assert.match(store, /mediaModelSearch/);
-assert.match(store, /media-model-hardware-0.21.0/);
+assert.match(store, /media-model-live-hardware-0.22.0/);
 assert.match(store, /Os botões Baixar modelo transferem snapshots/);
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
@@ -46,13 +46,14 @@ for (const family of ["Qwen", "Gemma", "Llama", "DeepSeek", "Nomic"]) {
 }
 assert.match(app, /model-brand-logo/);
 assert.doesNotMatch(app, /MODEL_BRAND_LABELS/);
-assert.match(store, /media-model-hardware-0.21.0/);
+assert.match(store, /media-model-live-hardware-0.22.0/);
 assert.match(app, /fit:"green"/);
 assert.match(app, /fit:"yellow"/);
 assert.match(app, /fit:"red"/);
 assert.match(app, /Roda com folga/);
 assert.match(store, /model-fit-guide/);
-assert.match(store, /RX 5700 XT 8 GB/);
+assert.doesNotMatch(store, /RX 5700 XT 8 GB/, "store must not hardcode one user machine");
+assert.match(store, /inventário atualizado do IAlocal Agent/);
 assert.match(app, /function setupLibrary\(/);
 assert.match(app, /indexedDB\.open\(GENERATED_LIBRARY_DB,1\)/);
 assert.match(app, /await saveGeneratedFilesToLibrary\(files,activeConversation,assistant\.generatedAt\)/);

@@ -833,3 +833,10 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .media-hardware-profile{font-size:.64rem}
   .media-model-card .model-store-card-top{align-items:flex-start}
 }
+
+/* Official provider artwork and neutral fallbacks in the media catalog. */
+.media-model-card .model-brand-logo{width:27px;height:27px;object-fit:contain}
+.media-model-card.brand-piper .model-brand-logo,
+.media-model-card.brand-fishaudio .model-brand-logo{filter:invert(1)}
+.media-model-card.brand-espeak .model-brand-logo{background:#202020;border-radius:4px}
+.model-brand-monogram{display:grid;place-items:center;width:27px;height:27px;color:var(--brand);font-size:.72rem;font-weight:850;letter-spacing:-.04em}

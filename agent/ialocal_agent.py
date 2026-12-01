@@ -35,7 +35,7 @@ import gpu_power
 import model_organization
 import media_model_manager
 
-VERSION = "0.19.0"
+VERSION = "0.20.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -119,19 +119,40 @@ def _memory_info() -> dict[str, Any]:
 
 def _gpu_info() -> list[dict[str, Any]]:
     gpus: list[dict[str, Any]] = []
-    nvidia = _run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], timeout=2.5)
+    nvidia = _run([
+        "nvidia-smi",
+        "--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu",
+        "--format=csv,noheader,nounits",
+    ], timeout=2.5)
     if nvidia:
         for line in nvidia.splitlines():
-            parts = [part.strip() for part in line.split(",", 1)]
+            parts = [part.strip() for part in line.split(",")]
             if not parts:
                 continue
-            memory = 0
-            if len(parts) > 1:
+            def mib(index: int) -> int | None:
                 try:
-                    memory = int(float(parts[1]) * 1024 * 1024)
-                except ValueError:
-                    pass
-            gpus.append({"name": parts[0], "vendor": "NVIDIA", "vram_bytes": memory, "driver": "nvidia"})
+                    value = float(parts[index])
+                    return int(value * 1024 * 1024) if value >= 0 else None
+                except (IndexError, ValueError):
+                    return None
+            memory_total, memory_used, memory_free = mib(1), mib(2), mib(3)
+            gpu: dict[str, Any] = {
+                "name": parts[0] or "NVIDIA GPU",
+                "vendor": "NVIDIA",
+                "vram_bytes": memory_total or 0,
+                "driver": "nvidia",
+            }
+            if memory_used is not None:
+                gpu["vram_used_bytes"] = memory_used
+            if memory_free is not None:
+                gpu["vram_free_bytes"] = memory_free
+            try:
+                utilization = float(parts[4])
+                if 0 <= utilization <= 100:
+                    gpu["utilization_percent"] = utilization
+            except (IndexError, ValueError):
+                pass
+            gpus.append(gpu)
         return gpus
 
     lspci = _run(["lspci", "-nn"], timeout=2.0)
@@ -140,23 +161,28 @@ def _gpu_info() -> list[dict[str, Any]]:
                  and ": " in line]
     seen: set[str] = set()
     for device_dir in glob.glob("/sys/class/drm/card[0-9]*/device"):
-        vendor_id = _read_text(Path(device_dir) / "vendor")
-        device_id = _read_text(Path(device_dir) / "device")
+        device_path = Path(device_dir)
+        vendor_id = _read_text(device_path / "vendor")
+        device_id = _read_text(device_path / "device")
         key = vendor_id + ":" + device_id
         if key in seen:
             continue
         seen.add(key)
         vendor = {"0x1002": "AMD", "0x10de": "NVIDIA", "0x8086": "Intel"}.get(vendor_id.lower(), "Unknown")
-        driver_path = Path(device_dir) / "driver"
+        driver_path = device_path / "driver"
         try:
             driver = driver_path.resolve().name
         except OSError:
             driver = ""
-        vram = 0
-        try:
-            vram = int(_read_text(Path(device_dir) / "mem_info_vram_total") or "0")
-        except ValueError:
-            pass
+        def read_nonnegative_int(path: Path) -> int | None:
+            try:
+                value = int(_read_text(path))
+                return value if value >= 0 else None
+            except (OSError, ValueError):
+                return None
+        vram = read_nonnegative_int(device_path / "mem_info_vram_total") or 0
+        vram_used = read_nonnegative_int(device_path / "mem_info_vram_used")
+        utilization = read_nonnegative_int(device_path / "gpu_busy_percent")
         vendor_terms = {
             "AMD": ("amd", "advanced micro devices"),
             "NVIDIA": ("nvidia",),
@@ -164,8 +190,28 @@ def _gpu_info() -> list[dict[str, Any]]:
         }.get(vendor, (vendor.lower(),))
         matched_name = next((name for name in pci_names if any(term in name.lower() for term in vendor_terms)), "")
         name = matched_name or (f"{vendor} GPU ({device_id})" if device_id else f"{vendor} GPU")
-        gpus.append({"name": name, "vendor": vendor, "vram_bytes": vram, "driver": driver})
+        gpu: dict[str, Any] = {"name": name, "vendor": vendor, "vram_bytes": vram, "driver": driver}
+        if vram_used is not None:
+            gpu["vram_used_bytes"] = vram_used
+            if vram:
+                gpu["vram_free_bytes"] = max(0, vram - vram_used)
+        if utilization is not None and utilization <= 100:
+            gpu["utilization_percent"] = utilization
+        gpus.append(gpu)
     return gpus
+
+
+def collect_hardware_snapshot() -> dict[str, Any]:
+    """Collect a small, fresh CPU/RAM/GPU snapshot without scanning storage or models."""
+    return {
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "hardware": {
+            "cpu": _cpu_info(),
+            "memory": _memory_info(),
+            "gpus": _gpu_info(),
+        },
+        "scope": "local-read-only",
+    }
 
 
 def _disk_info() -> list[dict[str, Any]]:
@@ -1762,6 +1808,11 @@ class AgentHandler(BaseHTTPRequestHandler):
         route = urlparse(self.path).path
         if route == "/health":
             self._json(200, {"status": "ok", "agent": "IAlocal Agent", "version": VERSION})
+        elif route == "/v1/hardware":
+            try:
+                self._json(200, collect_hardware_snapshot())
+            except Exception as exc:
+                self._json(500, {"error": "hardware_snapshot_failed", "message": type(exc).__name__})
         elif route == "/v1/inventory":
             try:
                 self._json(200, collect_inventory())

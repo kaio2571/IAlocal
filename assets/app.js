@@ -2364,7 +2364,8 @@ const MODEL_STORE_CATALOG=[
   {name:"llama3.3:70b",family:"Llama",familyLabel:"Llama 3.3",category:"Muito grande",task:"Assistente geral",description:"Modelo de 70B que exige uma plataforma de memória muito maior.",fit:"red",memory:"~40 GB",reason:"Muito acima da capacidade prática deste computador."}
 ];
 const MODEL_FIT_LABELS={green:"Roda com folga",yellow:"Roda no limite",red:"Muito pesado"};
-const MODEL_BRAND_ICONS={qwen:"../assets/model-brands/qwen.svg",gemma:"../assets/model-brands/google.svg",llama:"../assets/model-brands/meta.svg",deepseek:"../assets/model-brands/deepseek.svg",nomic:"https://www.nomic.ai/images/favicon.png",piper:"../assets/model-brands/piper.svg",espeak:"../assets/model-brands/espeak.svg",kokoro:"../assets/model-brands/kokoro.svg",coqui:"../assets/model-brands/coqui.svg",f5:"../assets/model-brands/f5.svg","gpt-sovits":"../assets/model-brands/gpt-sovits.svg",cosyvoice:"../assets/model-brands/cosyvoice.svg",fishaudio:"../assets/model-brands/fishaudio.svg",stability:"../assets/model-brands/stability.svg",pixart:"../assets/model-brands/pixart.svg",playground:"../assets/model-brands/playground.svg",bfl:"../assets/model-brands/black-forest-labs.svg"};
+const MODEL_BRAND_ICONS={qwen:"https://qianwen-res.oss-cn-beijing.aliyuncs.com/Qwen3-TTS-Repo/qwen3_tts_logo.png",gemma:"../assets/model-brands/google.svg",llama:"../assets/model-brands/meta.svg",deepseek:"../assets/model-brands/deepseek.svg",nomic:"https://www.nomic.ai/images/favicon.png",piper:"https://raw.githubusercontent.com/rhasspy/piper/master/etc/logo.svg",espeak:"https://raw.githubusercontent.com/espeak-ng/espeak-ng/master/android/icons/launcher.svg",kokoro:"",coqui:"https://raw.githubusercontent.com/idiap/coqui-ai-TTS/main/images/coqui-log-green-TTS.png",f5:"","gpt-sovits":"","cosyvoice":"",fishaudio:"https://raw.githubusercontent.com/fishaudio/fish-speech/main/docs/assets/logo.svg",stability:"",pixart:"https://raw.githubusercontent.com/PixArt-alpha/PixArt-alpha/master/asset/PixArt.svg",playground:"",bfl:"https://bfl.ai/brand/symbol-white.svg"};
+const MODEL_BRAND_MONOGRAMS={kokoro:"K",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",stability:"SD",playground:"PG"};
 const MODEL_FAMILY_BRANDS={Qwen:"qwen",Gemma:"gemma",Llama:"llama",DeepSeek:"deepseek",Nomic:"nomic"};
 
 function formatBytes(value){
@@ -2504,12 +2505,60 @@ const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("image
 const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),hardwareSummary=$("mediaHardwareProfile");
 const compatibility=window.IAlocalMediaCompatibility;
 if(!targets.tts||!targets.image||!compatibility)return;
-// Never classify from cached inventory: stale hardware can mislead fit badges.
+// No cached inventory is trusted for fit badges. The Agent provides a lightweight snapshot.
 let hardwareProfile=compatibility.normalizeHardware(null);
+let hardwareState="Aguardando leitura do hardware local";
+let hardwareUpdatedAt="";
+let hardwareRefreshTimer=0;
+let hardwareRefreshing=false;
+let hardwareDisposed=false;
 function updateHardwareSummary(){
-if(hardwareSummary)hardwareSummary.textContent=hardwareProfile.detected
-?"Hardware detectado · "+compatibility.describeHardware(hardwareProfile)+" · estimativa de memória, não garantia de execução."
-:"Hardware não verificado · conecte o IAlocal Agent para classificar os modelos.";
+if(!hardwareSummary)return;
+if(hardwareProfile.detected){
+const stamp=hardwareUpdatedAt?"Atualizado às "+new Date(hardwareUpdatedAt).toLocaleTimeString("pt-BR"):"Aguardando timestamp";
+hardwareSummary.textContent="Hardware ao vivo · "+compatibility.describeHardware(hardwareProfile)+" · "+stamp+" · atualização automática a cada 5 s. Compatibilidade é estimativa, não garantia de execução.";
+}else{
+hardwareSummary.textContent=hardwareState+" · conecte ou inicie o IAlocal Agent; sem dados atuais, a compatibilidade permanece não verificada.";
+}
+}
+async function refreshHardwareSnapshot(){
+if(hardwareRefreshing||hardwareDisposed||document.hidden)return;
+hardwareRefreshing=true;
+const controller=new AbortController();
+const timeout=window.setTimeout(()=>controller.abort(),4500);
+try{
+const response=await fetch("http://127.0.0.1:47653/v1/hardware",{
+method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback",signal:controller.signal
+});
+if(!response.ok)throw new Error("HTTP "+response.status);
+const snapshot=await response.json();
+if(!snapshot||!snapshot.hardware||!snapshot.generated_at)throw new Error("Resposta de hardware incompleta");
+const nextProfile=compatibility.normalizeHardware(snapshot.hardware);
+if(!nextProfile.detected)throw new Error("O Agent não retornou RAM identificável");
+hardwareProfile=nextProfile;
+hardwareUpdatedAt=snapshot.generated_at;
+hardwareState="Monitoramento local ativo";
+updateHardwareSummary();
+render();
+}catch(error){
+hardwareProfile=compatibility.normalizeHardware(null);
+hardwareUpdatedAt="";
+hardwareState="Hardware local indisponível ("+(error.name==="AbortError"?"tempo esgotado":error.message||"falha de conexão")+")";
+updateHardwareSummary();
+render();
+}finally{
+window.clearTimeout(timeout);
+hardwareRefreshing=false;
+}
+}
+function scheduleHardwareRefresh(){
+window.clearTimeout(hardwareRefreshTimer);
+if(hardwareDisposed||document.hidden)return;
+hardwareRefreshTimer=window.setTimeout(async()=>{
+await refreshHardwareSnapshot();
+scheduleHardwareRefresh();
+},5000);
 }
 const downloadUrl="http://127.0.0.1:47653/v1/models/media/download";
 const jobsUrl="http://127.0.0.1:47653/v1/models/media/downloads";
@@ -2634,7 +2683,14 @@ const card=document.createElement("article");card.className="model-store-card me
 const top=document.createElement("div");top.className="model-store-card-top";
 const identity=document.createElement("div");identity.className="model-store-identity";
 const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");
-const logo=document.createElement("img");logo.className="model-brand-logo";logo.src=MODEL_BRAND_ICONS[item.brand]||MODEL_BRAND_ICONS.qwen;logo.alt="";logo.loading="lazy";logo.decoding="async";mark.appendChild(logo);
+const iconSource=MODEL_BRAND_ICONS[item.brand];
+if(iconSource){
+const logo=document.createElement("img");logo.className="model-brand-logo";logo.src=iconSource;logo.alt="";logo.loading="lazy";logo.decoding="async";
+logo.addEventListener("error",()=>{const fallback=document.createElement("span");fallback.className="model-brand-monogram";fallback.textContent=MODEL_BRAND_MONOGRAMS[item.brand]||String(item.brand||"?").slice(0,2).toUpperCase();mark.replaceChildren(fallback);},{once:true});
+mark.appendChild(logo);
+}else{
+const fallback=document.createElement("span");fallback.className="model-brand-monogram";fallback.textContent=MODEL_BRAND_MONOGRAMS[item.brand]||String(item.brand||"?").slice(0,2).toUpperCase();mark.appendChild(fallback);
+}
 const titleWrap=document.createElement("div");titleWrap.className="model-store-title-wrap";
 const title=document.createElement("strong");title.textContent=item.name;
 const family=document.createElement("span");family.className="model-store-family";family.textContent=item.family+" · "+item.task;
@@ -2658,18 +2714,14 @@ card.append(top,desc,meta,reason,actions);target.appendChild(card);
 }
 }
 }
-search?.addEventListener("input",render);updateHardwareSummary();render();
-(async()=>{
-try{
-const inventory=await fetchAgentInventory();
-if(inventory&&inventory.hardware){
-hardwareProfile=compatibility.normalizeHardware(inventory.hardware);
+search?.addEventListener("input",render);
 updateHardwareSummary();render();
-}
-}catch{
-updateHardwareSummary();render();
-}
-})();
+document.addEventListener("visibilitychange",()=>{
+if(document.hidden){window.clearTimeout(hardwareRefreshTimer);return;}
+refreshHardwareSnapshot().finally(scheduleHardwareRefresh);
+});
+window.addEventListener("pagehide",()=>{hardwareDisposed=true;window.clearTimeout(hardwareRefreshTimer);},{once:true});
+refreshHardwareSnapshot().finally(scheduleHardwareRefresh);
 (async()=>{
 try{
 const response=await fetch(jobsUrl,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
