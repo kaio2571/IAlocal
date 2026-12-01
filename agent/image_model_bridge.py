@@ -90,7 +90,8 @@ class ImageModelBridge:
         for model in models:
             category = IMAGE_CATEGORIES.get(model["format"])
             if category:
-                link = self.managed / category / model["model_id"]
+                name = model["model_id"] + model["extension"] if category == "checkpoints" else model["model_id"]
+                link = self.managed / category / name
                 model["activated"] = link.is_symlink() and link.resolve() == Path(model["path"]).resolve()
         return {
             "models": models,
