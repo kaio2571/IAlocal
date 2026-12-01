@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=universal-catalog-progress-0.3.0">
+<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=store-universal-bottom-0.1.0">
 </head><body data-page="store">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -47,11 +47,41 @@
 </section>
 
 
-<section class="panel universal-catalog-panel" aria-labelledby="universalCatalogHeading">
-  <div class="panel-heading">
-    <div><h2 id="universalCatalogHeading">Catálogo universal</h2><p class="panel-description">Catálogo de modelos publicados por organizações oficiais reconhecidas no Hugging Face. Publicações comunitárias e fontes sem verificação confiável de autoria ficam fora da extração. A coleta importa metadados; não baixa pesos automaticamente.</p></div>
-    <button id="universalCatalogScan" class="primary" type="button">Atualizar catálogo</button>
-  </div>
+<section class="panel media-catalog-search"><div class="panel-heading"><div><h2>Modelos especializados</h2><p class="panel-description">Compatibilidade recalculada com a RAM e a GPU detectadas neste computador.</p></div></div><div id="mediaHardwareProfile" class="media-hardware-profile" role="status" aria-live="polite">Consultando o hardware local…</div><label class="media-search-control"><span>Pesquisar modelos especializados</span><input id="mediaModelSearch" type="search" placeholder="Modelo, família ou capacidade…" autocomplete="off"></label></section>
+<section class="panel media-download-panel">
+<div class="panel-heading"><div><h2>Downloads especializados</h2><p class="panel-description">Baixe snapshots de modelos aprovados para o workspace local, sem instalar dependências de execução.</p></div><span class="section-meta">Hugging Face Hub</span></div>
+<label class="media-token-label" for="mediaDownloadToken">Token Hugging Face (opcional; necessário para repositórios gated)</label>
+<input id="mediaDownloadToken" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…">
+<p class="note">O token é enviado somente ao IAlocal Agent local durante a solicitação e não é salvo pelo IAlocal. Antes de baixar modelos gated, aceite os termos na página oficial do modelo. O download não ativa nem executa os pesos.</p>
+<div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">Os downloads ficam em Models/Downloads/TTS ou Models/Downloads/Image. Até 4 transferências paralelas por modelo; no máximo 2 downloads especializados simultâneos.</div>
+<div id="mediaDownloadJobs" class="media-download-jobs" aria-live="polite"></div>
+</section>
+<section class="panel media-catalog-panel">
+<div class="panel-heading"><div><h2>Catálogo de voz · TTS</h2><p class="panel-description">9 projetos de síntese de voz, organizados por complexidade e custo estimado.</p></div><span class="section-meta">9 opções</span></div>
+<div id="ttsModelList" class="model-store-grid media-model-grid"></div>
+</section>
+<section class="panel media-catalog-panel">
+<div class="panel-heading"><div><h2>Catálogo de imagens</h2><p class="panel-description">9 modelos para geração visual, de opções leves a modelos experimentais de alta exigência.</p></div><span class="section-meta">9 opções</span></div>
+<div id="imageModelList" class="model-store-grid media-model-grid"></div>
+</section>
+<div class="model-fit-guide media-catalog-notice"><div class="model-fit-guide-head"><strong>Instalação e compatibilidade</strong><span>Catálogo de referência</span></div><p class="model-fit-profile">Os botões Baixar modelo transferem snapshots dos repositórios Hugging Face autorizados para Models/Downloads/{TTS,Image}; o registro de download é gravado em Models/Registry. Isso não instala executores, bibliotecas de inferência ou ativa os pesos. Piper exige seleção de uma voz específica e eSpeak NG é distribuído como software, por isso não recebem botão de download de pesos. Revise as licenças e o tamanho antes de cada download. Os estados verde, amarelo e vermelho são estimativas calculadas com o snapshot de hardware atual e requisitos de referência de cada modelo. Não comprovam carregamento nem inferência; backend, driver, quantização, resolução e contexto precisam ser confirmados pelo executor.</p></div>
+
+<details id="universalCatalogAccordion" class="panel universal-catalog-panel universal-catalog-accordion" aria-labelledby="universalCatalogHeading">
+  <summary class="universal-catalog-accordion-summary">
+    <div class="universal-catalog-summary-copy">
+      <div class="universal-catalog-summary-title"><h2 id="universalCatalogHeading">Catálogo universal</h2><span class="section-meta">Hugging Face</span></div>
+      <p>Modelos oficiais de várias organizações. Abra para pesquisar, filtrar e atualizar a base completa.</p>
+    </div>
+    <div class="universal-catalog-summary-side">
+      <span id="universalCatalogSummaryCount" class="universal-catalog-summary-count">Consultar catálogo</span>
+      <span class="universal-catalog-chevron" aria-hidden="true">⌄</span>
+    </div>
+  </summary>
+  <div class="universal-catalog-accordion-body">
+    <div class="universal-catalog-body-heading">
+      <p class="panel-description">Catálogo de modelos publicados por organizações oficiais reconhecidas no Hugging Face. Publicações comunitárias e fontes sem verificação confiável de autoria ficam fora da extração. A coleta importa metadados; não baixa pesos automaticamente.</p>
+      <button id="universalCatalogScan" class="primary" type="button">Atualizar catálogo</button>
+    </div>
   <div id="universalCatalogStatus" class="page-status" role="status" aria-live="polite">Consultando o catálogo local…</div>
   <div id="universalCatalogProgress" class="universal-catalog-progress" hidden>
     <div class="universal-catalog-progress-heading">
@@ -90,29 +120,12 @@
   <div id="universalCatalogList" class="model-store-grid"></div>
   <div class="universal-catalog-pagination"><span id="universalCatalogCount" class="section-meta">0 modelos</span><button id="universalCatalogMore" class="chat-refresh" type="button" hidden>Carregar mais</button></div>
   <p class="note">Requisitos de RAM e VRAM só serão exibidos quando houver evidência validada. Tamanho de arquivo publicado pela fonte não equivale a requisito de memória durante a execução.</p>
-</section>
-<section class="panel media-catalog-search"><div class="panel-heading"><div><h2>Modelos especializados</h2><p class="panel-description">Compatibilidade recalculada com a RAM e a GPU detectadas neste computador.</p></div></div><div id="mediaHardwareProfile" class="media-hardware-profile" role="status" aria-live="polite">Consultando o hardware local…</div><label class="media-search-control"><span>Pesquisar modelos especializados</span><input id="mediaModelSearch" type="search" placeholder="Modelo, família ou capacidade…" autocomplete="off"></label></section>
-<section class="panel media-download-panel">
-<div class="panel-heading"><div><h2>Downloads especializados</h2><p class="panel-description">Baixe snapshots de modelos aprovados para o workspace local, sem instalar dependências de execução.</p></div><span class="section-meta">Hugging Face Hub</span></div>
-<label class="media-token-label" for="mediaDownloadToken">Token Hugging Face (opcional; necessário para repositórios gated)</label>
-<input id="mediaDownloadToken" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…">
-<p class="note">O token é enviado somente ao IAlocal Agent local durante a solicitação e não é salvo pelo IAlocal. Antes de baixar modelos gated, aceite os termos na página oficial do modelo. O download não ativa nem executa os pesos.</p>
-<div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">Os downloads ficam em Models/Downloads/TTS ou Models/Downloads/Image. Até 4 transferências paralelas por modelo; no máximo 2 downloads especializados simultâneos.</div>
-<div id="mediaDownloadJobs" class="media-download-jobs" aria-live="polite"></div>
-</section>
-<section class="panel media-catalog-panel">
-<div class="panel-heading"><div><h2>Catálogo de voz · TTS</h2><p class="panel-description">9 projetos de síntese de voz, organizados por complexidade e custo estimado.</p></div><span class="section-meta">9 opções</span></div>
-<div id="ttsModelList" class="model-store-grid media-model-grid"></div>
-</section>
-<section class="panel media-catalog-panel">
-<div class="panel-heading"><div><h2>Catálogo de imagens</h2><p class="panel-description">9 modelos para geração visual, de opções leves a modelos experimentais de alta exigência.</p></div><span class="section-meta">9 opções</span></div>
-<div id="imageModelList" class="model-store-grid media-model-grid"></div>
-</section>
-<div class="model-fit-guide media-catalog-notice"><div class="model-fit-guide-head"><strong>Instalação e compatibilidade</strong><span>Catálogo de referência</span></div><p class="model-fit-profile">Os botões Baixar modelo transferem snapshots dos repositórios Hugging Face autorizados para Models/Downloads/{TTS,Image}; o registro de download é gravado em Models/Registry. Isso não instala executores, bibliotecas de inferência ou ativa os pesos. Piper exige seleção de uma voz específica e eSpeak NG é distribuído como software, por isso não recebem botão de download de pesos. Revise as licenças e o tamanho antes de cada download. Os estados verde, amarelo e vermelho são estimativas calculadas com o snapshot de hardware atual e requisitos de referência de cada modelo. Não comprovam carregamento nem inferência; backend, driver, quantização, resolução e contexto precisam ser confirmados pelo executor.</p></div>
+  </div>
+</details>
 
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/media-model-compatibility.js?v=compat-engine-0.1.0"></script>
-<script src="../assets/app.js?v=provider-icons-1.0.0" defer></script>
+<script src="../assets/app.js?v=store-universal-bottom-0.1.0" defer></script>
 <script src="../assets/model-brand-icons.js?v=roadmap-icons-1.0.0" defer></script>
 </body></html>

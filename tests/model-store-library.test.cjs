@@ -22,6 +22,29 @@ assert.ok(app.includes('const base="http://127.0.0.1:47653/v1/catalog"'));
 assert.ok(app.includes('request("/scan"'));
 assert.ok(app.includes('request("/models?"'));
 assert.ok(store.includes('id="universalCatalogScan"'));
+const universalAccordionIndex = store.indexOf('id="universalCatalogAccordion"');
+const mediaNoticeIndex = store.indexOf('class="model-fit-guide media-catalog-notice"');
+const storeFooterIndex = store.indexOf("<footer>");
+assert.ok(universalAccordionIndex > mediaNoticeIndex && universalAccordionIndex < storeFooterIndex,
+  "the universal catalog must appear after specialized catalogs at the bottom of the store");
+assert.ok(store.includes('<details id="universalCatalogAccordion"'),
+  "the universal catalog must be a collapsible details panel");
+assert.ok(store.includes('<summary class="universal-catalog-accordion-summary"'),
+  "the compact summary must be the visible collapsed entry point");
+const universalAccordionTagStart = store.lastIndexOf("<details", universalAccordionIndex);
+const universalAccordionTag = store.slice(universalAccordionTagStart, store.indexOf(">", universalAccordionTagStart));
+assert.ok(universalAccordionTagStart >= 0 && !/\bopen(?:[ >])/.test(universalAccordionTag),
+  "the universal catalog must start collapsed");
+assert.ok(store.includes('id="universalCatalogSummaryCount"'),
+  "the collapsed summary must expose the catalog count or scan state");
+assert.ok(app.includes('summaryCount.textContent=total.toLocaleString("pt-BR")+" modelos catalogados"'),
+  "the collapsed summary count must stay synchronized with the catalog");
+assert.ok(app.includes('if(data?.active_job&&universalAccordion)universalAccordion.open=true'),
+  "an already-running scan should open the catalog automatically after reload");
+assert.ok(css.includes(".universal-catalog-accordion-summary"),
+  "the universal catalog compact summary must have dedicated styles");
+assert.ok(css.includes(".universal-catalog-accordion[open] .universal-catalog-chevron"),
+  "the accordion indicator must reflect its expanded state");
 assert.ok(store.includes('id="universalCatalogList"'));
 assert.ok(store.includes('id="universalCatalogCategory"'));
 assert.ok(store.includes('id="universalCatalogProgress"'), "the universal catalog must contain a progress panel");
