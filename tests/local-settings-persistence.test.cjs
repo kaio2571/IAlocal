@@ -63,7 +63,7 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
-  const scriptVersion = "store-recommended-model-installs-0.3.0";
+  const scriptVersion = "store-hardware-compat-order-0.4.0";
   assert.ok(html.includes("assets/app.js?v=" + scriptVersion),
     file + " must load the updated preference integration");
 }

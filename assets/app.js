@@ -3236,6 +3236,17 @@ refreshStatus().then(async data=>{
  }
 });
 }
+function sortMediaModelsByCompatibility(models,hardware,evaluateModelFit){
+const priority={green:0,yellow:1,red:2,unknown:3};
+return (Array.isArray(models)?models:[]).map((item,index)=>({
+item,result:evaluateModelFit(item.requirements||{},hardware)||{fit:"unknown"},index
+})).sort((a,b)=>{
+const rankA=Object.prototype.hasOwnProperty.call(priority,a.result.fit)?priority[a.result.fit]:priority.unknown;
+const rankB=Object.prototype.hasOwnProperty.call(priority,b.result.fit)?priority[b.result.fit]:priority.unknown;
+return rankA-rankB||a.index-b.index;
+});
+}
+
 function setupMediaModelCatalog(){
 const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList")};
 const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),hardwareSummary=$("mediaHardwareProfile"),downloadsAccordion=$("mediaDownloadsAccordion"),downloadsSummaryCount=$("mediaDownloadSummaryCount");
@@ -3381,15 +3392,15 @@ setDownloadNotice(error.message||"Não foi possível iniciar o download.","warn"
 function render(){
 const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
 for(const [kind,target] of Object.entries(targets)){
-const models=MEDIA_MODEL_CATALOG[kind].filter(item=>{
-const result=compatibility.evaluateModelFit(item.requirements,hardwareProfile);
+const models=sortMediaModelsByCompatibility(
+MEDIA_MODEL_CATALOG[kind],hardwareProfile,compatibility.evaluateModelFit
+).filter(({item,result})=>{
 return (item.name+" "+item.family+" "+item.level+" "+item.task+" "+item.description+" "+result.label+" "+result.memory).toLocaleLowerCase("pt-BR").includes(query);
 });
 target.replaceChildren();
 if(!models.length){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum item corresponde à busca.";target.appendChild(empty);continue;}
-for(const item of models){
+for(const {item,result} of models){
 const req=item.requirements||{},ram=Number(req.ramGb)||0,vram=Number(req.vramGb)||0;
-const result=hardwareProfile&&hardwareProfile.detected&&ram>0?compatibility.evaluateModelFit(req,hardwareProfile):{fit:"unknown",label:"Não verificado",reason:"Requisitos de hardware ou snapshot local insuficientes."};
 const card=document.createElement("article");card.className="model-store-card model-store-card-horizontal media-model-card fit-"+result.fit+" brand-"+item.brand;
 const identity=document.createElement("div");identity.className="model-store-horizontal-identity";
 const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");appendModelBrandVisual(mark,item.brand);
