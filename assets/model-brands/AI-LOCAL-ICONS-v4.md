@@ -8,15 +8,17 @@ O catálogo usa somente marcas originais publicadas pelo próprio projeto/organi
 
 | Marca | Ativo | Proveniência |
 |---|---|---|
-| Qwen | `qwen.webp` | Derivado de `Qwen.png` do pacote fornecido pelo usuário |
+| Qwen | `qwen.webp` | Novo logotipo fornecido pelo usuário em 2026-12-01; substitui o ativo anterior |
 | Qwen TTS | `qwen-tts.webp` | Derivado de `Qwen_tts.png` do pacote fornecido pelo usuário; chave exclusiva para Qwen3-TTS 0.6B |
 | DeepSeek | `deepseek.webp` | Derivado de `10 — DeepSeek.png` do pacote fornecido pelo usuário; reservado aos cards DeepSeek |
 | Black Forest Labs / FLUX | `black-forest-labs.webp` | Ativo do pacote anterior fornecido pelo usuário |
 | Stability AI / Stable Diffusion | `stability.webp` | Logo enviado pelo usuário nesta atualização |
 | PixArt | `pixart.webp` | Logo enviado pelo usuário nesta atualização |
 | Playground | `playground.webp` | Arquivo WebP original enviado pelo usuário; preservado sem edição |
-| Gemma | `gemma.webp` | Logo fornecido pelo usuário (`gemma.jpg`); convertido para WebP para armazenamento local |
+| Gemma | `gemma.webp` | Novo logotipo fornecido pelo usuário em 2026-12-01; substitui o ativo anterior |
 | Llama | `meta.svg` | Marca Meta já presente no repositório; usada para identificar a família Llama |
+| Luma | `luma.webp` | Logotipo fornecido pelo usuário em 2026-12-01; reservado para futuros cards da marca |
+| Azure AI | `azureai.webp` | Logotipo fornecido pelo usuário em 2026-12-01; reservado para futuros cards da marca |
 | Piper TTS | `piper-tts.png` | Logo fornecido pelo usuário (`pipertts.png`); preservado em PNG |
 | Kokoro | `kokoro.webp` | Logo fornecido pelo usuário (`kokoro.webp`); armazenado localmente |
 | F5-TTS | `f5-tts.webp` | Logo fornecido pelo usuário (`f5TTS.webp`); fundo preto removido para transparência e contraste no card |
@@ -52,3 +54,8 @@ Regra obrigatória: não associar por semelhança visual, parentesco empresarial
 ## Atualização de ativos enviados em 2026-12-01
 
 Gemma, Piper TTS, Kokoro, F5-TTS e PixArt foram integrados a partir dos arquivos fornecidos pelo usuário nesta atualização. O arquivo F5-TTS teve somente o fundo preto removido para transparência; o símbolo circular escuro foi preservado.
+
+
+## Atualização de ativos enviados em 2026-12-01 — Qwen, Gemma, Luma e Azure AI
+
+Os arquivos `qwen.webp` e `gemma.webp` foram substituídos pelos novos logotipos enviados pelo usuário. `luma.webp` e `azureai.webp` foram adicionados ao repositório como ativos de marca para uso futuro. Os quatro arquivos foram normalizados para 96 × 96 px em WebP para uso como ícones de cards. Nenhum modelo ou card novo foi criado nesta atualização.

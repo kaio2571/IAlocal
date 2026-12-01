@@ -28,7 +28,9 @@ for (const [brand, file] of Object.entries({
   gemma: "gemma.webp",
   piper: "piper-tts.png",
   kokoro: "kokoro.webp",
-  f5: "f5-tts.webp"
+  f5: "f5-tts.webp",
+  luma: "luma.webp",
+  azureai: "azureai.webp"
 })) {
   assert.equal(iconMap[brand], "../assets/model-brands/" + file,
     brand + " must map to its own supplied brand asset");
@@ -60,6 +62,8 @@ assert.ok(script.includes('bfl: new URL("./model-brands/black-forest-labs.webp"'
 assert.ok(script.includes('stability: new URL("./model-brands/stability.webp"'));
 assert.ok(script.includes('pixart: new URL("./model-brands/pixart.webp"'));
 assert.ok(script.includes('playground: new URL("./model-brands/playground.webp"'));
+assert.ok(script.includes('luma: new URL("./model-brands/luma.webp"'));
+assert.ok(script.includes('azureai: new URL("./model-brands/azureai.webp"'));
 assert.match(docs, /Qwen3-TTS/);
 assert.match(docs, /DeepSeek/);
 assert.match(attribution, /Qwen TTS/);

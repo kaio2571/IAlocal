@@ -21,6 +21,8 @@
     stability: new URL("./model-brands/stability.webp", scriptUrl).href,
     pixart: new URL("./model-brands/pixart.webp", scriptUrl).href,
     playground: new URL("./model-brands/playground.webp", scriptUrl).href,
+    luma: new URL("./model-brands/luma.webp", scriptUrl).href,
+    azureai: new URL("./model-brands/azureai.webp", scriptUrl).href,
     // Original project/organization marks; no hand-drawn substitutes.
     coqui: "https://raw.githubusercontent.com/coqui-ai/TTS/dev/images/coqui-log-green-TTS.png",
     fishaudio: "https://cdn-avatars.huggingface.co/v1/production/uploads/63124e13b843665ddc69837a/OwWIs3RNzXAdv4aSrV_xQ.png"
