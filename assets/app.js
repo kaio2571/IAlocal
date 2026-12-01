@@ -2685,6 +2685,25 @@ function formatBytes(value){
   while(bytes>=1024&&index<units.length-1){bytes/=1024;index++;}
   return bytes.toFixed(index>1?1:0)+" "+units[index];
 }
+function makeModelCardNavigable(card,href,label){
+  if(!card||!href)return;
+  card.classList.add("model-card-navigable");
+  card.setAttribute("role","group");
+  card.setAttribute("tabindex","0");
+  card.setAttribute("aria-label","Abrir detalhes de "+String(label||"modelo")+". Pressione Enter para abrir.");
+  const openDetails=()=>{window.location.href=href;};
+  card.addEventListener("click",event=>{
+    const target=event.target instanceof Element?event.target:null;
+    if(!target||target.closest("a,button,input,select,textarea,summary,[contenteditable=true],[role=button]"))return;
+    openDetails();
+  });
+  card.addEventListener("keydown",event=>{
+    if(event.target!==card||event.key!=="Enter")return;
+    event.preventDefault();
+    openDetails();
+  });
+}
+
 function setupModelStore(){
   const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName");
   const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),refresh=$("modelStoreRefresh");
@@ -2760,6 +2779,7 @@ function setupModelStore(){
       const install=document.createElement("button");install.type="button";install.className="model-store-install";install.textContent=installed.has(item.name)?"Já instalado":"Baixar modelo";
       install.disabled=installed.has(item.name)||pulling||!pullSupported||!ollamaOnline;install.addEventListener("click",()=>pullModel(item.name));
       const details=document.createElement("a");details.className="model-store-card-details";details.href="model.html?kind=ollama&id="+encodeURIComponent(item.name);details.setAttribute("aria-label","Ver detalhes de "+item.name);details.textContent="›";
+       makeModelCardNavigable(card,details.href,item.name);
       actions.append(install,details);
       card.append(identity,specs,compatibilityBox,actions);list.appendChild(card);
     });
@@ -2901,6 +2921,7 @@ const actions=document.createElement("div");actions.className="model-store-card-
 const download=document.createElement("a");download.className="model-store-install";download.textContent="Baixar modelo";download.target="_blank";download.rel="noopener noreferrer";
 try{const url=new URL(item.direct_download_url||"");if(url.protocol==="https:"&&url.hostname==="huggingface.co"&&url.pathname.includes("/resolve/"))download.href=url.href;else throw Error();}catch{download.removeAttribute("href");download.setAttribute("aria-disabled","true");download.title="Download direto indisponível para este registro.";}
 const details=document.createElement("a");details.className="model-store-card-details";details.href="model.html?kind=universal&id="+encodeURIComponent(item.source_model_id||"")+"&source="+encodeURIComponent(item.source_id||"");details.textContent="›";details.setAttribute("aria-label","Ver detalhes do modelo");
+makeModelCardNavigable(card,details.href,item.name||item.source_model_id||"modelo");
 actions.append(download,details);card.append(top,specs,fitBox,actions);list.appendChild(card);
 }
 }
@@ -3120,7 +3141,7 @@ specs.append(spec("RAM necessária",ram>0?"~"+ram.toLocaleString("pt-BR",{maximu
 const mode=document.createElement("span");mode.className="model-store-card-mode";mode.textContent="Processamento: "+(vram>0?"GPU":req.cpuFallback?"CPU / GPU":"Não determinado");specs.append(mode);
 const fitBox=document.createElement("div");fitBox.className="model-store-card-compatibility";const badge=document.createElement("span");badge.className="model-store-card-status";badge.textContent=result.fit==="green"?"✓ Compatível":result.fit==="yellow"?"⚠ Limitado":result.fit==="red"?"× Incompatível":"● Não verificado";const why=document.createElement("p");why.textContent=result.reason;fitBox.append(badge,why);
 const actions=document.createElement("div");actions.className="model-store-card-actions";
-const details=document.createElement("a");details.className="model-store-card-details";details.href="model.html?kind=media&category="+encodeURIComponent(kind)+"&id="+encodeURIComponent(item.downloadId||item.name);details.textContent="›";details.setAttribute("aria-label","Ver detalhes do modelo");actions.append(details);
+const details=document.createElement("a");details.className="model-store-card-details";details.href="model.html?kind=media&category="+encodeURIComponent(kind)+"&id="+encodeURIComponent(item.downloadId||item.name);details.textContent="›";details.setAttribute("aria-label","Ver detalhes do modelo");makeModelCardNavigable(card,details.href,item.name);actions.append(details);
 if(item.downloadId){const download=document.createElement("button");download.type="button";download.className="model-store-install media-model-download";download.textContent="Baixar modelo";download.addEventListener("click",()=>startDownload(item,kind,download));actions.prepend(download);}
 else{const unavailable=document.createElement("span");unavailable.className="media-model-download-note";unavailable.textContent=item.downloadDisabledReason||"Download indisponível";actions.prepend(unavailable);}
 card.append(identity,specs,fitBox,actions);target.appendChild(card);
