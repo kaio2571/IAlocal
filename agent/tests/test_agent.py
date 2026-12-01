@@ -595,6 +595,40 @@ class HttpSecurityTests(unittest.TestCase):
         connection.close()
         return result
 
+    def test_preferences_endpoint_persists_settings_under_the_agent_config_directory(self):
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with tempfile.TemporaryDirectory() as temporary:
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}):
+                status, _, body = self.request("GET", "/v1/settings/preferences", headers)
+                self.assertEqual(status, 200)
+                initial = json.loads(body)
+                self.assertFalse(initial["exists"])
+                self.assertEqual(initial["settings"]["chat_font_size"], 13)
+                self.assertTrue(initial["settings_file"].endswith("Agents/ialocal-agent/config/preferences.json"))
+
+                status, _, body = self.request("POST", "/v1/settings/preferences", headers, {
+                    "chat_font_size": 18,
+                    "chat_think_enabled": True,
+                    "sidebar_pinned_open": True,
+                })
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["settings"]["chat_font_size"], 18)
+
+                status, _, body = self.request("GET", "/v1/settings/preferences", headers)
+                self.assertEqual(status, 200)
+                saved = json.loads(body)
+                self.assertTrue(saved["exists"])
+                self.assertEqual(saved["settings"]["chat_think_enabled"], True)
+                self.assertEqual(saved["settings"]["sidebar_pinned_open"], True)
+                self.assertTrue(Path(saved["settings_file"]).is_file())
+
+                invalid_status, _, invalid_body = self.request(
+                    "POST", "/v1/settings/preferences", headers, {"chat_font_size": 99}
+                )
+                self.assertEqual(invalid_status, 400)
+                self.assertEqual(json.loads(invalid_body)["error"], "invalid_chat_font_size")
+
     def test_hardware_endpoint_returns_fresh_cpu_ram_gpu_snapshot_without_full_inventory(self):
         expected = {
             "generated_at": "2026-12-01T12:00:00+00:00",

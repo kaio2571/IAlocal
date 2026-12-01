@@ -31,6 +31,8 @@ jobs:
         run: node tests/sidebar-hover.test.cjs
       - name: Test friendly settings layout
         run: node tests/settings-layout.test.cjs
+      - name: Test PC-backed local settings
+        run: node tests/local-settings-persistence.test.cjs
         # Validate the independently loaded catalog branding layer as well.
       - name: Validate catalog brand icon JavaScript
         run: node --check assets/model-brand-icons.js
@@ -49,6 +51,6 @@ jobs:
       - name: Test media model hardware compatibility
         run: node tests/media-model-compatibility.test.cjs
       - name: Compile agent modules
-        run: python -m py_compile agent/ialocal_agent.py agent/model_organization.py agent/media_model_manager.py agent/universal_model_catalog.py
+        run: python -m py_compile agent/ialocal_agent.py agent/model_organization.py agent/media_model_manager.py agent/universal_model_catalog.py agent/settings_store.py
       - name: Run unit and security tests
         run: python -m unittest discover -s agent/tests -v

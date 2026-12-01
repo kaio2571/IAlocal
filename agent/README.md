@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.23.0 oferece suporte a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.24.0 oferece suporte a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -91,6 +91,27 @@ Endpoints locais adicionais:
 - `GET /v1/models/media/downloads/<job_id>` — consulta progresso/estado.
 - `POST /v1/models/media/download` — inicia um download allowlisted.
 - `POST /v1/models/media/cancel` — cancela um trabalho.
+
+## Preferências persistentes do IAlocal
+
+As preferências da interface não dependem mais exclusivamente do armazenamento do navegador. Quando o IAlocal Agent está instalado, ele cria e mantém:
+
+`$IALOCAL_AI_ROOT/Agents/ialocal-agent/config/preferences.json`
+
+No caminho padrão, isso fica dentro do workspace do IAlocal em `/mnt/AILocal/AI` quando esse volume está configurado; caso contrário, em `~/.local/share/ialocal/AI`. A pasta `config/` recebe permissões `0700` e o arquivo de preferências `0600`. As gravações são atômicas e uma configuração JSON corrompida é preservada em um backup antes de ser substituída.
+
+Preferências persistidas atualmente:
+- tamanho da fonte do Chat (12–20 px);
+- modo Think ativado/desativado;
+- preferência de manter a barra lateral expandida.
+
+Na primeira conexão após a atualização do Agent, os valores antigos dessas preferências no navegador são migrados para o arquivo do computador quando ainda não existe um arquivo de configurações. Depois disso, o arquivo local do Agent é a fonte principal e as preferências acompanham o usuário entre navegadores que se conectem ao mesmo Agent.
+
+Histórico de conversas, biblioteca de arquivos gerados e inventário temporário continuam em seus armazenamentos próprios; eles não são misturados ao arquivo de preferências.
+
+Endpoints:
+- `GET /v1/settings/preferences` — lê preferências, caminho e estado do arquivo.
+- `POST /v1/settings/preferences` — atualiza parcialmente as preferências validadas.
 
 ## API local
 

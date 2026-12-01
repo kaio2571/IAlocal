@@ -21,7 +21,7 @@ assert.match(setup, /event\.pointerType==="touch"/);
 assert.match(setup, /keyboardNavigation/);
 assert.match(setup, /sidebar\.addEventListener\("focusin"/);
 assert.match(setup, /sidebar\.addEventListener\("focusout"/);
-assert.match(setup, /localStorage\.setItem\(SIDEBAR_PIN_KEY,pinnedExpanded\?"1":"0"\)/);
+assert.match(setup, /saveLocalPreference\("sidebar_pinned_open",pinnedExpanded\)/);
 
 assert.match(css, /body\.sidebar-collapsed \.app-shell\{grid-template-columns:var\(--sidebar-small\)/);
 assert.match(css, /@media\(max-width:780px\)/);
@@ -44,7 +44,7 @@ const pages = [
 for (const file of pages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
   assert.match(html, /id="sidebar"/, file + " must expose the shared sidebar");
-  assert.match(html, /assets\/app\.js\?v=sidebar-hover-0\.1\.0/, file + " must load the updated sidebar behavior");
+  assert.match(html, /assets\/app\.js\?v=pc-settings-0\.1\.0/, file + " must load the updated sidebar behavior");
 }
 
 console.log("Sidebar hover and responsive navigation tests passed.");
