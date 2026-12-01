@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=media-model-live-hardware-0.22.0">
+<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=compat-engine-0.1.0">
 </head><body data-page="store">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -37,7 +37,7 @@
     <span class="model-fit-legend-item"><i class="model-fit-dot yellow"></i> Amarelo · Roda no limite</span>
     <span class="model-fit-legend-item"><i class="model-fit-dot red"></i> Vermelho · Muito pesado</span>
   </div>
-  <p class="model-fit-profile">Perfil estimado com base no inventário atualizado do IAlocal Agent. Os valores de hardware exibidos nos cards de voz e imagem são consultados novamente a cada 5 segundos; o navegador não lê diretamente os sensores do sistema.</p>
+  <p id="modelStoreHardwareProfile" class="model-fit-profile" role="status" aria-live="polite">Consultando o hardware local. Sem snapshot atual, os modelos permanecem não verificados.</p>
 </section>
 <section class="panel">
   <div class="panel-heading"><div><h2>Catálogo rápido</h2><p class="panel-description">Modelos classificados pela capacidade estimada de execução neste computador. A lista não limita os identificadores aceitos pelo Ollama.</p></div><button id="modelStoreRefresh" class="chat-refresh" type="button" title="Atualizar modelos instalados" aria-label="Atualizar modelos instalados"><span data-lucide="refresh-cw"></span></button></div>
@@ -69,6 +69,6 @@
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/media-model-compatibility.js?v=media-model-live-hardware-0.22.0"></script>
-<script src="../assets/app.js?v=zip-brand-icons-v4-4" defer></script>
+<script src="../assets/app.js?v=dynamic-compatibility-0.1.0" defer></script>
 <script src="../assets/model-brand-icons.js?v=local-user-brand-assets-v8" defer></script>
 </body></html>
