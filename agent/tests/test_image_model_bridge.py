@@ -59,6 +59,7 @@ class ImageModelBridgeTests(unittest.TestCase):
     def test_rejects_unsupported_multi_component_directory(self):
         model = self.downloads / "flux"
         model.mkdir()
+        (model / "model_index.json").write_text("{}", encoding="utf-8")
         (model / "transformer").mkdir()
         (model / "transformer" / "diffusion_pytorch_model.safetensors").write_bytes(b"x")
         self.receipt("flux", model)
