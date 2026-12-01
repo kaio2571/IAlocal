@@ -66,6 +66,8 @@ assert.match(mediaRenderer, /await ensureMediaAgentVersion\(\)/);
 assert.match(mediaRenderer, /normalizeHardware\(null\)/);
 assert.doesNotMatch(mediaRenderer, /fetchAgentInventory\(\)/, "media fit must use the light hardware endpoint, not full inventory");
 assert.doesNotMatch(mediaRenderer, /getInventory\(\)/, "media fit must not use stale session inventory");
+assert.match(mediaRenderer, /updateHardwareSummary[\s\S]*?render\(\)/,
+  "live hardware updates must re-render the catalog and recalculate compatibility order");
 
 const catalogStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
 const catalogEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", catalogStart);
@@ -201,5 +203,39 @@ for (const file of ["index.html", "pages/chat.html", "pages/models.html", "pages
 console.log("Media model hardware compatibility and store regression tests passed.");
 
 assert.match(mediaRenderer, /startHardwareMonitor/);
+const sorterStart = app.indexOf("function sortMediaModelsByCompatibility(");
+const sorterEnd = app.indexOf("\nfunction setupMediaModelCatalog()", sorterStart);
+assert.ok(sorterStart >= 0 && sorterEnd > sorterStart, "hardware compatibility sorter must exist");
+const sortMediaModelsByCompatibility = new Function(
+  app.slice(sorterStart, sorterEnd) + "\nreturn sortMediaModelsByCompatibility;"
+)();
+assert.match(mediaRenderer, /sortMediaModelsByCompatibility\(/,
+  "each catalog render must rank cards using the current hardware snapshot");
+const compatibilityOrderHost = compatibility.normalizeHardware({
+  memory: { total_bytes: 16 * gib, available_bytes: 12 * gib },
+  gpus: [{ name: "Radeon RX 5700 XT", vendor: "AMD", vram_bytes: 8 * gib }]
+});
+const compatibilityOrderModels = [
+  {name:"Incompatível",requirements:{vramGb:16,ramGb:22,cpuFallback:false}},
+  {name:"Limitado",requirements:{vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true}},
+  {name:"Compatível",requirements:{vramGb:0,ramGb:1,cpuFallback:true}},
+  {name:"Não verificado",requirements:{}},
+  {name:"Segundo compatível",requirements:{vramGb:0,ramGb:1,cpuFallback:true}}
+];
+const compatibilityOrder = sortMediaModelsByCompatibility(
+  compatibilityOrderModels, compatibilityOrderHost, compatibility.evaluateModelFit
+);
+assert.deepEqual(compatibilityOrder.map(entry=>entry.item.name), [
+  "Compatível","Segundo compatível","Limitado","Incompatível","Não verificado"
+], "catalog must put green, yellow, red, then unknown models while preserving order within each group");
+const ampleHardware = compatibility.normalizeHardware({
+  memory:{total_bytes:64*gib,available_bytes:52*gib},
+  gpus:[{name:"Large GPU",vendor:"NVIDIA",vram_bytes:24*gib}]
+});
+assert.equal(sortMediaModelsByCompatibility(
+  compatibilityOrderModels,ampleHardware,compatibility.evaluateModelFit
+)[0].item.name,"Incompatível",
+"ordering must be recalculated when the live hardware profile changes");
+
 assert.ok(mediaRenderer.includes("compatibility.subscribeHardware(updateHardwareSummary)"));
 assert.doesNotMatch(mediaRenderer, /scheduleHardwareRefresh|refreshHardwareSnapshot|hardwareRefreshTimer/);
