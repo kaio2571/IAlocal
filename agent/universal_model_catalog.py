@@ -145,9 +145,16 @@ CREATE TABLE IF NOT EXISTS requirements (
   variant_pk INTEGER REFERENCES model_variants(variant_pk) ON DELETE CASCADE,
   ram_min_gb REAL,
   ram_recommended_gb REAL,
+  cpu_min_cores REAL,
+  cpu_architectures_json TEXT NOT NULL DEFAULT '[]',
+  gpu_vendor TEXT,
   vram_min_gb REAL,
   vram_recommended_gb REAL,
+  gpu_min_vram_gb REAL,
+  gpu_recommended_vram_gb REAL,
+  operating_systems_json TEXT NOT NULL DEFAULT '[]',
   disk_gb REAL,
+  notes TEXT,
   confidence TEXT NOT NULL DEFAULT 'unknown',
   evidence_url TEXT,
   calculation_method TEXT,
@@ -165,6 +172,10 @@ CREATE TABLE IF NOT EXISTS ingestion_runs (
   errors INTEGER NOT NULL DEFAULT 0,
   cursor TEXT,
   message TEXT
+);
+CREATE TABLE IF NOT EXISTS catalog_meta (
+  meta_key TEXT PRIMARY KEY,
+  meta_value TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS scan_jobs (
   job_id TEXT PRIMARY KEY,
@@ -358,6 +369,20 @@ class UniversalModelCatalog:
     def _initialize(self) -> None:
         with self.connect() as db:
             db.executescript(SCHEMA)
+            requirement_columns = {
+                "cpu_min_cores": "REAL",
+                "cpu_architectures_json": "TEXT NOT NULL DEFAULT '[]'",
+                "gpu_vendor": "TEXT",
+                "gpu_min_vram_gb": "REAL",
+                "gpu_recommended_vram_gb": "REAL",
+                "operating_systems_json": "TEXT NOT NULL DEFAULT '[]'",
+                "notes": "TEXT",
+            }
+            existing_columns = {row["name"] for row in db.execute("PRAGMA table_info(requirements)")}
+            for column, definition in requirement_columns.items():
+                if column not in existing_columns:
+                    db.execute("ALTER TABLE requirements ADD COLUMN " + column + " " + definition)
+            db.execute("INSERT INTO catalog_meta(meta_key,meta_value) VALUES('schema_version','2') ON CONFLICT(meta_key) DO UPDATE SET meta_value=excluded.meta_value")
             for source_id, source in SOURCES.items():
                 db.execute("""INSERT INTO sources(source_id,name,website_url,api_url,terms_url)
                     VALUES(?,?,?,?,?) ON CONFLICT(source_id) DO UPDATE SET
@@ -563,7 +588,7 @@ class UniversalModelCatalog:
         selected = sources or list(SOURCES)
         if not selected or any(source not in SOURCES for source in selected):
             raise ValueError("invalid_catalog_sources")
-        if not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
+        if isinstance(max_records, bool) or not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
             raise ValueError("invalid_catalog_limit")
         totals = {"seen": 0, "inserted": 0, "updated": 0, "errors": 0, "sources": {}}
         for source in selected:
