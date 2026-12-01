@@ -2683,8 +2683,9 @@ const memory=document.createElement("span");memory.textContent="RAM: "+formatGb(
 const variants=document.createElement("span");variants.textContent=Number(item.variants_count||0)+" variante(s)";
 meta.append(license,formats,disk,memory,variants);
 const actions=document.createElement("div");actions.className="media-model-actions";
-const link=document.createElement("a");link.className="media-model-source-link";link.textContent="Abrir fonte oficial";link.target="_blank";link.rel="noopener noreferrer";
-try{const url=new URL(item.official_url);if(url.protocol==="https:")link.href=url.href;else throw new Error("invalid");}catch{link.removeAttribute("href");link.textContent="Link da fonte indisponível";}
+const link=document.createElement("a");link.className="media-model-source-link";link.textContent="Baixar arquivo de modelo";link.target="_blank";link.rel="noopener noreferrer";
+try{const url=new URL(item.direct_download_url||"");if(url.protocol==="https:"&&url.hostname==="huggingface.co"&&url.pathname.includes("/resolve/"))link.href=url.href;else throw new Error("invalid");}catch{link.removeAttribute("href");link.textContent="Download direto indisponível";link.setAttribute("aria-disabled","true");}
+if(item.direct_download_filename){link.title="Download direto: "+item.direct_download_filename+" (arquivo individual; modelos fragmentados podem exigir outros arquivos).";}
 actions.appendChild(link);
 card.append(top,description);if(descriptionToggle)card.appendChild(descriptionToggle);card.append(meta,actions);list.appendChild(card);
 }
