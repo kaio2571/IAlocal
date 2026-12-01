@@ -671,18 +671,23 @@ class UniversalModelCatalog:
             raise ValueError("invalid_catalog_pagination")
         clauses, params = [], []
         if category:
-            clauses.append("category=?"); params.append(category)
+            clauses.append("m.category=?"); params.append(category)
         if query:
-            clauses.append("(name LIKE ? OR developer LIKE ? OR description LIKE ? OR source_model_id LIKE ?)")
+            clauses.append("(m.name LIKE ? OR m.developer LIKE ? OR m.description LIKE ? OR m.source_model_id LIKE ?)")
             like = "%" + query[:120] + "%"
             params.extend([like] * 4)
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         with self.connect() as db:
-            total = db.execute("SELECT COUNT(*) FROM models" + where, params).fetchone()[0]
-            rows = db.execute("""SELECT source_id,source_model_id,name,namespace,developer,description,category,
-                modalities_json,tasks_json,parameter_count,architecture,license,formats_json,official_url,
-                download_url,source_updated_at,downloads,likes,gated FROM models""" + where +
-                " ORDER BY downloads DESC, name COLLATE NOCASE LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
+            total = db.execute("SELECT COUNT(*) FROM models m" + where, params).fetchone()[0]
+            rows = db.execute("""SELECT m.source_id,m.source_model_id,m.name,m.namespace,m.developer,m.description,m.category,
+                m.modalities_json,m.tasks_json,m.parameter_count,m.architecture,m.license,m.formats_json,m.official_url,
+                m.download_url,m.source_updated_at,m.downloads,m.likes,m.gated,s.name AS source_name,
+                (SELECT MAX(r.disk_gb) FROM requirements r WHERE r.model_pk=m.model_pk) AS disk_gb,
+                (SELECT r.ram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.ram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS ram_min_gb,
+                (SELECT r.vram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.vram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS vram_min_gb,
+                (SELECT COUNT(*) FROM model_variants v WHERE v.model_pk=m.model_pk) AS variants_count
+                FROM models m JOIN sources s ON s.source_id=m.source_id""" + where +
+                " ORDER BY m.downloads DESC, m.name COLLATE NOCASE LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
         items = []
         for row in rows:
             item = dict(row)
