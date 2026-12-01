@@ -17,20 +17,20 @@ const mapSource = app.slice(mapStart, mapEnd).replace("const MODEL_BRAND_ICONS="
 const iconMap = new Function("return (" + mapSource + ");")();
 
 for (const [brand, file] of Object.entries({
-  qwen: "qwen-color.svg",
-  llama: "meta-color.svg",
+  qwen: "qwen.webp",
+  llama: "meta.svg",
   "qwen-tts": "qwen-tts.webp",
-  deepseek: "deepseek-color.svg",
-  bfl: "bfl.svg",
-  stability: "stability-color.svg",
+  deepseek: "deepseek.webp",
+  bfl: "black-forest-labs.webp",
+  stability: "stability.webp",
   pixart: "pixart.webp",
   playground: "playground.webp",
-  gemma: "gemma-color.svg",
+  gemma: "gemma.webp",
   piper: "piper-tts.png",
   kokoro: "kokoro.webp",
   f5: "f5-tts.webp",
-  luma: "luma-color.svg",
-  azureai: "azureai-color.svg"
+  luma: "luma.webp",
+  azureai: "azureai.webp"
 })) {
   assert.equal(iconMap[brand], "../assets/model-brands/" + file,
     brand + " must map to its own supplied brand asset");
