@@ -1009,6 +1009,14 @@ class UniversalModelCatalog:
                         seen += 1
                         page_inserted += result == "inserted"
                         page_updated += result == "updated"
+                        if SCAN_STATE.get("running"):
+                            SCAN_STATE["progress"] = {
+                                "records_seen": seen,
+                                "records_inserted": inserted + page_inserted,
+                                "records_updated": updated + page_updated,
+                                "errors": errors,
+                                "source_id": "huggingface",
+                            }
                     inserted += page_inserted
                     updated += page_updated
                     next_url = _next_link(headers.get("Link") or headers.get("link"))
@@ -1147,7 +1155,8 @@ class UniversalModelCatalog:
                 return {"already_running": True, "job_id": SCAN_STATE.get("job_id"), "status": SCAN_STATE.get("status")}
             job_id = uuid.uuid4().hex
             SCAN_STATE.update({"running": True, "job_id": job_id, "status": "queued", "started_at": utcnow(),
-                               "result": None, "error": None})
+                               "result": None, "error": None,
+                               "progress": {"records_seen": 0, "records_inserted": 0, "records_updated": 0, "errors": 0}})
             with self.connect() as db:
                 db.execute("""INSERT INTO scan_jobs(job_id,started_at,status,sources_json,max_records)
                     VALUES(?,?,'queued',?,?)""", (job_id, utcnow(), _json(selected), max_records))
@@ -1196,7 +1205,11 @@ class UniversalModelCatalog:
             job["error"] = "process_restarted"
         if job:
             job["sources"] = json.loads(job.pop("sources_json"))
-            job["progress"] = json.loads(job.pop("progress_json"))
+            stored_progress = json.loads(job.pop("progress_json"))
+            live_progress = SCAN_STATE.get("progress") if (
+                SCAN_STATE.get("running") and SCAN_STATE.get("job_id") == job["job_id"]
+            ) else None
+            job["progress"] = {**stored_progress, **(live_progress or {})}
         return {"database": str(self.db_path), "models": counts["models"], "categories": counts["categories"],
                 "by_category": by_category, "sources": sources, "recent_runs": recent_runs,
                 "active_job": job if job and job["status"] in {"queued", "running"} else None,
