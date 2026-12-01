@@ -1165,11 +1165,11 @@ class HardwareSnapshotTests(unittest.TestCase):
         expected_cpu = {"name": "CPU test", "logical_threads": 12, "architecture": "x86_64"}
         expected_memory = {"total_bytes": 16, "available_bytes": 8}
         expected_gpus = [{"name": "GPU test", "vendor": "AMD", "vram_bytes": 8}]
-        with mock.patch.object(agent, "_cpu_info", return_value=expected_cpu), \\
-             mock.patch.object(agent, "_memory_info", return_value=expected_memory), \\
-             mock.patch.object(agent, "_gpu_info", return_value=expected_gpus), \\
-             mock.patch.object(agent, "_disk_info", side_effect=AssertionError("disk scan must not run")), \\
-             mock.patch.object(agent, "_other_model_files", side_effect=AssertionError("model scan must not run")), \\
+        with mock.patch.object(agent, "_cpu_info", return_value=expected_cpu), \
+             mock.patch.object(agent, "_memory_info", return_value=expected_memory), \
+             mock.patch.object(agent, "_gpu_info", return_value=expected_gpus), \
+             mock.patch.object(agent, "_disk_info", side_effect=AssertionError("disk scan must not run")), \
+             mock.patch.object(agent, "_other_model_files", side_effect=AssertionError("model scan must not run")), \
              mock.patch.object(agent, "_huggingface_models", side_effect=AssertionError("cache scan must not run")):
             result = agent.collect_hardware_snapshot()
         self.assertEqual(result["hardware"]["cpu"], expected_cpu)
