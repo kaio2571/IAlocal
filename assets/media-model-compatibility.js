@@ -107,12 +107,12 @@
     const ramMinimum = usableRam >= ramNeed;
     const gpus = Array.isArray(host.gpus) ? host.gpus : [];
     const bestGpu = gpus.slice().sort((a, b) => {
-      const av = finitePositive(a.usableVramGb) || Math.max(0, finitePositive(a.vramGb) * (1 - VRAM_RESERVE_RATIO));
-      const bv = finitePositive(b.usableVramGb) || Math.max(0, finitePositive(b.vramGb) * (1 - VRAM_RESERVE_RATIO));
+      const av = Number.isFinite(Number(a.usableVramGb)) ? Math.max(0, Number(a.usableVramGb)) : Math.max(0, finitePositive(a.vramGb) * (1 - VRAM_RESERVE_RATIO));
+      const bv = Number.isFinite(Number(b.usableVramGb)) ? Math.max(0, Number(b.usableVramGb)) : Math.max(0, finitePositive(b.vramGb) * (1 - VRAM_RESERVE_RATIO));
       return bv - av;
     })[0] || null;
     const gpuUsable = bestGpu
-      ? finitePositive(bestGpu.usableVramGb) || Math.max(0, finitePositive(bestGpu.vramGb) * (1 - VRAM_RESERVE_RATIO))
+      ? (Number.isFinite(Number(bestGpu.usableVramGb)) ? Math.max(0, Number(bestGpu.usableVramGb)) : Math.max(0, finitePositive(bestGpu.vramGb) * (1 - VRAM_RESERVE_RATIO)))
       : 0;
     const gpuComfort = vramNeed > 0 && gpuUsable >= vramNeed * 1.15;
     const gpuMinimum = vramNeed > 0 && gpuUsable >= vramNeed;
