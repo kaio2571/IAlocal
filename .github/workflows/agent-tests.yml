@@ -27,6 +27,8 @@ jobs:
         run: bash -n agent/install.sh
       - name: Validate browser JavaScript
         run: node --check assets/app.js
+      - name: Test sidebar hover and responsive navigation
+        run: node tests/sidebar-hover.test.cjs
         # Validate the independently loaded catalog branding layer as well.
       - name: Validate catalog brand icon JavaScript
         run: node --check assets/model-brand-icons.js
