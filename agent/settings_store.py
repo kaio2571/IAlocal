@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import stat
+import threading
 import uuid
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 }
 SETTING_KEYS = frozenset(DEFAULT_SETTINGS)
 MAX_SETTINGS_BYTES = 64 * 1024
+_WRITE_LOCK = threading.RLock()
 
 
 class IAlocalSettingsStore:
@@ -100,6 +102,10 @@ class IAlocalSettingsStore:
 
     def update(self, patch: Any) -> dict[str, Any]:
         normalized_patch = self._validate_patch(patch)
+        with _WRITE_LOCK:
+            return self._update_locked(normalized_patch)
+
+    def _update_locked(self, normalized_patch: dict[str, Any]) -> dict[str, Any]:
         settings, exists, recovered = self._read()
         self._ensure_safe_directory(create=True)
         if recovered and self.settings_file.exists():
