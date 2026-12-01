@@ -155,14 +155,11 @@ class CatalogRecordTests(unittest.TestCase):
             source = next(x for x in db.status()["sources"] if x["source_id"] == "huggingface")
             self.assertFalse(source["scan_complete"])
 
-    def test_civitai_invalid_items_shape_is_partial_not_successful_empty_scan(self):
+    def test_civitai_is_not_scanned_without_official_publisher_evidence(self):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
-            with mock.patch.object(catalog, "_request_json", return_value={"items": "not-a-list"}):
-                result = db.scan(["civitai"])
-            self.assertEqual(result["errors"], 1)
-            source = next(x for x in db.status()["sources"] if x["source_id"] == "civitai")
-            self.assertFalse(source["scan_complete"])
+            with self.assertRaisesRegex(ValueError, "invalid_catalog_sources"):
+                db.scan(["civitai"])
 
     def test_huggingface_scan_paginates_and_persists_checkpoint(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -265,10 +262,7 @@ class CatalogRecordTests(unittest.TestCase):
             def fake_hf(run_id, limit):
                 budgets.append(("huggingface", limit))
                 return {"seen": limit, "inserted": limit, "updated": 0, "errors": 0}
-            def fake_civitai(run_id, limit):
-                budgets.append(("civitai", limit))
-                return {"seen": limit, "inserted": limit, "updated": 0, "errors": 0}
-            with mock.patch.object(db, "_scan_huggingface", side_effect=fake_hf), mock.patch.object(db, "_scan_civitai", side_effect=fake_civitai):
+            with mock.patch.object(db, "_scan_huggingface", side_effect=fake_hf):
                 result = db.scan(["huggingface"], 101)
             self.assertEqual(budgets, [("huggingface", 101)])
             self.assertEqual(result["seen"], 101)
