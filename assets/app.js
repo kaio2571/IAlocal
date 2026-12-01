@@ -2640,7 +2640,7 @@ image:[
 ]};
 function setupUniversalCatalog(){
 const list=$("universalCatalogList"),search=$("universalCatalogSearch"),category=$("universalCatalogCategory");
-const status=$("universalCatalogStatus"),scanButton=$("universalCatalogScan"),more=$("universalCatalogMore"),count=$("universalCatalogCount");
+const status=$("universalCatalogStatus"),scanButton=$("universalCatalogScan"),more=$("universalCatalogMore"),count=$("universalCatalogCount"),limitInput=$("universalCatalogLimit");
 if(!list||!status||!scanButton)return;
 const base="http://127.0.0.1:47653/v1/catalog";
 const headers={"X-IAlocal-Client":"web-v1"};
@@ -2713,9 +2713,11 @@ return data;
 }
 async function startScan(){
 if(scanPolling)return;
+const maxRecords=Number(limitInput?.value);
+if(!Number.isSafeInteger(maxRecords)||maxRecords<1||maxRecords>1000000){setStatus("Informe um limite entre 1 e 1.000.000 de modelos.","error");limitInput?.focus();return;}
 scanPolling=true;scanButton.disabled=true;scanButton.textContent="Coleta em andamento…";
 try{
-const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface","civitai"],max_records:0})});
+const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface","civitai"],max_records:maxRecords})});
 if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
 else setStatus("Extração iniciada. O catálogo será atualizado em segundo plano; os pesos dos modelos não serão baixados.");
 let current,statusFailures=0;
@@ -2729,6 +2731,7 @@ setStatus("Extraindo metadados… os registros são persistidos a cada página. 
 }
 await load(false);
 if(current?.last_job?.status==="partial")setStatus("Extração interrompida parcialmente. O checkpoint foi preservado para retomada.","warn");
+else if(current?.last_job?.status==="limited")setStatus("Limite atingido. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados nesta execução; os checkpoints permitem continuar depois.","success");
 else if(current?.last_job?.status==="completed")setStatus("Extração concluída. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados.","success");
 }catch(error){setStatus("Não foi possível iniciar a extração: "+(error.message||"erro desconhecido"),"error");}
 finally{scanPolling=false;scanButton.disabled=false;scanButton.textContent="Atualizar catálogo";}
