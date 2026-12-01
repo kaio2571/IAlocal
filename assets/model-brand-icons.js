@@ -1,5 +1,6 @@
-/* Local provider marks derived from the user-supplied AI Local Icons v4 pack.
- * Only confirmed marks with a matching catalog entry are activated.
+/* Local provider marks from the canonical IARoadMap 1,001-SVG collection.
+ * Exact curated IAlocal assets remain only for brands with no matching Roadmap icon.
+ * All selected logos are served from this repository; no external image host is required.
  */
 (() => {
   "use strict";
