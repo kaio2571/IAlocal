@@ -6,6 +6,7 @@
   const $ = (id) => document.getElementById(id);
   const status = $("imageBackendStatus");
   const checkpoint = $("imageCheckpoint");
+  const library = $("imageModelLibrary");
   const generate = $("imageGenerate");
   const jobStatus = $("imageJobStatus");
   const preview = $("imagePreview");
@@ -48,12 +49,37 @@
         return;
       }
       const models = await request("/v1/images/models");
+      const catalog = await request("/v1/images/library");
       checkpoint.replaceChildren();
       for (const name of models.checkpoints || []) {
         const option = document.createElement("option");
-        option.value = name;
-        option.textContent = name;
+        option.value = "checkpoint|" + name;
+        option.textContent = "Checkpoint · " + name;
         checkpoint.append(option);
+      }
+      for (const item of catalog.models || []) {
+        if (item.format === "diffusers" && item.activated) {
+          const option = document.createElement("option");
+          option.value = "diffusers|" + item.model_id;
+          option.textContent = "Diffusers · " + item.name;
+          checkpoint.append(option);
+        }
+      }
+      library.replaceChildren();
+      for (const item of catalog.models || []) {
+        const row = document.createElement("div");
+        row.className = "image-model-row";
+        const description = document.createElement("span");
+        description.textContent = item.name + " · " + item.format + (item.activated ? " · ativado" : item.supported ? " · pronto para ativar" : " · formato ainda não suportado");
+        row.append(description);
+        if (item.supported && !item.activated) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = "Conectar ao ComfyUI";
+          button.dataset.modelId = item.model_id;
+          row.append(button);
+        }
+        library.append(row);
       }
       if (!checkpoint.options.length) {
         checkpoint.add(new Option("Nenhum checkpoint encontrado", ""));
@@ -112,10 +138,13 @@
     jobStatus.textContent = "Enviando para o ComfyUI…";
     jobStatus.dataset.state = "";
     try {
+      const [modelType, modelName] = checkpoint.value.split("|", 2);
       const result = await request("/v1/images/generate", {
         method: "POST",
         body: JSON.stringify({
           prompt,
+          model_type: modelType,
+          ...(modelType === "diffusers" ? { model: modelName } : { checkpoint: modelName }),
           negative_prompt: $("imageNegativePrompt").value,
           checkpoint: checkpoint.value,
           width: Number($("imageWidth").value),
@@ -136,6 +165,22 @@
   });
 
   $("imageRefresh").addEventListener("click", refresh);
+  library.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-model-id]");
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await request("/v1/images/activate", {
+        method: "POST",
+        body: JSON.stringify({ model_id: button.dataset.modelId })
+      });
+      setStatus("Modelo conectado. Reinicie o ComfyUI usando a configuração gerada e atualize a lista.", "ok");
+      await refresh();
+    } catch (error) {
+      setStatus(error.message, "error");
+      button.disabled = false;
+    }
+  });
   window.addEventListener("beforeunload", () => {
     if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
   });
