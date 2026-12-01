@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=compat-engine-0.1.0">
+<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=universal-catalog-v1">
 </head><body data-page="store">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -47,6 +47,33 @@
 </section>
 
 
+<section class="panel universal-catalog-panel" aria-labelledby="universalCatalogHeading">
+  <div class="panel-heading">
+    <div><h2 id="universalCatalogHeading">Catálogo universal</h2><p class="panel-description">Descoberta federada de modelos públicos do Hugging Face e Civitai. A coleta importa metadados; não baixa pesos automaticamente.</p></div>
+    <button id="universalCatalogScan" class="primary" type="button">Atualizar catálogo</button>
+  </div>
+  <div id="universalCatalogStatus" class="page-status" role="status" aria-live="polite">Consultando o catálogo local…</div>
+  <div class="universal-catalog-toolbar">
+    <input id="universalCatalogSearch" type="search" placeholder="Buscar nome, desenvolvedor ou descrição…" autocomplete="off">
+    <select id="universalCatalogCategory" aria-label="Filtrar categoria">
+      <option value="">Todas as categorias</option>
+      <option value="text-generation">Texto</option>
+      <option value="text-embedding">Embeddings</option>
+      <option value="automatic-speech-recognition">Reconhecimento de voz</option>
+      <option value="text-to-speech">Síntese de voz</option>
+      <option value="audio-generation">Geração de áudio</option>
+      <option value="image-generation">Geração de imagem</option>
+      <option value="image-to-image">Edição de imagem</option>
+      <option value="video-generation">Vídeo</option>
+      <option value="vision">Visão computacional</option>
+      <option value="multimodal">Multimodal</option>
+      <option value="other">Outros</option>
+    </select>
+  </div>
+  <div id="universalCatalogList" class="model-store-grid"></div>
+  <div class="universal-catalog-pagination"><span id="universalCatalogCount" class="section-meta">0 modelos</span><button id="universalCatalogMore" class="chat-refresh" type="button" hidden>Carregar mais</button></div>
+  <p class="note">Requisitos de RAM e VRAM só serão exibidos quando houver evidência validada. Tamanho de arquivo publicado pela fonte não equivale a requisito de memória durante a execução.</p>
+</section>
 <section class="panel media-catalog-search"><div class="panel-heading"><div><h2>Modelos especializados</h2><p class="panel-description">Compatibilidade recalculada com a RAM e a GPU detectadas neste computador.</p></div></div><div id="mediaHardwareProfile" class="media-hardware-profile" role="status" aria-live="polite">Consultando o hardware local…</div><input id="mediaModelSearch" type="search" placeholder="Buscar modelo, família ou capacidade…" autocomplete="off"></section>
 <section class="panel media-download-panel">
 <div class="panel-heading"><div><h2>Downloads especializados</h2><p class="panel-description">Baixe snapshots de modelos aprovados para o workspace local, sem instalar dependências de execução.</p></div><span class="section-meta">Hugging Face Hub</span></div>
@@ -69,6 +96,6 @@
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/media-model-compatibility.js?v=compat-engine-0.1.0"></script>
-<script src="../assets/app.js?v=model-provenance-0.1.0" defer></script>
+<script src="../assets/app.js?v=universal-catalog-v1" defer></script>
 <script src="../assets/model-brand-icons.js?v=local-user-brand-assets-v8" defer></script>
 </body></html>

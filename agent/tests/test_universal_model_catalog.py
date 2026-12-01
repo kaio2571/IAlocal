@@ -1,0 +1,252 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import universal_model_catalog as catalog
+
+
+class RedirectSecurityTests(unittest.TestCase):
+    def test_api_urls_reject_nonstandard_ports_credentials_and_wrong_paths(self):
+        invalid_urls = [
+            "https://huggingface.co:8443/api/models",
+            "https://user@huggingface.co/api/models",
+            "https://huggingface.co/other/path",
+            "http://huggingface.co/api/models",
+            "https://civitai.com:444/api/v1/models",
+            "https://civitai.com/api/v1/models#fragment",
+        ]
+        for url in invalid_urls:
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "catalog_source_url_rejected"):
+                catalog._validated_api_url(url)
+
+    def test_api_urls_accept_only_official_https_api_origins(self):
+        self.assertEqual(catalog._validated_api_url(
+            "https://huggingface.co/api/models?limit=100"
+        ).hostname, "huggingface.co")
+        self.assertEqual(catalog._validated_api_url(
+            "https://civitai.com/api/v1/models?limit=100"
+        ).hostname, "civitai.com")
+
+    def test_default_opener_keeps_system_proxy_support(self):
+        with mock.patch.object(catalog.urllib.request, "getproxies", return_value={
+            "https": "http://proxy.example:8080"
+        }):
+            opener = catalog.urllib.request.build_opener(catalog._SafeRedirectHandler())
+        proxy_handlers = [
+            handler for handler in opener.handlers
+            if isinstance(handler, catalog.urllib.request.ProxyHandler)
+        ]
+        self.assertEqual(len(proxy_handlers), 1)
+        self.assertEqual(proxy_handlers[0].proxies["https"], "http://proxy.example:8080")
+
+    def test_redirect_handler_rejects_cross_host_redirect(self):
+        handler = catalog._SafeRedirectHandler()
+        request = catalog.urllib.request.Request("https://huggingface.co/api/models")
+        with self.assertRaisesRegex(ValueError, "catalog_redirect_rejected"):
+            handler.redirect_request(
+                request, None, 302, "Found", {}, "https://127.0.0.1/admin"
+            )
+
+    def test_redirect_handler_allows_same_host_same_path_https_redirect(self):
+        handler = catalog._SafeRedirectHandler()
+        request = catalog.urllib.request.Request("https://huggingface.co/api/models")
+        redirected = handler.redirect_request(
+            request, None, 302, "Found", {}, "https://huggingface.co/api/models?cursor=next"
+        )
+        self.assertEqual(redirected.full_url, "https://huggingface.co/api/models?cursor=next")
+
+class CatalogRecordTests(unittest.TestCase):
+    def test_huggingface_record_extracts_description_license_and_formats(self):
+        record = catalog._hf_record({
+            "id": "Example/Small-LLM",
+            "author": "Example",
+            "pipeline_tag": "text-generation",
+            "tags": ["transformers", "safetensors"],
+            "cardData": {"description": "A small language model.", "license": "apache-2.0"},
+            "config": {"model_type": "llama", "num_parameters": 7000000000},
+            "siblings": [{"rfilename": "model.safetensors"}, {"rfilename": "tokenizer.json"}],
+            "downloads": 100,
+            "likes": 5,
+            "gated": False,
+        })
+        self.assertEqual(record["source_model_id"], "Example/Small-LLM")
+        self.assertEqual(record["category"], "text-generation")
+        self.assertEqual(record["description"], "A small language model.")
+        self.assertEqual(record["license"], "apache-2.0")
+        self.assertEqual(record["formats"], ["safetensors"])
+        self.assertEqual(record["parameter_count"], "7000000000")
+
+    def test_huggingface_next_link_accepts_only_official_api_path(self):
+        valid = '<https://huggingface.co/api/models?cursor=opaque>; rel="next"'
+        self.assertEqual(catalog._next_link(valid), "https://huggingface.co/api/models?cursor=opaque")
+        with self.assertRaises(ValueError):
+            catalog._next_link('<https://attacker.invalid/api/models?cursor=x>; rel="next"')
+
+    def test_huggingface_unknown_task_is_not_misclassified_as_text(self):
+        record = catalog._hf_record({"id": "Example/Unknown", "pipeline_tag": "tabular-classification"})
+        self.assertEqual(record["category"], "other")
+        self.assertEqual(record["modalities"], ["unknown"])
+
+    def test_civitai_extracts_versions_and_file_sizes(self):
+        record = catalog._civitai_record({
+            "id": 123,
+            "name": "Example SDXL LoRA",
+            "type": "LORA",
+            "creator": {"username": "creator"},
+            "description": "<p>Example <b>LoRA</b></p>",
+            "modelVersions": [{
+                "id": 456, "name": "v1", "baseModel": "SDXL 1.0",
+                "files": [{"name": "weights.safetensors", "sizeKB": 2048,
+                           "metadata": {"format": "SafeTensor"}, "downloadUrl": "https://example.invalid/file"}],
+            }],
+        })
+        self.assertEqual(record["source_model_id"], "123")
+        self.assertEqual(record["description"], "Example LoRA")
+        self.assertEqual(record["variants"][0]["source_variant_id"], "456")
+        self.assertEqual(record["files"][0]["size_bytes"], 2 * 1024 * 1024)
+
+    def test_upsert_is_idempotent_and_creates_unknown_requirements(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            record = catalog._hf_record({
+                "id": "Example/Idempotent", "pipeline_tag": "text-generation",
+                "cardData": {"description": "Test", "license": "mit"},
+            })
+            with db.connect() as conn:
+                self.assertEqual(db._upsert(conn, record), "inserted")
+            with db.connect() as conn:
+                self.assertEqual(db._upsert(conn, record), "seen")
+                count = conn.execute("SELECT COUNT(*) FROM models").fetchone()[0]
+                req = conn.execute("SELECT confidence,ram_min_gb,vram_min_gb FROM requirements").fetchone()
+            self.assertEqual(count, 1)
+            self.assertEqual(tuple(req), ("unknown", None, None))
+
+    def test_huggingface_invalid_response_is_partial_not_successful_empty_scan(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            with mock.patch.object(catalog, "_request_json", return_value={"unexpected": "shape"}):
+                result = db.scan(["huggingface"])
+            self.assertEqual(result["errors"], 1)
+            source = next(x for x in db.status()["sources"] if x["source_id"] == "huggingface")
+            self.assertFalse(source["scan_complete"])
+
+    def test_civitai_invalid_items_shape_is_partial_not_successful_empty_scan(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            with mock.patch.object(catalog, "_request_json", return_value={"items": "not-a-list"}):
+                result = db.scan(["civitai"])
+            self.assertEqual(result["errors"], 1)
+            source = next(x for x in db.status()["sources"] if x["source_id"] == "civitai")
+            self.assertFalse(source["scan_complete"])
+
+    def test_huggingface_scan_paginates_and_persists_checkpoint(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            pages = [
+                [{"id": "Example/A", "pipeline_tag": "text-generation"}],
+                [{"id": "Example/B", "pipeline_tag": "text-to-speech"}],
+                [],
+            ]
+            requested = []
+            def fake_request(url, return_headers=False):
+                requested.append(url)
+                payload = pages.pop(0)
+                headers = {"Link": '<https://huggingface.co/api/models?cursor=next>; rel="next"'} if pages else {}
+                return (payload, headers) if return_headers else payload
+            with mock.patch.object(catalog, "PAGE_SIZE", 1), mock.patch.object(catalog, "_request_json", side_effect=fake_request):
+                result = db.scan(["huggingface"])
+            self.assertEqual(result["seen"], 2)
+            self.assertEqual(result["inserted"], 2)
+            self.assertEqual(result["errors"], 0)
+            self.assertEqual(len(requested), 3)
+            status = db.status()
+            self.assertEqual(status["models"], 2)
+            self.assertTrue(next(x for x in status["sources"] if x["source_id"] == "huggingface")["scan_complete"])
+
+    def test_civitai_files_with_same_name_remain_version_scoped(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            record = catalog._civitai_record({
+                "id": 90, "name": "Multi Version Model", "type": "Checkpoint",
+                "modelVersions": [
+                    {"id": 901, "name": "v1", "files": [{"name": "model.safetensors", "sizeKB": 100,
+                     "metadata": {"format": "SafeTensor"}, "downloadUrl": "https://example.invalid/v1"}]},
+                    {"id": 902, "name": "v2", "files": [{"name": "model.safetensors", "sizeKB": 200,
+                     "metadata": {"format": "SafeTensor"}, "downloadUrl": "https://example.invalid/v2"}]},
+                ],
+            })
+            with db.connect() as conn:
+                db._upsert(conn, record)
+                files = conn.execute("SELECT source_variant_id,download_url FROM model_files ORDER BY source_variant_id").fetchall()
+            self.assertEqual(len(files), 2)
+            self.assertEqual([row["source_variant_id"] for row in files], ["901", "902"])
+
+    def test_civitai_variant_records_source_backed_disk_requirement(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            record = catalog._civitai_record({
+                "id": 88, "name": "Disk Estimate Model", "type": "Checkpoint",
+                "modelVersions": [{
+                    "id": 99, "name": "v1", "baseModel": "SD 1.5",
+                    "files": [{"name": "model.safetensors", "sizeKB": 1048576,
+                               "metadata": {"format": "SafeTensor"}, "downloadUrl": "https://example.invalid/model"}],
+                }],
+            })
+            with db.connect() as conn:
+                db._upsert(conn, record)
+                requirement = conn.execute(
+                    "SELECT disk_gb,confidence,ram_min_gb,vram_min_gb FROM requirements WHERE variant_pk IS NOT NULL"
+                ).fetchone()
+            self.assertEqual(requirement["disk_gb"], 1.0)
+            self.assertEqual(requirement["confidence"], "source_metadata")
+            self.assertIsNone(requirement["ram_min_gb"])
+            self.assertIsNone(requirement["vram_min_gb"])
+
+    def test_orphaned_running_job_is_marked_interrupted_after_restart(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(catalog.SCAN_STATE, {"running": False, "job_id": None}):
+            db = catalog.UniversalModelCatalog(temp)
+            job_id = "a" * 32
+            with db.connect() as conn:
+                conn.execute(
+                    "INSERT INTO scan_jobs(job_id,started_at,status,sources_json,max_records) VALUES(?,?,'running','[]',0)",
+                    (job_id, catalog.utcnow()))
+            status = db.status()
+            self.assertIsNone(status["active_job"])
+            self.assertEqual(status["last_job"]["status"], "interrupted")
+            self.assertEqual(status["last_job"]["error"], "process_restarted")
+
+    def test_requirements_schema_includes_cpu_gpu_and_os_fields(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            with db.connect() as conn:
+                columns = {row["name"] for row in conn.execute("PRAGMA table_info(requirements)")}
+            self.assertTrue({"ram_min_gb", "cpu_min_cores", "gpu_vendor", "gpu_min_vram_gb",
+                             "operating_systems_json", "disk_gb", "confidence"}.issubset(columns))
+
+    def test_scan_rejects_unknown_sources_and_invalid_limits(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            with self.assertRaises(ValueError):
+                db.scan(["unknown"])
+            with self.assertRaises(ValueError):
+                db.scan(["huggingface"], -1)
+
+    def test_list_models_validates_pagination_and_filters(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            record = catalog._hf_record({"id": "Example/FilterMe", "pipeline_tag": "text-generation"})
+            with db.connect() as conn:
+                db._upsert(conn, record)
+            result = db.list_models(query="FilterMe", category="text-generation", limit=10)
+            self.assertEqual(result["total"], 1)
+            self.assertEqual(result["items"][0]["name"], "FilterMe")
+            with self.assertRaises(ValueError):
+                db.list_models(limit=0)
+
+
+if __name__ == "__main__":
+    unittest.main()
