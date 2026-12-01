@@ -37,8 +37,8 @@ assert.match(css, /\.sidebar-toggle\{[^}]*display:none/);
 assert.match(css, /@media\(max-width:780px\)\{[\s\S]*?\.sidebar-toggle\{display:inline-grid\}/);
 assert.match(css, /\.settings-card-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 assert.match(css, /\.settings-card\{[^}]*border-radius:9px/);
-assert.match(css, /\.settings-card-grid:has\(\.settings-card:hover\) \.settings-card:not\(:hover\)/,
-  "non-hovered settings cards must blur only while a sibling card is hovered");
+assert.match(css, /body:has\(\.settings-card:hover\) \.settings-card-grid \.settings-card:not\(:hover\)/,
+  "every non-hovered settings card across all sections must blur while any settings card is hovered");
 assert.match(css, /filter:blur\(1\.5px\)/,
   "the inactive settings cards must receive the intended blur");
 assert.match(css, /@media\(hover:hover\) and \(pointer:fine\)/,
