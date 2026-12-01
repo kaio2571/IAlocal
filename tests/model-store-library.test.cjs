@@ -34,14 +34,14 @@ for (const id of ["modelStoreCustomAccordion", "mediaDownloadsAccordion", "unive
   const index = store.indexOf('id="' + id + '"');
   const tagStart = store.lastIndexOf("<details", index);
   const tag = store.slice(tagStart, store.indexOf(">", tagStart));
-  assert.ok(tagStart >= 0 && !/\\bopen(?:[ >])/.test(tag), id + " must start collapsed");
+  assert.ok(tagStart >= 0 && !/\bopen(?:[ >])/.test(tag), id + " must start collapsed");
 }
 assert.ok(store.includes('id="modelStoreCustomForm"') && store.includes('id="modelPullProgress"'),
   "moving the Ollama panel must preserve its form and progress controls");
 assert.ok(store.includes('id="mediaDownloadToken"') && store.includes('id="mediaDownloadJobs"'),
   "moving specialized downloads must preserve token and transfer controls");
 assert.ok(app.includes("if(customAccordion)customAccordion.open=true"),
-  "submitting an Ollama identifier should reveal its progress panel");
+  "starting an Ollama installation from the identifier form or quick catalog should reveal its progress panel");
 assert.ok(app.includes("if(downloadsAccordion)downloadsAccordion.open=true"),
   "starting or recovering a specialized download should reveal its progress panel");
 assert.ok(app.includes("downloadsSummaryCount.textContent"),
