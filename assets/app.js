@@ -307,7 +307,7 @@ const API_CHECKS = [
 const $ = id => document.getElementById(id);
 const page = document.body.dataset.page || "home";
 const titles = {
-  home:["Início","Seu ambiente de IA","Examine seu computador para encontrar modelos, executores e recursos locais."],
+  home:["Início","Seu ambiente de IA","O computador é examinado automaticamente ao entrar. Atualize a leitura quando quiser."],
   overview:["Visão geral","Resumo do computador","Uma visão rápida dos recursos de IA encontrados nesta máquina."],
   models:["Modelos","Modelos instalados","Consulte e gerencie os modelos reconhecidos nos armazenamentos locais."],
   store:["Loja","Descubra modelos","Explore modelos disponíveis no Ollama e instale-os no runtime local."],
@@ -662,7 +662,7 @@ function showInventoryRequired(){
   if(pageData)pageData.hidden=true;
   if(target){
     target.hidden=false;
-    target.innerHTML='Nenhum inventário nesta sessão. Volte ao início e clique em <strong>Examinar computador</strong> para começar.<br><a href="../index.html">Ir para o início</a>';
+    target.innerHTML='O inventário completo exige o IAlocal Agent local. O site tenta conectar automaticamente. Instale ou inicie o Agent e atualize a leitura.<br><a href="../index.html">Voltar ao início</a>';
   }
   setAgentStatus(false,"","","Aguardando análise");
 }
@@ -722,6 +722,7 @@ async function scanComputer(options={}){
         setScanMessage(automatic
           ?"Análise automática concluída. Hardware, armazenamento, executores e modelos foram identificados."
           :"Análise concluída. Inventário atualizado.");
+        if(button)button.textContent="Examinar novamente";
         if(clear)clear.hidden=false;
       }else if(INVENTORY_PAGES.has(page)){
         renderCurrentPage(payload);
