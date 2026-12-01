@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.15.0 oferece suporte inicial a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.18.0 oferece suporte a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -215,3 +215,20 @@ The chat toolbar includes a persistent per-browser Think / Sem Think selector. T
 Antes de instalar, o script valida se o workspace é um diretório real, resolve o caminho canônico, verifica leitura/escrita/travessia, propriedade do usuário, gravação temporária, espaço livre (mínimo de 128 MiB) e montagem do volume quando o destino está em `/mnt/AILocal`. Falhas interrompem a instalação antes da instalação do agente; o instalador não altera permissões nem propriedade automaticamente.
 
 Cada agente recebe um identificador e uma raiz própria em `AI/Agents/<id>/`, dividida em `app/`, `config/`, `state/`, `logs/` e `runtime/`. Os dados compartilháveis (por exemplo, pesos do Ollama) permanecem em seus armazenamentos próprios. A atualização do agente IAlocal não remove nem migra automaticamente a instalação legada em `~/.local/share/ialocal-agent/`.
+
+
+## Síntese de voz Kokoro (0.18.0)
+
+O chat pode reproduzir respostas do assistente usando o serviço Kokoro local. O navegador acessa somente `POST http://127.0.0.1:47653/v1/speech`; o Agent encaminha a solicitação ao Kokoro em `127.0.0.1:47654` e transmite os eventos NDJSON sem armazenar áudio.
+
+Configuração do serviço do Agent:
+
+- `IALOCAL_KOKORO_CLIENT_FILE`: caminho para arquivo local contendo a credencial compartilhada com o servidor Kokoro.
+- O arquivo deve pertencer ao usuário do serviço e não conceder permissões a grupo/outros (modo recomendado `0600`).
+- A credencial nunca é enviada ao navegador, registrada em logs ou incluída no repositório.
+- O proxy aceita somente as vozes `pf_dora`, `pm_alex` e `pm_santa`, texto de até 6.000 caracteres e destino loopback fixo.
+- O fluxo de áudio usa NDJSON com amostras mono float32 little-endian e taxa informada por chunk (`sample_rate_hz`).
+
+A interface não inicia síntese automaticamente: cada resposta textual do assistente recebe um controle **Ouvir**. O usuário pode interromper a reprodução; chunks de uma geração cancelada são descartados no navegador. A síntese é feita sob demanda e não persiste áudio no histórico.
+
+O serviço Kokoro permanece independente. O Agent deve ser reiniciado após configurar `IALOCAL_KOKORO_CLIENT_FILE` para carregar a variável de ambiente.

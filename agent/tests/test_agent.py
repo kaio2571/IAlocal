@@ -459,12 +459,12 @@ class LocalExecutionTests(unittest.TestCase):
             self.assertTrue(any(item.startswith("--setenv=MPLCONFIGDIR=") for item in command))
 
     def test_targeted_patch_requires_unique_exact_matches(self):
-        source = "print('before')\\nprint('before')\\nraise ValueError('bad')\\n"
+        source = "print('before')\nprint('before')\nraise ValueError('bad')\n"
         patched = agent._apply_targeted_python_patches(source, [{
             "find": "raise ValueError('bad')",
             "replace": "print('fixed')",
         }])
-        self.assertEqual(patched, "print('before')\\nprint('before')\\nprint('fixed')\\n")
+        self.assertEqual(patched, "print('before')\nprint('before')\nprint('fixed')\n")
         self.assertIsNone(agent._apply_targeted_python_patches(source, [{
             "find": "print('before')",
             "replace": "pass",
@@ -594,6 +594,37 @@ class HttpSecurityTests(unittest.TestCase):
         result = (response.status, dict(response.getheaders()), body)
         connection.close()
         return result
+
+    def test_speech_route_rejects_invalid_voice_before_upstream(self):
+        status, _, body = self.request("POST", "/v1/speech", {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }, {"text": "Olá", "voice_id": "not-a-voice"})
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"], "invalid_voice")
+
+    def test_speech_route_streams_kokoro_without_exposing_secret(self):
+        with tempfile.TemporaryDirectory() as temp:
+            secret_path = Path(temp) / "kokoro-client"
+            secret_path.write_text("test-secret", encoding="utf-8")
+            secret_path.chmod(0o600)
+            upstream = mock.MagicMock()
+            upstream.status = 200
+            upstream.read.side_effect = [b'{"type":"audio"}\n', b'{"type":"complete"}\n', b""]
+            with mock.patch.dict("os.environ", {"IALOCAL_KOKORO_CLIENT_FILE": str(secret_path)}):
+                with mock.patch.object(agent.urllib.request, "urlopen", return_value=upstream) as urlopen:
+                    status, headers, body = self.request("POST", "/v1/speech", {
+                        "Host": f"{agent.HOST}:{self.port}",
+                        "Origin": agent.PUBLIC_ORIGIN,
+                        agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+                    }, {"text": "Olá, mundo!", "voice_id": "pf_dora"})
+            self.assertEqual(status, 200)
+            self.assertIn("application/x-ndjson", headers.get("Content-Type", ""))
+            self.assertEqual(body, b'{"type":"audio"}\n{"type":"complete"}\n')
+            request = urlopen.call_args.args[0]
+            self.assertEqual(request.get_header("X-ialocal-client"), "test-secret")
+            upstream.close.assert_called_once()
 
     def test_python_execution_route_requires_local_origin_and_returns_output(self):
         with mock.patch.object(agent, "execute_local_code", return_value={

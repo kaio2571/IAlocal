@@ -34,7 +34,7 @@ import artifact_validator
 import gpu_power
 import model_organization
 
-VERSION = "0.17.0"
+VERSION = "0.18.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -1791,7 +1791,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/models/pull", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/settings/gpu", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
+        if route not in {"/v1/models/uninstall", "/v1/models/pull", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1801,7 +1801,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 4096 if route in {"/v1/models/pull", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/models/pull", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -1812,6 +1812,75 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
         if not isinstance(payload, dict):
             self._json(400, {"error": "invalid_request"})
+            return
+
+
+        if route == "/v1/speech":
+            text = payload.get("text")
+            voice_id = payload.get("voice_id", "pf_dora")
+            if not isinstance(text, str) or not text.strip() or len(text) > 6000:
+                self._json(400, {"error": "invalid_text"})
+                return
+            if voice_id not in {"pf_dora", "pm_alex", "pm_santa"}:
+                self._json(400, {"error": "invalid_voice"})
+                return
+            secret_file = os.environ.get("IALOCAL_KOKORO_CLIENT_FILE", "").strip()
+            if not secret_file:
+                self._json(503, {"error": "speech_not_configured"})
+                return
+            try:
+                secret_path = Path(secret_file).expanduser()
+                if not secret_path.is_file():
+                    raise OSError("missing")
+                secret_stat = secret_path.stat()
+                if secret_stat.st_mode & 0o077:
+                    raise PermissionError("unsafe_permissions")
+                secret = secret_path.read_text(encoding="utf-8").strip()
+                if not secret or len(secret) > 256:
+                    raise ValueError("invalid_secret")
+            except (OSError, UnicodeError, ValueError):
+                self._json(503, {"error": "speech_credentials_unavailable"})
+                return
+            upstream_body = json.dumps({"text": text, "voice_id": voice_id},
+                                       ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            request = urllib.request.Request(
+                "http://127.0.0.1:47654/v1/speech",
+                data=upstream_body,
+                headers={"Content-Type": "application/json",
+                         "Origin": PUBLIC_ORIGIN,
+                         "X-IAlocal-Client": secret},
+                method="POST",
+            )
+            try:
+                upstream = urllib.request.urlopen(request, timeout=30)
+            except urllib.error.HTTPError as exc:
+                exc.close()
+                self._json(502, {"error": "kokoro_request_rejected"})
+                return
+            except (urllib.error.URLError, TimeoutError, OSError):
+                self._json(503, {"error": "kokoro_unavailable"})
+                return
+            try:
+                if upstream.status != 200:
+                    upstream.close()
+                    self._json(502, {"error": "kokoro_unexpected_status"})
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self._cors_headers()
+                self.end_headers()
+                while True:
+                    chunk = upstream.read(16384)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
+            finally:
+                upstream.close()
             return
 
 
