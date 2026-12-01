@@ -2673,8 +2673,48 @@ const MODEL_STORE_CATALOG=[
   {name:"llama3.3:70b",family:"Llama",familyLabel:"Llama 3.3",brand:"llama",category:"Muito grande",task:"Assistente geral",description:"Modelo de 70B que exige uma plataforma de memória muito maior.",requirements:{ramGb:52,vramGb:40,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}}
 ];
 const MODEL_FIT_LABELS=window.IAlocalMediaCompatibility?.FIT_LABELS||{green:"Compatível · estimativa",yellow:"Limitado · estimativa",red:"Incompatível · estimativa",unknown:"Não verificado"};
-const MODEL_BRAND_ICONS={qwen:"../assets/model-brands/qwen.webp","qwen-tts":"../assets/model-brands/qwen-tts.webp",gemma:"../assets/model-brands/gemma.webp",google:"../assets/model-brands/google.svg",llama:"../assets/model-brands/meta.svg",deepseek:"../assets/model-brands/deepseek.webp",nomic:"",piper:"../assets/model-brands/piper-tts.png",espeak:"",kokoro:"../assets/model-brands/kokoro.webp",coqui:"",f5:"../assets/model-brands/f5-tts.webp","gpt-sovits":"","cosyvoice":"",fishaudio:"",stability:"../assets/model-brands/stability.webp",pixart:"../assets/model-brands/pixart.webp",playground:"../assets/model-brands/playground.webp",luma:"../assets/model-brands/luma.webp",azureai:"../assets/model-brands/azureai.webp",bfl:"../assets/model-brands/black-forest-labs.webp"};
-const MODEL_BRAND_MONOGRAMS={google:"GO",microsoft:"MS",mistral:"MI",nvidia:"NV",ibm:"IBM",tii:"TII",baai:"BAAI",allenai:"AI2","01ai":"01",internlm:"IL",cohere:"CO",apple:"AP",salesforce:"SF",openai:"OA",qwen:"QW","qwen-tts":"QT",gemma:"GM",llama:"LL",deepseek:"DS",nomic:"NO",piper:"PI",espeak:"ES",kokoro:"KO",coqui:"CQ",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",fishaudio:"FA",stability:"SD",pixart:"PA",playground:"PG",luma:"LU",azureai:"AZ",bfl:"BFL"};
+const MODEL_BRAND_ICONS={
+qwen:"../assets/provider-icons/icons/qwen-color.svg",
+"qwen-tts":"../assets/model-brands/qwen-tts.webp",
+gemma:"../assets/provider-icons/icons/gemma-color.svg",
+google:"../assets/provider-icons/icons/google-color.svg",
+llama:"../assets/provider-icons/icons/meta-color.svg",
+deepseek:"../assets/provider-icons/icons/deepseek-color.svg",
+nomic:"",
+piper:"../assets/model-brands/piper-tts.png",
+espeak:"",
+kokoro:"../assets/model-brands/kokoro.webp",
+coqui:"../assets/provider-icons/icons/coqui-color.svg",
+f5:"../assets/model-brands/f5-tts.webp",
+"gpt-sovits":"",
+cosyvoice:"",
+fishaudio:"../assets/provider-icons/icons/fishaudio.svg",
+stability:"../assets/provider-icons/icons/stability-color.svg",
+pixart:"../assets/model-brands/pixart.webp",
+playground:"../assets/model-brands/playground.webp",
+luma:"../assets/provider-icons/icons/luma-color.svg",
+azureai:"../assets/provider-icons/icons/azureai-color.svg",
+bfl:"../assets/provider-icons/icons/bfl.svg",
+microsoft:"../assets/provider-icons/icons/microsoft-color.svg",
+mistral:"../assets/provider-icons/icons/mistral-color.svg",
+nvidia:"../assets/provider-icons/icons/nvidia-color.svg",
+ibm:"../assets/provider-icons/icons/ibm.svg",
+tii:"../assets/provider-icons/icons/tii-color.svg",
+baai:"../assets/provider-icons/icons/baai.svg",
+allenai:"../assets/provider-icons/icons/ai2.svg",
+"01ai":"",
+internlm:"../assets/provider-icons/icons/internlm-color.svg",
+cohere:"../assets/provider-icons/icons/cohere-color.svg",
+apple:"../assets/provider-icons/icons/apple.svg",
+salesforce:"",
+openai:"../assets/provider-icons/icons/openai.svg",
+anthropic:"../assets/provider-icons/icons/anthropic.svg",
+ollama:"../assets/provider-icons/icons/ollama.svg",
+huggingface:"../assets/provider-icons/icons/huggingface-color.svg",
+llamaindex:"../assets/provider-icons/icons/llamaindex-color.svg",
+ai2:"../assets/provider-icons/icons/ai2.svg"
+};
+const MODEL_BRAND_MONOGRAMS={google:"GO",microsoft:"MS",mistral:"MI",nvidia:"NV",ibm:"IBM",tii:"TII",baai:"BAAI",allenai:"AI2","01ai":"01",internlm:"IL",cohere:"CO",apple:"AP",salesforce:"SF",openai:"OA",qwen:"QW","qwen-tts":"QT",gemma:"GM",llama:"LL",deepseek:"DS",nomic:"NO",piper:"PI",espeak:"ES",kokoro:"KO",coqui:"CQ",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",fishaudio:"FA",stability:"SD",pixart:"PA",playground:"PG",luma:"LU",azureai:"AZ",bfl:"BFL",anthropic:"AN",ollama:"OL",huggingface:"HF",llamaindex:"LI",ai2:"AI2"};
 const MODEL_FAMILY_BRANDS={Qwen:"qwen",Gemma:"gemma",Llama:"llama",DeepSeek:"deepseek",Nomic:"nomic",Luma:"luma","Azure AI":"azureai"};
 function appendModelBrandFallback(mark,brand){const key=String(brand||"").toLowerCase();const fallback=document.createElement("span");fallback.className="model-brand-monogram";fallback.textContent=MODEL_BRAND_MONOGRAMS[key]||key.slice(0,2).toUpperCase()||"?";mark.replaceChildren(fallback);}
 function appendModelBrandVisual(mark,brand){const key=String(brand||"").toLowerCase();const source=MODEL_BRAND_ICONS[key];if(!source){appendModelBrandFallback(mark,key);return;}const logo=document.createElement("img");logo.className="model-brand-logo";logo.alt="";logo.loading="lazy";logo.decoding="async";logo.dataset.localBrandAsset=key;logo.addEventListener("error",()=>appendModelBrandFallback(mark,key),{once:true});logo.src=source;mark.replaceChildren(logo);}

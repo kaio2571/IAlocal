@@ -1,0 +1,303 @@
+{
+  "schema_version": "1.0",
+  "resource_id": "ialocal-provider-icons-selected",
+  "source_repository": "https://github.com/kaio2571/IARoadMap-for-Projects",
+  "source_collection": "provider-icons",
+  "source_collection_file_count": 1001,
+  "source_collection_commit": "85264f158a48649f4074a72a726bef119d886e3b",
+  "source_archive_sha256": "d5de20a547b91c705ec90a4b5102c55861f6551e516efaa27618543d30fbbb9f",
+  "imported_asset_count": 26,
+  "imported_assets": [
+    {
+      "file": "ai2.svg",
+      "local_path": "icons/ai2.svg",
+      "asset_id": "provider-icons:bulk-ai2",
+      "source_path": "provider-icons/icons/ai2.svg",
+      "git_blob_sha": "7e15e77b868cc95a618c34e1e50975e01a145f1c",
+      "size_bytes": 600,
+      "brand_keys": [
+        "allenai",
+        "ai2"
+      ]
+    },
+    {
+      "file": "anthropic.svg",
+      "local_path": "icons/anthropic.svg",
+      "asset_id": "provider-icons:bulk-anthropic",
+      "source_path": "provider-icons/icons/anthropic.svg",
+      "git_blob_sha": "5b81844cbdc94d180845f87cc8da7697f1fadc21",
+      "size_bytes": 368,
+      "brand_keys": [
+        "anthropic"
+      ]
+    },
+    {
+      "file": "apple.svg",
+      "local_path": "icons/apple.svg",
+      "asset_id": "provider-icons:bulk-apple",
+      "source_path": "provider-icons/icons/apple.svg",
+      "git_blob_sha": "e41c5372b016370c932b45690db5649418c590d3",
+      "size_bytes": 729,
+      "brand_keys": [
+        "apple"
+      ]
+    },
+    {
+      "file": "azureai-color.svg",
+      "local_path": "icons/azureai-color.svg",
+      "asset_id": "provider-icons:bulk-azureai-color",
+      "source_path": "provider-icons/icons/azureai-color.svg",
+      "git_blob_sha": "c38b159502e1aeea0c2dc23b7bce49a1883b0965",
+      "size_bytes": 2606,
+      "brand_keys": [
+        "azureai"
+      ]
+    },
+    {
+      "file": "baai.svg",
+      "local_path": "icons/baai.svg",
+      "asset_id": "provider-icons:bulk-baai",
+      "source_path": "provider-icons/icons/baai.svg",
+      "git_blob_sha": "cd988b83c6ecd3c98ca8448f143045ce454d69ee",
+      "size_bytes": 761,
+      "brand_keys": [
+        "baai"
+      ]
+    },
+    {
+      "file": "bfl.svg",
+      "local_path": "icons/bfl.svg",
+      "asset_id": "provider-icons:bulk-bfl",
+      "source_path": "provider-icons/icons/bfl.svg",
+      "git_blob_sha": "3a1bfa99c375a9f75e5ca433b8d716f50ce52b66",
+      "size_bytes": 387,
+      "brand_keys": [
+        "bfl"
+      ]
+    },
+    {
+      "file": "cohere-color.svg",
+      "local_path": "icons/cohere-color.svg",
+      "asset_id": "provider-icons:bulk-cohere-color",
+      "source_path": "provider-icons/icons/cohere-color.svg",
+      "git_blob_sha": "94bcb82cf9844e0c9b3aeffb543d23fe9bf93f04",
+      "size_bytes": 769,
+      "brand_keys": [
+        "cohere"
+      ]
+    },
+    {
+      "file": "coqui-color.svg",
+      "local_path": "icons/coqui-color.svg",
+      "asset_id": "provider-icons:bulk-coqui-color",
+      "source_path": "provider-icons/icons/coqui-color.svg",
+      "git_blob_sha": "3f52abfd961cfaf0a3cb865572e2797cfd1b48a5",
+      "size_bytes": 2662,
+      "brand_keys": [
+        "coqui"
+      ]
+    },
+    {
+      "file": "deepseek-color.svg",
+      "local_path": "icons/deepseek-color.svg",
+      "asset_id": "provider-icons:bulk-deepseek-color",
+      "source_path": "provider-icons/icons/deepseek-color.svg",
+      "git_blob_sha": "3fc2302406e22f064f3efda71d8a7bcf0fc1dd41",
+      "size_bytes": 2164,
+      "brand_keys": [
+        "deepseek"
+      ]
+    },
+    {
+      "file": "fishaudio.svg",
+      "local_path": "icons/fishaudio.svg",
+      "asset_id": "provider-icons:bulk-fishaudio",
+      "source_path": "provider-icons/icons/fishaudio.svg",
+      "git_blob_sha": "16fff14dee67156e5fd43c414e000d838e74dc61",
+      "size_bytes": 2575,
+      "brand_keys": [
+        "fishaudio"
+      ]
+    },
+    {
+      "file": "gemma-color.svg",
+      "local_path": "icons/gemma-color.svg",
+      "asset_id": "provider-icons:bulk-gemma-color",
+      "source_path": "provider-icons/icons/gemma-color.svg",
+      "git_blob_sha": "92c3a52372c8d26e6d2125d81dbd572d679d128b",
+      "size_bytes": 2368,
+      "brand_keys": [
+        "gemma"
+      ]
+    },
+    {
+      "file": "google-color.svg",
+      "local_path": "icons/google-color.svg",
+      "asset_id": "provider-icons:bulk-google-color",
+      "source_path": "provider-icons/icons/google-color.svg",
+      "git_blob_sha": "e8e0f867bdea446a77dce127bd44383a618fa0ec",
+      "size_bytes": 920,
+      "brand_keys": [
+        "google"
+      ]
+    },
+    {
+      "file": "huggingface-color.svg",
+      "local_path": "icons/huggingface-color.svg",
+      "asset_id": "provider-icons:bulk-huggingface-color",
+      "source_path": "provider-icons/icons/huggingface-color.svg",
+      "git_blob_sha": "dc1cf3ffb77fb795d2c2ec82efd58813ccd50b59",
+      "size_bytes": 3768,
+      "brand_keys": [
+        "huggingface"
+      ]
+    },
+    {
+      "file": "ibm.svg",
+      "local_path": "icons/ibm.svg",
+      "asset_id": "provider-icons:bulk-ibm",
+      "source_path": "provider-icons/icons/ibm.svg",
+      "git_blob_sha": "0f1bb930b00dfcc3e895ead930344deb52516b7d",
+      "size_bytes": 1651,
+      "brand_keys": [
+        "ibm"
+      ]
+    },
+    {
+      "file": "internlm-color.svg",
+      "local_path": "icons/internlm-color.svg",
+      "asset_id": "provider-icons:bulk-internlm-color",
+      "source_path": "provider-icons/icons/internlm-color.svg",
+      "git_blob_sha": "8e5daefe42126c75d9fac1bb2d3859e7df55f3a0",
+      "size_bytes": 8151,
+      "brand_keys": [
+        "internlm"
+      ]
+    },
+    {
+      "file": "llamaindex-color.svg",
+      "local_path": "icons/llamaindex-color.svg",
+      "asset_id": "provider-icons:bulk-llamaindex-color",
+      "source_path": "provider-icons/icons/llamaindex-color.svg",
+      "git_blob_sha": "99be517874ead7ecc6ac99dbb110f0895b98a1b5",
+      "size_bytes": 1895,
+      "brand_keys": [
+        "llamaindex"
+      ]
+    },
+    {
+      "file": "luma-color.svg",
+      "local_path": "icons/luma-color.svg",
+      "asset_id": "provider-icons:bulk-luma-color",
+      "source_path": "provider-icons/icons/luma-color.svg",
+      "git_blob_sha": "1c8a35e4a8ca4e3634a4de2677408caed65b6f8c",
+      "size_bytes": 1819,
+      "brand_keys": [
+        "luma"
+      ]
+    },
+    {
+      "file": "meta-color.svg",
+      "local_path": "icons/meta-color.svg",
+      "asset_id": "provider-icons:bulk-meta-color",
+      "source_path": "provider-icons/icons/meta-color.svg",
+      "git_blob_sha": "a8a8d94850914671505bdedd0eb36e4deaf6ff73",
+      "size_bytes": 6022,
+      "brand_keys": [
+        "llama"
+      ]
+    },
+    {
+      "file": "microsoft-color.svg",
+      "local_path": "icons/microsoft-color.svg",
+      "asset_id": "provider-icons:bulk-microsoft-color",
+      "source_path": "provider-icons/icons/microsoft-color.svg",
+      "git_blob_sha": "4d95a08eb0c9271b6a86b0927f51fee17a8acd40",
+      "size_bytes": 399,
+      "brand_keys": [
+        "microsoft"
+      ]
+    },
+    {
+      "file": "mistral-color.svg",
+      "local_path": "icons/mistral-color.svg",
+      "asset_id": "provider-icons:bulk-mistral-color",
+      "source_path": "provider-icons/icons/mistral-color.svg",
+      "git_blob_sha": "8e03e244bf1035d2d4ea81e1c226a4c8c4ebd3c4",
+      "size_bytes": 655,
+      "brand_keys": [
+        "mistral"
+      ]
+    },
+    {
+      "file": "nvidia-color.svg",
+      "local_path": "icons/nvidia-color.svg",
+      "asset_id": "provider-icons:bulk-nvidia-color",
+      "source_path": "provider-icons/icons/nvidia-color.svg",
+      "git_blob_sha": "a9683c2e00dda9d92ce91ead02aab068919c22cc",
+      "size_bytes": 1025,
+      "brand_keys": [
+        "nvidia"
+      ]
+    },
+    {
+      "file": "ollama.svg",
+      "local_path": "icons/ollama.svg",
+      "asset_id": "provider-icons:bulk-ollama",
+      "source_path": "provider-icons/icons/ollama.svg",
+      "git_blob_sha": "cc887e3dcfd2260c136e807a84909892dc139fc3",
+      "size_bytes": 3290,
+      "brand_keys": [
+        "ollama"
+      ]
+    },
+    {
+      "file": "openai.svg",
+      "local_path": "icons/openai.svg",
+      "asset_id": "provider-icons:bulk-openai",
+      "source_path": "provider-icons/icons/openai.svg",
+      "git_blob_sha": "78caf4fa20ffb0ae8ebefd74408871c11c1c7fd2",
+      "size_bytes": 1687,
+      "brand_keys": [
+        "openai"
+      ]
+    },
+    {
+      "file": "qwen-color.svg",
+      "local_path": "icons/qwen-color.svg",
+      "asset_id": "provider-icons:bulk-qwen-color",
+      "source_path": "provider-icons/icons/qwen-color.svg",
+      "git_blob_sha": "93d3311ac9caa6ab8d1887921922e0883daeec1c",
+      "size_bytes": 1016,
+      "brand_keys": [
+        "qwen"
+      ]
+    },
+    {
+      "file": "stability-color.svg",
+      "local_path": "icons/stability-color.svg",
+      "asset_id": "provider-icons:bulk-stability-color",
+      "source_path": "provider-icons/icons/stability-color.svg",
+      "git_blob_sha": "4ad0535dff861c937cc1bc68763c21049fdfc5ba",
+      "size_bytes": 992,
+      "brand_keys": [
+        "stability"
+      ]
+    },
+    {
+      "file": "tii-color.svg",
+      "local_path": "icons/tii-color.svg",
+      "asset_id": "provider-icons:bulk-tii-color",
+      "source_path": "provider-icons/icons/tii-color.svg",
+      "git_blob_sha": "6b42df210ca44e459aa4f01749be901e41021f26",
+      "size_bytes": 640,
+      "brand_keys": [
+        "tii"
+      ]
+    }
+  ],
+  "licensing": {
+    "status": "third_party_brand_assets",
+    "note": "Logos remain property of their respective owners. No blanket GPL-3.0, MIT or ISC license is asserted for third-party brand assets."
+  }
+}
