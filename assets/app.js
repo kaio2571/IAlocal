@@ -2553,6 +2553,7 @@ function setupModelStore(){
       const mode=document.createElement("span");mode.className="model-store-card-mode";
       const gpuMode=fit.executionMode==="gpu"||fit.executionMode==="GPU";
       mode.textContent="Processamento: "+(gpuMode?"GPU":req.cpuFallback?"CPU / GPU":"Não determinado");
+      mode.title="Quantização: "+(req.quantization||"não informada")+" · contexto-base "+(req.contextTokens||"não informado")+" tokens";
       specs.append(ramSpec,gpuSpec,mode);
       const compatibilityBox=document.createElement("div");compatibilityBox.className="model-store-card-compatibility";
       const badge=document.createElement("span");badge.className="model-store-card-status";
