@@ -33,8 +33,9 @@ import generation_guard
 import artifact_validator
 import gpu_power
 import model_organization
+import media_model_manager
 
-VERSION = "0.18.0"
+VERSION = "0.19.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -1776,6 +1777,18 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, ollama_setup_status())
             except Exception as exc:
                 self._json(500, {"error": "setup_status_failed", "message": type(exc).__name__})
+        elif route.startswith("/v1/models/media/downloads/"):
+            job_id = route.rsplit("/", 1)[-1]
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                manager = media_model_manager.MediaDownloadManager(ai_root, Path(__file__).resolve().parent)
+                self._json(200, manager.status(job_id))
+            except ValueError:
+                self._json(400, {"error": "invalid_media_job_id"})
+            except FileNotFoundError:
+                self._json(404, {"error": "media_download_not_found"})
+            except Exception as exc:
+                self._json(500, {"error": "media_download_status_failed", "message": type(exc).__name__})
         elif route == "/v1/settings/gpu":
             self._json(200, gpu_power.status())
         elif route == "/v1/runtime/capabilities":
@@ -1791,7 +1804,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/models/pull", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
+        if route not in {"/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1801,7 +1814,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/models/pull", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -1814,6 +1827,53 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid_request"})
             return
 
+
+        if route == "/v1/models/media/download":
+            category = payload.get("category")
+            model_id = payload.get("model_id")
+            token = payload.get("hf_token", "")
+            if not isinstance(category, str) or not isinstance(model_id, str) or not isinstance(token, str):
+                self._json(400, {"error": "invalid_media_download_request"})
+                return
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                manager = media_model_manager.MediaDownloadManager(ai_root, Path(__file__).resolve().parent)
+                result = manager.start(category, model_id, token)
+                self._json(200 if result.get("already_downloaded") or result.get("already_running") else 202, result)
+            except KeyError:
+                self._json(404, {"error": "media_model_not_supported"})
+            except ValueError:
+                self._json(400, {"error": "invalid_huggingface_token"})
+            except OSError as exc:
+                error = "insufficient_disk_space" if str(exc) == "insufficient_disk_space" else "media_download_storage_failed"
+                self._json(507 if error == "insufficient_disk_space" else 500, {"error": error})
+            except RuntimeError as exc:
+                allowed = {
+                    "media_downloader_not_installed", "huggingface_auth_required",
+                    "huggingface_repo_not_found", "huggingface_connection_failed",
+                    "huggingface_metadata_incomplete", "huggingface_inspection_failed",
+                    "media_model_size_out_of_policy", "media_download_start_failed",
+                }
+                error = str(exc) if str(exc) in allowed else "media_download_start_failed"
+                self._json(503 if error in {"media_downloader_not_installed", "huggingface_connection_failed"} else 409, {"error": error})
+            return
+
+        if route == "/v1/models/media/cancel":
+            job_id = payload.get("job_id")
+            if not isinstance(job_id, str):
+                self._json(400, {"error": "invalid_media_job_id"})
+                return
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                manager = media_model_manager.MediaDownloadManager(ai_root, Path(__file__).resolve().parent)
+                self._json(200, manager.cancel(job_id))
+            except ValueError:
+                self._json(400, {"error": "invalid_media_job_id"})
+            except FileNotFoundError:
+                self._json(404, {"error": "media_download_not_found"})
+            except Exception as exc:
+                self._json(500, {"error": "media_download_cancel_failed", "message": type(exc).__name__})
+            return
 
         if route == "/v1/speech":
             text = payload.get("text")
