@@ -345,6 +345,7 @@ def classify_huggingface(item: dict[str, Any]) -> tuple[str, list[str], list[str
 
 
 _ENCODER_MODEL_TYPES = frozenset({"bert", "roberta", "xlm-roberta", "distilbert"})
+_DECODER_MODEL_TYPES = frozenset({"llama", "mistral", "mixtral", "qwen2", "qwen3", "qwen3_moe", "gemma", "gemma2", "phi", "phi3", "deepseek_v2", "deepseek_v3"})
 _DTYPE_BYTES = {
     "F64": 8, "FLOAT64": 8, "FP64": 8, "DOUBLE": 8,
     "F32": 4, "FLOAT32": 4, "FP32": 4,
@@ -437,6 +438,46 @@ def _encoder_config_parameter_count(config: Any) -> int | None:
     return count if 0 < count <= 2_000_000_000_000 else None
 
 
+def _decoder_config_parameter_count(config: Any) -> int | None:
+    """Approximate dense decoder and MoE parameter counts from common public config fields."""
+    if not isinstance(config, dict):
+        return None
+    model_type = str(config.get("model_type") or "").casefold()
+    if model_type not in _DECODER_MODEL_TYPES:
+        return None
+    try:
+        hidden = int(config.get("hidden_size") or config.get("d_model") or 0)
+        layers = int(config.get("num_hidden_layers") or config.get("n_layer") or 0)
+        intermediate = int(config.get("intermediate_size") or config.get("ffn_dim") or 0)
+        vocab = int(config.get("vocab_size") or 0)
+        heads = int(config.get("num_attention_heads") or config.get("n_head") or 0)
+        kv_heads = int(config.get("num_key_value_heads") or config.get("num_kv_heads") or heads)
+        experts = int(config.get("num_local_experts") or config.get("num_experts") or 1)
+    except (TypeError, ValueError):
+        return None
+    if not (128 <= hidden <= 32768 and 1 <= layers <= 512
+            and hidden <= intermediate <= hidden * 32 and 100 <= vocab <= 10_000_000
+            and 1 <= heads <= 512 and 1 <= kv_heads <= heads
+            and heads <= 0 or hidden % heads == 0):
+        return None
+    if not 1 <= experts <= 256:
+        return None
+    head_dim = int(config.get("head_dim") or (hidden // heads))
+    if not 1 <= head_dim <= 1024:
+        return None
+    # Query and output projections are hidden×hidden; key/value projections
+    # use the potentially smaller grouped-query dimension.
+    attention = 2 * hidden * hidden + 2 * hidden * kv_heads * head_dim
+    gated = model_type in {"llama", "mistral", "mixtral", "qwen2", "qwen3", "qwen3_moe",
+                           "gemma", "gemma2", "deepseek_v2", "deepseek_v3"}
+    feed_forward = (3 if gated else 2) * hidden * intermediate * experts
+    norms_and_biases = 4 * hidden
+    embeddings = vocab * hidden
+    output_head = 0 if config.get("tie_word_embeddings") is True else vocab * hidden
+    total = embeddings + output_head + layers * (attention + feed_forward + norms_and_biases) + hidden
+    return int(total) if 0 < total <= 2_000_000_000_000 else None
+
+
 def _config_dtype_bytes(config: Any) -> float | None:
     if not isinstance(config, dict):
         return None
@@ -457,7 +498,7 @@ def _estimate_hardware_requirements(record: dict[str, Any]) -> dict[str, Any]:
     parameter_source = str(metadata.get("parameter_count_source") or "parameter_count")
     dtype_counts = metadata.get("parameter_dtype_counts") if isinstance(metadata.get("parameter_dtype_counts"), dict) else {}
     if not params:
-        params = _encoder_config_parameter_count(config)
+        params = _encoder_config_parameter_count(config) or _decoder_config_parameter_count(config)
         if params:
             parameter_source = "transformer_config_formula"
     if not params:
@@ -576,8 +617,8 @@ def _model_config_summary(config: Any) -> dict[str, Any]:
     if not isinstance(config, dict):
         return {}
     keys = (
-        "model_type", "architectures", "hidden_size", "intermediate_size",
-        "num_hidden_layers", "num_attention_heads", "num_key_value_heads",
+        "model_type", "architectures", "hidden_size", "d_model", "intermediate_size", "ffn_dim", "n_layer", "n_head",
+        "num_hidden_layers", "num_attention_heads", "num_key_value_heads", "num_kv_heads", "num_local_experts", "num_experts", "head_dim", "tie_word_embeddings",
         "num_kv_heads", "vocab_size", "max_position_embeddings",
         "type_vocab_size", "torch_dtype", "hidden_act", "num_parameters",
     )
@@ -596,7 +637,7 @@ def _hf_parameter_metadata(item: dict[str, Any], config: dict[str, Any]) -> tupl
         parsed = _positive_parameter_count(card.get(key))
         if parsed:
             return parsed, "huggingface_card_data", {}
-    estimated = _encoder_config_parameter_count(config)
+    estimated = _encoder_config_parameter_count(config) or _decoder_config_parameter_count(config)
     if estimated:
         return estimated, "transformer_config_formula", {}
     return None, "unknown", {}
