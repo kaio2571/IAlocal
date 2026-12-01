@@ -1,53 +1,31 @@
-# Proveniência dos ícones — pacote atualizado ezyZip.zip
+# Proveniência dos ícones do catálogo
 
-Fonte: arquivo fornecido pelo usuário `ezyZip.zip` (SHA-256 `8aab8864e45f8abe1cac6fac416981cbf4c3774f70d8777a3f35835e9babfccc`). O pacote contém 36 PNGs RGBA de 1024×1024 e README.
+## Política de identidade visual
 
-## Regra obrigatória de associação
+O catálogo usa somente marcas originais publicadas pelo próprio projeto/organização ou ativos locais previamente fornecidos pelo usuário. Não desenhar, gerar ou estilizar símbolos para imitar logotipos. Se não houver um ativo original verificável, o card mantém o monograma neutro existente.
 
-Um ícone só pode ser aplicado a um card quando o nome da marca identificado no PNG corresponde à marca do próprio card. Não associar por semelhança, fornecedor relacionado, empresa-mãe, runtime ou conveniência. Quando não houver card da mesma marca, o ativo permanece sem uso no catálogo. Cards sem correspondência usam monograma neutro.
+## Ativos locais fornecidos pelo usuário
 
-## Ativos integrados nesta revisão
+| Marca | Ativo | Proveniência |
+|---|---|---|
+| Qwen | `qwen.webp` | Derivado de `Qwen.png` do pacote fornecido pelo usuário |
+| Qwen TTS | `qwen-tts.webp` | Derivado de `Qwen_tts.png` do pacote fornecido pelo usuário |
+| DeepSeek | `deepseek.webp` | Derivado de `10 — DeepSeek.png` do pacote fornecido pelo usuário |
+| Black Forest Labs / FLUX | `black-forest-labs.webp` | Ativo do pacote anterior fornecido pelo usuário |
 
-| Card | Marca | Arquivo de origem | Ativo local |
-|---|---|---|---|
-| Modelos Qwen | Qwen | `Qwen.png` | `qwen.webp` |
-| Qwen3-TTS 0.6B | Qwen TTS | `Qwen_tts.png` | `qwen-tts.webp` |
-| Modelos DeepSeek | DeepSeek | `10 — DeepSeek.png` | `deepseek.webp` |
-| FLUX.1 Schnell / FLUX.1 Dev | Black Forest Labs | `16_Black_Forest_Labs.png` | `black-forest-labs.webp` (já existente) |
+## Ativos originais externos verificados
 
-Os três novos ativos foram convertidos para WebP transparente de 64×64 para uso nos cards; o conteúdo visual é derivado dos PNGs fornecidos. Qwen e Qwen TTS possuem chaves distintas para evitar que o símbolo de uma família seja reutilizado na outra.
+| Card | Fonte original |
+|---|---|
+| XTTS-v2 / Coqui | Logotipo Coqui publicado no repositório oficial `coqui-ai/TTS`, em `images/coqui-log-green-TTS.png` |
+| Fish Speech / Fish Audio | Avatar oficial da organização Fish Audio publicado pelo Hugging Face; é o identificador visual oficial da organização, não um logotipo redesenhado |
 
-## Ativos sem card correspondente nesta revisão
+Esses dois ativos são carregados diretamente das fontes originais, portanto dependem de conexão externa. Os ativos Qwen/DeepSeek/BFL continuam locais.
 
-OpenAI, Google Gemini, Anthropic/Claude, NVIDIA, Microsoft Copilot, Meta AI, Suno, Midjourney, Pika, Firefly, Cursor, Runway, BRIA, Udio, MiniMax, ACE-Step, ElevenLabs, AssemblyAI, Hugging Face, Docker, AMD Radeon, Ollama, ComfyUI, AUTOMATIC1111, PyTorch e Gradio permanecem sem associação quando não existe card da mesma marca/ferramenta nos catálogos de modelos atuais.
+## Sem logotipo original confirmado
 
-Piper, eSpeak NG, Kokoro, Coqui, F5-TTS, GPT-SoVITS, CosyVoice, Fish Audio, Gemma, Llama, Nomic, Stability AI, PixArt e Playground também não recebem ícones de marcas diferentes.
-
-## Renderização e fallback
-
-Os cards de modelos gerais e de mídia usam o mesmo renderizador de identidade visual. Ativos locais são carregados por chave exata; falhas de carregamento retornam ao monograma. Não há busca remota de logos.
+Piper, eSpeak NG, Kokoro, F5-TTS, GPT-SoVITS, CosyVoice, Stability AI, PixArt e Playground não recebem símbolos inventados. Enquanto não houver um arquivo oficial verificável, seus cards exibem as iniciais neutras.
 
 ## Integridade e licenças
 
-Os arquivos-fonte PNG não são alterados no pacote original. Os WebPs integrados são derivados locais otimizados. O ZIP não declara licença específica para as marcas; não atribuir GPL-3.0 ou outra licença de software aos logotipos. As marcas pertencem aos respectivos titulares.
-
-
-## Associação visual corrigida — catálogo especializado
-
-Os SVGs locais abaixo já existiam no repositório, mas não estavam registrados no carregador de marcas. A integração foi corrigida para usar as chaves exatas emitidas pelos cards:
-
-| Card / marca | Chave do catálogo | Ativo local |
-|---|---|---|
-| Piper TTS | `piper` | `piper.svg` |
-| eSpeak NG | `espeak` | `espeak.svg` |
-| Kokoro TTS | `kokoro` | `kokoro.svg` |
-| XTTS-v2 / Coqui | `coqui` | `coqui.svg` |
-| F5-TTS | `f5` | `f5.svg` |
-| GPT-SoVITS | `gpt-sovits` | `gpt-sovits.svg` |
-| CosyVoice 3 | `cosyvoice` | `cosyvoice.svg` |
-| Fish Speech S2 Pro | `fishaudio` | `fishaudio.svg` |
-| Stable Diffusion / Stability AI | `stability` | `stability.svg` |
-| PixArt | `pixart` | `pixart.svg` |
-| Playground | `playground` | `playground.svg` |
-
-O carregador observa a criação dinâmica dos cards e substitui o monograma pelo SVG local correspondente. Se a imagem falhar, o renderizador original mantém o fallback textual. Nenhum arquivo de imagem foi recriado ou associado a uma marca diferente.
+Os logotipos e avatares pertencem aos respectivos titulares. Esta documentação não atribui GPL-3.0 nem outra licença de software a marcas de terceiros. Os links externos apontam para fontes dos próprios projetos/organizações ou para o avatar de organização hospedado no Hugging Face.
