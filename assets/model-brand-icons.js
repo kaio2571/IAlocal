@@ -8,6 +8,7 @@
   if (!scriptUrl) return;
 
   const localAssets = {
+    gemma: new URL("./model-brands/google-gemini.webp", scriptUrl).href,
     bfl: new URL("./model-brands/black-forest-labs.webp", scriptUrl).href
   };
 

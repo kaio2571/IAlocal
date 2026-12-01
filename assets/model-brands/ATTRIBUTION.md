@@ -1,25 +1,10 @@
-# Model/provider marks used by the media catalog
+# Atribuição dos ícones do catálogo
 
-These marks identify upstream projects only; IAlocal is not affiliated with the providers. Assets are either loaded from the project's own published repository/site or replaced by a neutral text monogram where no dedicated, reusable mark was confirmed.
+Os cards exibem somente imagens locais derivadas do pacote `AI-Local-Icons-Transparent-v4.zip`.
 
-## Official upstream artwork
+- **Google / Gemma:** `google-gemini.webp`, derivado de `02_Google_Gemini.png`. É a arte Google Gemini do pacote, usada como identificador da marca Google, não como símbolo exclusivo Gemma.
+- **Black Forest Labs / FLUX:** `black-forest-labs.webp`, derivado de `16_Black_Forest_Labs.png`.
 
-- **Piper** — `https://github.com/rhasspy/piper/blob/master/etc/logo.svg` (upstream logo; displayed from the raw upstream URL; no local re-drawing).
-- **eSpeak NG** — `https://github.com/espeak-ng/espeak-ng/blob/master/android/icons/launcher.svg` (upstream application icon; project is GPL-3.0; logo remains served by upstream).
-- **Coqui / XTTS-v2** — `https://github.com/idiap/coqui-ai-TTS/blob/dev/images/coqui-log-green-TTS.png` (upstream Coqui TTS mark; displayed from raw repository asset).
-- **Qwen3-TTS** — `https://qianwen-res.oss-cn-beijing.aliyuncs.com/Qwen3-TTS-Repo/qwen3_tts_logo.png` (logo linked directly by the official Qwen3-TTS README).
-- **Fish Speech** — `https://github.com/fishaudio/fish-speech/blob/main/docs/assets/logo.svg` (upstream project mark; loaded directly from the project repository. Fish Audio materials have a separate Community License; do not infer model-weight permissions from the logo).
-- **PixArt** — `https://github.com/PixArt-alpha/PixArt-alpha/blob/master/asset/PixArt.svg` (upstream project artwork; repository license is Apache-2.0; logo is loaded directly from upstream).
-- **Black Forest Labs / FLUX** — `https://bfl.ai/brand/symbol-white.svg` (official BFL brand symbol; displayed from the publisher's brand site).
+Sem imagem identificada no pacote, o card exibe iniciais neutras. Símbolos não confirmados não são associados a marcas. Os SVGs legados não são usados pelos renderizadores do catálogo.
 
-## Neutral monograms (not provider logos)
-
-- **Kokoro** (`K`), **F5-TTS** (`F5`), **GPT-SoVITS** (`GS`) and **CosyVoice 3** (`CV`): no dedicated project logo was confirmed in the inspected official repository trees.
-- **Stable Diffusion / Stability AI** (`SD`) and **Playground v2.5** (`PG`): neutral catalog initials are used instead of reproducing a corporate mark without a clearly reusable official asset/permission.
-- If a future upstream release publishes dedicated artwork, add it only after source, exact asset path, revision, and usage conditions are audited.
-
-## Legacy local illustrations
-
-The former local mnemonic SVGs in this directory are no longer used by the TTS/image catalog. They are retained for compatibility/history and must not be described as official provider logos.
-
-All visible marks are used solely to identify the corresponding projects. No sponsorship, endorsement, or affiliation is implied.
+As marcas pertencem aos titulares. O ZIP não declara licença específica dos logotipos; este documento não lhes atribui GPL-3.0 nem outra licença de software. Uso identificativo, sem indicação de patrocínio ou afiliação.
