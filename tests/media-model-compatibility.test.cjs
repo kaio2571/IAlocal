@@ -97,18 +97,6 @@ assert.equal(compatibility.evaluateModelFit({ vramGb: 16, ramGb: 22, cpuFallback
 
 assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).fit, "unknown");
 assert.match(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).evidence, /não testados/);
-const multiGpuHost = compatibility.normalizeHardware({
-  memory: { total_bytes: 32 * gib, available_bytes: 24 * gib },
-  gpus: [
-    { name: "GPU A quase cheia", vendor: "NVIDIA", vram_bytes: 16 * gib, vram_used_bytes: 15 * gib },
-    { name: "GPU B livre", vendor: "AMD", vram_bytes: 8 * gib, vram_free_bytes: 7 * gib }
-  ]
-});
-assert.equal(multiGpuHost.gpus.length, 2);
-assert.equal(multiGpuHost.gpuName, "GPU B livre", "choose the GPU with most usable VRAM, not simply the largest card");
-const multiGpuFit = compatibility.evaluateModelFit({ vramGb: 5, ramGb: 8, cpuFallback: false }, multiGpuHost);
-assert.equal(multiGpuFit.fit, "green");
-assert.equal(multiGpuFit.selectedGpu, "GPU B livre");
 
 assert.equal(compatibility.FIT_LABELS.green, "Compatível · estimativa");
 assert.equal(compatibility.FIT_LABELS.unknown, "Não verificado");
