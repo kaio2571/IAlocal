@@ -25,18 +25,18 @@ assert.match(installer, /settings_store\.py/);
 assert.match(installer, /Agents\/ialocal-agent\/config/);
 assert.match(installer, /chmod 0700 "\$AGENT_ROOT\/config"/);
 assert.match(agent, /\/v1\/settings\/preferences/);
-assert.match(app, /const AUTO_INVENTORY_MAX_AGE_MS = 5 \\* 60 \\* 1000/);
-assert.match(app, /function startAutomaticInventoryScan\\(payload\\)/);
-assert.match(app, /function isInventoryFresh\\(payload,now=Date\\.now\\(\\)\\)/);
-assert.match(app, /scanComputer\\(\\{automatic:true,redirectToOverview:false\\}\\)/);
-assert.match(app, /if\\(inventoryScanPromise\\)return inventoryScanPromise/);
-assert.match(agent, /def collect_inventory\\(\\)/);
+assert.match(app, /const AUTO_INVENTORY_MAX_AGE_MS = 5 \* 60 \* 1000/);
+assert.match(app, /function startAutomaticInventoryScan\(payload\)/);
+assert.match(app, /function isInventoryFresh\(payload,now=Date\.now\(\)\)/);
+assert.match(app, /scanComputer\(\{automatic:true,redirectToOverview:false\}\)/);
+assert.match(app, /if\(inventoryScanPromise\)return inventoryScanPromise/);
+assert.match(agent, /def collect_inventory\(\)/);
 assert.match(agent, /"scope": "local-read-only"/);
 const freshnessStart = app.indexOf("function isInventoryFresh(");
-const freshnessEnd = app.indexOf("\\nasync function fetchAgentInventory", freshnessStart);
+const freshnessEnd = app.indexOf("\nasync function fetchAgentInventory", freshnessStart);
 assert.ok(freshnessStart >= 0 && freshnessEnd > freshnessStart, "the session freshness helper must exist");
 const isInventoryFresh = new Function("AUTO_INVENTORY_MAX_AGE_MS",
-  app.slice(freshnessStart, freshnessEnd) + "\\nreturn isInventoryFresh;"
+  app.slice(freshnessStart, freshnessEnd) + "\nreturn isInventoryFresh;"
 )(5 * 60 * 1000);
 const now = Date.now();
 assert.equal(isInventoryFresh({data:{},scanned_at:new Date(now - 2 * 60 * 1000).toISOString()}, now), true,
@@ -46,7 +46,6 @@ assert.equal(isInventoryFresh({data:{},scanned_at:new Date(now - 6 * 60 * 1000).
 assert.equal(isInventoryFresh(null, now), false, "a new session must trigger an automatic scan");
 assert.equal(isInventoryFresh({data:{},scanned_at:new Date(now + 60 * 1000).toISOString()}, now), false,
   "future-dated inventory must not be treated as fresh");
-
 
 const sharedPages = [
   "index.html",
