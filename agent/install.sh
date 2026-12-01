@@ -197,6 +197,70 @@ mkdir -p \
   "$AI_ROOT/Memory/AI-Memory" \
   "$AI_ROOT/Providers" || fail "Não foi possível criar a estrutura de diretórios."
 
+# Install the pinned Kokoro runtime in an isolated environment.
+# Model weights are intentionally not downloaded without a verified upstream
+# URL and checksum; an existing local model is reused without modification.
+log "Preparando o runtime Kokoro (MediaPipe TTS)."
+KOKORO_VENV="$SPEECH_ROOT/runtime/venv"
+KOKORO_PYTHON="$KOKORO_VENV/bin/python"
+KOKORO_MODEL="${IALOCAL_KOKORO_MODEL_PATH:-$SPEECH_ROOT/models/kokoro_int8_fp16.litertlm}"
+KOKORO_CACHE="$SPEECH_ROOT/cache"
+mkdir -p "$SPEECH_ROOT/app" "$SPEECH_ROOT/config" "$SPEECH_ROOT/models" "$SPEECH_ROOT/voices" "$SPEECH_ROOT/logs" "$SPEECH_ROOT/runtime" "$KOKORO_CACHE"
+python3 -m venv "$KOKORO_VENV" || fail "Não foi possível criar o ambiente Python isolado do Kokoro."
+"$KOKORO_PYTHON" -m pip install --disable-pip-version-check --no-input --only-binary=:all: "mediapipe==1.2.3" || fail "Não foi possível instalar MediaPipe TTS 1.2.3."
+TMP_TTS="$(mktemp "$SPEECH_ROOT/app/kokoro_server.XXXXXX")"
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/tts/kokoro_server.py?cache=$(date +%s)" -o "$TMP_TTS" || fail "Não foi possível baixar o servidor Kokoro."
+"$KOKORO_PYTHON" -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$TMP_TTS" || fail "O servidor Kokoro baixado não passou na validação sintática."
+install -m 0644 "$TMP_TTS" "$SPEECH_ROOT/app/kokoro_server.py"
+rm -f "$TMP_TTS"
+cat > "$SPEECH_ROOT/config/kokoro.env" <<EOF
+IALOCAL_KOKORO_MODEL=$KOKORO_MODEL
+IALOCAL_KOKORO_CACHE=$KOKORO_CACHE
+IALOCAL_KOKORO_VOICE=${IALOCAL_KOKORO_VOICE:-pf_dora}
+EOF
+chmod 0600 "$SPEECH_ROOT/config/kokoro.env"
+if [[ -f "$KOKORO_MODEL" ]]; then
+  cat > "$SERVICE_DIR/ialocal-kokoro-tts.service" <<EOF
+[Unit]
+Description=IAlocal Kokoro Portuguese Text-to-Speech
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=$KOKORO_PYTHON $SPEECH_ROOT/app/kokoro_server.py --model $KOKORO_MODEL --cache $KOKORO_CACHE --voice ${IALOCAL_KOKORO_VOICE:-pf_dora}
+Restart=on-failure
+RestartSec=4
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=MPLCONFIGDIR=$SPEECH_ROOT/runtime/matplotlib
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths="$KOKORO_CACHE" "$SPEECH_ROOT/models" "$SPEECH_ROOT/runtime"
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
+EOF
+  mkdir -p "$SPEECH_ROOT/runtime/matplotlib"
+  systemctl --user daemon-reload
+  systemctl --user enable ialocal-kokoro-tts.service
+  if curl --silent --fail --max-time 1 http://127.0.0.1:47654/health >/dev/null 2>&1; then
+    log "Kokoro já responde na porta 47654; processo existente preservado."
+  else
+    systemctl --user start ialocal-kokoro-tts.service || {
+      systemctl --user status ialocal-kokoro-tts.service --no-pager || true
+      journalctl --user -u ialocal-kokoro-tts.service -n 35 --no-pager || true
+      fail "O serviço Kokoro não iniciou."
+    }
+  fi
+else
+  log "Modelo Kokoro não encontrado em $KOKORO_MODEL. Runtime instalado; serviço não ativado. Defina IALOCAL_KOKORO_MODEL_PATH para um arquivo .litertlm válido e execute novamente o instalador."
+fi
+
 log "Instalando o IAlocal Agent."
 mkdir -p "$APP_DIR" "$SERVICE_DIR"
 TMP_AGENT="$(mktemp "$APP_DIR/agent.XXXXXX")"
