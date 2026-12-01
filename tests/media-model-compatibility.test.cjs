@@ -44,7 +44,7 @@ assert.ok(mediaStart >= 0 && mediaEnd > mediaStart, "media store renderer must e
 const mediaRenderer = app.slice(mediaStart, mediaEnd);
 assert.doesNotMatch(mediaRenderer, /Ver fonte oficial|media-model-source|target=_blank/);
 assert.match(mediaRenderer, /fit-/);
-assert.match(mediaRenderer, /model-brand-logo/);
+assert.match(mediaRenderer, /appendModelBrandVisual\(mark,item\.brand\)/);
 assert.match(mediaRenderer, /evaluateModelFit/);
 assert.match(mediaRenderer, /127\.0\.0\.1:47653\/v1\/hardware/);
 assert.match(mediaRenderer, /updateHardwareSummary/);
@@ -114,8 +114,11 @@ assert.equal(compatibility.evaluateModelFit({vramGb:16,ramGb:22,cpuFallback:fals
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
 assert.match(app, /MODEL_BRAND_MONOGRAMS/);
-assert.match(app, /raw\.githubusercontent\.com\/rhasspy\/piper/);
-assert.match(app, /raw\.githubusercontent\.com\/fishaudio\/fish-speech/);
+const brandMapStart = app.indexOf("const MODEL_BRAND_ICONS=");
+const brandMapEnd = app.indexOf("const MODEL_BRAND_MONOGRAMS=", brandMapStart);
+const brandMap = app.slice(brandMapStart, brandMapEnd);
+assert.ok(brandMapStart >= 0 && brandMapEnd > brandMapStart);
+assert.doesNotMatch(brandMap, /https?:/);
 assert.match(app, /IAlocalMediaCompatibility/);
 assert.match(app, /function setupLibrary\(/);
 assert.match(app, /indexedDB\.open\(GENERATED_LIBRARY_DB,1\)/);
