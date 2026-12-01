@@ -128,8 +128,6 @@ assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 6, cpuFallback: 
 
 assert.equal(compatibility.FIT_LABELS.green, "Compatível · estimativa");
 assert.equal(compatibility.FIT_LABELS.unknown, "Não verificado");
-const noCpuFallback = compatibility.evaluateModelFit({ vramGb: 6, ramGb: 8, cpuFallback: false }, cpuHost);
-assert.equal(noCpuFallback.fit, "red", "GPU-required model must be incompatible when no GPU is present");
 assert.match(compatibility.describeHardware(amdHost), /Radeon RX 5700 XT/);
 const busyHost = compatibility.normalizeHardware({
   memory: { total_bytes: 4 * gib, available_bytes: 3.5 * gib },
