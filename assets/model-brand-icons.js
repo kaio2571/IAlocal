@@ -8,31 +8,32 @@
   const providerIconFiles = {
     openai: "openai.svg",
     anthropic: "anthropic.svg",
-    google: "google.svg",
-    microsoft: "microsoft.svg",
-    mistral: "mistral.svg",
-    nvidia: "nvidia.svg",
+    google: "google-color.svg",
+    microsoft: "microsoft-color.svg",
+    mistral: "mistral-color.svg",
+    nvidia: "nvidia-color.svg",
     ibm: "ibm.svg",
-    tii: "tii.svg",
+    tii: "tii-color.svg",
     baai: "baai.svg",
-    internlm: "internlm.svg",
-    cohere: "cohere.svg",
+    internlm: "internlm-color.svg",
+    cohere: "cohere-color.svg",
     apple: "apple.svg",
-    qwen: "qwen.svg",
-    gemma: "gemma.svg",
-    llama: "meta.svg",
-    deepseek: "deepseek.svg",
-    coqui: "coqui.svg",
+    qwen: "qwen-color.svg",
+    gemma: "gemma-color.svg",
+    llama: "meta-color.svg",
+    deepseek: "deepseek-color.svg",
+    coqui: "coqui-color.svg",
     fishaudio: "fishaudio.svg",
-    stability: "stability.svg",
-    luma: "luma.svg",
-    azureai: "azureai.svg",
+    stability: "stability-color.svg",
+    luma: "luma-color.svg",
+    azureai: "azureai-color.svg",
     bfl: "bfl.svg",
     ollama: "ollama.svg",
     lmstudio: "lmstudio.svg",
-    huggingface: "huggingface.svg",
-    perplexity: "perplexity.svg"
+    huggingface: "huggingface-color.svg",
+    perplexity: "perplexity-color.svg"
   };
+  const monochromeProviders = new Set(["openai","anthropic","ibm","baai","apple","fishaudio","bfl","ollama","lmstudio"]);
 
   const legacyAssets = {
     qwen: "qwen.webp",
@@ -81,6 +82,7 @@
       mark.replaceChildren(logo);
     }
 
+    logo.style.filter = monochromeProviders.has(brand) ? "brightness(0) invert(1)" : "";
     if (logo.dataset.localBrandAsset === brand) return;
     logo.dataset.localBrandAsset = brand;
     let sourceIndex = 0;
