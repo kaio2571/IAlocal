@@ -374,6 +374,32 @@ async function fetchAgentInventory(){
     return await response.json();
   }finally{clearTimeout(timer);}
 }
+async function ensureMediaAgentVersion(){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),3500);
+  try{
+    const response=await fetch("http://127.0.0.1:47653/health",{
+      method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+      headers:{"X-IAlocal-Client":"web-v1"},
+      targetAddressSpace:"loopback",signal:controller.signal
+    });
+    if(!response.ok)throw new Error("Não foi possível verificar a versão do IAlocal Agent.");
+    const data=await response.json();
+    const current=String(data.version||"0").split(".").map(part=>Number(part)||0);
+    const required=[0,24,1];
+    const older=required.some((value,index)=>{
+      for(let i=0;i<index;i++){if(current[i]!==required[i])return current[i]<required[i];}
+      return (current[index]||0)<value;
+    });
+    if(older)throw new Error("Atualize o IAlocal Agent para a versão 0.24.1 ou superior antes de baixar estes pacotes. A versão antiga não aplica a seleção segura de arquivos.");
+    return data;
+  }catch(error){
+    if(error.name==="AbortError")throw new Error("O IAlocal Agent não respondeu à verificação de versão. Inicie ou atualize o Agent e tente novamente.");
+    throw error;
+  }finally{
+    clearTimeout(timer);
+  }
+}
 async function inspectApi(service){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),1800);
   try{
@@ -3326,9 +3352,11 @@ else if(job.status==="cancelled"){setDownloadNotice("Download cancelado. Os arqu
 async function startDownload(item,category,button){
 if(!item.downloadId||button.disabled)return;
 if(downloadsAccordion)downloadsAccordion.open=true;
-button.disabled=true;button.textContent="Consultando repositório…";
-setDownloadNotice("Consultando tamanho, revisão e espaço livre antes de iniciar o download.");
+button.disabled=true;button.textContent="Verificando Agent…";
+setDownloadNotice("Verificando a versão do Agent e os arquivos selecionados antes de iniciar o download.");
 try{
+await ensureMediaAgentVersion();
+button.textContent="Consultando repositório…";
 const token=String(tokenInput?.value||"").trim();
 const response=await fetch(downloadUrl,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
 headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
@@ -3429,7 +3457,7 @@ const meta=el("modelDetailMetadata");meta.replaceChildren();[["Desenvolvedor",it
 const button=el("modelDetailDownload"),info=el("modelDetailDownloadInfo"),token=el("modelDetailToken");button.disabled=false;button.onclick=null;button.textContent=kind==="ollama"?"Instalar no Ollama":kind==="media"?"Baixar modelo":"Baixar arquivo oficial";
 if(kind==="universal"){try{const u=new URL(item.direct_download_url||"");if(u.protocol==="https:"&&u.hostname==="huggingface.co"&&u.pathname.includes("/resolve/")){button.onclick=()=>window.open(u.href,"_blank","noopener");info.textContent="Arquivo individual: "+(item.direct_download_filename||"nome não informado")+". Modelos fragmentados podem exigir arquivos adicionais.";}else throw Error();}catch{button.disabled=true;info.textContent="Download direto não disponível para este registro.";}}
 else if(kind==="ollama"){button.onclick=async()=>{button.disabled=true;button.textContent="Solicitando ao Ollama…";try{const r=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({model:item.name})});let data={};try{data=await r.json();}catch{}if(!r.ok)throw Error(data.error||"Falha ao iniciar instalação");button.textContent="Instalação iniciada";info.textContent="Solicitação aceita pelo agente. Acompanhe o progresso na Loja.";}catch(e){button.disabled=false;button.textContent="Tentar novamente";info.textContent=e.message||"Falha ao instalar";}};info.textContent="Instalação executada pelo Ollama local; acompanhe o progresso na Loja.";}
-else if(kind==="media"){button.disabled=!item.downloadId;info.textContent=item.downloadId?"Arquivos: "+(item.downloadSizeLabel||"tamanho verificado antes do início")+". "+(item.installationNote||"O download registra os pesos no workspace, mas não ativa o executor."):" "+(item.downloadDisabledReason||"Download automático indisponível.");button.onclick=async()=>{button.disabled=true;button.textContent="Preparando download…";try{const r=await fetch("http://127.0.0.1:47653/v1/models/media/download",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({category,model_id:item.downloadId,hf_token:String(token?.value||"").trim()})});const data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao iniciar download");button.textContent=data.already_downloaded?"Já baixado":"Download iniciado";info.textContent=data.target||"Acompanhe a transferência na seção Downloads especializados da Loja.";}catch(e){button.disabled=false;button.textContent="Tentar novamente";info.textContent=e.message||"Falha ao iniciar download";}};}
+else if(kind==="media"){button.disabled=!item.downloadId;info.textContent=item.downloadId?"Arquivos: "+(item.downloadSizeLabel||"tamanho verificado antes do início")+". "+(item.installationNote||"O download registra os pesos no workspace, mas não ativa o executor."):" "+(item.downloadDisabledReason||"Download automático indisponível.");button.onclick=async()=>{button.disabled=true;button.textContent="Verificando Agent…";try{await ensureMediaAgentVersion();button.textContent="Preparando download…";const r=await fetch("http://127.0.0.1:47653/v1/models/media/download",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({category,model_id:item.downloadId,hf_token:String(token?.value||"").trim()})});const data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao iniciar download");button.textContent=data.already_downloaded?"Já baixado":"Download iniciado";info.textContent=data.target||"Acompanhe a transferência na seção Downloads especializados da Loja.";}catch(e){button.disabled=false;button.textContent="Tentar novamente";info.textContent=e.message||"Falha ao iniciar download";}};}
 }
 async function load(){if(!id){notice.textContent="Identificador do modelo ausente. Volte à Loja e selecione um card.";return;}try{
 if(kind==="ollama"){const item=MODEL_STORE_CATALOG.find(v=>v.name===id);if(!item)throw Error("Modelo não encontrado no catálogo local.");render(item);}
