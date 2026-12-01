@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.18.0 oferece suporte a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.19.0 oferece suporte a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -34,13 +34,35 @@ O instalador:
 
 Por padrão, o workspace fica em `/mnt/AILocal/AI` quando `/mnt/AILocal` existe e permite escrita; caso contrário, usa `$XDG_DATA_HOME/ialocal/AI` (normalmente `~/.local/share/ialocal/AI`). É possível escolher outro caminho absoluto com `IALOCAL_AI_ROOT=/caminho` antes do comando de instalação.
 
-A árvore inclui `Agents/<id>/{app,config,state,logs,runtime}` para isolamento por agente, além de `Backups`, `Caches/HuggingFace`, `Catalog`, `Datasets`, `Embeddings`, `Environments`, `Executors/Ollama/{models,config,logs}`, `FineTuning`, `Logs`, `Memory/AI-Memory` e `Providers`.
+A árvore inclui `Agents/<id>/{app,config,state,logs,runtime}` para isolamento por agente, além de `Backups`, `Caches/HuggingFace`, `Catalog`, `Datasets`, `Embeddings`, `Environments`, `Executors/Ollama/{models,config,logs}`, `Executors/TTS/`, `Executors/Image/`, `Models/Downloads/{TTS,Image}`, `Models/Registry/{TTS,Image}`, `Environments/{TTS,Image,MediaDownloader}`, `Caches/PyTorch`, `FineTuning`, `Logs`, `Memory/AI-Memory` e `Providers`.
 
 **Os pesos continuam sob controle do Ollama** em seu armazenamento compartilhado e content-addressed. `Providers/` contém apenas identidade e metadados por fabricante/família/modelo; não duplica os arquivos grandes. Modelos instalados posteriormente pela Loja também recebem seu registro automaticamente. Nenhum peso ou arquivo existente é movido ou apagado pelo instalador.
 
 A criação do serviço do usuário e a instalação do agente não exigem root. A instalação oficial do Ollama pode solicitar autorização administrativa. O instalador nunca encerra um processo Ollama iniciado manualmente.
 
 Depois abra a página **Configuração** do site para conferir os serviços. O navegador pode solicitar permissão de acesso à rede local/loopback.
+
+## Downloads de modelos especializados
+
+A versão 0.19.0 adiciona downloads de snapshots Hugging Face para os modelos explicitamente allowlisted na Loja. O instalador prepara o ambiente isolado `Environments/MediaDownloader`; o agente não instala as dependências de inferência de TTS ou imagem nesse ambiente.
+
+- Pesos TTS: `Models/Downloads/TTS/<modelo>/`
+- Pesos de imagem: `Models/Downloads/Image/<modelo>/`
+- Recibos de download: `Models/Registry/TTS/` e `Models/Registry/Image/`
+- Cache Hub: `Caches/HuggingFace/`
+- Estado e logs dos trabalhos: `Catalog/media-downloads/`
+
+O agente consulta a revisão e o tamanho publicados antes de iniciar, exige espaço livre adicional, limita cada snapshot a 100 GiB e permite no máximo dois downloads simultâneos. A revisão fica fixada durante o trabalho. Os arquivos parciais não são apagados após interrupção; uma nova tentativa usa o cache local do Hugging Face para reutilizar o que já foi obtido. O estado persistido não inclui o token.
+
+O token Hugging Face é opcional e só é necessário para repositórios gated ou privados aos quais o usuário já tenha acesso. O agente não aceita URLs livres: a interface envia apenas um identificador de modelo que precisa existir no manifesto interno. Piper e eSpeak NG permanecem com links para suas fontes porque Piper requer a seleção de uma voz/idioma e eSpeak NG é software de sistema, não um snapshot de pesos.
+
+**Download não é instalação nem ativação.** O snapshot fica na pasta de staging e recebe um recibo com `activated: false`. Dependências de runtime, adaptação para AMD/Vulkan, compatibilidade de hardware e ativação no executor são etapas separadas e ainda não são executadas por este fluxo.
+
+Endpoints locais adicionais:
+- `GET /v1/models/media/downloads` — lista os trabalhos recentes.
+- `GET /v1/models/media/downloads/<job_id>` — consulta progresso/estado.
+- `POST /v1/models/media/download` — inicia um download allowlisted.
+- `POST /v1/models/media/cancel` — cancela um trabalho.
 
 ## API local
 

@@ -18,11 +18,20 @@ assert.match(app, /setupMediaModelCatalog/);
 assert.equal((app.match(/\{name:"(?:Piper TTS|eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g)||[]).length,9,"all nine TTS entries must exist");
 assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium)"/g)||[]).length,9,"all nine image entries must exist");
 assert.match(app, /Ver fonte oficial/);
+assert.match(app, /const downloadUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/download"/);
+assert.match(app, /const jobsUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/downloads"/);
+assert.match(app, /downloadId:"kokoro-82m"/);
+assert.match(app, /downloadId:"flux-1-dev"/);
+assert.match(store, /mediaDownloadToken/);
+assert.match(store, /mediaDownloadJobs/);
+assert.match(agent, /\/v1\/models\/media\/download/);
+assert.match(agent, /\/v1\/models\/media\/cancel/);
+
 assert.match(store, /ttsModelList/);
 assert.match(store, /imageModelList/);
 assert.match(store, /mediaModelSearch/);
-assert.match(store, /media-model-catalog-0\.19\.0/);
-assert.match(store, /não são instaláveis pelo fluxo Ollama/);
+assert.match(store, /media-model-downloads-0.20.0/);
+assert.match(store, /Os botões Baixar modelo transferem snapshots/);
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
 assert.match(app, /MODEL_FAMILY_BRANDS/);
@@ -32,7 +41,7 @@ for (const family of ["Qwen", "Gemma", "Llama", "DeepSeek", "Nomic"]) {
 }
 assert.match(app, /model-brand-logo/);
 assert.doesNotMatch(app, /MODEL_BRAND_LABELS/);
-assert.match(store, /media-model-catalog-0\.19\.0/);
+assert.match(store, /media-model-downloads-0.20.0/);
 assert.match(app, /fit:"green"/);
 assert.match(app, /fit:"yellow"/);
 assert.match(app, /fit:"red"/);

@@ -595,6 +595,45 @@ class HttpSecurityTests(unittest.TestCase):
         connection.close()
         return result
 
+    def test_media_download_route_uses_allowlisted_local_manager(self):
+        expected = {
+            "job_id": "a" * 32, "category": "tts", "model_id": "kokoro-82m",
+            "status": "running", "total_bytes": 1234,
+        }
+        with mock.patch.object(agent.media_model_manager, "MediaDownloadManager") as manager_class:
+            manager_class.return_value.start.return_value = expected
+            status, _, body = self.request("POST", "/v1/models/media/download", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"category": "tts", "model_id": "kokoro-82m", "hf_token": ""})
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body), expected)
+
+    def test_media_download_route_rejects_arbitrary_model_ids(self):
+        with mock.patch.object(agent.media_model_manager, "MediaDownloadManager") as manager_class:
+            manager_class.return_value.start.side_effect = KeyError("media_model_not_supported")
+            status, _, body = self.request("POST", "/v1/models/media/download", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"category": "image", "model_id": "../../outside", "hf_token": ""})
+        self.assertEqual(status, 404)
+        self.assertEqual(json.loads(body)["error"], "media_model_not_supported")
+
+    def test_media_download_list_is_local_and_requires_client_header(self):
+        with mock.patch.object(agent.media_model_manager, "MediaDownloadManager") as manager_class:
+            manager_class.return_value.list.return_value = {"jobs": []}
+            status, _, body = self.request("GET", "/v1/models/media/downloads", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"jobs": []})
+        denied, _, _ = self.request("GET", "/v1/models/media/downloads")
+        self.assertEqual(denied, 403)
+
     def test_speech_route_rejects_invalid_voice_before_upstream(self):
         status, _, body = self.request("POST", "/v1/speech", {
             "Host": f"{agent.HOST}:{self.port}",

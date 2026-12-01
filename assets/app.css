@@ -768,7 +768,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 @media(max-width:560px){.chat-speech-button{min-height:36px;padding:7px 11px}}
 
 
-/* Media model catalogs: metadata-only entries until dedicated executors are available. */
+/* Media catalog and safe local download manager. */
 .media-catalog-panel{margin-top:14px}
 .media-model-grid{margin-top:12px}
 .media-model-card{min-height:205px}
@@ -777,3 +777,32 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .media-model-source{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;margin-top:auto}
 .media-catalog-notice{margin-top:14px}
 @media(max-width:760px){.media-model-card{min-height:0}.media-model-card .model-store-meta{flex-direction:column}}
+
+.media-download-panel{margin-top:14px}
+.media-token-label{display:block;margin:10px 0 6px;color:#bbb;font-size:.65rem}
+#mediaDownloadToken{width:100%;max-width:520px}
+.media-download-panel .note{max-width:850px;margin:9px 0 12px}
+.media-download-jobs{display:grid;gap:9px;margin-top:12px}
+.media-download-job{min-width:0;padding:12px;border:1px solid #343434;border-radius:5px;background:#0b0b0b}
+.media-download-job-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.media-download-job-head strong{min-width:0;color:#eee;font-size:.68rem;overflow-wrap:anywhere}
+.media-download-job-status{flex:0 0 auto;color:#c7c7c7;font-size:.61rem}
+.media-download-job-status.success{color:#91d2a7}
+.media-download-job-status.error{color:#e49a9a}
+.media-download-track{margin-top:9px}
+.media-download-job-detail{margin:8px 0 0;color:#aaa;font-size:.62rem;line-height:1.5}
+.media-download-job-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+.media-download-job-path{min-width:0;color:#858585;font-size:.57rem;overflow-wrap:anywhere}
+.media-download-cancel{width:auto;min-height:28px;padding:0 9px;color:#ddd;font-size:.6rem}
+.media-download-cancel[hidden]{display:none}
+.media-model-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:auto}
+.media-model-actions .media-model-source{margin-top:0}
+.media-model-download-note{color:#aaa;font-size:.58rem;line-height:1.4}
+.media-model-download{font-family:inherit}
+@media(max-width:560px){
+  .media-download-job-head{align-items:flex-start;flex-direction:column;gap:5px}
+  .media-download-job-actions{align-items:flex-start;flex-direction:column}
+  .media-model-actions{align-items:stretch;flex-direction:column;width:100%}
+  .media-model-actions .model-store-install{width:100%}
+  #mediaDownloadToken{max-width:none}
+}

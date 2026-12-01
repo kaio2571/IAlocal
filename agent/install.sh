@@ -16,7 +16,7 @@ AGENT_FILE="$APP_DIR/ialocal_agent.py"
 
 log() { printf '\n[IAlocal] %s\n' "$*"; }
 fail() { printf '\n[ERRO] %s\n' "$*" >&2; exit 1; }
-EXPECTED_AGENT_VERSION="0.17.0"
+EXPECTED_AGENT_VERSION="0.19.0"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -185,7 +185,7 @@ python3 -c 'import ast,re,sys; source=open(sys.argv[1],encoding="utf-8").read();
 install -m 0644 "$TMP_AGENT" "$AGENT_FILE"
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/dependency_manager.py?cache=$(date +%s)" -o "$APP_DIR/dependency_manager.py"
 python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$APP_DIR/dependency_manager.py"
-for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py; do
+for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py media_model_manager.py; do
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$module?cache=$(date +%s)" -o "$APP_DIR/$module"
   python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$APP_DIR/$module"
 done
@@ -197,6 +197,15 @@ if [[ "$MODEL_DIR" == /* && "$MODEL_DIR" != "gerenciado pelo sistema" && "$MODEL
 else
   python3 "$APP_DIR/model_organization.py" --root "$AI_ROOT" --seed-ollama || log "Aviso: não foi possível catalogar todos os modelos existentes."
 fi
+
+# Keep the Hugging Face downloader isolated from the agent and system Python.
+MEDIA_DOWNLOADER_ENV="$AI_ROOT/Environments/MediaDownloader"
+if [[ ! -x "$MEDIA_DOWNLOADER_ENV/bin/python" ]] || ! "$MEDIA_DOWNLOADER_ENV/bin/python" -c 'import huggingface_hub' >/dev/null 2>&1; then
+  log "Preparando o ambiente isolado de download de modelos especializados."
+  python3 -m venv "$MEDIA_DOWNLOADER_ENV" || fail "Não foi possível criar o ambiente isolado do downloader."
+  "$MEDIA_DOWNLOADER_ENV/bin/python" -m pip install --disable-pip-version-check --no-warn-script-location "huggingface_hub>=0.34,<2" || fail "Não foi possível instalar huggingface_hub no ambiente isolado."
+fi
+"$MEDIA_DOWNLOADER_ENV/bin/python" -c 'import huggingface_hub; print("huggingface_hub", huggingface_hub.__version__)' || fail "O ambiente isolado do downloader não passou na verificação."
 
 OLLAMA_AGENT_ENV=""
 if [[ "$MODEL_DIR" == /* ]]; then
@@ -225,7 +234,7 @@ LogsDirectory=ialocal-agent
 LogsDirectoryMode=0700
 RuntimeDirectory=ialocal-agent
 RuntimeDirectoryMode=0700
-ReadWritePaths="$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
+ReadWritePaths="$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Models" "$AI_ROOT/Caches/HuggingFace" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

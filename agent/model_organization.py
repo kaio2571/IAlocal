@@ -21,19 +21,39 @@ from typing import Any
 LAYOUT = (
     "Backups",
     "Caches/HuggingFace",
+    "Caches/PyTorch",
     "Catalog",
     "Datasets",
     "Embeddings",
     "Environments",
+    "Environments/TTS",
+    "Environments/Image",
+    "Environments/MediaDownloader",
     "Executors/Ollama/models",
     "Executors/Ollama/config",
     "Executors/Ollama/logs",
+    "Executors/TTS/Piper",
+    "Executors/TTS/eSpeak-NG",
+    "Executors/TTS/Kokoro",
+    "Executors/TTS/Coqui-XTTS",
+    "Executors/TTS/F5-TTS",
+    "Executors/TTS/GPT-SoVITS",
+    "Executors/TTS/Qwen3-TTS",
+    "Executors/TTS/CosyVoice",
+    "Executors/TTS/Fish-Speech",
+    "Executors/Image/Diffusers",
+    "Executors/Image/ComfyUI",
+    "Executors/Image/ONNX",
     "FineTuning",
     "Logs",
     "Memory/AI-Memory",
     "Models/Downloads",
+    "Models/Downloads/TTS",
+    "Models/Downloads/Image",
     "Models/Installers",
     "Models/Registry",
+    "Models/Registry/TTS",
+    "Models/Registry/Image",
     "Providers",
 )
 
@@ -117,9 +137,12 @@ def create_layout(root: Path) -> list[Path]:
             "IAlocal AI workspace\n"
             "Providers/: provider/family/model metadata; model weights are not stored here.\n"
             "Models/Installers/: installer definitions and installation tooling; no model weights.\n"
-            "Models/Downloads/: staging area for downloads before validation/import.\n"
-            "Models/Registry/: model registry metadata; Catalog/ remains the compatibility catalog.\n"
+            "Models/Downloads/TTS/ and Models/Downloads/Image/: separate staging areas for media model downloads.\n"
+            "Models/Registry/TTS/ and Models/Registry/Image/: specialized model metadata; Catalog/ remains the compatibility catalog.\n"
             "Executors/Ollama/models/: Ollama's shared content-addressed weight store.\n"
+            "Executors/TTS/ and Executors/Image/: isolated engine/backend runtime boundaries; layout creation does not install models.\n"
+            "Environments/TTS/ and Environments/Image/: dedicated environments; media dependencies stay separate from the agent interpreter.\n"
+            "Environments/MediaDownloader/: isolated Hugging Face client used only to inspect and download approved model snapshots.\n"
             "Caches/, Datasets/, Embeddings/, Environments/, FineTuning/, Memory/, Logs/ and Backups/: dedicated resources.\n"
             "Existing model files are never moved by the installer.\n",
             encoding="utf-8",
