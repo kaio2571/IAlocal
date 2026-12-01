@@ -347,6 +347,19 @@ class MediaDownloadManager:
                 _write_json(registry, receipt)
         return state
 
+    def list(self) -> dict[str, Any]:
+        jobs: list[dict[str, Any]] = []
+        self.jobs_dir.mkdir(parents=True, exist_ok=True)
+        for path in sorted(self.jobs_dir.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True)[:30]:
+            job_id = path.stem
+            if not JOB_ID_RE.fullmatch(job_id):
+                continue
+            try:
+                jobs.append(self.status(job_id))
+            except (OSError, ValueError, RuntimeError):
+                continue
+        return {"jobs": jobs}
+
     def cancel(self, job_id: str) -> dict[str, Any]:
         path = self._state_path(job_id)
         if not path.is_file():
