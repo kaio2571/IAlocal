@@ -28,6 +28,7 @@ LAYOUT = (
     "Environments",
     "Environments/TTS",
     "Environments/Image",
+    "Environments/MediaDownloader",
     "Executors/Ollama/models",
     "Executors/Ollama/config",
     "Executors/Ollama/logs",
