@@ -44,6 +44,8 @@ assert.match(mediaRenderer, /model-brand-logo/);
 assert.match(mediaRenderer, /evaluateModelFit/);
 assert.match(mediaRenderer, /fetchAgentInventory\(\)/);
 assert.match(mediaRenderer, /updateHardwareSummary/);
+assert.match(mediaRenderer, /normalizeHardware\(null\)/);
+assert.doesNotMatch(mediaRenderer, /getInventory\(\)/, "media fit must not use stale session inventory");
 
 const catalogStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
 const catalogEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", catalogStart);
