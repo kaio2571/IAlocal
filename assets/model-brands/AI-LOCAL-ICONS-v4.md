@@ -12,6 +12,8 @@ O catálogo usa somente marcas originais publicadas pelo próprio projeto/organi
 | Qwen TTS | `qwen-tts.webp` | Derivado de `Qwen_tts.png` do pacote fornecido pelo usuário; chave exclusiva para Qwen3-TTS 0.6B |
 | DeepSeek | `deepseek.webp` | Derivado de `10 — DeepSeek.png` do pacote fornecido pelo usuário; reservado aos cards DeepSeek |
 | Black Forest Labs / FLUX | `black-forest-labs.webp` | Ativo do pacote anterior fornecido pelo usuário |
+| Stability AI / Stable Diffusion | `stability.webp` | Logo enviado pelo usuário nesta atualização |
+| PixArt | `pixart.webp` | Logo enviado pelo usuário nesta atualização |
 
 ## Ativos originais externos verificados
 
@@ -24,7 +26,7 @@ Esses dois ativos são carregados diretamente das fontes originais, portanto dep
 
 ## Sem logotipo original confirmado
 
-Piper, eSpeak NG, Kokoro, F5-TTS, GPT-SoVITS, CosyVoice, Stability AI, PixArt e Playground não recebem símbolos inventados. Enquanto não houver um arquivo oficial verificável, seus cards exibem as iniciais neutras.
+Piper, eSpeak NG, Kokoro, F5-TTS, GPT-SoVITS, CosyVoice e Playground permanecem com iniciais neutras enquanto não houver um ativo original confirmado. Stability AI / Stable Diffusion e PixArt agora usam os arquivos de logo fornecidos pelo usuário.
 
 ## Integridade e licenças
 

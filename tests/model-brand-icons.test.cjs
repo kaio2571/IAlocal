@@ -20,7 +20,9 @@ for (const [brand, file] of Object.entries({
   qwen: "qwen.webp",
   "qwen-tts": "qwen-tts.webp",
   deepseek: "deepseek.webp",
-  bfl: "black-forest-labs.webp"
+  bfl: "black-forest-labs.webp",
+  stability: "stability.webp",
+  pixart: "pixart.webp"
 })) {
   assert.equal(iconMap[brand], "../assets/model-brands/" + file,
     brand + " must map to its own supplied brand asset");
@@ -43,8 +45,12 @@ assert.ok(script.includes('qwen: new URL("./model-brands/qwen.webp"'));
 assert.ok(script.includes('"qwen-tts": new URL("./model-brands/qwen-tts.webp"'));
 assert.ok(script.includes('deepseek: new URL("./model-brands/deepseek.webp"'));
 assert.ok(script.includes('bfl: new URL("./model-brands/black-forest-labs.webp"'));
+assert.ok(script.includes('stability: new URL("./model-brands/stability.webp"'));
+assert.ok(script.includes('pixart: new URL("./model-brands/pixart.webp"'));
 assert.match(docs, /Qwen3-TTS/);
 assert.match(docs, /DeepSeek/);
 assert.match(attribution, /Qwen TTS/);
+assert.match(attribution, /Stability AI/);
+assert.match(attribution, /PixArt/);
 assert.match(docs, /não associar por semelhança/i);
 console.log("Exact brand-to-card icon mapping tests passed.");
