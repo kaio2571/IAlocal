@@ -2658,11 +2658,13 @@ const started=await request("/scan",{method:"POST",headers:{"Content-Type":"appl
 if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
 else setStatus("Extração iniciada. O catálogo será atualizado em segundo plano; os pesos dos modelos não serão baixados.");
 let current;
-do{
+while(true){
 await new Promise(resolve=>window.setTimeout(resolve,2500));
 current=await refreshStatus();
-if(current?.active_job)setStatus("Extraindo metadados… os registros são persistidos a cada página. "+(current.models||0).toLocaleString("pt-BR")+" modelos já disponíveis.");
-}while(current?.active_job);
+if(!current)continue;
+if(!current.active_job)break;
+setStatus("Extraindo metadados… os registros são persistidos a cada página. "+(current.models||0).toLocaleString("pt-BR")+" modelos já disponíveis.");
+}
 await load(false);
 if(current?.last_job?.status==="partial")setStatus("Extração interrompida parcialmente. O checkpoint foi preservado para retomada.","warn");
 else if(current?.last_job?.status==="completed")setStatus("Extração concluída. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados.","success");
