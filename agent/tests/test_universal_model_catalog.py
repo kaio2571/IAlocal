@@ -9,6 +9,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import universal_model_catalog as catalog
 
 
+class RedirectSecurityTests(unittest.TestCase):
+    def test_redirect_handler_rejects_cross_host_redirect(self):
+        handler = catalog._SafeRedirectHandler()
+        request = catalog.urllib.request.Request("https://huggingface.co/api/models")
+        with self.assertRaisesRegex(ValueError, "catalog_redirect_rejected"):
+            handler.redirect_request(
+                request, None, 302, "Found", {}, "https://127.0.0.1/admin"
+            )
+
+    def test_redirect_handler_allows_same_host_same_path_https_redirect(self):
+        handler = catalog._SafeRedirectHandler()
+        request = catalog.urllib.request.Request("https://huggingface.co/api/models")
+        redirected = handler.redirect_request(
+            request, None, 302, "Found", {}, "https://huggingface.co/api/models?cursor=next"
+        )
+        self.assertEqual(redirected.full_url, "https://huggingface.co/api/models?cursor=next")
+
+
 class CatalogRecordTests(unittest.TestCase):
     def test_huggingface_record_extracts_description_license_and_formats(self):
         record = catalog._hf_record({
