@@ -8,6 +8,7 @@ const root = path.join(__dirname, "..");
 const compatibility = require("../assets/media-model-compatibility.js");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
+const mediaManager = fs.readFileSync(path.join(root, "agent", "media_model_manager.py"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8");
 
@@ -16,8 +17,18 @@ assert.match(app, /function setupModelStore\(/);
 assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
-assert.equal((app.match(/\{name:"(?:Piper TTS|eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g) || []).length, 9);
-assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium)"/g) || []).length, 9);
+assert.ok(app.includes('name:"Piper TTS · Cadu pt-BR"'), "Piper must expose a selectable Brazilian voice package");
+assert.equal((app.match(/\{name:"(?:eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g) || []).length, 8);
+assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|DreamShaper 8 LCM|Realistic Vision V6\.0|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium)"/g) || []).length, 11);
+for (const model of ["qwen2.5-coder:3b", "starcoder2:3b", "deepseek-coder:1.3b"]) {
+  assert.ok(app.includes('name:"' + model + '"'), model + " must be available in the Ollama coding catalog");
+}
+assert.match(mediaManager, /"piper-cadu-medium":/);
+assert.match(mediaManager, /"kokoro-82m":/);
+assert.match(mediaManager, /"dreamshaper-8-lcm":/);
+assert.match(mediaManager, /"realistic-vision-v6":/);
+assert.match(mediaManager, /"allow_patterns": \[/);
+assert.match(mediaManager, /"sources": \[/);
 assert.match(app, /const downloadUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/download"/);
 assert.match(app, /const jobsUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/downloads"/);
 assert.match(app, /downloadId:"kokoro-82m"/);
@@ -63,7 +74,12 @@ for (const category of ["tts", "image"]) {
   }
 }
 assert.equal(catalog.tts.length, 9);
-assert.equal(catalog.image.length, 9);
+assert.equal(catalog.image.length, 11);
+assert.equal(catalog.tts.find(item => item.downloadId === "kokoro-82m").downloadSizeLabel,
+  "≈ 135 MiB · GGUF Q8 + voz pf_dora");
+assert.equal(catalog.image.find(item => item.downloadId === "realistic-vision-v6").downloadSizeLabel,
+  "≈ 2,46 GB · fp16 + VAE");
+assert.ok(mediaRenderer.includes('spec("Download estimado"'));
 // Only verified user-supplied local brand assets are required to exist locally.
 // Projects without a verified official mark intentionally use the neutral monogram fallback.
 assert.ok(fs.existsSync(path.join(root, "assets", "model-brands", "black-forest-labs.svg")),
