@@ -12,6 +12,12 @@ const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8"
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
+assert.match(app, /function setupUniversalCatalog\(/);
+assert.match(app, /\/v1\/catalog\/scan/);
+assert.match(app, /\/v1\/catalog\/models/);
+assert.match(store, /universalCatalogScan/);
+assert.match(store, /universalCatalogList/);
+assert.match(store, /universalCatalogCategory/);
 assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
