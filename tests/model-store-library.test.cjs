@@ -22,9 +22,32 @@ assert.ok(app.includes('const base="http://127.0.0.1:47653/v1/catalog"'));
 assert.ok(app.includes('request("/scan"'));
 assert.ok(app.includes('request("/models?"'));
 assert.ok(store.includes('id="universalCatalogScan"'));
-const universalAccordionIndex = store.indexOf('id="universalCatalogAccordion"');
 const mediaNoticeIndex = store.indexOf('class="model-fit-guide media-catalog-notice"');
 const storeFooterIndex = store.indexOf("<footer>");
+const bottomAccordionsIndex = store.indexOf('class="store-bottom-accordions"');
+const ollamaAccordionIndex = store.indexOf('id="modelStoreCustomAccordion"');
+const specializedAccordionIndex = store.indexOf('id="mediaDownloadsAccordion"');
+const universalAccordionIndex = store.indexOf('id="universalCatalogAccordion"');
+assert.ok(bottomAccordionsIndex > mediaNoticeIndex && bottomAccordionsIndex < storeFooterIndex,
+  "the three advanced store panels must be grouped at the bottom");
+assert.ok(ollamaAccordionIndex < specializedAccordionIndex && specializedAccordionIndex < universalAccordionIndex,
+  "Ollama install, specialized downloads, and universal catalog must be grouped in that order");
+for (const id of ["modelStoreCustomAccordion", "mediaDownloadsAccordion", "universalCatalogAccordion"]) {
+  const index = store.indexOf('id="' + id + '"');
+  const tagStart = store.lastIndexOf("<details", index);
+  const tag = store.slice(tagStart, store.indexOf(">", tagStart));
+  assert.ok(tagStart >= 0 && !/\bopen(?:[ >])/.test(tag), id + " must start collapsed");
+}
+assert.ok(store.includes('id="modelStoreCustomForm"') && store.includes('id="modelPullProgress"'),
+  "moving the Ollama panel must preserve its form and progress controls");
+assert.ok(store.includes('id="mediaDownloadToken"') && store.includes('id="mediaDownloadJobs"'),
+  "moving specialized downloads must preserve token and transfer controls");
+assert.ok(app.includes("if(customAccordion)customAccordion.open=true"),
+  "starting an Ollama installation from the identifier form or quick catalog should reveal its progress panel");
+assert.ok(app.includes("if(downloadsAccordion)downloadsAccordion.open=true"),
+  "starting or recovering a specialized download should reveal its progress panel");
+assert.ok(app.includes("downloadsSummaryCount.textContent"),
+  "specialized download status should be reflected in its collapsed summary");
 assert.ok(universalAccordionIndex > mediaNoticeIndex && universalAccordionIndex < storeFooterIndex,
   "the universal catalog must appear after specialized catalogs at the bottom of the store");
 assert.ok(store.includes('<details id="universalCatalogAccordion"'),

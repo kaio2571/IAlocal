@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0">
+<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=store-bottom-accordions-0.2.0">
 </head><body data-page="store">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -17,19 +17,7 @@
 <main class="content">
 
 <div id="modelStoreNotice" class="page-status" role="status" aria-live="polite">Consultando o Ollama local…</div>
-<section class="panel model-store-custom">
-  <div class="panel-heading"><h2>Instalar por identificador</h2><span class="section-meta">Ollama Registry</span></div>
-  <p class="panel-description">Informe o identificador exato de um modelo publicado na biblioteca oficial do Ollama. O download será feito pelo runtime deste computador.</p>
-  <form id="modelStoreCustomForm" class="model-store-custom-form">
-    <input id="modelStoreCustomName" type="text" maxlength="192" placeholder="ex.: qwen3:4b ou org/model:tag" autocomplete="off" required>
-    <button class="primary" type="submit">Instalar modelo</button>
-  </form>
-  <div id="modelPullProgress" class="model-pull-progress" hidden>
-    <div class="model-pull-progress-top"><strong id="modelPullLabel">Preparando instalação…</strong><span>Ollama local</span></div>
-    <div class="model-pull-track"><span id="modelPullBar"></span></div>
-  </div>
-  <div class="model-store-footnote">A instalação ocupa espaço no diretório configurado em OLLAMA_MODELS. Verifique o tamanho e os requisitos do modelo antes de iniciar.</div>
-</section>
+
 <section class="model-fit-guide" aria-label="Legenda de compatibilidade">
   <div class="model-fit-guide-head"><strong>Compatibilidade com este computador</strong><span>Perfil de hardware local</span></div>
   <div class="model-fit-legend">
@@ -48,14 +36,7 @@
 
 
 <section class="panel media-catalog-search"><div class="panel-heading"><div><h2>Modelos especializados</h2><p class="panel-description">Compatibilidade recalculada com a RAM e a GPU detectadas neste computador.</p></div></div><div id="mediaHardwareProfile" class="media-hardware-profile" role="status" aria-live="polite">Consultando o hardware local…</div><label class="media-search-control"><span>Pesquisar modelos especializados</span><input id="mediaModelSearch" type="search" placeholder="Modelo, família ou capacidade…" autocomplete="off"></label></section>
-<section class="panel media-download-panel">
-<div class="panel-heading"><div><h2>Downloads especializados</h2><p class="panel-description">Baixe snapshots de modelos aprovados para o workspace local, sem instalar dependências de execução.</p></div><span class="section-meta">Hugging Face Hub</span></div>
-<label class="media-token-label" for="mediaDownloadToken">Token Hugging Face (opcional; necessário para repositórios gated)</label>
-<input id="mediaDownloadToken" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…">
-<p class="note">O token é enviado somente ao IAlocal Agent local durante a solicitação e não é salvo pelo IAlocal. Antes de baixar modelos gated, aceite os termos na página oficial do modelo. O download não ativa nem executa os pesos.</p>
-<div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">Os downloads ficam em Models/Downloads/TTS ou Models/Downloads/Image. Até 4 transferências paralelas por modelo; no máximo 2 downloads especializados simultâneos.</div>
-<div id="mediaDownloadJobs" class="media-download-jobs" aria-live="polite"></div>
-</section>
+
 <section class="panel media-catalog-panel">
 <div class="panel-heading"><div><h2>Catálogo de voz · TTS</h2><p class="panel-description">9 projetos de síntese de voz, organizados por complexidade e custo estimado.</p></div><span class="section-meta">9 opções</span></div>
 <div id="ttsModelList" class="model-store-grid media-model-grid"></div>
@@ -66,7 +47,53 @@
 </section>
 <div class="model-fit-guide media-catalog-notice"><div class="model-fit-guide-head"><strong>Instalação e compatibilidade</strong><span>Catálogo de referência</span></div><p class="model-fit-profile">Os botões Baixar modelo transferem snapshots dos repositórios Hugging Face autorizados para Models/Downloads/{TTS,Image}; o registro de download é gravado em Models/Registry. Isso não instala executores, bibliotecas de inferência ou ativa os pesos. Piper exige seleção de uma voz específica e eSpeak NG é distribuído como software, por isso não recebem botão de download de pesos. Revise as licenças e o tamanho antes de cada download. Os estados verde, amarelo e vermelho são estimativas calculadas com o snapshot de hardware atual e requisitos de referência de cada modelo. Não comprovam carregamento nem inferência; backend, driver, quantização, resolução e contexto precisam ser confirmados pelo executor.</p></div>
 
-<details id="universalCatalogAccordion" class="panel universal-catalog-panel universal-catalog-accordion" aria-labelledby="universalCatalogHeading">
+
+
+<div class="store-bottom-accordions" aria-label="Recursos adicionais da loja">
+<details id="modelStoreCustomAccordion" class="panel universal-catalog-accordion store-compact-accordion model-store-custom" aria-labelledby="modelStoreCustomHeading">
+  <summary class="universal-catalog-accordion-summary">
+    <div class="universal-catalog-summary-copy">
+      <div class="universal-catalog-summary-title"><h2 id="modelStoreCustomHeading">Instalar por identificador</h2><span class="section-meta">Ollama Registry</span></div>
+      <p>Instale diretamente um modelo do Ollama usando seu identificador e tag oficiais.</p>
+    </div>
+    <div class="universal-catalog-summary-side">
+      <span class="universal-catalog-summary-count">Instalação manual</span>
+      <span class="universal-catalog-chevron" aria-hidden="true">⌄</span>
+    </div>
+  </summary>
+  <div id="modelStoreCustomAccordionBody" class="universal-catalog-accordion-body">
+<p class="panel-description">Informe o identificador exato de um modelo publicado na biblioteca oficial do Ollama. O download será feito pelo runtime deste computador.</p>
+  <form id="modelStoreCustomForm" class="model-store-custom-form">
+    <input id="modelStoreCustomName" type="text" maxlength="192" placeholder="ex.: qwen3:4b ou org/model:tag" autocomplete="off" required>
+    <button class="primary" type="submit">Instalar modelo</button>
+  </form>
+  <div id="modelPullProgress" class="model-pull-progress" hidden>
+    <div class="model-pull-progress-top"><strong id="modelPullLabel">Preparando instalação…</strong><span>Ollama local</span></div>
+    <div class="model-pull-track"><span id="modelPullBar"></span></div>
+  </div>
+  <div class="model-store-footnote">A instalação ocupa espaço no diretório configurado em OLLAMA_MODELS. Verifique o tamanho e os requisitos do modelo antes de iniciar.</div>
+  </div>
+</details>
+<details id="mediaDownloadsAccordion" class="panel universal-catalog-accordion store-compact-accordion media-download-panel" aria-labelledby="mediaDownloadsHeading">
+  <summary class="universal-catalog-accordion-summary">
+    <div class="universal-catalog-summary-copy">
+      <div class="universal-catalog-summary-title"><h2 id="mediaDownloadsHeading">Downloads especializados</h2><span class="section-meta">Hugging Face Hub</span></div>
+      <p>Gerencie snapshots de modelos de voz e imagem transferidos para o workspace local.</p>
+    </div>
+    <div class="universal-catalog-summary-side">
+      <span id="mediaDownloadSummaryCount" class="universal-catalog-summary-count">Ver transferências</span>
+      <span class="universal-catalog-chevron" aria-hidden="true">⌄</span>
+    </div>
+  </summary>
+  <div id="mediaDownloadsAccordionBody" class="universal-catalog-accordion-body">
+<label class="media-token-label" for="mediaDownloadToken">Token Hugging Face (opcional; necessário para repositórios gated)</label>
+<input id="mediaDownloadToken" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…">
+<p class="note">O token é enviado somente ao IAlocal Agent local durante a solicitação e não é salvo pelo IAlocal. Antes de baixar modelos gated, aceite os termos na página oficial do modelo. O download não ativa nem executa os pesos.</p>
+<div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">Os downloads ficam em Models/Downloads/TTS ou Models/Downloads/Image. Até 4 transferências paralelas por modelo; no máximo 2 downloads especializados simultâneos.</div>
+<div id="mediaDownloadJobs" class="media-download-jobs" aria-live="polite"></div>
+  </div>
+</details>
+<details id="universalCatalogAccordion" class="panel universal-catalog-panel universal-catalog-accordion store-compact-accordion" aria-labelledby="universalCatalogHeading">
   <summary class="universal-catalog-accordion-summary">
     <div class="universal-catalog-summary-copy">
       <div class="universal-catalog-summary-title"><h2 id="universalCatalogHeading">Catálogo universal</h2><span class="section-meta">Hugging Face</span></div>
@@ -122,10 +149,11 @@
   <p class="note">Requisitos de RAM e VRAM só serão exibidos quando houver evidência validada. Tamanho de arquivo publicado pela fonte não equivale a requisito de memória durante a execução.</p>
   </div>
 </details>
+</div>
 
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/media-model-compatibility.js?v=compat-engine-0.1.0"></script>
-<script src="../assets/app.js?v=store-universal-bottom-0.1.0" defer></script>
+<script src="../assets/app.js?v=store-bottom-accordions-0.2.0" defer></script>
 <script src="../assets/model-brand-icons.js?v=roadmap-icons-1.0.0" defer></script>
 </body></html>
