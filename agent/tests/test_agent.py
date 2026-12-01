@@ -1190,6 +1190,31 @@ class HardwareSnapshotTests(unittest.TestCase):
         self.assertEqual(result[0]["vram_free_bytes"], 4096 * 1024 * 1024)
         self.assertEqual(result[0]["utilization_percent"], 73.0)
 
+    def test_amd_sysfs_reports_used_free_vram_and_gpu_busy_percent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            device = Path(temp) / "card0" / "device"
+            device.mkdir(parents=True)
+            (device / "vendor").write_text("0x1002", encoding="ascii")
+            (device / "device").write_text("0x731f", encoding="ascii")
+            (device / "mem_info_vram_total").write_text(str(8 * 1024 ** 3), encoding="ascii")
+            (device / "mem_info_vram_used").write_text(str(3 * 1024 ** 3), encoding="ascii")
+            (device / "gpu_busy_percent").write_text("68", encoding="ascii")
+            def fake_run(command, timeout=3.0):
+                if command and command[0] == "nvidia-smi":
+                    return ""
+                if command and command[0] == "lspci":
+                    return "01:00.0 VGA compatible controller: Advanced Micro Devices, Inc. Navi 10 [Radeon RX 5700 XT]"
+                return ""
+            with mock.patch.object(agent.glob, "glob", return_value=[str(device)]), \
+                 mock.patch.object(agent, "_run", side_effect=fake_run):
+                result = agent._gpu_info()
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["vendor"], "AMD")
+        self.assertEqual(result[0]["vram_bytes"], 8 * 1024 ** 3)
+        self.assertEqual(result[0]["vram_used_bytes"], 3 * 1024 ** 3)
+        self.assertEqual(result[0]["vram_free_bytes"], 5 * 1024 ** 3)
+        self.assertEqual(result[0]["utilization_percent"], 68)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
