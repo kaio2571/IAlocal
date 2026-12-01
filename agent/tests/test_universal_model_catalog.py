@@ -30,6 +30,12 @@ class CatalogRecordTests(unittest.TestCase):
         self.assertEqual(record["formats"], ["safetensors"])
         self.assertEqual(record["parameter_count"], "7000000000")
 
+    def test_huggingface_next_link_accepts_only_official_api_path(self):
+        valid = '<https://huggingface.co/api/models?cursor=opaque>; rel="next"'
+        self.assertEqual(catalog._next_link(valid), "https://huggingface.co/api/models?cursor=opaque")
+        with self.assertRaises(ValueError):
+            catalog._next_link('<https://attacker.invalid/api/models?cursor=x>; rel="next"')
+
     def test_huggingface_unknown_task_is_not_misclassified_as_text(self):
         record = catalog._hf_record({"id": "Example/Unknown", "pipeline_tag": "tabular-classification"})
         self.assertEqual(record["category"], "other")
