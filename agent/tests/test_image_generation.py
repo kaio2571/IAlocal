@@ -27,9 +27,10 @@ class ImageGenerationTests(unittest.TestCase):
         manager = image_generation.ImageGenerationManager()
         with mock.patch.object(manager, "_json", return_value=[
             "sd15.safetensors", "model.ckpt", "../escape.safetensors",
-            "folder/model.safetensors", "readme.txt", "fake\\\\path.safetensors",
+            "folder/model.safetensors", "folder/../escape.safetensors",
+            "readme.txt", "fake\\\\path.safetensors",
         ]):
-            self.assertEqual(manager.models()["checkpoints"], ["model.ckpt", "sd15.safetensors"])
+            self.assertEqual(manager.models()["checkpoints"], ["folder/model.safetensors", "model.ckpt", "sd15.safetensors"])
 
     def test_generate_builds_checkpoint_workflow_and_returns_prompt_id(self):
         manager = image_generation.ImageGenerationManager()
@@ -45,6 +46,13 @@ class ImageGenerationTests(unittest.TestCase):
         self.assertEqual(payload["prompt"]["1"]["inputs"]["ckpt_name"], "sd15.safetensors")
         self.assertEqual(payload["prompt"]["4"]["inputs"]["width"], 512)
         self.assertEqual(payload["prompt"]["2"]["inputs"]["text"], "a mountain landscape")
+
+    def test_generate_accepts_safe_nested_checkpoint_name(self):
+        manager = image_generation.ImageGenerationManager()
+        with mock.patch.object(manager, "models", return_value={"checkpoints": ["sdxl/base.safetensors"]}), \
+             mock.patch.object(manager, "_json", return_value={"prompt_id": "c" * 32}) as request:
+            manager.generate({"prompt": "test", "checkpoint": "sdxl/base.safetensors"})
+        self.assertEqual(request.call_args.args[1]["prompt"]["1"]["inputs"]["ckpt_name"], "sdxl/base.safetensors")
 
     def test_generate_rejects_checkpoint_not_reported_by_comfyui(self):
         manager = image_generation.ImageGenerationManager()
