@@ -10,3 +10,6 @@
 Piper, eSpeak NG, Kokoro, F5-TTS, GPT-SoVITS e CosyVoice não têm logotipo original confirmado nesta integração. Seus cards usam monogramas neutros, não símbolos criados para parecer marcas.
 
 As marcas pertencem aos respectivos titulares. Nenhum logotipo de terceiro é declarado GPL-3.0. Os dois ativos remotos dependem de disponibilidade dos servidores oficiais/CDN.
+
+
+**Qwen TTS:** a chave visual é exclusiva para o card **Qwen3-TTS 0.6B** e não deve ser confundida com a marca Qwen geral.
