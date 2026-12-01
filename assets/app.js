@@ -68,6 +68,9 @@ const MODEL_PULL_URL = "http://127.0.0.1:47653/v1/models/pull";
 const GENERATED_LIBRARY_DB = "ialocal.generated-library.v1";
 const GENERATED_LIBRARY_STORE = "files";
 const CHAT_EXECUTE_URL = "http://127.0.0.1:47653/v1/runtime/execute";
+const UPDATE_CHECK_URL = "http://127.0.0.1:47653/v1/update/check";
+const UPDATE_APPLY_URL = "http://127.0.0.1:47653/v1/update/apply";
+const UPDATE_STATUS_URL = "http://127.0.0.1:47653/v1/update/status";
 
 function extractRuntimeEventFrames(buffer,final=false){
   const frames=[];
@@ -2118,6 +2121,9 @@ function setupSetupPage(){
   const gpuRange=$("gpuPowerRange"),gpuDetail=$("gpuPowerDetail"),gpuApply=$("gpuPowerApply");
   const gpuRefresh=$("gpuPowerRefresh"),gpuPermissionCommand=$("gpuPowerPermissionCommand");
   const gpuCopyPermission=$("gpuPowerCopyPermission");
+  const updateBadge=$("selfUpdateBadge"),updateInfo=$("selfUpdateInfo");
+  const updateCheck=$("selfUpdateCheck"),updateApply=$("selfUpdateApply");
+  let updateCommit="";
   const chatFontSizeRange=$("chatFontSizeRange");
   const chatFontSizeValue=$("chatFontSizeValue");
   if(!notice||!checks||!runtimeInfo||!refresh)return;
@@ -2219,6 +2225,73 @@ function setupSetupPage(){
       setGpuDetail(error.message||"Não foi possível aplicar o limite.");
       gpuStatus.textContent="Falha ao aplicar";gpuStatus.className="status warn";
     }finally{gpuApply.disabled=gpuRange.disabled;}
+  }
+  function setUpdateState(label,detail,kind=""){
+    if(updateBadge){updateBadge.textContent=label;updateBadge.className="status"+(kind?" "+kind:"");}
+    if(updateInfo)updateInfo.textContent=detail||"";
+  }
+  async function checkUpdates(){
+    if(!updateCheck||!updateApply)return;
+    updateCheck.disabled=true;updateApply.disabled=true;setUpdateState("Consultando","Consultando o commit mais recente da branch main…");
+    try{
+      const response=await fetch(UPDATE_CHECK_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+      updateCommit=data.latest_commit||"";
+      if(data.update_available){
+        setUpdateState("Atualização disponível","Commit instalado: "+(data.installed_commit||"não registrado")+". Novo commit: "+updateCommit.slice(0,12)+". Confirme em Atualizar agora para instalar.");
+        updateBadge.classList.add("warn");updateApply.disabled=!/^[0-9a-f]{40}$/.test(updateCommit);
+      }else{
+        setUpdateState("Atualizado","O agente já está no commit "+updateCommit.slice(0,12)+".","ok");
+      }
+    }catch(error){
+      updateCommit="";
+      const detail=String(error.message||"");
+      if(/HTTP 404|not_found|update_check_failed/i.test(detail)){
+        setUpdateState("Atualização inicial necessária","Este Agent ainda não possui o atualizador integrado. Na seção Instalação inicial, clique em Copiar comando e execute-o uma vez no terminal. Depois disso, as próximas atualizações poderão ser feitas por este botão.","warn");
+      }else{
+        setUpdateState("Indisponível","Não foi possível consultar o GitHub ou o agente local: "+(detail||"erro de conexão"),"warn");
+      }
+    }finally{updateCheck.disabled=false;}
+  }
+  async function applyUpdate(){
+    if(!updateCommit||!updateApply)return;
+    if(!window.confirm("Instalar o commit "+updateCommit.slice(0,12)+" da branch main? O IAlocal Agent será reiniciado. Os modelos e arquivos de memória não serão removidos."))return;
+    updateApply.disabled=true;updateCheck.disabled=true;
+    setUpdateState("Preparando","Solicitando atualização segura ao agente local…");
+    try{
+      const response=await fetch(UPDATE_APPLY_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
+        body:JSON.stringify({commit_sha:updateCommit})});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+      setUpdateState("Instalando","Commit "+updateCommit.slice(0,12)+" recebido. O agente está criando backup, validando e instalando os arquivos…");
+      for(let attempt=0;attempt<90;attempt++){
+        await new Promise(resolve=>window.setTimeout(resolve,2000));
+        try{
+          const statusResponse=await fetch(UPDATE_STATUS_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+            headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
+          if(!statusResponse.ok)continue;
+          const status=await statusResponse.json();
+          if(status.status==="success"){
+            setUpdateState("Atualização concluída","Commit "+String(status.commit||updateCommit).slice(0,12)+" instalado. Recarregando a interface…","ok");
+            window.setTimeout(()=>window.location.reload(),1200);return;
+          }
+          if(status.status==="failed"){
+            const failure=new Error(status.error||"A instalação falhou; o backup foi restaurado quando possível.");
+            failure.updateFailed=true;throw failure;
+          }
+        }catch(error){
+          if(error.updateFailed)throw error;
+          // The local agent intentionally restarts during installation; network errors are expected.
+        }
+      }
+      throw new Error("Tempo de espera excedido. Verifique o serviço ialocal-agent e o estado da atualização.");
+    }catch(error){
+      setUpdateState("Falha na atualização",error.message||"Não foi possível atualizar.","warn");
+      updateApply.disabled=false;
+    }finally{updateCheck.disabled=false;}
   }
   async function refreshStatus(){
     refresh.disabled=true;
@@ -2330,6 +2403,8 @@ function setupSetupPage(){
     catch{copy.textContent="Selecione e copie o comando acima";}
   });
   refresh.addEventListener("click",refreshStatus);
+  if(updateCheck)updateCheck.addEventListener("click",checkUpdates);
+  if(updateApply)updateApply.addEventListener("click",applyUpdate);
   if(gpuRefresh)gpuRefresh.addEventListener("click",refreshGpuPower);
   if(gpuRange)gpuRange.addEventListener("input",updateGpuRangeLabel);
   if(gpuApply)gpuApply.addEventListener("click",applyGpuPower);
@@ -2341,6 +2416,7 @@ function setupSetupPage(){
   if(stop)stop.addEventListener("click",()=>runtimeAction("stop"));
   if(restart)restart.addEventListener("click",()=>runtimeAction("restart"));
   refreshStatus();
+  checkUpdates();
   refreshGpuPower();
 }
 

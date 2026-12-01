@@ -43,6 +43,18 @@
   <p class="setup-note">Padrão: 13 px. A preferência é salva localmente no navegador e não altera as demais páginas.</p>
 </section>
 
+<section class="panel" id="selfUpdatePanel">
+  <div class="panel-heading"><h2>Atualizações do IAlocal</h2><span id="selfUpdateBadge" class="status">Não verificado</span></div>
+  <p class="panel-description">Consulte o commit mais recente da branch main e atualize o IAlocal Agent instalado neste computador. A atualização é fixada ao SHA verificado, cria backup dos arquivos do agente e reinicia somente o serviço do IAlocal Agent; os modelos Ollama não são removidos.</p>
+  <p id="selfUpdateInfo" class="setup-note" role="status" aria-live="polite">Verifique se há uma versão mais recente no GitHub.</p>
+  <div class="setup-actions">
+    <button id="selfUpdateCheck" type="button">Verificar atualizações</button>
+    <button id="selfUpdateApply" class="primary" type="button" disabled>Atualizar agora</button>
+    <a href="https://github.com/kaio2571/IAlocal/commits/main" target="_blank" rel="noopener">Ver commits no GitHub</a>
+  </div>
+  <p class="setup-note">A interface hospedada no GitHub Pages é publicada separadamente pelo GitHub. Este controle atualiza o agente e os componentes locais; após a publicação da interface, basta recarregar a página.</p>
+</section>
+
 <section class="panel">
   <div class="panel-heading"><h2>Instalação inicial</h2><span class="section-meta">Linux com systemd</span></div>
   <p class="setup-section-copy">O navegador não pode instalar programas nem criar serviços sem autorização do sistema operacional. Baixe e execute o instalador uma vez. Ele instala o Ollama somente quando necessário, configura a inicialização automática e prepara o IAlocal Agent.</p>

@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.20.0 oferece suporte a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.21.0 oferece suporte a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -46,7 +46,7 @@ Depois abra a página **Configuração** do site para conferir os serviços. O n
 
 ## Downloads de modelos especializados
 
-A versão 0.20.0 adiciona downloads de snapshots Hugging Face para os modelos explicitamente allowlisted na Loja. O instalador prepara o ambiente isolado `Environments/MediaDownloader`; o agente não instala as dependências de inferência de TTS ou imagem nesse ambiente.
+A versão 0.21.0 adiciona downloads de snapshots Hugging Face para os modelos explicitamente allowlisted na Loja. O instalador prepara o ambiente isolado `Environments/MediaDownloader`; o agente não instala as dependências de inferência de TTS ou imagem nesse ambiente.
 
 - Pesos TTS: `Models/Downloads/TTS/<modelo>/`
 - Pesos de imagem: `Models/Downloads/Image/<modelo>/`
@@ -70,6 +70,16 @@ Endpoints locais adicionais:
 
 - Bind: `127.0.0.1:47653` (não escuta na rede LAN)
 - `GET /health`
+- `GET /v1/update/check` consulta o SHA atual de `main` e compara com o último commit instalado.
+- `GET /v1/update/status` informa o estado persistido da última atualização.
+- `POST /v1/update/apply` agenda a instalação do SHA de 40 caracteres que acabou de ser verificado; não aceita URLs, comandos ou branches enviados pelo navegador.
+
+### Atualização integrada
+
+Na página **Configuração → Atualizações do IAlocal**, o usuário pode verificar o commit mais recente e confirmar sua instalação. O agente revalida o SHA antes de iniciar, baixa o instalador desse commit exato, valida sua sintaxe, cria backup de `Agents/ialocal-agent/app` e executa o instalador em uma unidade systemd do usuário separada do agente. Isso permite reiniciar o serviço sem interromper o atualizador. Se a instalação falhar, o diretório anterior do agente é restaurado e o serviço é reiniciado. Os pesos Ollama e os dados de memória não fazem parte do backup nem são removidos.
+
+A primeira ativação exige instalar o Agent 0.21.0 pelo comando de instalação uma única vez; versões anteriores não conhecem os endpoints de autoatualização. Depois disso, as atualizações do Agent podem ser feitas pelo botão. A interface hospedada no GitHub Pages continua sendo publicada pelo fluxo de Pages e deve ser recarregada após a publicação.
+
 - `GET /v1/hardware` retorna somente CPU, RAM e GPUs atuais, com timestamp de coleta; é adequado para atualização frequente da Loja.
 - `GET /v1/inventory`
 - `GET /v1/chat/models` lista modelos Ollama encontrados e indica se o runtime está ativo.
