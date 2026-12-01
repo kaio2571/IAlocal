@@ -16,7 +16,7 @@ AGENT_FILE="$APP_DIR/ialocal_agent.py"
 
 log() { printf '\n[IAlocal] %s\n' "$*"; }
 fail() { printf '\n[ERRO] %s\n' "$*" >&2; exit 1; }
-EXPECTED_AGENT_VERSION="0.20.0"
+EXPECTED_AGENT_VERSION="0.21.0"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -185,7 +185,7 @@ python3 -c 'import ast,re,sys; source=open(sys.argv[1],encoding="utf-8").read();
 install -m 0644 "$TMP_AGENT" "$AGENT_FILE"
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/dependency_manager.py?cache=$(date +%s)" -o "$APP_DIR/dependency_manager.py"
 python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$APP_DIR/dependency_manager.py"
-for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py media_model_manager.py; do
+for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py media_model_manager.py image_generation.py; do
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$module?cache=$(date +%s)" -o "$APP_DIR/$module"
   python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$APP_DIR/$module"
 done
