@@ -2422,24 +2422,24 @@ function setupSetupPage(){
 
 
 const MODEL_STORE_CATALOG=[
-  {name:"qwen3:0.6b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Compacto",task:"Assistente geral",description:"Modelo ultracompacto para conversas e tarefas cotidianas.",fit:"green",memory:"~0,5 GB",reason:"Cabe com ampla folga na memória disponível."},
-  {name:"qwen3:1.7b",family:"Qwen",familyLabel:"Qwen 3",category:"Compacto",task:"Assistente geral",description:"Boa capacidade para tarefas gerais com baixo consumo.",fit:"green",memory:"~1,4 GB",reason:"Execução confortável com espaço para contexto."},
-  {name:"qwen3:4b",family:"Qwen",familyLabel:"Qwen 3",category:"Equilibrado",task:"Raciocínio e código",description:"Modelo geral para instruções, análise e programação.",fit:"green",memory:"~2,8 GB",reason:"Boa margem para GPU e RAM neste computador."},
-  {name:"gemma3:1b",family:"Gemma",familyLabel:"Gemma 3",category:"Compacto",task:"Assistente geral",description:"Alternativa compacta para execução local.",fit:"green",memory:"~0,8 GB",reason:"Cabe com ampla folga na memória disponível."},
-  {name:"gemma3:4b",family:"Gemma",familyLabel:"Gemma 3",category:"Multimodal",task:"Texto e visão",description:"Modelo multimodal para conversas e compreensão de imagens.",fit:"green",memory:"~3,3 GB",reason:"Compatível; mantenha contexto moderado para visão."},
-  {name:"llama3.2:1b",family:"Llama",familyLabel:"Llama 3.2",category:"Compacto",task:"Assistente geral",description:"Modelo pequeno para tarefas rápidas e instruções.",fit:"green",memory:"~1,3 GB",reason:"Cabe com ampla folga na memória disponível."},
-  {name:"deepseek-r1:1.5b",family:"DeepSeek",familyLabel:"DeepSeek R1",category:"Raciocínio",task:"Raciocínio",description:"Modelo destilado voltado a tarefas com etapas de raciocínio.",fit:"green",memory:"~1,1 GB",reason:"Execução confortável; adequado para testes de raciocínio."},
-  {name:"nomic-embed-text",family:"Nomic",familyLabel:"Nomic",category:"Embeddings",task:"Vetorização",description:"Embeddings para busca semântica e recuperação de contexto.",fit:"green",memory:"~0,3 GB",reason:"Modelo de embeddings pequeno e leve."},
-  {name:"llama3.1:8b",family:"Llama",familyLabel:"Llama 3.1",category:"Avançado",task:"Assistente geral",description:"Modelo de 8B com maior capacidade para instruções e análise.",fit:"yellow",memory:"~5,0 GB",reason:"Roda, mas divide recursos entre VRAM e RAM; contexto longo aumenta a pressão."},
-  {name:"qwen3.5:9b",family:"Qwen",familyLabel:"Qwen 3.5",category:"Avançado",task:"Raciocínio e multimodal",description:"Modelo mais capaz; já houve execução confirmada neste hardware.",fit:"yellow",memory:"~6,5 GB",reason:"Funciona, mas fica próximo do limite confortável da VRAM; evite concorrência e contexto excessivo."},
-  {name:"deepseek-r1:8b",family:"DeepSeek",familyLabel:"DeepSeek R1",category:"Raciocínio",task:"Raciocínio",description:"Modelo destilado de maior porte para tarefas analíticas.",fit:"yellow",memory:"~5,2 GB",reason:"Executável com offload parcial; a RAM e o contexto passam a ser importantes."},
-  {name:"qwen3:14b",family:"Qwen",familyLabel:"Qwen 3",category:"Avançado",task:"Raciocínio e código",description:"Modelo maior para instruções complexas e programação.",fit:"yellow",memory:"~9,5 GB",reason:"Pode rodar com offload para RAM, mas tende a ser mais lento e sensível ao contexto."},
-  {name:"gemma3:12b",family:"Gemma",familyLabel:"Gemma 3",category:"Avançado",task:"Texto e visão",description:"Modelo multimodal de porte elevado.",fit:"yellow",memory:"~8,5 GB",reason:"Possível com offload para RAM; contexto e imagens elevam o consumo."},
-  {name:"qwen3:32b",family:"Qwen",familyLabel:"Qwen 3",category:"Muito grande",task:"Raciocínio e código",description:"Modelo de grande porte, voltado a tarefas complexas.",fit:"red",memory:"~20 GB",reason:"Ultrapassa a margem confortável de memória após sistema, contexto e runtime; não recomendado."},
-  {name:"gemma3:27b",family:"Gemma",familyLabel:"Gemma 3",category:"Muito grande",task:"Texto e visão",description:"Modelo multimodal de grande porte.",fit:"red",memory:"~17 GB",reason:"Pressão severa de memória e provável paginação; experiência local pouco prática."},
-  {name:"llama3.3:70b",family:"Llama",familyLabel:"Llama 3.3",category:"Muito grande",task:"Assistente geral",description:"Modelo de 70B que exige uma plataforma de memória muito maior.",fit:"red",memory:"~40 GB",reason:"Muito acima da capacidade prática deste computador."}
+  {name:"qwen3:0.6b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Compacto",task:"Assistente geral",description:"Modelo ultracompacto para conversas e tarefas cotidianas.",requirements:{ramGb:2.5,vramGb:0.8,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"qwen3:1.7b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Compacto",task:"Assistente geral",description:"Boa capacidade para tarefas gerais com baixo consumo.",requirements:{ramGb:4,vramGb:1.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"qwen3:4b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Equilibrado",task:"Raciocínio e código",description:"Modelo geral para instruções, análise e programação.",requirements:{ramGb:6,vramGb:3,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"gemma3:1b",family:"Gemma",familyLabel:"Gemma 3",brand:"gemma",category:"Compacto",task:"Assistente geral",description:"Alternativa compacta para execução local.",requirements:{ramGb:3,vramGb:1,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"gemma3:4b",family:"Gemma",familyLabel:"Gemma 3",brand:"gemma",category:"Multimodal",task:"Texto e visão",description:"Modelo multimodal para conversas e compreensão de imagens.",requirements:{ramGb:7,vramGb:4,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"llama3.2:1b",family:"Llama",familyLabel:"Llama 3.2",brand:"llama",category:"Compacto",task:"Assistente geral",description:"Modelo pequeno para tarefas rápidas e instruções.",requirements:{ramGb:3,vramGb:1.2,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"deepseek-r1:1.5b",family:"DeepSeek",familyLabel:"DeepSeek R1",brand:"deepseek",category:"Raciocínio",task:"Raciocínio",description:"Modelo destilado voltado a tarefas com etapas de raciocínio.",requirements:{ramGb:3.5,vramGb:1.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"nomic-embed-text",family:"Nomic",familyLabel:"Nomic",brand:"nomic",category:"Embeddings",task:"Vetorização",description:"Embeddings para busca semântica e recuperação de contexto.",requirements:{ramGb:2,vramGb:0.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:2048}},
+  {name:"llama3.1:8b",family:"Llama",familyLabel:"Llama 3.1",brand:"llama",category:"Avançado",task:"Assistente geral",description:"Modelo de 8B com maior capacidade para instruções e análise.",requirements:{ramGb:11,vramGb:5.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"qwen3.5:9b",family:"Qwen",familyLabel:"Qwen 3.5",brand:"qwen",category:"Avançado",task:"Raciocínio e multimodal",description:"Modelo mais capaz; a estimativa depende da variante e quantização efetivamente baixadas.",requirements:{ramGb:12,vramGb:6.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"deepseek-r1:8b",family:"DeepSeek",familyLabel:"DeepSeek R1",brand:"deepseek",category:"Raciocínio",task:"Raciocínio",description:"Modelo destilado de maior porte para tarefas analíticas.",requirements:{ramGb:11,vramGb:5.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"qwen3:14b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Avançado",task:"Raciocínio e código",description:"Modelo maior para instruções complexas e programação.",requirements:{ramGb:17,vramGb:9.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"gemma3:12b",family:"Gemma",familyLabel:"Gemma 3",brand:"gemma",category:"Avançado",task:"Texto e visão",description:"Modelo multimodal de porte elevado.",requirements:{ramGb:16,vramGb:8.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"qwen3:32b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Muito grande",task:"Raciocínio e código",description:"Modelo de grande porte, voltado a tarefas complexas.",requirements:{ramGb:30,vramGb:20,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"gemma3:27b",family:"Gemma",familyLabel:"Gemma 3",brand:"gemma",category:"Muito grande",task:"Texto e visão",description:"Modelo multimodal de grande porte.",requirements:{ramGb:26,vramGb:17,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"llama3.3:70b",family:"Llama",familyLabel:"Llama 3.3",brand:"llama",category:"Muito grande",task:"Assistente geral",description:"Modelo de 70B que exige uma plataforma de memória muito maior.",requirements:{ramGb:52,vramGb:40,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}}
 ];
-const MODEL_FIT_LABELS={green:"Roda com folga",yellow:"Roda no limite",red:"Muito pesado"};
+const MODEL_FIT_LABELS=window.IAlocalMediaCompatibility?.FIT_LABELS||{green:"Compatível · estimativa",yellow:"Limitado · estimativa",red:"Incompatível · estimativa",unknown:"Não verificado"};
 const MODEL_BRAND_ICONS={qwen:"../assets/model-brands/qwen.webp","qwen-tts":"../assets/model-brands/qwen-tts.webp",gemma:"../assets/model-brands/gemma.webp",llama:"../assets/model-brands/meta.svg",deepseek:"../assets/model-brands/deepseek.webp",nomic:"",piper:"../assets/model-brands/piper-tts.png",espeak:"",kokoro:"../assets/model-brands/kokoro.webp",coqui:"",f5:"../assets/model-brands/f5-tts.webp","gpt-sovits":"","cosyvoice":"",fishaudio:"",stability:"../assets/model-brands/stability.webp",pixart:"../assets/model-brands/pixart.webp",playground:"../assets/model-brands/playground.webp",luma:"../assets/model-brands/luma.webp",azureai:"../assets/model-brands/azureai.webp",bfl:"../assets/model-brands/black-forest-labs.webp"};
 const MODEL_BRAND_MONOGRAMS={qwen:"QW","qwen-tts":"QT",gemma:"GM",llama:"LL",deepseek:"DS",nomic:"NO",piper:"PI",espeak:"ES",kokoro:"KO",coqui:"CQ",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",fishaudio:"FA",stability:"SD",pixart:"PA",playground:"PG",luma:"LU",azureai:"AZ",bfl:"BFL"};
 const MODEL_FAMILY_BRANDS={Qwen:"qwen",Gemma:"gemma",Llama:"llama",DeepSeek:"deepseek",Nomic:"nomic",Luma:"luma","Azure AI":"azureai"};
@@ -2463,14 +2463,36 @@ function setupModelStore(){
     progressBar.style.width=percent===null?"32%":Math.max(0,Math.min(100,percent))+"%";
     progressBar.classList.toggle("is-indeterminate",percent===null);
   }
+  const compatibility=window.IAlocalMediaCompatibility;
+  let hardwareProfile=compatibility?compatibility.normalizeHardware(null):null;
+  let hardwareUpdatedAt="";
+  const hardwareSummary=$("modelStoreHardwareProfile");
+  function updateStoreHardware(state){
+    hardwareProfile=state&&state.profile?state.profile:(compatibility?compatibility.normalizeHardware(null):null);
+    hardwareUpdatedAt=state&&state.updatedAt||"";
+    if(hardwareSummary){
+      hardwareSummary.textContent=state&&state.available
+        ?"Hardware ao vivo · "+compatibility.describeHardware(hardwareProfile)+" · atualização automática a cada 5 s. Compatibilidade estimada; inferência não testada."
+        :(state&&state.message||"Hardware não verificado · conecte o IAlocal Agent.");
+    }
+    render();
+  }
+  if(compatibility){
+    compatibility.subscribeHardware(updateStoreHardware);
+    compatibility.startHardwareMonitor();
+  }
   function render(){
     const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
-    const filtered=MODEL_STORE_CATALOG.filter(item=>(item.name+" "+item.familyLabel+" "+item.task+" "+item.description+" "+MODEL_FIT_LABELS[item.fit]).toLocaleLowerCase("pt-BR").includes(query));
+    const filtered=MODEL_STORE_CATALOG.filter(item=>{
+      const result=compatibility&&hardwareProfile?compatibility.evaluateModelFit(item.requirements,hardwareProfile):{fit:"unknown",label:"Não verificado",memory:"—",reason:"Motor de compatibilidade indisponível."};
+      return (item.name+" "+item.familyLabel+" "+item.task+" "+item.description+" "+result.label+" "+result.memory).toLocaleLowerCase("pt-BR").includes(query);
+    });
     list.replaceChildren();
     if(!filtered.length){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum modelo corresponde à busca.";list.appendChild(empty);return;}
     filtered.forEach(item=>{
+      const result=compatibility&&hardwareProfile?compatibility.evaluateModelFit(item.requirements,hardwareProfile):{fit:"unknown",label:"Não verificado",memory:"—",reason:"Motor de compatibilidade indisponível.",executionMode:"unknown"};
       const card=document.createElement("article");const brand=item.brand||MODEL_FAMILY_BRANDS[item.family]||"qwen";
-      card.className="model-store-card fit-"+item.fit+" brand-"+brand;
+      card.className="model-store-card fit-"+result.fit+" brand-"+brand;
       const top=document.createElement("div");top.className="model-store-card-top";
       const identity=document.createElement("div");identity.className="model-store-identity";
       const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");
@@ -2479,14 +2501,15 @@ function setupModelStore(){
       const title=document.createElement("strong");title.textContent=item.name;
       const family=document.createElement("span");family.className="model-store-family";family.textContent=item.familyLabel+" · "+item.task;
       titleWrap.append(title,family);identity.append(mark,titleWrap);
-      const status=document.createElement("span");status.className="model-store-fit";status.textContent=MODEL_FIT_LABELS[item.fit];
+      const status=document.createElement("span");status.className="model-store-fit";status.textContent=result.label;
       top.append(identity,status);
       const desc=document.createElement("p");desc.textContent=item.description;
       const meta=document.createElement("div");meta.className="model-store-meta";
-      const memory=document.createElement("span");memory.textContent="Memória estimada: "+item.memory;
+      const memory=document.createElement("span");memory.textContent="Requisito estimado: "+result.memory;
       const category=document.createElement("span");category.textContent=item.category;
-      meta.append(memory,category);
-      const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=item.reason;
+      const quantization=document.createElement("span");quantization.textContent="Quantização: "+item.requirements.quantization+" · contexto-base "+item.requirements.contextTokens+" tokens";
+      meta.append(memory,category,quantization);
+      const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=result.reason+" Modo estimado: "+result.executionMode+".";
       const action=document.createElement("button");action.type="button";action.className="model-store-install";action.textContent=installed.has(item.name)?"Já instalado":"Instalar modelo";action.disabled=installed.has(item.name)||pulling||!pullSupported||!ollamaOnline;action.addEventListener("click",()=>pullModel(item.name));
       card.append(top,desc,meta,reason,action);list.appendChild(card);
     });
@@ -2582,61 +2605,23 @@ const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("image
 const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),hardwareSummary=$("mediaHardwareProfile");
 const compatibility=window.IAlocalMediaCompatibility;
 if(!targets.tts||!targets.image||!compatibility)return;
-// No cached inventory is trusted for fit badges. The Agent provides a lightweight snapshot.
+// All catalogs consume one shared live hardware snapshot; no cached inventory is trusted.
 let hardwareProfile=compatibility.normalizeHardware(null);
 let hardwareState="Aguardando leitura do hardware local";
 let hardwareUpdatedAt="";
-let hardwareRefreshTimer=0;
-let hardwareRefreshing=false;
-let hardwareDisposed=false;
-function updateHardwareSummary(){
-if(!hardwareSummary)return;
-if(hardwareProfile.detected){
-const stamp=hardwareUpdatedAt?"Atualizado às "+new Date(hardwareUpdatedAt).toLocaleTimeString("pt-BR"):"Aguardando timestamp";
-hardwareSummary.textContent="Hardware ao vivo · "+compatibility.describeHardware(hardwareProfile)+" · "+stamp+" · atualização automática a cada 5 s. Compatibilidade é estimativa, não garantia de execução.";
-}else{
-hardwareSummary.textContent=hardwareState+" · conecte ou inicie o IAlocal Agent; sem dados atuais, a compatibilidade permanece não verificada.";
+function updateHardwareSummary(state){
+hardwareProfile=state&&state.profile?state.profile:compatibility.normalizeHardware(null);
+hardwareUpdatedAt=state&&state.updatedAt||"";
+hardwareState=state&&state.message||"Hardware não verificado";
+if(hardwareSummary){
+hardwareSummary.textContent=state&&state.available
+?"Hardware ao vivo · "+compatibility.describeHardware(hardwareProfile)+" · "+new Date(hardwareUpdatedAt).toLocaleTimeString("pt-BR")+" · atualização automática a cada 5 s. Compatibilidade estimada; inferência não testada."
+:hardwareState+" · conecte ou inicie o IAlocal Agent; sem dados atuais, a compatibilidade permanece não verificada.";
 }
-}
-async function refreshHardwareSnapshot(){
-if(hardwareRefreshing||hardwareDisposed||document.hidden)return;
-hardwareRefreshing=true;
-const controller=new AbortController();
-const timeout=window.setTimeout(()=>controller.abort(),4500);
-try{
-const response=await fetch("http://127.0.0.1:47653/v1/hardware",{
-method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
-headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback",signal:controller.signal
-});
-if(!response.ok)throw new Error("HTTP "+response.status);
-const snapshot=await response.json();
-if(!snapshot||!snapshot.hardware||!snapshot.generated_at)throw new Error("Resposta de hardware incompleta");
-const nextProfile=compatibility.normalizeHardware(snapshot.hardware);
-if(!nextProfile.detected)throw new Error("O Agent não retornou RAM identificável");
-hardwareProfile=nextProfile;
-hardwareUpdatedAt=snapshot.generated_at;
-hardwareState="Monitoramento local ativo";
-updateHardwareSummary();
 render();
-}catch(error){
-hardwareProfile=compatibility.normalizeHardware(null);
-hardwareUpdatedAt="";
-hardwareState="Hardware local indisponível ("+(error.name==="AbortError"?"tempo esgotado":error.message||"falha de conexão")+")";
-updateHardwareSummary();
-render();
-}finally{
-window.clearTimeout(timeout);
-hardwareRefreshing=false;
 }
-}
-function scheduleHardwareRefresh(){
-window.clearTimeout(hardwareRefreshTimer);
-if(hardwareDisposed||document.hidden)return;
-hardwareRefreshTimer=window.setTimeout(async()=>{
-await refreshHardwareSnapshot();
-scheduleHardwareRefresh();
-},5000);
-}
+compatibility.subscribeHardware(updateHardwareSummary);
+compatibility.startHardwareMonitor();
 const downloadUrl="http://127.0.0.1:47653/v1/models/media/download";
 const jobsUrl="http://127.0.0.1:47653/v1/models/media/downloads";
 const cancelUrl="http://127.0.0.1:47653/v1/models/media/cancel";
@@ -2769,10 +2754,10 @@ const status=document.createElement("span");status.className="model-store-fit";s
 const desc=document.createElement("p");desc.textContent=item.description;
 const meta=document.createElement("div");meta.className="model-store-meta";
 const memory=document.createElement("span");memory.textContent="Memória estimada: "+result.memory;
-const execution=document.createElement("span");execution.textContent=item.requirements.cpuFallback?"Perfil: CPU ou GPU":"Perfil: GPU + RAM";
+const execution=document.createElement("span");execution.textContent="Execução: "+result.executionMode+" · estimativa";
 const license=document.createElement("span");license.textContent="Licença: "+item.license;
 meta.append(memory,execution,license);
-const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=result.reason;
+const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=result.reason+" "+result.evidence;
 const actions=document.createElement("div");actions.className="media-model-actions";
 if(item.downloadId){
 const download=document.createElement("button");download.type="button";download.className="model-store-install media-model-download";download.textContent="Baixar modelo";
