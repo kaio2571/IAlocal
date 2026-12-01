@@ -203,6 +203,18 @@ def _clean_text(value: Any, limit: int = 12000) -> str | None:
     value = re.sub(r"\s+", " ", value).strip()
     return value[:limit] or None
 
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Allow redirects only to the same HTTPS API host and path."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        original = urllib.parse.urlparse(req.full_url)
+        target = urllib.parse.urlparse(newurl)
+        if (target.scheme != "https" or target.hostname != original.hostname
+                or target.port not in (None, 443) or target.username or target.password
+                or target.path != original.path):
+            raise ValueError("catalog_redirect_rejected")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _request_json(url: str, return_headers: bool = False) -> Any:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or parsed.hostname not in {"huggingface.co", "civitai.com"}:
@@ -213,7 +225,8 @@ def _request_json(url: str, return_headers: bool = False) -> Any:
             "Accept": "application/json",
         })
         try:
-            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SafeRedirectHandler())
+            with opener.open(request, timeout=REQUEST_TIMEOUT) as response:
                 final_url = urllib.parse.urlparse(response.geturl())
                 if final_url.scheme != "https" or final_url.hostname not in {"huggingface.co", "civitai.com"}:
                     raise ValueError("catalog_redirect_rejected")
