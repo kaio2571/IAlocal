@@ -920,3 +920,34 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .model-detail-download{display:grid;gap:10px;padding:14px}.model-detail-download-button{width:100%;min-height:54px;border:1px solid #fff;border-radius:9px;background:#f4f4f4;color:#111;font:inherit;font-size:.9rem;font-weight:800;cursor:pointer}.model-detail-download-button:hover{background:#fff}.model-detail-download-button:disabled{opacity:.55;cursor:not-allowed}.model-detail-download>p{margin:0;color:var(--muted);font-size:.68rem;line-height:1.55;text-align:center}.model-detail-download label{margin-top:5px;color:#c8cbd1;font-size:.68rem}.model-detail-download input{width:100%;min-height:38px;border:1px solid var(--border);border-radius:8px;background:#111;color:var(--text);padding:8px 10px}
 .model-detail-info{padding:17px}.model-detail-info h2{margin-bottom:6px}.model-detail-info .model-detail-kv-row:last-child{border-bottom:0}.model-detail-open-link{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 12px;border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:.72rem;text-decoration:none}.model-detail-open-link:hover{border-color:var(--accent);color:var(--accent)}
 @media(max-width:900px){.model-detail-layout{grid-template-columns:1fr}.model-detail-aside{grid-row:1}.model-detail-hero{min-height:130px}}@media(max-width:600px){.model-detail-page{padding-left:14px;padding-right:14px}.model-detail-hero{align-items:flex-start;gap:14px;padding:16px}.model-detail-hero-brand .model-brand-mark{width:58px;height:58px}.model-detail-hero-brand .model-brand-logo{width:48px;height:48px}.model-detail-hero-copy h1{font-size:1.35rem}.model-detail-tabs{margin-bottom:12px}.model-detail-tabs a{padding:10px 11px;font-size:.67rem}.model-detail-section{padding:15px}.model-detail-table{font-size:.66rem}.model-detail-table th,.model-detail-table td{padding:10px 8px}}
+
+/* Approved horizontal hardware-fit card layout for the quick Ollama catalog. */
+.model-store-grid{display:grid;gap:14px}
+.model-store-card-horizontal{display:grid;grid-template-columns:minmax(235px,1.15fr) minmax(205px,.95fr) minmax(185px,.8fr) auto;align-items:center;gap:18px;min-height:150px;padding:18px 20px;border:2px solid var(--fit-border,var(--border));border-radius:16px;background:linear-gradient(105deg,var(--fit-soft,rgba(255,255,255,.025)),rgba(13,15,18,.97) 60%);box-shadow:inset 0 0 24px rgba(255,255,255,.012)}
+.model-store-card-horizontal.fit-green{--fit-color:#20d477;--fit-border:#16b85f;--fit-soft:rgba(22,184,95,.10)}
+.model-store-card-horizontal.fit-yellow{--fit-color:#f0c52b;--fit-border:#d9aa12;--fit-soft:rgba(217,170,18,.10)}
+.model-store-card-horizontal.fit-red{--fit-color:#ff5964;--fit-border:#e33f4b;--fit-soft:rgba(227,63,75,.10)}
+.model-store-card-horizontal.fit-unknown{--fit-color:#9299a2;--fit-border:#50565e;--fit-soft:rgba(128,138,148,.055)}
+.model-store-horizontal-identity{display:flex;align-items:center;gap:15px;min-width:0}
+.model-store-horizontal-identity .model-brand-mark{display:grid;place-items:center;flex:0 0 76px;width:76px;height:76px;border:1px solid #46505d;border-radius:12px;background:#f7f7f7;overflow:hidden}
+.model-store-horizontal-identity .model-brand-logo{width:65px;height:65px;object-fit:contain}
+.model-store-horizontal-identity .model-store-title-wrap{display:grid;gap:6px;min-width:0}
+.model-store-horizontal-identity .model-store-title-wrap>strong{font-size:1rem;line-height:1.25;overflow-wrap:anywhere}
+.model-store-horizontal-identity .model-store-family{font-size:.78rem}
+.model-store-card-tags{display:flex;flex-wrap:wrap;gap:6px}
+.model-store-card-tags span{padding:4px 8px;border:1px solid #58616c;border-radius:999px;color:#e0e5eb;font-size:.65rem;line-height:1.2}
+.model-store-card-specs{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:2px 15px;border-left:1px solid var(--border);border-right:1px solid var(--border)}
+.model-store-card-spec{display:grid;gap:7px;min-width:0}
+.model-store-card-spec>span{color:#e1e5eb;font-size:.68rem}
+.model-store-card-spec>strong{color:#f3f5f7;font-size:.94rem;white-space:nowrap}
+.model-store-card-mode{grid-column:1/-1;justify-self:start;padding:6px 10px;border:1px solid var(--fit-border);border-radius:999px;color:var(--fit-color);font-size:.68rem;font-weight:700}
+.model-store-card-compatibility{display:grid;gap:8px;align-content:center;min-width:0}
+.model-store-card-status{justify-self:start;padding:7px 12px;border:1px solid var(--fit-border);border-radius:999px;color:var(--fit-color);font-size:.8rem;font-weight:800;white-space:nowrap}
+.model-store-card-compatibility p{margin:0;color:#e0e4e9;font-size:.69rem;line-height:1.5}
+.model-store-card-actions{display:flex;align-items:center;gap:9px}
+.model-store-card-actions .model-store-install{min-width:142px;min-height:48px;padding:10px 14px;border:1px solid #fff;border-radius:9px;background:#f6f6f6;color:#101114;font-size:.78rem;font-weight:800;white-space:nowrap}
+.model-store-card-actions .model-store-install:disabled{opacity:.42;color:#777;background:#222;border-color:#444}
+.model-store-card-details{display:grid;place-items:center;width:36px;height:42px;color:var(--text);font-size:2rem;line-height:1;text-decoration:none}
+.model-store-card-details:hover{color:var(--accent)}
+@media(max-width:1100px){.model-store-card-horizontal{grid-template-columns:minmax(220px,1fr) minmax(190px,.9fr);gap:14px}.model-store-card-specs{border-right:0}.model-store-card-compatibility{padding-left:15px;border-left:1px solid var(--border)}.model-store-card-actions{justify-content:flex-end}}
+@media(max-width:650px){.model-store-card-horizontal{grid-template-columns:minmax(0,1fr);gap:13px;padding:16px}.model-store-horizontal-identity .model-brand-mark{flex-basis:58px;width:58px;height:58px}.model-store-horizontal-identity .model-brand-logo{width:49px;height:49px}.model-store-card-specs{padding:12px 0;border:0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}.model-store-card-compatibility{padding:0;border:0}.model-store-card-actions{justify-content:space-between}.model-store-card-actions .model-store-install{flex:1}}
