@@ -62,8 +62,8 @@ class RedirectSecurityTests(unittest.TestCase):
 class CatalogRecordTests(unittest.TestCase):
     def test_huggingface_record_extracts_description_license_and_formats(self):
         record = catalog._hf_record({
-            "id": "Example/Small-LLM",
-            "author": "Example",
+            "id": "Qwen/Small-LLM",
+            "author": "Qwen",
             "pipeline_tag": "text-generation",
             "tags": ["transformers", "safetensors"],
             "cardData": {"description": "A small language model.", "license": "apache-2.0"},
@@ -73,12 +73,33 @@ class CatalogRecordTests(unittest.TestCase):
             "likes": 5,
             "gated": False,
         })
-        self.assertEqual(record["source_model_id"], "Example/Small-LLM")
+        self.assertEqual(record["source_model_id"], "Qwen/Small-LLM")
         self.assertEqual(record["category"], "text-generation")
         self.assertEqual(record["description"], "A small language model.")
         self.assertEqual(record["license"], "apache-2.0")
         self.assertEqual(record["formats"], ["safetensors"])
         self.assertEqual(record["parameter_count"], "7000000000")
+
+    def test_huggingface_rejects_community_publishers(self):
+        self.assertIsNone(catalog._hf_record({
+            "id": "community-user/Unverified-Model", "author": "community-user",
+            "pipeline_tag": "text-generation",
+        }))
+
+    def test_huggingface_official_publisher_has_brand_metadata(self):
+        record = catalog._hf_record({
+            "id": "meta-llama/Llama-Official", "author": "meta-llama",
+            "pipeline_tag": "text-generation",
+        })
+        self.assertIsNotNone(record)
+        self.assertTrue(record["metadata"]["official"])
+        self.assertEqual(record["metadata"]["provider_brand"], "llama")
+
+    def test_huggingface_rejects_author_namespace_mismatch(self):
+        self.assertIsNone(catalog._hf_record({
+            "id": "Qwen/Impersonated", "author": "unrelated-account",
+            "pipeline_tag": "text-generation",
+        }))
 
     def test_huggingface_next_link_accepts_only_official_api_path(self):
         valid = '<https://huggingface.co/api/models?cursor=opaque>; rel="next"'
@@ -87,7 +108,7 @@ class CatalogRecordTests(unittest.TestCase):
             catalog._next_link('<https://attacker.invalid/api/models?cursor=x>; rel="next"')
 
     def test_huggingface_unknown_task_is_not_misclassified_as_text(self):
-        record = catalog._hf_record({"id": "Example/Unknown", "pipeline_tag": "tabular-classification"})
+        record = catalog._hf_record({"id": "Qwen/Unknown", "pipeline_tag": "tabular-classification"})
         self.assertEqual(record["category"], "other")
         self.assertEqual(record["modalities"], ["unknown"])
 
@@ -113,7 +134,7 @@ class CatalogRecordTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
             record = catalog._hf_record({
-                "id": "Example/Idempotent", "pipeline_tag": "text-generation",
+                "id": "Qwen/Idempotent", "pipeline_tag": "text-generation",
                 "cardData": {"description": "Test", "license": "mit"},
             })
             with db.connect() as conn:
@@ -147,8 +168,8 @@ class CatalogRecordTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
             pages = [
-                [{"id": "Example/A", "pipeline_tag": "text-generation"}],
-                [{"id": "Example/B", "pipeline_tag": "text-to-speech"}],
+                [{"id": "Qwen/A", "pipeline_tag": "text-generation"}],
+                [{"id": "Qwen/B", "pipeline_tag": "text-to-speech"}],
                 [],
             ]
             requested = []
@@ -233,6 +254,8 @@ class CatalogRecordTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 db.scan(["unknown"])
             with self.assertRaises(ValueError):
+                db.scan(["civitai"])
+            with self.assertRaises(ValueError):
                 db.scan(["huggingface"], -1)
 
     def test_scan_limit_is_total_across_sources_and_distributed(self):
@@ -246,20 +269,22 @@ class CatalogRecordTests(unittest.TestCase):
                 budgets.append(("civitai", limit))
                 return {"seen": limit, "inserted": limit, "updated": 0, "errors": 0}
             with mock.patch.object(db, "_scan_huggingface", side_effect=fake_hf), mock.patch.object(db, "_scan_civitai", side_effect=fake_civitai):
-                result = db.scan(["huggingface", "civitai"], 101)
-            self.assertEqual(budgets, [("huggingface", 51), ("civitai", 50)])
+                result = db.scan(["huggingface"], 101)
+            self.assertEqual(budgets, [("huggingface", 101)])
             self.assertEqual(result["seen"], 101)
             self.assertEqual(result["status"], "limited")
 
     def test_list_models_validates_pagination_and_filters(self):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
-            record = catalog._hf_record({"id": "Example/FilterMe", "pipeline_tag": "text-generation"})
+            record = catalog._hf_record({"id": "Qwen/FilterMe", "pipeline_tag": "text-generation"})
             with db.connect() as conn:
                 db._upsert(conn, record)
             result = db.list_models(query="FilterMe", category="text-generation", limit=10)
             self.assertEqual(result["total"], 1)
             self.assertEqual(result["items"][0]["name"], "FilterMe")
+            self.assertTrue(result["items"][0]["official"])
+            self.assertEqual(result["items"][0]["provider_brand"], "qwen")
             with self.assertRaises(ValueError):
                 db.list_models(limit=0)
 
