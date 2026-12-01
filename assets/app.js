@@ -2527,63 +2527,323 @@ function setupSetupPage(){
     }finally{updateCheck.disabled=false;}
   }
   async function refreshStatus(){
- try{
-  const data=await request("/status");
-  const sourceSummary=(data.sources||[]).map(source=>source.name+": "+(source.scan_complete?"concluído":"pendente")).join(" · ");
-  const job=data.active_job;
-  renderScanProgress(data);
-  if(job)setStatus("Extração em andamento. Os registros analisados são gravados no SQLite em lotes. "+sourceSummary);
-  else if(data.last_job?.status==="partial")setStatus("Última extração parcial. O checkpoint foi preservado e pode ser retomado. "+sourceSummary,"warn");
-  else setStatus((Number(data.models)||0).toLocaleString("pt-BR")+" modelos catalogados · "+sourceSummary);
-  return data;
- }catch(error){
-  setStatus("Catálogo local indisponível. Atualize o IAlocal Agent para a versão 0.24.0. "+(error.message||""),"warn");
-  return null;
- }
+    refresh.disabled=true;
+    setNotice("Verificando o ambiente local…");
+    try{
+      const response=await fetch(SETUP_STATUS_URL,{
+        method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+      const agent=data.agent||{},ollama=data.ollama||{};
+      const manager=ollama.manager||"missing";
+      const state=ollama.state||"unknown";
+      const managerLabel={user:"systemd do usuário",system:"systemd do sistema",external:"processo externo/manual",manual:"instalado, sem serviço",missing:"não instalado"};
+      checks.replaceChildren();
+      appendCheck("IAlocal Agent","v"+(agent.version||"desconhecida")+" · ativo e respondendo",true);
+      appendCheck("Binário Ollama",ollama.binary||"Não encontrado no PATH",Boolean(ollama.binary));
+      appendCheck("Runtime Ollama",ollama.online?"API local respondendo em 127.0.0.1:11434":"API local offline",Boolean(ollama.online));
+      appendCheck("Inicialização automática",managerLabel[manager]||manager,
+        state==="active"||ollama.enabled||manager==="external");
+      runtimeStatus.className="status "+(ollama.online?"ok":"warn");
+      runtimeStatus.textContent=ollama.online?"Ollama conectado":"Ollama offline";
+      runtimeInfo.replaceChildren();
+      const info=document.createElement("p");
+      info.className="panel-description";
+      info.textContent=(ollama.model_count||0)+" modelo(s) disponível(is). Serviço: "+(managerLabel[manager]||manager)+". "+(ollama.enabled?"Inicialização automática habilitada.":"");
+      runtimeInfo.appendChild(info);
+      if(manager==="system"){
+        const note=document.createElement("p");
+        note.className="setup-note";
+        note.textContent="Ollama usa um serviço global existente. O IAlocal o preserva; iniciar, parar ou reiniciar esse serviço exige administração do sistema.";
+        runtimeInfo.appendChild(note);
+      }else if(manager==="external"||manager==="manual"){
+        const note=document.createElement("p");
+        note.className="setup-note";
+        note.textContent="O Ollama está instalado ou respondendo, mas não há uma unidade systemd do usuário reconhecida. Execute novamente o instalador para configurar a inicialização automática.";
+        runtimeInfo.appendChild(note);
+      }else if(manager==="missing"){
+        const note=document.createElement("p");
+        note.className="setup-note";
+        note.textContent="O Ollama não foi encontrado. Execute o instalador abaixo para preparar o runtime e o agente.";
+        runtimeInfo.appendChild(note);
+      }else if(manager==="user"&&ollama.online&&state!=="active"){
+        const note=document.createElement("p");
+        note.className="setup-note";
+        note.textContent="Ollama está respondendo, mas a instância atual não pertence à unidade systemd. Para evitar conflito na porta local, o IAlocal não iniciará outra instância. Quando encerrar o processo manual, atualize o estado e use Iniciar.";
+        runtimeInfo.appendChild(note);
+      }else if(manager==="user"){
+        const note=document.createElement("p");
+        note.className="setup-note";
+        note.textContent="Este serviço pode ser controlado diretamente por esta página. O serviço é iniciado automaticamente nos logins do usuário.";
+        runtimeInfo.appendChild(note);
+      }
+      const controllable=manager==="user";
+      if(start)start.disabled=!controllable||state==="active"||ollama.online;
+      if(stop)stop.disabled=!controllable||state!=="active";
+      if(restart)restart.disabled=!controllable||state!=="active";
+      setAgentStatus(true,agent.version||"","Linux");
+      if(ollama.online)setNotice("Ambiente local pronto. Você já pode abrir o Chat.");
+      else if(manager==="user")setNotice("O agente está ativo. Inicie o Ollama nesta página para liberar o Chat.");
+      else setNotice("Agente conectado. Revise a instalação e o estado do runtime abaixo.");
+    }catch(error){
+      checks.replaceChildren();
+      appendCheck("IAlocal Agent","Não foi possível conectar ao agente local.",false);
+      runtimeStatus.className="status warn";
+      runtimeStatus.textContent="Agente offline";
+      runtimeInfo.replaceChildren();
+      const note=document.createElement("p");
+      note.className="panel-description";
+      note.textContent="Execute o instalador e permita a conexão local do navegador. Depois atualize esta verificação. ("+(error.message||"falha de conexão")+")";
+      runtimeInfo.appendChild(note);
+      if(start)start.disabled=true;
+      if(stop)stop.disabled=true;
+      if(restart)restart.disabled=true;
+      setAgentStatus(false,"","","Agente offline");
+      setNotice("O IAlocal Agent não está respondendo. Instale ou atualize o ambiente abaixo.");
+    }finally{
+      refresh.disabled=false;
+    }
+  }
+  async function runtimeAction(action){
+    if(action==="stop"&&!window.confirm("Parar o Ollama? O Chat ficará indisponível até o runtime ser iniciado novamente."))return;
+    [start,stop,restart].forEach(button=>{if(button)button.disabled=true;});
+    setNotice(action==="start"?"Iniciando Ollama…":action==="stop"?"Parando Ollama…":"Reiniciando Ollama…");
+    try{
+      const response=await fetch(RUNTIME_ACTION_URL,{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({action})
+      });
+      const data=await response.json();
+      if(!response.ok){
+        const errors={
+          user_service_not_managed:"Este Ollama não é gerenciado pelo serviço do usuário. Nenhum serviço global foi alterado.",
+          runtime_action_failed:"O systemd não conseguiu executar a ação solicitada."
+        };
+        throw new Error(errors[data.error]||data.error||("HTTP "+response.status));
+      }
+      await refreshStatus();
+      setNotice(action==="start"?"Ollama iniciado.":action==="stop"?"Ollama parado.":"Ollama reiniciado.");
+    }catch(error){
+      await refreshStatus();
+      setNotice("Não foi possível executar a ação: "+(error.message||"erro de conexão"));
+    }
+  }
+  if(copy&&command)copy.addEventListener("click",async()=>{
+    try{await navigator.clipboard.writeText(command.textContent);copy.textContent="Comando copiado";}
+    catch{copy.textContent="Selecione e copie o comando acima";}
+  });
+  refresh.addEventListener("click",refreshStatus);
+  if(updateCheck)updateCheck.addEventListener("click",checkUpdates);
+  if(updateApply)updateApply.addEventListener("click",applyUpdate);
+  if(gpuRefresh)gpuRefresh.addEventListener("click",refreshGpuPower);
+  if(gpuRange)gpuRange.addEventListener("input",updateGpuRangeLabel);
+  if(gpuApply)gpuApply.addEventListener("click",applyGpuPower);
+  if(gpuCopyPermission&&gpuPermissionCommand)gpuCopyPermission.addEventListener("click",async()=>{
+    try{await navigator.clipboard.writeText(gpuPermissionCommand.textContent);gpuCopyPermission.textContent="Comando copiado";}
+    catch{gpuCopyPermission.textContent="Selecione e copie o comando acima";}
+  });
+  if(start)start.addEventListener("click",()=>runtimeAction("start"));
+  if(stop)stop.addEventListener("click",()=>runtimeAction("stop"));
+  if(restart)restart.addEventListener("click",()=>runtimeAction("restart"));
+  refreshStatus();
+  checkUpdates();
+  refreshGpuPower();
 }
-async function monitorScan(initial){
- let current=initial,statusFailures=0;
- while(current?.active_job){
-  await new Promise(resolve=>window.setTimeout(resolve,1800));
-  current=await refreshStatus();
-  if(!current){statusFailures++;if(statusFailures>=4)break;continue;}
-  statusFailures=0;
- }
- if(current){
-  await load(false);
-  if(current.last_job?.status==="partial")setStatus("Extração interrompida parcialmente. O checkpoint foi preservado para retomada.","warn");
-  else if(current.last_job?.status==="limited")setStatus("Limite atingido. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados nesta execução; os checkpoints permitem continuar depois.","success");
-  else if(current.last_job?.status==="completed")setStatus("Extração concluída. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados.","success");
- }
+
+
+const MODEL_STORE_CATALOG=[
+  {name:"qwen3:0.6b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Compacto",task:"Assistente geral",description:"Modelo ultracompacto para conversas e tarefas cotidianas.",requirements:{ramGb:2.5,vramGb:0.8,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"qwen3:1.7b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Compacto",task:"Assistente geral",description:"Boa capacidade para tarefas gerais com baixo consumo.",requirements:{ramGb:4,vramGb:1.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"qwen3:4b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Equilibrado",task:"Raciocínio e código",description:"Modelo geral para instruções, análise e programação.",requirements:{ramGb:6,vramGb:3,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"gemma3:1b",family:"Gemma",familyLabel:"Gemma 3",brand:"gemma",category:"Compacto",task:"Assistente geral",description:"Alternativa compacta para execução local.",requirements:{ramGb:3,vramGb:1,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"gemma3:4b",family:"Gemma",familyLabel:"Gemma 3",brand:"gemma",category:"Multimodal",task:"Texto e visão",description:"Modelo multimodal para conversas e compreensão de imagens.",requirements:{ramGb:7,vramGb:4,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"llama3.2:1b",family:"Llama",familyLabel:"Llama 3.2",brand:"llama",category:"Compacto",task:"Assistente geral",description:"Modelo pequeno para tarefas rápidas e instruções.",requirements:{ramGb:3,vramGb:1.2,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"deepseek-r1:1.5b",family:"DeepSeek",familyLabel:"DeepSeek R1",brand:"deepseek",category:"Raciocínio",task:"Raciocínio",description:"Modelo destilado voltado a tarefas com etapas de raciocínio.",requirements:{ramGb:3.5,vramGb:1.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"nomic-embed-text",family:"Nomic",familyLabel:"Nomic",brand:"nomic",category:"Embeddings",task:"Vetorização",description:"Embeddings para busca semântica e recuperação de contexto.",requirements:{ramGb:2,vramGb:0.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:2048}},
+  {name:"llama3.1:8b",family:"Llama",familyLabel:"Llama 3.1",brand:"llama",category:"Avançado",task:"Assistente geral",description:"Modelo de 8B com maior capacidade para instruções e análise.",requirements:{ramGb:11,vramGb:5.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"qwen3.5:9b",family:"Qwen",familyLabel:"Qwen 3.5",brand:"qwen",category:"Avançado",task:"Raciocínio e multimodal",description:"Modelo mais capaz; a estimativa depende da variante e quantização efetivamente baixadas.",requirements:{ramGb:12,vramGb:6.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"deepseek-r1:8b",family:"DeepSeek",familyLabel:"DeepSeek R1",brand:"deepseek",category:"Raciocínio",task:"Raciocínio",description:"Modelo destilado de maior porte para tarefas analíticas.",requirements:{ramGb:11,vramGb:5.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"qwen3:14b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Avançado",task:"Raciocínio e código",description:"Modelo maior para instruções complexas e programação.",requirements:{ramGb:17,vramGb:9.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"gemma3:12b",family:"Gemma",familyLabel:"Gemma 3",brand:"gemma",category:"Avançado",task:"Texto e visão",description:"Modelo multimodal de porte elevado.",requirements:{ramGb:16,vramGb:8.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"qwen3:32b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Muito grande",task:"Raciocínio e código",description:"Modelo de grande porte, voltado a tarefas complexas.",requirements:{ramGb:30,vramGb:20,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"gemma3:27b",family:"Gemma",familyLabel:"Gemma 3",brand:"gemma",category:"Muito grande",task:"Texto e visão",description:"Modelo multimodal de grande porte.",requirements:{ramGb:26,vramGb:17,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"llama3.3:70b",family:"Llama",familyLabel:"Llama 3.3",brand:"llama",category:"Muito grande",task:"Assistente geral",description:"Modelo de 70B que exige uma plataforma de memória muito maior.",requirements:{ramGb:52,vramGb:40,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}}
+];
+const MODEL_FIT_LABELS=window.IAlocalMediaCompatibility?.FIT_LABELS||{green:"Compatível · estimativa",yellow:"Limitado · estimativa",red:"Incompatível · estimativa",unknown:"Não verificado"};
+const MODEL_BRAND_ICONS={qwen:"../assets/model-brands/qwen.webp","qwen-tts":"../assets/model-brands/qwen-tts.webp",gemma:"../assets/model-brands/gemma.webp",google:"../assets/model-brands/google.svg",llama:"../assets/model-brands/meta.svg",deepseek:"../assets/model-brands/deepseek.webp",nomic:"",piper:"../assets/model-brands/piper-tts.png",espeak:"",kokoro:"../assets/model-brands/kokoro.webp",coqui:"",f5:"../assets/model-brands/f5-tts.webp","gpt-sovits":"","cosyvoice":"",fishaudio:"",stability:"../assets/model-brands/stability.webp",pixart:"../assets/model-brands/pixart.webp",playground:"../assets/model-brands/playground.webp",luma:"../assets/model-brands/luma.webp",azureai:"../assets/model-brands/azureai.webp",bfl:"../assets/model-brands/black-forest-labs.webp"};
+const MODEL_BRAND_MONOGRAMS={google:"GO",microsoft:"MS",mistral:"MI",nvidia:"NV",ibm:"IBM",tii:"TII",baai:"BAAI",allenai:"AI2","01ai":"01",internlm:"IL",cohere:"CO",apple:"AP",salesforce:"SF",openai:"OA",qwen:"QW","qwen-tts":"QT",gemma:"GM",llama:"LL",deepseek:"DS",nomic:"NO",piper:"PI",espeak:"ES",kokoro:"KO",coqui:"CQ",f5:"F5","gpt-sovits":"GS",cosyvoice:"CV",fishaudio:"FA",stability:"SD",pixart:"PA",playground:"PG",luma:"LU",azureai:"AZ",bfl:"BFL"};
+const MODEL_FAMILY_BRANDS={Qwen:"qwen",Gemma:"gemma",Llama:"llama",DeepSeek:"deepseek",Nomic:"nomic",Luma:"luma","Azure AI":"azureai"};
+function appendModelBrandFallback(mark,brand){const key=String(brand||"").toLowerCase();const fallback=document.createElement("span");fallback.className="model-brand-monogram";fallback.textContent=MODEL_BRAND_MONOGRAMS[key]||key.slice(0,2).toUpperCase()||"?";mark.replaceChildren(fallback);}
+function appendModelBrandVisual(mark,brand){const key=String(brand||"").toLowerCase();const source=MODEL_BRAND_ICONS[key];if(!source){appendModelBrandFallback(mark,key);return;}const logo=document.createElement("img");logo.className="model-brand-logo";logo.alt="";logo.loading="lazy";logo.decoding="async";logo.dataset.localBrandAsset=key;logo.addEventListener("error",()=>appendModelBrandFallback(mark,key),{once:true});logo.src=source;mark.replaceChildren(logo);}
+
+function formatBytes(value){
+  let bytes=Number(value)||0;if(bytes<=0)return "0 B";
+  const units=["B","KB","MB","GB","TB"];let index=0;
+  while(bytes>=1024&&index<units.length-1){bytes/=1024;index++;}
+  return bytes.toFixed(index>1?1:0)+" "+units[index];
 }
-async function startScan(){
- if(scanPolling)return;
- const maxRecords=Number(limitInput?.value);
- if(!Number.isSafeInteger(maxRecords)||maxRecords<1||maxRecords>1000000){
-  setStatus("Informe um limite entre 1 e 1.000.000 de modelos.","error");
-  limitInput?.focus();
-  return;
- }
- scanPolling=true;
- setScanBusy(true);
- progressWasShown=true;
- renderScanProgress({active_job:{status:"queued",max_records:maxRecords,progress:{records_seen:0}}});
- try{
-  const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface"],max_records:maxRecords})});
-  if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
-  else setStatus("Extração iniciada. O catálogo anterior foi removido e será substituído pelos resultados desta coleta; os pesos dos modelos não serão baixados.");
-  const current=await refreshStatus();
-  if(current?.active_job)await monitorScan(current);
- }catch(error){
-  if(progressPanel)progressPanel.hidden=true;
-  progressWasShown=false;
-  setStatus("Não foi possível iniciar a extração: "+(error.message||"erro desconhecido"),"error");
- }finally{
-  scanPolling=false;
-  setScanBusy(false);
- }
+function makeModelCardNavigable(card,href,label){
+  if(!card||!href)return;
+  card.classList.add("model-card-navigable");
+  card.setAttribute("role","group");
+  card.setAttribute("tabindex","0");
+  card.setAttribute("aria-label","Abrir detalhes de "+String(label||"modelo")+". Pressione Enter para abrir.");
+  const openDetails=()=>{window.location.href=href;};
+  card.addEventListener("click",event=>{
+    const target=event.target instanceof Element?event.target:null;
+    if(!target||target.closest("a,button,input,select,textarea,summary,[contenteditable=true],[role=button]"))return;
+    openDetails();
+  });
+  card.addEventListener("keydown",event=>{
+    if(event.target!==card||event.key!=="Enter")return;
+    event.preventDefault();
+    openDetails();
+  });
 }
-search?.addEventListener("input",render);
+
+function setupModelStore(){
+  const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName");
+  const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),refresh=$("modelStoreRefresh");
+  if(!list||!customForm)return;
+  let installed=new Set(),pulling=false,controller=null,pullSupported=false,ollamaOnline=false;
+  function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
+  function updateProgress(label,percent=null){
+    progress.hidden=false;progressLabel.textContent=label;
+    progressBar.style.width=percent===null?"32%":Math.max(0,Math.min(100,percent))+"%";
+    progressBar.classList.toggle("is-indeterminate",percent===null);
+  }
+  const compatibility=window.IAlocalMediaCompatibility;
+  let hardwareProfile=compatibility?compatibility.normalizeHardware(null):null;
+  let hardwareUpdatedAt="";
+  const hardwareSummary=$("modelStoreHardwareProfile");
+  function updateStoreHardware(state){
+    hardwareProfile=state&&state.profile?state.profile:(compatibility?compatibility.normalizeHardware(null):null);
+    hardwareUpdatedAt=state&&state.updatedAt||"";
+    if(hardwareSummary){
+      hardwareSummary.textContent=state&&state.available
+        ?"Hardware ao vivo · "+compatibility.describeHardware(hardwareProfile)+" · atualização automática a cada 5 s. Compatibilidade estimada; inferência não testada."
+        :(state&&state.message||"Hardware não verificado · conecte o IAlocal Agent.");
+    }
+    render();
+  }
+  if(compatibility){
+    compatibility.subscribeHardware(updateStoreHardware);
+    compatibility.startHardwareMonitor();
+  }
+  function render(){
+    const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
+    const filtered=MODEL_STORE_CATALOG.filter(item=>{
+      const result=compatibility&&hardwareProfile?compatibility.evaluateModelFit(item.requirements,hardwareProfile):{fit:"unknown",label:"Não verificado",memory:"—",reason:"Motor de compatibilidade indisponível."};
+      return (item.name+" "+item.familyLabel+" "+item.task+" "+item.description+" "+result.label+" "+result.memory).toLocaleLowerCase("pt-BR").includes(query);
+    });
+    list.replaceChildren();
+    if(!filtered.length){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum modelo corresponde à busca.";list.appendChild(empty);return;}
+    filtered.forEach(item=>{
+      const result=compatibility&&hardwareProfile?compatibility.evaluateModelFit(item.requirements,hardwareProfile):{fit:"unknown",label:"Não verificado",memory:"—",reason:"Motor de compatibilidade indisponível.",executionMode:"unknown"};
+      const card=document.createElement("article");const brand=item.brand||MODEL_FAMILY_BRANDS[item.family]||"qwen";
+      const req=item.requirements||{};
+      const ram=Number(req.ramGb)||0,vram=Number(req.vramGb)||0;
+      const fit=compatibility&&hardwareProfile&&hardwareProfile.detected?compatibility.evaluateModelFit(req,hardwareProfile):{fit:"unknown",label:"Não verificado",reason:"Conecte o IAlocal Agent para comparar os requisitos estimados com o hardware detectado.",executionMode:"unknown"};
+      card.className="model-store-card model-store-card-horizontal fit-"+fit.fit+" brand-"+brand;
+      const identity=document.createElement("div");identity.className="model-store-horizontal-identity";
+      const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");appendModelBrandVisual(mark,brand);
+      const titleWrap=document.createElement("div");titleWrap.className="model-store-title-wrap";
+      const title=document.createElement("strong");title.textContent=item.name;
+      const developer=document.createElement("span");developer.className="model-store-family";developer.textContent=item.familyLabel+" · "+item.task;
+      const tags=document.createElement("div");tags.className="model-store-card-tags";
+      [item.category,item.task].filter(Boolean).forEach(label=>{const tag=document.createElement("span");tag.textContent=label;tags.append(tag);});
+      titleWrap.append(title,developer,tags);identity.append(mark,titleWrap);
+      const specs=document.createElement("div");specs.className="model-store-card-specs";
+      const ramSpec=document.createElement("div");ramSpec.className="model-store-card-spec";
+      const ramLabel=document.createElement("span");ramLabel.textContent="RAM necessária";
+      const ramValue=document.createElement("strong");ramValue.textContent=ram>0?"~"+ram.toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informada";
+      ramSpec.append(ramLabel,ramValue);
+      const gpuSpec=document.createElement("div");gpuSpec.className="model-store-card-spec";
+      const gpuLabel=document.createElement("span");gpuLabel.textContent="GPU / VRAM necessária";
+      const gpuValue=document.createElement("strong");gpuValue.textContent=vram>0?"~"+vram.toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informada";
+      gpuSpec.append(gpuLabel,gpuValue);
+      const mode=document.createElement("span");mode.className="model-store-card-mode";
+      const gpuMode=fit.executionMode==="gpu"||fit.executionMode==="GPU";
+      mode.textContent="Processamento: "+(gpuMode?"GPU":req.cpuFallback?"CPU / GPU":"Não determinado");
+      mode.title="Quantização: "+(req.quantization||"não informada")+" · contexto-base "+(req.contextTokens||"não informado")+" tokens";
+      specs.append(ramSpec,gpuSpec,mode);
+      const compatibilityBox=document.createElement("div");compatibilityBox.className="model-store-card-compatibility";
+      const badge=document.createElement("span");badge.className="model-store-card-status";
+      badge.textContent=fit.fit==="green"?"✓ Compatível":fit.fit==="yellow"?"⚠ Limitado":fit.fit==="red"?"× Incompatível":"● Não verificado";
+      const explanation=document.createElement("p");explanation.textContent=fit.reason;
+      compatibilityBox.append(badge,explanation);
+      const actions=document.createElement("div");actions.className="model-store-card-actions";
+      const install=document.createElement("button");install.type="button";install.className="model-store-install";install.textContent=installed.has(item.name)?"Já instalado":"Baixar modelo";
+      install.disabled=installed.has(item.name)||pulling||!pullSupported||!ollamaOnline;install.addEventListener("click",()=>pullModel(item.name));
+      const details=document.createElement("a");details.className="model-store-card-details";details.href="model.html?kind=ollama&id="+encodeURIComponent(item.name);details.setAttribute("aria-label","Ver detalhes de "+item.name);details.textContent="›";
+       makeModelCardNavigable(card,details.href,item.name);
+      actions.append(install,details);
+      card.append(identity,specs,compatibilityBox,actions);list.appendChild(card);
+    });
+  }
+  async function refreshInstalled(){
+    try{
+      const response=await fetch(CHAT_MODELS_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||"Agente indisponível");
+      installed=new Set((data.models||[]).filter(model=>model.ready!==false).map(model=>model.name));
+      ollamaOnline=Boolean(data.online);
+      const version=String(data.agent?.version||"0").split(".").map(part=>Number(part)||0);
+      pullSupported=version[0]>0||version[1]>15||(version[1]===15&&version[2]>=0);
+      render();
+      if(!pullSupported)setNotice("Atualize o IAlocal Agent para a versão 0.15.0 ou superior na página Configuração para habilitar instalações.","warn");
+      else if(!ollamaOnline)setNotice("O agente respondeu, mas o Ollama está offline. Inicie o runtime na página Configuração.","warn");
+    }catch{setNotice("Não foi possível consultar o Ollama. Verifique se o IAlocal Agent e o runtime estão ativos.","warn");}
+  }
+  async function pullModel(rawName){
+    const name=String(rawName||"").trim();
+    if(!name||pulling)return;
+    if(!pullSupported){setNotice("Atualize o IAlocal Agent para a versão 0.15.0 ou superior na página Configuração.","warn");return;}
+    if(!ollamaOnline){setNotice("O Ollama está offline. Inicie o runtime na página Configuração antes de instalar modelos.","warn");return;}
+    if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(name)||name.includes("..")){
+      setNotice("Identificador inválido. Informe um nome de modelo do catálogo Ollama, não uma URL ou caminho.","error");return;
+    }
+    pulling=true;controller=new AbortController();render();progress.hidden=false;updateProgress("Preparando instalação de "+name);
+    setNotice("A instalação acontece no armazenamento configurado pelo Ollama. O download pode ser grande.");
+    try{
+      const response=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
+        signal:controller.signal,body:JSON.stringify({model:name})});
+      if(!response.ok){let data={};try{data=await response.json();}catch{};const messages={ollama_unavailable:"O Ollama está offline.",invalid_model_name:"Identificador de modelo inválido.",ollama_model_download_in_progress:"Este modelo já está sendo baixado em outra aba ou janela.",ollama_model_already_installed:"Este modelo já está instalado no Ollama."};
+        if(data.error==="ollama_model_already_installed"){await refreshInstalled();setNotice(messages[data.error],"warn");return;}
+        throw new Error(messages[data.error]||data.error||("HTTP "+response.status));}
+      if(!response.body?.getReader)throw new Error("Este navegador não oferece suporte ao progresso de download.");
+      const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",completed=false;
+      const handleLine=line=>{
+        if(!line.trim())return;
+        const event=JSON.parse(line);
+        if(event.type==="status")updateProgress(event.status||"Conectando ao Ollama");
+        if(event.type==="progress"){
+          const total=Number(event.total)||0,done=Number(event.completed)||0;
+          updateProgress((event.status||"Baixando modelo")+(total?" · "+formatBytes(done)+" / "+formatBytes(total):""),total?done/total*100:null);
+        }
+        if(event.type==="error"){
+          const errors={ollama_unavailable:"O Ollama está offline.",ollama_pull_failed:"O Ollama não conseguiu baixar esse modelo. Verifique o identificador e a conexão.",ollama_pull_incomplete:"O download foi interrompido antes da confirmação.",ollama_pull_invalid_stream:"O Ollama retornou um fluxo de download inválido."};
+          throw new Error(errors[event.error]||event.error||"Falha na instalação.");
+        }
+        if(event.type==="complete")completed=true;
+      };
+      while(true){
+        const {value,done}=await reader.read();if(done)break;
+        buffer+=decoder.decode(value,{stream:true});
+        const lines=buffer.split("\n");buffer=lines.pop()||"";lines.forEach(handleLine);
+      }
+      buffer+=decoder.decode();if(buffer.trim())handleLine(buffer);
+      if(!completed)throw new Error("O fluxo terminou sem confirmar a instalação.");
+      installed.add(name);setNotice(name+" instalado com sucesso. O modelo já pode ser selecionado no Chat.","success");
+      updateProgress("Instalação concluída",100);await refreshInstalled();
+    }catch(error){
+      setNotice(error.name==="AbortError"?"Instalação interrompida.":error.message||"Falha na instalação.","error");
+    }finally{pulling=false;controller=null;render();}
+  }
+  search?.addEventListener("input",render);
   customForm.addEventListener("submit",event=>{event.preventDefault();pullModel(customInput.value);});
   refresh?.addEventListener("click",refreshInstalled);
   render();refreshInstalled();
@@ -2745,40 +3005,61 @@ more.hidden=offset>=total;
 finally{loading=false;}
 }
 async function refreshStatus(){
-try{
-const data=await request("/status");
-const sourceSummary=(data.sources||[]).map(source=>source.name+": "+(source.scan_complete?"concluído":"pendente")).join(" · ");
-const job=data.active_job;
-if(job)setStatus("Extração em andamento. As páginas concluídas já estão salvas no SQLite. "+sourceSummary);
-else if(data.last_job?.status==="partial")setStatus("Última extração parcial. O checkpoint foi preservado e pode ser retomado. "+sourceSummary,"warn");
-else setStatus((Number(data.models)||0).toLocaleString("pt-BR")+" modelos catalogados · "+sourceSummary);
-return data;
-}catch(error){setStatus("Catálogo local indisponível. Atualize o IAlocal Agent para a versão 0.23.0. "+(error.message||""),"warn");return null;}
+ try{
+  const data=await request("/status");
+  const sourceSummary=(data.sources||[]).map(source=>source.name+": "+(source.scan_complete?"concluído":"pendente")).join(" · ");
+  const job=data.active_job;
+  renderScanProgress(data);
+  if(job)setStatus("Extração em andamento. Os registros analisados são gravados no SQLite em lotes. "+sourceSummary);
+  else if(data.last_job?.status==="partial")setStatus("Última extração parcial. O checkpoint foi preservado e pode ser retomado. "+sourceSummary,"warn");
+  else setStatus((Number(data.models)||0).toLocaleString("pt-BR")+" modelos catalogados · "+sourceSummary);
+  return data;
+ }catch(error){
+  setStatus("Catálogo local indisponível. Atualize o IAlocal Agent para a versão 0.24.0. "+(error.message||""),"warn");
+  return null;
+ }
+}
+async function monitorScan(initial){
+ let current=initial,statusFailures=0;
+ while(current?.active_job){
+  await new Promise(resolve=>window.setTimeout(resolve,1800));
+  current=await refreshStatus();
+  if(!current){statusFailures++;if(statusFailures>=4)break;continue;}
+  statusFailures=0;
+ }
+ if(current){
+  await load(false);
+  if(current.last_job?.status==="partial")setStatus("Extração interrompida parcialmente. O checkpoint foi preservado para retomada.","warn");
+  else if(current.last_job?.status==="limited")setStatus("Limite atingido. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados nesta execução; os checkpoints permitem continuar depois.","success");
+  else if(current.last_job?.status==="completed")setStatus("Extração concluída. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados.","success");
+ }
 }
 async function startScan(){
-if(scanPolling)return;
-const maxRecords=Number(limitInput?.value);
-if(!Number.isSafeInteger(maxRecords)||maxRecords<1||maxRecords>1000000){setStatus("Informe um limite entre 1 e 1.000.000 de modelos.","error");limitInput?.focus();return;}
-scanPolling=true;scanButton.disabled=true;scanButton.textContent="Coleta em andamento…";
-try{
-const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface"],max_records:maxRecords})});
-if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
-else setStatus("Extração iniciada. O catálogo anterior foi removido e será substituído pelos resultados desta coleta; os pesos dos modelos não serão baixados.");
-let current,statusFailures=0;
-while(true){
-await new Promise(resolve=>window.setTimeout(resolve,2500));
-current=await refreshStatus();
-if(!current){statusFailures++;if(statusFailures>=4)break;continue;}
-statusFailures=0;
-if(!current.active_job)break;
-setStatus("Extraindo metadados… os registros são persistidos a cada página. "+(current.models||0).toLocaleString("pt-BR")+" modelos já disponíveis.");
-}
-await load(false);
-if(current?.last_job?.status==="partial")setStatus("Extração interrompida parcialmente. O checkpoint foi preservado para retomada.","warn");
-else if(current?.last_job?.status==="limited")setStatus("Limite atingido. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados nesta execução; os checkpoints permitem continuar depois.","success");
-else if(current?.last_job?.status==="completed")setStatus("Extração concluída. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados.","success");
-}catch(error){setStatus("Não foi possível iniciar a extração: "+(error.message||"erro desconhecido"),"error");}
-finally{scanPolling=false;scanButton.disabled=false;scanButton.textContent="Atualizar catálogo";}
+ if(scanPolling)return;
+ const maxRecords=Number(limitInput?.value);
+ if(!Number.isSafeInteger(maxRecords)||maxRecords<1||maxRecords>1000000){
+  setStatus("Informe um limite entre 1 e 1.000.000 de modelos.","error");
+  limitInput?.focus();
+  return;
+ }
+ scanPolling=true;
+ setScanBusy(true);
+ progressWasShown=true;
+ renderScanProgress({active_job:{status:"queued",max_records:maxRecords,progress:{records_seen:0}}});
+ try{
+  const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface"],max_records:maxRecords})});
+  if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
+  else setStatus("Extração iniciada. O catálogo anterior foi removido e será substituído pelos resultados desta coleta; os pesos dos modelos não serão baixados.");
+  const current=await refreshStatus();
+  if(current?.active_job)await monitorScan(current);
+ }catch(error){
+  if(progressPanel)progressPanel.hidden=true;
+  progressWasShown=false;
+  setStatus("Não foi possível iniciar a extração: "+(error.message||"erro desconhecido"),"error");
+ }finally{
+  scanPolling=false;
+  setScanBusy(false);
+ }
 }
 search?.addEventListener("input",()=>{window.clearTimeout(search._catalogTimer);search._catalogTimer=window.setTimeout(()=>load(false),250);});
 category?.addEventListener("change",()=>load(false));
