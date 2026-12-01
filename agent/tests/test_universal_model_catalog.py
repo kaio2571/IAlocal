@@ -224,6 +224,32 @@ class CatalogRecordTests(unittest.TestCase):
             self.assertIsNone(requirement["ram_min_gb"])
             self.assertIsNone(requirement["vram_min_gb"])
 
+    def test_official_filter_migration_resets_mixed_catalog_cursor_once(self):
+        with tempfile.TemporaryDirectory() as temp:
+            first = catalog.UniversalModelCatalog(temp)
+            with first.connect() as conn:
+                conn.execute(
+                    "UPDATE sources SET last_cursor=?,scan_complete=1 WHERE source_id='huggingface'",
+                    ("https://huggingface.co/api/models?cursor=old-mixed-catalog",))
+            second = catalog.UniversalModelCatalog(temp)
+            with second.connect() as conn:
+                source = conn.execute(
+                    "SELECT last_cursor,scan_complete FROM sources WHERE source_id='huggingface'"
+                ).fetchone()
+                version = conn.execute(
+                    "SELECT meta_value FROM catalog_meta WHERE meta_key='official_filter_version'"
+                ).fetchone()
+            self.assertIsNone(source["last_cursor"])
+            self.assertEqual(source["scan_complete"], 0)
+            self.assertEqual(version["meta_value"], "1")
+            third = catalog.UniversalModelCatalog(temp)
+            with third.connect() as conn:
+                source = conn.execute(
+                    "SELECT last_cursor,scan_complete FROM sources WHERE source_id='huggingface'"
+                ).fetchone()
+            self.assertIsNone(source["last_cursor"])
+            self.assertEqual(source["scan_complete"], 0)
+
     def test_orphaned_running_job_is_marked_interrupted_after_restart(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.dict(catalog.SCAN_STATE, {"running": False, "job_id": None}):
             db = catalog.UniversalModelCatalog(temp)
