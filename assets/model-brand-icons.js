@@ -13,17 +13,9 @@
     "qwen-tts": new URL("./model-brands/qwen-tts.webp", scriptUrl).href,
     deepseek: new URL("./model-brands/deepseek.webp", scriptUrl).href,
     bfl: new URL("./model-brands/black-forest-labs.webp", scriptUrl).href,
-    piper: new URL("./model-brands/piper.svg", scriptUrl).href,
-    espeak: new URL("./model-brands/espeak.svg", scriptUrl).href,
-    kokoro: new URL("./model-brands/kokoro.svg", scriptUrl).href,
-    coqui: new URL("./model-brands/coqui.svg", scriptUrl).href,
-    f5: new URL("./model-brands/f5.svg", scriptUrl).href,
-    "gpt-sovits": new URL("./model-brands/gpt-sovits.svg", scriptUrl).href,
-    cosyvoice: new URL("./model-brands/cosyvoice.svg", scriptUrl).href,
-    fishaudio: new URL("./model-brands/fishaudio.svg", scriptUrl).href,
-    stability: new URL("./model-brands/stability.svg", scriptUrl).href,
-    pixart: new URL("./model-brands/pixart.svg", scriptUrl).href,
-    playground: new URL("./model-brands/playground.svg", scriptUrl).href
+    // Original project/organization marks; no hand-drawn substitutes.
+    coqui: "https://raw.githubusercontent.com/coqui-ai/TTS/dev/images/coqui-log-green-TTS.png",
+    fishaudio: "https://cdn-avatars.huggingface.co/v1/production/uploads/63124e13b843665ddc69837a/OwWIs3RNzXAdv4aSrV_xQ.png"
   };
 
   function decorateCard(card) {
