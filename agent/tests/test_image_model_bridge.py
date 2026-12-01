@@ -77,7 +77,7 @@ class ImageModelBridgeTests(unittest.TestCase):
         model.mkdir()
         (model / "model.safetensors").write_bytes(b"x")
         self.receipt("sd15", model)
-        target = self.root / "Models" / "ComfyUI" / "checkpoints" / "sd15"
+        target = self.root / "Models" / "ComfyUI" / "checkpoints" / "sd15.safetensors"
         target.parent.mkdir(parents=True)
         target.write_text("do not overwrite", encoding="utf-8")
         with self.assertRaises(FileExistsError):
