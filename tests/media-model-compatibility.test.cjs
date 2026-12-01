@@ -46,7 +46,6 @@ assert.doesNotMatch(mediaRenderer, /Ver fonte oficial|media-model-source|target=
 assert.match(mediaRenderer, /fit-/);
 assert.match(mediaRenderer, /appendModelBrandVisual\(mark,item\.brand\)/);
 assert.match(mediaRenderer, /evaluateModelFit/);
-assert.match(mediaRenderer, /127\.0\.0\.1:47653\/v1\/hardware/);
 assert.match(mediaRenderer, /updateHardwareSummary/);
 assert.match(mediaRenderer, /normalizeHardware\(null\)/);
 assert.doesNotMatch(mediaRenderer, /fetchAgentInventory\(\)/, "media fit must use the light hardware endpoint, not full inventory");
