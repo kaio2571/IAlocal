@@ -51,7 +51,7 @@ class ImageModelBridgeTests(unittest.TestCase):
         item = bridge.list_models()["models"][0]
         self.assertEqual(item["format"], "checkpoints")
         bridge.activate("sd15")
-        link = self.root / "Models" / "ComfyUI" / "checkpoints" / "sd15"
+        link = self.root / "Models" / "ComfyUI" / "checkpoints" / "sd15.safetensors"
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), (model / "model.safetensors").resolve())
 
