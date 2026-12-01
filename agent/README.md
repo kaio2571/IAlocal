@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.21.0 oferece suporte a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.22.0 oferece suporte a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -43,6 +43,34 @@ A árvore inclui `Agents/<id>/{app,config,state,logs,runtime}` para isolamento p
 A criação do serviço do usuário e a instalação do agente não exigem root. A instalação oficial do Ollama pode solicitar autorização administrativa. O instalador nunca encerra um processo Ollama iniciado manualmente.
 
 Depois abra a página **Configuração** do site para conferir os serviços. O navegador pode solicitar permissão de acesso à rede local/loopback.
+
+## Catálogo universal de modelos
+
+A versão 0.22.0 inclui um catálogo federado para descoberta pública de modelos. O banco SQLite é criado em
+`$IALOCAL_AI_ROOT/Catalog/universal-model-catalog.sqlite3` (padrão: `~/.local/share/ialocal/AI/Catalog/`).
+
+A primeira etapa integra:
+- Hugging Face Hub: modelos públicos, Model Card disponível na resposta, tarefas, tags, licenças declaradas, revisões e nomes de arquivos;
+- Civitai: modelos públicos, descrições, criadores, versões, formatos e tamanhos de arquivos publicados.
+
+A coleta é exclusivamente de metadados. Ela não baixa pesos, não executa código remoto e não tenta contornar repositórios gated. Repositórios que exigem autenticação podem ser catalogados somente quando os metadados públicos estiverem disponíveis; conteúdo privado não é enumerado.
+
+Endpoints locais:
+- `GET /v1/catalog/status` — totais, distribuição por categoria, fontes e execuções recentes.
+- `GET /v1/catalog/models?q=texto&category=text-generation&limit=50&offset=0` — consulta paginada.
+- `POST /v1/catalog/scan` — inicia coleta em segundo plano. Exemplo: `{"sources":["huggingface","civitai"],"max_records":0}`. O valor `0` percorre todas as páginas públicas disponíveis.
+- `GET /v1/catalog/jobs/<job_id>` — consulta uma execução.
+
+A coleta grava cada página em transação SQLite e persiste o cursor após cada página. Se a execução for interrompida, uma nova coleta retoma a fonte incompleta do último cursor salvo. Modelos são identificados pela combinação da fonte e do ID original, evitando duplicação dentro da mesma fonte; publicações em fontes diferentes permanecem relacionadas por seus identificadores de origem.
+
+Requisitos de RAM/VRAM/CPU/GPU não são inventados. Novos registros recebem estado `unknown` até que o analisador de variantes produza uma estimativa com método e evidência. Tamanhos publicados pelo Civitai são armazenados por arquivo/versão; arquivos do Hugging Face sem tamanho explícito permanecem sem tamanho.
+
+Para executar a coleta diretamente no host:
+```bash
+python3 agent/universal_model_catalog.py --root "$IALOCAL_AI_ROOT" --scan --sources huggingface,civitai --max-records 0
+```
+
+A primeira execução completa pode levar bastante tempo e está sujeita aos limites das fontes. A loja deve consultar o agente local, não acessar as APIs externas diretamente.
 
 ## Downloads de modelos especializados
 
