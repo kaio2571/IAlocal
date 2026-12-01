@@ -9,6 +9,15 @@ const app = fs.readFileSync(path.join(root, "assets/app.js"), "utf8");
 const script = fs.readFileSync(path.join(root, "assets/model-brand-icons.js"), "utf8");
 const docs = fs.readFileSync(path.join(root, "assets/model-brands/AI-LOCAL-ICONS-v4.md"), "utf8");
 const attribution = fs.readFileSync(path.join(root, "assets/model-brands/ATTRIBUTION.md"), "utf8");
+const storePage = fs.readFileSync(path.join(root, "pages/store.html"), "utf8");
+const modelPage = fs.readFileSync(path.join(root, "pages/model.html"), "utf8");
+for (const page of [storePage, modelPage]) {
+  assert.ok(page.includes("app.js?v=provider-icons-2026-12-01"),
+    "model card pages must bypass the cached pre-provider-icon app.js");
+  assert.ok(page.includes("model-brand-icons.js?v=provider-icons-2026-12-01"),
+    "model card pages must bypass the cached pre-provider-icon brand decorator");
+}
+
 
 const mapStart = app.indexOf("const MODEL_BRAND_ICONS=");
 const mapEnd = app.indexOf("const MODEL_PROVIDER_ICON_FILES=", mapStart);
