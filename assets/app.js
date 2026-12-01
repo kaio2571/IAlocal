@@ -1164,6 +1164,7 @@ function setupChat(){
   }
   function showHistoryView(){
     if(busy)return;
+    stopSpeech();
     saveChatState(state);
     renderChatHistory();
     if(historyView)historyView.hidden=false;
@@ -1848,6 +1849,7 @@ function setupChat(){
     }
   }
   async function sendMessage(){
+    stopSpeech();
     const content=input.value.trim();
     if(!content||busy)return;
     const selected=availableModels.find(item=>item.name===select.value);
@@ -2088,6 +2090,7 @@ function setupChat(){
   refresh.addEventListener("click",loadModels);
   newButton.addEventListener("click",()=>{
     if(busy)return;
+    stopSpeech();
     saveChatState(state);
     activeConversation=createChatConversation(select.value||state.model||"");
     state.model=activeConversation.model;
