@@ -417,7 +417,7 @@ class UniversalModelCatalog:
             for column, definition in requirement_columns.items():
                 if column not in existing_columns:
                     db.execute("ALTER TABLE requirements ADD COLUMN " + column + " " + definition)
-            db.execute("INSERT INTO catalog_meta(meta_key,meta_value) VALUES('schema_version','2') ON CONFLICT(meta_key) DO UPDATE SET meta_value=excluded.meta_value")
+            db.execute("INSERT INTO catalog_meta(meta_key,meta_value) VALUES('schema_version','3') ON CONFLICT(meta_key) DO UPDATE SET meta_value=excluded.meta_value")
             for source_id, source in SOURCES.items():
                 db.execute("""INSERT INTO sources(source_id,name,website_url,api_url,terms_url)
                     VALUES(?,?,?,?,?) ON CONFLICT(source_id) DO UPDATE SET
