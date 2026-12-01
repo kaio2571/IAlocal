@@ -49,7 +49,7 @@ const pages = [
 for (const file of pages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
   assert.match(html, /id="sidebar"/, file + " must expose the shared sidebar");
-  const scriptVersion = file === "pages/store.html" ? "store-bottom-accordions-0.2.0" : "provider-icons-1.0.0";
+  const scriptVersion = "auto-inventory-scan-0.1.0";
   assert.ok(html.includes("assets/app.js?v=" + scriptVersion), file + " must load the updated sidebar behavior");
 }
 

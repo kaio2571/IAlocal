@@ -15,12 +15,12 @@
 <div class="workspace">
 <header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Início</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
 <main class="content">
-<div class="page-head"><div><div id="pageEyebrow" class="eyebrow">Local AI inventory</div><h1 id="pageHeading">Início</h1><p id="pageDescription" class="page-description">Seu ambiente local de IA, organizado em páginas independentes.</p></div><div class="page-action"><button id="scanButton" class="primary" type="button">Examinar computador</button></div></div>
+<div class="page-head"><div><div id="pageEyebrow" class="eyebrow">Local AI inventory</div><h1 id="pageHeading">Início</h1><p id="pageDescription" class="page-description">O computador é examinado automaticamente ao entrar. Atualize a leitura quando quiser.</p></div><div class="page-action"><button id="scanButton" class="primary" type="button">Examinar novamente</button></div></div>
 
 <section class="panel">
-<div class="panel-heading"><h2>Inventário do computador</h2><span class="section-meta">Análise sob demanda</span></div>
-<p class="panel-description">Uma leitura local dos modelos, executores e componentes disponíveis. Os resultados ficam nesta sessão do navegador.</p>
-<div id="scanState" class="scan-state" role="status" aria-live="polite">A análise só começa quando você solicitar.</div>
+<div class="panel-heading"><h2>Inventário do computador</h2><span class="section-meta">Análise automática · local</span></div>
+<p class="panel-description">Leitura somente leitura de CPU, RAM, GPU, discos, executores, bibliotecas e modelos em caminhos conhecidos. Os resultados ficam nesta sessão do navegador.</p>
+<div id="scanState" class="scan-state" role="status" aria-live="polite">A leitura local começa automaticamente ao entrar no IAlocal.</div>
 <div class="connection-card" id="connectionSection">
 <div class="connection-row"><div class="connection-main"><span class="connection-symbol">A</span><div><div class="agent-name">IAlocal Agent</div><div id="agentVersion" class="agent-version">Aguardando conexão</div></div></div><span id="pageAgentStatus" class="status">Não verificado</span></div>
 <div class="install"><details id="installDetails"><summary>Instalar ou atualizar agente (Linux)</summary><div class="install-body"><p>Necessário para examinar modelos armazenados em disco e componentes do computador.</p><code id="installCommand" class="command">curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash</code><div class="copy-row"><button id="copyInstall" type="button">Copiar comando</button><a href="https://github.com/kaio2571/IAlocal/tree/main/agent" target="_blank" rel="noopener">Código e instruções</a></div></div></details></div>
@@ -42,5 +42,5 @@
 </section>
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="assets/app.js?v=provider-icons-1.0.0" defer></script>
+<script src="assets/app.js?v=auto-inventory-scan-0.1.0" defer></script>
 </body></html>
