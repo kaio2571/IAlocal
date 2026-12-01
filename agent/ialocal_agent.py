@@ -1827,10 +1827,15 @@ class AgentHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._json(500, {"error": "hardware_snapshot_failed", "message": type(exc).__name__})
         elif route == "/v1/images/status":
-            self._json(200, image_generation.ImageGenerationManager().status())
+            try:
+                self._json(200, image_generation.ImageGenerationManager().status())
+            except ValueError:
+                self._json(503, {"available": False, "error": "invalid_comfyui_url"})
         elif route == "/v1/images/models":
             try:
                 self._json(200, image_generation.ImageGenerationManager().models())
+            except ValueError:
+                self._json(503, {"error": "invalid_comfyui_url"})
             except RuntimeError as exc:
                 self._json(503, {"error": str(exc)})
         elif route.startswith("/v1/images/history/"):
