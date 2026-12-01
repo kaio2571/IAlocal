@@ -566,7 +566,8 @@ class UniversalModelCatalog:
                     break
                 url = str(next_url)
             else:
-                query = urllib.parse.urlencode({"limit": PAGE_SIZE, "full": "true", "cardData": "true",
+                page_limit = min(PAGE_SIZE, max_records - seen) if max_records else PAGE_SIZE
+                query = urllib.parse.urlencode({"limit": page_limit, "full": "true", "cardData": "true",
                                                 "sort": "downloads", "direction": "-1"})
                 url = SOURCES["huggingface"]["api"] + "?" + query
             try:
@@ -617,7 +618,8 @@ class UniversalModelCatalog:
             cursor = source["last_cursor"] if source and not source["scan_complete"] else None
             db.execute("UPDATE sources SET scan_complete=0 WHERE source_id='civitai'")
         while True:
-            params = {"limit": PAGE_SIZE, "sort": "Highest Rated"}
+            page_limit = min(PAGE_SIZE, max_records - seen) if max_records else PAGE_SIZE
+            params = {"limit": page_limit, "sort": "Highest Rated"}
             if cursor and str(cursor).startswith("https://"):
                 next_page = urllib.parse.urlparse(str(cursor))
                 if next_page.scheme != "https" or next_page.hostname != "civitai.com" or next_page.path != "/api/v1/models" or next_page.port not in (None, 443) or next_page.username or next_page.password or next_page.fragment:
@@ -683,16 +685,21 @@ class UniversalModelCatalog:
         if isinstance(max_records, bool) or not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
             raise ValueError("invalid_catalog_limit")
         totals = {"seen": 0, "inserted": 0, "updated": 0, "errors": 0, "sources": {}}
-        for source in selected:
+        for index, source in enumerate(selected):
+            remaining = max_records - totals["seen"] if max_records else 0
+            if max_records and remaining <= 0:
+                break
+            # Divide a user limit across selected sources so neither source is starved.
+            source_budget = ((remaining + (len(selected) - index) - 1) // (len(selected) - index)) if max_records else 0
             run_id = uuid.uuid4().hex
             with self.connect() as db:
                 db.execute("""INSERT INTO ingestion_runs(run_id,source_id,started_at,status)
                     VALUES(?,?,?,'running')""", (run_id, source, utcnow()))
             if source == "huggingface":
-                result = self._scan_huggingface(run_id, max_records)
+                result = self._scan_huggingface(run_id, source_budget)
             else:
-                result = self._scan_civitai(run_id, max_records)
-            status = "partial" if result["errors"] else ("limited" if max_records and result["seen"] >= max_records else "completed")
+                result = self._scan_civitai(run_id, source_budget)
+            status = "partial" if result["errors"] else ("limited" if source_budget and result["seen"] >= source_budget else "completed")
             with self.connect() as db:
                 db.execute("""UPDATE ingestion_runs SET finished_at=?,status=?,records_seen=?,records_inserted=?,
                     records_updated=?,errors=? WHERE run_id=?""",
@@ -700,6 +707,7 @@ class UniversalModelCatalog:
             totals["sources"][source] = {"run_id": run_id, "status": status, **result}
             for key in ("seen", "inserted", "updated", "errors"):
                 totals[key] += result[key]
+        totals["status"] = "partial" if totals["errors"] else ("limited" if max_records and totals["seen"] >= max_records else "completed")
         return totals
 
     def start_scan(self, sources: list[str] | None = None, max_records: int = 0) -> dict[str, Any]:
@@ -729,7 +737,7 @@ class UniversalModelCatalog:
             db.execute("UPDATE scan_jobs SET status='running' WHERE job_id=?", (job_id,))
         try:
             result = self.scan(sources, max_records)
-            status = "partial" if result["errors"] else "completed"
+            status = result.get("status", "partial" if result["errors"] else "completed")
             with self.connect() as db:
                 db.execute("UPDATE scan_jobs SET finished_at=?,status=?,progress_json=? WHERE job_id=?",
                            (utcnow(), status, _json(result), job_id))
