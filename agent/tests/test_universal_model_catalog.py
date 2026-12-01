@@ -32,11 +32,16 @@ class RedirectSecurityTests(unittest.TestCase):
         ).hostname, "civitai.com")
 
     def test_default_opener_keeps_system_proxy_support(self):
-        opener = catalog.urllib.request.build_opener(catalog._SafeRedirectHandler())
-        self.assertTrue(any(
-            isinstance(handler, catalog.urllib.request.ProxyHandler)
-            for handler in opener.handlers
-        ))
+        with mock.patch.object(catalog.urllib.request, "getproxies", return_value={
+            "https": "http://proxy.example:8080"
+        }):
+            opener = catalog.urllib.request.build_opener(catalog._SafeRedirectHandler())
+        proxy_handlers = [
+            handler for handler in opener.handlers
+            if isinstance(handler, catalog.urllib.request.ProxyHandler)
+        ]
+        self.assertEqual(len(proxy_handlers), 1)
+        self.assertEqual(proxy_handlers[0].proxies["https"], "http://proxy.example:8080")
 
     def test_redirect_handler_rejects_cross_host_redirect(self):
         handler = catalog._SafeRedirectHandler()
