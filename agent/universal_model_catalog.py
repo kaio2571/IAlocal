@@ -350,6 +350,14 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         if any(name.lower().endswith(suffix) for name in filenames) and label not in formats:
             formats.append(label)
     category, modalities, tasks = classify_huggingface(item)
+    hardware = {}
+    for source_key in ("ram_min_gb", "ram_recommended_gb", "vram_min_gb", "vram_recommended_gb", "gpu_min_vram_gb", "gpu_recommended_vram_gb"):
+        value = card.get(source_key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value <= 2048:
+            hardware[source_key] = float(value)
+    gpu_vendor = card.get("gpu_vendor")
+    if isinstance(gpu_vendor, str) and gpu_vendor.strip():
+        hardware["gpu_vendor"] = _clean_text(gpu_vendor, 80)
     if provider_brand == "google" and repo_id.rsplit("/", 1)[-1].casefold().startswith("gemma"):
         provider_brand = "gemma"
     return {
@@ -359,6 +367,7 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         "category": category, "modalities": modalities, "tasks": tasks,
         "parameter_count": str(config.get("num_parameters")) if config.get("num_parameters") else None,
         "architecture": config.get("model_type"), "license": card.get("license"),
+        "hardware_requirements": hardware,
         "formats": formats, "official_url": f"https://huggingface.co/{repo_id}",
         "download_url": f"https://huggingface.co/{repo_id}", "model_card_url": f"https://huggingface.co/{repo_id}",
         "created": item.get("createdAt"), "updated": item.get("lastModified"),
@@ -545,6 +554,16 @@ class UniversalModelCatalog:
                 VALUES(?, 'unknown', ?, ?)""",
                 (model_pk, now, "No verified variant-specific hardware analysis yet."))
             result = "inserted"
+        hardware = record.get("hardware_requirements") or {}
+        if hardware:
+            db.execute("""UPDATE requirements SET ram_min_gb=COALESCE(?,ram_min_gb),
+                ram_recommended_gb=COALESCE(?,ram_recommended_gb), vram_min_gb=COALESCE(?,vram_min_gb),
+                vram_recommended_gb=COALESCE(?,vram_recommended_gb), gpu_min_vram_gb=COALESCE(?,gpu_min_vram_gb),
+                gpu_recommended_vram_gb=COALESCE(?,gpu_recommended_vram_gb), gpu_vendor=COALESCE(?,gpu_vendor),
+                confidence='source_metadata', evidence_url=?, calculation_method=?, updated_at=? WHERE model_pk=? AND variant_pk IS NULL""",
+                (hardware.get("ram_min_gb"), hardware.get("ram_recommended_gb"), hardware.get("vram_min_gb"),
+                 hardware.get("vram_recommended_gb"), hardware.get("gpu_min_vram_gb"), hardware.get("gpu_recommended_vram_gb"),
+                 hardware.get("gpu_vendor"), record.get("official_url"), "Explicit hardware fields published in official Hugging Face cardData; no inferred values.", now, model_pk))
         self._upsert_children(db, model_pk, record)
         return result
 
@@ -845,9 +864,15 @@ class UniversalModelCatalog:
                 (SELECT MAX(r.disk_gb) FROM requirements r WHERE r.model_pk=m.model_pk) AS disk_gb,
                 (SELECT r.ram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.ram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS ram_min_gb,
                 (SELECT r.vram_min_gb FROM requirements r WHERE r.model_pk=m.model_pk AND r.vram_min_gb IS NOT NULL ORDER BY r.requirement_pk DESC LIMIT 1) AS vram_min_gb,
-                (SELECT COUNT(*) FROM model_variants v WHERE v.model_pk=m.model_pk) AS variants_count
+                (SELECT COUNT(*) FROM model_variants v WHERE v.model_pk=m.model_pk) AS variants_count,
+                (SELECT f.download_url FROM model_files f WHERE f.model_pk=m.model_pk AND f.download_url LIKE 'https://huggingface.co/%/resolve/%'
+                    AND (lower(f.filename) LIKE '%.gguf' OR lower(f.filename) LIKE '%.safetensors' OR lower(f.filename) LIKE '%.onnx' OR lower(f.filename) LIKE '%.bin' OR lower(f.filename) LIKE '%.pt')
+                    AND lower(f.filename) NOT LIKE '%index.json' ORDER BY CASE WHEN lower(f.filename) LIKE '%.gguf' THEN 0 WHEN lower(f.filename) LIKE '%.safetensors' THEN 1 WHEN lower(f.filename) LIKE '%.onnx' THEN 2 ELSE 3 END, COALESCE(f.size_bytes,0) DESC LIMIT 1) AS direct_download_url,
+                (SELECT f.filename FROM model_files f WHERE f.model_pk=m.model_pk AND f.download_url LIKE 'https://huggingface.co/%/resolve/%'
+                    AND (lower(f.filename) LIKE '%.gguf' OR lower(f.filename) LIKE '%.safetensors' OR lower(f.filename) LIKE '%.onnx' OR lower(f.filename) LIKE '%.bin' OR lower(f.filename) LIKE '%.pt')
+                    AND lower(f.filename) NOT LIKE '%index.json' ORDER BY CASE WHEN lower(f.filename) LIKE '%.gguf' THEN 0 WHEN lower(f.filename) LIKE '%.safetensors' THEN 1 WHEN lower(f.filename) LIKE '%.onnx' THEN 2 ELSE 3 END, COALESCE(f.size_bytes,0) DESC LIMIT 1) AS direct_download_filename
                 FROM models m JOIN sources s ON s.source_id=m.source_id""" + where +
-                " ORDER BY m.downloads DESC, m.name COLLATE NOCASE LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
+                " ORDER BY CASE WHEN EXISTS(SELECT 1 FROM requirements hr WHERE hr.model_pk=m.model_pk AND hr.ram_min_gb IS NOT NULL AND (hr.vram_min_gb IS NOT NULL OR hr.gpu_min_vram_gb IS NOT NULL)) THEN 0 WHEN EXISTS(SELECT 1 FROM requirements hr WHERE hr.model_pk=m.model_pk AND (hr.ram_min_gb IS NOT NULL OR hr.vram_min_gb IS NOT NULL OR hr.gpu_min_vram_gb IS NOT NULL)) THEN 1 ELSE 2 END, m.downloads DESC, m.name COLLATE NOCASE LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
         items = []
         for row in rows:
             item = dict(row)
