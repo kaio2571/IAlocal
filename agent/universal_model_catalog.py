@@ -371,7 +371,7 @@ class UniversalModelCatalog:
                 parameter_count,architecture,license,formats_json,official_url,download_url,model_card_url,
                 source_created_at,source_updated_at,downloads,likes,gated,metadata_json,first_seen_at,last_seen_at,content_hash)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (record["source_id"], record["source_model_id"]) + fields)
+                (record["source_id"], record["source_model_id"]) + fields[:20] + (now, now, digest))
             model_pk = int(cursor.lastrowid)
             db.execute("""INSERT INTO requirements(model_pk,confidence,updated_at,calculation_method)
                 VALUES(?, 'unknown', ?, ?)""",
@@ -462,9 +462,12 @@ class UniversalModelCatalog:
             db.execute("UPDATE sources SET scan_complete=0 WHERE source_id='civitai'")
         while True:
             params = {"limit": PAGE_SIZE, "sort": "Highest Rated"}
-            if cursor:
-                params["cursor"] = cursor
-            url = SOURCES["civitai"]["api"] + "?" + urllib.parse.urlencode(params)
+            if cursor and str(cursor).startswith("https://civitai.com/api/"):
+                url = str(cursor)
+            else:
+                if cursor:
+                    params["cursor"] = cursor
+                url = SOURCES["civitai"]["api"] + "?" + urllib.parse.urlencode(params)
             try:
                 payload = _request_json(url)
                 if not isinstance(payload, dict):
@@ -488,7 +491,8 @@ class UniversalModelCatalog:
                             break
                     inserted += page_inserted
                     updated += page_updated
-                    cursor = (payload.get("metadata") or {}).get("nextCursor")
+                    metadata = payload.get("metadata") or {}
+                    cursor = metadata.get("nextCursor") or metadata.get("nextPage")
                     db.execute("UPDATE sources SET last_cursor=?,last_scan_at=? WHERE source_id='civitai'",
                                (cursor, utcnow()))
                     db.execute("""UPDATE ingestion_runs SET records_seen=?,records_inserted=?,records_updated=?,cursor=?
