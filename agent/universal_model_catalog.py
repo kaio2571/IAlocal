@@ -615,7 +615,7 @@ class UniversalModelCatalog:
         selected = sources or list(SOURCES)
         if not selected or any(source not in SOURCES for source in selected):
             raise ValueError("invalid_catalog_sources")
-        if not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
+        if isinstance(max_records, bool) or not isinstance(max_records, int) or max_records < 0 or max_records > 1000000:
             raise ValueError("invalid_catalog_limit")
         with SCAN_LOCK:
             if SCAN_STATE.get("running"):
