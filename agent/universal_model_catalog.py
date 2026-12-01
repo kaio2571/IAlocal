@@ -1207,7 +1207,8 @@ class UniversalModelCatalog:
             job["sources"] = json.loads(job.pop("sources_json"))
             stored_progress = json.loads(job.pop("progress_json"))
             live_progress = SCAN_STATE.get("progress") if (
-                SCAN_STATE.get("running") and SCAN_STATE.get("job_id") == job["job_id"]
+                job["status"] in {"queued", "running"}
+                and SCAN_STATE.get("running") and SCAN_STATE.get("job_id") == job["job_id"]
             ) else None
             job["progress"] = {**stored_progress, **(live_progress or {})}
         return {"database": str(self.db_path), "models": counts["models"], "categories": counts["categories"],
