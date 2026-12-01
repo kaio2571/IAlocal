@@ -120,6 +120,24 @@ class CatalogRecordTests(unittest.TestCase):
             self.assertEqual(count, 1)
             self.assertEqual(tuple(req), ("unknown", None, None))
 
+    def test_huggingface_invalid_response_is_partial_not_successful_empty_scan(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            with mock.patch.object(catalog, "_request_json", return_value={"unexpected": "shape"}):
+                result = db.scan(["huggingface"])
+            self.assertEqual(result["errors"], 1)
+            source = next(x for x in db.status()["sources"] if x["source_id"] == "huggingface")
+            self.assertFalse(source["scan_complete"])
+
+    def test_civitai_invalid_items_shape_is_partial_not_successful_empty_scan(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            with mock.patch.object(catalog, "_request_json", return_value={"items": "not-a-list"}):
+                result = db.scan(["civitai"])
+            self.assertEqual(result["errors"], 1)
+            source = next(x for x in db.status()["sources"] if x["source_id"] == "civitai")
+            self.assertFalse(source["scan_complete"])
+
     def test_huggingface_scan_paginates_and_persists_checkpoint(self):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
