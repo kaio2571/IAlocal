@@ -46,7 +46,7 @@ Depois abra a página **Configuração** do site para conferir os serviços. O n
 
 ## Catálogo universal de modelos
 
-A versão 0.23.0 inclui um catálogo de modelos de publicadores oficiais reconhecidos por uma allowlist explícita. O banco SQLite é criado em
+A versão 0.24.0 inclui um catálogo de modelos de publicadores oficiais reconhecidos por uma allowlist explícita. O banco SQLite é criado em
 `$IALOCAL_AI_ROOT/Catalog/universal-model-catalog.sqlite3` (padrão: `~/.local/share/ialocal/AI/Catalog/`).
 
 A coleta oficial usa o Hugging Face Hub e aceita somente namespaces de organizações reconhecidas na allowlist do agente (por exemplo: Qwen, Google, Meta/Llama, DeepSeek, Stability AI e Black Forest Labs). O namespace do repositório e o campo author precisam corresponder. Contas comunitárias e nomes que apenas imitam fabricantes são rejeitados. Civitai permanece fora da coleta oficial porque o payload público atualmente usado não fornece evidência confiável suficiente para certificar a identidade institucional do publicador. A allowlist deve ser ampliada somente após confirmar que o namespace pertence à organização responsável pelo modelo.
@@ -61,7 +61,7 @@ Endpoints locais:
 
 Somente registros com metadata oficial reconhecida são exibidos pela API do catálogo; registros comunitários antigos permanecem preservados no SQLite, mas ficam ocultos da Loja. Cada página é gravada em transação SQLite e o cursor é persistido após cada página. Se a execução for interrompida, uma nova coleta retoma a fonte incompleta do último cursor salvo. Modelos são identificados pela combinação da fonte e do ID original, evitando duplicação dentro da mesma fonte; publicações em fontes diferentes permanecem relacionadas por seus identificadores de origem.
 
-Requisitos de RAM/VRAM/CPU/GPU não são inventados. Novos registros recebem estado `unknown` até que o analisador de variantes produza uma estimativa com método e evidência. Arquivos do Hugging Face sem tamanho explícito permanecem sem tamanho.
+Requisitos de RAM/VRAM/CPU/GPU não são apresentados como dados oficiais quando não há publicação explícita. A coleta solicita `fetch_config=true` ao Hugging Face (o sinalizador `full=true` não inclui `config.json`) e usa, nesta ordem, contagens de parâmetros do metadado Safetensors, `num_parameters` do config e fórmulas estruturais limitadas a encoders BERT/RoBERTa/XLM-R e decoders Llama/Mistral/Qwen/Gemma/Phi/Mixtral quando as dimensões públicas são suficientes. Para estimar memória, usa precisão declarada no Safetensors ou no config; quando ausente, declara a hipótese FP16 no método. Esses resultados recebem confiança `estimated`, mostram RAM/VRAM aproximadas e mantêm o backend como não verificado. A estimativa não comprova carregamento ou inferência, e lote, contexto, runtime e concorrência podem elevar o consumo. Arquivos do Hugging Face sem tamanho explícito permanecem sem tamanho.
 
 Para executar a coleta diretamente no host:
 ```bash

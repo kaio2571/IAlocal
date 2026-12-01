@@ -117,6 +117,135 @@ class CatalogRecordTests(unittest.TestCase):
             "cardData": {"ram_min_gb": 16, "vram_min_gb": 12, "gpu_vendor": "NVIDIA", "gpu_recommended_vram_gb": "24"}})
         self.assertEqual(record["hardware_requirements"], {"ram_min_gb": 16.0, "vram_min_gb": 12.0, "gpu_vendor": "NVIDIA"})
 
+    def test_encoder_config_estimates_bge_small_bge_m3_and_bert_parameter_counts(self):
+        bge_small = {
+            "model_type": "bert", "architectures": ["BertModel"],
+            "hidden_size": 384, "intermediate_size": 1536,
+            "num_hidden_layers": 12, "num_attention_heads": 12,
+            "vocab_size": 30522, "max_position_embeddings": 512,
+            "type_vocab_size": 2, "torch_dtype": "float32",
+        }
+        bge_m3 = {
+            "model_type": "xlm-roberta", "architectures": ["XLMRobertaModel"],
+            "hidden_size": 1024, "intermediate_size": 4096,
+            "num_hidden_layers": 24, "num_attention_heads": 16,
+            "vocab_size": 250002, "max_position_embeddings": 8194,
+            "type_vocab_size": 1, "torch_dtype": "float32",
+        }
+        bert_base = {
+            "model_type": "bert", "architectures": ["BertForMaskedLM"],
+            "hidden_size": 768, "intermediate_size": 3072,
+            "num_hidden_layers": 12, "num_attention_heads": 12,
+            "vocab_size": 30522, "max_position_embeddings": 512,
+            "type_vocab_size": 2,
+        }
+        estimates = {
+            "bge-small": catalog._encoder_config_parameter_count(bge_small),
+            "bge-m3": catalog._encoder_config_parameter_count(bge_m3),
+            "bert-base": catalog._encoder_config_parameter_count(bert_base),
+        }
+        self.assertAlmostEqual(estimates["bge-small"] / 1_000_000, 33.4, delta=1.0)
+        self.assertAlmostEqual(estimates["bge-m3"] / 1_000_000, 568.0, delta=5.0)
+        self.assertAlmostEqual(estimates["bert-base"] / 1_000_000, 110.0, delta=2.0)
+
+    def test_decoder_config_estimates_llama_parameter_count(self):
+        config = {
+            "model_type": "llama", "architectures": ["LlamaForCausalLM"],
+            "hidden_size": 4096, "intermediate_size": 14336,
+            "num_hidden_layers": 32, "num_attention_heads": 32,
+            "num_key_value_heads": 8, "vocab_size": 128256,
+            "tie_word_embeddings": False,
+        }
+        count = catalog._decoder_config_parameter_count(config)
+        self.assertIsNotNone(count)
+        self.assertAlmostEqual(count / 1_000_000_000, 8.0, delta=0.35)
+        self.assertIsNone(catalog._decoder_config_parameter_count({
+            "model_type": "llama", "hidden_size": 4096, "num_attention_heads": 0,
+        }))
+
+    def test_decoder_config_estimate_is_used_when_hub_parameter_count_is_absent(self):
+        record = catalog._hf_record({
+            "id": "meta-llama/Llama-Test", "author": "meta-llama",
+            "pipeline_tag": "text-generation",
+            "config": {
+                "model_type": "llama", "architectures": ["LlamaForCausalLM"],
+                "hidden_size": 4096, "intermediate_size": 14336,
+                "num_hidden_layers": 32, "num_attention_heads": 32,
+                "num_key_value_heads": 8, "vocab_size": 128256,
+                "tie_word_embeddings": False,
+            },
+            "siblings": [{"rfilename": "model.safetensors"}],
+        })
+        self.assertAlmostEqual(int(record["parameter_count"]) / 1_000_000_000, 8.0, delta=0.35)
+        self.assertEqual(record["metadata"]["parameter_count_source"], "transformer_config_formula")
+
+    def test_huggingface_record_uses_safetensors_parameter_metadata(self):
+        record = catalog._hf_record({
+            "id": "BAAI/bge-small-en-v1.5", "author": "BAAI",
+            "pipeline_tag": "feature-extraction",
+            "config": {
+                "model_type": "bert", "architectures": ["BertModel"],
+                "hidden_size": 384, "intermediate_size": 1536,
+                "num_hidden_layers": 12, "num_attention_heads": 12,
+                "vocab_size": 30522, "max_position_embeddings": 512,
+                "type_vocab_size": 2, "torch_dtype": "float32",
+            },
+            "safetensors": {"parameters": {"F32": 33400000}},
+            "siblings": [{"rfilename": "model.safetensors"}],
+        })
+        self.assertEqual(record["parameter_count"], "33400000")
+        self.assertEqual(record["metadata"]["parameter_count_source"],
+                         "huggingface_safetensors_parameter_count")
+        self.assertEqual(record["metadata"]["parameter_dtype_counts"], {"F32": 33400000})
+        self.assertTrue(record["metadata"]["cpu_fallback_estimated"])
+
+    def test_huggingface_record_uses_encoder_config_when_parameter_count_is_absent(self):
+        record = catalog._hf_record({
+            "id": "BAAI/bge-m3", "author": "BAAI",
+            "pipeline_tag": "feature-extraction",
+            "config": {
+                "model_type": "xlm-roberta", "architectures": ["XLMRobertaModel"],
+                "hidden_size": 1024, "intermediate_size": 4096,
+                "num_hidden_layers": 24, "num_attention_heads": 16,
+                "vocab_size": 250002, "max_position_embeddings": 8194,
+                "type_vocab_size": 1, "torch_dtype": "float32",
+            },
+            "siblings": [{"rfilename": "pytorch_model.bin"}],
+        })
+        self.assertAlmostEqual(int(record["parameter_count"]) / 1_000_000, 568.0, delta=5.0)
+        self.assertEqual(record["metadata"]["parameter_count_source"], "transformer_config_formula")
+        estimated = catalog._estimate_hardware_requirements(record)
+        self.assertEqual(estimated["confidence"], "estimated")
+        self.assertGreater(estimated["ram_min_gb"], 3.0)
+        self.assertGreater(estimated["vram_min_gb"], 2.0)
+        self.assertTrue(estimated["cpu_fallback"])
+
+    def test_estimated_hardware_requirements_are_persisted_and_returned_to_store(self):
+        record = catalog._hf_record({
+            "id": "BAAI/bge-small-en-v1.5", "author": "BAAI",
+            "pipeline_tag": "feature-extraction",
+            "config": {
+                "model_type": "bert", "architectures": ["BertModel"],
+                "hidden_size": 384, "intermediate_size": 1536,
+                "num_hidden_layers": 12, "num_attention_heads": 12,
+                "vocab_size": 30522, "max_position_embeddings": 512,
+                "type_vocab_size": 2, "torch_dtype": "float32",
+            },
+            "safetensors": {"parameters": {"F32": 33400000}},
+            "siblings": [{"rfilename": "model.safetensors"}],
+        })
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            with db.connect() as conn:
+                self.assertEqual(db._upsert(conn, record), "inserted")
+            result = db.list_models(query="bge-small-en-v1.5", limit=5)
+        item = result["items"][0]
+        self.assertGreater(item["ram_min_gb"], 0)
+        self.assertGreater(item["vram_min_gb"], 0)
+        self.assertEqual(item["requirement_confidence"], "estimated")
+        self.assertTrue(item["requirements"]["cpu_fallback"])
+        self.assertTrue(item["requirements"]["backend_unverified"])
+
     def test_huggingface_rejects_community_publishers(self):
         self.assertIsNone(catalog._hf_record({
             "id": "community-user/Unverified-Model", "author": "community-user",
@@ -218,6 +347,11 @@ class CatalogRecordTests(unittest.TestCase):
             self.assertEqual(result["inserted"], 2)
             self.assertEqual(result["errors"], 0)
             self.assertEqual(len(requested), 3)
+            for url in requested:
+                query = catalog.urllib.parse.parse_qs(catalog.urllib.parse.urlparse(url).query)
+                self.assertEqual(query.get("fetch_config"), ["true"])
+                self.assertEqual(query.get("full"), ["true"])
+                self.assertEqual(query.get("cardData"), ["true"])
             status = db.status()
             self.assertEqual(status["models"], 2)
             self.assertTrue(next(x for x in status["sources"] if x["source_id"] == "huggingface")["scan_complete"])

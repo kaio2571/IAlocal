@@ -344,23 +344,210 @@ def classify_huggingface(item: dict[str, Any]) -> tuple[str, list[str], list[str
 
 
 
-def _estimate_hardware_requirements(record: dict[str, Any]) -> dict[str, Any]:
-    """Conservative, explicitly estimated memory envelope from parameter count and weight format."""
-    raw = record.get("parameter_count")
+_ENCODER_MODEL_TYPES = frozenset({"bert", "roberta", "xlm-roberta", "distilbert"})
+_DECODER_MODEL_TYPES = frozenset({"llama", "mistral", "mixtral", "qwen2", "qwen3", "qwen3_moe", "gemma", "gemma2", "phi", "phi3", "deepseek_v2", "deepseek_v3"})
+_DTYPE_BYTES = {
+    "F64": 8, "FLOAT64": 8, "FP64": 8, "DOUBLE": 8,
+    "F32": 4, "FLOAT32": 4, "FP32": 4,
+    "F16": 2, "FLOAT16": 2, "FP16": 2,
+    "BF16": 2, "BFLOAT16": 2,
+    "F8": 1, "F8_E4M3": 1, "F8_E5M2": 1, "FP8": 1,
+    "I8": 1, "INT8": 1, "U8": 1, "UINT8": 1,
+    "I16": 2, "INT16": 2, "U16": 2, "UINT16": 2,
+    "I32": 4, "INT32": 4, "U32": 4, "UINT32": 4,
+    "I64": 8, "INT64": 8, "U64": 8, "UINT64": 8,
+}
+
+
+def _positive_parameter_count(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        count = int(value)
+        return count if 0 < count <= 2_000_000_000_000 else None
+    if not isinstance(value, str):
+        return None
+    raw = value.strip().replace(",", "")
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([KMBT]?)", raw, re.IGNORECASE)
+    if not match:
+        return None
+    multiplier = {"": 1, "K": 1_000, "M": 1_000_000,
+                  "B": 1_000_000_000, "T": 1_000_000_000_000}[match.group(2).upper()]
+    count = int(float(match.group(1)) * multiplier)
+    return count if 0 < count <= 2_000_000_000_000 else None
+
+
+def _safetensors_parameter_stats(info: Any) -> tuple[int | None, dict[str, int]]:
+    """Read Hub SafetensorsRepoMetadata.parameter_count without downloading weights."""
+    if not isinstance(info, dict):
+        return None, {}
+    counts = info.get("parameters")
+    if not isinstance(counts, dict):
+        counts = info.get("parameter_count")
+    normalized: dict[str, int] = {}
+    if isinstance(counts, dict):
+        for dtype, value in counts.items():
+            count = _positive_parameter_count(value)
+            dtype_name = str(dtype).upper().replace(" ", "")
+            if count and dtype_name in _DTYPE_BYTES:
+                normalized[dtype_name] = count
+    if normalized:
+        return sum(normalized.values()), normalized
+    total = _positive_parameter_count(info.get("total"))
+    return total, {}
+
+
+def _encoder_config_parameter_count(config: Any) -> int | None:
+    """Approximate BERT/RoBERTa encoder parameters from public architecture dimensions."""
+    if not isinstance(config, dict):
+        return None
+    model_type = str(config.get("model_type") or "").casefold()
+    if model_type not in _ENCODER_MODEL_TYPES:
+        return None
     try:
-        params = float(raw)
+        hidden = int(config.get("hidden_size") or 0)
+        layers = int(config.get("num_hidden_layers") or 0)
+        intermediate = int(config.get("intermediate_size") or 0)
+        vocab = int(config.get("vocab_size") or 0)
+        positions = int(config.get("max_position_embeddings") or 0)
+        token_types = int(config.get("type_vocab_size") or 0)
     except (TypeError, ValueError):
+        return None
+    if not (64 <= hidden <= 16384 and 1 <= layers <= 256
+            and hidden <= intermediate <= hidden * 16 and 100 <= vocab <= 5_000_000
+            and 0 <= positions <= 2_000_000 and 0 <= token_types <= 100):
+        return None
+
+    # Each encoder block has Q/K/V/output projections plus the two feed-forward
+    # projections. Biases and layer-normalization tensors are included explicitly.
+    embeddings = vocab * hidden + positions * hidden + token_types * hidden + 2 * hidden
+    attention = 4 * hidden * hidden + 4 * hidden
+    feed_forward = 2 * hidden * intermediate + intermediate + hidden
+    layer_norms = 4 * hidden
+    per_layer = attention + feed_forward + layer_norms
+    architecture_names = config.get("architectures") or []
+    architecture_names = architecture_names if isinstance(architecture_names, list) else []
+    architecture_text = " ".join(str(name) for name in architecture_names).casefold()
+    extra_head = 0
+    if "maskedlm" in architecture_text:
+        # The encoder MLM transform is separate; the decoder normally ties to embeddings.
+        extra_head = hidden * hidden + 3 * hidden
+    elif model_type in {"bert", "roberta", "xlm-roberta"} and "model" in architecture_text:
+        extra_head = hidden * hidden + hidden
+    count = int(embeddings + layers * per_layer + extra_head)
+    return count if 0 < count <= 2_000_000_000_000 else None
+
+
+def _decoder_config_parameter_count(config: Any) -> int | None:
+    """Approximate dense decoder and MoE parameter counts from common public config fields."""
+    if not isinstance(config, dict):
+        return None
+    model_type = str(config.get("model_type") or "").casefold()
+    if model_type not in _DECODER_MODEL_TYPES:
+        return None
+    try:
+        hidden = int(config.get("hidden_size") or config.get("d_model") or 0)
+        layers = int(config.get("num_hidden_layers") or config.get("n_layer") or 0)
+        intermediate = int(config.get("intermediate_size") or config.get("ffn_dim") or 0)
+        vocab = int(config.get("vocab_size") or 0)
+        heads = int(config.get("num_attention_heads") or config.get("n_head") or 0)
+        kv_heads = int(config.get("num_key_value_heads") or config.get("num_kv_heads") or heads)
+        experts = int(config.get("num_local_experts") or config.get("num_experts") or 1)
+    except (TypeError, ValueError):
+        return None
+    if not (128 <= hidden <= 32768 and 1 <= layers <= 512
+            and hidden <= intermediate <= hidden * 32 and 100 <= vocab <= 10_000_000
+            and 1 <= heads <= 512 and 1 <= kv_heads <= heads
+            and hidden % heads == 0):
+        return None
+    if not 1 <= experts <= 256:
+        return None
+    head_dim = int(config.get("head_dim") or (hidden // heads))
+    if not 1 <= head_dim <= 1024:
+        return None
+    # Query and output projections are hidden×hidden; key/value projections
+    # use the potentially smaller grouped-query dimension.
+    attention = 2 * hidden * hidden + 2 * hidden * kv_heads * head_dim
+    gated = model_type in {"llama", "mistral", "mixtral", "qwen2", "qwen3", "qwen3_moe",
+                           "gemma", "gemma2", "deepseek_v2", "deepseek_v3"}
+    feed_forward = (3 if gated else 2) * hidden * intermediate * experts
+    norms_and_biases = 4 * hidden
+    embeddings = vocab * hidden
+    output_head = 0 if config.get("tie_word_embeddings") is True else vocab * hidden
+    total = embeddings + output_head + layers * (attention + feed_forward + norms_and_biases) + hidden
+    return int(total) if 0 < total <= 2_000_000_000_000 else None
+
+
+def _config_dtype_bytes(config: Any) -> float | None:
+    if not isinstance(config, dict):
+        return None
+    raw = str(config.get("torch_dtype") or "").casefold().replace("torch.", "")
+    return {
+        "float64": 8.0, "fp64": 8.0, "float32": 4.0, "fp32": 4.0,
+        "float16": 2.0, "fp16": 2.0, "bfloat16": 2.0, "bf16": 2.0,
+        "float8": 1.0, "fp8": 1.0, "int8": 1.0, "uint8": 1.0,
+    }.get(raw)
+
+
+def _estimate_hardware_requirements(record: dict[str, Any]) -> dict[str, Any]:
+    """Estimate a memory envelope from verified parameter metadata or a supported config shape."""
+    metadata = record.get("metadata") if isinstance(record.get("metadata"), dict) else {}
+    config = record.get("config") if isinstance(record.get("config"), dict) else metadata.get("model_config", {})
+    raw = record.get("parameter_count")
+    params = _positive_parameter_count(raw)
+    parameter_source = str(metadata.get("parameter_count_source") or "parameter_count")
+    dtype_counts = metadata.get("parameter_dtype_counts") if isinstance(metadata.get("parameter_dtype_counts"), dict) else {}
+    if not params:
+        params = _encoder_config_parameter_count(config) or _decoder_config_parameter_count(config)
+        if params:
+            parameter_source = "transformer_config_formula"
+    if not params:
         return {}
-    if not (0 < params <= 2_000_000_000_000):
-        return {}
+
     formats = {str(value).casefold() for value in (record.get("formats") or [])}
-    bytes_per_parameter = 0.65 if "gguf" in formats else 2.0
+    if "gguf" in formats:
+        bytes_per_parameter = 0.75
+        dtype_method = "GGUF weights; quantization level unavailable, using a conservative 0.75-byte average"
+    elif dtype_counts:
+        supported_counts = {
+            dtype: int(value) for dtype, value in dtype_counts.items()
+            if dtype in _DTYPE_BYTES and isinstance(value, int) and value > 0
+        }
+        total_count = sum(supported_counts.values())
+        weighted_bytes = sum(value * _DTYPE_BYTES[dtype] for dtype, value in supported_counts.items())
+        if total_count > 0 and weighted_bytes > 0:
+            bytes_per_parameter = weighted_bytes / total_count
+            dtype_method = "dtype-weighted average from Hugging Face Safetensors parameter metadata"
+        else:
+            bytes_per_parameter = _config_dtype_bytes(config) or 2.0
+            dtype_method = "model config dtype" if _config_dtype_bytes(config) else "FP16 fallback assumption"
+    else:
+        configured_bytes = _config_dtype_bytes(config)
+        bytes_per_parameter = configured_bytes or 2.0
+        dtype_method = ("model config dtype" if configured_bytes else
+                        "FP16 fallback assumption because tensor dtype was not published")
+
     weight_gib = params * bytes_per_parameter / (1024 ** 3)
+    # Reserve runtime overhead in addition to the resident weights. These are
+    # planning estimates, not a guarantee for every batch size or context length.
     ram_gib = max(1.5, weight_gib * 1.35 + 1.0)
-    vram_gib = max(0.5, weight_gib * 1.15) if formats else 0.0
-    return {"ram_min_gb": round(ram_gib, 2), "vram_min_gb": round(vram_gib, 2),
-            "confidence": "estimated",
-            "calculation_method": f"Estimated from {params:g} parameters and {'GGUF quantized' if bytes_per_parameter < 1 else 'FP16'} weight assumption; runtime/context may increase memory."}
+    vram_gib = max(0.5, weight_gib * 1.15)
+    model_type = str(config.get("model_type") or "").casefold() if isinstance(config, dict) else ""
+    cpu_fallback = model_type in _ENCODER_MODEL_TYPES
+    return {
+        "ram_min_gb": round(ram_gib, 2),
+        "vram_min_gb": round(vram_gib, 2),
+        "cpu_fallback": cpu_fallback,
+        "confidence": "estimated",
+        "parameter_count": params,
+        "calculation_method": (
+            f"Estimated from {params:,} parameters ({parameter_source}) at "
+            f"{bytes_per_parameter:.2f} bytes/parameter ({dtype_method}); "
+            "RAM adds 35% weight overhead plus 1 GiB runtime reserve; "
+            "VRAM adds 15% weight overhead with a 0.5 GiB floor. "
+            "Batch size, context, backend and concurrent workloads can increase usage."
+        ),
+    }
 
 
 def _extract_model_recommendations(markdown: str, evidence_url: str) -> dict[str, Any]:
@@ -426,6 +613,36 @@ def _fetch_huggingface_model_card(repo_id: str, revision: str = "main") -> tuple
     except (OSError, urllib.error.URLError, TimeoutError, ValueError):
         return None
 
+def _model_config_summary(config: Any) -> dict[str, Any]:
+    if not isinstance(config, dict):
+        return {}
+    keys = (
+        "model_type", "architectures", "hidden_size", "d_model", "intermediate_size", "ffn_dim", "n_layer", "n_head",
+        "num_hidden_layers", "num_attention_heads", "num_key_value_heads", "num_kv_heads", "num_local_experts", "num_experts", "head_dim", "tie_word_embeddings",
+        "num_kv_heads", "vocab_size", "max_position_embeddings",
+        "type_vocab_size", "torch_dtype", "hidden_act", "num_parameters",
+    )
+    return {key: config[key] for key in keys if key in config}
+
+
+def _hf_parameter_metadata(item: dict[str, Any], config: dict[str, Any]) -> tuple[int | None, str, dict[str, int]]:
+    safetensors_count, dtype_counts = _safetensors_parameter_stats(item.get("safetensors"))
+    if safetensors_count:
+        return safetensors_count, "huggingface_safetensors_parameter_count", dtype_counts
+    configured = _positive_parameter_count(config.get("num_parameters"))
+    if configured:
+        return configured, "huggingface_model_config_num_parameters", {}
+    card = item.get("cardData") if isinstance(item.get("cardData"), dict) else {}
+    for key in ("num_parameters", "parameter_count", "parameters"):
+        parsed = _positive_parameter_count(card.get(key))
+        if parsed:
+            return parsed, "huggingface_card_data", {}
+    estimated = _encoder_config_parameter_count(config) or _decoder_config_parameter_count(config)
+    if estimated:
+        return estimated, "transformer_config_formula", {}
+    return None, "unknown", {}
+
+
 def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
     repo_id = item.get("id")
     if not isinstance(repo_id, str) or "/" not in repo_id:
@@ -438,6 +655,7 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         return None
     card = item.get("cardData") if isinstance(item.get("cardData"), dict) else {}
     config = item.get("config") if isinstance(item.get("config"), dict) else {}
+    parameter_count, parameter_count_source, parameter_dtype_counts = _hf_parameter_metadata(item, config)
     siblings = item.get("siblings") if isinstance(item.get("siblings"), list) else []
     filenames = [x.get("rfilename") for x in siblings if isinstance(x, dict) and isinstance(x.get("rfilename"), str)]
     formats = []
@@ -460,7 +678,7 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         "name": repo_id.rsplit("/", 1)[-1], "namespace": namespace,
         "developer": author, "description": _clean_text(card.get("description") or item.get("description"), limit=50000),
         "category": category, "modalities": modalities, "tasks": tasks,
-        "parameter_count": str(config.get("num_parameters")) if config.get("num_parameters") else None,
+        "parameter_count": str(parameter_count) if parameter_count else None,
         "architecture": config.get("model_type"), "license": card.get("license"),
         "hardware_requirements": hardware,
         "formats": formats, "official_url": f"https://huggingface.co/{repo_id}",
@@ -474,6 +692,10 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         "metadata": {"pipeline_tag": item.get("pipeline_tag"), "library_name": item.get("library_name"),
                      "tags": item.get("tags", [])[:100], "sha": item.get("sha"),
                      "safetensors": item.get("safetensors"), "siblings_count": len(filenames),
+                     "model_config": _model_config_summary(config),
+                     "parameter_count_source": parameter_count_source,
+                     "parameter_dtype_counts": parameter_dtype_counts,
+                     "cpu_fallback_estimated": str(config.get("model_type") or "").casefold() in _ENCODER_MODEL_TYPES,
                      "official": True, "provider_brand": provider_brand},
     }
 
@@ -743,11 +965,14 @@ class UniversalModelCatalog:
                 parsed_cursor = urllib.parse.urlparse(str(next_url))
                 cursor_query = urllib.parse.parse_qs(parsed_cursor.query)
                 cursor_query["limit"] = [str(page_limit)]
+                cursor_query["full"] = ["true"]
+                cursor_query["cardData"] = ["true"]
+                cursor_query["fetch_config"] = ["true"]
                 url = urllib.parse.urlunparse(parsed_cursor._replace(query=urllib.parse.urlencode(cursor_query, doseq=True)))
             else:
                 page_limit = min(PAGE_SIZE, max_records - seen) if max_records else PAGE_SIZE
                 query = urllib.parse.urlencode({"limit": page_limit, "full": "true", "cardData": "true",
-                                                "sort": "downloads", "direction": "-1"})
+                                                "fetch_config": "true", "sort": "downloads", "direction": "-1"})
                 url = SOURCES["huggingface"]["api"] + "?" + query
             try:
                 payload, headers = _request_json(url, return_headers=True)
@@ -1024,7 +1249,11 @@ class UniversalModelCatalog:
             item["official"] = bool(metadata.get("official"))
             item["provider_brand"] = metadata.get("provider_brand")
             item["recommendations"] = metadata.get("model_recommendations") or {}
-            item["requirements"] = item["recommendations"]
+            item["requirements"] = dict(item["recommendations"])
+            if "cpu_fallback" not in item["requirements"] and metadata.get("cpu_fallback_estimated"):
+                item["requirements"]["cpu_fallback"] = True
+            if item.get("requirement_confidence") == "estimated":
+                item["requirements"].setdefault("backend_unverified", True)
             items.append(item)
         return {"total": total, "limit": limit, "offset": offset, "items": items}
 
