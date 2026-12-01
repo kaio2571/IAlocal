@@ -42,7 +42,7 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
-  const scriptVersion = file === "pages/store.html" ? "model-card-open-0.1.0" : "pc-settings-0.1.0";
+  const scriptVersion = file === "pages/store.html" ? "universal-catalog-estimates-0.2.0" : "pc-settings-0.1.0";
   assert.ok(html.includes("assets/app.js?v=" + scriptVersion),
     file + " must load the updated preference integration");
 }
