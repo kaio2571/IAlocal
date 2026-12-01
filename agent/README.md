@@ -106,7 +106,7 @@ Endpoints locais adicionais:
 
 Na página **Configuração → Atualizações do IAlocal**, o usuário pode verificar o commit mais recente e confirmar sua instalação. O agente revalida o SHA antes de iniciar, baixa o instalador desse commit exato, valida sua sintaxe, cria backup de `Agents/ialocal-agent/app` e executa o instalador em uma unidade systemd do usuário separada do agente. Isso permite reiniciar o serviço sem interromper o atualizador. Se a instalação falhar, o diretório anterior do agente é restaurado e o serviço é reiniciado. Os pesos Ollama e os dados de memória não fazem parte do backup nem são removidos.
 
-A primeira ativação exige instalar o Agent 0.21.0 pelo comando de instalação uma única vez; versões anteriores não conhecem os endpoints de autoatualização. Depois disso, as atualizações do Agent podem ser feitas pelo botão. A interface hospedada no GitHub Pages continua sendo publicada pelo fluxo de Pages e deve ser recarregada após a publicação.
+A primeira ativação exige instalar o Agent 0.22.0 pelo comando de instalação uma única vez; versões anteriores não conhecem os endpoints de autoatualização. Depois disso, as atualizações do Agent podem ser feitas pelo botão. A interface hospedada no GitHub Pages continua sendo publicada pelo fluxo de Pages e deve ser recarregada após a publicação.
 
 - `GET /v1/hardware` retorna somente CPU, RAM e GPUs atuais, com timestamp de coleta; é adequado para atualização frequente da Loja.
 - `GET /v1/inventory`
