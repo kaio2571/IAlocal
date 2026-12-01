@@ -12,6 +12,7 @@ import json
 import os
 import re
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -56,6 +57,8 @@ LAYOUT = (
     "Models/Registry/Image",
     "Providers",
 )
+
+_INSTALLATION_LOCK = threading.Lock()
 
 PROVIDERS = (
     (("qwen",), "Alibaba", "Qwen"),
@@ -182,6 +185,50 @@ def register_model(root: Path, model_name: str, weights_root: str = "") -> Path:
     catalog["models"] = sorted(models, key=lambda item: str(item.get("name", "")).lower())
     _atomic_json(catalog_path, catalog)
     return provider_dir
+
+
+def record_installation(root: Path, model_name: str, weights_root: str = "") -> dict[str, Any]:
+    """Record provenance only after an Ollama pull initiated by IAlocal succeeds."""
+    identity = identify_model(model_name)
+    path = Path(root).expanduser() / "Catalog" / "ollama-installations.json"
+    with _INSTALLATION_LOCK:
+        payload: dict[str, Any] = {"schema_version": 1, "models": {}}
+        if path.is_file():
+            try:
+                current = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(current, dict) and isinstance(current.get("models"), dict):
+                    payload = current
+            except (OSError, ValueError):
+                pass
+        record = {
+            "name": identity["name"],
+            "executor": "Ollama",
+            "installed_by": "IAlocal",
+            "source": "IAlocal Model Store",
+            "installed_at": datetime.now(timezone.utc).isoformat(),
+            "weights_root": weights_root or None,
+        }
+        payload.setdefault("models", {})[identity["name"]] = record
+        _atomic_json(path, payload)
+        return record
+
+
+def installation_provenance(root: Path, model_name: str) -> dict[str, Any]:
+    path = Path(root).expanduser() / "Catalog" / "ollama-installations.json"
+    if not path.is_file():
+        return {"origin": "unknown", "origin_label": "Origem não verificada",
+                "managed_by_ialocal": False, "provenance_status": "not_recorded"}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        record = payload.get("models", {}).get(model_name) if isinstance(payload, dict) else None
+    except (OSError, ValueError):
+        record = None
+    if not isinstance(record, dict):
+        return {"origin": "unknown", "origin_label": "Origem não verificada",
+                "managed_by_ialocal": False, "provenance_status": "not_recorded"}
+    return {"origin": "ialocal", "origin_label": "Instalado pelo IAlocal",
+            "managed_by_ialocal": True, "provenance_status": "recorded",
+            "installed_at": record.get("installed_at"), "installed_by": "IAlocal"}
 
 
 def discover_ollama_models() -> list[str]:
