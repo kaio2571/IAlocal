@@ -26,7 +26,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import dependency_manager
 import generation_guard
@@ -34,9 +34,10 @@ import artifact_validator
 import gpu_power
 import model_organization
 import media_model_manager
+import universal_model_catalog
 import self_update
 
-VERSION = "0.21.0"
+VERSION = "0.22.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -1838,6 +1839,39 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, ollama_setup_status())
             except Exception as exc:
                 self._json(500, {"error": "setup_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/catalog/status":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                catalog = universal_model_catalog.UniversalModelCatalog(ai_root)
+                self._json(200, catalog.status())
+            except Exception as exc:
+                self._json(500, {"error": "catalog_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/catalog/models":
+            try:
+                params = parse_qs(urlparse(self.path).query)
+                query = params.get("q", [""])[0]
+                category = params.get("category", [""])[0]
+                limit = int(params.get("limit", ["50"])[0])
+                offset = int(params.get("offset", ["0"])[0])
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                catalog = universal_model_catalog.UniversalModelCatalog(ai_root)
+                self._json(200, catalog.list_models(query, category, limit, offset))
+            except (ValueError, TypeError):
+                self._json(400, {"error": "invalid_catalog_query"})
+            except Exception as exc:
+                self._json(500, {"error": "catalog_models_failed", "message": type(exc).__name__})
+        elif route.startswith("/v1/catalog/jobs/"):
+            job_id = route.rsplit("/", 1)[-1]
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                catalog = universal_model_catalog.UniversalModelCatalog(ai_root)
+                self._json(200, catalog.scan_job(job_id))
+            except ValueError:
+                self._json(400, {"error": "invalid_catalog_job_id"})
+            except FileNotFoundError:
+                self._json(404, {"error": "catalog_job_not_found"})
+            except Exception as exc:
+                self._json(500, {"error": "catalog_job_status_failed", "message": type(exc).__name__})
         elif route == "/v1/models/media/downloads":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -1872,7 +1906,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/update/apply", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
+        if route not in {"/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1882,7 +1916,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -1895,6 +1929,23 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid_request"})
             return
 
+
+        if route == "/v1/catalog/scan":
+            sources = payload.get("sources", ["huggingface", "civitai"])
+            max_records = payload.get("max_records", 0)
+            if not isinstance(sources, list) or any(not isinstance(source, str) for source in sources):
+                self._json(400, {"error": "invalid_catalog_sources"})
+                return
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                catalog = universal_model_catalog.UniversalModelCatalog(ai_root)
+                result = catalog.start_scan(sources, max_records)
+                self._json(200 if result.get("already_running") else 202, result)
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+            except Exception as exc:
+                self._json(503, {"error": "catalog_scan_start_failed", "message": type(exc).__name__})
+            return
 
         if route == "/v1/update/apply":
             commit_sha = payload.get("commit_sha")
