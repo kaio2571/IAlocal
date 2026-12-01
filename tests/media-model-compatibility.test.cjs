@@ -203,6 +203,7 @@ for (const file of ["index.html", "pages/chat.html", "pages/models.html", "pages
 console.log("Media model hardware compatibility and store regression tests passed.");
 
 assert.match(mediaRenderer, /startHardwareMonitor/);
+const compatibilityTestGib=1024**3;
 const sorterStart = app.indexOf("function sortMediaModelsByCompatibility(");
 const sorterEnd = app.indexOf("\nfunction setupMediaModelCatalog()", sorterStart);
 assert.ok(sorterStart >= 0 && sorterEnd > sorterStart, "hardware compatibility sorter must exist");
@@ -212,8 +213,8 @@ const sortMediaModelsByCompatibility = new Function(
 assert.match(mediaRenderer, /sortMediaModelsByCompatibility\(/,
   "each catalog render must rank cards using the current hardware snapshot");
 const compatibilityOrderHost = compatibility.normalizeHardware({
-  memory: { total_bytes: 16 * gib, available_bytes: 12 * gib },
-  gpus: [{ name: "Radeon RX 5700 XT", vendor: "AMD", vram_bytes: 8 * gib }]
+  memory: { total_bytes: 16 * compatibilityTestGib, available_bytes: 12 * compatibilityTestGib },
+  gpus: [{ name: "Radeon RX 5700 XT", vendor: "AMD", vram_bytes: 8 * compatibilityTestGib }]
 });
 const compatibilityOrderModels = [
   {name:"Incompatível",requirements:{vramGb:16,ramGb:22,cpuFallback:false}},
@@ -229,7 +230,7 @@ assert.deepEqual(compatibilityOrder.map(entry=>entry.item.name), [
   "Compatível","Segundo compatível","Limitado","Incompatível","Não verificado"
 ], "catalog must put green, yellow, red, then unknown models while preserving order within each group");
 const ampleHardware = compatibility.normalizeHardware({
-  memory:{total_bytes:64*gib,available_bytes:52*gib},
+  memory:{total_bytes:64*compatibilityTestGib,available_bytes:52*compatibilityTestGib},
   gpus:[{name:"Large GPU",vendor:"NVIDIA",vram_bytes:24*gib}]
 });
 assert.equal(sortMediaModelsByCompatibility(
