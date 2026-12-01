@@ -618,6 +618,39 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertIn(b"client_header_required", body)
 
+    def test_image_generation_status_route_uses_local_manager(self):
+        expected = {"available": True, "backend": "ComfyUI"}
+        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
+            manager_class.return_value.status.return_value = expected
+            status, _, body = self.request("GET", "/v1/images/status", {
+                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+
+    def test_image_generation_route_enqueues_local_job(self):
+        expected = {"backend": "ComfyUI", "prompt_id": "a" * 32, "status": "queued"}
+        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
+            manager_class.return_value.generate.return_value = expected
+            status, _, body = self.request("POST", "/v1/images/generate", {
+                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"prompt": "a landscape", "checkpoint": "sd15.safetensors"})
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body), expected)
+
+    def test_image_view_route_streams_binary_image_with_content_type(self):
+        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
+            manager_class.return_value.view_image.return_value = (b"png-data", "image/png")
+            status, headers, body = self.request("GET", "/v1/images/view?filename=IAlocal_00001_.png", {
+                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type"), "image/png")
+        self.assertEqual(body, b"png-data")
+
     def test_media_download_route_uses_allowlisted_local_manager(self):
         expected = {
             "job_id": "a" * 32, "category": "tts", "model_id": "kokoro-82m",
