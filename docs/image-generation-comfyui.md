@@ -52,3 +52,23 @@ O IAlocal não incorpora código-fonte do ComfyUI nesta alteração; ele consome
 - CI: sintaxe do Agent/instalador e testes unitários do adaptador.
 - Host Arch Linux: confirmar descoberta de checkpoint, geração real, saída PNG, memória máxima, VRAM, tempo de geração e recuperação após falha.
 - Testar ao menos um checkpoint SD 1.5 e um SDXL, separadamente; não extrapolar resultados entre famílias.
+
+
+## Ponte do catálogo IAlocal para o ComfyUI
+
+O módulo `agent/image_model_bridge.py` lê somente recibos `downloaded` de `Models/Registry/Image` e confere os diretórios em `Models/Downloads/Image`. Não considera um diretório sem recibo válido como modelo instalado.
+
+- Snapshots Diffusers com `model_index.json` são disponibilizados como diretórios na categoria `diffusers`.
+- Um download com exatamente um arquivo de checkpoint reconhecido é disponibilizado na categoria `checkpoints`, preservando a extensão exigida pelo ComfyUI.
+- Layouts com múltiplos componentes que não correspondem a um Diffusers reconhecido ou checkpoint monolítico permanecem listados como não suportados; não são falsamente classificados como checkpoints.
+- A ativação cria symlinks em `Models/ComfyUI`; os pesos não são copiados nem movidos.
+- O endpoint `GET /v1/images/library` lista os downloads reconhecidos e o estado de ativação.
+- O endpoint `POST /v1/images/activate` recebe `{"model_id":"..."}`, cria o link e gera `Models/ComfyUI/extra_model_paths.yaml`.
+
+**Configuração do ComfyUI:** a configuração gerada é um arquivo adicional. Para usá-la, inicie o ComfyUI com `--extra-model-paths-config /caminho/para/Models/ComfyUI/extra_model_paths.yaml` ou incorpore o bloco `ialocal` ao `extra_model_paths.yaml` já utilizado pela instalação. O ComfyUI precisa ser reiniciado para carregar novos diretórios. O IAlocal não altera automaticamente uma instalação externa nem reinicia processos do usuário.
+
+O ComfyUI mantém o loader `DiffusersLoader` no código upstream, mas ele é marcado como deprecated nas versões consultadas. A disponibilidade do nó e a compatibilidade de cada snapshot devem ser verificadas na versão instalada. Esta ponte registra os caminhos; não converte pesos nem garante que todo modelo do catálogo tenha workflow compatível. FLUX e PixArt com componentes separados continuam aguardando adaptadores de workflow e classificadores específicos.
+
+Referências upstream:
+- [ComfyUI extra_model_paths.yaml.example](https://github.com/Comfy-Org/ComfyUI/blob/master/extra_model_paths.yaml.example)
+- [ComfyUI nodes.py — DiffusersLoader e CheckpointLoaderSimple](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py)
