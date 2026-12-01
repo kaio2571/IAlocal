@@ -39,4 +39,23 @@ assert.match(css, /\.settings-card-grid\{display:grid;grid-template-columns:repe
 assert.match(css, /\.settings-card\{[^}]*border-radius:9px/);
 assert.match(css, /@media\(max-width:900px\)\{[\s\S]*?\.settings-card-grid\{grid-template-columns:minmax\(0,1fr\)\}/);
 
+const sharedPages = [
+  "index.html",
+  "pages/chat.html",
+  "pages/executors.html",
+  "pages/hardware.html",
+  "pages/library.html",
+  "pages/model.html",
+  "pages/models.html",
+  "pages/overview.html",
+  "pages/setup.html",
+  "pages/software.html",
+  "pages/storage.html",
+  "pages/store.html"
+];
+for (const file of sharedPages) {
+  const pageHtml = fs.readFileSync(path.join(root, file), "utf8");
+  assert.ok(pageHtml.includes("assets/app.css?v=friendly-settings-0.1.0"), file + " must use the refreshed shared stylesheet");
+}
+
 console.log("Friendly settings layout tests passed.");
