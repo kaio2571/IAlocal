@@ -9,8 +9,8 @@ O catálogo usa somente marcas originais publicadas pelo próprio projeto/organi
 | Marca | Ativo | Proveniência |
 |---|---|---|
 | Qwen | `qwen.webp` | Derivado de `Qwen.png` do pacote fornecido pelo usuário |
-| Qwen TTS | `qwen-tts.webp` | Derivado de `Qwen_tts.png` do pacote fornecido pelo usuário |
-| DeepSeek | `deepseek.webp` | Derivado de `10 — DeepSeek.png` do pacote fornecido pelo usuário |
+| Qwen TTS | `qwen-tts.webp` | Derivado de `Qwen_tts.png` do pacote fornecido pelo usuário; chave exclusiva para Qwen3-TTS 0.6B |
+| DeepSeek | `deepseek.webp` | Derivado de `10 — DeepSeek.png` do pacote fornecido pelo usuário; reservado aos cards DeepSeek |
 | Black Forest Labs / FLUX | `black-forest-labs.webp` | Ativo do pacote anterior fornecido pelo usuário |
 
 ## Ativos originais externos verificados
@@ -29,3 +29,11 @@ Piper, eSpeak NG, Kokoro, F5-TTS, GPT-SoVITS, CosyVoice, Stability AI, PixArt e 
 ## Integridade e licenças
 
 Os logotipos e avatares pertencem aos respectivos titulares. Esta documentação não atribui GPL-3.0 nem outra licença de software a marcas de terceiros. Os links externos apontam para fontes dos próprios projetos/organizações ou para o avatar de organização hospedado no Hugging Face.
+
+
+## Regras de associação preservadas
+
+- **Qwen3-TTS 0.6B** usa exclusivamente a chave `qwen-tts` e o ativo `qwen-tts.webp`; não reutilizar o ícone geral Qwen.
+- **DeepSeek** usa exclusivamente o ativo `deepseek.webp` nos cards da própria marca.
+- **Gemma** não recebe o ícone Google/Gemini por associação empresarial; permanece sem imagem própria enquanto não houver ativo oficial confirmado.
+- Não associar ícones por semelhança visual, parentesco empresarial ou conveniência.
