@@ -95,7 +95,7 @@ assert.equal(compatibility.evaluateModelFit({ vramGb: 4, ramGb: 8, cpuFallback: 
 assert.equal(compatibility.evaluateModelFit({ vramGb: 16, ramGb: 22, cpuFallback: false }, amdHost).fit, "red");
 
 assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).fit, "unknown");
-assert.match(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).evidence, /não testados/);
+assert.match(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).evidence, /nenhuma execução foi comprovada/);
 
 assert.equal(compatibility.FIT_LABELS.green, "Compatível · estimativa");
 assert.equal(compatibility.FIT_LABELS.unknown, "Não verificado");
