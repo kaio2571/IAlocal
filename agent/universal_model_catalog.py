@@ -281,7 +281,8 @@ def _next_link(link_header: str | None) -> str | None:
 
 def classify_huggingface(item: dict[str, Any]) -> tuple[str, list[str], list[str]]:
     task = str(item.get("pipeline_tag") or "").lower()
-    tags = [str(tag).lower() for tag in item.get("tags", []) if isinstance(tag, str)]
+    raw_tags = item.get("tags") if isinstance(item.get("tags"), list) else []
+    tags = [str(tag).lower() for tag in raw_tags if isinstance(tag, str)]
     combined = set(tags + ([task] if task else []))
     if task in CATEGORY_MAP:
         category, modalities = CATEGORY_MAP[task]
@@ -567,7 +568,9 @@ class UniversalModelCatalog:
                 url = SOURCES["huggingface"]["api"] + "?" + query
             try:
                 payload, headers = _request_json(url, return_headers=True)
-                if not isinstance(payload, list) or not payload:
+                if not isinstance(payload, list):
+                    raise ValueError("invalid_huggingface_response")
+                if not payload:
                     next_url = None
                     break
                 page_inserted = page_updated = 0
@@ -627,8 +630,11 @@ class UniversalModelCatalog:
                 payload = _request_json(url)
                 if not isinstance(payload, dict):
                     raise ValueError("invalid_civitai_response")
-                items = payload.get("items") or []
+                items = payload.get("items")
+                if not isinstance(items, list):
+                    raise ValueError("invalid_civitai_response")
                 if not items:
+                    cursor = None
                     break
                 page_inserted = page_updated = 0
                 with self.connect() as db:
@@ -644,7 +650,9 @@ class UniversalModelCatalog:
                         page_updated += result == "updated"
                     inserted += page_inserted
                     updated += page_updated
-                    metadata = payload.get("metadata") or {}
+                    metadata = payload.get("metadata")
+                    if not isinstance(metadata, dict):
+                        metadata = {}
                     cursor = metadata.get("nextCursor") or metadata.get("nextPage")
                     db.execute("UPDATE sources SET last_cursor=?,last_scan_at=? WHERE source_id='civitai'",
                                (cursor, utcnow()))
