@@ -468,10 +468,12 @@ def _estimate_hardware_requirements(record: dict[str, Any]) -> dict[str, Any]:
         bytes_per_parameter = 0.75
         dtype_method = "GGUF weights; quantization level unavailable, using a conservative 0.75-byte average"
     elif dtype_counts:
-        total_count = sum(int(value) for value in dtype_counts.values() if isinstance(value, int) and value > 0)
-        weighted_bytes = sum(int(value) * _DTYPE_BYTES[dtype]
-                             for dtype, value in dtype_counts.items()
-                             if dtype in _DTYPE_BYTES and isinstance(value, int) and value > 0)
+        supported_counts = {
+            dtype: int(value) for dtype, value in dtype_counts.items()
+            if dtype in _DTYPE_BYTES and isinstance(value, int) and value > 0
+        }
+        total_count = sum(supported_counts.values())
+        weighted_bytes = sum(value * _DTYPE_BYTES[dtype] for dtype, value in supported_counts.items())
         if total_count > 0 and weighted_bytes > 0:
             bytes_per_parameter = weighted_bytes / total_count
             dtype_method = "dtype-weighted average from Hugging Face Safetensors parameter metadata"
@@ -488,7 +490,7 @@ def _estimate_hardware_requirements(record: dict[str, Any]) -> dict[str, Any]:
     # Reserve runtime overhead in addition to the resident weights. These are
     # planning estimates, not a guarantee for every batch size or context length.
     ram_gib = max(1.5, weight_gib * 1.35 + 1.0)
-    vram_gib = max(0.5, weight_gib * 1.15) if formats else max(0.5, weight_gib * 1.15)
+    vram_gib = max(0.5, weight_gib * 1.15)
     model_type = str(config.get("model_type") or "").casefold() if isinstance(config, dict) else ""
     cpu_fallback = model_type in _ENCODER_MODEL_TYPES
     return {
