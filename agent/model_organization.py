@@ -136,9 +136,11 @@ def create_layout(root: Path) -> list[Path]:
             "IAlocal AI workspace\n"
             "Providers/: provider/family/model metadata; model weights are not stored here.\n"
             "Models/Installers/: installer definitions and installation tooling; no model weights.\n"
-            "Models/Downloads/: staging area for downloads before validation/import.\n"
-            "Models/Registry/: model registry metadata; Catalog/ remains the compatibility catalog.\n"
+            "Models/Downloads/TTS/ and Models/Downloads/Image/: separate staging areas for media model downloads.\n"
+            "Models/Registry/TTS/ and Models/Registry/Image/: specialized model metadata; Catalog/ remains the compatibility catalog.\n"
             "Executors/Ollama/models/: Ollama's shared content-addressed weight store.\n"
+            "Executors/TTS/ and Executors/Image/: isolated engine/backend runtime boundaries; layout creation does not install models.\n"
+            "Environments/TTS/ and Environments/Image/: dedicated environments; media dependencies stay separate from the agent interpreter.\n"
             "Caches/, Datasets/, Embeddings/, Environments/, FineTuning/, Memory/, Logs/ and Backups/: dedicated resources.\n"
             "Existing model files are never moved by the installer.\n",
             encoding="utf-8",
