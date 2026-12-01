@@ -22,7 +22,7 @@
     .image-studio-preview{min-height:420px;display:grid;place-items:center;background:#0b0b0b;border:1px dashed var(--border, #333);border-radius:12px;overflow:hidden}
     .image-studio-preview img{display:block;max-width:100%;max-height:760px;object-fit:contain}
     .image-studio-empty{color:var(--muted, #999);text-align:center;padding:30px}
-    .image-studio-note{font-size:.82rem;line-height:1.55;color:var(--muted, #aaa);margin-top:14px}
+    .image-model-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border,#303030);font-size:.82rem}.image-model-row button{white-space:nowrap}.image-studio-note{font-size:.82rem;line-height:1.55;color:var(--muted, #aaa);margin-top:14px}
     @media(max-width:800px){.image-studio-grid{grid-template-columns:1fr}.image-studio-preview{min-height:260px}.image-studio-head{display:block}}
   </style>
 </head>
@@ -43,7 +43,10 @@
         <div class="image-studio-actions">
           <button id="imageRefresh" type="button">Atualizar modelos</button>
         </div>
-        <label for="imageCheckpoint">Checkpoint disponível no ComfyUI</label>
+        <h3>Modelos baixados pelo catálogo</h3>
+        <div id="imageModelLibrary" class="image-studio-note" aria-live="polite">Consultando biblioteca local…</div>
+        <p class="image-studio-note">Conecte um modelo e reinicie o ComfyUI com o arquivo de configuração gerado. Os pesos não são duplicados.</p>
+        <label for="imageCheckpoint">Modelo disponível no ComfyUI</label>
         <select id="imageCheckpoint"><option value="">Carregando…</option></select>
         <label for="imagePrompt">Prompt</label>
         <textarea id="imagePrompt" maxlength="4000" placeholder="Descreva a imagem que deseja gerar…"></textarea>
