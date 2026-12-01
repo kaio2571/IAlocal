@@ -227,7 +227,10 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Keep pagination redirects on the same official HTTPS API endpoint."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         original = _validated_api_url(req.full_url)
-        target = _validated_api_url(newurl, expected_host=original.hostname)
+        try:
+            target = _validated_api_url(newurl, expected_host=original.hostname)
+        except ValueError:
+            raise ValueError("catalog_redirect_rejected") from None
         if target.path != original.path:
             raise ValueError("catalog_redirect_rejected")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
