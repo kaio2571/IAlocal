@@ -951,3 +951,35 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .model-store-card-details:hover{color:var(--accent)}
 @media(max-width:1100px){.model-store-card-horizontal{grid-template-columns:minmax(220px,1fr) minmax(190px,.9fr);gap:14px}.model-store-card-specs{border-right:0}.model-store-card-compatibility{padding-left:15px;border-left:1px solid var(--border)}.model-store-card-actions{justify-content:flex-end}}
 @media(max-width:650px){.model-store-card-horizontal{grid-template-columns:minmax(0,1fr);gap:13px;padding:16px}.model-store-horizontal-identity .model-brand-mark{flex-basis:58px;width:58px;height:58px}.model-store-horizontal-identity .model-brand-logo{width:49px;height:49px}.model-store-card-specs{padding:12px 0;border:0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}.model-store-card-compatibility{padding:0;border:0}.model-store-card-actions{justify-content:space-between}.model-store-card-actions .model-store-install{flex:1}}
+
+/* Store-wide card system: one horizontal layout, bounded text and mobile-safe columns. */
+.model-store-grid,#universalCatalogList,#ttsModelList,#imageModelList{display:grid;grid-template-columns:minmax(0,1fr)!important;gap:14px;min-width:0;width:100%}
+.model-store-card-horizontal{display:grid!important;grid-template-columns:minmax(190px,1.15fr) minmax(175px,.95fr) minmax(160px,.8fr) minmax(145px,auto);align-items:center;gap:15px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow:hidden;padding:16px 18px;border:2px solid var(--fit-border,#4b5158);border-radius:14px;background:linear-gradient(105deg,var(--fit-soft,rgba(255,255,255,.025)),rgba(13,15,18,.97) 62%)}
+.model-store-card-horizontal>*{min-width:0;max-width:100%}
+.model-store-card-horizontal .model-store-horizontal-identity{display:flex;align-items:center;gap:13px;min-width:0;max-width:100%}
+.model-store-card-horizontal .model-brand-mark{display:grid;place-items:center;flex:0 0 62px;width:62px;height:62px;min-width:0;border:1px solid #46505d;border-radius:11px;background:#f7f7f7;overflow:hidden}
+.model-store-card-horizontal .model-brand-logo{width:52px;height:52px;max-width:100%;object-fit:contain}
+.model-store-card-horizontal .model-store-title-wrap{display:grid;gap:5px;min-width:0;max-width:100%}
+.model-store-card-horizontal .model-store-title-wrap>strong{display:block;color:#f4f5f7;font-size:.94rem;line-height:1.3;overflow-wrap:anywhere;word-break:break-word}
+.model-store-card-horizontal .model-store-family{display:block;line-height:1.45;overflow-wrap:anywhere;word-break:break-word}
+.model-store-card-horizontal .model-store-card-tags{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
+.model-store-card-horizontal .model-store-card-tags span{max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.model-store-card-horizontal .model-store-card-specs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:4px 13px;border-left:1px solid var(--border);border-right:1px solid var(--border);min-width:0}
+.model-store-card-horizontal .model-store-card-spec{display:grid;gap:6px;min-width:0}
+.model-store-card-horizontal .model-store-card-spec>span{font-size:.67rem;line-height:1.35;overflow-wrap:anywhere}
+.model-store-card-horizontal .model-store-card-spec>strong{font-size:.9rem;white-space:normal;overflow-wrap:anywhere}
+.model-store-card-horizontal .model-store-card-mode{grid-column:1/-1;justify-self:start;max-width:100%;padding:6px 9px;border:1px solid var(--fit-border);border-radius:999px;color:var(--fit-color,#bbb);font-size:.66rem;font-weight:700;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
+.model-store-card-horizontal .model-store-card-compatibility{display:grid;gap:7px;align-content:center;min-width:0;max-width:100%}
+.model-store-card-horizontal .model-store-card-status{justify-self:start;max-width:100%;padding:6px 10px;border:1px solid var(--fit-border);border-radius:999px;color:var(--fit-color,#aaa);font-size:.75rem;font-weight:800;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
+.model-store-card-horizontal .model-store-card-compatibility p{margin:0;min-width:0;color:#d9dde2;font-size:.68rem;line-height:1.5;overflow-wrap:anywhere;word-break:normal}
+.model-store-card-horizontal .model-store-card-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;min-width:0;max-width:100%}
+.model-store-card-horizontal .model-store-install{display:inline-flex;align-items:center;justify-content:center;min-width:0;max-width:100%;min-height:44px;padding:9px 12px;border:1px solid #fff;border-radius:9px;background:#f4f4f4;color:#111;font-size:.75rem;font-weight:800;line-height:1.25;text-align:center;text-decoration:none;white-space:normal;overflow-wrap:anywhere}
+.model-store-card-horizontal .model-store-install[aria-disabled=true]{opacity:.42;background:#222;border-color:#444;color:#aaa;pointer-events:none}
+.model-store-card-horizontal .model-store-card-details{display:grid;place-items:center;flex:0 0 30px;width:30px;height:40px;color:var(--text);font-size:1.9rem;text-decoration:none}
+.model-store-card-horizontal.fit-green{--fit-color:#20d477;--fit-border:#16b85f;--fit-soft:rgba(22,184,95,.09)}
+.model-store-card-horizontal.fit-yellow{--fit-color:#f0c52b;--fit-border:#d9aa12;--fit-soft:rgba(217,170,18,.09)}
+.model-store-card-horizontal.fit-red{--fit-color:#ff5964;--fit-border:#e33f4b;--fit-soft:rgba(227,63,75,.09)}
+.model-store-card-horizontal.fit-unknown{--fit-color:#9299a2;--fit-border:#50565e;--fit-soft:rgba(128,138,148,.05)}
+.model-store-card-horizontal .model-store-card-actions .model-store-install:disabled{opacity:.42}
+@media(max-width:1050px){.model-store-card-horizontal{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:13px}.model-store-card-horizontal .model-store-card-specs{border-right:0}.model-store-card-horizontal .model-store-card-compatibility{padding-left:13px;border-left:1px solid var(--border)}.model-store-card-horizontal .model-store-card-actions{justify-content:flex-end}}
+@media(max-width:640px){.model-store-grid,#universalCatalogList,#ttsModelList,#imageModelList{grid-template-columns:minmax(0,1fr)!important;gap:11px}.model-store-card-horizontal{grid-template-columns:minmax(0,1fr);gap:12px;padding:14px}.model-store-card-horizontal .model-brand-mark{flex-basis:56px;width:56px;height:56px}.model-store-card-horizontal .model-brand-logo{width:46px;height:46px}.model-store-card-horizontal .model-store-card-specs{padding:11px 0;border:0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}.model-store-card-horizontal .model-store-card-compatibility{padding:0;border:0}.model-store-card-horizontal .model-store-card-actions{justify-content:space-between}.model-store-card-horizontal .model-store-card-actions .model-store-install{flex:1}}
