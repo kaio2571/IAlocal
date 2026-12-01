@@ -178,5 +178,5 @@ for (const file of ["index.html", "pages/chat.html", "pages/models.html", "pages
 console.log("Media model hardware compatibility and store regression tests passed.");
 
 assert.match(mediaRenderer, /startHardwareMonitor/);
-assert.match(mediaRenderer, /subscribeHardware\\(updateHardwareSummary\\)/);
+assert.ok(mediaRenderer.includes("compatibility.subscribeHardware(updateHardwareSummary)"));
 assert.doesNotMatch(mediaRenderer, /scheduleHardwareRefresh|refreshHardwareSnapshot|hardwareRefreshTimer/);
