@@ -2545,7 +2545,8 @@ function setupModelStore(){
       const category=document.createElement("span");category.textContent=item.category;
       const quantization=document.createElement("span");quantization.textContent="Quantização: "+item.requirements.quantization+" · contexto-base "+item.requirements.contextTokens+" tokens";
       meta.append(memory,category,quantization);
-      const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=result.reason+" Modo estimado: "+result.executionMode+".";
+      const actions=document.createElement("div");actions.className="media-model-actions";
+const reason=document.createElement("p");reason.className="model-store-fit-reason";reason.textContent=result.reason+" Modo estimado: "+result.executionMode+".";
       const action=document.createElement("button");action.type="button";action.className="model-store-install";action.textContent=installed.has(item.name)?"Já instalado":"Instalar modelo";action.disabled=installed.has(item.name)||pulling||!pullSupported||!ollamaOnline;action.addEventListener("click",()=>pullModel(item.name));
       card.append(top,desc,meta,reason,action);list.appendChild(card);
     });
@@ -2682,7 +2683,7 @@ const meta=document.createElement("div");meta.className="model-store-meta";
 const license=document.createElement("span");license.textContent="Licença: "+(item.license||"Não informada");
 const formats=document.createElement("span");formats.textContent="Formatos: "+((item.formats||[]).join(", ")||"Não identificados");
 const disk=document.createElement("span");disk.textContent="Arquivo/variante: "+formatGb(item.disk_gb);
-const memory=document.createElement("span");memory.textContent="RAM: "+formatGb(item.ram_min_gb)+" · VRAM: "+formatGb(item.vram_min_gb)+" · "+(item.requirement_confidence==="source_metadata"?"Publicado pela fonte":item.requirement_confidence==="estimated"?"Estimativa do AI Local":"Não avaliado");
+
 const requirements=item.requirements||{};
 const ramNeed=Number(item.ram_min_gb)||0;
 const vramNeed=Number(item.vram_min_gb)||Number(item.gpu_min_vram_gb)||0;
@@ -2706,7 +2707,6 @@ const evidence=document.createElement("p");evidence.className="model-store-evide
 evidence.textContent=item.requirement_notes||item.requirement_calculation_method||"A fonte não publicou requisitos detalhados de hardware.";
 if(item.requirement_evidence_url){const evidenceLink=document.createElement("a");evidenceLink.href=item.requirement_evidence_url;evidenceLink.target="_blank";evidenceLink.rel="noopener noreferrer";evidenceLink.textContent="Ver evidência da recomendação";evidenceLink.className="model-store-evidence-link";actions.appendChild(evidenceLink);}
 
-const actions=document.createElement("div");actions.className="media-model-actions";
 const link=document.createElement("a");link.className="media-model-source-link";link.textContent="Baixar arquivo de modelo";link.target="_blank";link.rel="noopener noreferrer";
 try{const url=new URL(item.direct_download_url||"");if(url.protocol==="https:"&&url.hostname==="huggingface.co"&&url.pathname.includes("/resolve/"))link.href=url.href;else throw new Error("invalid");}catch{link.removeAttribute("href");link.textContent="Download direto indisponível";link.setAttribute("aria-disabled","true");}
 if(item.direct_download_filename){link.title="Download direto: "+item.direct_download_filename+" (arquivo individual; modelos fragmentados podem exigir outros arquivos).";}
