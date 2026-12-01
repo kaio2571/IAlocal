@@ -8,6 +8,7 @@ or executed by this module.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -32,12 +33,27 @@ JOB_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 TOKEN_RE = re.compile(r"^hf_[A-Za-z0-9]{10,}$")
 
 # Repo IDs are fixed in code. User input can select an ID, never a URL or path.
-MEDIA_MODELS: dict[str, dict[str, dict[str, str]]] = {
+MEDIA_MODELS: dict[str, dict[str, dict[str, Any]]] = {
     "tts": {
+        "piper-cadu-medium": {
+            "name": "Piper TTS · Cadu pt-BR", "repo_id": "rhasspy/piper-voices",
+            "allow_patterns": [
+                "pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx",
+                "pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx.json",
+            ],
+            "license": "Piper GPL-3.0; voz Cadu MIT",
+            "source": "https://huggingface.co/rhasspy/piper-voices",
+            "note": "Inclui somente a voz Cadu Medium pt_BR (.onnx + .json). O runtime Piper é um componente separado.",
+        },
         "kokoro-82m": {
-            "name": "Kokoro TTS", "repo_id": "hexgrad/Kokoro-82M",
-            "license": "Apache-2.0", "source": "https://huggingface.co/hexgrad/Kokoro-82M",
-            "note": "Pesos oficiais; confira separadamente as licenças de vozes e dependências.",
+            "name": "Kokoro TTS · Q8 + pf_dora", "repo_id": "simonfxr/kokoro.cpp-GGUF",
+            "allow_patterns": [
+                "kokoro-82m-q8_0.gguf",
+                "voices/kokoro-voice-pf_dora.gguf",
+            ],
+            "license": "Apache-2.0",
+            "source": "https://huggingface.co/simonfxr/kokoro.cpp-GGUF",
+            "note": "Inclui o modelo GGUF Q8_0 e a voz brasileira pf_dora. Requer o runtime kokoro.cpp, que não é instalado por este download.",
         },
         "xtts-v2": {
             "name": "XTTS-v2", "repo_id": "coqui/XTTS-v2",
@@ -73,8 +89,34 @@ MEDIA_MODELS: dict[str, dict[str, dict[str, str]]] = {
     "image": {
         "stable-diffusion-1-5": {
             "name": "Stable Diffusion 1.5", "repo_id": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+            "allow_patterns": ["v1-5-pruned-emaonly.safetensors"],
             "license": "CreativeML Open RAIL-M", "source": "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5",
-            "note": "Checkpoint e configuração do repositório Diffusers.",
+            "note": "Baixa o checkpoint EMA-only SafeTensors (4,27 GB), sem copiar artefatos desnecessários do repositório.",
+        },
+        "dreamshaper-8-lcm": {
+            "name": "DreamShaper 8 LCM", "repo_id": "Lykon/dreamshaper-8-lcm",
+            "allow_patterns": ["DreamShaper8_LCM.safetensors"],
+            "license": "Other (verificar model card)", "source": "https://huggingface.co/Lykon/dreamshaper-8-lcm",
+            "note": "Checkpoint LCM SafeTensors (2,13 GB). Requer executor compatível com Stable Diffusion 1.5/LCM.",
+        },
+        "realistic-vision-v6": {
+            "name": "Realistic Vision V6.0 + VAE", "repo_id": "SG161222/Realistic_Vision_V6.0_B1_noVAE",
+            "allow_patterns": ["Realistic_Vision_V6.0_NV_B1_fp16.safetensors"],
+            "sources": [
+                {
+                    "repo_id": "SG161222/Realistic_Vision_V6.0_B1_noVAE",
+                    "allow_patterns": ["Realistic_Vision_V6.0_NV_B1_fp16.safetensors"],
+                    "target_subdir": "",
+                },
+                {
+                    "repo_id": "stabilityai/sd-vae-ft-mse-original",
+                    "allow_patterns": ["vae-ft-mse-840000-ema-pruned.safetensors"],
+                    "target_subdir": "vae",
+                },
+            ],
+            "license": "CreativeML Open RAIL-M (checkpoint) + MIT (VAE)",
+            "source": "https://huggingface.co/SG161222/Realistic_Vision_V6.0_B1_noVAE",
+            "note": "Bundle fp16 (~2,13 GB) + VAE recomendado (~335 MB); o VAE fica em vae/ no mesmo pacote.",
         },
         "sdxl-turbo": {
             "name": "SDXL Turbo", "repo_id": "stabilityai/sdxl-turbo",
@@ -185,10 +227,10 @@ class MediaDownloadManager:
         self.jobs_dir = self.root / "Catalog" / "media-downloads"
 
     @staticmethod
-    def catalog() -> dict[str, dict[str, dict[str, str]]]:
+    def catalog() -> dict[str, dict[str, dict[str, Any]]]:
         return MEDIA_MODELS
 
-    def _definition(self, category: str, model_id: str) -> dict[str, str]:
+    def _definition(self, category: str, model_id: str) -> dict[str, Any]:
         if category not in MEDIA_MODELS or model_id not in MEDIA_MODELS[category]:
             raise KeyError("media_model_not_supported")
         return MEDIA_MODELS[category][model_id]
@@ -205,13 +247,17 @@ class MediaDownloadManager:
             env["HF_TOKEN"] = token
         return env
 
-    def _inspect(self, repo_id: str, token: str | None) -> dict[str, Any]:
+    def _inspect(
+        self, repo_id: str, token: str | None, allow_patterns: list[str] | None = None
+    ) -> dict[str, Any]:
         if not self.python.is_file() or not self.worker.is_file():
             raise RuntimeError("media_downloader_not_installed")
+        command = [str(self.python), str(self.worker), "--inspect", "--repo", repo_id]
+        for pattern in allow_patterns or []:
+            command.extend(["--allow-pattern", pattern])
         try:
             result = subprocess.run(
-                [str(self.python), str(self.worker), "--inspect", "--repo", repo_id],
-                cwd=str(self.agent_dir), env=self._worker_env(token),
+                command, cwd=str(self.agent_dir), env=self._worker_env(token),
                 capture_output=True, text=True, timeout=120, check=False,
             )
         except subprocess.TimeoutExpired:
@@ -281,8 +327,52 @@ class MediaDownloadManager:
             except (OSError, ValueError):
                 pass
 
-        info = self._inspect(definition["repo_id"], token or None)
-        total_bytes = int(info["total_bytes"])
+        configured_sources = definition.get("sources")
+        if configured_sources is None:
+            configured_sources = [{
+                "repo_id": definition["repo_id"],
+                "allow_patterns": definition.get("allow_patterns", []),
+                "target_subdir": "",
+            }]
+        if not isinstance(configured_sources, list) or not configured_sources:
+            raise RuntimeError("media_model_download_plan_invalid")
+        download_plan: list[dict[str, Any]] = []
+        total_bytes = 0
+        total_files = 0
+        for source in configured_sources:
+            if not isinstance(source, dict):
+                raise RuntimeError("media_model_download_plan_invalid")
+            source_repo = source.get("repo_id")
+            patterns = source.get("allow_patterns", [])
+            subdir = source.get("target_subdir", "")
+            if not isinstance(source_repo, str) or not re.fullmatch(
+                r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", source_repo
+            ):
+                raise RuntimeError("media_model_download_plan_invalid")
+            if not isinstance(patterns, list) or any(
+                not isinstance(pattern, str) or not pattern or pattern.startswith("/")
+                or ".." in Path(pattern).parts for pattern in patterns
+            ):
+                raise RuntimeError("media_model_download_plan_invalid")
+            if not isinstance(subdir, str):
+                raise RuntimeError("media_model_download_plan_invalid")
+            subpath = Path(subdir) if subdir else Path()
+            if subpath.is_absolute() or any(part in {"", ".", ".."} for part in subpath.parts if subdir):
+                raise RuntimeError("media_model_download_plan_invalid")
+            info = self._inspect(source_repo, token or None, patterns or None)
+            source_bytes = int(info["total_bytes"])
+            if source_bytes <= 0:
+                raise RuntimeError("media_model_size_out_of_policy")
+            total_bytes += source_bytes
+            total_files += int(info.get("file_count") or 0)
+            download_plan.append({
+                "repo_id": source_repo,
+                "revision": info["revision"],
+                "allow_patterns": patterns,
+                "target_subdir": subdir,
+                "file_count": int(info.get("file_count") or 0),
+                "total_bytes": source_bytes,
+            })
         if total_bytes <= 0 or total_bytes > MAX_DOWNLOAD_BYTES:
             raise RuntimeError("media_model_size_out_of_policy")
         free_bytes = shutil.disk_usage(self.root).free
@@ -297,8 +387,10 @@ class MediaDownloadManager:
         initial = {
             "job_id": job_id, "category": category, "model_id": model_id,
             "model": definition["name"], "repo_id": definition["repo_id"],
-            "revision": info["revision"], "status": "running", "pid": 0,
-            "total_bytes": total_bytes, "downloaded_bytes": 0, "files": 0,
+            "revision": download_plan[0]["revision"], "download_plan": download_plan,
+            "status": "running", "pid": 0,
+            "total_bytes": total_bytes, "total_files": total_files,
+            "downloaded_bytes": 0, "files": 0,
             "target": str(target), "license": definition["license"],
             "note": definition["note"], "started_at": _now(), "updated_at": _now(),
         }
@@ -307,7 +399,7 @@ class MediaDownloadManager:
         try:
             process = subprocess.Popen(
                 [str(self.python), str(self.worker), "--download",
-                 "--repo", definition["repo_id"], "--revision", str(info["revision"]),
+                 "--repo", download_plan[0]["repo_id"], "--revision", str(download_plan[0]["revision"]),
                  "--destination", str(target), "--state", str(state_path)],
                 cwd=str(self.agent_dir), env=self._worker_env(token or None),
                 stdin=subprocess.DEVNULL, stdout=log_handle, stderr=subprocess.STDOUT,
@@ -362,6 +454,7 @@ class MediaDownloadManager:
                     "name": state["model"], "repo_id": state["repo_id"],
                     "revision": state["revision"], "license": state["license"],
                     "path": state["target"], "downloaded_at": state.get("completed_at") or _now(),
+                    "download_plan": state.get("download_plan") or [],
                     "verified_by": "huggingface_hub.snapshot_download",
                     "activated": False,
                 }
@@ -401,11 +494,19 @@ class MediaDownloadManager:
         return state
 
 
-def _inspect_repo(repo_id: str, token: str | None) -> dict[str, Any]:
+def _inspect_repo(
+    repo_id: str, token: str | None, allow_patterns: list[str] | None = None
+) -> dict[str, Any]:
     try:
         from huggingface_hub import HfApi
         info = HfApi(token=token).model_info(repo_id, files_metadata=True)
         siblings = list(info.siblings or [])
+        if allow_patterns:
+            siblings = [
+                item for item in siblings
+                if any(fnmatch.fnmatchcase(str(getattr(item, "rfilename", "")), pattern)
+                       for pattern in allow_patterns)
+            ]
         total = 0
         unknown = 0
         for item in siblings:
@@ -419,7 +520,11 @@ def _inspect_repo(repo_id: str, token: str | None) -> dict[str, Any]:
                 unknown += 1
         if not siblings or total <= 0 or unknown:
             return {"ok": False, "error": "huggingface_metadata_incomplete"}
-        return {"ok": True, "revision": str(info.sha), "total_bytes": total, "file_count": len(siblings)}
+        return {
+            "ok": True, "revision": str(info.sha), "total_bytes": total,
+            "file_count": len(siblings),
+            "selected_files": [str(getattr(item, "rfilename", "")) for item in siblings],
+        }
     except Exception as exc:
         name = type(exc).__name__
         if name in {"GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"}:
@@ -433,12 +538,34 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
     try:
         from huggingface_hub import snapshot_download
         token = os.environ.get("HF_TOKEN") or None
-        result = snapshot_download(
-            repo_id=repo_id, repo_type="model", revision=revision,
-            local_dir=str(destination), token=token, max_workers=HF_DOWNLOAD_WORKERS,
-        )
         state = json.loads(state_path.read_text(encoding="utf-8"))
-        state.update({"status": "completed", "path": str(result), "completed_at": _now(), "updated_at": _now()})
+        plan = state.get("download_plan")
+        if not isinstance(plan, list) or not plan:
+            plan = [{
+                "repo_id": repo_id, "revision": revision,
+                "allow_patterns": [], "target_subdir": "",
+            }]
+        for source in plan:
+            if not isinstance(source, dict):
+                raise ValueError("invalid_media_model_download_plan")
+            source_repo = str(source.get("repo_id") or "")
+            source_revision = str(source.get("revision") or "")
+            subdir = str(source.get("target_subdir") or "")
+            patterns = source.get("allow_patterns") or []
+            relative = Path(subdir) if subdir else Path()
+            if (not source_repo or not source_revision or relative.is_absolute()
+                    or any(part in {"", ".", ".."} for part in relative.parts if subdir)
+                    or not isinstance(patterns, list)):
+                raise ValueError("invalid_media_model_download_plan")
+            local_dir = destination / relative
+            local_dir.mkdir(parents=True, exist_ok=True)
+            snapshot_download(
+                repo_id=source_repo, repo_type="model", revision=source_revision,
+                local_dir=str(local_dir), token=token, max_workers=HF_DOWNLOAD_WORKERS,
+                allow_patterns=patterns or None,
+            )
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        state.update({"status": "completed", "path": str(destination), "completed_at": _now(), "updated_at": _now()})
         _write_json(state_path, state)
         return 0
     except Exception as exc:
@@ -462,10 +589,11 @@ def _worker_cli() -> int:
     parser.add_argument("--revision", default="")
     parser.add_argument("--destination", default="")
     parser.add_argument("--state", default="")
+    parser.add_argument("--allow-pattern", action="append", default=[])
     args = parser.parse_args()
     token = os.environ.get("HF_TOKEN") or None
     if args.inspect:
-        result = _inspect_repo(args.repo, token)
+        result = _inspect_repo(args.repo, token, args.allow_pattern or None)
         print(json.dumps(result, separators=(",", ":")))
         return 0 if result.get("ok") else 1
     if not args.revision or not args.destination or not args.state:

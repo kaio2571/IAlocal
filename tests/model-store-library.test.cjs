@@ -13,6 +13,15 @@ const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
+for (const name of ["qwen2.5-coder:3b", "starcoder2:3b", "deepseek-coder:1.3b"]) {
+  assert.ok(app.includes('name:"' + name + '"'), name + " must be installable from the local Ollama catalog");
+}
+assert.match(app, /category:"Programação",task:"Geração e correção de código"/);
+assert.match(app, /category:"Programação",task:"Completar código · Fill-in-the-Middle"/);
+assert.match(app, /downloadId:"piper-cadu-medium"/);
+assert.match(app, /downloadId:"dreamshaper-8-lcm"/);
+assert.match(app, /downloadId:"realistic-vision-v6"/);
+assert.match(app, /Download estimado/);
 assert.match(app, /function setupUniversalCatalog\(/);
 const universalRendererStart = app.indexOf("function setupUniversalCatalog(){");
 const universalRendererEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", universalRendererStart);
@@ -107,8 +116,8 @@ assert.equal(groupedArtifacts[0].size_bytes, 300);
 assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
-assert.equal((app.match(/\{name:"(?:Piper TTS|eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g)||[]).length,9,"all nine TTS entries must exist");
-assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium)"/g)||[]).length,9,"all nine image entries must exist");
+assert.equal((app.match(/\{name:"(?:Piper TTS · Cadu pt-BR|eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g)||[]).length,9,"all nine TTS entries must exist");
+assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|DreamShaper 8 LCM|Realistic Vision V6\.0|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium)"/g)||[]).length,11,"all eleven image entries must exist");
 const mediaRendererStart = app.indexOf("function setupMediaModelCatalog(){");
 const mediaRendererEnd = app.indexOf("\nfunction setupLibrary(){", mediaRendererStart);
 assert.ok(mediaRendererStart >= 0 && mediaRendererEnd > mediaRendererStart);
