@@ -769,13 +769,15 @@ class UniversalModelCatalog:
                             card_text, card_url = card_result
                             recommendations = _extract_model_recommendations(card_text, card_url)
                             if recommendations:
+                                # Explicit cardData values take precedence over parsed README text.
+                                recommendations.update(record.get("hardware_requirements") or {})
                                 record["metadata"]["model_recommendations"] = recommendations
                                 record["hardware_requirements"] = {
-                                    **(record.get("hardware_requirements") or {}),
-                                    **{key: recommendations[key] for key in (
+                                    key: recommendations[key] for key in (
                                         "ram_min_gb", "ram_recommended_gb", "vram_min_gb",
-                                        "vram_recommended_gb", "cpu_min_cores", "gpu_vendor", "notes"
-                                    ) if key in recommendations}
+                                        "vram_recommended_gb", "gpu_min_vram_gb",
+                                        "gpu_recommended_vram_gb", "cpu_min_cores", "gpu_vendor", "notes"
+                                    ) if key in recommendations
                                 }
                                 record["hardware_evidence_url"] = card_url
                         result = self._upsert(db, record)
