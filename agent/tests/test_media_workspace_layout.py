@@ -23,6 +23,7 @@ class MediaWorkspaceLayoutTests(unittest.TestCase):
                 "Executors/Image/ComfyUI",
                 "Environments/TTS",
                 "Environments/Image",
+                "Environments/MediaDownloader",
                 "Caches/PyTorch",
                 "Executors/Ollama/models",
             )
