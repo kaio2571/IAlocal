@@ -183,6 +183,7 @@ function bytes(value){
   return n.toFixed(i>=3?2:1)+" "+u[i];
 }
 function modelName(model){
+  if(model.display_name)return model.display_name;
   if(model.source==="model-file"&&model.relative_path){
     const first=model.relative_path.split("/")[0];
     if(first&&first!=="."&&first!=="model")return first;
@@ -313,10 +314,43 @@ function updatePageHeading(){
   const crumb=$("breadcrumbCurrent");if(crumb)crumb.textContent=item[0];
   document.title="IAlocal — "+item[0];
 }
+function groupInventoryModels(models){
+  const groups=new Map();
+  const generic=new Set(["downloads","models","model","image","tts","weights","checkpoints","snapshots","hub","huggingface"]);
+  for(const model of models||[]){
+    if(model.source!=="model-file"||!model.relative_path){
+      groups.set("single:"+String(model.source||"")+":"+String(model.name||""),model);
+      continue;
+    }
+    const parts=String(model.relative_path).split("/").filter(Boolean);
+    let rootIndex=parts.findIndex(part=>!generic.has(part.toLowerCase()));
+    if(rootIndex<0)rootIndex=Math.max(0,parts.length-2);
+    if(rootIndex>=parts.length-1&&parts.length>1)rootIndex=parts.length-2;
+    const rootParts=parts.slice(0,rootIndex+1);
+    const key="file-group:"+rootParts.join("/").toLowerCase();
+    let group=groups.get(key);
+    if(!group){
+      group={...model,name:parts[rootIndex]||model.name,display_name:parts[rootIndex]||model.name,
+        relative_path:rootParts.join("/"),locations:[],artifacts:[],size_bytes:0,artifact_count:0,
+        grouped_artifacts:true};
+      groups.set(key,group);
+    }
+    group.artifacts.push(model);
+    group.artifact_count++;
+    group.size_bytes+=Number(model.size_bytes)||0;
+    const path=String(model.path||"");
+    if(path&&!group.locations.includes(path))group.locations.push(path);
+    if(model.managed_by_ialocal)group.managed_by_ialocal=true;
+    if(model.origin_label==="Baixado pelo IAlocal")group.origin_label=model.origin_label;
+  }
+  return Array.from(groups.values());
+}
 function renderModels(data){
   const target=$("modelList");if(!target)return;
-  const models=data.models||[];
-  $("modelCount").textContent=models.length+" encontrados";
+  const models=groupInventoryModels(data.models||[]);
+  const managed=Number(data.summary?.managed_by_ialocal)||0;const unknown=Number(data.summary?.origin_unverified)||0;
+  const artifacts=models.reduce((sum,item)=>sum+(item.artifact_count||0),0);
+  $("modelCount").textContent=models.length+" grupos/itens · "+managed+" arquivos/itens rastreados · "+unknown+" sem origem confirmada"+(artifacts?" · "+artifacts+" arquivos agrupados":"");
   $("uninstallScopeNote").hidden=!models.some(m=>!String(m.source||"").startsWith("ollama"));
   if(!models.length){target.innerHTML='<div class="empty-state">Nenhum modelo foi encontrado nos diretórios examinados.</div>';return;}
   target.innerHTML=models.map(model=>{
@@ -324,8 +358,10 @@ function renderModels(data){
     const locations=Array.isArray(model.locations)?model.locations:[model.path].filter(Boolean);
     const pathText=locations.length?locations.join("\n"):"Localização não informada";
     const copyCount=locations.length>1?locations.length+" cópias":locations.length+" localização";
-    const details='<details class="model-details"><summary>Detalhes</summary><p>'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>'+esc(copyCount)+'<br>'+esc(pathText).replace(/\n/g,"<br>")+'</p></details>';
-    const supported=String(model.source||"").startsWith("ollama")||model.source==="huggingface-cache"||model.source==="model-file";
+    const origin=model.origin_label||"Origem não verificada";
+    const artifactDetails=model.grouped_artifacts?'<div class="model-artifact-list">'+model.artifacts.map(file=>'<div class="model-artifact-row"><span>'+esc(file.name)+' · '+esc(bytes(file.size_bytes))+'</span><button class="uninstall-button" type="button" data-remove-id="'+esc(file.relative_path||"")+'" data-remove-source="model-file" data-remove-label="'+esc(file.name)+'">Remover arquivo</button></div>').join("")+'</div>':esc(copyCount)+'<br>'+esc(pathText).replace(/\n/g,"<br>");
+    const details='<details class="model-details"><summary>Detalhes</summary><p>'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>Origem: '+esc(origin)+'<br>'+artifactDetails+'</p></details>;
+    const supported=String(model.source||"").startsWith("ollama")||model.source==="huggingface-cache"||(model.source==="model-file"&&!model.grouped_artifacts);
     const id=model.source==="model-file"?(model.relative_path||""):model.name;
     const action=supported?'<button class="uninstall-button" type="button" data-remove-id="'+esc(id)+'" data-remove-source="'+esc(model.source)+'" data-remove-label="'+esc(name)+'">Remover</button>':'';
     return '<article class="model-row"><div class="model-main"><div class="model-name">'+esc(name)+'</div>'+details+'</div><div class="model-actions"><div class="model-type">'+esc(source)+'</div>'+action+'</div></article>';
@@ -342,13 +378,13 @@ function renderExecutors(data){
   }).join("");
 }
 function renderOverview(data){
-  const models=data.models||[],executors=data.executors||[],hardware=data.hardware||{};
+  const models=groupInventoryModels(data.models||[]),executors=data.executors||[],hardware=data.hardware||{};
   const gpus=hardware.gpus||[],disks=hardware.disks||[];
   const target=$("overviewMetrics");if(!target)return;
-  target.innerHTML=[[models.length,"Modelos"],[executors.length,"Executores"],[gpus.length+disks.length,"Dispositivos"]].map(([value,label])=>'<div class="stat"><div class="stat-value">'+esc(value)+'</div><div class="stat-label">'+label+'</div></div>').join("");
+  target.innerHTML=[[models.length,"Itens detectados"],[executors.length,"Executores"],[gpus.length+disks.length,"Dispositivos"]].map(([value,label])=>'<div class="stat"><div class="stat-value">'+esc(value)+'</div><div class="stat-label">'+label+'</div></div>').join("");
   const summary=$("overviewSummary");if(summary){
     const modelNames=models.slice(0,5).map(m=>modelName(m));
-    summary.innerHTML='<div class="resource-row"><div><div class="resource-name">Modelos encontrados</div><div class="resource-meta">'+(modelNames.length?modelNames.map(esc).join(" · "):"Nenhum modelo identificado")+'</div></div><a class="text-button" href="models.html">Ver modelos</a></div>'+
+    summary.innerHTML='<div class="resource-row"><div><div class="resource-name">Itens de modelos detectados</div><div class="resource-meta">'+(modelNames.length?modelNames.map(esc).join(" · "):"Nenhum modelo identificado")+'</div></div><a class="text-button" href="models.html">Ver modelos</a></div>'+
       '<div class="resource-row"><div><div class="resource-name">Executores</div><div class="resource-meta">'+(executors.length?executors.map(e=>esc(e.name)).join(" · "):"Nenhum executor reconhecido")+'</div></div><a class="text-button" href="executors.html">Ver executores</a></div>'+
       '<div class="resource-row"><div><div class="resource-name">Hardware</div><div class="resource-meta">'+gpus.length+" GPU(s) · "+disks.length+" disco(s) detectado(s)"+'</div></div><a class="text-button" href="hardware.html">Ver hardware</a></div>';
   }
@@ -364,7 +400,7 @@ function renderHardware(data){
   target.innerHTML=rows.map(([label,value])=>'<div class="hardware-row"><strong>'+esc(label)+'</strong><span>'+esc(value)+'</span></div>').join("");
 }
 function renderStorage(data){
-  const hardware=data.hardware||{},disks=hardware.disks||[],models=data.models||[];
+  const hardware=data.hardware||{},disks=hardware.disks||[],models=groupInventoryModels(data.models||[]);
   const diskTarget=$("diskList"),modelTarget=$("storageModelList");
   if(diskTarget){
     diskTarget.innerHTML=disks.length?disks.map(disk=>{
@@ -2541,7 +2577,9 @@ function setupModelStore(){
       const response=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
         signal:controller.signal,body:JSON.stringify({model:name})});
-      if(!response.ok){let data={};try{data=await response.json();}catch{};const messages={ollama_unavailable:"O Ollama está offline.",invalid_model_name:"Identificador de modelo inválido."};throw new Error(messages[data.error]||data.error||("HTTP "+response.status));}
+      if(!response.ok){let data={};try{data=await response.json();}catch{};const messages={ollama_unavailable:"O Ollama está offline.",invalid_model_name:"Identificador de modelo inválido.",ollama_model_download_in_progress:"Este modelo já está sendo baixado em outra aba ou janela.",ollama_model_already_installed:"Este modelo já está instalado no Ollama."};
+        if(data.error==="ollama_model_already_installed"){await refreshInstalled();setNotice(messages[data.error],"warn");return;}
+        throw new Error(messages[data.error]||data.error||("HTTP "+response.status));}
       if(!response.body?.getReader)throw new Error("Este navegador não oferece suporte ao progresso de download.");
       const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",completed=false;
       const handleLine=line=>{
