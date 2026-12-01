@@ -164,7 +164,7 @@ def _directory_bytes(directory: Path) -> tuple[int, int]:
                 if path.is_symlink():
                     continue
                 stat = path.stat()
-                if stat.st_regular:
+                if stat.S_ISREG(stat.st_mode):
                     total += stat.st_size
                     count += 1
             except OSError:
