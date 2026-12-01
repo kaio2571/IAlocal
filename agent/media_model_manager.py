@@ -250,8 +250,9 @@ class MediaDownloadManager:
                 existing["updated_at"] = _now()
                 _write_json(path, existing)
 
-        registry = self.root / "Models" / "Registry" / category.upper() / (model_id + ".json")
-        target = self.root / "Models" / "Downloads" / category.upper() / model_id
+        category_folder = "TTS" if category == "tts" else "Image"
+        registry = self.root / "Models" / "Registry" / category_folder / (model_id + ".json")
+        target = self.root / "Models" / "Downloads" / category_folder / model_id
         if registry.is_file() and target.is_dir():
             try:
                 current = json.loads(registry.read_text(encoding="utf-8"))
@@ -331,7 +332,8 @@ class MediaDownloadManager:
                 state["files"] = files
                 state["progress"] = min(99.9, (size / state["total_bytes"] * 100)) if state.get("total_bytes") else 0
         if state.get("status") == "completed":
-            registry = self.root / "Models" / "Registry" / state["category"].upper() / (state["model_id"] + ".json")
+            category_folder = "TTS" if state["category"] == "tts" else "Image"
+            registry = self.root / "Models" / "Registry" / category_folder / (state["model_id"] + ".json")
             if not registry.is_file():
                 receipt = {
                     "schema_version": 1, "status": "downloaded",
