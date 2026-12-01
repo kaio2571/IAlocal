@@ -18,6 +18,7 @@ const iconMap = new Function("return (" + mapSource + ");")();
 
 for (const [brand, file] of Object.entries({
   qwen: "qwen.webp",
+  llama: "meta.svg",
   "qwen-tts": "qwen-tts.webp",
   deepseek: "deepseek.webp",
   bfl: "black-forest-labs.webp",
@@ -35,6 +36,7 @@ for (const [brand, file] of Object.entries({
     brand + " asset must exist and be non-empty");
 }
 assert.equal(iconMap.gemma, "../assets/model-brands/gemma.webp", "Gemma must use the user-supplied Gemma mark");
+assert.equal(iconMap.llama, "../assets/model-brands/meta.svg", "Llama cards must use the Meta mark");
 
 const mediaStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
 const mediaEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", mediaStart);
@@ -49,6 +51,7 @@ assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(ite
 assert.ok(script.includes('qwen: new URL("./model-brands/qwen.webp"'));
 assert.ok(script.includes('"qwen-tts": new URL("./model-brands/qwen-tts.webp"'));
 assert.ok(script.includes('gemma: new URL("./model-brands/gemma.webp"'));
+assert.ok(script.includes('llama: new URL("./model-brands/meta.svg"'));
 assert.ok(script.includes('piper: new URL("./model-brands/piper-tts.png"'));
 assert.ok(script.includes('kokoro: new URL("./model-brands/kokoro.webp"'));
 assert.ok(script.includes('f5: new URL("./model-brands/f5-tts.webp"'));

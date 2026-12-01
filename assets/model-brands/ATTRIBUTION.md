@@ -8,6 +8,7 @@
 - **PixArt:** `pixart.webp`, logo fornecido pelo usuário.
 - **Playground:** `playground.webp`, arquivo WebP original fornecido pelo usuário, armazenado sem edição.
 - **Gemma:** `gemma.webp`, logo fornecido pelo usuário e convertido para WebP.
+- **Llama:** `meta.svg`, marca Meta já presente no repositório, usada para identificar a família Llama.
 - **Piper TTS:** `piper-tts.png`, logo fornecido pelo usuário.
 - **Kokoro:** `kokoro.webp`, logo fornecido pelo usuário.
 - **F5-TTS:** `f5-tts.webp`, logo fornecido pelo usuário; fundo preto convertido em transparência para integração no card.

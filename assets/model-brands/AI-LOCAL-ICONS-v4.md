@@ -16,6 +16,7 @@ O catálogo usa somente marcas originais publicadas pelo próprio projeto/organi
 | PixArt | `pixart.webp` | Logo enviado pelo usuário nesta atualização |
 | Playground | `playground.webp` | Arquivo WebP original enviado pelo usuário; preservado sem edição |
 | Gemma | `gemma.webp` | Logo fornecido pelo usuário (`gemma.jpg`); convertido para WebP para armazenamento local |
+| Llama | `meta.svg` | Marca Meta já presente no repositório; usada para identificar a família Llama |
 | Piper TTS | `piper-tts.png` | Logo fornecido pelo usuário (`pipertts.png`); preservado em PNG |
 | Kokoro | `kokoro.webp` | Logo fornecido pelo usuário (`kokoro.webp`); armazenado localmente |
 | F5-TTS | `f5-tts.webp` | Logo fornecido pelo usuário (`f5TTS.webp`); fundo preto removido para transparência e contraste no card |

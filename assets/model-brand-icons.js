@@ -12,6 +12,7 @@
     qwen: new URL("./model-brands/qwen.webp", scriptUrl).href,
     "qwen-tts": new URL("./model-brands/qwen-tts.webp", scriptUrl).href,
     gemma: new URL("./model-brands/gemma.webp", scriptUrl).href,
+    llama: new URL("./model-brands/meta.svg", scriptUrl).href,
     piper: new URL("./model-brands/piper-tts.png", scriptUrl).href,
     kokoro: new URL("./model-brands/kokoro.webp", scriptUrl).href,
     f5: new URL("./model-brands/f5-tts.webp", scriptUrl).href,
