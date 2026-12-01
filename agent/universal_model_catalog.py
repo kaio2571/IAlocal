@@ -31,6 +31,17 @@ MAX_PAGE_BYTES = 8 * 1024 * 1024
 SCAN_LOCK = threading.Lock()
 SCAN_THREAD: threading.Thread | None = None
 SCAN_STATE: dict[str, Any] = {"running": False, "job_id": None, "status": "idle"}
+CATALOG_INIT_LOCK = threading.RLock()
+INITIALIZED_DATABASES: set[str] = set()
+
+
+class _ClosingSQLiteConnection(sqlite3.Connection):
+    """Close SQLite handles after committing or rolling back a context."""
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        finally:
+            self.close()
 
 SOURCES = {
     "huggingface": {
@@ -473,13 +484,19 @@ class UniversalModelCatalog:
         self.catalog_dir = self.ai_root / "Catalog"
         self.catalog_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.catalog_dir / "universal-model-catalog.sqlite3"
-        self._initialize()
+        # Requests use ThreadingHTTPServer and construct this class independently.
+        # Schema DDL and metadata upserts must not race on every HTTP request.
+        database_key = str(self.db_path)
+        with CATALOG_INIT_LOCK:
+            if database_key not in INITIALIZED_DATABASES:
+                self._initialize()
+                INITIALIZED_DATABASES.add(database_key)
 
     def connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.db_path, timeout=20)
+        db = sqlite3.connect(self.db_path, timeout=30, factory=_ClosingSQLiteConnection)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
-        db.execute("PRAGMA busy_timeout=20000")
+        db.execute("PRAGMA busy_timeout=30000")
         return db
 
     def _initialize(self) -> None:

@@ -9,6 +9,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import universal_model_catalog as catalog
 
 
+class CatalogConnectionLifecycleTests(unittest.TestCase):
+    def test_database_initialization_runs_once_per_path(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog.UniversalModelCatalog(temp)
+            with mock.patch.object(catalog.UniversalModelCatalog, "_initialize") as initialize:
+                catalog.UniversalModelCatalog(temp)
+                initialize.assert_not_called()
+
+    def test_connection_context_closes_sqlite_handle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            connection = db.connect()
+            with connection:
+                connection.execute("SELECT 1")
+            with self.assertRaisesRegex(catalog.sqlite3.ProgrammingError, "closed"):
+                connection.execute("SELECT 1")
+
+
 class RedirectSecurityTests(unittest.TestCase):
     def test_legacy_civitai_selection_falls_back_to_official_huggingface_only(self):
         self.assertEqual(catalog._select_official_sources(["huggingface", "civitai"]), ["huggingface"])
@@ -251,6 +269,9 @@ class CatalogRecordTests(unittest.TestCase):
                 conn.execute(
                     "UPDATE sources SET last_cursor=?,scan_complete=1 WHERE source_id='huggingface'",
                     ("https://huggingface.co/api/models?cursor=old-mixed-catalog",))
+            # Simulate a new Agent process so this migration test bypasses the
+            # per-process initialization cache.
+            catalog.INITIALIZED_DATABASES.discard(str(first.db_path))
             second = catalog.UniversalModelCatalog(temp)
             with second.connect() as conn:
                 source = conn.execute(
