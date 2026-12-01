@@ -87,6 +87,11 @@ class CatalogRecordTests(unittest.TestCase):
         self.assertEqual(record["formats"], ["safetensors"])
         self.assertEqual(record["parameter_count"], "7000000000")
 
+    def test_huggingface_extracts_only_explicit_hardware_requirements(self):
+        record = catalog._hf_record({"id": "Qwen/Hardware", "author": "Qwen",
+            "cardData": {"ram_min_gb": 16, "vram_min_gb": 12, "gpu_vendor": "NVIDIA", "gpu_recommended_vram_gb": "24"}})
+        self.assertEqual(record["hardware_requirements"], {"ram_min_gb": 16.0, "vram_min_gb": 12.0, "gpu_vendor": "NVIDIA"})
+
     def test_huggingface_rejects_community_publishers(self):
         self.assertIsNone(catalog._hf_record({
             "id": "community-user/Unverified-Model", "author": "community-user",
