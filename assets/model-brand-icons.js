@@ -7,16 +7,19 @@
   const scriptUrl = document.currentScript && document.currentScript.src;
   if (!scriptUrl) return;
 
-  // Keys are exact catalog brand identifiers; never map a neighboring or parent brand.
+  // Keys are exact catalog brand identifiers; all supplied marks are stored locally.
   const localAssets = {
     qwen: new URL("./model-brands/qwen.webp", scriptUrl).href,
     "qwen-tts": new URL("./model-brands/qwen-tts.webp", scriptUrl).href,
+    piper: new URL("./model-brands/piper-tts.png", scriptUrl).href,
+    kokoro: new URL("./model-brands/kokoro.webp", scriptUrl).href,
+    f5: new URL("./model-brands/f5-tts.webp", scriptUrl).href,
     deepseek: new URL("./model-brands/deepseek.webp", scriptUrl).href,
     bfl: new URL("./model-brands/black-forest-labs.webp", scriptUrl).href,
     stability: new URL("./model-brands/stability.webp", scriptUrl).href,
     pixart: new URL("./model-brands/pixart.webp", scriptUrl).href,
     playground: new URL("./model-brands/playground.webp", scriptUrl).href,
-    // Original project/organization marks; no hand-drawn substitutes.
+    // Existing upstream marks retained until local replacements are supplied.
     coqui: "https://raw.githubusercontent.com/coqui-ai/TTS/dev/images/coqui-log-green-TTS.png",
     fishaudio: "https://cdn-avatars.huggingface.co/v1/production/uploads/63124e13b843665ddc69837a/OwWIs3RNzXAdv4aSrV_xQ.png"
   };
