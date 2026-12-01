@@ -2674,7 +2674,6 @@ const title=document.createElement("strong");title.textContent=item.name||item.s
 const family=document.createElement("span");family.className="model-store-family";family.textContent=(item.developer||item.namespace||"Desenvolvedor não informado")+" · "+(item.category||"other");
 titleWrap.append(title,family);identity.append(mark,titleWrap);
 const source=document.createElement("span");source.className="model-store-fit";source.textContent=item.source_name||item.source_id;
-top.append(identity,source,fitBadge);
 const description=document.createElement("p");const fullDescription=item.description||"Descrição não publicada pela fonte. O registro foi mantido sem inventar conteúdo.";const descriptionLimit=420;const isLongDescription=fullDescription.length>descriptionLimit;
 description.textContent=isLongDescription?fullDescription.slice(0,descriptionLimit).trimEnd()+"…":fullDescription;
 const descriptionToggle=isLongDescription?document.createElement("button"):null;
@@ -2687,6 +2686,7 @@ const memory=document.createElement("span");memory.textContent="RAM: "+formatGb(
 const hasMemoryEvidence=Number(item.ram_min_gb)>0&&Number(item.vram_min_gb)>0;
 const fit=compatibility&&hardwareProfile&&hasMemoryEvidence?compatibility.evaluateModelFit({ramGb:item.ram_min_gb,vramGb:item.vram_min_gb,cpuFallback:false},hardwareProfile):{fit:"unknown",label:"Não avaliado",reason:"Requisitos incompletos ou hardware local indisponível; não foi presumido fallback de CPU."};
 const fitBadge=document.createElement("span");fitBadge.className="model-store-fit fit-"+fit.fit;fitBadge.textContent=fit.label;fitBadge.title=fit.reason||"";
+top.append(identity,source,fitBadge);
 const variants=document.createElement("span");variants.textContent=Number(item.variants_count||0)+" variante(s)";
 meta.append(license,formats,disk,memory,variants);
 const actions=document.createElement("div");actions.className="media-model-actions";
