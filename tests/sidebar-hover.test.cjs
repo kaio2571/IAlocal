@@ -44,7 +44,8 @@ const pages = [
 for (const file of pages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
   assert.match(html, /id="sidebar"/, file + " must expose the shared sidebar");
-  assert.match(html, /assets\/app\.js\?v=pc-settings-0\.1\.0/, file + " must load the updated sidebar behavior");
+  const scriptVersion = file === "pages/store.html" ? "model-card-open-0.1.0" : "pc-settings-0.1.0";
+  assert.ok(html.includes("assets/app.js?v=" + scriptVersion), file + " must load the updated sidebar behavior");
 }
 
 console.log("Sidebar hover and responsive navigation tests passed.");

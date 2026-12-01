@@ -110,4 +110,56 @@ for (const file of ["index.html", "pages/chat.html", "pages/models.html", "pages
   assert.match(html, /data-page-link="library"/, file + " must link to the generated library");
 }
 
+
+const navigationStart=app.indexOf("function makeModelCardNavigable(card,href,label){");
+const navigationEnd=app.indexOf("\nfunction setupModelStore(){",navigationStart);
+assert.ok(navigationStart>=0&&navigationEnd>navigationStart,"shared model-card navigation helper must exist");
+const navigationSource=app.slice(navigationStart,navigationEnd);
+let destination="";
+class FakeElement{
+  constructor(kind){this.kind=kind;}
+  closest(selector){return selector.split(",").includes(this.kind)?this:null;}
+}
+const fakeWindow={location:{set href(value){destination=value;},get href(){return destination;}}};
+const makeNavigable=new Function("Element","window",navigationSource+";return makeModelCardNavigable;")(FakeElement,fakeWindow);
+function fakeCard(){
+  const listeners={},attributes={};
+  return {
+    listeners,attributes,
+    classList:{values:[],add(value){this.values.push(value);}},
+    setAttribute(name,value){attributes[name]=value;},
+    addEventListener(name,callback){listeners[name]=callback;}
+  };
+}
+const card=fakeCard();
+makeNavigable(card,"model.html?kind=universal&id=qwen","Qwen model");
+assert.equal(card.attributes.role,"group");
+assert.equal(card.attributes.tabindex,"0");
+assert.ok(card.classList.values.includes("model-card-navigable"));
+destination="";
+card.listeners.click({target:new FakeElement("span")});
+assert.equal(destination,"model.html?kind=universal&id=qwen","clicking the card content must open model details");
+destination="";
+card.listeners.click({target:new FakeElement("button")});
+assert.equal(destination,"","the download button must keep its own action");
+card.listeners.click({target:new FakeElement("a")});
+assert.equal(destination,"","the direct-download and arrow links must keep their own destinations");
+let prevented=false;
+card.listeners.keydown({target:card,key:"Enter",preventDefault(){prevented=true;}});
+assert.equal(destination,"model.html?kind=universal&id=qwen","Enter on the focused card must open its details");
+assert.equal(prevented,true);
+destination="";
+card.listeners.keydown({target:new FakeElement("button"),key:"Enter",preventDefault(){}});
+assert.equal(destination,"","keyboard activation of the download button must not navigate the card");
+
+const cardNavQuickRenderer=app.slice(app.indexOf("function setupModelStore(){"),app.indexOf("const MEDIA_MODEL_CATALOG"));
+assert.match(cardNavQuickRenderer,/makeModelCardNavigable\(card,details\.href,item\.name\)/);
+const cardNavUniversalStart=app.indexOf("function setupUniversalCatalog(){");
+const cardNavUniversalEnd=app.indexOf("\nfunction setupMediaModelCatalog(){",cardNavUniversalStart);
+assert.match(app.slice(cardNavUniversalStart,cardNavUniversalEnd),/makeModelCardNavigable\(card,details\.href,item\.name/);
+const cardNavMediaStart=app.indexOf("function setupMediaModelCatalog(){");
+const cardNavMediaEnd=app.indexOf("\nfunction setupLibrary(){",cardNavMediaStart);
+assert.match(app.slice(cardNavMediaStart,cardNavMediaEnd),/makeModelCardNavigable\(card,details\.href,item\.name\)/);
+assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-card-navigable:focus-visible/);
+
 console.log("Model store and generated-file library tests passed.");

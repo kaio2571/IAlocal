@@ -1063,3 +1063,10 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   body:has(.settings-card:hover) .settings-card-grid .settings-card:not(:hover){filter:blur(1.5px);opacity:.48}
   .settings-card-grid .settings-card:hover{z-index:1;transform:translateY(-2px);border-color:#5a5a5a;box-shadow:0 14px 34px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.045)}
 }
+
+
+/* Model cards open their detail page when the non-action surface is selected. */
+.model-card-navigable{cursor:pointer;transition:border-color .16s ease,box-shadow .16s ease}
+.model-card-navigable:hover{border-color:#89929e;box-shadow:0 0 0 1px rgba(180,190,205,.16),0 10px 28px rgba(0,0,0,.2)}
+.model-card-navigable:focus-visible{outline:2px solid #aeb8c5;outline-offset:3px}
+.model-card-navigable a,.model-card-navigable button{cursor:pointer}
