@@ -1,0 +1,42 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.join(__dirname, "..");
+const html = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
+const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+
+const requiredIds = [
+  "setupNotice", "setupChecks", "setupRefreshButton",
+  "setupRuntimeStatus", "setupRuntimeInfo", "setupStartButton",
+  "setupRestartButton", "setupStopButton", "chatFontSizeRange",
+  "chatFontSizeValue", "gpuPowerStatus", "gpuPowerValue",
+  "gpuPowerWatts", "gpuPowerRange", "gpuPowerApply",
+  "gpuPowerRefresh", "gpuPowerDetail", "gpuPowerPermissionCommand",
+  "gpuPowerCopyPermission", "selfUpdateBadge", "selfUpdateInfo",
+  "selfUpdateCheck", "selfUpdateApply", "setupInstallCommand",
+  "setupCopyInstall"
+];
+for (const id of requiredIds) {
+  assert.ok(html.includes('id="' + id + '"'), "settings must preserve control " + id);
+}
+
+assert.match(html, /id="environmentSettings"/);
+assert.match(html, /id="personalizationSettings"/);
+assert.match(html, /id="maintenanceSettings"/);
+assert.match(html, /id="setupRuntimePanel"/);
+assert.match(html, /id="chatAppearancePanel"/);
+assert.match(html, /id="gpuPowerPanel"/);
+assert.match(html, /id="selfUpdatePanel"/);
+assert.match(html, /id="setupInstallPanel"/);
+assert.match(html, /assets\/app\.css\?v=friendly-settings-0\.1\.0/);
+
+assert.match(css, /\.sidebar-toggle\{[^}]*display:none/);
+assert.match(css, /@media\(max-width:780px\)\{[\s\S]*?\.sidebar-toggle\{display:inline-grid\}/);
+assert.match(css, /\.settings-card-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+assert.match(css, /\.settings-card\{[^}]*border-radius:9px/);
+assert.match(css, /@media\(max-width:900px\)\{[\s\S]*?\.settings-card-grid\{grid-template-columns:minmax\(0,1fr\)\}/);
+
+console.log("Friendly settings layout tests passed.");
