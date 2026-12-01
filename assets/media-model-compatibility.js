@@ -25,22 +25,38 @@
     const memory = source.memory && typeof source.memory === "object" ? source.memory : {};
     const totalRamGb = finitePositive(memory.total_bytes) / GIB;
     const availableRamGb = finitePositive(memory.available_bytes) / GIB;
+    const cpu = source.cpu && typeof source.cpu === "object" ? source.cpu : {};
     const gpus = Array.isArray(source.gpus) ? source.gpus : [];
     const gpu = gpus
       .map(item => ({
         name: String(item && item.name || "GPU não identificada"),
         vendor: String(item && item.vendor || "Unknown"),
-        vramGb: finitePositive(item && item.vram_bytes) / GIB
+        vramGb: finitePositive(item && item.vram_bytes) / GIB,
+        vramUsedGb: finitePositive(item && item.vram_used_bytes) / GIB,
+        vramFreeGb: Number.isFinite(Number(item && item.vram_free_bytes)) && Number(item.vram_free_bytes) >= 0
+          ? Number(item.vram_free_bytes) / GIB : null,
+        utilizationPercent: Number.isFinite(Number(item && item.utilization_percent))
+          && Number(item.utilization_percent) >= 0 && Number(item.utilization_percent) <= 100
+          ? Number(item.utilization_percent) : null,
+        driver: String(item && item.driver || "")
       }))
       .sort((a, b) => b.vramGb - a.vramGb)[0] || null;
 
     return {
       detected: totalRamGb > 0,
+      cpuName: String(cpu.name || ""),
+      logicalThreads: finitePositive(cpu.logical_threads),
+      architecture: String(cpu.architecture || ""),
       totalRamGb,
       availableRamGb,
       gpuName: gpu ? gpu.name : "",
       gpuVendor: gpu ? gpu.vendor : "",
-      vramGb: gpu ? gpu.vramGb : 0
+      gpuDriver: gpu ? gpu.driver : "",
+      vramGb: gpu ? gpu.vramGb : 0,
+      vramUsedGb: gpu ? gpu.vramUsedGb : 0,
+      vramFreeGb: gpu ? gpu.vramFreeGb : null,
+      vramFreeKnown: Boolean(gpu && gpu.vramFreeGb !== null),
+      gpuUtilizationPercent: gpu ? gpu.utilizationPercent : null
     };
   }
 
@@ -60,7 +76,9 @@
 
     const ramUsable = Math.max(0, finitePositive(host.availableRamGb) - RAM_RESERVE_GIB);
     const ramTotal = finitePositive(host.totalRamGb);
-    const vramUsable = Math.max(0, finitePositive(host.vramGb) * (1 - VRAM_RESERVE_RATIO));
+    const vramUsable = host.vramFreeKnown
+      ? Math.max(0, finitePositive(host.vramFreeGb) - finitePositive(host.vramGb) * VRAM_RESERVE_RATIO)
+      : Math.max(0, finitePositive(host.vramGb) * (1 - VRAM_RESERVE_RATIO));
     const hasGpu = vramNeed > 0 && finitePositive(host.vramGb) > 0;
     const hasRamComfort = ramUsable >= ramNeed * 1.15;
     const hasRamMargin = ramUsable >= ramNeed * 0.8 || ramTotal >= ramNeed * 1.2;
@@ -106,11 +124,16 @@
 
   function describeHardware(hardware) {
     if (!hardware || !hardware.detected) return "Hardware não verificado · conecte o IAlocal Agent";
-    const ram = "RAM " + hardware.totalRamGb.toFixed(1) + " GB";
+    const cpu = hardware.cpuName
+      ? hardware.cpuName + (hardware.logicalThreads ? " · " + hardware.logicalThreads + " threads" : "")
+      : "CPU não identificada";
+    const ram = "RAM " + hardware.totalRamGb.toFixed(1) + " GB (" + hardware.availableRamGb.toFixed(1) + " GB disponível)";
     const gpu = hardware.gpuName
       ? hardware.gpuName + (hardware.vramGb ? " · VRAM " + hardware.vramGb.toFixed(1) + " GB" : "")
-      : "GPU dedicada não identificada";
-    return ram + " · " + gpu;
+        + (hardware.vramFreeKnown ? " (" + hardware.vramFreeGb.toFixed(1) + " GB livre)" : "")
+        + (hardware.gpuUtilizationPercent !== null ? " · GPU " + hardware.gpuUtilizationPercent.toFixed(0) + "%" : "")
+      : "GPU não identificada";
+    return cpu + " · " + ram + " · " + gpu;
   }
 
   return { FIT_LABELS, normalizeHardware, evaluateModelFit, describeHardware };
