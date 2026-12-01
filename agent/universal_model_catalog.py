@@ -777,7 +777,7 @@ class UniversalModelCatalog:
 
     def status(self) -> dict[str, Any]:
         with self.connect() as db:
-            sources = [dict(row) for row in db.execute("SELECT source_id,name,last_scan_at,last_cursor,scan_complete FROM sources ORDER BY source_id")]
+            sources = [dict(row) for row in db.execute("SELECT source_id,name,last_scan_at,last_cursor,scan_complete FROM sources WHERE source_id IN ('huggingface') ORDER BY source_id")]
             official_filter = "json_extract(metadata_json, '$.official') = 1"
             counts = db.execute("SELECT COUNT(*) AS models, COUNT(DISTINCT category) AS categories FROM models WHERE " + official_filter).fetchone()
             by_category = {row["category"]: row["count"] for row in db.execute(
