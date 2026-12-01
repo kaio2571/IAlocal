@@ -14,6 +14,7 @@ import re
 import shutil
 import signal
 import stat
+import threading
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,8 @@ from pathlib import Path
 from typing import Any
 
 MAX_DOWNLOAD_BYTES = 100 * 1024**3
+MAX_CONCURRENT_DOWNLOADS = 2
+_START_LOCK = threading.Lock()
 DISK_RESERVE_BYTES = 512 * 1024**2
 JOB_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 TOKEN_RE = re.compile(r"^hf_[A-Za-z0-9]{10,}$")
@@ -226,7 +229,7 @@ class MediaDownloadManager:
             raise ValueError("invalid_media_job_id")
         return self.jobs_dir / (job_id + ".json")
 
-    def start(self, category: str, model_id: str, token: str = "") -> dict[str, Any]:
+    def _start_unlocked(self, category: str, model_id: str, token: str = "") -> dict[str, Any]:
         definition = self._definition(category, model_id)
         token = token.strip()
         if token and not TOKEN_RE.fullmatch(token):
@@ -235,20 +238,26 @@ class MediaDownloadManager:
             raise RuntimeError("media_downloader_not_installed")
 
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
+        running_count = 0
         for path in self.jobs_dir.glob("*.json"):
             try:
                 existing = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if (existing.get("category") == category and existing.get("model_id") == model_id
-                    and existing.get("status") == "running"):
-                pid = int(existing.get("pid") or 0)
-                if _process_alive(pid):
+            if existing.get("status") != "running":
+                continue
+            pid = int(existing.get("pid") or 0)
+            if _process_alive(pid):
+                running_count += 1
+                if existing.get("category") == category and existing.get("model_id") == model_id:
                     return {**existing, "already_running": True}
+            else:
                 existing["status"] = "interrupted"
                 existing["error"] = "process_ended_unexpectedly"
                 existing["updated_at"] = _now()
                 _write_json(path, existing)
+        if running_count >= MAX_CONCURRENT_DOWNLOADS:
+            raise RuntimeError("media_download_concurrency_limit")
 
         category_folder = "TTS" if category == "tts" else "Image"
         registry = self.root / "Models" / "Registry" / category_folder / (model_id + ".json")
@@ -310,6 +319,12 @@ class MediaDownloadManager:
         initial["updated_at"] = _now()
         _write_json(state_path, initial)
         return {**initial, "available_bytes": free_bytes, "already_running": False}
+
+    def start(self, category: str, model_id: str, token: str = "") -> dict[str, Any]:
+        # The Agent serves requests on multiple threads; serialize preflight and
+        # reservation so simultaneous requests cannot overcommit disk space.
+        with _START_LOCK:
+            return self._start_unlocked(category, model_id, token)
 
     def status(self, job_id: str) -> dict[str, Any]:
         path = self._state_path(job_id)
