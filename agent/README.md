@@ -53,7 +53,7 @@ A primeira etapa integra:
 - Hugging Face Hub: modelos públicos, Model Card disponível na resposta, tarefas, tags, licenças declaradas, revisões e nomes de arquivos;
 - Civitai: modelos públicos, descrições, criadores, versões, formatos e tamanhos de arquivos publicados.
 
-A coleta é exclusivamente de metadados. Ela não baixa pesos, não executa código remoto e não tenta contornar repositórios gated. Repositórios que exigem autenticação podem ser catalogados somente quando os metadados públicos estiverem disponíveis; conteúdo privado não é enumerado.
+A coleta é exclusivamente de metadados. Ela não baixa pesos, não executa código remoto e não tenta contornar repositórios gated. As requisições respeitam proxies do sistema, validam origem HTTPS, host, porta e caminho da API, e rejeitam redirecionamentos para outros destinos. Repositórios que exigem autenticação podem ser catalogados somente quando os metadados públicos estiverem disponíveis; conteúdo privado não é enumerado.
 
 Endpoints locais:
 - `GET /v1/catalog/status` — totais, distribuição por categoria, fontes e execuções recentes.
