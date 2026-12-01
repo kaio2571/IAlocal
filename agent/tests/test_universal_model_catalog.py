@@ -228,6 +228,7 @@ class CatalogRecordTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             first = catalog.UniversalModelCatalog(temp)
             with first.connect() as conn:
+                conn.execute("DELETE FROM catalog_meta WHERE meta_key='official_filter_version'")
                 conn.execute(
                     "UPDATE sources SET last_cursor=?,scan_complete=1 WHERE source_id='huggingface'",
                     ("https://huggingface.co/api/models?cursor=old-mixed-catalog",))
