@@ -2840,6 +2840,7 @@ function setupModelStore(){
   async function pullModel(rawName){
     const name=String(rawName||"").trim();
     if(!name||pulling)return;
+    if(customAccordion)customAccordion.open=true;
     if(!pullSupported){setNotice("Atualize o IAlocal Agent para a versão 0.15.0 ou superior na página Configuração.","warn");return;}
     if(!ollamaOnline){setNotice("O Ollama está offline. Inicie o runtime na página Configuração antes de instalar modelos.","warn");return;}
     if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(name)||name.includes("..")){
@@ -2884,7 +2885,7 @@ function setupModelStore(){
     }finally{pulling=false;controller=null;render();}
   }
   search?.addEventListener("input",render);
-  customForm.addEventListener("submit",event=>{event.preventDefault();if(customAccordion)customAccordion.open=true;pullModel(customInput.value);});
+  customForm.addEventListener("submit",event=>{event.preventDefault();pullModel(customInput.value);});
   refresh?.addEventListener("click",refreshInstalled);
   render();refreshInstalled();
 }
