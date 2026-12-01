@@ -13,6 +13,10 @@ const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8"
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
 assert.match(app, /function setupUniversalCatalog\(/);
+const universalRendererStart = app.indexOf("function setupUniversalCatalog(){");
+const universalRendererEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", universalRendererStart);
+const universalRenderer = app.slice(universalRendererStart, universalRendererEnd);
+assert.ok(universalRenderer.indexOf("const fitBadge=document.createElement") < universalRenderer.indexOf("top.append(identity,source,fitBadge)"), "fitBadge must be initialized before rendering the card header");
 assert.ok(app.includes('const base="http://127.0.0.1:47653/v1/catalog"'));
 assert.ok(app.includes('request("/scan"'));
 assert.ok(app.includes('request("/models?"'));
