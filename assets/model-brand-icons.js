@@ -9,23 +9,39 @@
 
   // Keys are exact catalog brand identifiers; never map a neighboring or parent brand.
   const localAssets = {
-    qwen: new URL("./model-brands/qwen.webp", scriptUrl).href,
+    qwen: new URL("./provider-icons/icons/qwen-color.svg", scriptUrl).href,
     "qwen-tts": new URL("./model-brands/qwen-tts.webp", scriptUrl).href,
-    gemma: new URL("./model-brands/gemma.webp", scriptUrl).href,
-    llama: new URL("./model-brands/meta.svg", scriptUrl).href,
+    gemma: new URL("./provider-icons/icons/gemma-color.svg", scriptUrl).href,
+    google: new URL("./provider-icons/icons/google-color.svg", scriptUrl).href,
+    llama: new URL("./provider-icons/icons/meta-color.svg", scriptUrl).href,
+    deepseek: new URL("./provider-icons/icons/deepseek-color.svg", scriptUrl).href,
     piper: new URL("./model-brands/piper-tts.png", scriptUrl).href,
     kokoro: new URL("./model-brands/kokoro.webp", scriptUrl).href,
+    coqui: new URL("./provider-icons/icons/coqui-color.svg", scriptUrl).href,
     f5: new URL("./model-brands/f5-tts.webp", scriptUrl).href,
-    deepseek: new URL("./model-brands/deepseek.webp", scriptUrl).href,
-    bfl: new URL("./model-brands/black-forest-labs.webp", scriptUrl).href,
-    stability: new URL("./model-brands/stability.webp", scriptUrl).href,
+    fishaudio: new URL("./provider-icons/icons/fishaudio.svg", scriptUrl).href,
+    stability: new URL("./provider-icons/icons/stability-color.svg", scriptUrl).href,
     pixart: new URL("./model-brands/pixart.webp", scriptUrl).href,
     playground: new URL("./model-brands/playground.webp", scriptUrl).href,
-    luma: new URL("./model-brands/luma.webp", scriptUrl).href,
-    azureai: new URL("./model-brands/azureai.webp", scriptUrl).href,
-    // Original project/organization marks; no hand-drawn substitutes.
-    coqui: "https://raw.githubusercontent.com/coqui-ai/TTS/dev/images/coqui-log-green-TTS.png",
-    fishaudio: "https://cdn-avatars.huggingface.co/v1/production/uploads/63124e13b843665ddc69837a/OwWIs3RNzXAdv4aSrV_xQ.png"
+    luma: new URL("./provider-icons/icons/luma-color.svg", scriptUrl).href,
+    azureai: new URL("./provider-icons/icons/azureai-color.svg", scriptUrl).href,
+    bfl: new URL("./provider-icons/icons/bfl.svg", scriptUrl).href,
+    microsoft: new URL("./provider-icons/icons/microsoft-color.svg", scriptUrl).href,
+    mistral: new URL("./provider-icons/icons/mistral-color.svg", scriptUrl).href,
+    nvidia: new URL("./provider-icons/icons/nvidia-color.svg", scriptUrl).href,
+    ibm: new URL("./provider-icons/icons/ibm.svg", scriptUrl).href,
+    tii: new URL("./provider-icons/icons/tii-color.svg", scriptUrl).href,
+    baai: new URL("./provider-icons/icons/baai.svg", scriptUrl).href,
+    allenai: new URL("./provider-icons/icons/ai2.svg", scriptUrl).href,
+    internlm: new URL("./provider-icons/icons/internlm-color.svg", scriptUrl).href,
+    cohere: new URL("./provider-icons/icons/cohere-color.svg", scriptUrl).href,
+    apple: new URL("./provider-icons/icons/apple.svg", scriptUrl).href,
+    openai: new URL("./provider-icons/icons/openai.svg", scriptUrl).href,
+    anthropic: new URL("./provider-icons/icons/anthropic.svg", scriptUrl).href,
+    ollama: new URL("./provider-icons/icons/ollama.svg", scriptUrl).href,
+    huggingface: new URL("./provider-icons/icons/huggingface-color.svg", scriptUrl).href,
+    llamaindex: new URL("./provider-icons/icons/llamaindex-color.svg", scriptUrl).href,
+    ai2: new URL("./provider-icons/icons/ai2.svg", scriptUrl).href
   };
 
   function decorateCard(card) {
