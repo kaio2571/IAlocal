@@ -13,7 +13,7 @@ const pageSource = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8"
 const setupSource = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const installerSource = fs.readFileSync(path.join(root, "agent", "install.sh"), "utf8");
 const organizationSource = fs.readFileSync(path.join(root, "agent", "model_organization.py"), "utf8");
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.21.0"'));
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.22.0"'));
 assert.ok(installerSource.includes('IALOCAL_AI_ROOT'));
 assert.ok(installerSource.includes('Executors/Ollama/models'));
 assert.ok(installerSource.includes('Providers'));
