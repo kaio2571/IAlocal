@@ -102,6 +102,25 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             self.assertEqual(json.loads(receipt.read_text(encoding="utf-8"))["status"], "downloaded")
             self.assertFalse(json.loads(receipt.read_text(encoding="utf-8"))["activated"])
 
+    def test_concurrent_downloads_are_capped_at_two(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            agent_dir = Path(__file__).resolve().parents[1]
+            env_python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            env_python.parent.mkdir(parents=True)
+            env_python.write_text("#!/bin/sh\\n", encoding="utf-8")
+            env_python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
+            manager.jobs_dir.mkdir(parents=True)
+            for index in range(2):
+                media._write_json(manager._state_path(str(index + 1) * 32), {
+                    "job_id": str(index + 1) * 32, "category": "image",
+                    "model_id": "sdxl-turbo", "status": "running", "pid": 5000 + index,
+                })
+            with mock.patch.object(media, "_process_alive", return_value=True):
+                with self.assertRaisesRegex(RuntimeError, "media_download_concurrency_limit"):
+                    manager.start("tts", "kokoro-82m")
+
     def test_downloader_missing_is_reported_without_falling_back_to_system_python(self):
         with tempfile.TemporaryDirectory() as temporary:
             manager = media.MediaDownloadManager(Path(temporary) / "AI", Path(__file__).resolve().parents[1])
