@@ -67,13 +67,23 @@ for (const category of ["tts", "image"]) {
 }
 assert.equal(catalog.tts.length, 9);
 assert.equal(catalog.image.length, 9);
-for (const icon of [
+// Only verified user-supplied local brand assets are required to exist locally.
+// Projects without a verified official mark intentionally use the neutral monogram fallback.
+assert.ok(fs.existsSync(path.join(root, "assets", "model-brands", "black-forest-labs.svg")),
+  "FLUX must retain its supplied Black Forest Labs mark");
+for (const invented of [
   "piper.svg", "espeak.svg", "kokoro.svg", "coqui.svg", "f5.svg",
   "gpt-sovits.svg", "cosyvoice.svg", "fishaudio.svg", "stability.svg",
-  "pixart.svg", "playground.svg", "black-forest-labs.svg"
+  "pixart.svg", "playground.svg"
 ]) {
-  assert.ok(fs.existsSync(path.join(root, "assets", "model-brands", icon)), "missing local brand icon " + icon);
+  assert.equal(fs.existsSync(path.join(root, "assets", "model-brands", invented)), false,
+    invented + " must not be a hand-drawn placeholder");
 }
+const brandLoader = fs.readFileSync(path.join(root, "assets", "model-brand-icons.js"), "utf8");
+assert.match(brandLoader, /raw\\.githubusercontent\\.com\\/coqui-ai\\/TTS\\/.*coqui-log-green-TTS\\.png/,
+  "Coqui must use its upstream logo asset");
+assert.match(brandLoader, /cdn-avatars\\.huggingface\\.co/ ,
+  "Fish Audio must use its official organization avatar");
 
 const gib = 1024 ** 3;
 const amdHost = compatibility.normalizeHardware({
