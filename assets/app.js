@@ -360,7 +360,7 @@ function renderModels(data){
     const copyCount=locations.length>1?locations.length+" cópias":locations.length+" localização";
     const origin=model.origin_label||"Origem não verificada";
     const artifactDetails=model.grouped_artifacts?'<div class="model-artifact-list">'+model.artifacts.map(file=>'<div class="model-artifact-row"><span>'+esc(file.name)+' · '+esc(bytes(file.size_bytes))+'</span><button class="uninstall-button" type="button" data-remove-id="'+esc(file.relative_path||"")+'" data-remove-source="model-file" data-remove-label="'+esc(file.name)+'">Remover arquivo</button></div>').join("")+'</div>':esc(copyCount)+'<br>'+esc(pathText).replace(/\n/g,"<br>");
-    const details='<details class="model-details"><summary>Detalhes</summary><p>'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>Origem: '+esc(origin)+'<br>'+artifactDetails+'</p></details>;
+    const details='<details class="model-details"><summary>Detalhes</summary><p>'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>Origem: '+esc(origin)+'<br>'+artifactDetails+'</p></details>';
     const supported=String(model.source||"").startsWith("ollama")||model.source==="huggingface-cache"||(model.source==="model-file"&&!model.grouped_artifacts);
     const id=model.source==="model-file"?(model.relative_path||""):model.name;
     const action=supported?'<button class="uninstall-button" type="button" data-remove-id="'+esc(id)+'" data-remove-source="'+esc(model.source)+'" data-remove-label="'+esc(name)+'">Remover</button>':'';
