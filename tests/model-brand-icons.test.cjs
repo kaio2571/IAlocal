@@ -50,20 +50,70 @@ assert.equal(qwenTts?.brand, "qwen-tts", "Qwen3-TTS must use its distinct Qwen T
 assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(item => item.name),
   ["FLUX.1 Schnell", "FLUX.1 Dev"], "BFL mark must remain exclusive to FLUX cards");
 
-assert.ok(script.includes('qwen: new URL("./model-brands/qwen.webp"'));
-assert.ok(script.includes('"qwen-tts": new URL("./model-brands/qwen-tts.webp"'));
-assert.ok(script.includes('gemma: new URL("./model-brands/gemma.webp"'));
-assert.ok(script.includes('llama: new URL("./model-brands/meta.svg"'));
-assert.ok(script.includes('piper: new URL("./model-brands/piper-tts.png"'));
-assert.ok(script.includes('kokoro: new URL("./model-brands/kokoro.webp"'));
-assert.ok(script.includes('f5: new URL("./model-brands/f5-tts.webp"'));
-assert.ok(script.includes('deepseek: new URL("./model-brands/deepseek.webp"'));
-assert.ok(script.includes('bfl: new URL("./model-brands/black-forest-labs.webp"'));
-assert.ok(script.includes('stability: new URL("./model-brands/stability.webp"'));
-assert.ok(script.includes('pixart: new URL("./model-brands/pixart.webp"'));
-assert.ok(script.includes('playground: new URL("./model-brands/playground.webp"'));
-assert.ok(script.includes('luma: new URL("./model-brands/luma.webp"'));
-assert.ok(script.includes('azureai: new URL("./model-brands/azureai.webp"'));
+const providerMapSource = app.slice(150276, 150849)
+  .replace("const MODEL_PROVIDER_ICON_FILES=", "").trim().replace(/;$/, "");
+const providerMap = new Function("return (" + providerMapSource + ");")();
+for (const [brand, file] of Object.entries({
+  openai: "openai.svg",
+  anthropic: "anthropic.svg",
+  google: "google.svg",
+  microsoft: "microsoft.svg",
+  mistral: "mistral.svg",
+  nvidia: "nvidia.svg",
+  ibm: "ibm.svg",
+  tii: "tii.svg",
+  baai: "baai.svg",
+  internlm: "internlm.svg",
+  cohere: "cohere.svg",
+  apple: "apple.svg",
+  qwen: "qwen.svg",
+  gemma: "gemma.svg",
+  llama: "meta.svg",
+  deepseek: "deepseek.svg",
+  coqui: "coqui.svg",
+  fishaudio: "fishaudio.svg",
+  stability: "stability.svg",
+  luma: "luma.svg",
+  azureai: "azureai.svg",
+  bfl: "bfl.svg",
+  ollama: "ollama.svg",
+  lmstudio: "lmstudio.svg",
+  huggingface: "huggingface.svg",
+  perplexity: "perplexity.svg"
+})) {
+  assert.equal(providerMap[brand], file, brand + " must resolve to its exact canonical provider SVG");
+}
+assert.ok(app.includes("function modelProviderIconUrl(file)"), "the app must resolve provider assets relative to app.js");
+assert.ok(app.includes("sources.push(modelProviderIconUrl(providerFile))"), "canonical provider SVGs must be preferred");
+assert.ok(app.includes("sources.push(fallbackSource)"), "the existing local brand art must remain a fallback");
+assert.ok(app.includes("appendModelBrandFallback(mark,key)"), "missing icons must degrade to a safe monogram");
+
+for (const [brand, file] of Object.entries({
+  openai: "openai.svg",
+  anthropic: "anthropic.svg",
+  qwen: "qwen.svg",
+  gemma: "gemma.svg",
+  llama: "meta.svg",
+  deepseek: "deepseek.svg",
+  coqui: "coqui.svg",
+  fishaudio: "fishaudio.svg",
+  stability: "stability.svg",
+  luma: "luma.svg",
+  azureai: "azureai.svg",
+  bfl: "bfl.svg",
+  ollama: "ollama.svg",
+  lmstudio: "lmstudio.svg",
+  huggingface: "huggingface.svg",
+  perplexity: "perplexity.svg"
+})) {
+  assert.ok(script.includes(brand + ': "' + file + '"'),
+    brand + " must use the matching provider icon in the shared card decorator");
+}
+assert.ok(script.includes('const providerRoot = new URL("./provider-icons/icons/", scriptUrl)'));
+assert.ok(script.includes('const legacyRoot = new URL("./model-brands/", scriptUrl)'));
+assert.ok(script.includes("if (sourceIndex < candidates.length)"), "provider SVG failures must fall back safely");
+assert.ok(!script.includes("raw.githubusercontent.com"), "provider marks must not depend on remote GitHub assets");
+assert.ok(!script.includes("cdn-avatars.huggingface.co"), "provider marks must not depend on remote avatar assets");
 assert.match(docs, /Qwen3-TTS/);
 assert.match(docs, /DeepSeek/);
 assert.match(attribution, /Qwen TTS/);
