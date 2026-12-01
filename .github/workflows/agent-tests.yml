@@ -29,6 +29,8 @@ jobs:
         run: node --check assets/app.js
       - name: Test sidebar hover and responsive navigation
         run: node tests/sidebar-hover.test.cjs
+      - name: Test friendly settings layout
+        run: node tests/settings-layout.test.cjs
         # Validate the independently loaded catalog branding layer as well.
       - name: Validate catalog brand icon JavaScript
         run: node --check assets/model-brand-icons.js

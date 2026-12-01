@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=model-store-library-0.16.0">
+<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=friendly-settings-0.1.0">
 </head><body data-page="setup">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -13,83 +13,142 @@
 </aside>
 <div id="mobileBackdrop" class="mobile-backdrop"></div>
 <div class="workspace">
-<header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Software</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
-<main class="content">
-<div class="page-head">
-  <div><div id="pageEyebrow" class="eyebrow">CONFIGURAÇÃO / AMBIENTE LOCAL</div><h1 id="pageHeading">Configuração</h1><p id="pageDescription" class="page-description">Prepare o runtime e gerencie os serviços do IAlocal neste computador.</p></div>
+<header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Configuração</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
+<main class="content settings-page">
+<div class="page-head settings-page-head">
+  <div>
+    <div id="pageEyebrow" class="eyebrow">PREFERÊNCIAS / AMBIENTE LOCAL</div>
+    <h1 id="pageHeading">Configuração</h1>
+    <p id="pageDescription" class="page-description">Organize os serviços, a aparência e o comportamento do IAlocal neste computador.</p>
+  </div>
+  <div class="settings-local-mark"><span class="settings-local-dot"></span><span>Configurações locais</span></div>
 </div>
-<div id="setupNotice" class="page-status" role="status" aria-live="polite">Verificando os componentes locais…</div>
 
-<section class="panel">
-  <div class="panel-heading"><h2>Estado do ambiente</h2><button id="setupRefreshButton" class="text-button" type="button"><span data-lucide="refresh-cw"></span> Verificar novamente</button></div>
-  <p class="panel-description">O diagnóstico consulta apenas o agente e os serviços locais. Nenhum inventário ou conversa é enviado ao site.</p>
-  <div id="setupChecks" class="setup-grid"><div class="setup-check"><span class="setup-indicator">…</span><div class="setup-check-text"><strong>Verificando</strong><span>Aguardando resposta do agente local.</span></div></div></div>
-</section>
+<div id="setupNotice" class="page-status settings-global-status" role="status" aria-live="polite">Verificando os componentes locais…</div>
 
-<section class="panel" id="chatAppearancePanel">
-  <div class="panel-heading"><h2>Aparência do chat</h2><span class="section-meta">Preferência neste navegador</span></div>
-  <p class="panel-description">Ajuste o tamanho das letras das mensagens e do conteúdo textual das respostas. A mudança é aplicada imediatamente e também será usada nas próximas conversas.</p>
-  <div class="chat-font-settings">
-    <div class="chat-font-control">
-      <div class="chat-font-control-heading"><label for="chatFontSizeRange">Tamanho das letras</label><output id="chatFontSizeValue" for="chatFontSizeRange">13 px</output></div>
-      <input id="chatFontSizeRange" type="range" min="12" max="20" step="1" value="13">
-      <div class="chat-font-scale"><span>Menor</span><span>Maior</span></div>
-    </div>
-    <div class="chat-font-preview" aria-live="polite">
-      <span class="chat-font-preview-caption">PRÉVIA DAS MENSAGENS</span>
-      <p class="chat-font-preview-sample">Esta é uma prévia do tamanho das letras nas mensagens do chat.</p>
-    </div>
+<nav class="settings-jump-nav" aria-label="Seções de configuração">
+  <a href="#environmentSettings"><span data-lucide="activity"></span> Ambiente</a>
+  <a href="#personalizationSettings"><span data-lucide="sliders-horizontal"></span> Preferências</a>
+  <a href="#maintenanceSettings"><span data-lucide="wrench"></span> Instalação e manutenção</a>
+</nav>
+
+<section class="settings-section" id="environmentSettings" aria-labelledby="environmentSettingsTitle">
+  <div class="settings-section-heading">
+    <span class="settings-section-icon" data-lucide="activity" aria-hidden="true"></span>
+    <div><span class="settings-section-kicker">01 / DIAGNÓSTICO</span><h2 id="environmentSettingsTitle">Ambiente e serviços</h2><p>Veja se os componentes locais estão prontos e controle o runtime de modelos.</p></div>
   </div>
-  <p class="setup-note">Padrão: 13 px. A preferência é salva localmente no navegador e não altera as demais páginas.</p>
-</section>
+  <div class="settings-card-grid">
+    <section class="panel settings-card" id="setupEnvironmentPanel">
+      <div class="settings-card-heading">
+        <div><span class="settings-card-index">DIAGNÓSTICO LOCAL</span><h3>Estado do ambiente</h3></div>
+        <button id="setupRefreshButton" class="settings-icon-button" type="button" aria-label="Verificar novamente" title="Verificar novamente"><span data-lucide="refresh-cw" aria-hidden="true"></span></button>
+      </div>
+      <p class="panel-description">O IAlocal consulta o agente e os serviços instalados neste computador. Os dados permanecem no dispositivo.</p>
+      <div id="setupChecks" class="setup-grid"><div class="setup-check"><span class="setup-indicator">…</span><div class="setup-check-text"><strong>Verificando</strong><span>Aguardando resposta do agente local.</span></div></div></div>
+    </section>
 
-<section class="panel" id="selfUpdatePanel">
-  <div class="panel-heading"><h2>Atualizações do IAlocal</h2><span id="selfUpdateBadge" class="status">Não verificado</span></div>
-  <p class="panel-description">Consulte o commit mais recente da branch main e atualize o IAlocal Agent instalado neste computador. A atualização é fixada ao SHA verificado, cria backup dos arquivos do agente e reinicia somente o serviço do IAlocal Agent; os modelos Ollama não são removidos.</p>
-  <p id="selfUpdateInfo" class="setup-note" role="status" aria-live="polite">Verifique se há uma versão mais recente no GitHub.</p>
-  <div class="setup-actions">
-    <button id="selfUpdateCheck" type="button">Verificar atualizações</button>
-    <button id="selfUpdateApply" class="primary" type="button" disabled>Atualizar agora</button>
-    <a href="https://github.com/kaio2571/IAlocal/commits/main" target="_blank" rel="noopener">Ver commits no GitHub</a>
-  </div>
-  <p class="setup-note">A interface hospedada no GitHub Pages é publicada separadamente pelo GitHub. Este controle atualiza o agente e os componentes locais; após a publicação da interface, basta recarregar a página.</p>
-</section>
-
-<section class="panel">
-  <div class="panel-heading"><h2>Instalação inicial</h2><span class="section-meta">Linux com systemd</span></div>
-  <p class="setup-section-copy">O navegador não pode instalar programas nem criar serviços sem autorização do sistema operacional. Baixe e execute o instalador uma vez. Ele instala o Ollama somente quando necessário, configura a inicialização automática e prepara o IAlocal Agent.</p>
-  <code id="setupInstallCommand" class="setup-command">curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash</code>
-  <div class="setup-actions">
-    <button id="setupCopyInstall" class="primary" type="button">Copiar comando de instalação</button>
-    <a href="https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh" target="_blank" rel="noopener">Revisar instalador</a>
-    <a href="https://github.com/kaio2571/IAlocal/tree/main/agent" target="_blank" rel="noopener">Código-fonte e documentação</a>
-  </div>
-  <p class="setup-note">A instalação oficial do Ollama pode solicitar autorização administrativa. O instalador preserva um serviço global já existente e não apaga nem move seus modelos.</p>
-</section>
-
-<section class="panel">
-  <div class="panel-heading"><h2>Runtime Ollama</h2><span id="setupRuntimeStatus" class="status">Não verificado</span></div>
-  <div id="setupRuntimeInfo"><p class="panel-description">O estado do runtime aparecerá após a verificação.</p></div>
-  <div class="setup-actions">
-    <button id="setupStartButton" class="primary" type="button" disabled>Iniciar</button>
-    <button id="setupRestartButton" type="button" disabled>Reiniciar</button>
-    <button id="setupStopButton" type="button" disabled>Parar</button>
-    <a href="chat.html">Abrir Chat</a>
+    <section class="panel settings-card" id="setupRuntimePanel">
+      <div class="settings-card-heading">
+        <div><span class="settings-card-index">EXECUÇÃO DE MODELOS</span><h3>Runtime Ollama</h3></div>
+        <span id="setupRuntimeStatus" class="status">Não verificado</span>
+      </div>
+      <p class="panel-description">Gerencie o serviço que carrega e executa os modelos locais.</p>
+      <div id="setupRuntimeInfo" class="settings-runtime-info"><p class="panel-description">O estado do runtime aparecerá após a verificação.</p></div>
+      <div class="setup-actions settings-runtime-actions">
+        <button id="setupStartButton" class="primary" type="button" disabled><span data-lucide="play" aria-hidden="true"></span> Iniciar</button>
+        <button id="setupRestartButton" type="button" disabled><span data-lucide="refresh-cw" aria-hidden="true"></span> Reiniciar</button>
+        <button id="setupStopButton" type="button" disabled><span data-lucide="square" aria-hidden="true"></span> Parar</button>
+        <a href="chat.html"><span data-lucide="message-circle" aria-hidden="true"></span> Abrir Chat</a>
+      </div>
+    </section>
   </div>
 </section>
 
-<section class="panel" id="gpuPowerPanel">
-  <div class="panel-heading"><h2>Limite de potência da GPU</h2><span id="gpuPowerStatus" class="status">Verificando driver</span></div>
-  <p class="panel-description">Ajuste o teto de potência elétrica da GPU AMD. Reduzir a potência pode diminuir consumo e temperatura, mas não representa um limite rígido de percentual de utilização: a carga ainda pode chegar a 100% dentro desse teto.</p>
-  <div class="gpu-power-control">
-    <div class="gpu-power-reading"><strong id="gpuPowerValue">—</strong><span id="gpuPowerWatts">Lendo limite atual do driver…</span></div>
-    <label for="gpuPowerRange">Potência máxima permitida</label>
-    <input id="gpuPowerRange" type="range" min="30" max="100" step="5" value="100" disabled>
-    <div class="gpu-power-scale"><span>30%</span><span>100% do limite máximo do driver</span></div>
-    <div class="setup-actions"><button id="gpuPowerApply" class="primary" type="button" disabled>Aplicar limite</button><button id="gpuPowerRefresh" type="button">Atualizar leitura</button></div>
-    <p id="gpuPowerDetail" class="setup-note">O agente verificará se o driver expõe o controle de potência e se o usuário possui permissão para alterá-lo.</p>
-    <code id="gpuPowerPermissionCommand" class="setup-command" hidden></code>
-    <button id="gpuPowerCopyPermission" type="button" hidden>Copiar comando de permissão</button>
+<section class="settings-section" id="personalizationSettings" aria-labelledby="personalizationSettingsTitle">
+  <div class="settings-section-heading">
+    <span class="settings-section-icon" data-lucide="sliders-horizontal" aria-hidden="true"></span>
+    <div><span class="settings-section-kicker">02 / PREFERÊNCIAS</span><h2 id="personalizationSettingsTitle">Personalização e desempenho</h2><p>Ajustes de leitura e recursos de hardware disponíveis para o agente.</p></div>
+  </div>
+  <div class="settings-card-grid">
+    <section class="panel settings-card" id="chatAppearancePanel">
+      <div class="settings-card-heading">
+        <div><span class="settings-card-index">LEITURA E ACESSIBILIDADE</span><h3>Aparência do Chat</h3></div>
+        <span class="settings-card-symbol" data-lucide="type" aria-hidden="true"></span>
+      </div>
+      <p class="panel-description">Ajuste o tamanho das letras das mensagens. A mudança é aplicada imediatamente e vale também para as próximas conversas.</p>
+      <div class="chat-font-settings">
+        <div class="chat-font-control">
+          <div class="chat-font-control-heading"><label for="chatFontSizeRange">Tamanho das letras</label><output id="chatFontSizeValue" for="chatFontSizeRange">13 px</output></div>
+          <input id="chatFontSizeRange" type="range" min="12" max="20" step="1" value="13">
+          <div class="chat-font-scale"><span>Menor</span><span>Maior</span></div>
+        </div>
+        <div class="chat-font-preview" aria-live="polite">
+          <span class="chat-font-preview-caption">PRÉVIA DAS MENSAGENS</span>
+          <p class="chat-font-preview-sample">Esta é uma prévia do tamanho das letras nas mensagens do chat.</p>
+        </div>
+      </div>
+      <p class="setup-note">Salvo neste navegador. Não altera as demais páginas.</p>
+    </section>
+
+    <section class="panel settings-card" id="gpuPowerPanel">
+      <div class="settings-card-heading">
+        <div><span class="settings-card-index">HARDWARE AMDGPU</span><h3>Limite de potência da GPU</h3></div>
+        <span id="gpuPowerStatus" class="status">Verificando driver</span>
+      </div>
+      <p class="panel-description">Defina o teto de potência elétrica permitido pelo driver. Reduzir esse limite pode diminuir o consumo e a temperatura.</p>
+      <div class="gpu-power-control settings-gpu-control">
+        <div class="gpu-power-reading"><strong id="gpuPowerValue">—</strong><span id="gpuPowerWatts">Lendo limite atual do driver…</span></div>
+        <label for="gpuPowerRange">Potência máxima permitida</label>
+        <input id="gpuPowerRange" type="range" min="30" max="100" step="5" value="100" disabled>
+        <div class="gpu-power-scale"><span>30%</span><span>100% do limite máximo do driver</span></div>
+        <div class="setup-actions">
+          <button id="gpuPowerApply" class="primary" type="button" disabled><span data-lucide="check" aria-hidden="true"></span> Aplicar limite</button>
+          <button id="gpuPowerRefresh" type="button"><span data-lucide="refresh-cw" aria-hidden="true"></span> Atualizar leitura</button>
+        </div>
+        <p id="gpuPowerDetail" class="setup-note">O agente verificará se o driver expõe o controle de potência e se o usuário possui permissão para alterá-lo.</p>
+        <code id="gpuPowerPermissionCommand" class="setup-command" hidden></code>
+        <button id="gpuPowerCopyPermission" class="settings-secondary-action" type="button" hidden>Copiar comando de permissão</button>
+      </div>
+      <p class="settings-footnote">Este controle limita a potência, não a utilização percentual da GPU. O driver pode redefini-lo após uma reinicialização.</p>
+    </section>
+  </div>
+</section>
+
+<section class="settings-section" id="maintenanceSettings" aria-labelledby="maintenanceSettingsTitle">
+  <div class="settings-section-heading">
+    <span class="settings-section-icon" data-lucide="wrench" aria-hidden="true"></span>
+    <div><span class="settings-section-kicker">03 / MANUTENÇÃO</span><h2 id="maintenanceSettingsTitle">Instalação e atualizações</h2><p>Prepare o agente local e mantenha seus componentes atualizados com segurança.</p></div>
+  </div>
+  <div class="settings-card-grid">
+    <section class="panel settings-card" id="setupInstallPanel">
+      <div class="settings-card-heading">
+        <div><span class="settings-card-index">PRIMEIRA CONFIGURAÇÃO</span><h3>Instalação inicial</h3></div>
+        <span class="settings-card-symbol" data-lucide="download" aria-hidden="true"></span>
+      </div>
+      <p class="panel-description">No Linux com systemd, execute o instalador uma vez para preparar o IAlocal Agent e o runtime Ollama. O navegador não instala serviços sem autorização do sistema operacional.</p>
+      <code id="setupInstallCommand" class="setup-command">curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash</code>
+      <div class="setup-actions">
+        <button id="setupCopyInstall" class="primary" type="button"><span data-lucide="copy" aria-hidden="true"></span> Copiar comando</button>
+        <a href="https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh" target="_blank" rel="noopener"><span data-lucide="file-code" aria-hidden="true"></span> Revisar instalador</a>
+        <a href="https://github.com/kaio2571/IAlocal/tree/main/agent" target="_blank" rel="noopener"><span data-lucide="book-open" aria-hidden="true"></span> Documentação</a>
+      </div>
+      <p class="setup-note">A instalação do Ollama pode solicitar autorização administrativa. O instalador preserva um serviço global existente e não apaga nem move seus modelos.</p>
+    </section>
+
+    <section class="panel settings-card" id="selfUpdatePanel">
+      <div class="settings-card-heading">
+        <div><span class="settings-card-index">MANUTENÇÃO DO AGENTE</span><h3>Atualizações do IAlocal</h3></div>
+        <span id="selfUpdateBadge" class="status">Não verificado</span>
+      </div>
+      <p class="panel-description">Consulte a versão mais recente e atualize o IAlocal Agent com segurança. A atualização cria backup e reinicia somente o serviço do agente; os modelos Ollama são preservados.</p>
+      <p id="selfUpdateInfo" class="setup-note" role="status" aria-live="polite">Verifique se há uma versão mais recente no GitHub.</p>
+      <div class="setup-actions">
+        <button id="selfUpdateCheck" type="button"><span data-lucide="search" aria-hidden="true"></span> Verificar atualizações</button>
+        <button id="selfUpdateApply" class="primary" type="button" disabled><span data-lucide="download" aria-hidden="true"></span> Atualizar agora</button>
+        <a href="https://github.com/kaio2571/IAlocal/commits/main" target="_blank" rel="noopener"><span data-lucide="github" aria-hidden="true"></span> Histórico de versões</a>
+      </div>
+      <p class="settings-footnote">A interface hospedada no GitHub Pages é publicada separadamente. Depois da publicação, basta recarregar a página.</p>
+    </section>
   </div>
 </section>
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
