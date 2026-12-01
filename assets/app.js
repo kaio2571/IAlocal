@@ -316,7 +316,8 @@ function updatePageHeading(){
 function renderModels(data){
   const target=$("modelList");if(!target)return;
   const models=data.models||[];
-  $("modelCount").textContent=models.length+" encontrados";
+  const managed=Number(data.summary?.managed_by_ialocal)||0;const unknown=Number(data.summary?.origin_unverified)||0;
+  $("modelCount").textContent=models.length+" itens · "+managed+" rastreados pelo IAlocal · "+unknown+" sem origem confirmada";
   $("uninstallScopeNote").hidden=!models.some(m=>!String(m.source||"").startsWith("ollama"));
   if(!models.length){target.innerHTML='<div class="empty-state">Nenhum modelo foi encontrado nos diretórios examinados.</div>';return;}
   target.innerHTML=models.map(model=>{
@@ -2541,7 +2542,9 @@ function setupModelStore(){
       const response=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
         signal:controller.signal,body:JSON.stringify({model:name})});
-      if(!response.ok){let data={};try{data=await response.json();}catch{};const messages={ollama_unavailable:"O Ollama está offline.",invalid_model_name:"Identificador de modelo inválido."};throw new Error(messages[data.error]||data.error||("HTTP "+response.status));}
+      if(!response.ok){let data={};try{data=await response.json();}catch{};const messages={ollama_unavailable:"O Ollama está offline.",invalid_model_name:"Identificador de modelo inválido.",ollama_model_download_in_progress:"Este modelo já está sendo baixado em outra aba ou janela.",ollama_model_already_installed:"Este modelo já está instalado no Ollama."};
+        if(data.error==="ollama_model_already_installed"){await refreshInstalled();setNotice(messages[data.error],"warn");return;}
+        throw new Error(messages[data.error]||data.error||("HTTP "+response.status));}
       if(!response.body?.getReader)throw new Error("Este navegador não oferece suporte ao progresso de download.");
       const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",completed=false;
       const handleLine=line=>{
