@@ -26,7 +26,7 @@ assert.ok(store.includes('id="universalCatalogCategory"'));
 assert.match(app, /sources:\["huggingface"\]/);
 assert.match(app, /model-store-card-horizontal/);
 assert.match(app, /modelDetailDescription/);
-assert.match(app, /model-detail-open-link/);
+assert.match(app, /model-store-card-details/);
 assert.match(app, /appendModelBrandVisual\(mark,brand\)/);
 assert.match(store, /organizações oficiais reconhecidas/);
 assert.match(app, /function groupInventoryModels\(/);
