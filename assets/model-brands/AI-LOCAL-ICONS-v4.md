@@ -30,3 +30,24 @@ Os cards de modelos gerais e de mídia usam o mesmo renderizador de identidade v
 ## Integridade e licenças
 
 Os arquivos-fonte PNG não são alterados no pacote original. Os WebPs integrados são derivados locais otimizados. O ZIP não declara licença específica para as marcas; não atribuir GPL-3.0 ou outra licença de software aos logotipos. As marcas pertencem aos respectivos titulares.
+
+
+## Associação visual corrigida — catálogo especializado
+
+Os SVGs locais abaixo já existiam no repositório, mas não estavam registrados no carregador de marcas. A integração foi corrigida para usar as chaves exatas emitidas pelos cards:
+
+| Card / marca | Chave do catálogo | Ativo local |
+|---|---|---|
+| Piper TTS | `piper` | `piper.svg` |
+| eSpeak NG | `espeak` | `espeak.svg` |
+| Kokoro TTS | `kokoro` | `kokoro.svg` |
+| XTTS-v2 / Coqui | `coqui` | `coqui.svg` |
+| F5-TTS | `f5` | `f5.svg` |
+| GPT-SoVITS | `gpt-sovits` | `gpt-sovits.svg` |
+| CosyVoice 3 | `cosyvoice` | `cosyvoice.svg` |
+| Fish Speech S2 Pro | `fishaudio` | `fishaudio.svg` |
+| Stable Diffusion / Stability AI | `stability` | `stability.svg` |
+| PixArt | `pixart` | `pixart.svg` |
+| Playground | `playground` | `playground.svg` |
+
+O carregador observa a criação dinâmica dos cards e substitui o monograma pelo SVG local correspondente. Se a imagem falhar, o renderizador original mantém o fallback textual. Nenhum arquivo de imagem foi recriado ou associado a uma marca diferente.
