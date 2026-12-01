@@ -80,9 +80,9 @@ for (const invented of [
     invented + " must not be a hand-drawn placeholder");
 }
 const brandLoader = fs.readFileSync(path.join(root, "assets", "model-brand-icons.js"), "utf8");
-assert.match(brandLoader, /raw\\.githubusercontent\\.com\\/coqui-ai\\/TTS\\/.*coqui-log-green-TTS\\.png/,
+assert.ok(brandLoader.includes("https://raw.githubusercontent.com/coqui-ai/TTS/dev/images/coqui-log-green-TTS.png"),
   "Coqui must use its upstream logo asset");
-assert.match(brandLoader, /cdn-avatars\\.huggingface\\.co/ ,
+assert.ok(brandLoader.includes("https://cdn-avatars.huggingface.co/"),
   "Fish Audio must use its official organization avatar");
 
 const gib = 1024 ** 3;
