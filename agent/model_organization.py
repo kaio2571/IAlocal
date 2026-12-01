@@ -142,6 +142,7 @@ def create_layout(root: Path) -> list[Path]:
             "Executors/Ollama/models/: Ollama's shared content-addressed weight store.\n"
             "Executors/TTS/ and Executors/Image/: isolated engine/backend runtime boundaries; layout creation does not install models.\n"
             "Environments/TTS/ and Environments/Image/: dedicated environments; media dependencies stay separate from the agent interpreter.\n"
+            "Environments/MediaDownloader/: isolated Hugging Face client used only to inspect and download approved model snapshots.\n"
             "Caches/, Datasets/, Embeddings/, Environments/, FineTuning/, Memory/, Logs/ and Backups/: dedicated resources.\n"
             "Existing model files are never moved by the installer.\n",
             encoding="utf-8",
