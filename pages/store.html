@@ -33,9 +33,9 @@
 <section class="model-fit-guide" aria-label="Legenda de compatibilidade">
   <div class="model-fit-guide-head"><strong>Compatibilidade com este computador</strong><span>Perfil de hardware local</span></div>
   <div class="model-fit-legend">
-    <span class="model-fit-legend-item"><i class="model-fit-dot"></i> Verde · Roda com folga</span>
-    <span class="model-fit-legend-item"><i class="model-fit-dot yellow"></i> Amarelo · Roda no limite</span>
-    <span class="model-fit-legend-item"><i class="model-fit-dot red"></i> Vermelho · Muito pesado</span>
+    <span class="model-fit-legend-item"><i class="model-fit-dot"></i> Verde · Compatível (estimativa)</span>
+    <span class="model-fit-legend-item"><i class="model-fit-dot yellow"></i> Amarelo · Limitado (estimativa)</span>
+    <span class="model-fit-legend-item"><i class="model-fit-dot red"></i> Vermelho · Incompatível (estimativa)</span>
   </div>
   <p id="modelStoreHardwareProfile" class="model-fit-profile" role="status" aria-live="polite">Consultando o hardware local. Sem snapshot atual, os modelos permanecem não verificados.</p>
 </section>
@@ -64,11 +64,11 @@
 <div class="panel-heading"><div><h2>Catálogo de imagens</h2><p class="panel-description">9 modelos para geração visual, de opções leves a modelos experimentais de alta exigência.</p></div><span class="section-meta">9 opções</span></div>
 <div id="imageModelList" class="model-store-grid media-model-grid"></div>
 </section>
-<div class="model-fit-guide media-catalog-notice"><div class="model-fit-guide-head"><strong>Instalação e compatibilidade</strong><span>Catálogo de referência</span></div><p class="model-fit-profile">Os botões Baixar modelo transferem snapshots dos repositórios Hugging Face autorizados para Models/Downloads/{TTS,Image}; o registro de download é gravado em Models/Registry. Isso não instala executores, bibliotecas de inferência ou ativa os pesos. Piper exige seleção de uma voz específica e eSpeak NG é distribuído como software, por isso não recebem botão de download de pesos. Revise as licenças e o tamanho antes de cada download. Os estados verde, amarelo e vermelho cruzam os requisitos estimados de RAM/VRAM de cada modelo com o hardware atual. Eles são uma triagem de memória, não uma garantia de execução: backend, driver, quantização, resolução e contexto ainda precisam ser validados no executor.</p></div>
+<div class="model-fit-guide media-catalog-notice"><div class="model-fit-guide-head"><strong>Instalação e compatibilidade</strong><span>Catálogo de referência</span></div><p class="model-fit-profile">Os botões Baixar modelo transferem snapshots dos repositórios Hugging Face autorizados para Models/Downloads/{TTS,Image}; o registro de download é gravado em Models/Registry. Isso não instala executores, bibliotecas de inferência ou ativa os pesos. Piper exige seleção de uma voz específica e eSpeak NG é distribuído como software, por isso não recebem botão de download de pesos. Revise as licenças e o tamanho antes de cada download. Os estados verde, amarelo e vermelho são estimativas calculadas com o snapshot de hardware atual e requisitos de referência de cada modelo. Não comprovam carregamento nem inferência; backend, driver, quantização, resolução e contexto precisam ser confirmados pelo executor.</p></div>
 
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/media-model-compatibility.js?v=media-model-live-hardware-0.22.0"></script>
+<script src="../assets/media-model-compatibility.js?v=compat-engine-0.1.0"></script>
 <script src="../assets/app.js?v=dynamic-compatibility-0.1.0" defer></script>
 <script src="../assets/model-brand-icons.js?v=local-user-brand-assets-v8" defer></script>
 </body></html>
