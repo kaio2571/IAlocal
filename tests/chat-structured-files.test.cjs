@@ -13,7 +13,7 @@ const pageSource = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8"
 const setupSource = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const installerSource = fs.readFileSync(path.join(root, "agent", "install.sh"), "utf8");
 const organizationSource = fs.readFileSync(path.join(root, "agent", "model_organization.py"), "utf8");
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.17.0"'));
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.18.0"'));
 assert.ok(installerSource.includes('IALOCAL_AI_ROOT'));
 assert.ok(installerSource.includes('Executors/Ollama/models'));
 assert.ok(installerSource.includes('Providers'));
@@ -148,7 +148,7 @@ assert.ok(agentSource.includes('ollama_output_context_limit'));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
 assert.ok(installerSource.includes("IALOCAL_AGENT_SOURCE_REF"));
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.17.0"'));
+assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.18.0"'));
 assert.ok(installerSource.includes("ialocal_agent.py?cache=$(date +%s)"));
 assert.ok(agentSource.includes('runtime_workdir = Path(runtime_dir) / "ialocal-agent"'));
 assert.ok(agentSource.includes('"ProtectHome=read-only"'));
