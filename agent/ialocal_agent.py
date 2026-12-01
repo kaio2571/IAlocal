@@ -34,8 +34,9 @@ import artifact_validator
 import gpu_power
 import model_organization
 import media_model_manager
+import self_update
 
-VERSION = "0.20.0"
+VERSION = "0.21.0"
 HOST = "127.0.0.1"
 PORT = 47653
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -1808,6 +1809,15 @@ class AgentHandler(BaseHTTPRequestHandler):
         route = urlparse(self.path).path
         if route == "/health":
             self._json(200, {"status": "ok", "agent": "IAlocal Agent", "version": VERSION})
+        elif route == "/v1/update/check":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, self_update.check_update(ai_root, VERSION))
+            except Exception as exc:
+                self._json(503, {"error": "update_check_failed", "message": type(exc).__name__})
+        elif route == "/v1/update/status":
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            self._json(200, self_update.read_status(ai_root))
         elif route == "/v1/hardware":
             try:
                 self._json(200, collect_hardware_snapshot())
@@ -1862,7 +1872,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
+        if route not in {"/v1/update/apply", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1885,6 +1895,20 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid_request"})
             return
 
+
+        if route == "/v1/update/apply":
+            commit_sha = payload.get("commit_sha")
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                result = self_update.schedule_update(ai_root, commit_sha)
+                self._json(202, result)
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+            except RuntimeError as exc:
+                self._json(409, {"error": str(exc)})
+            except Exception as exc:
+                self._json(503, {"error": "update_schedule_failed", "message": type(exc).__name__})
+            return
 
         if route == "/v1/models/media/download":
             category = payload.get("category")
