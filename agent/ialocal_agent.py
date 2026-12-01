@@ -1455,6 +1455,45 @@ def _deduplicate_models(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         if source.startswith("ollama-"):
             identity = ("ollama", name.casefold())
+        elif source == "huggingface-cache":
+            identity = ("huggingface", name.casefold())
+        elif source == "model-file":
+            relative_path = str(model.get("relative_path") or name).casefold()
+            identity = ("model-file", relative_path, str(size))
+        else:
+            identity = (source, name.casefold(), path)
+
+        existing = grouped.get(identity)
+        if existing is None:
+            entry = dict(model)
+            entry["locations"] = [path] if path else []
+            grouped[identity] = entry
+            continue
+
+        locations = existing.setdefault("locations", [])
+        if path and path not in locations:
+            locations.append(path)
+        if size > int(existing.get("size_bytes") or 0):
+            existing["size_bytes"] = size
+        if source.endswith("-api") and not str(existing.get("source", "")).endswith("-api"):
+            existing.update({key: value for key, value in model.items() if key != "path"})
+            if path and path not in locations:
+                locations.append(path)
+
+    return list(grouped.values())
+
+
+def _annotate_model_provenance(models: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Attach only evidence-backed origin labels; absence of a receipt is not proof of external origin."""
+    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+    registry_roots = [ai_root / "Models" / "Registry" / "TTS", ai_root / "Models" / "Registry" / "Image"]
+    for model in models:
+        source = str(model.get("source") or "")
+        name = str(model.get("name") or "")
+        provenance: dict[str, Any] = {"origin": "unknown", "origin_label": "Origem não verificada",
+            "managed_by_ialocal": False, "provenance_status": "not_recorded"}
+        if source.startswith("ollama"):
+            provenance = model_organization.installation_provenance(ai_root, name)
         elif source in {"huggingface-cache", "model-file"}:
             locations = list(model.get("locations") or [])
             if model.get("path"):
