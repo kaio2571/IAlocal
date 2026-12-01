@@ -63,7 +63,7 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const pageHtml = fs.readFileSync(path.join(root, file), "utf8");
-  const styleVersion = "sidebar-alignment-motion-0.1.0";
+  const styleVersion = file === "pages/store.html" ? "store-bottom-accordions-0.2.0" : "sidebar-alignment-motion-0.1.0";
   assert.ok(pageHtml.includes("assets/app.css?v=" + styleVersion), file + " must use the refreshed shared stylesheet");
 }
 
