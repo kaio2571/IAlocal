@@ -25,6 +25,7 @@ from typing import Any
 
 MAX_DOWNLOAD_BYTES = 100 * 1024**3
 MAX_CONCURRENT_DOWNLOADS = 2
+HF_DOWNLOAD_WORKERS = 4
 _START_LOCK = threading.Lock()
 DISK_RESERVE_BYTES = 512 * 1024**2
 JOB_ID_RE = re.compile(r"^[a-f0-9]{32}$")
@@ -434,7 +435,7 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
         token = os.environ.get("HF_TOKEN") or None
         result = snapshot_download(
             repo_id=repo_id, repo_type="model", revision=revision,
-            local_dir=str(destination), token=token, max_workers=2,
+            local_dir=str(destination), token=token, max_workers=HF_DOWNLOAD_WORKERS,
         )
         state = json.loads(state_path.read_text(encoding="utf-8"))
         state.update({"status": "completed", "path": str(result), "completed_at": _now(), "updated_at": _now()})
