@@ -13,6 +13,15 @@ const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
+for (const name of ["qwen2.5-coder:3b", "starcoder2:3b", "deepseek-coder:1.3b"]) {
+  assert.ok(app.includes('name:"' + name + '"'), name + " must be installable from the local Ollama catalog");
+}
+assert.match(app, /category:"Programação",task:"Geração e correção de código"/);
+assert.match(app, /category:"Programação",task:"Completar código · Fill-in-the-Middle"/);
+assert.match(app, /downloadId:"piper-cadu-medium"/);
+assert.match(app, /downloadId:"dreamshaper-8-lcm"/);
+assert.match(app, /downloadId:"realistic-vision-v6"/);
+assert.match(app, /Download estimado/);
 assert.match(app, /function setupUniversalCatalog\(/);
 const universalRendererStart = app.indexOf("function setupUniversalCatalog(){");
 const universalRendererEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", universalRendererStart);
