@@ -39,10 +39,10 @@ assert.equal(qwenTts?.brand, "qwen-tts", "Qwen3-TTS must use its distinct Qwen T
 assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(item => item.name),
   ["FLUX.1 Schnell", "FLUX.1 Dev"], "BFL mark must remain exclusive to FLUX cards");
 
-assert.match(script, /qwen:s*new URL\("\.\/model-brands\/qwen\.webp"/);
-assert.match(script, /"qwen-tts":s*new URL\("\.\/model-brands\/qwen-tts\.webp"/);
-assert.match(script, /deepseek:s*new URL\("\.\/model-brands\/deepseek\.webp"/);
-assert.match(script, /bfl:s*new URL\("\.\/model-brands\/black-forest-labs\.webp"/);
+assert.ok(script.includes('qwen: new URL("./model-brands/qwen.webp"'));
+assert.ok(script.includes('"qwen-tts": new URL("./model-brands/qwen-tts.webp"'));
+assert.ok(script.includes('deepseek: new URL("./model-brands/deepseek.webp"'));
+assert.ok(script.includes('bfl: new URL("./model-brands/black-forest-labs.webp"'));
 assert.match(docs, /Qwen3-TTS/);
 assert.match(docs, /DeepSeek/);
 assert.match(attribution, /Qwen TTS/);
