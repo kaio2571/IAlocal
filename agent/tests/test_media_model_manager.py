@@ -118,6 +118,25 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
                     "model_id": "sdxl-turbo", "status": "running", "pid": 5000 + index,
                 })
             with mock.patch.object(media, "_process_alive", return_value=True):
+                with self.assertRaisesRegex(RuntimeError, "media_download_concurrency_limit"):
+                    manager.start("tts", "kokoro-82m")
+
+    def test_duplicate_active_model_download_returns_existing_job(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            agent_dir = Path(__file__).resolve().parents[1]
+            env_python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            env_python.parent.mkdir(parents=True)
+            env_python.write_text("#!/bin/sh\\n", encoding="utf-8")
+            env_python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
+            manager.jobs_dir.mkdir(parents=True)
+            job_id = "a" * 32
+            media._write_json(manager._state_path(job_id), {
+                "job_id": job_id, "category": "tts", "model_id": "kokoro-82m",
+                "status": "running", "pid": 54321,
+            })
+            with mock.patch.object(media, "_process_alive", return_value=True):
                 with mock.patch.object(manager, "_inspect") as inspect:
                     with mock.patch.object(media.subprocess, "Popen") as popen:
                         result = manager.start("tts", "kokoro-82m")
