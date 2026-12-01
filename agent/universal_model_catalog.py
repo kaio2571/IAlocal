@@ -203,32 +203,48 @@ def _clean_text(value: Any, limit: int = 12000) -> str | None:
     value = re.sub(r"\s+", " ", value).strip()
     return value[:limit] or None
 
+def _validated_api_url(url: str, expected_host: str | None = None) -> urllib.parse.ParseResult:
+    """Accept only the two public API origins, HTTPS/443, and their exact API paths."""
+    try:
+        parsed = urllib.parse.urlparse(url)
+        port = parsed.port
+    except (TypeError, ValueError):
+        raise ValueError("catalog_source_url_rejected") from None
+    allowed_paths = {
+        ("huggingface.co", "/api/models"),
+        ("civitai.com", "/api/v1/models"),
+    }
+    if (parsed.scheme != "https" or parsed.hostname is None
+            or (parsed.hostname, parsed.path) not in allowed_paths
+            or (expected_host is not None and parsed.hostname != expected_host)
+            or port not in (None, 443) or parsed.username or parsed.password
+            or parsed.fragment):
+        raise ValueError("catalog_source_url_rejected")
+    return parsed
+
+
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Allow redirects only to the same HTTPS API host and path."""
+    """Keep pagination redirects on the same official HTTPS API endpoint."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        original = urllib.parse.urlparse(req.full_url)
-        target = urllib.parse.urlparse(newurl)
-        if (target.scheme != "https" or target.hostname != original.hostname
-                or target.port not in (None, 443) or target.username or target.password
-                or target.path != original.path):
+        original = _validated_api_url(req.full_url)
+        target = _validated_api_url(newurl, expected_host=original.hostname)
+        if target.path != original.path:
             raise ValueError("catalog_redirect_rejected")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _request_json(url: str, return_headers: bool = False) -> Any:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname not in {"huggingface.co", "civitai.com"}:
-        raise ValueError("catalog_source_url_rejected")
+    _validated_api_url(url)
     for attempt in range(5):
         request = urllib.request.Request(url, headers={
             "User-Agent": USER_AGENT,
             "Accept": "application/json",
         })
         try:
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SafeRedirectHandler())
+            opener = urllib.request.build_opener(_SafeRedirectHandler())
             with opener.open(request, timeout=REQUEST_TIMEOUT) as response:
-                final_url = urllib.parse.urlparse(response.geturl())
-                if final_url.scheme != "https" or final_url.hostname not in {"huggingface.co", "civitai.com"}:
+                final_url = _validated_api_url(response.geturl())
+                if final_url.hostname != urllib.parse.urlparse(url).hostname:
                     raise ValueError("catalog_redirect_rejected")
                 response_headers = dict(response.headers.items())
                 payload = response.read(MAX_PAGE_BYTES + 1)
@@ -257,7 +273,7 @@ def _next_link(link_header: str | None) -> str | None:
         match = re.search(r"<([^>]+)>", entry)
         if match:
             candidate = urllib.parse.urlparse(match.group(1))
-            if candidate.scheme == "https" and candidate.hostname == "huggingface.co" and candidate.path == "/api/models":
+            if candidate.scheme == "https" and candidate.hostname == "huggingface.co" and candidate.path == "/api/models" and candidate.port in (None, 443) and not candidate.username and not candidate.password and not candidate.fragment:
                 return match.group(1)
             raise ValueError("huggingface_next_page_rejected")
     return None
@@ -540,7 +556,7 @@ class UniversalModelCatalog:
         while True:
             if next_url:
                 parsed = urllib.parse.urlparse(str(next_url))
-                if parsed.scheme != "https" or parsed.hostname != "huggingface.co" or parsed.path != "/api/models":
+                if parsed.scheme != "https" or parsed.hostname != "huggingface.co" or parsed.path != "/api/models" or parsed.port not in (None, 443) or parsed.username or parsed.password or parsed.fragment:
                     errors += 1
                     next_url = None
                     break
@@ -598,7 +614,7 @@ class UniversalModelCatalog:
             params = {"limit": PAGE_SIZE, "sort": "Highest Rated"}
             if cursor and str(cursor).startswith("https://"):
                 next_page = urllib.parse.urlparse(str(cursor))
-                if next_page.scheme != "https" or next_page.hostname != "civitai.com" or next_page.path != "/api/v1/models":
+                if next_page.scheme != "https" or next_page.hostname != "civitai.com" or next_page.path != "/api/v1/models" or next_page.port not in (None, 443) or next_page.username or next_page.password or next_page.fragment:
                     errors += 1
                     cursor = None
                     break
