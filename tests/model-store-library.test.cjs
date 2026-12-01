@@ -33,7 +33,7 @@ assert.ok(store.includes('<summary class="universal-catalog-accordion-summary"')
   "the compact summary must be the visible collapsed entry point");
 const universalAccordionTagStart = store.lastIndexOf("<details", universalAccordionIndex);
 const universalAccordionTag = store.slice(universalAccordionTagStart, store.indexOf(">", universalAccordionTagStart));
-assert.ok(universalAccordionTagStart >= 0 && !/\\bopen(?:[ >])/.test(universalAccordionTag),
+assert.ok(universalAccordionTagStart >= 0 && !/\bopen(?:[ >])/.test(universalAccordionTag),
   "the universal catalog must start collapsed");
 assert.ok(store.includes('id="universalCatalogSummaryCount"'),
   "the collapsed summary must expose the catalog count or scan state");
