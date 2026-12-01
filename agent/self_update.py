@@ -107,10 +107,11 @@ def schedule_update(ai_root: Path, commit_sha: Any) -> dict[str, str]:
         "--setenv=IALOCAL_UPDATE_COMMIT=" + commit_sha,
         sys.executable, str(Path(__file__).resolve()), "--apply",
     ]
+    _write_status(ai_root, "scheduled", commit=commit_sha, message="Atualização agendada")
     result = subprocess.run(command, capture_output=True, text=True, timeout=8, check=False)
     if result.returncode != 0:
+        _write_status(ai_root, "failed", commit=commit_sha, error="systemd_update_launch_failed")
         raise RuntimeError("systemd_update_launch_failed")
-    _write_status(ai_root, "scheduled", commit=commit_sha)
     return {"status": "scheduled", "commit": commit_sha, "unit": unit}
 
 

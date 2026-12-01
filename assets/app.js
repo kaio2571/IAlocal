@@ -2246,7 +2246,13 @@ function setupSetupPage(){
         setUpdateState("Atualizado","O agente já está no commit "+updateCommit.slice(0,12)+".","ok");
       }
     }catch(error){
-      updateCommit="";setUpdateState("Indisponível","Não foi possível consultar o GitHub ou o agente local: "+(error.message||"erro de conexão"),"warn");
+      updateCommit="";
+      const detail=String(error.message||"");
+      if(/HTTP 404|not_found|update_check_failed/i.test(detail)){
+        setUpdateState("Atualização inicial necessária","Este Agent ainda não possui o atualizador integrado. Na seção Instalação inicial, clique em Copiar comando e execute-o uma vez no terminal. Depois disso, as próximas atualizações poderão ser feitas por este botão.","warn");
+      }else{
+        setUpdateState("Indisponível","Não foi possível consultar o GitHub ou o agente local: "+(detail||"erro de conexão"),"warn");
+      }
     }finally{updateCheck.disabled=false;}
   }
   async function applyUpdate(){
