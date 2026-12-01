@@ -58,6 +58,13 @@ for (const category of ["tts", "image"]) {
 }
 assert.equal(catalog.tts.length, 9);
 assert.equal(catalog.image.length, 9);
+for (const icon of [
+  "piper.svg", "espeak.svg", "kokoro.svg", "coqui.svg", "f5.svg",
+  "gpt-sovits.svg", "cosyvoice.svg", "fishaudio.svg", "stability.svg",
+  "pixart.svg", "playground.svg", "black-forest-labs.svg"
+]) {
+  assert.ok(fs.existsSync(path.join(root, "assets", "model-brands", icon)), "missing local brand icon " + icon);
+}
 
 const gib = 1024 ** 3;
 const amdHost = compatibility.normalizeHardware({
@@ -77,6 +84,11 @@ const cpuHost = compatibility.normalizeHardware({
 });
 assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, cpuHost).fit, "green");
 assert.match(compatibility.describeHardware(amdHost), /Radeon RX 5700 XT/);
+const ampleHost = compatibility.normalizeHardware({
+  memory: { total_bytes: 64 * gib, available_bytes: 52 * gib },
+  gpus: [{ name: "Large GPU", vendor: "NVIDIA", vram_bytes: 24 * gib }]
+});
+assert.equal(compatibility.evaluateModelFit({vramGb:16,ramGb:22,cpuFallback:false},ampleHost).fit,"green");
 
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
