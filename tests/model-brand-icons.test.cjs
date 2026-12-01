@@ -95,7 +95,7 @@ assert.equal(iconMap["01ai"], "",
   "providers without an exact collection asset must keep a monogram fallback");
 
 const mediaStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
-const mediaEnd = app.indexOf("\\nfunction setupMediaModelCatalog(){", mediaStart);
+const mediaEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", mediaStart);
 assert.ok(mediaStart >= 0 && mediaEnd > mediaStart, "media model catalog must exist");
 const mediaSource = app.slice(mediaStart, mediaEnd).replace("const MEDIA_MODEL_CATALOG=", "return ");
 const mediaCatalog = new Function(mediaSource)();
@@ -106,8 +106,8 @@ assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(ite
 
 assert.ok(!script.includes("https://"), "card logo resolution must not depend on external image hosts");
 assert.match(providerReadme, /1\.001 SVG/);
-assert.match(providerReadme, /Logos e marcas de terceiros/);
-assert.match(providerReadme, /não associar/i);
+assert.match(providerReadme, /respective owners retain those rights/);
+assert.match(providerReadme, /No icon is selected merely because/);
 assert.match(curatedDocs, /Qwen3-TTS/);
 assert.match(attribution, /Qwen TTS/);
 console.log("Roadmap provider SVG mappings and local provenance tests passed.");
