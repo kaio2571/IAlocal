@@ -31,8 +31,9 @@ assert.ok(store.includes('<details id="universalCatalogAccordion"'),
   "the universal catalog must be a collapsible details panel");
 assert.ok(store.includes('<summary class="universal-catalog-accordion-summary"'),
   "the compact summary must be the visible collapsed entry point");
-const universalAccordionMarkup = store.slice(universalAccordionIndex, storeFooterIndex);
-assert.ok(!/^<details[^>]*\\bopen(?:[ >])/.test(universalAccordionMarkup),
+const universalAccordionTagStart = store.lastIndexOf("<details", universalAccordionIndex);
+const universalAccordionTag = store.slice(universalAccordionTagStart, store.indexOf(">", universalAccordionTagStart));
+assert.ok(universalAccordionTagStart >= 0 && !/\\bopen(?:[ >])/.test(universalAccordionTag),
   "the universal catalog must start collapsed");
 assert.ok(store.includes('id="universalCatalogSummaryCount"'),
   "the collapsed summary must expose the catalog count or scan state");
