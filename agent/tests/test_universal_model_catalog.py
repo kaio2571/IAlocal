@@ -112,6 +112,14 @@ class CatalogRecordTests(unittest.TestCase):
             self.assertIsNone(requirement["ram_min_gb"])
             self.assertIsNone(requirement["vram_min_gb"])
 
+    def test_requirements_schema_includes_cpu_gpu_and_os_fields(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = catalog.UniversalModelCatalog(temp)
+            with db.connect() as conn:
+                columns = {row["name"] for row in conn.execute("PRAGMA table_info(requirements)")}
+            self.assertTrue({"ram_min_gb", "cpu_min_cores", "gpu_vendor", "gpu_min_vram_gb",
+                             "operating_systems_json", "disk_gb", "confidence"}.issubset(columns))
+
     def test_scan_rejects_unknown_sources_and_invalid_limits(self):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
