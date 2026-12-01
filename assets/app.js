@@ -2771,12 +2771,7 @@ card.append(top,desc,meta,reason,actions);target.appendChild(card);
 }
 search?.addEventListener("input",render);
 updateHardwareSummary();render();
-document.addEventListener("visibilitychange",()=>{
-if(document.hidden){window.clearTimeout(hardwareRefreshTimer);return;}
-refreshHardwareSnapshot().finally(scheduleHardwareRefresh);
-});
-window.addEventListener("pagehide",()=>{hardwareDisposed=true;window.clearTimeout(hardwareRefreshTimer);},{once:true});
-refreshHardwareSnapshot().finally(scheduleHardwareRefresh);
+// Hardware polling is shared with the Ollama catalog by IAlocalMediaCompatibility.
 (async()=>{
 try{
 const response=await fetch(jobsUrl,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
