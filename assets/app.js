@@ -2577,6 +2577,104 @@ image:[
 {name:"FLUX.1 Dev",brand:"bfl",requirements:{"vramGb":16,"ramGb":22,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"flux-1-dev",family:"FLUX.1",level:"Avançado",task:"Composição e detalhamento",description:"Modelo de alta fidelidade para experimentação; não é indicado como primeira opção neste hardware.",source:"https://huggingface.co/black-forest-labs/FLUX.1-dev",license:"FLUX.1-dev Non-Commercial License"},
 {name:"Stable Diffusion 3.5 Medium",brand:"stability",requirements:{"vramGb":12,"ramGb":18,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"sd-3-5-medium",family:"Stable Diffusion 3.5",level:"Avançado",task:"Composição moderna",description:"Modelo de 2,5B parâmetros com maior exigência de memória e dependências.",source:"https://huggingface.co/stabilityai/stable-diffusion-3.5-medium",license:"Conferir Stability AI Community License"}
 ]};
+function setupUniversalCatalog(){
+const list=$("universalCatalogList"),search=$("universalCatalogSearch"),category=$("universalCatalogCategory");
+const status=$("universalCatalogStatus"),scanButton=$("universalCatalogScan"),more=$("universalCatalogMore"),count=$("universalCatalogCount");
+if(!list||!status||!scanButton)return;
+const base="http://127.0.0.1:47653/v1/catalog";
+const headers={"X-IAlocal-Client":"web-v1"};
+const pageSize=50;
+let offset=0,total=0,loading=false,requestSequence=0,scanPolling=false;
+function setStatus(message,kind=""){status.textContent=message;status.className="page-status"+(kind?" "+kind:"");}
+async function request(path,options={}){
+const response=await fetch(base+path,{mode:"cors",credentials:"omit",cache:"no-store",targetAddressSpace:"loopback",...options,
+headers:{...headers,...(options.headers||{})}});
+let data={};try{data=await response.json();}catch{}
+if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+return data;
+}
+function formatGb(value){const number=Number(value);return Number.isFinite(number)&&number>0?number.toFixed(1)+" GB":"Não informado";}
+function renderItems(items,append=false){
+if(!append)list.replaceChildren();
+if(!items.length&&!append){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum modelo encontrado. Inicie uma atualização do catálogo ou altere os filtros.";list.appendChild(empty);}
+for(const item of items){
+const card=document.createElement("article");card.className="model-store-card universal-model-card";
+const top=document.createElement("div");top.className="model-store-card-top";
+const identity=document.createElement("div");identity.className="model-store-title-wrap";
+const title=document.createElement("strong");title.textContent=item.name||item.source_model_id;
+const family=document.createElement("span");family.className="model-store-family";family.textContent=(item.developer||item.namespace||"Desenvolvedor não informado")+" · "+(item.category||"other");
+identity.append(title,family);
+const source=document.createElement("span");source.className="model-store-fit";source.textContent=item.source_name||item.source_id;
+top.append(identity,source);
+const description=document.createElement("p");description.textContent=item.description||"Descrição não publicada pela fonte. O registro foi mantido sem inventar conteúdo.";
+const meta=document.createElement("div");meta.className="model-store-meta";
+const license=document.createElement("span");license.textContent="Licença: "+(item.license||"Não informada");
+const formats=document.createElement("span");formats.textContent="Formatos: "+((item.formats||[]).join(", ")||"Não identificados");
+const disk=document.createElement("span");disk.textContent="Arquivo/variante: "+formatGb(item.disk_gb);
+const memory=document.createElement("span");memory.textContent="RAM: "+formatGb(item.ram_min_gb)+" · VRAM: "+formatGb(item.vram_min_gb);
+const variants=document.createElement("span");variants.textContent=Number(item.variants_count||0)+" variante(s)";
+meta.append(license,formats,disk,memory,variants);
+const actions=document.createElement("div");actions.className="media-model-actions";
+const link=document.createElement("a");link.className="media-model-source-link";link.textContent="Abrir fonte oficial";link.target="_blank";link.rel="noopener noreferrer";
+try{const url=new URL(item.official_url);if(url.protocol==="https:")link.href=url.href;else throw new Error("invalid");}catch{link.removeAttribute("href");link.textContent="Link da fonte indisponível";}
+actions.appendChild(link);
+card.append(top,description,meta,actions);list.appendChild(card);
+}
+}
+async function load(append=false){
+if(loading)return;
+loading=true;const sequence=++requestSequence;
+if(!append)offset=0;
+const params=new URLSearchParams({limit:String(pageSize),offset:String(offset)});
+if(search?.value.trim())params.set("q",search.value.trim());
+if(category?.value)params.set("category",category.value);
+try{
+const data=await request("/models?"+params.toString());
+if(sequence!==requestSequence)return;
+total=Number(data.total)||0;
+renderItems(data.items||[],append);
+offset+=Array.isArray(data.items)?data.items.length:0;
+count.textContent=total.toLocaleString("pt-BR")+" modelos no catálogo · exibindo "+offset.toLocaleString("pt-BR");
+more.hidden=offset>=total;
+}catch(error){setStatus("Não foi possível consultar o catálogo local. Verifique se o IAlocal Agent está atualizado: "+(error.message||"erro de conexão"),"warn");}
+finally{loading=false;}
+}
+async function refreshStatus(){
+try{
+const data=await request("/status");
+const sourceSummary=(data.sources||[]).map(source=>source.name+": "+(source.scan_complete?"concluído":"pendente")).join(" · ");
+const job=data.active_job;
+if(job)setStatus("Extração em andamento. As páginas concluídas já estão salvas no SQLite. "+sourceSummary);
+else if(data.last_job?.status==="partial")setStatus("Última extração parcial. O checkpoint foi preservado e pode ser retomado. "+sourceSummary,"warn");
+else setStatus((Number(data.models)||0).toLocaleString("pt-BR")+" modelos catalogados · "+sourceSummary);
+return data;
+}catch(error){setStatus("Catálogo local indisponível. Atualize o IAlocal Agent para a versão 0.22.0. "+(error.message||""),"warn");return null;}
+}
+async function startScan(){
+if(scanPolling)return;
+scanPolling=true;scanButton.disabled=true;scanButton.textContent="Coleta em andamento…";
+try{
+const started=await request("/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sources:["huggingface","civitai"],max_records:0})});
+if(started.already_running)setStatus("Já existe uma extração em andamento. Acompanhando a execução.");
+else setStatus("Extração iniciada. O catálogo será atualizado em segundo plano; os pesos dos modelos não serão baixados.");
+let current;
+do{
+await new Promise(resolve=>window.setTimeout(resolve,2500));
+current=await refreshStatus();
+if(current?.active_job)setStatus("Extraindo metadados… os registros são persistidos a cada página. "+(current.models||0).toLocaleString("pt-BR")+" modelos já disponíveis.");
+}while(current?.active_job);
+await load(false);
+if(current?.last_job?.status==="partial")setStatus("Extração interrompida parcialmente. O checkpoint foi preservado para retomada.","warn");
+else if(current?.last_job?.status==="completed")setStatus("Extração concluída. "+(current.models||0).toLocaleString("pt-BR")+" modelos catalogados.","success");
+}catch(error){setStatus("Não foi possível iniciar a extração: "+(error.message||"erro desconhecido"),"error");}
+finally{scanPolling=false;scanButton.disabled=false;scanButton.textContent="Atualizar catálogo";}
+}
+search?.addEventListener("input",()=>{window.clearTimeout(search._catalogTimer);search._catalogTimer=window.setTimeout(()=>load(false),250);});
+category?.addEventListener("change",()=>load(false));
+more?.addEventListener("click",()=>load(true));
+scanButton.addEventListener("click",startScan);
+refreshStatus().then(()=>load(false));
+}
 function setupMediaModelCatalog(){
 const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList")};
 const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),hardwareSummary=$("mediaHardwareProfile");
@@ -2867,7 +2965,7 @@ function initialize(){
   document.title="IAlocal — "+title[0];
   setupSidebar();setupCopyButton();
   if(page==="setup"){setupSetupPage();return;}
-  if(page==="store"){setupModelStore();setupMediaModelCatalog();return;}
+  if(page==="store"){setupModelStore();setupUniversalCatalog();setupMediaModelCatalog();return;}
   if(page==="library"){setupLibrary();return;}
   if(page==="chat"){setupChat();return;}
   const payload=getInventory();
