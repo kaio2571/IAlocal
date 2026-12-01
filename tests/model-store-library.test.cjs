@@ -18,7 +18,7 @@ assert.match(app, /setupMediaModelCatalog/);
 assert.equal((app.match(/\{name:"(?:Piper TTS|eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g)||[]).length,9,"all nine TTS entries must exist");
 assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium)"/g)||[]).length,9,"all nine image entries must exist");
 const mediaRendererStart = app.indexOf("function setupMediaModelCatalog(){");
-const mediaRendererEnd = app.indexOf("\\nfunction setupLibrary(){", mediaRendererStart);
+const mediaRendererEnd = app.indexOf("\nfunction setupLibrary(){", mediaRendererStart);
 assert.ok(mediaRendererStart >= 0 && mediaRendererEnd > mediaRendererStart);
 assert.doesNotMatch(app.slice(mediaRendererStart, mediaRendererEnd), /Ver fonte oficial|media-model-source|target=_blank/);
 assert.match(store, /mediaHardwareProfile/);
