@@ -14,6 +14,7 @@ O catálogo usa somente marcas originais publicadas pelo próprio projeto/organi
 | Black Forest Labs / FLUX | `black-forest-labs.webp` | Ativo do pacote anterior fornecido pelo usuário |
 | Stability AI / Stable Diffusion | `stability.webp` | Logo enviado pelo usuário nesta atualização |
 | PixArt | `pixart.webp` | Logo enviado pelo usuário nesta atualização |
+| Playground | `playground.webp` | Arquivo WebP original enviado pelo usuário; preservado sem edição |
 
 ## Ativos originais externos verificados
 
@@ -26,7 +27,7 @@ Esses dois ativos são carregados diretamente das fontes originais, portanto dep
 
 ## Sem logotipo original confirmado
 
-Piper, eSpeak NG, Kokoro, F5-TTS, GPT-SoVITS, CosyVoice e Playground permanecem com iniciais neutras enquanto não houver um ativo original confirmado. Stability AI / Stable Diffusion e PixArt agora usam os arquivos de logo fornecidos pelo usuário.
+Piper, eSpeak NG, Kokoro, F5-TTS, GPT-SoVITS e CosyVoice permanecem com iniciais neutras enquanto não houver um ativo original confirmado. Playground agora usa o arquivo original fornecido pelo usuário, sem transformação. Stability AI / Stable Diffusion e PixArt agora usam os arquivos de logo fornecidos pelo usuário.
 
 ## Integridade e licenças
 
