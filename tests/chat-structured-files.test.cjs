@@ -41,6 +41,19 @@ assert.equal(classifier("gere um script Python"), true);
 assert.equal(classifier("explique como funciona uma calculadora"), false);
 assert.equal(classifier("qual é a fórmula da relatividade?"), false);
 
+// Contextual edits must stay on the structured-file route, including Portuguese contractions.
+const previousHtmlArtifact = [{
+  role: "assistant",
+  files: [{ filename: "jogo-da-velha.html", language: "html", content: "<!doctype html><html></html>" }]
+}];
+assert.equal(classifier("adicione um menu nele", previousHtmlArtifact), true);
+assert.equal(classifier("adicione um menu nela", previousHtmlArtifact), true);
+assert.equal(classifier("coloque uma tela de regras nesse jogo", previousHtmlArtifact), true);
+assert.equal(classifier("mude a cor do botão no arquivo anterior", previousHtmlArtifact), true);
+assert.equal(classifier("insira um placar no projeto", previousHtmlArtifact), true);
+assert.equal(classifier("me explique como esse jogo funciona", previousHtmlArtifact), false);
+assert.equal(classifier("adicione um menu nele"), false);
+
 assert.ok(appSource.includes('const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files"'));
 assert.ok(appSource.includes("fetch(CHAT_FILES_STREAM_URL"));
 assert.ok(appSource.includes("fetch(CHAT_STREAM_URL"));
