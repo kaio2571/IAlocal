@@ -24,6 +24,11 @@ assert.match(setup, /sidebar\.addEventListener\("focusout"/);
 assert.match(setup, /saveLocalPreference\("sidebar_pinned_open",pinnedExpanded\)/);
 
 assert.match(css, /body\.sidebar-collapsed \.app-shell\{grid-template-columns:var\(--sidebar-small\)/);
+assert.match(css, /body\.sidebar-collapsed \.nav-label\{opacity:0;visibility:hidden/);
+assert.match(css, /body\.sidebar-collapsed \.nav-group\{margin-top:22px\}/, "collapsed groups must preserve expanded-state vertical spacing");
+assert.match(css, /\.app-shell\{[^}]*transition:grid-template-columns \.28s/);
+assert.match(css, /\.nav-link\{[^}]*padding \.24s ease,gap \.24s ease/);
+assert.match(css, /body\.sidebar-collapsed \.nav-text\{max-width:0;opacity:0;visibility:hidden/);
 assert.match(css, /@media\(max-width:780px\)/);
 assert.match(css, /\.sidebar\.open\{transform:translateX\(0\)\}/);
 

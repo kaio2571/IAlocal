@@ -31,7 +31,7 @@ assert.match(html, /id="chatAppearancePanel"/);
 assert.match(html, /id="gpuPowerPanel"/);
 assert.match(html, /id="selfUpdatePanel"/);
 assert.match(html, /id="setupInstallPanel"/);
-assert.match(html, /assets\/app\.css\?v=settings-card-equal-height-0\.1\.2/);
+assert.match(html, /assets\/app\.css\?v=sidebar-alignment-motion-0\.1\.0/);
 
 assert.match(css, /\.sidebar-toggle\{[^}]*display:none/);
 assert.match(css, /@media\(max-width:780px\)\{[\s\S]*?\.sidebar-toggle\{display:inline-grid\}/);
@@ -63,7 +63,7 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const pageHtml = fs.readFileSync(path.join(root, file), "utf8");
-  const styleVersion = file === "pages/store.html" ? "store-universal-bottom-0.1.0" : "settings-card-equal-height-0.1.2";
+  const styleVersion = "sidebar-alignment-motion-0.1.0";
   assert.ok(pageHtml.includes("assets/app.css?v=" + styleVersion), file + " must use the refreshed shared stylesheet");
 }
 
