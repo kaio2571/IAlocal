@@ -459,12 +459,12 @@ class LocalExecutionTests(unittest.TestCase):
             self.assertTrue(any(item.startswith("--setenv=MPLCONFIGDIR=") for item in command))
 
     def test_targeted_patch_requires_unique_exact_matches(self):
-        source = "print('before')\\nprint('before')\\nraise ValueError('bad')\\n"
+        source = "print('before')\nprint('before')\nraise ValueError('bad')\n"
         patched = agent._apply_targeted_python_patches(source, [{
             "find": "raise ValueError('bad')",
             "replace": "print('fixed')",
         }])
-        self.assertEqual(patched, "print('before')\\nprint('before')\\nprint('fixed')\\n")
+        self.assertEqual(patched, "print('before')\nprint('before')\nprint('fixed')\n")
         self.assertIsNone(agent._apply_targeted_python_patches(source, [{
             "find": "print('before')",
             "replace": "pass",
@@ -611,7 +611,7 @@ class HttpSecurityTests(unittest.TestCase):
             secret_path.chmod(0o600)
             upstream = mock.MagicMock()
             upstream.status = 200
-            upstream.read.side_effect = [b'{"type":"audio"}\\n', b'{"type":"complete"}\\n', b""]
+            upstream.read.side_effect = [b'{"type":"audio"}\n', b'{"type":"complete"}\n', b""]
             with mock.patch.dict("os.environ", {"IALOCAL_KOKORO_CLIENT_FILE": str(secret_path)}):
                 with mock.patch.object(agent.urllib.request, "urlopen", return_value=upstream) as urlopen:
                     status, headers, body = self.request("POST", "/v1/speech", {
@@ -621,7 +621,7 @@ class HttpSecurityTests(unittest.TestCase):
                     }, {"text": "Olá, mundo!", "voice_id": "pf_dora"})
             self.assertEqual(status, 200)
             self.assertIn("application/x-ndjson", headers.get("Content-Type", ""))
-            self.assertEqual(body, b'{"type":"audio"}\\n{"type":"complete"}\\n')
+            self.assertEqual(body, b'{"type":"audio"}\n{"type":"complete"}\n')
             request = urlopen.call_args.args[0]
             self.assertEqual(request.get_header("X-ialocal-client"), "test-secret")
             upstream.close.assert_called_once()
