@@ -25,6 +25,28 @@ assert.match(installer, /settings_store\.py/);
 assert.match(installer, /Agents\/ialocal-agent\/config/);
 assert.match(installer, /chmod 0700 "\$AGENT_ROOT\/config"/);
 assert.match(agent, /\/v1\/settings\/preferences/);
+assert.match(app, /const AUTO_INVENTORY_MAX_AGE_MS = 5 \\* 60 \\* 1000/);
+assert.match(app, /function startAutomaticInventoryScan\\(payload\\)/);
+assert.match(app, /function isInventoryFresh\\(payload,now=Date\\.now\\(\\)\\)/);
+assert.match(app, /scanComputer\\(\\{automatic:true,redirectToOverview:false\\}\\)/);
+assert.match(app, /if\\(inventoryScanPromise\\)return inventoryScanPromise/);
+assert.match(agent, /def collect_inventory\\(\\)/);
+assert.match(agent, /"scope": "local-read-only"/);
+const freshnessStart = app.indexOf("function isInventoryFresh(");
+const freshnessEnd = app.indexOf("\\nasync function fetchAgentInventory", freshnessStart);
+assert.ok(freshnessStart >= 0 && freshnessEnd > freshnessStart, "the session freshness helper must exist");
+const isInventoryFresh = new Function("AUTO_INVENTORY_MAX_AGE_MS",
+  app.slice(freshnessStart, freshnessEnd) + "\\nreturn isInventoryFresh;"
+)(5 * 60 * 1000);
+const now = Date.now();
+assert.equal(isInventoryFresh({data:{},scanned_at:new Date(now - 2 * 60 * 1000).toISOString()}, now), true,
+  "a recent inventory should be reused during navigation");
+assert.equal(isInventoryFresh({data:{},scanned_at:new Date(now - 6 * 60 * 1000).toISOString()}, now), false,
+  "an inventory older than five minutes should be refreshed");
+assert.equal(isInventoryFresh(null, now), false, "a new session must trigger an automatic scan");
+assert.equal(isInventoryFresh({data:{},scanned_at:new Date(now + 60 * 1000).toISOString()}, now), false,
+  "future-dated inventory must not be treated as fresh");
+
 
 const sharedPages = [
   "index.html",
@@ -42,7 +64,7 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
-  const scriptVersion = file === "pages/store.html" ? "store-bottom-accordions-0.2.0" : "provider-icons-1.0.0";
+  const scriptVersion = "auto-inventory-scan-0.1.0";
   assert.ok(html.includes("assets/app.js?v=" + scriptVersion),
     file + " must load the updated preference integration");
 }
