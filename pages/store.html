@@ -53,10 +53,15 @@
     <button id="universalCatalogScan" class="primary" type="button">Atualizar catálogo</button>
   </div>
   <div id="universalCatalogStatus" class="page-status" role="status" aria-live="polite">Consultando o catálogo local…</div>
-  <div class="universal-catalog-limit"><label for="universalCatalogLimit">Limite desta extração (modelos)</label><input id="universalCatalogLimit" type="number" min="1" max="1000000" step="1" value="100" inputmode="numeric"><span class="note">Máximo de modelos oficiais consultados nesta execução. O catálogo anterior será substituído ao iniciar a coleta.</span></div>
-  <div class="universal-catalog-toolbar">
-    <input id="universalCatalogSearch" type="search" placeholder="Buscar nome, desenvolvedor ou descrição…" autocomplete="off">
-    <select id="universalCatalogCategory" aria-label="Filtrar categoria">
+  <div class="catalog-control-panel" aria-label="Configurações e filtros do catálogo">
+    <div class="universal-catalog-limit">
+      <div class="catalog-control-copy"><label for="universalCatalogLimit">Limite desta extração</label><span>Quantidade máxima de modelos oficiais consultados por execução.</span></div>
+      <div class="catalog-limit-input"><input id="universalCatalogLimit" type="number" min="1" max="1000000" step="1" value="100" inputmode="numeric"><span>modelos</span></div>
+      <p class="catalog-control-note">A coleta substitui o catálogo anterior ao iniciar. Os pesos dos modelos não são baixados.</p>
+    </div>
+    <div class="universal-catalog-toolbar">
+      <label class="catalog-search-control"><span>Pesquisar no catálogo</span><input id="universalCatalogSearch" type="search" placeholder="Nome, desenvolvedor ou descrição…" autocomplete="off"></label>
+      <label class="catalog-category-control"><span>Categoria</span><select id="universalCatalogCategory" aria-label="Filtrar categoria">
       <option value="">Todas as categorias</option>
       <option value="text-generation">Texto</option>
       <option value="text-embedding">Embeddings</option>
@@ -69,13 +74,14 @@
       <option value="vision">Visão computacional</option>
       <option value="multimodal">Multimodal</option>
       <option value="other">Outros</option>
-    </select>
+      </select></label>
+    </div>
   </div>
   <div id="universalCatalogList" class="model-store-grid"></div>
   <div class="universal-catalog-pagination"><span id="universalCatalogCount" class="section-meta">0 modelos</span><button id="universalCatalogMore" class="chat-refresh" type="button" hidden>Carregar mais</button></div>
   <p class="note">Requisitos de RAM e VRAM só serão exibidos quando houver evidência validada. Tamanho de arquivo publicado pela fonte não equivale a requisito de memória durante a execução.</p>
 </section>
-<section class="panel media-catalog-search"><div class="panel-heading"><div><h2>Modelos especializados</h2><p class="panel-description">Compatibilidade recalculada com a RAM e a GPU detectadas neste computador.</p></div></div><div id="mediaHardwareProfile" class="media-hardware-profile" role="status" aria-live="polite">Consultando o hardware local…</div><input id="mediaModelSearch" type="search" placeholder="Buscar modelo, família ou capacidade…" autocomplete="off"></section>
+<section class="panel media-catalog-search"><div class="panel-heading"><div><h2>Modelos especializados</h2><p class="panel-description">Compatibilidade recalculada com a RAM e a GPU detectadas neste computador.</p></div></div><div id="mediaHardwareProfile" class="media-hardware-profile" role="status" aria-live="polite">Consultando o hardware local…</div><label class="media-search-control"><span>Pesquisar modelos especializados</span><input id="mediaModelSearch" type="search" placeholder="Modelo, família ou capacidade…" autocomplete="off"></label></section>
 <section class="panel media-download-panel">
 <div class="panel-heading"><div><h2>Downloads especializados</h2><p class="panel-description">Baixe snapshots de modelos aprovados para o workspace local, sem instalar dependências de execução.</p></div><span class="section-meta">Hugging Face Hub</span></div>
 <label class="media-token-label" for="mediaDownloadToken">Token Hugging Face (opcional; necessário para repositórios gated)</label>
