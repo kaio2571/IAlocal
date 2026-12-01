@@ -2504,8 +2504,8 @@ const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("image
 const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),hardwareSummary=$("mediaHardwareProfile");
 const compatibility=window.IAlocalMediaCompatibility;
 if(!targets.tts||!targets.image||!compatibility)return;
-const savedInventory=getInventory();
-let hardwareProfile=compatibility.normalizeHardware(savedInventory&&savedInventory.mode==="agent"?savedInventory.data?.hardware:null);
+// Never classify from cached inventory: stale hardware can mislead fit badges.
+let hardwareProfile=compatibility.normalizeHardware(null);
 function updateHardwareSummary(){
 if(hardwareSummary)hardwareSummary.textContent=hardwareProfile.detected
 ?"Hardware detectado · "+compatibility.describeHardware(hardwareProfile)+" · estimativa de memória, não garantia de execução."
