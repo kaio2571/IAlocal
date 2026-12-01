@@ -570,6 +570,36 @@ def _fetch_huggingface_model_card(repo_id: str, revision: str = "main") -> tuple
     except (OSError, urllib.error.URLError, TimeoutError, ValueError):
         return None
 
+def _model_config_summary(config: Any) -> dict[str, Any]:
+    if not isinstance(config, dict):
+        return {}
+    keys = (
+        "model_type", "architectures", "hidden_size", "intermediate_size",
+        "num_hidden_layers", "num_attention_heads", "num_key_value_heads",
+        "num_kv_heads", "vocab_size", "max_position_embeddings",
+        "type_vocab_size", "torch_dtype", "hidden_act", "num_parameters",
+    )
+    return {key: config[key] for key in keys if key in config}
+
+
+def _hf_parameter_metadata(item: dict[str, Any], config: dict[str, Any]) -> tuple[int | None, str, dict[str, int]]:
+    safetensors_count, dtype_counts = _safetensors_parameter_stats(item.get("safetensors"))
+    if safetensors_count:
+        return safetensors_count, "huggingface_safetensors_parameter_count", dtype_counts
+    configured = _positive_parameter_count(config.get("num_parameters"))
+    if configured:
+        return configured, "huggingface_model_config_num_parameters", {}
+    card = item.get("cardData") if isinstance(item.get("cardData"), dict) else {}
+    for key in ("num_parameters", "parameter_count", "parameters"):
+        parsed = _positive_parameter_count(card.get(key))
+        if parsed:
+            return parsed, "huggingface_card_data", {}
+    estimated = _encoder_config_parameter_count(config)
+    if estimated:
+        return estimated, "transformer_config_formula", {}
+    return None, "unknown", {}
+
+
 def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
     repo_id = item.get("id")
     if not isinstance(repo_id, str) or "/" not in repo_id:
@@ -582,6 +612,7 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         return None
     card = item.get("cardData") if isinstance(item.get("cardData"), dict) else {}
     config = item.get("config") if isinstance(item.get("config"), dict) else {}
+    parameter_count, parameter_count_source, parameter_dtype_counts = _hf_parameter_metadata(item, config)
     siblings = item.get("siblings") if isinstance(item.get("siblings"), list) else []
     filenames = [x.get("rfilename") for x in siblings if isinstance(x, dict) and isinstance(x.get("rfilename"), str)]
     formats = []
@@ -604,7 +635,7 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         "name": repo_id.rsplit("/", 1)[-1], "namespace": namespace,
         "developer": author, "description": _clean_text(card.get("description") or item.get("description"), limit=50000),
         "category": category, "modalities": modalities, "tasks": tasks,
-        "parameter_count": str(config.get("num_parameters")) if config.get("num_parameters") else None,
+        "parameter_count": str(parameter_count) if parameter_count else None,
         "architecture": config.get("model_type"), "license": card.get("license"),
         "hardware_requirements": hardware,
         "formats": formats, "official_url": f"https://huggingface.co/{repo_id}",
@@ -618,6 +649,10 @@ def _hf_record(item: dict[str, Any]) -> dict[str, Any] | None:
         "metadata": {"pipeline_tag": item.get("pipeline_tag"), "library_name": item.get("library_name"),
                      "tags": item.get("tags", [])[:100], "sha": item.get("sha"),
                      "safetensors": item.get("safetensors"), "siblings_count": len(filenames),
+                     "model_config": _model_config_summary(config),
+                     "parameter_count_source": parameter_count_source,
+                     "parameter_dtype_counts": parameter_dtype_counts,
+                     "cpu_fallback_estimated": str(config.get("model_type") or "").casefold() in _ENCODER_MODEL_TYPES,
                      "official": True, "provider_brand": provider_brand},
     }
 
@@ -1168,7 +1203,11 @@ class UniversalModelCatalog:
             item["official"] = bool(metadata.get("official"))
             item["provider_brand"] = metadata.get("provider_brand")
             item["recommendations"] = metadata.get("model_recommendations") or {}
-            item["requirements"] = item["recommendations"]
+            item["requirements"] = dict(item["recommendations"])
+            if "cpu_fallback" not in item["requirements"] and metadata.get("cpu_fallback_estimated"):
+                item["requirements"]["cpu_fallback"] = True
+            if item.get("requirement_confidence") == "estimated":
+                item["requirements"].setdefault("backend_unverified", True)
             items.append(item)
         return {"total": total, "limit": limit, "offset": offset, "items": items}
 
