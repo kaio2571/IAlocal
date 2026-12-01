@@ -37,3 +37,5 @@ Os logotipos e avatares pertencem aos respectivos titulares. Esta documentação
 - **DeepSeek** usa exclusivamente o ativo `deepseek.webp` nos cards da própria marca.
 - **Gemma** não recebe o ícone Google/Gemini por associação empresarial; permanece sem imagem própria enquanto não houver ativo oficial confirmado.
 - Não associar ícones por semelhança visual, parentesco empresarial ou conveniência.
+
+Regra obrigatória: não associar por semelhança visual, parentesco empresarial ou conveniência. A chave da marca deve corresponder exatamente ao projeto representado pelo card.
