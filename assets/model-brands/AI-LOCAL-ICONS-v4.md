@@ -1,28 +1,32 @@
-# Proveniência dos ícones — pacote AI Local v4
+# Proveniência dos ícones — pacote atualizado ezyZip.zip
 
-Fonte: `AI-Local-Icons-Transparent-v4.zip` (SHA-256 `c1b1f24beed53ebe512ff1a4dd962a1a142ac425f6e9eca0ec5be85c4c2c41bc`). O pacote contém 36 PNGs RGBA de 1024×1024 e `README.txt`.
+Fonte: arquivo fornecido pelo usuário `ezyZip.zip` (SHA-256 `8aab8864e45f8abe1cac6fac416981cbf4c3774f70d8777a3f35835e9babfccc`). O pacote contém 36 PNGs RGBA de 1024×1024 e README.
 
 ## Regra obrigatória de associação
 
-Um ícone só pode ser aplicado a um card quando o nome de marca identificado no PNG corresponde à marca do próprio card. Não associar por semelhança, fornecedor relacionado, empresa-mãe, runtime, compatibilidade técnica ou conveniência. Não criar um card fictício apenas para consumir um ícone. Quando não houver card com a marca correspondente, o ativo permanece sem uso no catálogo até que um card legítimo seja adicionado.
+Um ícone só pode ser aplicado a um card quando o nome da marca identificado no PNG corresponde à marca do próprio card. Não associar por semelhança, fornecedor relacionado, empresa-mãe, runtime ou conveniência. Quando não houver card da mesma marca, o ativo permanece sem uso no catálogo. Cards sem correspondência usam monograma neutro.
 
-Os cards sem correspondência usam monograma neutro. Símbolos identificados como desconhecidos/não confirmados no README permanecem sem associação.
+## Ativos integrados nesta revisão
 
-## Associação ativa no catálogo desta revisão
+| Card | Marca | Arquivo de origem | Ativo local |
+|---|---|---|---|
+| Modelos Qwen | Qwen | `Qwen.png` | `qwen.webp` |
+| Qwen3-TTS 0.6B | Qwen TTS | `Qwen_tts.png` | `qwen-tts.webp` |
+| Modelos DeepSeek | DeepSeek | `10 — DeepSeek.png` | `deepseek.webp` |
+| FLUX.1 Schnell / FLUX.1 Dev | Black Forest Labs | `16_Black_Forest_Labs.png` | `black-forest-labs.webp` (já existente) |
 
-| Card | Marca do card | Ativo | Fonte ZIP | Estado |
-|---|---|---|---|---|
-| FLUX.1 Schnell / FLUX.1 Dev | Black Forest Labs | `black-forest-labs.webp` | `16_Black_Forest_Labs.png` | Correspondência direta |
+Os três novos ativos foram convertidos para WebP transparente de 64×64 para uso nos cards; o conteúdo visual é derivado dos PNGs fornecidos. Qwen e Qwen TTS possuem chaves distintas para evitar que o símbolo de uma família seja reutilizado na outra.
 
-## Associações deliberadamente não realizadas
+## Ativos sem card correspondente nesta revisão
 
-- `02_Google_Gemini.png` não é aplicado a Gemma: Gemini e Gemma são nomes de produtos/famílias diferentes.
-- OpenAI, Anthropic/Claude, NVIDIA, Microsoft Copilot, Suno, Midjourney, Firefly, Cursor, Runway, MiniMax, ACE-Step, ElevenLabs, Docker, Hugging Face e AMD Radeon não possuem cards com essas marcas nos catálogos atuais desta revisão.
-- Qwen, Llama, DeepSeek, Nomic, Piper, eSpeak NG, Kokoro, Coqui, F5-TTS, GPT-SoVITS, CosyVoice, Fish Audio, Stability AI, PixArt e Playground possuem cards, mas não há no pacote um PNG identificado com o nome exato dessas marcas.
-- Arquivos com identidade não confirmada — `05`, `07`, `08`, `09`, `10`, `18`, `19`, `20`, `21`, `24`, `27`, `28`, `29`, `30`, `31`, `34` e `35` — não são associados.
+OpenAI, Google Gemini, Anthropic/Claude, NVIDIA, Microsoft Copilot, Meta AI, Suno, Midjourney, Pika, Firefly, Cursor, Runway, BRIA, Udio, MiniMax, ACE-Step, ElevenLabs, AssemblyAI, Hugging Face, Docker, AMD Radeon, Ollama, ComfyUI, AUTOMATIC1111, PyTorch e Gradio permanecem sem associação quando não existe card da mesma marca/ferramenta nos catálogos de modelos atuais.
+
+Piper, eSpeak NG, Kokoro, Coqui, F5-TTS, GPT-SoVITS, CosyVoice, Fish Audio, Gemma, Llama, Nomic, Stability AI, PixArt e Playground também não recebem ícones de marcas diferentes.
 
 ## Renderização e fallback
 
-Os renderizadores usam somente ativos locais explicitamente mapeados. Quando não há correspondência, o card exibe iniciais neutras; falha ao carregar a imagem local também aciona fallback textual. Não há requisições remotas para logos.
+Os cards de modelos gerais e de mídia usam o mesmo renderizador de identidade visual. Ativos locais são carregados por chave exata; falhas de carregamento retornam ao monograma. Não há busca remota de logos.
 
-O ZIP não declara licença específica para as marcas; não atribuir GPL-3.0 ou outra licença de software aos logotipos. As marcas pertencem aos respectivos titulares.
+## Integridade e licenças
+
+Os arquivos-fonte PNG não são alterados no pacote original. Os WebPs integrados são derivados locais otimizados. O ZIP não declara licença específica para as marcas; não atribuir GPL-3.0 ou outra licença de software aos logotipos. As marcas pertencem aos respectivos titulares.

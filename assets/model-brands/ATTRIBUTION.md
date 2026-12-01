@@ -1,9 +1,12 @@
 # Atribuição dos ícones do catálogo
 
-Os cards exibem somente imagens locais do pacote `AI-Local-Icons-Transparent-v4.zip` cuja marca identificada corresponde exatamente à marca do card.
+Os cards exibem somente ativos locais cuja identidade corresponde à marca do próprio card.
 
-- **Black Forest Labs / FLUX:** `black-forest-labs.webp`, derivado de `16_Black_Forest_Labs.png`.
+- **Qwen:** `qwen.webp`, derivado de `Qwen.png` do pacote atualizado fornecido pelo usuário.
+- **Qwen TTS:** `qwen-tts.webp`, derivado de `Qwen_tts.png`; chave separada para não confundir com o ícone geral Qwen.
+- **DeepSeek:** `deepseek.webp`, derivado de `10 — DeepSeek.png`.
+- **Black Forest Labs / FLUX:** `black-forest-labs.webp`, derivado do ativo Black Forest Labs do pacote anterior.
 
-O ícone Google Gemini não é aplicado ao card Gemma: são nomes de marcas/famílias diferentes. Os demais PNGs identificados permanecem sem uso enquanto não existir card da mesma marca. Símbolos não confirmados nunca são associados.
+Os demais ativos permanecem sem uso até que exista um card correspondente à mesma marca. Não associar por semelhança, parentesco empresarial ou conveniência.
 
-As marcas pertencem aos titulares. O ZIP não declara licença específica dos logotipos; este documento não lhes atribui GPL-3.0 nem outra licença de software. Uso identificativo, sem indicação de patrocínio ou afiliação.
+As marcas pertencem aos respectivos titulares. O pacote não declara licença específica dos logotipos; este documento não lhes atribui GPL-3.0 nem outra licença de software. Uso identificativo, sem indicação de patrocínio ou afiliação.

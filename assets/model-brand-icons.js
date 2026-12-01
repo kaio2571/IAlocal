@@ -9,6 +9,9 @@
 
   // Keys are exact catalog brand identifiers; never map a neighboring or parent brand.
   const localAssets = {
+    qwen: new URL("./model-brands/qwen.webp", scriptUrl).href,
+    "qwen-tts": new URL("./model-brands/qwen-tts.webp", scriptUrl).href,
+    deepseek: new URL("./model-brands/deepseek.webp", scriptUrl).href,
     bfl: new URL("./model-brands/black-forest-labs.webp", scriptUrl).href
   };
 
