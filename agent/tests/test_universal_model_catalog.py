@@ -108,7 +108,7 @@ class CatalogRecordTests(unittest.TestCase):
             catalog._next_link('<https://attacker.invalid/api/models?cursor=x>; rel="next"')
 
     def test_huggingface_unknown_task_is_not_misclassified_as_text(self):
-        record = catalog._hf_record({"id": "Qwen/Unknown", "pipeline_tag": "tabular-classification"})
+        record = catalog._hf_record({"id": "Qwen/Unknown", "author": "Qwen", "pipeline_tag": "tabular-classification"})
         self.assertEqual(record["category"], "other")
         self.assertEqual(record["modalities"], ["unknown"])
 
@@ -134,7 +134,7 @@ class CatalogRecordTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
             record = catalog._hf_record({
-                "id": "Qwen/Idempotent", "pipeline_tag": "text-generation",
+                "id": "Qwen/Idempotent", "author": "Qwen", "pipeline_tag": "text-generation",
                 "cardData": {"description": "Test", "license": "mit"},
             })
             with db.connect() as conn:
@@ -165,8 +165,8 @@ class CatalogRecordTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
             pages = [
-                [{"id": "Qwen/A", "pipeline_tag": "text-generation"}],
-                [{"id": "Qwen/B", "pipeline_tag": "text-to-speech"}],
+                [{"id": "Qwen/A", "author": "Qwen", "pipeline_tag": "text-generation"}],
+                [{"id": "Qwen/B", "author": "Qwen", "pipeline_tag": "text-to-speech"}],
                 [],
             ]
             requested = []
@@ -298,7 +298,7 @@ class CatalogRecordTests(unittest.TestCase):
     def test_list_models_validates_pagination_and_filters(self):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
-            record = catalog._hf_record({"id": "Qwen/FilterMe", "pipeline_tag": "text-generation"})
+            record = catalog._hf_record({"id": "Qwen/FilterMe", "author": "Qwen", "pipeline_tag": "text-generation"})
             with db.connect() as conn:
                 db._upsert(conn, record)
             result = db.list_models(query="FilterMe", category="text-generation", limit=10)
