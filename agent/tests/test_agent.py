@@ -595,6 +595,29 @@ class HttpSecurityTests(unittest.TestCase):
         connection.close()
         return result
 
+    def test_hardware_endpoint_returns_fresh_cpu_ram_gpu_snapshot_without_full_inventory(self):
+        expected = {
+            "generated_at": "2026-12-01T12:00:00+00:00",
+            "hardware": {"cpu": {"name": "CPU test"}, "memory": {"total_bytes": 16},
+                         "gpus": [{"name": "GPU test", "vram_free_bytes": 8}]},
+            "scope": "local-read-only",
+        }
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "collect_hardware_snapshot", return_value=expected) as collect, \\
+             mock.patch.object(agent, "collect_inventory", side_effect=AssertionError("full inventory must not run")):
+            status, _, body = self.request("GET", "/v1/hardware", headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        collect.assert_called_once_with()
+
+    def test_hardware_endpoint_rejects_missing_client_header(self):
+        status, _, body = self.request("GET", "/v1/hardware", {
+            "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+        })
+        self.assertEqual(status, 403)
+        self.assertIn(b"client_header_required", body)
+
     def test_media_download_route_uses_allowlisted_local_manager(self):
         expected = {
             "job_id": "a" * 32, "category": "tts", "model_id": "kokoro-82m",
@@ -1135,6 +1158,37 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
             self.assertEqual(cap.read_text(), "160000000")
             self.assertEqual(result["requested_percent"], 80)
             self.assertEqual(result["applied_watts"], 160.0)
+
+
+class HardwareSnapshotTests(unittest.TestCase):
+    def test_hardware_snapshot_is_fresh_and_does_not_scan_storage_or_models(self):
+        expected_cpu = {"name": "CPU test", "logical_threads": 12, "architecture": "x86_64"}
+        expected_memory = {"total_bytes": 16, "available_bytes": 8}
+        expected_gpus = [{"name": "GPU test", "vendor": "AMD", "vram_bytes": 8}]
+        with mock.patch.object(agent, "_cpu_info", return_value=expected_cpu), \\
+             mock.patch.object(agent, "_memory_info", return_value=expected_memory), \\
+             mock.patch.object(agent, "_gpu_info", return_value=expected_gpus), \\
+             mock.patch.object(agent, "_disk_info", side_effect=AssertionError("disk scan must not run")), \\
+             mock.patch.object(agent, "_other_model_files", side_effect=AssertionError("model scan must not run")), \\
+             mock.patch.object(agent, "_huggingface_models", side_effect=AssertionError("cache scan must not run")):
+            result = agent.collect_hardware_snapshot()
+        self.assertEqual(result["hardware"]["cpu"], expected_cpu)
+        self.assertEqual(result["hardware"]["memory"], expected_memory)
+        self.assertEqual(result["hardware"]["gpus"], expected_gpus)
+        self.assertIn("T", result["generated_at"])
+        self.assertEqual(result["scope"], "local-read-only")
+
+    def test_nvidia_gpu_snapshot_reports_total_used_free_and_utilization(self):
+        output = "NVIDIA Test, 8192, 4096, 4096, 73"
+        def fake_run(command, timeout=3.0):
+            return output if command and command[0] == "nvidia-smi" else ""
+        with mock.patch.object(agent, "_run", side_effect=fake_run):
+            result = agent._gpu_info()
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["vram_bytes"], 8192 * 1024 * 1024)
+        self.assertEqual(result[0]["vram_used_bytes"], 4096 * 1024 * 1024)
+        self.assertEqual(result[0]["vram_free_bytes"], 4096 * 1024 * 1024)
+        self.assertEqual(result[0]["utilization_percent"], 73.0)
 
 
 if __name__ == "__main__":
