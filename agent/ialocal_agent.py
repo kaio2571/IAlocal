@@ -2103,7 +2103,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self.end_headers()
 
                 def emit_pull(event: dict[str, Any]) -> None:
-                    line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\\n"
+                    line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
                     self.wfile.write(line)
                     self.wfile.flush()
 
