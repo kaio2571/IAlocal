@@ -131,12 +131,154 @@ const SETUP_STATUS_URL = "http://127.0.0.1:47653/v1/setup/status";
 const GPU_POWER_URL = "http://127.0.0.1:47653/v1/settings/gpu";
 const CHAT_THINK_KEY = "ialocal.chat.think";
 const CHAT_FONT_SIZE_KEY = "ialocal.chat.font-size";
+const SIDEBAR_PIN_KEY = "ialocal.sidebar.pinned-open.v1";
+const LOCAL_SETTINGS_URL = "http://127.0.0.1:47653/v1/settings/preferences";
+const LOCAL_SETTINGS_PENDING_KEY = "ialocal.settings.pending.v1";
 const DEFAULT_CHAT_FONT_SIZE = 13;
-function getChatFontSize(){
+const DEFAULT_LOCAL_SETTINGS = Object.freeze({
+  chat_font_size: DEFAULT_CHAT_FONT_SIZE,
+  chat_think_enabled: false,
+  sidebar_pinned_open: false
+});
+let localSettings = {...DEFAULT_LOCAL_SETTINGS};
+let localSettingsLoaded = false;
+let localSettingsAvailable = false;
+let localSettingsWriteQueue = Promise.resolve();
+
+function readLegacyLocalSettings(){
+  const settings={...DEFAULT_LOCAL_SETTINGS};
   try{
-    const saved=Number(localStorage.getItem(CHAT_FONT_SIZE_KEY));
-    return Number.isFinite(saved)&&saved>=12&&saved<=20?saved:DEFAULT_CHAT_FONT_SIZE;
-  }catch{return DEFAULT_CHAT_FONT_SIZE;}
+    const font=Number(localStorage.getItem(CHAT_FONT_SIZE_KEY));
+    if(Number.isInteger(font)&&font>=12&&font<=20)settings.chat_font_size=font;
+  }catch{}
+  try{
+    const think=localStorage.getItem(CHAT_THINK_KEY);
+    if(think==="true"||think==="false")settings.chat_think_enabled=think==="true";
+  }catch{}
+  try{
+    settings.sidebar_pinned_open=localStorage.getItem(SIDEBAR_PIN_KEY)==="1";
+  }catch{}
+  return settings;
+}
+function readPendingLocalSettings(){
+  try{
+    const parsed=JSON.parse(localStorage.getItem(LOCAL_SETTINGS_PENDING_KEY)||"{}");
+    if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};
+    const pending={};
+    if(Number.isInteger(parsed.chat_font_size)&&parsed.chat_font_size>=12&&parsed.chat_font_size<=20)pending.chat_font_size=parsed.chat_font_size;
+    if(typeof parsed.chat_think_enabled==="boolean")pending.chat_think_enabled=parsed.chat_think_enabled;
+    if(typeof parsed.sidebar_pinned_open==="boolean")pending.sidebar_pinned_open=parsed.sidebar_pinned_open;
+    return pending;
+  }catch{return {};}
+}
+function writePendingLocalSettings(settings){
+  try{
+    if(settings&&Object.keys(settings).length)localStorage.setItem(LOCAL_SETTINGS_PENDING_KEY,JSON.stringify(settings));
+    else localStorage.removeItem(LOCAL_SETTINGS_PENDING_KEY);
+  }catch{}
+}
+function syncLegacyLocalSettings(settings){
+  try{localStorage.setItem(CHAT_FONT_SIZE_KEY,String(settings.chat_font_size));}catch{}
+  try{localStorage.setItem(CHAT_THINK_KEY,String(settings.chat_think_enabled));}catch{}
+  try{localStorage.setItem(SIDEBAR_PIN_KEY,settings.sidebar_pinned_open?"1":"0");}catch{}
+}
+function setLocalSettingsStatus(message,available=false){
+  const target=$("settingsPersistenceStatus");
+  if(!target)return;
+  target.textContent=message;
+  target.dataset.state=available?"saved":"fallback";
+}
+async function requestLocalSettings(method="GET",payload=null){
+  const controller=new AbortController();
+  const timeout=window.setTimeout(()=>controller.abort(),2000);
+  try{
+    const options={
+      method,mode:"cors",credentials:"omit",cache:"no-store",signal:controller.signal,
+      headers:{"X-IAlocal-Client":"web-v1"},
+      targetAddressSpace:"loopback"
+    };
+    if(payload){
+      options.headers["Content-Type"]="application/json";
+      options.body=JSON.stringify(payload);
+    }
+    const response=await fetch(LOCAL_SETTINGS_URL,options);
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+    if(!data||typeof data.settings!=="object")throw new Error("invalid_local_settings_response");
+    return data;
+  }finally{window.clearTimeout(timeout);}
+}
+async function loadLocalSettings(){
+  const legacy=readLegacyLocalSettings();
+  const pending=readPendingLocalSettings();
+  let serverSettings=null;
+  try{
+    let data=await requestLocalSettings("GET");
+    serverSettings=data.settings;
+    let migrated=false;
+    if(!data.exists||data.recovered){
+      data=await requestLocalSettings("POST",{...legacy,...pending});
+      migrated=true;
+    }else if(Object.keys(pending).length){
+      data=await requestLocalSettings("POST",pending);
+    }
+    localSettings={...DEFAULT_LOCAL_SETTINGS,...data.settings};
+    localSettingsLoaded=true;
+    localSettingsAvailable=true;
+    writePendingLocalSettings({});
+    syncLegacyLocalSettings(localSettings);
+    applyChatFontSize(localSettings.chat_font_size);
+    const directory=data.config_directory||"pasta de configuração do IAlocal";
+    setLocalSettingsStatus(
+      (migrated?"Preferências migradas e salvas no computador: ":"Configurações salvas neste computador: ")+directory,
+      true
+    );
+  }catch(error){
+    localSettings={...DEFAULT_LOCAL_SETTINGS,...(serverSettings||legacy),...pending};
+    localSettingsLoaded=true;
+    localSettingsAvailable=false;
+    syncLegacyLocalSettings(localSettings);
+    applyChatFontSize(localSettings.chat_font_size);
+    setLocalSettingsStatus(
+      "Agente local indisponível. As alterações ficam temporariamente neste navegador e serão sincronizadas quando o Agent estiver conectado.",
+      false
+    );
+  }
+}
+function saveLocalPreference(key,value){
+  if(!Object.prototype.hasOwnProperty.call(DEFAULT_LOCAL_SETTINGS,key))return;
+  if(key==="chat_font_size"&&(!Number.isInteger(value)||value<12||value>20))return;
+  if((key==="chat_think_enabled"||key==="sidebar_pinned_open")&&typeof value!=="boolean")return;
+  localSettings={...localSettings,[key]:value};
+  localSettingsLoaded=true;
+  syncLegacyLocalSettings(localSettings);
+  const pending=readPendingLocalSettings();
+  pending[key]=value;
+  writePendingLocalSettings(pending);
+  if(!localSettingsAvailable)return;
+  localSettingsWriteQueue=localSettingsWriteQueue.catch(()=>{}).then(async()=>{
+    if(!localSettingsAvailable)return;
+    const patch=readPendingLocalSettings();
+    if(!Object.keys(patch).length)return;
+    try{
+      const data=await requestLocalSettings("POST",patch);
+      localSettings={...localSettings,...data.settings};
+      const stillPending=readPendingLocalSettings();
+      for(const [pendingKey,pendingValue] of Object.entries(patch)){
+        if(stillPending[pendingKey]===pendingValue)delete stillPending[pendingKey];
+      }
+      writePendingLocalSettings(stillPending);
+      syncLegacyLocalSettings(localSettings);
+      setLocalSettingsStatus("Configurações salvas neste computador: "+(data.config_directory||"pasta de configuração do IAlocal"),true);
+    }catch(error){
+      localSettingsAvailable=false;
+      setLocalSettingsStatus("Não foi possível gravar no computador. A alteração ficou pendente neste navegador e será sincronizada quando o Agent voltar.",false);
+    }
+  });
+}
+function getChatFontSize(){
+  if(localSettingsLoaded)return localSettings.chat_font_size;
+  return readLegacyLocalSettings().chat_font_size;
 }
 function applyChatFontSize(value=getChatFontSize()){
   const size=Math.min(20,Math.max(12,Number(value)||DEFAULT_CHAT_FONT_SIZE));
@@ -144,10 +286,15 @@ function applyChatFontSize(value=getChatFontSize()){
   return size;
 }
 window.addEventListener("storage",event=>{
-  if(event.key===CHAT_FONT_SIZE_KEY)applyChatFontSize();
+  if(event.key===CHAT_FONT_SIZE_KEY){
+    const font=Number(event.newValue);
+    if(Number.isInteger(font)&&font>=12&&font<=20){
+      localSettings.chat_font_size=font;
+      applyChatFontSize(font);
+    }
+  }
 });
 const RUNTIME_ACTION_URL = "http://127.0.0.1:47653/v1/runtime";
-const SIDEBAR_PIN_KEY = "ialocal.sidebar.pinned-open.v1";
 const API_CHECKS = [
   {name:"Ollama",base:"http://127.0.0.1:11434",endpoint:"/api/tags",parse:data=>(data.models||[]).map(m=>({name:m.name||m.model||"Modelo sem nome"}))},
   {name:"LM Studio",base:"http://127.0.0.1:1234",endpoint:"/v1/models",parse:data=>(data.data||[]).map(m=>({name:m.id||"Modelo sem nome"}))},
@@ -253,7 +400,7 @@ function setupSidebar(){
   if(!toggle||!sidebar||!backdrop)return;
   function mobile(){return window.matchMedia("(max-width: 780px)").matches;}
   let pinnedExpanded=false;
-  try{pinnedExpanded=localStorage.getItem(SIDEBAR_PIN_KEY)==="1";}catch{}
+  pinnedExpanded=Boolean(localSettings.sidebar_pinned_open);
   let pointerInside=false,focusInside=false,keyboardNavigation=false;
   function isExpanded(){return pinnedExpanded||pointerInside||focusInside;}
   function syncDesktopSidebar(){
@@ -293,7 +440,7 @@ function setupSidebar(){
     }else{
       pinnedExpanded=!isExpanded();
       pointerInside=false;focusInside=false;
-      try{localStorage.setItem(SIDEBAR_PIN_KEY,pinnedExpanded?"1":"0");}catch{}
+      saveLocalPreference("sidebar_pinned_open",pinnedExpanded);
       syncDesktopSidebar();
     }
   });
@@ -1350,7 +1497,7 @@ function setupChat(){
   if(chatHistoryTrigger)chatHistoryTrigger.addEventListener("click",showHistoryView);
   if(historySearch)historySearch.addEventListener("input",renderChatHistory);
   let thinkEnabled=false;
-  try{thinkEnabled=localStorage.getItem(CHAT_THINK_KEY)==="true";}catch{}
+  thinkEnabled=Boolean(localSettings.chat_think_enabled);
   function updateThinkToggle(){
     if(!thinkToggle)return;
     thinkToggle.classList.toggle("is-active",thinkEnabled);
@@ -1363,7 +1510,7 @@ function setupChat(){
     updateThinkToggle();
     thinkToggle.addEventListener("click",()=>{
       thinkEnabled=!thinkEnabled;
-      try{localStorage.setItem(CHAT_THINK_KEY,String(thinkEnabled));}catch{}
+      saveLocalPreference("chat_think_enabled",thinkEnabled);
       updateThinkToggle();
       setNotice(thinkEnabled?"Modo Think ativado para as próximas mensagens.":"Modo Think desativado para respostas mais diretas.");
     });
@@ -2218,7 +2365,7 @@ function setupSetupPage(){
   function updateChatFontSize(){
     if(!chatFontSizeRange)return;
     const size=applyChatFontSize(chatFontSizeRange.value);
-    try{localStorage.setItem(CHAT_FONT_SIZE_KEY,String(size));}catch{}
+    saveLocalPreference("chat_font_size",size);
     if(chatFontSizeValue)chatFontSizeValue.textContent=size+" px";
   }
   if(chatFontSizeRange){
@@ -3083,7 +3230,8 @@ function setupLibrary(){
   load();
 }
 
-function initialize(){
+async function initialize(){
+  await loadLocalSettings();
   applyChatFontSize();
   renderNavigationIcons();
   const title=titles[page]||titles.home;
