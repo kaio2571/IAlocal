@@ -16,9 +16,9 @@ assert.match(app, /function groupInventoryModels\(/);
 assert.match(app, /Origem: /);
 assert.match(app, /ollama_model_download_in_progress/);
 const groupStart = app.indexOf("function groupInventoryModels(models){");
-const groupEnd = app.indexOf("\\nfunction renderModels(data){", groupStart);
+const groupEnd = app.indexOf("\nfunction renderModels(data){", groupStart);
 assert.ok(groupStart >= 0 && groupEnd > groupStart, "logical model grouping helper must be present");
-const groupInventoryModels = new Function(app.slice(groupStart, groupEnd) + "\\nreturn groupInventoryModels;")();
+const groupInventoryModels = new Function(app.slice(groupStart, groupEnd) + "\nreturn groupInventoryModels;")();
 const groupedArtifacts = groupInventoryModels([
   {name:"pytorch_model.fp16.bin",source:"model-file",relative_path:"Downloads/Image/stable-diffusion-1-5/text_encoder/pytorch_model.fp16.bin",path:"/AI/Models/Downloads/Image/stable-diffusion-1-5/text_encoder/pytorch_model.fp16.bin",size_bytes:100},
   {name:"diffusion_pytorch_model.fp16.bin",source:"model-file",relative_path:"Downloads/Image/stable-diffusion-1-5/unet/diffusion_pytorch_model.fp16.bin",path:"/AI/Models/Downloads/Image/stable-diffusion-1-5/unet/diffusion_pytorch_model.fp16.bin",size_bytes:200}
