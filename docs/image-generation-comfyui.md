@@ -27,6 +27,18 @@ Todas as rotas usam a validação de host, Origin e `X-IAlocal-Client` já aplic
 
 O adaptador valida prompt, checkpoint, dimensões múltiplas de 64 (256–1536), steps (1–50), CFG (1–20), seed e nomes de arquivos. Só aceita checkpoint que o próprio ComfyUI anuncia pela rota `/models/checkpoints`. Imagens retornadas são limitadas a 20 MiB e apenas ao tipo `output`.
 
+## Contrato upstream e licenciamento
+
+Esta primeira implementação usa a API HTTP nativa do servidor ComfyUI (`/prompt`, `/history`, `/models/{folder}`, `/system_stats` e `/view`). A documentação oficial esclarece que `/prompt` e `/history` são rotas usadas pela interface do servidor e não oferecem a mesma garantia de compatibilidade do Comfy API v2. O adaptador está isolado em um módulo para permitir a migração sem acoplar o restante do IAlocal a essas rotas.
+
+- Rotas do servidor: https://docs.comfy.org/development/comfyui-server/comms_routes
+- Decisão de API v2 e compatibilidade: https://docs.comfy.org/development/api-development/sdks-design
+- Código upstream e licença GPL-3.0: https://github.com/Comfy-Org/ComfyUI
+
+O IAlocal não incorpora código-fonte do ComfyUI nesta alteração; ele consome a API local. O ComfyUI deve ser instalado separadamente sob os termos de sua licença GPL-3.0. Os pesos, workflows e custom nodes mantêm licenças próprias, independentes da licença do ComfyUI.
+
+**Evolução planejada:** avaliar o Comfy API v2 com o proxy local oficial e implementar a ponte de modelos entre `Models/Downloads/Image` e os diretórios configurados pelo ComfyUI. Essa ponte deverá preservar os snapshots originais, evitar sobrescritas e registrar a origem/hash de cada modelo. Não se deve declarar os downloads atuais como executáveis até essa integração ser testada.
+
 ## Limitações explícitas
 
 1. O ComfyUI precisa ser instalado e iniciado separadamente pelo usuário. Esta alteração não baixa nem executa código do ComfyUI.
