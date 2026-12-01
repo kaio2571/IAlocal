@@ -77,10 +77,12 @@ for (const invented of [
     invented + " must not be a hand-drawn placeholder");
 }
 const brandLoader = fs.readFileSync(path.join(root, "assets", "model-brand-icons.js"), "utf8");
-assert.ok(brandLoader.includes("https://raw.githubusercontent.com/coqui-ai/TTS/dev/images/coqui-log-green-TTS.png"),
-  "Coqui must use its upstream logo asset");
-assert.ok(brandLoader.includes("https://cdn-avatars.huggingface.co/"),
-  "Fish Audio must use its official organization avatar");
+assert.ok(brandLoader.includes('coqui: new URL("./provider-icons/icons/coqui-color.svg", scriptUrl).href'),
+  "Coqui must use its exact local Roadmap SVG");
+assert.ok(brandLoader.includes('fishaudio: new URL("./provider-icons/icons/fishaudio.svg", scriptUrl).href'),
+  "Fish Audio must use its exact local Roadmap SVG");
+assert.ok(!brandLoader.includes("https://"),
+  "provider card logos must not depend on external image hosts");
 
 const gib = 1024 ** 3;
 const amdHost = compatibility.normalizeHardware({
