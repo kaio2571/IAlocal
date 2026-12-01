@@ -96,7 +96,7 @@ MEDIA_MODELS: dict[str, dict[str, dict[str, Any]]] = {
         "dreamshaper-8-lcm": {
             "name": "DreamShaper 8 LCM", "repo_id": "Lykon/dreamshaper-8-lcm",
             "allow_patterns": ["DreamShaper8_LCM.safetensors"],
-            "license": "CreativeML Open RAIL-M", "source": "https://huggingface.co/Lykon/dreamshaper-8-lcm",
+            "license": "Other (verificar model card)", "source": "https://huggingface.co/Lykon/dreamshaper-8-lcm",
             "note": "Checkpoint LCM SafeTensors (2,13 GB). Requer executor compatível com Stable Diffusion 1.5/LCM.",
         },
         "realistic-vision-v6": {
@@ -227,7 +227,7 @@ class MediaDownloadManager:
         self.jobs_dir = self.root / "Catalog" / "media-downloads"
 
     @staticmethod
-    def catalog() -> dict[str, dict[str, dict[str, str]]]:
+    def catalog() -> dict[str, dict[str, dict[str, Any]]]:
         return MEDIA_MODELS
 
     def _definition(self, category: str, model_id: str) -> dict[str, Any]:
