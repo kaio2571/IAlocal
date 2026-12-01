@@ -114,6 +114,19 @@ class CatalogRecordTests(unittest.TestCase):
             self.assertIsNone(requirement["ram_min_gb"])
             self.assertIsNone(requirement["vram_min_gb"])
 
+    def test_orphaned_running_job_is_marked_interrupted_after_restart(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(catalog.SCAN_STATE, {"running": False, "job_id": None}):
+            db = catalog.UniversalModelCatalog(temp)
+            job_id = "a" * 32
+            with db.connect() as conn:
+                conn.execute(
+                    "INSERT INTO scan_jobs(job_id,started_at,status,sources_json,max_records) VALUES(?,?,'running','[]',0)",
+                    (job_id, catalog.utcnow()))
+            status = db.status()
+            self.assertIsNone(status["active_job"])
+            self.assertEqual(status["last_job"]["status"], "interrupted")
+            self.assertEqual(status["last_job"]["error"], "process_restarted")
+
     def test_requirements_schema_includes_cpu_gpu_and_os_fields(self):
         with tempfile.TemporaryDirectory() as temp:
             db = catalog.UniversalModelCatalog(temp)
