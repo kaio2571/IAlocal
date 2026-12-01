@@ -232,12 +232,3 @@ Configuração do serviço do Agent:
 A interface não inicia síntese automaticamente: cada resposta textual do assistente recebe um controle **Ouvir**. O usuário pode interromper a reprodução; chunks de uma geração cancelada são descartados no navegador. A síntese é feita sob demanda e não persiste áudio no histórico.
 
 O serviço Kokoro permanece independente. O Agent deve ser reiniciado após configurar `IALOCAL_KOKORO_CLIENT_FILE` para carregar a variável de ambiente.
-
-
-## Roteamento de edições contextuais de artefatos — 0.18.1
-
-Pedidos de alteração que se referem a um arquivo previamente gerado na conversa devem seguir o endpoint estruturado `/v1/chat/files/stream`, e não o endpoint de resposta textual. O classificador do chat reconhece pronomes e contrações comuns em português (por exemplo, "adicione um menu nele", "mude isso nesse arquivo") quando existe um artefato anterior no histórico.
-
-O prompt de geração também instrui o modelo a tratar o conteúdo anterior como fonte da verdade, preservar partes não relacionadas e devolver o arquivo completo atualizado. A resposta continua sujeita ao JSON Schema e à validação de artefatos já existentes; uma declaração textual do modelo não substitui um arquivo validado.
-
-A cobertura inclui testes de regressão do roteamento contextual. A validação estática do agente não equivale a teste funcional do projeto gerado; a execução e inspeção visual continuam sendo verificações separadas.

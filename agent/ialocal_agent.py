@@ -600,11 +600,7 @@ def ollama_chat_files(
         "resumo, pseudocódigo, reticências ou placeholder. Nunca diga que o código está acima/abaixo: inclua-o "
         "integralmente em content. Para calculadoras, jogos e ferramentas web pequenas, prefira um único HTML "
         "autônomo com CSS e JavaScript embutidos, salvo quando o usuário pedir múltiplos arquivos. "
-        "Para projetos maiores, retorne um item por arquivo e inclua todos os arquivos necessários. "
-        "Quando a conversa incluir arquivos anteriores, use o conteúdo desses arquivos como fonte da verdade: "
-        "aplique a alteração solicitada sobre eles, preserve funcionalidades e trechos não relacionados, "
-        "e devolva o conteúdo completo e atualizado de cada arquivo alterado. Não responda apenas com resumo, "
-        "instruções, diff ou afirmação de que a alteração foi feita."
+        "Para projetos maiores, retorne um item por arquivo e inclua todos os arquivos necessários."
     )
     normalized_messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
     total_bytes = 0
