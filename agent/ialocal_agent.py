@@ -284,12 +284,14 @@ def collect_storage_overview() -> dict[str, Any]:
     for root, metadata in _storage_mount_roots(disks):
         try:
             usage = shutil.disk_usage(root)
+            stat = os.statvfs(root)
+            available = max(0, int(stat.f_bavail * stat.f_frsize))
             volumes.append({
                 "mountpoint": str(root), "disk_name": metadata["disk_name"],
                 "disk_model": metadata["disk_model"], "partition_name": metadata["partition_name"],
                 "filesystem": metadata["filesystem"], "total_bytes": usage.total,
                 "used_bytes": usage.used, "free_bytes": usage.free,
-                "available_bytes": getattr(usage, "free", 0),
+                "available_bytes": available,
             })
         except OSError:
             continue
@@ -303,14 +305,22 @@ def browse_storage_directory(requested_path: str, limit: int = 250) -> dict[str,
     """List metadata under a currently mounted block volume; never follows symlinks or reads file contents."""
     if not isinstance(requested_path, str) or not requested_path.startswith("/") or len(requested_path) > 4096:
         raise ValueError("invalid_storage_path")
-    try:
-        requested = Path(requested_path).resolve(strict=True)
-    except (OSError, RuntimeError):
-        raise FileNotFoundError("storage_path_not_found")
+    raw_path = Path(os.path.abspath(requested_path))
     roots = _storage_mount_roots()
-    allowed_root = next((root for root, _ in roots if requested == root or root in requested.parents), None)
+    allowed_root = next((root for root, _ in roots if raw_path == root or root in raw_path.parents), None)
     if allowed_root is None:
         raise PermissionError("storage_path_outside_mounted_volume")
+    cursor = raw_path
+    while cursor != allowed_root:
+        if cursor.is_symlink():
+            raise PermissionError("storage_symlink_not_followed")
+        cursor = cursor.parent
+    try:
+        requested = raw_path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise FileNotFoundError("storage_path_not_found")
+    if requested != raw_path:
+        raise PermissionError("storage_symlink_not_followed")
     if not requested.is_dir():
         raise NotADirectoryError("storage_path_not_directory")
     try:
