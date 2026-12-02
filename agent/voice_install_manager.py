@@ -556,24 +556,31 @@ class VoiceInstallManager:
         _command(["git", "-C", str(source), "submodule", "update", "--init", "--recursive", "--depth", "1"], timeout=600)
         fingerprint_input = {
             "adapter": "kokoro.cpp", "commit": KOKORO_COMMIT, "hardware": _cpu_identity(),
-            "vulkan_compiled": bool(vulkan), "compiler": compiler,
+            "vulkan_candidate_available": bool(vulkan), "compiler": compiler,
             "license_notice": KOKORO_LICENSE_NOTICE,
         }
         fingerprint = hashlib.sha256(json.dumps(fingerprint_input, sort_keys=True).encode()).hexdigest()[:24]
         runtime_dir = self.runtime_root / "kokoro.cpp" / fingerprint
-        build = runtime_dir / "build"
-        executable = build / "kokoro-cli"
-        library = build / "libkokoro.so"
         manifest_path = runtime_dir / "runtime.json"
         valid = False
         runtime_manifest: dict[str, Any] = {}
-        if executable.is_file() and library.is_file() and manifest_path.is_file():
+        build = runtime_dir / "build-cpu"
+        if manifest_path.is_file():
             try:
                 runtime_manifest = _read_json(manifest_path)
-                valid = runtime_manifest.get("fingerprint") == fingerprint
+                variant = runtime_manifest.get("build_variant")
+                if variant in {"build-cpu", "build-vulkan"}:
+                    build = runtime_dir / variant
+                    valid = (
+                        runtime_manifest.get("fingerprint") == fingerprint
+                        and (build / "kokoro-cli").is_file()
+                        and (build / "libkokoro.so").is_file()
+                    )
             except (OSError, ValueError):
                 valid = False
-        vulkan_built = bool(vulkan and valid and runtime_manifest.get("vulkan_compiled"))
+        executable = build / "kokoro-cli"
+        library = build / "libkokoro.so"
+        vulkan_built = bool(valid and runtime_manifest.get("vulkan_compiled"))
         if not valid:
             runtime_dir.mkdir(parents=True, exist_ok=True)
             jobs = max(1, min(2, (os.cpu_count() or 2) - 1))
@@ -609,11 +616,11 @@ class VoiceInstallManager:
                     _set_stage(state_path, "runtime", 58, message="Build Vulkan indisponível; aplicando fallback CPU sem alterar pacotes do sistema.")
             if not build_succeeded:
                 raise VoicePreparationBlocked("kokoro_build_failed", "Nenhum backend Kokoro passou pelo build e CTest.")
-            runtime_manifest = {"vulkan_compiled": vulkan_built}
+            runtime_manifest = {"vulkan_compiled": vulkan_built, "build_variant": build.name}
         _set_stage(state_path, "benchmark", 80, message="Testando síntese em CPU e, se compilado, Vulkan.")
-        benchmark = self._benchmark_kokoro(executable, model, voice, vulkan)
+        benchmark = self._benchmark_kokoro(executable, model, voice, vulkan_built)
         runtime_manifest = {
-            **fingerprint_input, "fingerprint": fingerprint, "source_commit": KOKORO_COMMIT,
+            **fingerprint_input, "fingerprint": fingerprint, "vulkan_compiled": vulkan_built, "build_variant": build.name, "source_commit": KOKORO_COMMIT,
             "source_repository": KOKORO_REPOSITORY, "license_notice": KOKORO_LICENSE_NOTICE,
             "benchmark": benchmark, "created_at": _now(),
         }
