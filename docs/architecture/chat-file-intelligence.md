@@ -166,3 +166,15 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 - Adicionar anexos como campo opcional; clientes antigos continuam enviando mensagens sem anexos.
 - Versionar schemas de manifesto e processadores.
 - Cache/extração só pode ser reutilizada quando hash original, versão do processador, configuração e política coincidirem.
+
+## Estado de implementação — 2026-12-02
+
+**Implementado no núcleo FI-02 (sem integração de transporte):**
+- `agent/attachment_store.py`: ingestão Base64 estrita, extensão allowlist, validação UTF-8, rejeição de NUL/binário, ID opaco aleatório, hash SHA-256 e manifesto versionado.
+- Limite de 8 MiB por arquivo, até 10 anexos por conversa e retenção padrão de 7 dias.
+- Diretórios/arquivos privados (`0700`/`0600`), criação exclusiva, leitura sem seguir symlinks, verificação de integridade, isolamento lógico por conversation_id e limpeza de expirados.
+- Conteúdo permanece classificado como `untrusted_document_data`; nenhuma instrução do documento é executada e nenhuma extração é declarada.
+
+**Ainda não implementado:** endpoint HTTP de upload/consulta/exclusão, seletor de arquivos no composer, integração de IDs no streaming, parsers e Context Planner. Portanto, o usuário ainda não consegue anexar arquivos pela interface.
+
+**Validação local:** 20 testes unitários focados passaram em Python local após a implementação do módulo. A execução em CI e no host Zyphon ainda precisa ocorrer; não há validação física nem E2E nesta etapa.
