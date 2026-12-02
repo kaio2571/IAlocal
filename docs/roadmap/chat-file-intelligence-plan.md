@@ -248,7 +248,7 @@ Incluído em `agent/attachment_store.py`:
 - O limite operacional é 100 MiB por arquivo e 250 MiB reservados por conversa, mantendo até 10 anexos. O preflight verifica espaço livre e reserva operacional do volume antes de aceitar uma nova sessão.
 - O Agent recebe `application/octet-stream`, sem Base64, e só publica o anexo após reconstrução em fluxo, validação UTF-8, ausência de NUL, conferência dos hashes e troca atômica do diretório final.
 - A publicação mantém ID estável e estado `finalizing` para que uma interrupção entre publicação do arquivo e confirmação da sessão possa ser recuperada sem duplicar o anexo.
-- A interface negocia `chat_binary_uploads` com o Agent. Agents antigos continuam no transporte Base64 legado, limitado a 8 MiB por arquivo e 12 MiB por body. O novo caminho mantém dois fragmentos simultâneos por arquivo e persiste o ID da sessão em `sessionStorage` para retomada após reload.
+- A interface negocia `chat_binary_uploads` com o Agent. Agents antigos continuam no transporte Base64 legado, limitado a 8 MiB por arquivo e 12 MiB por body. O novo caminho mantém dois fragmentos simultâneos por arquivo e persiste o ID da sessão em `localStorage` para retomada após reload.
 - O `AttachmentStore` aceita origem binária em arquivo staged e calcula SHA-256 em fluxo, sem materializar o arquivo inteiro em RAM. O endpoint Base64 legado conserva seu limite antigo.
 - O Context Planner faz preflight com tamanho/metadados antes de ler os bytes do documento; quando a estimativa já excede o orçamento Full Context, rejeita sem carregar o arquivo inteiro na memória.
 
