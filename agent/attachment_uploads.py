@@ -110,7 +110,10 @@ class BinaryAttachmentUploadManager:
     def _validate_manifest(self, upload_id: str, payload: Any) -> dict[str, Any]:
         if not isinstance(payload, dict) or payload.get("upload_id") != upload_id:
             raise UploadError("upload_manifest_invalid")
-        if payload.get("schema_version") != 1 or payload.get("status") not in {"uploading", "finalizing", "completed"}:
+        schema_version = payload.get("schema_version")
+        if (not isinstance(schema_version, int) or isinstance(schema_version, bool)
+                or schema_version != 1
+                or payload.get("status") not in {"uploading", "finalizing", "completed"}):
             raise UploadError("upload_manifest_invalid")
         try:
             attachment_store.validate_conversation_id(payload.get("conversation_id"))
@@ -131,7 +134,7 @@ class BinaryAttachmentUploadManager:
                 raise UploadError("upload_manifest_invalid")
             calculated = 0
             for key, value in received.items():
-                if (not isinstance(key, str) or not key.isdigit()
+                if (not isinstance(key, str) or not key.isdigit() or str(int(key)) != key
                         or not isinstance(value, dict)):
                     raise UploadError("upload_manifest_invalid")
                 index = int(key)
@@ -149,7 +152,9 @@ class BinaryAttachmentUploadManager:
             expires = payload.get("expires_at")
             if not isinstance(expires, str):
                 raise UploadError("upload_manifest_invalid")
-            datetime.fromisoformat(expires.replace("Z", "+00:00"))
+            expires_value = datetime.fromisoformat(expires.replace("Z", "+00:00"))
+            if expires_value.tzinfo is None or expires_value.utcoffset() is None:
+                raise UploadError("upload_manifest_invalid")
             if payload["status"] in {"finalizing", "completed"}:
                 attachment_id = payload.get("attachment_id")
                 final_digest = payload.get("final_sha256") or payload.get("sha256")
