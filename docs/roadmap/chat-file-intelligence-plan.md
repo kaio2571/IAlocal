@@ -2,7 +2,7 @@
 
 **Branch:** `feat/chat-file-intelligence-foundation`  
 **Base:** `main`  
-**Natureza desta entrega:** fundação documental e critérios de implementação; não afirma que o upload já esteja funcional.
+**Natureza desta entrega:** contratos, núcleo de armazenamento e transporte HTTP limitados; UI, extração e integração ao streaming permanecem pendentes.
 
 ## Objetivo de produto
 
@@ -106,4 +106,18 @@ Incluído em `agent/attachment_store.py`:
 
 **Testes focados:** 20 testes unitários passaram localmente. O workflow foi atualizado para compilar o módulo e a instalação do Agent foi atualizada para distribuí-lo. A validação CI do novo commit ainda está pendente.
 
-**Gate FI-02 ainda aberto:** falta integrar as rotas HTTP dedicadas com limite de corpo isolado, validar o contrato ponta a ponta e executar regressão completa. O composer não oferece anexos nesta entrega; não declarar upload funcional.
+**Gate FI-02 parcialmente atendido:** núcleo e rotas HTTP dedicadas foram implementados, com limite isolado de 12 MiB por requisição de ingestão, sem alterar o teto de 512 KiB do chat. O gate ainda exige CI verde no HEAD mais recente e testes E2E. O composer e a integração dos anexos ao conteúdo enviado ao modelo permanecem pendentes.
+
+### FI-02 — transporte HTTP
+
+- `POST /v1/chat/attachments/ingest`: ingestão local de lotes textuais com validação e rollback em caso de rejeição parcial.
+- `GET /v1/chat/attachments/{id}`: consulta somente do manifesto, exigindo conversation_id.
+- `POST /v1/chat/attachments/delete`: exclusão de IDs pertencentes à conversa informada.
+- Limite dedicado de 12 MiB por body de ingestão; o limite global do chat permanece 512 KiB.
+- A limpeza por TTL é oportunista, não um serviço periódico. Um timer dedicado fica para FI-09 após a política operacional ser definida.
+
+### Próximos gates
+
+1. Validar CI do HEAD com testes HTTP e expiração.
+2. Integrar seleção/remoção/progresso no composer sem persistir bytes em armazenamento remoto.
+3. Integrar IDs do chat com a resolução local de conteúdo e o Context Planner antes de permitir inferência baseada em anexos.
