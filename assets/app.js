@@ -724,7 +724,6 @@ function renderStorageDisks(disks){
   }
 }
 let storageOverviewCache=null;
-let storageOverviewCache=null;
 async function browseStoragePath(path,sizeHint=0,volume=storageCurrentVolume){
   if(!path)return;
   const sequence=++storageBrowseSequence;
