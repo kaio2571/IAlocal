@@ -16,6 +16,7 @@ import stat
 import tempfile
 import threading
 import uuid
+import weakref
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -30,7 +31,7 @@ DEFAULT_UPLOAD_TTL_SECONDS = 24 * 60 * 60
 UPLOAD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _LOCK_GUARD = threading.Lock()
-_UPLOAD_LOCKS: dict[str, threading.RLock] = {}
+_UPLOAD_LOCKS: weakref.WeakValueDictionary[str, threading.RLock] = weakref.WeakValueDictionary()
 
 
 class UploadError(ValueError):
@@ -106,6 +107,61 @@ class BinaryAttachmentUploadManager:
     def _session_dir(self, upload_id: Any) -> Path:
         return self.root / self._session_id(upload_id)
 
+    def _validate_manifest(self, upload_id: str, payload: Any) -> dict[str, Any]:
+        if not isinstance(payload, dict) or payload.get("upload_id") != upload_id:
+            raise UploadError("upload_manifest_invalid")
+        if payload.get("schema_version") != 1 or payload.get("status") not in {"uploading", "finalizing", "completed"}:
+            raise UploadError("upload_manifest_invalid")
+        try:
+            attachment_store.validate_conversation_id(payload.get("conversation_id"))
+            attachment_store.validate_filename(payload.get("filename"))
+            size = payload.get("size_bytes")
+            chunk_size = payload.get("chunk_size")
+            total_chunks = payload.get("total_chunks")
+            received_bytes = payload.get("received_bytes")
+            if (not isinstance(size, int) or isinstance(size, bool) or not 1 <= size <= self.max_file_bytes
+                    or not isinstance(chunk_size, int) or isinstance(chunk_size, bool)
+                    or not 1 <= chunk_size <= self.chunk_size
+                    or not isinstance(total_chunks, int) or isinstance(total_chunks, bool)
+                    or total_chunks != (size + chunk_size - 1) // chunk_size
+                    or not isinstance(received_bytes, int) or isinstance(received_bytes, bool)):
+                raise UploadError("upload_manifest_invalid")
+            received = payload.get("received_chunks")
+            if not isinstance(received, dict):
+                raise UploadError("upload_manifest_invalid")
+            calculated = 0
+            for key, value in received.items():
+                if (not isinstance(key, str) or not key.isdigit()
+                        or not isinstance(value, dict)):
+                    raise UploadError("upload_manifest_invalid")
+                index = int(key)
+                part_size = value.get("size_bytes")
+                digest = value.get("sha256")
+                expected_part = min(chunk_size, size - (index * chunk_size))
+                if (index < 0 or index >= total_chunks
+                        or not isinstance(part_size, int) or isinstance(part_size, bool)
+                        or part_size != expected_part
+                        or not isinstance(digest, str) or not SHA256_RE.fullmatch(digest)):
+                    raise UploadError("upload_manifest_invalid")
+                calculated += part_size
+            if calculated != received_bytes:
+                raise UploadError("upload_manifest_invalid")
+            expires = payload.get("expires_at")
+            if not isinstance(expires, str):
+                raise UploadError("upload_manifest_invalid")
+            datetime.fromisoformat(expires.replace("Z", "+00:00"))
+            if payload["status"] in {"finalizing", "completed"}:
+                attachment_id = payload.get("attachment_id")
+                final_digest = payload.get("final_sha256") or payload.get("sha256")
+                if (not isinstance(attachment_id, str) or not UPLOAD_ID_RE.fullmatch(attachment_id)
+                        or not isinstance(final_digest, str) or not SHA256_RE.fullmatch(final_digest)):
+                    raise UploadError("upload_manifest_invalid")
+        except attachment_store.AttachmentStoreError:
+            raise UploadError("upload_manifest_invalid") from None
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise UploadError("upload_manifest_invalid") from None
+        return payload
+
     def _read_manifest(self, upload_id: Any) -> dict[str, Any]:
         directory = self._session_dir(upload_id)
         try:
@@ -132,9 +188,7 @@ class BinaryAttachmentUploadManager:
             raise UploadError("upload_not_found", status=404) from None
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             raise UploadError("upload_manifest_invalid") from None
-        if not isinstance(payload, dict) or payload.get("upload_id") != upload_id:
-            raise UploadError("upload_manifest_invalid")
-        return payload
+        return self._validate_manifest(str(upload_id), payload)
 
     def _write_manifest(self, upload_id: str, payload: dict[str, Any]) -> None:
         directory = self._session_dir(upload_id)
@@ -166,13 +220,21 @@ class BinaryAttachmentUploadManager:
         for directory in self.root.iterdir():
             try:
                 info = directory.lstat()
-                if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
-                    continue
-                if not UPLOAD_ID_RE.fullmatch(directory.name):
-                    continue
-                yield directory.name, self._read_manifest(directory.name)
-            except (OSError, UploadError):
+            except FileNotFoundError:
                 continue
+            except OSError:
+                raise UploadError("upload_storage_unavailable", status=507) from None
+            if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                continue
+            if not UPLOAD_ID_RE.fullmatch(directory.name):
+                continue
+            with _lock_for(self.root / directory.name):
+                try:
+                    directory.lstat()
+                except FileNotFoundError:
+                    continue
+                # A malformed session must not be skipped during quota/disk accounting.
+                yield directory.name, self._read_manifest(directory.name)
 
     def _active_usage(self, conversation_id: str | None = None) -> tuple[int, int, int]:
         count = reserved = global_reserved = 0
@@ -203,8 +265,8 @@ class BinaryAttachmentUploadManager:
             raise UploadError("file_too_large", status=413)
 
         self._ensure_root()
-        self.prune_expired()
         with _lock_for(self.root):
+            self.prune_expired()
             stored_count, stored_bytes = self.store.conversation_usage(cid)
             active_count, active_bytes, global_reserved = self._active_usage(cid)
             if stored_count + active_count >= attachment_store.MAX_ATTACHMENTS_PER_CONVERSATION:
