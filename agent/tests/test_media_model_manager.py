@@ -134,9 +134,14 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
                 "revision": "abcdef", "status": "completed", "target": str(target),
                 "license": "Apache-2.0", "completed_at": "2026-12-01T00:00:00+00:00",
             })
-            result = manager.status(job_id)
+            with mock.patch(
+                "voice_install_manager.VoiceInstallManager.start_prepare",
+                return_value={"status": "preparing"},
+            ) as start_prepare:
+                result = manager.status(job_id)
             receipt = root / "Models" / "Registry" / "TTS" / "kokoro-82m.json"
-            self.assertEqual(result["status"], "completed")
+            self.assertEqual(result["status"], "preparing")
+            start_prepare.assert_called_once()
             self.assertTrue(receipt.is_file())
             self.assertEqual(json.loads(receipt.read_text(encoding="utf-8"))["status"], "downloaded")
             saved_receipt = json.loads(receipt.read_text(encoding="utf-8"))

@@ -32,7 +32,7 @@ assert.match(mediaManager, /"sources": \[/);
 assert.match(app, /const downloadUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/download"/);
 assert.match(app, /const jobsUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/downloads"/);
 assert.match(app, /async function ensureMediaAgentVersion\(\)/);
-assert.match(app, /const required=\[0,24,1\]/);
+assert.match(app, /const required=\[0,25,0\]/);
 assert.match(app, /await ensureMediaAgentVersion\(\)/,
   "specialized downloads must block older Agents that ignore artifact allowlists");
 assert.match(app, /downloadId:"kokoro-82m"/);
@@ -44,6 +44,9 @@ assert.match(store, /compat-engine-0.1.0/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
 assert.match(agent, /\/v1\/models\/media\/cancel/);
+assert.match(agent, /\/v1\/models\/media\/installed/);
+assert.match(agent, /\/v1\/models\/media\/prepare/);
+assert.match(agent, /\/v1\/models\/media\/uninstall/);
 assert.match(agent, /def collect_hardware_snapshot\(/);
 assert.match(agent, /elif route == "\/v1\/hardware"/);
 assert.match(agent, /vram_used_bytes/);

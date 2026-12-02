@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.24.0 oferece suporte a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.25.0 oferece suporte a Linux com systemd e Python 3.10+.
 
 ## O que inventaria
 
@@ -46,7 +46,7 @@ Depois abra a página **Configuração** do site para conferir os serviços. O n
 
 ## Catálogo universal de modelos
 
-A versão 0.24.0 inclui um catálogo de modelos de publicadores oficiais reconhecidos por uma allowlist explícita. O banco SQLite é criado em
+A versão 0.25.0 inclui um catálogo de modelos de publicadores oficiais reconhecidos por uma allowlist explícita. O banco SQLite é criado em
 `$IALOCAL_AI_ROOT/Catalog/universal-model-catalog.sqlite3` (padrão: `~/.local/share/ialocal/AI/Catalog/`).
 
 A coleta oficial usa o Hugging Face Hub e aceita somente namespaces de organizações reconhecidas na allowlist do agente (por exemplo: Qwen, Google, Meta/Llama, DeepSeek, Stability AI e Black Forest Labs). O namespace do repositório e o campo author precisam corresponder. Contas comunitárias e nomes que apenas imitam fabricantes são rejeitados. Civitai permanece fora da coleta oficial porque o payload público atualmente usado não fornece evidência confiável suficiente para certificar a identidade institucional do publicador. A allowlist deve ser ampliada somente após confirmar que o namespace pertence à organização responsável pelo modelo.
@@ -314,3 +314,23 @@ Configuração do serviço do Agent:
 A interface não inicia síntese automaticamente: cada resposta textual do assistente recebe um controle **Ouvir**. O usuário pode interromper a reprodução; chunks de uma geração cancelada são descartados no navegador. A síntese é feita sob demanda e não persiste áudio no histórico.
 
 O serviço Kokoro permanece independente. O Agent deve ser reiniciado após configurar `IALOCAL_KOKORO_CLIENT_FILE` para carregar a variável de ambiente.
+
+
+## Instalação, otimização e benchmark de voz
+
+A Loja agora separa quatro estados: **download**, **preparação**, **pronto/ativo** e **baixado sem preparação**. Após um download TTS, o Agent inicia a preparação em segundo plano quando existe um adaptador validado. A barra apresenta a fase atual e progresso observado; etapas sem percentual mensurável aparecem como indeterminadas.
+
+- **Piper Cadu pt-BR:** instala Piper 1.8.0 e ONNX Runtime em um venv isolado (1.32.0 no Python 3.11+; 1.23.2 no Python 3.10), produz candidato ONNX otimizado, valida o arquivo e mede cinco execuções por variante. Só ativa o candidato se ganhar pelo menos 5% na mediana e mantiver a duração do áudio dentro de 5%; caso contrário, mantém o modelo original. O original nunca é sobrescrito.
+- **Kokoro 82M Q8:** verifica dependências locais, compila `kokoro.cpp` em Release a partir de commit fixado, executa CTest e compara CPU/Vulkan. Vulkan só é escolhido se realmente for selecionado no runtime e demonstrar pelo menos 5% de ganho medido; sem ferramentas/libs do sistema, o modelo continua baixado e inativo, sem instalar pacotes como root.
+- **Qwen3-TTS e outras variantes sem adaptador:** permanecem explicitamente como baixadas, não ativadas. O Agent não inventa compatibilidade nem instala código de inferência sem contrato e testes.
+- **Desinstalação:** remove pesos e artefatos otimizados daquele modelo, apaga o runtime somente quando não é compartilhado e mantém caches compartilhados. Se o modelo removido estava ativo, tenta selecionar outro runtime pronto.
+
+APIs locais:
+- `GET /v1/models/media/installed` — inventário TTS, estado ativo e benchmark.
+- `POST /v1/models/media/prepare` — retoma a preparação para um modelo já baixado.
+- `POST /v1/models/media/uninstall` — remove o modelo e os artefatos próprios.
+- `GET /v1/models/media/downloads/<job_id>` — também aciona a transição automática para preparação após confirmar o download completo.
+
+O serviço de voz roda sob demanda somente em `127.0.0.1:47655`, com token local protegido e fluxo NDJSON compatível com o botão “Ouvir”. O Agent continua na porta 47653. O runtime não lê, executa nem instala código fornecido pelo repositório de pesos.
+
+**Limitação atual:** preparação automática com benchmark implementada apenas para Piper e Kokoro. Modelos de imagem e modelos de programação seguem seus executores próprios (Diffusers/ComfyUI e Ollama, respectivamente); não são marcados como preparados por este adaptador. Ganhos são específicos ao snapshot/modelo/hardware e não são prometidos antes do benchmark real.

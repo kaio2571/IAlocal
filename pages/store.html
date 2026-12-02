@@ -78,7 +78,7 @@
   <summary class="universal-catalog-accordion-summary">
     <div class="universal-catalog-summary-copy">
       <div class="universal-catalog-summary-title"><h2 id="mediaDownloadsHeading">Downloads especializados</h2><span class="section-meta">Hugging Face Hub</span></div>
-      <p>Gerencie snapshots de modelos de voz e imagem transferidos para o workspace local.</p>
+      <p>Gerencie downloads especializados. Modelos de voz também recebem runtime, otimização e benchmark quando o adaptador é validado.</p>
     </div>
     <div class="universal-catalog-summary-side">
       <span id="mediaDownloadSummaryCount" class="universal-catalog-summary-count">Ver transferências</span>
@@ -88,8 +88,12 @@
   <div id="mediaDownloadsAccordionBody" class="universal-catalog-accordion-body">
 <label class="media-token-label" for="mediaDownloadToken">Token Hugging Face (opcional; necessário para repositórios gated)</label>
 <input id="mediaDownloadToken" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…">
-<p class="note">O token é enviado somente ao IAlocal Agent local durante a solicitação e não é salvo pelo IAlocal. Antes de baixar modelos gated, aceite os termos na página oficial do modelo. O download não ativa nem executa os pesos.</p>
-<div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">Os downloads ficam em Models/Downloads/TTS ou Models/Downloads/Image. Até 4 transferências paralelas por modelo; no máximo 2 downloads especializados simultâneos.</div>
+<p class="note">O token é enviado somente ao IAlocal Agent local durante a solicitação e não é salvo pelo IAlocal. Antes de baixar modelos gated, aceite os termos na página oficial do modelo. O downloader não executa os pesos. Para TTS, a preparação usa um runtime isolado e só ativa após validação.</p>
+<div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">O Agent acompanha download, preparação, benchmark e ativação. Dependências de sistema ausentes bloqueiam a ativação sem alterar o sistema.</div>
+<section class="media-installed-section" aria-labelledby="mediaInstalledHeading">
+  <div class="media-installed-heading"><h3 id="mediaInstalledHeading">Vozes instaladas</h3><span>Estado local e evidências</span></div>
+  <div id="mediaInstalledModels" class="media-installed-list" aria-live="polite"><p class="media-installed-empty">Consultando o Agent local…</p></div>
+</section>
 <div id="mediaDownloadJobs" class="media-download-jobs" aria-live="polite"></div>
   </div>
 </details>
@@ -154,6 +158,6 @@
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/media-model-compatibility.js?v=compat-engine-0.1.0"></script>
-<script src="../assets/app.js?v=store-hardware-compat-order-0.4.0" defer></script>
+<script src="../assets/app.js?v=voice-runtime-lifecycle-0.5.0" defer></script>
 <script src="../assets/model-brand-icons.js?v=roadmap-icons-1.0.0" defer></script>
 </body></html>

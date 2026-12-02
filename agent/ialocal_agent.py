@@ -15,6 +15,8 @@ import importlib.util
 import re
 import selectors
 import socket
+import secrets
+import hmac
 import shutil
 import subprocess
 import sys
@@ -35,15 +37,19 @@ import artifact_validator
 import gpu_power
 import model_organization
 import media_model_manager
+import voice_install_manager
 import universal_model_catalog
 import self_update
 import settings_store
 
-VERSION = "0.24.1"
+VERSION = "0.25.0"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
 _OLLAMA_PULL_LOCKS: dict[str, threading.Lock] = {}
+_VOICE_RUNTIME_LOCK = threading.Lock()
+_VOICE_RUNTIME_PROCESS: subprocess.Popen[Any] | None = None
+_VOICE_RUNTIME_MODEL_ID = ""
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
 CLIENT_HEADER = "X-IAlocal-Client"
 CLIENT_VALUE = "web-v1"
@@ -1795,6 +1801,172 @@ def allowed_origins() -> set[str]:
     return origins
 
 
+def _stop_voice_runtime() -> None:
+    global _VOICE_RUNTIME_PROCESS, _VOICE_RUNTIME_MODEL_ID
+    with _VOICE_RUNTIME_LOCK:
+        process = _VOICE_RUNTIME_PROCESS
+        _VOICE_RUNTIME_PROCESS = None
+        _VOICE_RUNTIME_MODEL_ID = ""
+        if process is None or process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+
+
+def _voice_runtime_upstream(ai_root: Path, text: str):
+    """Start the selected, validated local TTS runtime on demand and return its stream."""
+    global _VOICE_RUNTIME_PROCESS, _VOICE_RUNTIME_MODEL_ID
+    active_path = ai_root / "Executors" / "TTS" / "active.json"
+    agent_config = ai_root / "Agents" / "ialocal-agent" / "config"
+    runtime_script = Path(__file__).resolve().parent / "voice_runtime_server.py"
+    active_root = (ai_root / "Models").resolve()
+    runtime_root = (ai_root / "Environments" / "TTS" / "runtimes").resolve()
+    if active_path.is_symlink() or not active_path.is_file() or not runtime_script.is_file():
+        raise RuntimeError("speech_not_configured")
+    try:
+        active = json.loads(active_path.read_text(encoding="utf-8"))
+        if not isinstance(active, dict) or active.get("engine") not in {"piper", "kokoro.cpp"}:
+            raise ValueError("invalid_active_voice")
+        runtime_path = Path(str(active.get("runtime_path") or "")).resolve()
+        model_path = Path(str(active.get("model_path") or "")).resolve()
+        runtime_python = Path(str(active.get("runtime_python") or sys.executable)).resolve()
+
+        def inside(path: Path, root: Path) -> bool:
+            try:
+                path.relative_to(root)
+                return True
+            except ValueError:
+                return False
+
+        if not inside(runtime_path, runtime_root) or not inside(model_path, active_root):
+            raise ValueError("unsafe_active_voice_path")
+        if active.get("engine") == "piper" and (
+            not inside(runtime_python, runtime_root) or not runtime_python.is_file()
+        ):
+            raise ValueError("unsafe_active_voice_interpreter")
+        for key in ("config_path", "voice_path"):
+            value = str(active.get(key) or "")
+            if value and not inside(Path(value).resolve(), active_root):
+                raise ValueError("unsafe_active_voice_path")
+        library_path = str(active.get("library_path") or "")
+        if library_path and not inside(Path(library_path).resolve(), runtime_path):
+            raise ValueError("unsafe_active_voice_path")
+    except (OSError, ValueError, TypeError):
+        raise RuntimeError("speech_configuration_invalid") from None
+
+    agent_config.mkdir(parents=True, exist_ok=True)
+    token_path = agent_config / "voice-runtime.token"
+    if token_path.is_symlink():
+        raise RuntimeError("speech_credentials_unavailable")
+    try:
+        token = token_path.read_text(encoding="ascii").strip()
+        if token_path.stat().st_mode & 0o077 or len(token) < 32:
+            raise ValueError("unsafe_token")
+    except FileNotFoundError:
+        token = secrets.token_urlsafe(48)
+        try:
+            fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as handle:
+                handle.write(token + "\\n")
+        except FileExistsError:
+            token = token_path.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError, ValueError):
+        raise RuntimeError("speech_credentials_unavailable") from None
+
+    health_request = urllib.request.Request(
+        "http://127.0.0.1:47655/health",
+        headers={"X-IAlocal-Voice-Token": token},
+        method="GET",
+    )
+
+    def health_ok() -> bool:
+        try:
+            with urllib.request.urlopen(health_request, timeout=0.7) as response:
+                data = json.loads(response.read(4096).decode("utf-8"))
+                return (
+                    response.status == 200
+                    and data.get("status") == "ok"
+                    and data.get("model_id") == active.get("model_id")
+                )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, UnicodeError):
+            return False
+
+    with _VOICE_RUNTIME_LOCK:
+        if not health_ok():
+            # A model switch must release port 47655 before the next runtime starts.
+            old_process = _VOICE_RUNTIME_PROCESS
+            _VOICE_RUNTIME_PROCESS = None
+            _VOICE_RUNTIME_MODEL_ID = ""
+            if old_process is not None and old_process.poll() is None:
+                old_process.terminate()
+                try:
+                    old_process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    old_process.kill()
+                    try:
+                        old_process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
+
+            log_path = ai_root / "Agents" / "ialocal-agent" / "logs" / "voice-runtime.log"
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                with log_path.open("ab", buffering=0) as log:
+                    _VOICE_RUNTIME_PROCESS = subprocess.Popen(
+                        [
+                            str(runtime_python if active.get("engine") == "piper" else Path(sys.executable).resolve()),
+                            str(runtime_script), "--config", str(active_path),
+                            "--host", "127.0.0.1", "--port", "47655", "--token", token,
+                        ],
+                        cwd=str(runtime_script.parent), stdin=subprocess.DEVNULL,
+                        stdout=log, stderr=subprocess.STDOUT, close_fds=True,
+                    )
+            except OSError:
+                raise RuntimeError("voice_runtime_start_failed") from None
+
+            ready = False
+            for _ in range(40):
+                if health_ok():
+                    ready = True
+                    _VOICE_RUNTIME_MODEL_ID = str(active.get("model_id") or "")
+                    break
+                if _VOICE_RUNTIME_PROCESS is not None and _VOICE_RUNTIME_PROCESS.poll() is not None:
+                    break
+                time.sleep(0.25)
+            if not ready:
+                process = _VOICE_RUNTIME_PROCESS
+                _VOICE_RUNTIME_PROCESS = None
+                _VOICE_RUNTIME_MODEL_ID = ""
+                if process is not None and process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                raise RuntimeError("voice_runtime_unavailable")
+
+    body = json.dumps({"text": text}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    request = urllib.request.Request(
+        "http://127.0.0.1:47655/v1/speech",
+        data=body,
+        headers={"Content-Type": "application/json", "X-IAlocal-Voice-Token": token},
+        method="POST",
+    )
+    try:
+        return urllib.request.urlopen(request, timeout=120)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise RuntimeError("voice_runtime_rejected_request") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise RuntimeError("voice_runtime_unavailable") from None
+
 class AgentHandler(BaseHTTPRequestHandler):
     server_version = "IAlocalAgent/" + VERSION
 
@@ -1931,6 +2103,15 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, manager.list())
             except Exception as exc:
                 self._json(500, {"error": "media_download_list_failed", "message": type(exc).__name__})
+        elif route == "/v1/models/media/installed":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                downloader = media_model_manager.MediaDownloadManager(ai_root, Path(__file__).resolve().parent)
+                downloader.list()  # Reconcile completed downloads and start any eligible preparation job.
+                installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
+                self._json(200, installer.installed())
+            except Exception as exc:
+                self._json(500, {"error": "voice_inventory_failed", "message": type(exc).__name__})
         elif route.startswith("/v1/models/media/downloads/"):
             job_id = route.rsplit("/", 1)[-1]
             try:
@@ -1965,7 +2146,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
+        if route not in {"/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -1975,7 +2156,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -2061,6 +2242,54 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(503 if error in {"media_downloader_not_installed", "huggingface_connection_failed"} else 409, {"error": error})
             return
 
+        if route == "/v1/models/media/prepare":
+            model_id = payload.get("model_id")
+            if not isinstance(model_id, str):
+                self._json(400, {"error": "invalid_voice_model_id"})
+                return
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
+                result = installer.start_prepare_existing(model_id)
+                self._json(202 if result.get("status") == "preparing" else 200, result)
+            except KeyError:
+                self._json(404, {"error": "voice_model_not_supported"})
+            except ValueError:
+                self._json(400, {"error": "invalid_voice_model_id"})
+            except FileNotFoundError:
+                self._json(404, {"error": "voice_model_not_installed"})
+            except Exception as exc:
+                self._json(503, {"error": "voice_prepare_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/models/media/uninstall":
+            category, model_id = payload.get("category"), payload.get("model_id")
+            if not isinstance(category, str) or not isinstance(model_id, str):
+                self._json(400, {"error": "invalid_media_uninstall_request"})
+                return
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                active_path = ai_root / "Executors" / "TTS" / "active.json"
+                active_id = ""
+                try:
+                    active_id = json.loads(active_path.read_text(encoding="utf-8")).get("model_id", "")
+                except (OSError, ValueError, AttributeError):
+                    pass
+                installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
+                result = installer.uninstall(category, model_id)
+                if active_id == model_id:
+                    _stop_voice_runtime()
+                self._json(200, result)
+            except KeyError:
+                self._json(404, {"error": "voice_model_not_supported"})
+            except FileNotFoundError:
+                self._json(404, {"error": "voice_model_not_installed"})
+            except (OSError, ValueError):
+                self._json(409, {"error": "voice_model_uninstall_rejected"})
+            except Exception as exc:
+                self._json(500, {"error": "voice_model_uninstall_failed", "message": type(exc).__name__})
+            return
+
         if route == "/v1/models/media/cancel":
             job_id = payload.get("job_id")
             if not isinstance(job_id, str):
@@ -2087,6 +2316,37 @@ class AgentHandler(BaseHTTPRequestHandler):
             if voice_id not in {"pf_dora", "pm_alex", "pm_santa"}:
                 self._json(400, {"error": "invalid_voice"})
                 return
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            active_voice = ai_root / "Executors" / "TTS" / "active.json"
+            if active_voice.is_file() and not active_voice.is_symlink():
+                try:
+                    upstream = _voice_runtime_upstream(ai_root, text.strip())
+                except RuntimeError as exc:
+                    self._json(503, {"error": str(exc) if str(exc) in {
+                        "speech_not_configured", "speech_configuration_invalid",
+                        "speech_credentials_unavailable", "voice_runtime_start_failed",
+                        "voice_runtime_unavailable", "voice_runtime_rejected_request",
+                    } else "voice_runtime_unavailable"})
+                    return
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self._cors_headers()
+                    self.end_headers()
+                    while True:
+                        chunk = upstream.read(16384)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    return
+                finally:
+                    upstream.close()
+                return
+
             secret_file = os.environ.get("IALOCAL_KOKORO_CLIENT_FILE", "").strip()
             if not secret_file:
                 self._json(503, {"error": "speech_not_configured"})

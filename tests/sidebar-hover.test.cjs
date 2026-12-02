@@ -46,11 +46,14 @@ const pages = [
   "pages/storage.html",
   "pages/store.html"
 ];
+let sharedAppVersion = null;
 for (const file of pages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
   assert.match(html, /id="sidebar"/, file + " must expose the shared sidebar");
-  const scriptVersion = "store-hardware-compat-order-0.4.0";
-  assert.ok(html.includes("assets/app.js?v=" + scriptVersion), file + " must load the updated sidebar behavior");
+  const scriptMatch = html.match(/(?:\.\.\/)?assets\/app\.js\?v=([a-z0-9-]+)/);
+  assert.ok(scriptMatch, file + " must load the versioned shared application script");
+  if (sharedAppVersion === null) sharedAppVersion = scriptMatch[1];
+  assert.equal(scriptMatch[1], sharedAppVersion, file + " must use the same application asset version");
 }
 
 console.log("Sidebar hover and responsive navigation tests passed.");
