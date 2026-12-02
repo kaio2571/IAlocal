@@ -70,6 +70,24 @@ class MediaManifestTests(unittest.TestCase):
             {"model.onnx": 100, "model.onnx.json": 20},
         )
 
+    def test_artifact_inspection_rejects_unsafe_repository_paths(self):
+        class Api:
+            def __init__(self, token=None):
+                pass
+            def model_info(self, repo_id, files_metadata=True):
+                return SimpleNamespace(
+                    sha="revision-unsafe",
+                    siblings=[
+                        SimpleNamespace(rfilename="model.safetensors", size=100),
+                        SimpleNamespace(rfilename="../outside.bin", size=200),
+                    ],
+                )
+
+        with mock.patch.dict(sys.modules, {"huggingface_hub": SimpleNamespace(HfApi=Api)}):
+            result = media._inspect_repo("org/model", None)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "huggingface_metadata_incomplete")
+
     def test_invalid_category_and_model_id_are_rejected(self):
         manager = media.MediaDownloadManager(Path("/tmp/ialocal-test"), Path(__file__).resolve().parents[1])
         with self.assertRaises(KeyError):
@@ -122,6 +140,54 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             state = json.loads((manager.jobs_dir / (result["job_id"] + ".json")).read_text(encoding="utf-8"))
             self.assertNotIn("hf_1234567890abcdefgh", json.dumps(state))
             self.assertIn("Models/Downloads/Image/flux-1-schnell", str(expected))
+
+    def test_fast_worker_state_is_not_overwritten_after_process_start(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            agent_dir = Path(__file__).resolve().parents[1]
+            env_python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            env_python.parent.mkdir(parents=True)
+            env_python.write_text("#!/bin/sh\\n", encoding="utf-8")
+            env_python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
+
+            def finish_before_return(command, **kwargs):
+                state_path = Path(command[command.index("--state") + 1])
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+                state.update({
+                    "status": "completed", "downloaded_bytes": 1024,
+                    "download_progress": 100.0, "completed_at": media._now(),
+                })
+                media._write_json(state_path, state)
+                return SimpleNamespace(pid=45678)
+
+            with mock.patch.object(manager, "_inspect", return_value={
+                "ok": True, "revision": "fast-rev", "total_bytes": 1024,
+            }), mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)), \\
+                 mock.patch.object(media.subprocess, "Popen", side_effect=finish_before_return):
+                result = manager.start("image", "flux-1-schnell")
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(result["downloaded_bytes"], 1024)
+            self.assertEqual(result["pid"], 45678)
+
+    def test_legacy_completion_receipt_is_preserved_without_claiming_verified_total(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            target = root / "Models" / "Downloads" / "TTS" / "kokoro-82m"
+            target.mkdir(parents=True)
+            (target / "weights.gguf").write_bytes(b"previously-downloaded")
+            registry = root / "Models" / "Registry" / "TTS" / "kokoro-82m.json"
+            media._write_json(registry, {
+                "status": "downloaded", "model_id": "kokoro-82m",
+                "download_plan": [],
+            })
+            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            with mock.patch.object(manager, "_inspect") as inspect:
+                result = manager.start("tts", "kokoro-82m")
+            self.assertTrue(result["already_downloaded"])
+            self.assertEqual(result["verification"], "legacy_completion_receipt")
+            self.assertEqual(result["total_bytes"], 0)
+            inspect.assert_not_called()
 
     def test_completed_download_creates_registry_receipt_in_canonical_tts_folder(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -355,9 +421,11 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             manager = media.MediaDownloadManager(Path(temporary) / "AI", Path(__file__).resolve().parents[1])
             manager.jobs_dir.mkdir(parents=True)
             states = [
+                {"job_id": "5" * 32, "category": "image", "model_id": "stable-diffusion-1-5",
+                 "status": "running", "pid": 0, "total_bytes": 100, "downloaded_bytes": 10},
                 {"job_id": "1" * 32, "category": "image", "model_id": "stable-diffusion-1-5",
                  "status": "cancelled", "updated_at": "2026-12-01T00:00:00+00:00"},
-                {"job_id": "2" * 32, "category": "image", "model_id": "stable-diffusion-1-5",
+                {"job_id": "2" * 32, "category": "image", "model_id": "dreamshaper-8-lcm",
                  "status": "cancelled", "updated_at": "2026-12-01T00:01:00+00:00"},
                 {"job_id": "3" * 32, "category": "tts", "model_id": "kokoro-82m",
                  "status": "running", "pid": 0, "total_bytes": 100, "downloaded_bytes": 10},
@@ -367,8 +435,9 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             for state in states:
                 media._write_json(manager._state_path(state["job_id"]), state)
             result = manager.list()
-            self.assertEqual(len(result["jobs"]), 1)
-            self.assertEqual(result["jobs"][0]["model_id"], "kokoro-82m")
+            self.assertEqual(len(result["jobs"]), 2)
+            self.assertEqual({job["model_id"] for job in result["jobs"]},
+                             {"stable-diffusion-1-5", "kokoro-82m"})
             self.assertEqual(len(result["attention"]), 1)
             self.assertEqual(len(result["history"]), 1)
             self.assertEqual(result["history"][0]["job_id"], "2" * 32)
