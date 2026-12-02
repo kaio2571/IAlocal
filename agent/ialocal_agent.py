@@ -1834,6 +1834,7 @@ def _voice_runtime_upstream(ai_root: Path, text: str):
             raise ValueError("invalid_active_voice")
         runtime_path = Path(str(active.get("runtime_path") or "")).resolve()
         model_path = Path(str(active.get("model_path") or "")).resolve()
+        runtime_python = Path(str(active.get("runtime_python") or sys.executable)).resolve()
         def inside(path: Path, root: Path) -> bool:
             try:
                 path.relative_to(root)
@@ -1842,12 +1843,14 @@ def _voice_runtime_upstream(ai_root: Path, text: str):
                 return False
         if not inside(runtime_path, runtime_root) or not inside(model_path, active_root):
             raise ValueError("unsafe_active_voice_path")
+        if active.get("engine") == "piper" and (not inside(runtime_python, runtime_root) or not runtime_python.is_file()):
+            raise ValueError("unsafe_active_voice_interpreter")
         for key in ("config_path", "voice_path"):
             value = str(active.get(key) or "")
             if value and not inside(Path(value).resolve(), active_root):
                 raise ValueError("unsafe_active_voice_path")
         library_path = str(active.get("library_path") or "")
-        if library_path and not inside(Path(library_path).resolve(), runtime_root):
+        if library_path and not inside(Path(library_path).resolve(), runtime_path):
             raise ValueError("unsafe_active_voice_path")
     except (OSError, ValueError, TypeError):
         raise RuntimeError("speech_configuration_invalid") from None
@@ -1894,7 +1897,8 @@ def _voice_runtime_upstream(ai_root: Path, text: str):
                 log_path.parent.mkdir(parents=True, exist_ok=True)
                 with log_path.open("ab", buffering=0) as log:
                     _VOICE_RUNTIME_PROCESS = subprocess.Popen(
-                        [sys.executable, str(runtime_script), "--config", str(active_path),
+                        [str(runtime_python if active.get("engine") == "piper" else Path(sys.executable).resolve()),
+                         str(runtime_script), "--config", str(active_path),
                          "--host", "127.0.0.1", "--port", "47655", "--token", token],
                         cwd=str(runtime_script.parent), stdin=subprocess.DEVNULL,
                         stdout=log, stderr=subprocess.STDOUT, close_fds=True,
