@@ -551,10 +551,17 @@ class MediaDownloadManager:
             raise RuntimeError("media_download_start_failed") from None
         finally:
             log_handle.close()
-        initial["pid"] = process.pid
-        initial["updated_at"] = _now()
-        _write_json(state_path, initial)
-        return {**initial, "available_bytes": free_bytes, "already_running": False}
+        # The worker may start writing progress or even finish before Popen
+        # returns. Merge the PID into the latest durable state instead of
+        # overwriting a newer status with the original "running" snapshot.
+        try:
+            current_state = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            current_state = dict(initial)
+        current_state["pid"] = process.pid
+        current_state["updated_at"] = _now()
+        _write_json(state_path, current_state)
+        return {**current_state, "available_bytes": free_bytes, "already_running": False}
 
     def start(self, category: str, model_id: str, token: str = "") -> dict[str, Any]:
         # The Agent serves requests on multiple threads; serialize preflight and
@@ -745,7 +752,19 @@ def _inspect_repo(
 def _worker_download(repo_id: str, revision: str, destination: Path, state_path: Path) -> int:
     try:
         from huggingface_hub import snapshot_download
-        from tqdm.auto import tqdm
+        try:
+            from tqdm.auto import tqdm
+        except ImportError:
+            # Unit-test and constrained environments can still use the worker
+            # contract; production MediaDownloader installs tqdm with HF Hub.
+            class tqdm:
+                def __init__(self, *args: Any, **kwargs: Any):
+                    self.n = int(kwargs.get("initial") or 0)
+                def update(self, amount: float = 1) -> bool:
+                    self.n += amount
+                    return True
+                def close(self) -> None:
+                    return None
 
         token = os.environ.get("HF_TOKEN") or None
         state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -873,6 +892,11 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
         state = json.loads(state_path.read_text(encoding="utf-8"))
         if state.get("status") != "running":
             return 0
+        has_exact_manifest = bool(plan) and all(
+            isinstance(source, dict) and bool(source.get("files")) for source in plan
+        )
+        if has_exact_manifest and not _download_plan_complete(destination, plan):
+            raise RuntimeError("media_download_artifacts_incomplete")
         final_bytes = total_bytes or int(state.get("downloaded_bytes") or 0)
         state.update({
             "status": "completed", "stage": "download_complete",
@@ -892,9 +916,13 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
             if state.get("status") == "cancelled":
                 return 1
             name = type(exc).__name__
-            error = "huggingface_auth_required" if name in {
-                "GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"
-            } else "media_download_failed"
+            error = (
+                "media_download_artifacts_incomplete"
+                if isinstance(exc, RuntimeError) and str(exc) == "media_download_artifacts_incomplete"
+                else "huggingface_auth_required" if name in {
+                    "GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"
+                } else "media_download_failed"
+            )
             state.update({
                 "status": "failed", "stage": "failed", "stage_label": "Download falhou",
                 "error": error, "progress_indeterminate": False, "updated_at": _now(),
