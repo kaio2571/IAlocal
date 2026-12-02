@@ -3163,7 +3163,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                             emit({"type": "metrics", "eval_count": int(metadata.get("eval_count") or 0),
                                   "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
                                   "total_duration_ns": int(metadata.get("total_duration") or 0)})
-                    result = ollama_chat(model, messages, options=attachment_options, timeout=90, think=think, on_chunk=chunk)
+                    if attachment_options is None:
+                        result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
+                    else:
+                        result = ollama_chat(model, messages, options=attachment_options, timeout=90, think=think, on_chunk=chunk)
                     emit({"type": "complete", "result": result})
             except attachment_processor.AttachmentProcessingError as exc:
                 emit({"type": "error", "error": exc.code})
