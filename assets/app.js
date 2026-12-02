@@ -2797,6 +2797,8 @@ function setupChat(){
             attachment_integrity_mismatch:"A integridade de um anexo mudou desde o envio. O conteúdo não foi usado.",
             attachment_invalid_json:"Um arquivo JSON contém sintaxe inválida.",
             attachment_invalid_csv:"Um arquivo CSV contém estrutura inválida.",
+            attachment_json_complexity_limit:"O JSON excede os limites estruturais de profundidade ou elementos do IAlocal.",
+            attachment_csv_complexity_limit:"O CSV excede os limites de linhas, células ou tamanho de campo do IAlocal.",
             attachments_not_supported_for_file_generation:"A geração estruturada ainda não aceita anexos como entrada."
           };
           throw new Error(errors[event.error]||event.error||"Falha durante a geração.");
