@@ -139,6 +139,7 @@ A primeira ativação exige instalar o Agent 0.22.0 pelo comando de instalação
   O Agent armazena o arquivo localmente e só resolve seu conteúdo quando o streaming recebe o ID associado à mesma conversa. O MVP preserva UTF-8/BOM; JSON e CSV passam por validação sintática e limites de complexidade antes da materialização. O Context Planner inclui o documento inteiro apenas quando a estimativa conservadora (incluindo a instrução de segurança) cabe no contexto configurado; caso contrário rejeita sem truncar. O stream informa cobertura, hash, processador e locator. O endpoint de metadados não expõe os bytes.
   Limites: 8 MiB por arquivo, body de ingestão de 12 MiB, 10 anexos por conversa e retenção padrão de 7 dias. A limpeza de expirados é oportunista durante ingestões e consultas, não um timer periódico.
 - `GET /v1/chat/attachments/{id}?conversation_id=...` retorna somente o manifesto e exige a conversa proprietária.
+  Uma única geração com anexos pode executar por vez; requisições concorrentes recebem `attachment_processing_busy` e podem ser reenviadas. Chats sem anexos não usam esse slot.
 - `POST /v1/chat/attachments/delete` exclui anexos pertencentes à conversa informada; IDs ausentes ou expirados são tratados como já removidos, sem revelar se pertencem a outra conversa.
 - `OPTIONS` para CORS preflight
 - `POST /v1/models/pull` instala um modelo pelo identificador Ollama validado e transmite o progresso do download.\n- `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
