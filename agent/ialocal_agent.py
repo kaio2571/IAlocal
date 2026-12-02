@@ -42,7 +42,7 @@ import universal_model_catalog
 import self_update
 import settings_store
 
-VERSION = "0.25.0"
+VERSION = "0.25.1"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -1874,7 +1874,7 @@ def _voice_runtime_upstream(ai_root: Path, text: str):
         try:
             fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w", encoding="ascii") as handle:
-                handle.write(token + "\\n")
+                handle.write(token + "\n")
         except FileExistsError:
             token = token_path.read_text(encoding="ascii").strip()
     except (OSError, UnicodeError, ValueError):
@@ -2237,9 +2237,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                     "huggingface_repo_not_found", "huggingface_connection_failed",
                     "huggingface_metadata_incomplete", "huggingface_inspection_failed",
                     "media_model_size_out_of_policy", "media_download_start_failed", "media_download_concurrency_limit",
+                    "voice_runtime_adapter_not_verified", "voice_runtime_adapter_unavailable",
                 }
                 error = str(exc) if str(exc) in allowed else "media_download_start_failed"
-                self._json(503 if error in {"media_downloader_not_installed", "huggingface_connection_failed"} else 409, {"error": error})
+                self._json(503 if error in {"media_downloader_not_installed", "huggingface_connection_failed", "voice_runtime_adapter_unavailable"} else 409, {"error": error})
             return
 
         if route == "/v1/models/media/prepare":

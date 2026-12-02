@@ -2,7 +2,8 @@
 set -Eeuo pipefail
 
 AGENT_SOURCE_REF="${IALOCAL_AGENT_SOURCE_REF:-main}"
-REPO_RAW="https://raw.githubusercontent.com/kaio2571/IAlocal/${AGENT_SOURCE_REF}/agent"
+REPO_API="https://api.github.com/repos/kaio2571/IAlocal"
+REPO_RAW=""
 OLLAMA_INSTALL_URL="https://ollama.com/install.sh"
 DATA_BASE="$(printenv XDG_DATA_HOME 2>/dev/null || true)"
 CONFIG_BASE="$(printenv XDG_CONFIG_HOME 2>/dev/null || true)"
@@ -16,7 +17,7 @@ AGENT_FILE="$APP_DIR/ialocal_agent.py"
 
 log() { printf '\n[IAlocal] %s\n' "$*"; }
 fail() { printf '\n[ERRO] %s\n' "$*" >&2; exit 1; }
-EXPECTED_AGENT_VERSION="0.25.0"
+EXPECTED_AGENT_VERSION="0.25.1"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -43,7 +44,7 @@ if [[ "$AI_ROOT" == /mnt/AILocal/* || "$AI_ROOT" == /mnt/AILocal ]]; then
   findmnt -T "$AI_ROOT" >/dev/null 2>&1 || fail "O volume de /mnt/AILocal não está montado."
 fi
 AGENT_ROOT="$AI_ROOT/Agents/ialocal-agent"
-mkdir -p "$AGENT_ROOT/app" "$AGENT_ROOT/config" "$AGENT_ROOT/state" "$AGENT_ROOT/logs" "$AGENT_ROOT/runtime" "$SERVICE_DIR" || fail "Não foi possível preparar o diretório isolado do agente."
+mkdir -p "$AGENT_ROOT" "$AGENT_ROOT/config" "$AGENT_ROOT/state" "$AGENT_ROOT/logs" "$AGENT_ROOT/runtime" "$SERVICE_DIR" || fail "Não foi possível preparar o diretório isolado do agente."
 chmod 0700 "$AGENT_ROOT/config" || fail "Não foi possível proteger a pasta de configurações do IAlocal."
 APP_DIR="$AGENT_ROOT/app"
 AGENT_FILE="$APP_DIR/ialocal_agent.py"
@@ -62,6 +63,11 @@ command -v curl >/dev/null 2>&1 || fail "curl não foi encontrado."
 command -v systemctl >/dev/null 2>&1 || fail "systemd não foi encontrado."
 systemctl --user show-environment >/dev/null 2>&1 || fail "O gerenciador systemd do usuário não está disponível nesta sessão."
 [[ "$AGENT_SOURCE_REF" =~ ^[A-Za-z0-9._/-]+$ && "$AGENT_SOURCE_REF" != *..* && "$AGENT_SOURCE_REF" != /* ]] || fail "IALOCAL_AGENT_SOURCE_REF inválida."
+SOURCE_COMMITS="$(curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --get \
+  --data-urlencode "sha=$AGENT_SOURCE_REF" --data-urlencode "per_page=1" "$REPO_API/commits")" || fail "Não foi possível fixar a revisão do repositório."
+SOURCE_SHA="$(printf '%s' "$SOURCE_COMMITS" | python3 -c 'import json,re,sys; data=json.load(sys.stdin); sha=data[0].get("sha","") if isinstance(data,list) and data else ""; print(sha) if re.fullmatch(r"[0-9a-f]{40}",sha) else sys.exit(1)')" || fail "O GitHub não retornou um commit SHA válido."
+REPO_RAW="https://raw.githubusercontent.com/kaio2571/IAlocal/$SOURCE_SHA/agent"
+log "Revisão do Agent fixada: $SOURCE_SHA"
 
 # Install Ollama from its official installer only when the executable is absent.
 # The official installer may request administrator authorization and may create
@@ -181,21 +187,42 @@ mkdir -p \
   "$AI_ROOT/Memory/AI-Memory" \
   "$AI_ROOT/Providers" || fail "Não foi possível criar a estrutura de diretórios."
 
-log "Instalando o IAlocal Agent."
-mkdir -p "$APP_DIR" "$SERVICE_DIR"
-TMP_AGENT="$(mktemp "$APP_DIR/agent.XXXXXX")"
-trap 'rm -f "$TMP_AGENT"' EXIT
-curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/ialocal_agent.py?cache=$(date +%s)" -o "$TMP_AGENT"
+log "Instalando o IAlocal Agent a partir de um pacote temporário validado."
+mkdir -p "$SERVICE_DIR" "$AGENT_ROOT/releases"
+STAGING_DIR="$(mktemp -d "$AGENT_ROOT/.app-staging.XXXXXX")"
+RELEASE_HELPER="$(mktemp "$AGENT_ROOT/.install-release.XXXXXX")"
+KEEP_STAGING_DIR=0
+cleanup_install_staging() {
+  if [[ "$KEEP_STAGING_DIR" != "1" ]]; then
+    rm -rf "$STAGING_DIR"
+  fi
+  rm -f "$RELEASE_HELPER"
+}
+trap cleanup_install_staging EXIT
+TMP_AGENT="$STAGING_DIR/ialocal_agent.py"
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/ialocal_agent.py" -o "$TMP_AGENT"
 python3 -c 'import ast,re,sys; source=open(sys.argv[1],encoding="utf-8").read(); ast.parse(source); match=re.search(r"^VERSION = \"([^\"]+)\"$",source,re.M); actual=match.group(1) if match else "unknown"; expected=sys.argv[2]; sys.exit(0 if actual==expected else (print("Versão baixada ("+actual+") diferente da esperada ("+expected+"); instalação cancelada.",file=sys.stderr) or 1))' "$TMP_AGENT" "$EXPECTED_AGENT_VERSION"
-install -m 0644 "$TMP_AGENT" "$AGENT_FILE"
-curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/dependency_manager.py?cache=$(date +%s)" -o "$APP_DIR/dependency_manager.py"
-python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$APP_DIR/dependency_manager.py"
+chmod 0644 "$TMP_AGENT"
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/dependency_manager.py" -o "$STAGING_DIR/dependency_manager.py"
+python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$STAGING_DIR/dependency_manager.py"
 for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py media_model_manager.py voice_install_manager.py voice_runtime_server.py voice_piper_optimizer.py universal_model_catalog.py self_update.py settings_store.py; do
-  curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$module?cache=$(date +%s)" -o "$APP_DIR/$module"
-  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$APP_DIR/$module"
+  curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$module" -o "$STAGING_DIR/$module"
+  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$STAGING_DIR/$module"
 done
-curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/configure-gpu-power-permissions.sh?cache=$(date +%s)" -o "$APP_DIR/configure-gpu-power-permissions.sh"
-chmod 0755 "$APP_DIR/configure-gpu-power-permissions.sh"
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/configure-gpu-power-permissions.sh" -o "$STAGING_DIR/configure-gpu-power-permissions.sh"
+chmod 0755 "$STAGING_DIR/configure-gpu-power-permissions.sh"
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/install_release.py" -o "$RELEASE_HELPER"
+python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$RELEASE_HELPER"
+python3 -m py_compile "$STAGING_DIR"/*.py || fail "O pacote temporário do Agent não passou na compilação Python."
+DEPLOY_RESULT="$(python3 "$RELEASE_HELPER" "$STAGING_DIR" "$APP_DIR" "$AGENT_ROOT/releases")" || fail "A troca atômica do Agent falhou; a versão ativa foi preservada."
+PREVIOUS_RELEASE="$(printf '%s' "$DEPLOY_RESULT" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("previous_release") or "")')"
+if [[ "$PREVIOUS_RELEASE" == "$STAGING_DIR" ]]; then
+  KEEP_STAGING_DIR=1
+  log "Aviso: a versão anterior foi preservada em $PREVIOUS_RELEASE, mas não pôde ser arquivada na pasta releases."
+fi
+printf '%s\n' "$DEPLOY_RESULT"
+log "Pacote validado ativado por troca atômica; versão anterior preservada quando existente."
+
 # Register installed Ollama models as provider/family metadata, never moving weights.
 if [[ "$MODEL_DIR" == /* && "$MODEL_DIR" != "gerenciado pelo sistema" && "$MODEL_DIR" != "configuração existente" ]]; then
   python3 "$APP_DIR/model_organization.py" --root "$AI_ROOT" --seed-ollama --weights-root "$MODEL_DIR" || log "Aviso: não foi possível catalogar todos os modelos existentes."

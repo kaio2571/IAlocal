@@ -602,6 +602,9 @@ class VoiceInstallManager:
             _command(["git", "-C", str(source), "fetch", "--depth", "1", "origin", KOKORO_COMMIT], timeout=180)
             _command(["git", "-C", str(source), "checkout", "--detach", "FETCH_HEAD"], timeout=60)
         _set_stage(state_path, "runtime", 45, message="Fonte upstream fixada por commit e submódulos travados no gitlink.")
+        submodules_ready = all((source / name / "CMakeLists.txt").is_file() for name in ("ggml", "highway"))
+        if not submodules_ready and shutil.disk_usage(self.root).free < 2 * 1024**3:
+            raise VoicePreparationBlocked("voice_disk_guard", "Menos de 2 GiB livres para obter os submódulos do Kokoro com segurança.")
         _command(["git", "-C", str(source), "submodule", "update", "--init", "--recursive", "--depth", "1"], timeout=600)
         fingerprint_input = {
             "adapter": "kokoro.cpp", "commit": KOKORO_COMMIT, "hardware": _cpu_identity(),
@@ -631,6 +634,8 @@ class VoiceInstallManager:
         library = build / "libkokoro.so"
         vulkan_built = bool(valid and runtime_manifest.get("vulkan_compiled"))
         if not valid:
+            if shutil.disk_usage(self.root).free < 3 * 1024**3:
+                raise VoicePreparationBlocked("voice_disk_guard", "Menos de 3 GiB livres para compilar o runtime Kokoro em Release.")
             runtime_dir.mkdir(parents=True, exist_ok=True)
             jobs = max(1, min(2, (os.cpu_count() or 2) - 1))
             candidates = ([("Vulkan", True), ("CPU", False)] if vulkan else [("CPU", False)])
@@ -684,7 +689,7 @@ class VoiceInstallManager:
             "license_notice": KOKORO_LICENSE_NOTICE,
             "optimization": {
                 "applied": True, "method": "CMake Release + ggml/Highway runtime build",
-                "vulkan_compiled": bool(vulkan), "source_commit": KOKORO_COMMIT,
+                "vulkan_compiled": bool(vulkan_built), "source_commit": KOKORO_COMMIT,
             },
         }
 
