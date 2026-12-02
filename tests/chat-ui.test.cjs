@@ -28,6 +28,8 @@ assert.match(app, /CHAT_ATTACHMENTS_DELETE_URL/);
 assert.match(app, /uploadStagedAttachments/);
 assert.match(app, /attachments:activeConversation\.attachments\.map\(item=>item\.id\)/);
 assert.match(app, /attachment_context_budget_exceeded/);
+assert.match(app, /attachment_json_complexity_limit/);
+assert.match(app, /attachment_csv_complexity_limit/);
 assert.match(app, /event\.type==="attachment_context"/);
 assert.match(app, /estimated_total_with_reserve/);
 assert.match(app, /Proveniência dos anexos/);
