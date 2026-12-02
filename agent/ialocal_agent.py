@@ -1773,7 +1773,7 @@ def uninstall_huggingface_model(model: dict[str, Any]) -> dict[str, Any]:
 def uninstall_model_file_record(model: dict[str, Any]) -> dict[str, Any]:
     relative_text = str(model.get("relative_path") or "")
     relative = Path(relative_text)
-    if (not relative_text or "\\\\" in relative_text or relative.is_absolute() or
+    if (not relative_text or "\\" in relative_text or relative.is_absolute() or
             any(part in {"", ".", ".."} for part in relative.parts) or
             relative.suffix.lower() not in MODEL_EXTENSIONS):
         raise ValueError("invalid_model_file_id")
@@ -1835,7 +1835,7 @@ def uninstall_model_file_location(model_records: list[dict[str, Any]], relative_
                                   requested_location: str) -> dict[str, Any]:
     """Remove only freshly inventoried model-weight files from one exact allowlisted model directory."""
     if (not isinstance(relative_directory, str) or not relative_directory or
-            "\\\\" in relative_directory or Path(relative_directory).is_absolute()):
+            "\\" in relative_directory or Path(relative_directory).is_absolute()):
         raise ValueError("invalid_model_location_id")
     relative_root = Path(relative_directory)
     if any(part in {"", ".", ".."} for part in relative_root.parts):
@@ -1865,10 +1865,10 @@ def uninstall_model_file_location(model_records: list[dict[str, Any]], relative_
         if record.get("source") != "model-file":
             continue
         relative_text = str(record.get("relative_path") or "")
-        if not relative_text.replace("\\\\", "/").casefold().startswith(prefix):
+        if not relative_text.replace("\\", "/").casefold().startswith(prefix):
             continue
         relative_file = Path(relative_text)
-        if (relative_file.is_absolute() or "\\\\" in relative_text or
+        if (relative_file.is_absolute() or "\\" in relative_text or
                 any(part in {"", ".", ".."} for part in relative_file.parts) or
                 relative_file.suffix.lower() not in MODEL_EXTENSIONS):
             continue
@@ -1956,7 +1956,7 @@ def uninstall_detected_model(source: str, model_id: str, confirm_model: str, loc
 
     if source == "model-file-location":
         relative_directory = Path(model_id)
-        if (not model_id or "\\\\" in model_id or relative_directory.is_absolute() or
+        if (not model_id or "\\" in model_id or relative_directory.is_absolute() or
                 any(part in {"", ".", ".."} for part in relative_directory.parts) or
                 confirm_model != relative_directory.name or not location):
             raise ValueError("invalid_model_location_confirmation")
