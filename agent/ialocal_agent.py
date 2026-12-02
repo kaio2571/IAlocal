@@ -19,6 +19,7 @@ import secrets
 import hmac
 import shutil
 import subprocess
+import stat
 import sys
 import tempfile
 import threading
@@ -3223,11 +3224,16 @@ class AgentHandler(BaseHTTPRequestHandler):
         source = payload.get("source", "ollama-manifest")
         model_id = payload.get("model_id", payload.get("model"))
         confirm_model = payload.get("confirm_model")
-        if not all(isinstance(value, str) for value in (source, model_id, confirm_model)):
+        location = payload.get("location")
+        if (not all(isinstance(value, str) for value in (source, model_id, confirm_model)) or
+                (location is not None and not isinstance(location, str))):
             self._json(400, {"error": "invalid_uninstall_request"})
             return
         try:
-            result = uninstall_detected_model(source, model_id, confirm_model)
+            if location is None:
+                result = uninstall_detected_model(source, model_id, confirm_model)
+            else:
+                result = uninstall_detected_model(source, model_id, confirm_model, location=location)
             self._json(200, {"success": True, **result})
         except ValueError:
             self._json(400, {"error": "invalid_model_or_confirmation"})
