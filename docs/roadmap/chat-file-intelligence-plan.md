@@ -217,3 +217,21 @@ Incluído em `agent/attachment_store.py`:
 - A versão do Agent foi incrementada para `0.25.7`; a resposta do endpoint de modelos inclui as capacidades suportadas.
 
 **Validação requerida:** a CI deve executar regressões de negociação de capacidades, preservação do rascunho e diagnóstico do erro genérico. Teste real no Firefox com Agent atualizado e desatualizado, envio de anexo válido, falha de runtime e retry permanecem necessários no host; não declarar esses cenários como executados por CI.
+
+
+### FI-11 — orçamento adaptativo de contexto para anexos — 2026-12-02
+
+**Falha observada:** o caminho de leitura de anexos fixava `num_ctx=4096` para todos os modelos, embora a janela nativa declarada pelo modelo selecionado pudesse ser maior. O erro era correto ao não truncar, mas o limite aplicado não refletia a capacidade efetiva do modelo.
+
+**Correção:**
+- O Agent consulta `POST /api/show` do Ollama para obter `general.architecture`, `<architecture>.context_length` e metadados de atenção/camadas.
+- O orçamento selecionado é limitado pela janela nativa do modelo e por um teto operacional IAlocal de **16.384 tokens**.
+- Quando os metadados arquiteturais de KV estão disponíveis, estima o cache K+V FP16 por token a partir de camadas, cabeças KV e dimensão da cabeça, aplica 25% de overhead e reserva no máximo 20% da RAM atualmente disponível para esse cálculo. O resultado é arredondado para baixo em múltiplos de 1.024 tokens.
+- Se a consulta ou os metadados forem insuficientes, mantém fallback conservador de **4.096 tokens**; se o layout KV não puder ser calculado mas a janela nativa for conhecida, usa no máximo 8.192.
+- O mesmo `num_ctx` é passado ao planejador Full Context e ao pedido de geração do Ollama. A reserva de saída continua em 768 tokens e a margem operacional em 256.
+- Se o conjunto completo ainda exceder o orçamento, a requisição continua sendo rejeitada sem truncamento; o evento retorna estimativa, limite selecionado e excesso, e a interface apresenta esses valores.
+- Agent e instalador foram alinhados em `0.25.8`; o cache da página Chat foi atualizado para `chat-file-intelligence-0.1.4`.
+
+**Referências do modelo e API:** Qwen3-0.6B declara contexto nativo de 32.768 tokens ([model card](https://huggingface.co/Qwen/Qwen3-0.6B)); Ollama documenta `POST /api/show` e o campo `model_info` ([API](https://github.com/ollama/ollama/blob/main/docs/api.md#show-model-information)).
+
+**Limites:** 16.384 é o teto conservador do IAlocal nesta implementação, não o máximo nativo do Qwen3. O cálculo de KV é uma estimativa de planejamento, não uma medição exata de VRAM/RAM do backend Ollama. A validação de comportamento real com o modelo e arquivo do usuário ainda requer execução no host Zyphon. Nenhum conteúdo é cortado ou descartado silenciosamente.
