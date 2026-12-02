@@ -3840,6 +3840,7 @@ const installedUrl="http://127.0.0.1:47653/v1/models/media/installed";
 const prepareUrl="http://127.0.0.1:47653/v1/models/media/prepare";
 const uninstallUrl="http://127.0.0.1:47653/v1/models/media/uninstall";
 const liveJobs=new Map();
+const latestJobStates=new Map();
 function updateDownloadSummary(){
  if(!downloadsSummaryCount)return;
  const jobs=Array.from(liveJobs.values());
@@ -3890,7 +3891,7 @@ function createJobView(data,itemName="",button=null){
  const uninstall=document.createElement("button");uninstall.type="button";uninstall.className="chat-refresh media-download-cancel";uninstall.textContent="Desinstalar";uninstall.hidden=true;
  const actions=document.createElement("div");actions.className="media-download-job-actions";actions.append(path,cancel,prepare,uninstall);
  card.append(header,track,detail,actions);jobsRoot.prepend(card);
- view={card,status,track,bar,detail,path,cancel,prepare,uninstall,button,itemName,state:"running"};liveJobs.set(data.job_id,view);
+ view={card,status,track,bar,detail,path,cancel,prepare,uninstall,button,itemName,modelId:data.model_id,category:data.category,state:"running"};liveJobs.set(data.job_id,view);
  prepare.addEventListener("click",()=>prepareVoiceModel(data.model_id,view));
  uninstall.addEventListener("click",()=>uninstallVoiceModel(data.model_id,view));
  cancel.addEventListener("click",async()=>{
@@ -4006,6 +4007,11 @@ async function refreshDownloadCenter(){
  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
  const jobs=Array.isArray(result.jobs)?result.jobs:[];
  const attention=Array.isArray(result.attention)?result.attention:[];
+ const history=Array.isArray(result.history)?result.history:[];
+ latestJobStates.clear();
+ for(const job of [...history,...attention,...jobs]){
+  if(job.category&&job.model_id)latestJobStates.set(job.category+"::"+job.model_id,job);
+ }
  const visible=new Set();
  for(const job of [...jobs,...attention]){
   if(!job.job_id)continue;
@@ -4017,12 +4023,13 @@ async function refreshDownloadCenter(){
   if(!visible.has(jobId)){view.card.remove();liveJobs.delete(jobId);}
  }
  attentionCount=attention.length;
- renderDownloadHistory(result.history||[]);
+ renderDownloadHistory(history);
  for(const job of jobs){
   const view=liveJobs.get(job.job_id);
   if(view)pollJob(job,view);
  }
  updateDownloadSummary();
+ render();
  return result;
 }
 function sleep(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
@@ -4176,7 +4183,25 @@ function render(){
    const fitBox=document.createElement("div");fitBox.className="model-store-card-compatibility";const badge=document.createElement("span");badge.className="model-store-card-status";badge.textContent=result.fit==="green"?"✓ Compatível":result.fit==="yellow"?"⚠ Limitado":result.fit==="red"?"× Incompatível":"● Não verificado";const why=document.createElement("p");why.textContent=result.reason;fitBox.append(badge,why);
    const actions=document.createElement("div");actions.className="model-store-card-actions";
    const details=document.createElement("a");details.className="model-store-card-details";details.href="model.html?kind=media&category="+encodeURIComponent(kind)+"&id="+encodeURIComponent(item.downloadId||item.name);details.textContent="›";details.setAttribute("aria-label","Ver detalhes do modelo");makeModelCardNavigable(card,details.href,item.name);actions.append(details);
-   if(item.downloadId){const download=document.createElement("button");download.type="button";download.className="model-store-install media-model-download";download.textContent="Baixar modelo";download.addEventListener("click",()=>startDownload(item,kind,download));actions.prepend(download);}
+   if(item.downloadId){
+    const download=document.createElement("button");download.type="button";download.className="model-store-install media-model-download";
+    const job=latestJobStates.get(kind+"::"+item.downloadId);
+    const state=job?.status||"";
+    if(state==="running"||state==="preparing"){
+     download.textContent=state==="preparing"?"Preparando…":"Baixando…";download.disabled=true;
+    }else if(state==="downloaded_unprepared"){
+     download.textContent="Baixado · não ativado";download.disabled=true;
+    }else if(["ready","completed","downloaded"].includes(state)){
+     download.textContent="Baixado";download.disabled=true;
+    }else if(state==="cancelled"||state==="interrupted"){
+     download.textContent="Retomar download";
+    }else if(state==="failed"){
+     download.textContent="Tentar novamente";
+    }else{
+     download.textContent="Baixar modelo";
+    }
+    download.addEventListener("click",()=>startDownload(item,kind,download));actions.prepend(download);
+   }
    else{const unavailable=document.createElement("span");unavailable.className="media-model-download-note";unavailable.textContent=item.downloadDisabledReason||"Download indisponível";actions.prepend(unavailable);}
    card.append(identity,specs,fitBox,actions);target.appendChild(card);
   }
