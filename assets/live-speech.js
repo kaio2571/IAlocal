@@ -12,11 +12,11 @@ return String(value||"").replace(/!\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/\[([^\
 .replace(/[|]/g," ").replace(/\s+/g," ").trim();
 }
 function createSpeechSegmenter(options){
-const cfg=options||{},min=Math.max(12,Number(cfg.minChars)||56),max=Math.max(min+24,Number(cfg.maxChars)||260);let buffer="";
+const cfg=options||{},min=Math.max(12,Number(cfg.minChars)||24),max=Math.max(min+24,Number(cfg.maxChars)||260);let buffer="";
 function abbreviation(s,i){return /(?:^|\s)(?:dr|dra|sr|sra|prof|profa|etc|ex|vs|e\.g|p\.ex|n[ºo]|art|fig)\.$/.test(s.slice(0,i+1).toLowerCase());}
 function boundary(s){
 for(let i=0;i<s.length;i++){const c=s[i],n=s[i+1];
-if((c==="."||c==="?"||c==="!")&&(n===undefined||/\s/.test(n))){
+if((c==="."||c==="?"||c==="!")&&n!==undefined&&/\s/.test(n)){
 if(c==="."&&abbreviation(s,i))continue;
 if(c==="."&&i>0&&/\d/.test(s[i-1])&&n!==undefined&&/\d/.test(n))continue;
 if(s.slice(0,i+1).trim().length>=min)return i+1;

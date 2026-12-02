@@ -10,6 +10,8 @@ function response(events){const bytes=new TextEncoder().encode(events.map(e=>JSO
 function context(){const sources=[],scheduled=[];return {sources,scheduled,currentTime:0,state:"running",destination:{},async resume(){this.state="running";},createBuffer(_c,n,r){return {duration:n/r,copyToChannel(){}};},createBufferSource(){const node={connect(){},start(t){scheduled.push(t);},stop(){if(this.onended)this.onended();}};sources.push(node);return node;},completePlayback(){for(const node of sources.splice(0))if(node.onended)node.onended();}};}
 async function segmentation(){
 const s=createSpeechSegmenter({minChars:18,maxChars:72});
+const fast=createSpeechSegmenter();assert.deepEqual(fast.push("A resposta está começando agora. "),["A resposta está começando agora."]);
+const decimal=createSpeechSegmenter({minChars:12});assert.deepEqual(decimal.push("A versão 2."),[]);assert.deepEqual(decimal.push("5 foi mantida. "),["A versão 2.5 foi mantida."]);
 assert.deepEqual(s.push("O primeiro trecho contém informação suficiente. "),["O primeiro trecho contém informação suficiente."]);
 assert.deepEqual(s.push("O Dr. Silva revisou a implementação. "),["O Dr. Silva revisou a implementação."]);
 assert.deepEqual(s.push("A versão 2.5 mantém o comportamento anterior. "),["A versão 2.5 mantém o comportamento anterior."]);
