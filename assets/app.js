@@ -1985,6 +1985,7 @@ function setupChat(){
     messagesNode.scrollTop=messagesNode.scrollHeight;
   }
   let activeSpeech=null;
+  let liveSpeechSession=null;
   let speechGeneration=0;
   let autoSpeechContext=null;
   let autoSpeakEnabled=Boolean(localSettings.chat_auto_speak);
@@ -2038,6 +2039,8 @@ function setupChat(){
 
   function stopSpeech(){
     speechGeneration++;
+    const liveSession=liveSpeechSession;liveSpeechSession=null;
+    if(liveSession)liveSession.cancel("speech_stopped");
     const current=activeSpeech;
     activeSpeech=null;
     if(!current)return;
@@ -2297,6 +2300,7 @@ function setupChat(){
     state.model=selected.name;
     // Unlock the persistent browser audio context during the Send gesture.
     const speechContextPromise=autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
+    let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false;
     state.messages.push({role:"user",content});
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
@@ -2326,7 +2330,7 @@ function setupChat(){
       if(!response.body||!response.body.getReader)throw new Error("Este navegador não oferece suporte ao recebimento progressivo.");
       const reader=response.body.getReader(),decoder=new TextDecoder();
       let buffer="",finalResult=null;
-      function handleLine(line){
+      async function handleLine(line){
         if(!line.trim())return;
         let event;
         try{event=JSON.parse(line);}catch{throw new Error("O agente enviou um evento de geração inválido.");}
@@ -2354,7 +2358,7 @@ function setupChat(){
           throw new Error(errors[event.error]||event.error||"Falha durante a geração.");
         }
         if(event.type==="complete")finalResult=event.result||null;
-        onEvent?.(event);
+        await onEvent?.(event);
       }
       try{
         while(true){
@@ -2362,10 +2366,10 @@ function setupChat(){
           if(part.done)break;
           buffer+=decoder.decode(part.value,{stream:true});
           const lines=buffer.split("\n");buffer=lines.pop()||"";
-          for(const line of lines)handleLine(line);
+          for(const line of lines)await handleLine(line);
         }
         buffer+=decoder.decode();
-        if(buffer.trim())handleLine(buffer);
+        if(buffer.trim())await handleLine(buffer);
       }catch(error){
         try{await reader.cancel();}catch{}
         throw error;
@@ -2448,6 +2452,36 @@ function setupChat(){
         finishCognitivePanel("Geração concluída",files.length+" arquivo(s) · "+validationText+".","done");
         setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+validationText+" · "+(result.eval_count||0)+" tokens.");
       }else{
+        if(autoSpeakEnabled&&speechContextPromise&&window.IAlocalLiveSpeech){
+          try{
+            liveSpeech=window.IAlocalLiveSpeech.createSession({
+              url:CHAT_SPEECH_URL,
+              contextPromise:speechContextPromise,
+              generationSignal:generationController.signal,
+              maxQueuedSegments:4,
+              maxAudioAheadSeconds:7,
+              onStatus:event=>{
+                if(event.type==="first_audio"){
+                  setNotice("Resposta sendo narrada enquanto o modelo continua gerando o texto.");
+                }else if(event.type==="error"){
+                  if(liveSpeechSession===liveSpeech)liveSpeechSession=null;
+                  liveSpeechFailedBeforeAudio=event.metrics?.first_audio_ms===null;
+                  if(textGenerationCompleted&&liveSpeechFailedBeforeAudio&&!fallbackSpeechStarted&&completedMessage){
+                    fallbackSpeechStarted=true;
+                    speakCompletedAssistantMessage(completedMessage,speechContextPromise);
+                  }
+                  setNotice("A síntese de voz encontrou uma falha. O texto continuará disponível e poderá ser reproduzido novamente.");
+                }else if(event.type==="complete"){
+                  if(liveSpeechSession===liveSpeech)liveSpeechSession=null;
+                }
+              }
+            });
+            liveSpeechSession=liveSpeech;
+          }catch(_error){
+            liveSpeech=null;
+            setNotice("A voz simultânea não pôde ser iniciada. A resposta será gerada normalmente.");
+          }
+        }
         setThinking(true,"O modelo está elaborando sua resposta…");
         setCognitiveStatus("Enviando ao Ollama","Solicitação encaminhada ao runtime local.","active");
         setNotice("Solicitação enviada ao Ollama. Aguardando a resposta do modelo…");
@@ -2469,7 +2503,7 @@ function setupChat(){
           liveArticle.appendChild(meta);
           messagesNode.appendChild(liveArticle);
         }
-        const result=await readEventStream(response,event=>{
+        const result=await readEventStream(response,async event=>{
           if(event.type==="status"){setThinking(true,event.message||"Ollama está iniciando a geração…");setCognitiveStatus("Processamento local",event.message||"Ollama iniciou a solicitação.","active");return;}
           if(event.type==="thinking"){
             ensureLiveArticle();
@@ -2500,22 +2534,35 @@ function setupChat(){
             liveBubble.textContent+=event.content||"";
             streamedChars+=String(event.content||"").length;
             messagesNode.scrollTop=messagesNode.scrollHeight;
+            if(liveSpeech&&event.content){
+              await liveSpeech.pushText(event.content);
+              if(liveSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
+            }
             setNotice("Gerando resposta · "+streamedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama…");
           }
           if(event.type==="metrics"){
             setNotice("Ollama concluiu a geração · "+Number(event.eval_count||0).toLocaleString("pt-BR")+" tokens.");
           }
         });
+        if(liveSpeech){
+          void liveSpeech.finish().catch(()=>{});
+          if(liveSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
+        }
         if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
         state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,eval_count:result.eval_count||0,
           activity:[...cognitiveEvents,{label:"Resposta concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)});
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
-        const completedMessage=state.messages[state.messages.length-1];
-        speakCompletedAssistantMessage(completedMessage,speechContextPromise);
+        completedMessage=state.messages[state.messages.length-1];
+        textGenerationCompleted=true;
+        if((!liveSpeechQueued||liveSpeechFailedBeforeAudio)&&!fallbackSpeechStarted){
+          fallbackSpeechStarted=true;
+          speakCompletedAssistantMessage(completedMessage,speechContextPromise);
+        }
         finishCognitivePanel("Resposta concluída",(result.eval_count||0)+" tokens gerados.","done");
         setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
       }
     }catch(error){
+      if(liveSpeech)liveSpeech.cancel(error.name==="AbortError"?"generation_cancelled":"generation_failed");
       finishCognitivePanel(error.name==="AbortError"?"Geração cancelada":"Falha no processamento",error.message||"A solicitação foi interrompida.","error");
       setThinking(false);
       state.messages.pop();saveChatState(state);renderMessages();input.value=content;
