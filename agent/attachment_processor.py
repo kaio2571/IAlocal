@@ -63,7 +63,8 @@ def _validate_json_complexity(text: str) -> None:
 
 def _validate_csv_complexity(text: str) -> None:
     rows = 0
-    cells = 1
+    total_cells = 0
+    row_cells = 1
     field_chars = 0
     in_quotes = False
     at_field_start = True
@@ -83,19 +84,20 @@ def _validate_csv_complexity(text: str) -> None:
             in_quotes = True
             at_field_start = False
         elif char == ",":
-            cells += 1
+            row_cells += 1
             field_chars = 0
             at_field_start = True
-            if cells > MAX_CSV_CELLS:
+            if total_cells + row_cells > MAX_CSV_CELLS:
                 raise AttachmentProcessingError("attachment_csv_complexity_limit")
         elif char in "\r\n":
             if char == "\r" and index + 1 < len(text) and text[index + 1] == "\n":
                 index += 1
             rows += 1
-            cells += 1
+            total_cells += row_cells
+            row_cells = 1
             field_chars = 0
             at_field_start = True
-            if rows > MAX_CSV_ROWS or cells > MAX_CSV_CELLS:
+            if rows > MAX_CSV_ROWS or total_cells > MAX_CSV_CELLS:
                 raise AttachmentProcessingError("attachment_csv_complexity_limit")
         else:
             field_chars += 1
@@ -105,7 +107,8 @@ def _validate_csv_complexity(text: str) -> None:
         index += 1
     if text and not text.endswith(("\r", "\n")):
         rows += 1
-        if rows > MAX_CSV_ROWS:
+        total_cells += row_cells
+        if rows > MAX_CSV_ROWS or total_cells > MAX_CSV_CELLS:
             raise AttachmentProcessingError("attachment_csv_complexity_limit")
 
 
