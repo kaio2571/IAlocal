@@ -125,6 +125,8 @@ assert.ok(pageSource.includes('id="chatRefreshButton"'));
 assert.ok(pageSource.includes('class="chat-composer-actions"'));
 assert.ok(pageSource.indexOf('id="chatModelPicker"')>pageSource.indexOf('id="chatForm"'));
 assert.ok(appSource.includes("function renderModelPicker()"));
+assert.ok(appSource.includes("item.family"));
+assert.ok(appSource.includes("bytes(item.size_bytes)"));
 assert.ok(appSource.includes('select.dispatchEvent(new Event("change",{bubbles:true}))'));
 assert.ok(appSource.includes('event.key==="Escape"&&modelPickerPanel'));
 assert.ok(cssSource.includes(".chat-model-picker-panel[hidden]{display:none}"));
