@@ -49,6 +49,21 @@ for (const id of ["modelStoreCustomAccordion", "mediaDownloadsAccordion", "unive
 }
 assert.ok(store.includes('id="modelStoreCustomForm"') && store.includes('id="modelPullProgress"'),
   "moving the Ollama panel must preserve its form and progress controls");
+const downloadCenterIndex=store.indexOf('id="storeDownloadCenter"');
+const downloadCenterEnd=store.indexOf("</section>",downloadCenterIndex);
+const downloadCenterMarkup=store.slice(downloadCenterIndex,downloadCenterEnd);
+assert.ok(downloadCenterIndex>0&&downloadCenterIndex<bottomAccordionsIndex,
+  "the download center must appear before the model catalogs and collapsed panels");
+assert.ok(downloadCenterMarkup.includes('id="modelPullProgress"')&&downloadCenterMarkup.includes('id="mediaDownloadJobs"'),
+  "Ollama and specialized download progress must share the visible download center");
+assert.ok(!store.slice(bottomAccordionsIndex,storeFooterIndex).includes('id="modelPullProgress"'),
+  "Ollama progress must not remain hidden in the collapsed installer accordion");
+assert.ok(!store.slice(bottomAccordionsIndex,storeFooterIndex).includes('id="mediaDownloadJobs"'),
+  "specialized progress jobs must not remain inside the collapsed downloads accordion");
+assert.match(app,/if\(downloadCenter\)downloadCenter\.hidden=false/);
+assert.match(app,/if\(center\)center\.hidden=false/);
+assert.match(app,/aria-valuenow/);
+assert.match(css,/\.store-download-center/);
 assert.ok(store.includes('id="mediaDownloadToken"') && store.includes('id="mediaDownloadJobs"'),
   "moving specialized downloads must preserve token and transfer controls");
 assert.ok(app.includes("if(customAccordion)customAccordion.open=true"),
