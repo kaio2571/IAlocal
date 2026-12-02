@@ -28,7 +28,7 @@
   <div class="chat-toolbar">
     <span id="chatRuntimeStatus" class="status">Verificando Ollama</span>
   </div>
-  <select id="chatModelSelect" class="chat-select chat-model-native" aria-label="Modelo local" disabled><option>Carregando modelos…</option></select>
+  <select id="chatModelSelect" class="chat-select chat-model-native" aria-label="Modelo local" aria-hidden="true" tabindex="-1" disabled><option>Carregando modelos…</option></select>
   <div id="chatMessages" class="chat-messages" aria-live="polite" aria-relevant="additions text">
     <div class="chat-welcome"><span class="chat-welcome-icon" data-lucide="message-circle"></span><h2>Comece uma conversa</h2><p>Escolha um modelo local e envie sua primeira mensagem.</p></div>
   </div>
@@ -53,6 +53,7 @@
         <div id="chatModelPickerList" class="chat-model-picker-list" role="listbox" aria-label="Modelos instalados"></div>
         <p id="chatModelPickerEmpty" class="chat-model-picker-empty" hidden>Nenhum modelo corresponde à busca.</p>
       </section>
+      </div>
       <button id="chatThinkToggle" class="chat-think-toggle" type="button" aria-pressed="false" aria-label="Ativar modo Think" title="Ativar modo Think">
         <span class="chat-think-toggle-icon" data-lucide="brain"></span><span>Think</span>
       </button>
