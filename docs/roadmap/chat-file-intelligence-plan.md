@@ -235,3 +235,6 @@ Incluído em `agent/attachment_store.py`:
 **Referências do modelo e API:** Qwen3-0.6B declara contexto nativo de 32.768 tokens ([model card](https://huggingface.co/Qwen/Qwen3-0.6B)); Ollama documenta `POST /api/show` e o campo `model_info` ([API](https://github.com/ollama/ollama/blob/main/docs/api.md#show-model-information)).
 
 **Limites:** 16.384 é o teto conservador do IAlocal nesta implementação, não o máximo nativo do Qwen3. O cálculo de KV é uma estimativa de planejamento, não uma medição exata de VRAM/RAM do backend Ollama. A validação de comportamento real com o modelo e arquivo do usuário ainda requer execução no host Zyphon. Nenhum conteúdo é cortado ou descartado silenciosamente.
+
+
+**Evidência automatizada FI-11:** GitHub Actions **#760** passou no HEAD `a851fd9479eb822d46f781c830b2af77e33e671c`, com os dois jobs Python 3.10 e 3.12 aprovados. Foram executados validação de JavaScript, compilação dos módulos Agent e testes unitários/de segurança, incluindo os testes de contexto adaptativo e de orçamento sem truncamento. O teste do navegador Firefox com o arquivo real e a medição física no Zyphon continuam **NOT_RUN**.
