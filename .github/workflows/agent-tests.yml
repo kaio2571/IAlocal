@@ -35,6 +35,8 @@ jobs:
         run: node tests/storage-treemap.test.cjs
       - name: Test download lifecycle progress
         run: node tests/media-download-progress.test.cjs
+      - name: Test model download stream integration
+        run: node tests/model-download-stream.test.cjs
       - name: Test voice selection and diagnostics
         run: node tests/voice-settings.test.cjs
       - name: Test Neural Speech Streaming
