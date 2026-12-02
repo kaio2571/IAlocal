@@ -143,6 +143,15 @@ class VoiceInstallManagerTests(unittest.TestCase):
         self.assertTrue(receipt.is_file())
         self.assertEqual(result["source"], "existing-local-installation")
 
+    def test_installed_inventory_exposes_existing_voice_for_catalog_state_sync(self):
+        _state_path, target, _receipt = self.create_state("piper-cadu-medium")
+        (target / "pt_BR-cadu-medium.onnx").write_bytes(b"voice-weights")
+        result = self.manager.installed()
+        item = next(item for item in result["items"] if item["model_id"] == "piper-cadu-medium")
+        self.assertEqual(item["status"], "downloaded")
+        self.assertFalse(item["ready"])
+        self.assertTrue(item["can_prepare"])
+
     def test_successful_prepare_persists_complete_runtime_receipt(self):
         state_path, _target, receipt = self.create_state()
         runtime = {
