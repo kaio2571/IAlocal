@@ -140,4 +140,10 @@ Incluído em `agent/attachment_store.py`:
 
 **Implementação inicial:** composer envia IDs de anexos vinculados ao ID da conversa; Agent resolve conteúdo local, valida propriedade, integra texto à última mensagem e define `num_ctx`/`num_predict` somente quando há anexos. Clientes antigos sem `attachments` preservam o caminho anterior. Geração estruturada com anexos é rejeitada explicitamente até adaptação própria.
 
-**Gate de validação:** o CI #694 executou 267 testes nas duas versões Python, com duas falhas em asserções que não decodificavam o JSON dos anexos. Os testes foram corrigidos; novo CI é obrigatório antes de marcar FI-03–06 como aprovados.
+**Gate de validação:** os CIs #694 e #698 executaram 267 testes nas duas versões Python, mas detectaram divergência nos testes de contrato: o contexto foi alterado de JSON escapado para texto literal delimitado, enquanto parte das asserções ainda tentava decodificar o bloco como JSON. Os testes foram alinhados aos marcadores de início/fim e aos metadados; novo CI verde é obrigatório antes de marcar FI-03–06 como aprovados.
+
+### Ajustes de integração — UI e representação de contexto
+
+- O composer apresenta o seletor de arquivos, chips e ações de remoção; o HTML atualiza os cache keys de CSS/JS para que clientes recebam a nova interface.
+- O contexto transmitido ao modelo usa texto literal delimitado, com metadados JSON separados. A representação preserva quebras de linha e evita duplicar barras de escape no conteúdo original.
+- O teste de UI verifica os seletores, handlers, CSS e ícone paperclip; o teste do processador verifica conteúdo literal e SHA-256/localizador.
