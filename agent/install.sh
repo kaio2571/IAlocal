@@ -16,7 +16,7 @@ AGENT_FILE="$APP_DIR/ialocal_agent.py"
 
 log() { printf '\n[IAlocal] %s\n' "$*"; }
 fail() { printf '\n[ERRO] %s\n' "$*" >&2; exit 1; }
-EXPECTED_AGENT_VERSION="0.24.1"
+EXPECTED_AGENT_VERSION="0.25.0"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -169,6 +169,9 @@ mkdir -p \
   "$AI_ROOT/Datasets" \
   "$AI_ROOT/Embeddings" \
   "$AI_ROOT/Environments" \
+  "$AI_ROOT/Environments/TTS/runtimes" \
+  "$AI_ROOT/Environments/TTS/sources" \
+  "$AI_ROOT/Executors/TTS" \
   "$AI_ROOT/Executors/Ollama/models" \
   "$AI_ROOT/Executors/Ollama/config" \
   "$AI_ROOT/Executors/Ollama/logs" \
@@ -186,7 +189,7 @@ python3 -c 'import ast,re,sys; source=open(sys.argv[1],encoding="utf-8").read();
 install -m 0644 "$TMP_AGENT" "$AGENT_FILE"
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/dependency_manager.py?cache=$(date +%s)" -o "$APP_DIR/dependency_manager.py"
 python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$APP_DIR/dependency_manager.py"
-for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py media_model_manager.py universal_model_catalog.py self_update.py settings_store.py; do
+for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py media_model_manager.py voice_install_manager.py voice_runtime_server.py voice_piper_optimizer.py universal_model_catalog.py self_update.py settings_store.py; do
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$module?cache=$(date +%s)" -o "$APP_DIR/$module"
   python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$APP_DIR/$module"
 done
@@ -235,7 +238,7 @@ LogsDirectory=ialocal-agent
 LogsDirectoryMode=0700
 RuntimeDirectory=ialocal-agent
 RuntimeDirectoryMode=0700
-ReadWritePaths="$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Models" "$AI_ROOT/Caches/HuggingFace" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/config" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
+ReadWritePaths="$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Models" "$AI_ROOT/Caches/HuggingFace" "$AI_ROOT/Environments/TTS" "$AI_ROOT/Executors/TTS" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/config" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
