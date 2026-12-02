@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -287,7 +288,7 @@ class VoiceInstallManager:
             raise FileNotFoundError("voice_model_files_missing")
         jobs_dir = self.root / "Catalog" / "media-downloads"
         jobs_dir.mkdir(parents=True, exist_ok=True)
-        job_id = __import__("uuid").uuid4().hex
+        job_id = uuid.uuid4().hex
         state_path = jobs_dir / (job_id + ".json")
         definition = self.voice_models[model_id]
         state = {
