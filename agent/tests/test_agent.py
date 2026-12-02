@@ -160,6 +160,13 @@ class UtilityTests(unittest.TestCase):
             self.assertEqual(result["location"], str(first_model))
             self.assertFalse(result["directory_removed"])
 
+    def test_model_location_uninstall_rejects_root_directory_identifier(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with mock.patch.object(agent, "_other_model_roots", return_value=[root]):
+                with self.assertRaises(ValueError):
+                    agent.uninstall_model_file_location([], ".", str(root))
+
     def test_model_location_uninstall_rejects_unrecognized_or_symlink_location(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
