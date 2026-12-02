@@ -218,6 +218,8 @@ class VoiceInstallManager:
             raise ValueError("voice_model_not_supported")
         if state.get("status") in {"ready", "preparing"}:
             return state
+        if state.get("status") not in {"completed", "downloaded_unprepared"}:
+            raise ValueError("voice_download_not_complete")
         if model_id not in SUPPORTED_ADAPTERS:
             return self._finish_unprepared(
                 state_path, "voice_runtime_adapter_not_verified",
