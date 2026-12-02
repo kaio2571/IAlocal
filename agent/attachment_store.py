@@ -239,6 +239,21 @@ class AttachmentStore:
             raise AttachmentStoreError("attachment_not_found") from None
         if not isinstance(manifest, dict) or not hmac.compare_digest(str(manifest.get("conversation_id", "")), conversation_id):
             raise AttachmentStoreError("attachment_not_found")
+        try:
+            expires = datetime.fromisoformat(str(manifest["expires_at"]).replace("Z", "+00:00"))
+        except (KeyError, TypeError, ValueError):
+            raise AttachmentStoreError("attachment_not_found") from None
+        if expires <= datetime.now(timezone.utc):
+            with _STORE_LOCK:
+                try:
+                    current = directory.lstat()
+                    if stat.S_ISDIR(current.st_mode) and not stat.S_ISLNK(current.st_mode):
+                        shutil.rmtree(directory)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    raise AttachmentStoreError("attachment_delete_failed") from None
+            raise AttachmentStoreError("attachment_expired")
         return manifest
 
     def read_source(self, *, attachment_id: str, conversation_id: str) -> bytes:
