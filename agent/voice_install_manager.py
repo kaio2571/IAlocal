@@ -262,6 +262,49 @@ class VoiceInstallManager:
         _write_json(state_path, state)
         return state
 
+    def start_prepare_existing(self, model_id: str) -> dict[str, Any]:
+        if model_id not in self.voice_models:
+            raise KeyError("voice_model_not_supported")
+        registry = self.registry_root / (model_id + ".json")
+        target = self.root / "Models" / "Downloads" / "TTS" / model_id
+        if target.is_symlink() or not target.is_dir() or not _inside(target, self.root):
+            raise FileNotFoundError("voice_model_not_installed")
+        receipt = _read_json(registry) if registry.is_file() and not registry.is_symlink() else {}
+        if receipt.get("status") == "ready" and receipt.get("activated"):
+            active_id = self._active_model_id()
+            runtime_path = Path(str(receipt.get("runtime_path") or ""))
+            model_path = Path(str(receipt.get("model_path") or ""))
+            if active_id == model_id and runtime_path.is_dir() and model_path.is_file():
+                return {"status": "ready", "model_id": model_id, "activated": True, "already_ready": True}
+        size, files = 0, 0
+        for path in target.rglob("*"):
+            if path.is_symlink():
+                raise ValueError("unsafe_voice_model_path")
+            if path.is_file():
+                size += path.stat().st_size
+                files += 1
+        if size <= 0 or files <= 0:
+            raise FileNotFoundError("voice_model_files_missing")
+        jobs_dir = self.root / "Catalog" / "media-downloads"
+        jobs_dir.mkdir(parents=True, exist_ok=True)
+        job_id = __import__("uuid").uuid4().hex
+        state_path = jobs_dir / (job_id + ".json")
+        definition = self.voice_models[model_id]
+        state = {
+            "job_id": job_id, "category": "tts", "model_id": model_id,
+            "model": definition.get("name") or model_id,
+            "repo_id": definition.get("repo_id") or receipt.get("repo_id") or "",
+            "revision": receipt.get("revision") or "existing-local-snapshot",
+            "status": "completed", "pid": 0, "target": str(target),
+            "license": definition.get("license") or receipt.get("license") or "",
+            "downloaded_bytes": size, "total_bytes": size, "files": files,
+            "progress": 100.0, "overall_progress": 35.0,
+            "completed_at": receipt.get("downloaded_at") or _now(),
+            "updated_at": _now(), "source": "existing-local-installation",
+        }
+        _write_json(state_path, state)
+        return self.start_prepare(state_path)
+
     def prepare(self, state_path: Path) -> dict[str, Any]:
         state_path = Path(state_path).resolve()
         expected_dir = (self.root / "Catalog" / "media-downloads").resolve()
@@ -324,15 +367,17 @@ class VoiceInstallManager:
                     "benchmark": runtime["benchmark"],
                     "activated_at": _now(),
                 }
-                _write_json(self.active_path, active)
                 receipt = self.registry_root / (model_id + ".json")
                 current = _read_json(receipt) if receipt.is_file() else {}
                 current.update({
                     "schema_version": 2, "status": "ready", "activated": True,
+                    "engine": runtime["engine"],
                     "runtime_id": runtime["runtime_id"], "runtime_path": runtime["runtime_path"],
+                    "runtime_python": runtime.get("runtime_python", sys.executable),
                     "model_path": runtime["model_path"], "config_path": runtime.get("config_path", ""),
                     "voice_path": runtime.get("voice_path", ""), "library_path": runtime.get("library_path", ""),
-                    "backend": runtime.get("backend", "cpu"),
+                    "backend": runtime.get("backend", "cpu"), "threads": runtime.get("threads", 2),
+                    "source_revision": runtime.get("source_revision", ""),
                     "hardware_fingerprint": runtime["hardware_fingerprint"],
                     "optimization": runtime.get("optimization", {}),
                     "benchmark": runtime["benchmark"], "license_notice": runtime.get("license_notice", ""),
@@ -340,6 +385,7 @@ class VoiceInstallManager:
                     "activated_at": active["activated_at"],
                 })
                 _write_json(receipt, current)
+                _write_json(self.active_path, active)
                 state = _read_json(state_path)
                 state.update({
                     "status": "ready", "stage": "ready", "stage_label": STAGE_LABELS["ready"],
@@ -811,6 +857,7 @@ class VoiceInstallManager:
                     "optimization": next_receipt.get("optimization", {}), "benchmark": next_receipt.get("benchmark", {}),
                     "license_notice": next_receipt.get("license_notice", ""), "activated_at": _now(),
                 })
+                active_id = next_id
             elif self.active_path.exists():
                 _remove_managed(self.active_path, self.executor_root)
                 active_id = ""
