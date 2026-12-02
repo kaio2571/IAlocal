@@ -2792,6 +2792,7 @@ function setupChat(){
             ollama_response_too_large:"A resposta excedeu o limite de segurança do IAlocal.",
             file_generation_failed:"O agente não conseguiu montar os arquivos.",
             attachment_context_budget_exceeded:"Os anexos inteiros excedem o orçamento conservador de contexto. Nenhum conteúdo foi cortado; divida os arquivos ou envie somente os trechos necessários.",
+            attachment_processing_busy:"O processamento de anexos já está ocupado por outra conversa. Tente enviar novamente em instantes.",
             attachment_not_found:"Um anexo não pertence a esta conversa ou já foi removido.",
             attachment_expired:"Um anexo expirou. Remova-o e envie o arquivo novamente.",
             attachment_integrity_mismatch:"A integridade de um anexo mudou desde o envio. O conteúdo não foi usado.",
