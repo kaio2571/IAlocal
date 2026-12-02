@@ -177,10 +177,15 @@ class BinaryAttachmentUploadManager:
     def _active_usage(self, conversation_id: str | None = None) -> tuple[int, int, int]:
         count = reserved = global_reserved = 0
         for _upload_id, manifest in self._iter_manifests():
-            if manifest.get("status") not in {"uploading", "finalizing"}:
+            status = manifest.get("status")
+            if status not in {"uploading", "finalizing"}:
                 continue
             size = max(0, int(manifest.get("size_bytes") or 0))
-            global_reserved += size
+            if status == "uploading":
+                # The final assembled file coexists with received parts until verification
+                # completes. Reserve both the not-yet-received bytes and a full assembly.
+                received = min(size, max(0, int(manifest.get("received_bytes") or 0)))
+                global_reserved += max(0, (2 * size) - received)
             if manifest.get("conversation_id") == conversation_id:
                 count += 1
                 reserved += size
@@ -213,7 +218,7 @@ class BinaryAttachmentUploadManager:
                 free_bytes = shutil.disk_usage(self.root).free
             except OSError:
                 raise UploadError("upload_storage_unavailable", status=507) from None
-            if free_bytes - global_reserved - size < self.disk_reserve_bytes:
+            if free_bytes - global_reserved - (2 * size) < self.disk_reserve_bytes:
                 raise UploadError("insufficient_storage", status=507)
 
             upload_id = uuid.uuid4().hex
