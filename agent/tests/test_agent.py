@@ -1181,6 +1181,8 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertTrue(result["online"])
         self.assertTrue(result["models"][0]["ready"])
         self.assertEqual(result["models"][0]["name"], "qwen3.5:9b")
+        self.assertTrue(result["capabilities"]["chat_stream"])
+        self.assertTrue(result["capabilities"]["chat_attachments"])
 
     def test_chat_attachment_routes_ingest_metadata_and_delete(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
@@ -1359,6 +1361,26 @@ class HttpSecurityTests(unittest.TestCase):
                 "num_ctx": agent.attachment_processor.CONTEXT_WINDOW_TOKENS,
                 "num_predict": agent.attachment_processor.OUTPUT_RESERVE_TOKENS,
             })
+
+    def test_chat_stream_reports_internal_failure_type_and_logs_traceback(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        payload = {
+            "model": "qwen3.5:9b",
+            "messages": [
+                {"role": "system", "content": "Sistema do chat."},
+                {"role": "user", "content": "Analise o arquivo."},
+            ],
+        }
+        logger = agent.logging.getLogger("ialocal.chat")
+        with mock.patch.object(agent, "ollama_chat", side_effect=RuntimeError("internal failure")), \
+             mock.patch.object(logger, "exception") as log_exception:
+            status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+        self.assertEqual(events[-1]["type"], "error")
+        self.assertEqual(events[-1]["error"], "chat_failed")
+        self.assertEqual(events[-1]["detail"], "RuntimeError")
+        log_exception.assert_called_once()
 
     def test_chat_stream_rejects_concurrent_attachment_context(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
