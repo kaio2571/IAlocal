@@ -881,13 +881,16 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
                 local_dir=str(local_dir), token=token, max_workers=HF_DOWNLOAD_WORKERS,
                 allow_patterns=patterns or None, tqdm_class=DownloadProgressTqdm,
             )
-            completed_base += source_total
             with progress_lock:
                 transfer = progress_values["transfer"]
                 written = progress_values["written"]
+            # Close this source at its inspected total before advancing the
+            # aggregate base to the next repository.
             persist_progress(
-                index, len(plan), source_repo, source_total, transfer, written, force=True
+                index, len(plan), source_repo, source_total,
+                source_total, source_total, force=True,
             )
+            completed_base += source_total
 
         state = json.loads(state_path.read_text(encoding="utf-8"))
         if state.get("status") != "running":
