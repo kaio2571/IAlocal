@@ -186,3 +186,14 @@ Incluído em `agent/attachment_store.py`:
 **Evidência:** GitHub Actions #742 passou no HEAD `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a`, com jobs Python 3.10 e 3.12. Em ambos, passaram validação do instalador Linux, verificação JavaScript/UI, compilação dos módulos e suíte unitária/de segurança. [Execução #742](https://github.com/kaio2571/IAlocal/actions/runs/46975243391).
 
 **Limite conhecido:** `threading.RLock` protege threads dentro de um processo. Se a arquitetura passar a executar múltiplos processos Agent apontando para o mesmo armazenamento, será necessário um mecanismo interprocesso (por exemplo, lock advisory no sistema operacional ou coordenação transacional). E2E real de navegador e validação física no Zyphon permanecem NOT_RUN.
+
+
+### FI-09 — confirmação de exclusão na interface — 2026-12-02
+
+**Correção implementada na branch desta PR:**
+- A função `deleteConversationAttachments` agora exige uma resposta HTTP 2xx do Agent, interpreta o JSON e confirma que cada ID solicitado aparece em `deleted_attachment_ids` ou `already_absent_attachment_ids`.
+- Uma resposta de erro, JSON inválido ou confirmação incompleta é tratada como falha; não é mais confundida com sucesso por `fetch`.
+- O handler do histórico aguarda a confirmação antes de remover a conversa do armazenamento local. Em caso de falha, mantém a conversa, reabilita a ação para nova tentativa e mostra um aviso acessível no status da página.
+- Testes de regressão verificam o tratamento de HTTP não-2xx, confirmação por ID, idempotência para anexos ausentes e ordem da operação local.
+
+**Evidência:** CI do commit de correção ainda precisa concluir. O workflow #744 é evidência anterior e não valida esta alteração. A suíte atual continua incluindo checks estáticos de UI e testes de unidade/segurança Python. E2E real em navegador e validação física no Zyphon continuam **NOT_RUN**; esses gates não são declarados como aprovados por CI headless.
