@@ -266,7 +266,7 @@ def prepare_full_context(
         raise AttachmentProcessingError(
             "attachment_context_budget_exceeded",
             details={
-                "estimated_total_with_reserve": total_estimate,\n        "available_prompt_tokens": max(0, context_window_tokens - OUTPUT_RESERVE_TOKENS - INSTRUCTION_MARGIN_TOKENS),
+                "estimated_total_with_reserve": total_estimate,
                 "context_window_tokens": context_window_tokens,
                 "estimated_excess_tokens": max(0, total_estimate - context_window_tokens),
             },
@@ -280,6 +280,7 @@ def prepare_full_context(
         "estimated_attachment_tokens": attachment_estimate,
         "estimated_prompt_tokens": prompt_estimate,
         "estimated_total_with_reserve": total_estimate,
+        "available_prompt_tokens": max(0, context_window_tokens - OUTPUT_RESERVE_TOKENS - INSTRUCTION_MARGIN_TOKENS),
         "context_window_tokens": context_window_tokens,
         "token_estimator": TOKEN_ESTIMATOR_ID,
         "truncated": False,
