@@ -386,12 +386,12 @@ async function ensureMediaAgentVersion(){
     if(!response.ok)throw new Error("Não foi possível verificar a versão do IAlocal Agent.");
     const data=await response.json();
     const current=String(data.version||"0").split(".").map(part=>Number(part)||0);
-    const required=[0,24,1];
+    const required=[0,25,0];
     const older=required.some((value,index)=>{
       for(let i=0;i<index;i++){if(current[i]!==required[i])return current[i]<required[i];}
       return (current[index]||0)<value;
     });
-    if(older)throw new Error("Atualize o IAlocal Agent para a versão 0.24.1 ou superior antes de baixar estes pacotes. A versão antiga não aplica a seleção segura de arquivos.");
+    if(older)throw new Error("Atualize o IAlocal Agent para a versão 0.25.0 ou superior antes de instalar e preparar modelos de voz.");
     return data;
   }catch(error){
     if(error.name==="AbortError")throw new Error("O IAlocal Agent não respondeu à verificação de versão. Inicie ou atualize o Agent e tente novamente.");
@@ -3464,7 +3464,8 @@ let data={};try{data=await response.json();}catch{}
 if(!response.ok)throw new Error(errorMessage(data.error||("HTTP "+response.status)));
 if(data.already_downloaded){
 button.textContent="Baixado";button.disabled=true;
-setDownloadNotice("Este modelo já está baixado em "+(data.target||"Models/Downloads/"+category.toUpperCase())+".","success");
+setDownloadNotice("Este modelo já está baixado em "+(data.target||"Models/Downloads/"+category.toUpperCase())+". Consulte o estado de preparação abaixo.","success");
+await loadInstalledModels();
 return;
 }
 button.textContent=data.already_running?"Acompanhando…":"Download iniciado…";
