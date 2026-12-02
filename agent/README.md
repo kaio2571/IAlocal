@@ -136,6 +136,7 @@ A primeira ativação exige instalar o Agent 0.22.0 pelo comando de instalação
 - `POST /v1/chat/stream` transmite fragmentos reais da resposta do Ollama como NDJSON.
 - `POST /v1/chat/files/stream` transmite o progresso da geração estruturada e entrega os arquivos somente após validação.
 - `POST /v1/chat/attachments/ingest` recebe lotes locais de arquivos textuais em Base64 (até 8 MiB por arquivo; body dedicado até 12 MiB).
+  A ingestão apenas armazena e registra proveniência; não extrai conteúdo nem o envia ao modelo. A expiração padrão é de 7 dias, com limpeza oportunista por ingestão/consulta.
 - `GET /v1/chat/attachments/{id}?conversation_id=...` retorna somente o manifesto e exige a conversa proprietária.
 - `POST /v1/chat/attachments/delete` exclui anexos pertencentes à conversa informada.
 - `OPTIONS` para CORS preflight
