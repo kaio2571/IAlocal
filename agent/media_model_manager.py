@@ -384,9 +384,6 @@ class MediaDownloadManager:
         token = token.strip()
         if token and not TOKEN_RE.fullmatch(token):
             raise ValueError("invalid_huggingface_token")
-        if not self.python.is_file() or not self.worker.is_file():
-            raise RuntimeError("media_downloader_not_installed")
-
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         running_count = 0
         for path in self.jobs_dir.glob("*.json"):
@@ -460,6 +457,9 @@ class MediaDownloadManager:
                         }
             except (OSError, ValueError):
                 pass
+
+        if not self.python.is_file() or not self.worker.is_file():
+            raise RuntimeError("media_downloader_not_installed")
 
         configured_sources = definition.get("sources")
         if configured_sources is None:
