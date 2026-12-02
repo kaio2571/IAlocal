@@ -1,6 +1,13 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.25.6 oferece suporte a Linux com systemd e Python 3.10+, incluindo inventário hierárquico de discos, partições e pontos de montagem.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.25.8 oferece suporte a Linux com systemd e Python 3.10+, incluindo inventário hierárquico de discos, partições e pontos de montagem.
+
+
+### Análise integral de anexos e orçamento de contexto
+
+O Agent consulta os metadados locais do modelo via `POST /api/show` antes de preparar anexos. A janela usada é limitada pela capacidade nativa declarada, pelo orçamento de RAM estimado e por um teto operacional de 16.384 tokens. O cálculo de KV cache é conservador e aproximado; quando metadados suficientes não estão disponíveis, o Agent retorna ao limite de 4.096 tokens.
+
+O conteúdo textual elegível continua sendo enviado integralmente ou a solicitação é rejeitada com estimativa e limite explícitos. Nenhum conteúdo é truncado silenciosamente. O aumento de contexto não prova qualidade de raciocínio uniforme nem substitui a validação com o modelo e hardware reais.
 
 ## O que inventaria
 

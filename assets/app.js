@@ -2839,7 +2839,15 @@ function setupChat(){
             attachment_csv_complexity_limit:"O CSV excede os limites de linhas, células ou tamanho de campo do IAlocal.",
             attachments_not_supported_for_file_generation:"A geração estruturada ainda não aceita anexos como entrada."
           };
-          throw new Error(errors[event.error]||event.error||"Falha durante a geração.");
+          let errorMessage=errors[event.error]||event.error||"Falha durante a geração.";
+          if(event.error==="attachment_context_budget_exceeded"&&event.details){
+            const estimated=Number(event.details.estimated_total_with_reserve)||0;
+            const windowTokens=Number(event.details.context_window_tokens)||0;
+            if(estimated>0&&windowTokens>0){
+              errorMessage="O conteúdo integral dos anexos foi estimado em "+estimated.toLocaleString("pt-BR")+" tokens, mas o orçamento seguro atual é de "+windowTokens.toLocaleString("pt-BR")+" tokens. Nenhum conteúdo foi cortado. Use um modelo com maior capacidade de contexto ou envie os arquivos em partes menores.";
+            }
+          }
+          throw new Error(errorMessage);
         }
         if(event.type==="complete")finalResult=event.result||null;
         await onEvent?.(event);

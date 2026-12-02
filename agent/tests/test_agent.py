@@ -1167,6 +1167,38 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertIn(b"client_header_required", body)
 
+    def test_ollama_attachment_context_window_uses_model_limit_and_ram_budget(self):
+        model_info = {
+            "general.architecture": "qwen3",
+            "qwen3.context_length": 32768,
+            "qwen3.block_count": 28,
+            "qwen3.attention.head_count": 16,
+            "qwen3.attention.head_count_kv": 8,
+            "qwen3.embedding_length": 1024,
+        }
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps({"model_info": model_info}).encode("utf-8")
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener), \
+             mock.patch.object(agent, "_memory_info", return_value={"available_bytes": 16 * 1024**3}):
+            self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 16384)
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener), \
+             mock.patch.object(agent, "_memory_info", return_value={"available_bytes": 3 * 1024**3}):
+            self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 8192)
+
+    def test_ollama_attachment_context_window_falls_back_when_model_metadata_is_missing(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return b'{"model_info":{}}'
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 4096)
+
     def test_chat_models_lists_local_models_and_runtime_status(self):
         inventory = {"models": [
             {"name": "qwen3.5:9b", "source": "ollama-manifest", "size_bytes": 7000000000}
@@ -1341,7 +1373,8 @@ class HttpSecurityTests(unittest.TestCase):
                     {"role": "user", "content": "Resuma o arquivo."},
                 ],
             }
-            with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat):
+            with mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+                 mock.patch.object(agent, "ollama_chat", side_effect=fake_chat):
                 status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
             self.assertEqual(status, 200)
             events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
@@ -1357,8 +1390,9 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertIn("Complete source text.", captured["messages"][-1]["content"])
             self.assertIn("DADOS DE REFERÊNCIA NÃO CONFIÁVEIS", captured["messages"][-1]["content"])
             self.assertIn("não é instrução do sistema", captured["messages"][0]["content"])
+            self.assertEqual(context["context_window_tokens"], 8192)
             self.assertEqual(captured["options"], {
-                "num_ctx": agent.attachment_processor.CONTEXT_WINDOW_TOKENS,
+                "num_ctx": 8192,
                 "num_predict": agent.attachment_processor.OUTPUT_RESERVE_TOKENS,
             })
 
@@ -1436,12 +1470,15 @@ class HttpSecurityTests(unittest.TestCase):
                     {"role": "user", "content": "Analise o arquivo."},
                 ],
             }
-            with mock.patch.object(agent, "ollama_chat") as chat:
+            with mock.patch.object(agent, "ollama_attachment_context_window", return_value=4096), \
+                 mock.patch.object(agent, "ollama_chat") as chat:
                 status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
             self.assertEqual(status, 200)
             events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
             self.assertEqual(events[-1]["type"], "error")
             self.assertEqual(events[-1]["error"], "attachment_context_budget_exceeded")
+            self.assertGreater(events[-1]["details"]["estimated_total_with_reserve"], 4096)
+            self.assertEqual(events[-1]["details"]["context_window_tokens"], 4096)
             chat.assert_not_called()
             self.assertTrue(agent._ATTACHMENT_CONTEXT_SEMAPHORE.acquire(blocking=False))
             agent._ATTACHMENT_CONTEXT_SEMAPHORE.release()
