@@ -124,6 +124,66 @@ class UtilityTests(unittest.TestCase):
             self.assertTrue(config.exists())
             self.assertTrue(model_dir.exists())
 
+    def test_model_location_uninstall_removes_only_detected_weights_from_selected_copy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            first_root = root / "first"
+            second_root = root / "second"
+            first_model = first_root / "stable-diffusion-1-5"
+            second_model = second_root / "stable-diffusion-1-5"
+            first_model.mkdir(parents=True)
+            second_model.mkdir(parents=True)
+            first_weights = first_model / "model.safetensors"
+            first_checkpoint = first_model / "diffusion_pytorch_model.bin"
+            first_config = first_model / "config.json"
+            second_weights = second_model / "model.safetensors"
+            first_weights.write_bytes(b"weights-one")
+            first_checkpoint.write_bytes(b"checkpoint-one")
+            first_config.write_text("{}", encoding="utf-8")
+            second_weights.write_bytes(b"weights-two")
+            records = [
+                {"source": "model-file", "relative_path": "stable-diffusion-1-5/model.safetensors",
+                 "path": str(first_weights), "locations": [str(first_weights), str(second_weights)]},
+                {"source": "model-file", "relative_path": "stable-diffusion-1-5/diffusion_pytorch_model.bin",
+                 "path": str(first_checkpoint), "locations": [str(first_checkpoint)]},
+            ]
+            with mock.patch.object(agent, "_other_model_roots", return_value=[first_root, second_root]):
+                result = agent.uninstall_model_file_location(
+                    records, "stable-diffusion-1-5", str(first_model)
+                )
+            self.assertEqual(result["removed_files"], 2)
+            self.assertFalse(first_weights.exists())
+            self.assertFalse(first_checkpoint.exists())
+            self.assertTrue(first_config.exists())
+            self.assertTrue(second_weights.exists())
+            self.assertTrue(first_model.exists())
+            self.assertEqual(result["location"], str(first_model))
+            self.assertFalse(result["directory_removed"])
+
+    def test_model_location_uninstall_rejects_root_directory_identifier(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with mock.patch.object(agent, "_other_model_roots", return_value=[root]):
+                with self.assertRaises(ValueError):
+                    agent.uninstall_model_file_location([], ".", str(root))
+
+    def test_model_location_uninstall_rejects_unrecognized_or_symlink_location(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            allowed = root / "models"
+            allowed.mkdir()
+            outside = root / "outside"
+            outside.mkdir()
+            (allowed / "linked-model").symlink_to(outside, target_is_directory=True)
+            with mock.patch.object(agent, "_other_model_roots", return_value=[allowed]):
+                with self.assertRaises(PermissionError):
+                    agent.uninstall_model_file_location(
+                        [{"source": "model-file", "relative_path": "linked-model/model.safetensors"}],
+                        "linked-model", str(allowed / "linked-model")
+                    )
+                with self.assertRaises(PermissionError):
+                    agent.uninstall_model_file_location([], "model-dir", str(outside))
+
     def test_model_file_uninstall_rejects_path_traversal(self):
         with self.assertRaises(ValueError):
             agent.uninstall_model_file_record({
@@ -131,6 +191,25 @@ class UtilityTests(unittest.TestCase):
                 "path": "/tmp/outside.safetensors",
                 "locations": ["/tmp/outside.safetensors"],
             })
+
+    def test_location_uninstall_dispatch_passes_only_fresh_inventory_to_location_remover(self):
+        fake_inventory = {"models": [{
+            "name": "model.safetensors", "source": "model-file",
+            "relative_path": "stable-diffusion-1-5/model.safetensors",
+            "path": "/models/stable-diffusion-1-5/model.safetensors",
+            "locations": ["/models/stable-diffusion-1-5/model.safetensors"],
+        }]}
+        expected = {"model": "stable-diffusion-1-5", "removed_files": 1}
+        with mock.patch.object(agent, "collect_inventory", return_value=fake_inventory), \
+             mock.patch.object(agent, "uninstall_model_file_location", return_value=expected) as remove:
+            result = agent.uninstall_detected_model(
+                "model-file-location", "stable-diffusion-1-5", "stable-diffusion-1-5",
+                location="/models/stable-diffusion-1-5"
+            )
+        self.assertEqual(result["source"], "model-file-location")
+        remove.assert_called_once_with(
+            fake_inventory["models"], "stable-diffusion-1-5", "/models/stable-diffusion-1-5"
+        )
 
     def test_uninstall_dispatch_requires_a_fresh_inventory_match(self):
         fake_inventory = {"models": [{
@@ -1100,6 +1179,20 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
         self.assertTrue(json.loads(response_body)["success"])
         remove.assert_called_once_with("ollama-manifest", "qwen3.5:9b", "qwen3.5:9b")
+
+    def test_uninstall_location_route_forwards_explicit_target_directory(self):
+        location = "/models/stable-diffusion-1-5"
+        body = {"source": "model-file-location", "model_id": "stable-diffusion-1-5",
+                "confirm_model": "stable-diffusion-1-5", "location": location}
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        expected = {"model": "stable-diffusion-1-5", "removed_files": 4}
+        with mock.patch.object(agent, "uninstall_detected_model", return_value=expected) as remove:
+            status, _, response_body = self.request("POST", "/v1/models/uninstall", headers, body)
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(response_body)["success"])
+        remove.assert_called_once_with(
+            "model-file-location", "stable-diffusion-1-5", "stable-diffusion-1-5", location=location
+        )
 
     def test_uninstall_rejects_confirmation_mismatch(self):
         body = {"source": "ollama-manifest", "model_id": "qwen3.5:9b", "confirm_model": "different-model"}

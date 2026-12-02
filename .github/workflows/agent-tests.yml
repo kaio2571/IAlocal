@@ -54,6 +54,8 @@ jobs:
         run: node tests/chat-history.test.cjs
       - name: Test catalog brand icon integration
         run: node tests/model-brand-icons.test.cjs
+      - name: Test model location uninstall
+        run: node tests/model-location-uninstall.test.cjs
       - name: Test model store and generated-file library
         run: node tests/model-store-library.test.cjs
       - name: Test media model hardware compatibility

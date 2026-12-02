@@ -585,15 +585,24 @@ function groupInventoryModels(models){
     let group=groups.get(key);
     if(!group){
       group={...model,name:parts[rootIndex]||model.name,display_name:parts[rootIndex]||model.name,
-        relative_path:rootParts.join("/"),locations:[],artifacts:[],size_bytes:0,artifact_count:0,
+        relative_path:rootParts.join("/"),locations:[],location_roots:[],artifacts:[],size_bytes:0,artifact_count:0,
         grouped_artifacts:true};
       groups.set(key,group);
     }
     group.artifacts.push(model);
     group.artifact_count++;
     group.size_bytes+=Number(model.size_bytes)||0;
-    const path=String(model.path||"");
-    if(path&&!group.locations.includes(path))group.locations.push(path);
+    const fileRelative=String(model.relative_path||"");
+    const fileLocations=Array.isArray(model.locations)?model.locations:[model.path].filter(Boolean);
+    fileLocations.forEach(filePath=>{
+      const absolute=String(filePath||"");
+      const suffix="/"+fileRelative;
+      if(!fileRelative||!absolute.startsWith("/")||!absolute.endsWith(suffix))return;
+      const base=absolute.slice(0,-suffix.length);
+      const locationRoot=(base.replace(/\/$/,"")+"/"+rootParts.join("/")).replace(/\/$/,"");
+      if(!group.location_roots.includes(locationRoot))group.location_roots.push(locationRoot);
+      if(!group.locations.includes(absolute))group.locations.push(absolute);
+    });
     if(model.managed_by_ialocal)group.managed_by_ialocal=true;
     if(model.origin_label==="Baixado pelo IAlocal")group.origin_label=model.origin_label;
   }
@@ -614,7 +623,8 @@ function renderModels(data){
     const copyCount=locations.length>1?locations.length+" cópias":locations.length+" localização";
     const origin=model.origin_label||"Origem não verificada";
     const artifactDetails=model.grouped_artifacts?'<div class="model-artifact-list">'+model.artifacts.map(file=>'<div class="model-artifact-row"><span>'+esc(file.name)+' · '+esc(bytes(file.size_bytes))+'</span><button class="uninstall-button" type="button" data-remove-id="'+esc(file.relative_path||"")+'" data-remove-source="model-file" data-remove-label="'+esc(file.name)+'">Remover arquivo</button></div>').join("")+'</div>':esc(copyCount)+'<br>'+esc(pathText).replace(/\n/g,"<br>");
-    const details='<details class="model-details"><summary>Detalhes</summary><p>'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>Origem: '+esc(origin)+'<br>'+artifactDetails+'</p></details>';
+    const locationDetails=model.grouped_artifacts&&model.location_roots?.length?'<div class="model-location-list"><strong>Locais detectados</strong>'+model.location_roots.map(location=>'<div class="model-location-row"><span class="model-location-path" title="'+esc(location)+'">'+esc(location)+'</span><button class="uninstall-button" type="button" data-remove-id="'+esc(model.relative_path||"")+'" data-remove-source="model-file-location" data-remove-location="'+esc(location)+'" data-remove-label="'+esc(name)+'">Remover local</button></div>').join("")+'</div>':'';
+    const details='<details class="model-details"><summary>Detalhes</summary><div class="model-details-content">'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>Origem: '+esc(origin)+'<br>'+locationDetails+artifactDetails+'</div></details>';
     const supported=String(model.source||"").startsWith("ollama")||model.source==="huggingface-cache"||(model.source==="model-file"&&!model.grouped_artifacts);
     const id=model.source==="model-file"?(model.relative_path||""):model.name;
     const action=supported?'<button class="uninstall-button" type="button" data-remove-id="'+esc(id)+'" data-remove-source="'+esc(model.source)+'" data-remove-label="'+esc(name)+'">Remover</button>':'';
@@ -861,11 +871,12 @@ function showInventoryScanning(){
   setPageNotice("Leitura local em andamento…");
   setAgentScanningStatus();
 }
-async function removeModel(modelId,source,displayName,button){
+async function removeModel(modelId,source,displayName,button,location=null){
   let scope="somente o arquivo de pesos selecionado";
   if(source.startsWith("ollama"))scope="o modelo Ollama e blobs exclusivos; blobs compartilhados serão preservados";
   else if(source==="huggingface-cache")scope="a pasta de cache específica deste repositório Hugging Face";
-  const accepted=window.confirm('Remover "'+displayName+'" ('+source+')? Será removido '+scope+'. Esta ação não pode ser desfeita.');
+  else if(source==="model-file-location")scope="somente os arquivos de modelo reconhecidos nesta pasta; configurações e outros arquivos serão preservados";
+  const accepted=window.confirm('Remover "'+displayName+'" ('+source+')'+(location?' em '+location:'')+'? Será removido '+scope+'. Esta ação não pode ser desfeita.');
   if(!accepted)return;
   button.disabled=true;button.textContent="Removendo…";
   const notice=$("pageNotice");if(notice)notice.textContent="Removendo "+displayName+"…";
@@ -874,14 +885,24 @@ async function removeModel(modelId,source,displayName,button){
       method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
       headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
       targetAddressSpace:"loopback",
-      body:JSON.stringify({source:source,model_id:modelId,confirm_model:displayName})
+      body:JSON.stringify({source:source,model_id:modelId,confirm_model:displayName,...(location?{location}: {})})
     });
     let result={};try{result=await response.json();}catch{}
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
     const fresh=await fetchAgentInventory();
     const payload={mode:"agent",data:fresh,scanned_at:new Date().toISOString()};
     saveInventory(payload);renderCurrentPage(payload);
-    if(notice)notice.textContent=displayName+" foi removido. Inventário atualizado.";
+    if(notice){
+      if(source==="model-file-location"){
+        const count=Number(result.removed_files)||0;
+        const freed=bytes(result.freed_bytes);
+        notice.textContent=displayName+": "+count+" arquivo(s) de modelo removido(s) · "+freed+" liberados. "+
+          (result.directory_removed?"A pasta local ficou vazia e foi removida.":"A pasta foi preservada porque ainda contém configurações ou arquivos não removidos.")+
+          " Inventário atualizado.";
+      }else{
+        notice.textContent=displayName+" foi removido. Inventário atualizado.";
+      }
+    }
   }catch(error){
     if(notice)notice.textContent="Não foi possível remover "+displayName+": "+(error.message||"erro de conexão");
     button.disabled=false;button.textContent="Tentar novamente";
@@ -4210,7 +4231,7 @@ async function initialize(){
   const modelList=$("modelList");
   if(modelList)modelList.addEventListener("click",event=>{
     const button=event.target.closest("[data-remove-id]");
-    if(button)removeModel(button.dataset.removeId,button.dataset.removeSource,button.dataset.removeLabel,button);
+    if(button)removeModel(button.dataset.removeId,button.dataset.removeSource,button.dataset.removeLabel,button,button.dataset.removeLocation||null);
   });
 }
 initialize();

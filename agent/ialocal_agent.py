@@ -19,6 +19,7 @@ import secrets
 import hmac
 import shutil
 import subprocess
+import stat
 import sys
 import tempfile
 import threading
@@ -42,7 +43,7 @@ import universal_model_catalog
 import self_update
 import settings_store
 
-VERSION = "0.25.3"
+VERSION = "0.25.4"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -1772,7 +1773,7 @@ def uninstall_huggingface_model(model: dict[str, Any]) -> dict[str, Any]:
 def uninstall_model_file_record(model: dict[str, Any]) -> dict[str, Any]:
     relative_text = str(model.get("relative_path") or "")
     relative = Path(relative_text)
-    if (not relative_text or "\\\\" in relative_text or relative.is_absolute() or
+    if (not relative_text or "\\" in relative_text or relative.is_absolute() or
             any(part in {"", ".", ".."} for part in relative.parts) or
             relative.suffix.lower() not in MODEL_EXTENSIONS):
         raise ValueError("invalid_model_file_id")
@@ -1830,11 +1831,116 @@ def uninstall_model_file_record(model: dict[str, Any]) -> dict[str, Any]:
             "removed_from": removed}
 
 
-def uninstall_detected_model(source: str, model_id: str, confirm_model: str) -> dict[str, Any]:
+def uninstall_model_file_location(model_records: list[dict[str, Any]], relative_directory: str,
+                                  requested_location: str) -> dict[str, Any]:
+    """Remove only freshly inventoried model-weight files from one exact allowlisted model directory."""
+    if (not isinstance(relative_directory, str) or not relative_directory or
+            "\\" in relative_directory or Path(relative_directory).is_absolute()):
+        raise ValueError("invalid_model_location_id")
+    relative_root = Path(relative_directory)
+    if (not relative_root.parts or relative_root.as_posix() != relative_directory or
+            any(part in {"", ".", ".."} for part in relative_root.parts)):
+        raise ValueError("invalid_model_location_id")
+    if not isinstance(requested_location, str) or not requested_location.startswith("/") or len(requested_location) > 4096:
+        raise ValueError("invalid_model_location")
+    raw_location = Path(requested_location)
+    requested_root = Path(os.path.abspath(requested_location))
+    if raw_location != requested_root:
+        raise ValueError("invalid_model_location")
+    allowed_roots = _other_model_roots()
+    storage_root = next((root for root in allowed_roots if requested_root == root / relative_root), None)
+    if storage_root is None:
+        raise PermissionError("model_location_outside_recognized_roots")
+    cursor = storage_root
+    for component in relative_root.parts:
+        cursor = cursor / component
+        if cursor.is_symlink():
+            raise PermissionError("model_location_symlink_not_followed")
+    try:
+        resolved_root = requested_root.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise FileNotFoundError("model_location_not_found")
+    if resolved_root != requested_root or not requested_root.is_dir():
+        raise PermissionError("model_location_not_directory")
+
+    targets: dict[Path, int] = {}
+    prefix = relative_root.as_posix().casefold() + "/"
+    for record in model_records:
+        if record.get("source") != "model-file":
+            continue
+        relative_text = str(record.get("relative_path") or "")
+        if not relative_text.replace("\\", "/").startswith(prefix):
+            continue
+        relative_file = Path(relative_text)
+        if (relative_file.is_absolute() or "\\" in relative_text or
+                any(part in {"", ".", ".."} for part in relative_file.parts) or
+                relative_file.suffix.lower() not in MODEL_EXTENSIONS):
+            continue
+        suffix = relative_file.relative_to(relative_root)
+        expected_file = requested_root / suffix
+        record_locations = list(record.get("locations") or [])
+        if record.get("path"):
+            record_locations.append(record["path"])
+        if not any(Path(str(item)) == expected_file for item in record_locations):
+            continue
+        cursor = requested_root
+        safe = True
+        for component in suffix.parts:
+            cursor = cursor / component
+            if cursor.is_symlink():
+                safe = False
+                break
+        if not safe:
+            continue
+        try:
+            file_stat = expected_file.lstat()
+            if not stat.S_ISREG(file_stat.st_mode) or expected_file.resolve(strict=True) != expected_file:
+                continue
+            targets[expected_file] = max(0, int(file_stat.st_size))
+        except (OSError, RuntimeError):
+            continue
+
+    if not targets:
+        raise FileNotFoundError("model_location_has_no_recognized_weights")
+
+    removed: list[str] = []
+    freed_bytes = 0
+    for target, size in targets.items():
+        try:
+            target.unlink()
+            removed.append(str(target))
+            freed_bytes += size
+        except OSError as exc:
+            if removed:
+                break
+            raise PermissionError("model_location_not_writable") from exc
+
+    for target in targets:
+        parent = target.parent
+        while parent != requested_root and requested_root in parent.parents:
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
+    try:
+        requested_root.rmdir()
+        directory_removed = True
+    except OSError:
+        directory_removed = False
+
+    return {
+        "model": relative_directory, "location": str(requested_root),
+        "removed_files": len(removed), "freed_bytes": freed_bytes,
+        "removed_from": removed, "directory_removed": directory_removed,
+    }
+
+
+def uninstall_detected_model(source: str, model_id: str, confirm_model: str, location: str | None = None) -> dict[str, Any]:
     """Uninstall exactly one freshly inventoried model from an explicitly supported store."""
     if not isinstance(source, str) or not isinstance(model_id, str) or not isinstance(confirm_model, str):
         raise ValueError("invalid_uninstall_request")
-    if source not in {"ollama-api", "ollama-manifest", "huggingface-cache", "model-file"}:
+    if source not in {"ollama-api", "ollama-manifest", "huggingface-cache", "model-file", "model-file-location"}:
         raise ValueError("unsupported_model_source")
 
     inventory = collect_inventory()
@@ -1846,9 +1952,23 @@ def uninstall_detected_model(source: str, model_id: str, confirm_model: str) -> 
     elif source == "huggingface-cache":
         record = next((item for item in records
                        if item.get("source") == source and item.get("name") == model_id), None)
-    else:
+    elif source == "model-file":
         record = next((item for item in records
                        if item.get("source") == source and item.get("relative_path") == model_id), None)
+    else:
+        record = None
+
+    if source == "model-file-location":
+        relative_directory = Path(model_id)
+        if (not model_id or "\\" in model_id or relative_directory.is_absolute() or
+                not relative_directory.parts or relative_directory.as_posix() != model_id or
+                any(part in {"", ".", ".."} for part in relative_directory.parts) or
+                confirm_model != relative_directory.name or not location):
+            raise ValueError("invalid_model_location_confirmation")
+        result = uninstall_model_file_location(records, model_id, location)
+        result["source"] = source
+        result["display_name"] = confirm_model
+        return result
 
     if record is None:
         raise FileNotFoundError("model_not_found_in_current_inventory")
@@ -3109,11 +3229,16 @@ class AgentHandler(BaseHTTPRequestHandler):
         source = payload.get("source", "ollama-manifest")
         model_id = payload.get("model_id", payload.get("model"))
         confirm_model = payload.get("confirm_model")
-        if not all(isinstance(value, str) for value in (source, model_id, confirm_model)):
+        location = payload.get("location")
+        if (not all(isinstance(value, str) for value in (source, model_id, confirm_model)) or
+                (location is not None and not isinstance(location, str))):
             self._json(400, {"error": "invalid_uninstall_request"})
             return
         try:
-            result = uninstall_detected_model(source, model_id, confirm_model)
+            if location is None:
+                result = uninstall_detected_model(source, model_id, confirm_model)
+            else:
+                result = uninstall_detected_model(source, model_id, confirm_model, location=location)
             self._json(200, {"success": True, **result})
         except ValueError:
             self._json(400, {"error": "invalid_model_or_confirmation"})
