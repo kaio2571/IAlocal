@@ -930,6 +930,17 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual(json.loads(body)["error"], "media_model_not_supported")
 
+    def test_media_download_route_rejects_unsafe_managed_storage_paths(self):
+        with mock.patch.object(agent.media_model_manager, "MediaDownloadManager") as manager_class:
+            manager_class.return_value.start.side_effect = RuntimeError("media_download_storage_unsafe")
+            status, _, body = self.request("POST", "/v1/models/media/download", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"category": "image", "model_id": "flux-1-schnell", "hf_token": ""})
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body)["error"], "media_download_storage_unsafe")
+
     def test_media_download_list_is_local_and_requires_client_header(self):
         with mock.patch.object(agent.media_model_manager, "MediaDownloadManager") as manager_class:
             manager_class.return_value.list.return_value = {"jobs": []}
