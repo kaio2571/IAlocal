@@ -18,6 +18,18 @@
 
 <div id="modelStoreNotice" class="page-status" role="status" aria-live="polite">Consultando o Ollama local…</div>
 
+<section id="storeDownloadCenter" class="panel store-download-center" hidden aria-labelledby="storeDownloadHeading">
+  <div class="panel-heading store-download-heading"><div><h2 id="storeDownloadHeading">Downloads em andamento</h2><p class="panel-description">Acompanhe transferências e instalações sem sair do catálogo. O progresso é atualizado pelo IAlocal Agent.</p></div><span class="section-meta">Central de downloads</span></div>
+  <div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">Aguardando downloads.</div>
+  <div id="modelPullProgress" class="model-pull-progress store-ollama-progress" hidden>
+    <div class="model-pull-progress-top"><strong id="modelPullLabel">Preparando instalação…</strong><span id="modelPullPercent">Aguardando dados</span></div>
+    <div id="modelPullTrack" class="model-pull-track" role="progressbar" aria-label="Progresso do download Ollama" aria-valuemin="0" aria-valuemax="100">
+      <span id="modelPullBar"></span>
+    </div>
+  </div>
+  <div id="mediaDownloadJobs" class="media-download-jobs store-media-download-jobs" aria-live="polite"></div>
+</section>
+
 <section class="model-fit-guide" aria-label="Legenda de compatibilidade">
   <div class="model-fit-guide-head"><strong>Compatibilidade com este computador</strong><span>Perfil de hardware local</span></div>
   <div class="model-fit-legend">
@@ -67,10 +79,6 @@
     <input id="modelStoreCustomName" type="text" maxlength="192" placeholder="ex.: qwen3:4b ou org/model:tag" autocomplete="off" required>
     <button class="primary" type="submit">Instalar modelo</button>
   </form>
-  <div id="modelPullProgress" class="model-pull-progress" hidden>
-    <div class="model-pull-progress-top"><strong id="modelPullLabel">Preparando instalação…</strong><span>Ollama local</span></div>
-    <div class="model-pull-track"><span id="modelPullBar"></span></div>
-  </div>
   <div class="model-store-footnote">A instalação ocupa espaço no diretório configurado em OLLAMA_MODELS. Verifique o tamanho e os requisitos do modelo antes de iniciar.</div>
   </div>
 </details>
@@ -89,12 +97,10 @@
 <label class="media-token-label" for="mediaDownloadToken">Token Hugging Face (opcional; necessário para repositórios gated)</label>
 <input id="mediaDownloadToken" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…">
 <p class="note">O token é enviado somente ao IAlocal Agent local durante a solicitação e não é salvo pelo IAlocal. Antes de baixar modelos gated, aceite os termos na página oficial do modelo. O downloader não executa os pesos. Para TTS, a preparação usa um runtime isolado e só ativa após validação.</p>
-<div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">O Agent acompanha download, preparação, benchmark e ativação. Dependências de sistema ausentes bloqueiam a ativação sem alterar o sistema.</div>
 <section class="media-installed-section" aria-labelledby="mediaInstalledHeading">
   <div class="media-installed-heading"><h3 id="mediaInstalledHeading">Vozes instaladas</h3><span>Estado local e evidências</span></div>
   <div id="mediaInstalledModels" class="media-installed-list" aria-live="polite"><p class="media-installed-empty">Consultando o Agent local…</p></div>
 </section>
-<div id="mediaDownloadJobs" class="media-download-jobs" aria-live="polite"></div>
   </div>
 </details>
 <details id="universalCatalogAccordion" class="panel universal-catalog-panel universal-catalog-accordion store-compact-accordion" aria-labelledby="universalCatalogHeading">
