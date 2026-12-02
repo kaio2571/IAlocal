@@ -400,12 +400,12 @@ async function ensureMediaAgentVersion(){
     if(!response.ok)throw new Error("Não foi possível verificar a versão do IAlocal Agent.");
     const data=await response.json();
     const current=String(data.version||"0").split(".").map(part=>Number(part)||0);
-    const required=[0,25,0];
+    const required=[0,25,5];
     const older=required.some((value,index)=>{
       for(let i=0;i<index;i++){if(current[i]!==required[i])return current[i]<required[i];}
       return (current[index]||0)<value;
     });
-    if(older)throw new Error("Atualize o IAlocal Agent para a versão 0.25.0 ou superior antes de instalar e preparar modelos de voz.");
+    if(older)throw new Error("Atualize o IAlocal Agent para a versão 0.25.5 ou superior para registrar o progresso real dos downloads.");
     return data;
   }catch(error){
     if(error.name==="AbortError")throw new Error("O IAlocal Agent não respondeu à verificação de versão. Inicie ou atualize o Agent e tente novamente.");
@@ -3818,8 +3818,11 @@ function mediaDownloadProgressModel(data={}){
  if(status==="running"){
   const total=Math.max(0,number(data.total_bytes)||0);
   const done=Math.max(0,number(data.downloaded_bytes)||0);
-  const raw=number(data.download_progress??data.progress);
-  const indeterminate=Boolean(data.progress_indeterminate)||!Number.isFinite(raw);
+  const schema=number(data.progress_schema_version)||0;
+  // Pre-0.25.5 Agents estimated progress by rescanning directories. Do not
+  // display those estimates as network transfer percentages.
+  const raw=number(data.download_progress??(schema>=2?data.progress:undefined));
+  const indeterminate=Boolean(data.progress_indeterminate)||schema<2||!Number.isFinite(raw);
   const percent=indeterminate?null:Math.max(0,Math.min(99.9,raw));
   return {visible:true,indeterminate,percent,done,total,stage:"download"};
  }
