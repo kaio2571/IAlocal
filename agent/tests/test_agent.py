@@ -1372,14 +1372,14 @@ class HttpSecurityTests(unittest.TestCase):
             ],
         }
         logger = agent.logging.getLogger("ialocal.chat")
-        with mock.patch.object(agent, "ollama_chat", side_effect=RuntimeError("internal failure")), \
+        with mock.patch.object(agent, "ollama_chat", side_effect=TypeError("internal failure")), \
              mock.patch.object(logger, "exception") as log_exception:
             status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
         self.assertEqual(status, 200)
         events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
         self.assertEqual(events[-1]["type"], "error")
         self.assertEqual(events[-1]["error"], "chat_failed")
-        self.assertEqual(events[-1]["detail"], "RuntimeError")
+        self.assertEqual(events[-1]["detail"], "TypeError")
         log_exception.assert_called_once()
 
     def test_chat_stream_rejects_concurrent_attachment_context(self):
