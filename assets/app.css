@@ -1243,3 +1243,15 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .storage-entry-row{gap:7px}
   .storage-entry-size{font-size:.62rem}
 }
+
+
+/* Model storage location uninstall controls */
+.model-location-list{display:grid;gap:7px;margin:12px 0;padding:10px;border:1px solid #2d2d2d;border-radius:7px;background:#151515}
+.model-location-list>strong{font-size:.72rem;color:#bdbdbd}
+.model-location-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:5px 0;border-top:1px solid #242424}
+.model-location-path{min-width:0;overflow:hidden;color:#a8a8a8;font-size:.7rem;text-overflow:ellipsis;white-space:nowrap}
+.model-location-row .uninstall-button{flex:0 0 auto}
+@media(max-width:620px){
+  .model-location-row{align-items:flex-start;flex-direction:column;gap:6px}
+  .model-location-row .uninstall-button{align-self:flex-start}
+}
