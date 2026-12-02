@@ -163,7 +163,7 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
 
             with mock.patch.object(manager, "_inspect", return_value={
                 "ok": True, "revision": "fast-rev", "total_bytes": 1024,
-            }), mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)), \\
+            }), mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)), \
                  mock.patch.object(media.subprocess, "Popen", side_effect=finish_before_return):
                 result = manager.start("image", "flux-1-schnell")
             self.assertEqual(result["status"], "completed")
