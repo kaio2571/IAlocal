@@ -307,6 +307,54 @@ class StorageInspectionTests(unittest.TestCase):
                     agent.browse_storage_directory(outside)
 
 
+    def test_storage_overview_counts_one_capacity_record_per_partition_with_bind_aliases(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "volume"
+            nested = root / "AI" / "Providers"
+            nested.mkdir(parents=True)
+            disk = {
+                "name": "sdb", "model": "Test SSD", "size_bytes": 1000,
+                "partitions": [{
+                    "name": "sdb1", "size_bytes": 950, "filesystem": "ext4",
+                    "mountpoints": [str(nested), str(root), str(root)],
+                }],
+            }
+            usage = agent.shutil._ntuple_diskusage(900, 300, 600)
+            with mock.patch.object(agent, "_disk_info", return_value=[disk]):
+                with mock.patch.object(agent.shutil, "disk_usage", return_value=usage) as disk_usage:
+                    result = agent.collect_storage_overview()
+
+        self.assertEqual(len(result["volumes"]), 1)
+        volume = result["volumes"][0]
+        self.assertEqual(volume["mountpoint"], str(root))
+        self.assertEqual(volume["mountpoints"], [str(root), str(nested)])
+        self.assertEqual(volume["mountpoint_aliases"], [str(nested)])
+        self.assertEqual(volume["partition_size_bytes"], 950)
+        self.assertEqual(volume["used_bytes"], 300)
+        self.assertEqual(disk_usage.call_count, 1)
+        self.assertEqual(result["disks"][0]["partitions"][0]["primary_mountpoint"], str(root))
+        self.assertEqual(result["disks"][0]["partitions"][0]["mountpoint_aliases"], [str(nested)])
+
+    def test_storage_browser_accepts_nested_mount_alias_and_uses_most_specific_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "volume"
+            nested = root / "AI" / "Providers"
+            nested.mkdir(parents=True)
+            (nested / "provider.json").write_text("{}", encoding="utf-8")
+            disk = {
+                "name": "sdb",
+                "partitions": [{
+                    "name": "sdb1", "filesystem": "ext4",
+                    "mountpoints": [str(root), str(nested)],
+                }],
+            }
+            with mock.patch.object(agent, "_disk_info", return_value=[disk]):
+                result = agent.browse_storage_directory(str(nested))
+
+        self.assertEqual(result["path"], str(nested))
+        self.assertEqual(result["root"], str(nested))
+        self.assertEqual([item["name"] for item in result["entries"]], ["provider.json"])
+
 class OllamaModelPullValidationTests(unittest.TestCase):
     def test_accepts_common_ollama_model_references(self):
         for name in ("qwen3:4b", "gemma3:1b", "org/model:latest", "nomic-embed-text"):

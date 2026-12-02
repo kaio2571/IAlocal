@@ -675,21 +675,47 @@ async function storageRequest(url){
 }
 function renderStorageDisks(disks){
   const target=$("storageDiskList");if(!target)return;
+  const volumes=storageOverviewCache?.volumes||[];
+  const volumeIndexFor=(diskName,partitionName)=>volumes.findIndex(volume=>volume.disk_name===diskName&&volume.partition_name===partitionName);
   target.innerHTML=disks.length?disks.map(disk=>{
-    const parts=(disk.partitions||[]).map(part=>esc(part.name||"partição")+" · "+esc(bytes(part.size_bytes))+" · "+esc(part.filesystem||"sem FS")).join(" / ");
-    return '<article class="storage-disk-card"><span class="storage-disk-icon">'+lucideSvg("hard-drive")+'</span><div class="storage-disk-info"><strong>'+esc(disk.name||disk.path||"Disco")+'</strong><span>'+esc(disk.model||"Modelo não identificado")+' · '+esc(bytes(disk.size_bytes))+' · '+esc(disk.transport||"transporte desconhecido")+'</span><small>'+ (parts||"Sem partições identificadas")+'</small></div></article>';
+    const partitions=Array.isArray(disk.partitions)?disk.partitions:[];
+    const diskSize=Math.max(1,Number(disk.size_bytes)||1);
+    const partitionTotal=partitions.reduce((total,part)=>total+Math.max(0,Number(part.size_bytes)||0),0);
+    const unallocated=Math.max(0,(Number(disk.size_bytes)||0)-partitionTotal);
+    const segments=partitions.map((part,index)=>{
+      const size=Math.max(0,Number(part.size_bytes)||0);
+      const percent=size/diskSize*100;
+      const hue=(205+index*47)%360;
+      return '<span class="storage-partition-segment" style="flex:0 0 '+percent.toFixed(6)+'%;--tile-hue:'+hue+'" title="'+esc(part.name||"Partição")+' · '+esc(bytes(size))+'"></span>';
+    }).join("")+(unallocated>0?'<span class="storage-partition-segment is-unallocated" style="flex:0 0 '+(unallocated/diskSize*100).toFixed(6)+'%" title="Espaço não particionado · '+esc(bytes(unallocated))+'"></span>':"");
+    const cards=partitions.map(part=>{
+      const index=volumeIndexFor(disk.name,part.name);
+      const volume=index>=0?volumes[index]:null;
+      const paths=Array.isArray(part.mountpoints)?part.mountpoints:[];
+      const mountpoint=volume?.mountpoint||part.primary_mountpoint||paths[0]||"";
+      const aliases=paths.filter(path=>path&&path!==mountpoint);
+      const usedPercent=volume&&volume.total_bytes?Math.min(100,Math.max(0,volume.used_bytes/volume.total_bytes*100)):0;
+      const active=!!(storageCurrentVolume&&storageCurrentVolume.disk_name===disk.name&&storageCurrentVolume.partition_name===part.name);
+      const pathText=mountpoint||"Não montada";
+      const openButton=volume?'<button type="button" class="storage-partition-open" data-storage-volume="'+index+'" aria-label="Explorar '+esc(part.name)+' em '+esc(mountpoint)+'">Explorar volume</button>':'<span class="storage-partition-unmounted">Sem ponto de montagem</span>';
+      const aliasDetails=aliases.length?'<details class="storage-mountpoint-details"><summary>'+aliases.length+' ponto(s) adicional(is)</summary>'+aliases.map(path=>'<button type="button" data-storage-volume-path="'+esc(path)+'" data-storage-volume-index="'+index+'">'+esc(path)+'</button>').join("")+'</details>':"";
+      const usage=volume?'<div class="storage-partition-usage"><span style="width:'+usedPercent.toFixed(2)+'%"></span></div><small>'+esc(bytes(volume.used_bytes))+' usados · '+esc(bytes(volume.free_bytes))+' livres</small>':"";
+      return '<article class="storage-partition-card'+(active?' is-active':'')+'"><div class="storage-partition-heading"><strong>'+esc(part.name||"Partição")+'</strong><span>'+esc(bytes(part.size_bytes))+'</span></div><div class="storage-partition-meta">'+esc(part.filesystem||"Sistema de arquivos não identificado")+' · '+esc(pathText)+'</div>'+usage+'<div class="storage-partition-actions">'+openButton+aliasDetails+'</div></article>';
+    }).join("");
+    return '<article class="storage-disk-card"><div class="storage-disk-heading"><span class="storage-disk-icon">'+lucideSvg("hard-drive")+'</span><div class="storage-disk-info"><strong>'+esc(disk.name||disk.path||"Disco")+'</strong><span>'+esc(disk.model||"Modelo não identificado")+' · '+esc(bytes(disk.size_bytes))+' · '+esc(disk.transport||"transporte desconhecido")+'</span></div></div><div class="storage-disk-track" role="img" aria-label="Distribuição proporcional das partições do disco '+esc(disk.name)+'">'+(segments||'<span class="storage-partition-segment is-unallocated" style="flex:1"></span>')+'</div><div class="storage-disk-partitions">'+(cards||'<div class="empty-state">Nenhuma partição identificada neste disco.</div>')+'</div></article>';
   }).join(""):'<div class="empty-state">Nenhum dispositivo de bloco foi identificado.</div>';
-}
-function renderStorageVolumes(volumes){
-  const target=$("storageVolumeList");if(!target)return;
-  target.innerHTML=volumes.length?volumes.map((volume,index)=>{
-    const percent=volume.total_bytes?Math.min(100,volume.used_bytes/volume.total_bytes*100):0;
-    const active=storageCurrentVolume&&storageCurrentVolume.mountpoint===volume.mountpoint;
-    return '<button type="button" class="storage-volume-button'+(active?' is-active':'')+'" data-storage-volume="'+index+'"><span class="storage-volume-top"><strong>'+esc(volume.disk_name||volume.partition_name||"Volume")+' · '+esc(volume.mountpoint)+'</strong><span>'+esc(bytes(volume.total_bytes))+'</span></span><span class="storage-volume-track"><span style="width:'+percent.toFixed(2)+'%"></span></span><span class="storage-volume-meta">'+esc(bytes(volume.used_bytes))+' usados · '+esc(bytes(volume.free_bytes))+' livres · '+esc(volume.filesystem||"FS não identificado")+'</span></button>';
-  }).join(""):'<div class="empty-state">Nenhum volume montado de disco físico está disponível para navegação.</div>';
+
   if(!target.dataset.bound){
     target.dataset.bound="1";
     target.addEventListener("click",event=>{
+      const alias=event.target.closest("[data-storage-volume-path]");
+      if(alias){
+        const index=Number(alias.dataset.storageVolumeIndex);
+        const volume=storageOverviewCache?.volumes?.[index];
+        const path=alias.dataset.storageVolumePath;
+        if(volume&&path)browseStoragePath(path,volume.used_bytes,{...volume,mountpoint:path});
+        return;
+      }
       const button=event.target.closest("[data-storage-volume]");
       if(!button||!storageOverviewCache)return;
       const volume=storageOverviewCache.volumes[Number(button.dataset.storageVolume)];
@@ -698,8 +724,26 @@ function renderStorageVolumes(volumes){
   }
 }
 let storageOverviewCache=null;
+function storagePathMatchesMountpoint(path,mountpoint){
+  const normalized=String(mountpoint||"").replace(/\/+$/,"")||"/";
+  return !!path&&(path===normalized||path.startsWith(normalized==="/"?"/":normalized+"/"));
+}
+function storageVolumeForPath(path,fallback=storageCurrentVolume){
+  const volumes=storageOverviewCache?.volumes||[];
+  let best=null;
+  for(const volume of volumes){
+    const mountpoints=Array.isArray(volume.mountpoints)?volume.mountpoints:[volume.mountpoint];
+    for(const root of mountpoints){
+      if(root&&storagePathMatchesMountpoint(path,root)&&(!best||root.length>best.root.length)){
+        best={volume,root};
+      }
+    }
+  }
+  return best?{...best.volume,mountpoint:best.root}:fallback;
+}
 async function browseStoragePath(path,sizeHint=0,volume=storageCurrentVolume){
   if(!path)return;
+  volume=storageVolumeForPath(path,volume);
   const sequence=++storageBrowseSequence;
   const status=$("storageBrowseStatus");
   if(status)status.textContent="Lendo metadados das pastas…";
@@ -707,7 +751,7 @@ async function browseStoragePath(path,sizeHint=0,volume=storageCurrentVolume){
     const data=await storageRequest("http://127.0.0.1:47653/v1/storage/browse?path="+encodeURIComponent(path)+"&limit=250");
     if(sequence!==storageBrowseSequence)return;
     storageCurrentPath=data.path;storageCurrentSize=sizeHint||0;storageCurrentVolume=volume||storageCurrentVolume;
-    renderStorageVolumes(storageOverviewCache?.volumes||[]);
+    renderStorageDisks(storageOverviewCache?.disks||[]);
     renderStorageDirectory(data);
   }catch(error){
     if(sequence!==storageBrowseSequence)return;
@@ -789,15 +833,17 @@ async function refreshStorageExplorer(){
     const overview=await storageRequest("http://127.0.0.1:47653/v1/storage/overview");
     storageOverviewCache=overview;
     renderStorageDisks(overview.disks||[]);
-    renderStorageVolumes(overview.volumes||[]);
     if(!overview.volumes?.length){
       const map=$("storageTreemap");if(map)map.innerHTML="";
-      const status=$("storageBrowseStatus");if(status)status.textContent="Nenhum volume montado de disco físico foi encontrado.";
+      const list=$("storageEntryList");if(list)list.innerHTML="";
+      const status=$("storageBrowseStatus");if(status)status.textContent="Nenhuma partição montada de disco físico está disponível para navegação.";
       return;
     }
-    let volume=overview.volumes.find(item=>storageCurrentVolume&&item.mountpoint===storageCurrentVolume.mountpoint);
-    if(!volume)volume=overview.volumes[0];
-    const path=storageCurrentPath&&storageCurrentVolume&&volume.mountpoint===storageCurrentVolume.mountpoint?storageCurrentPath:volume.mountpoint;
+    let volume=overview.volumes.find(item=>storageCurrentVolume&&item.disk_name===storageCurrentVolume.disk_name&&item.partition_name===storageCurrentVolume.partition_name);
+    if(!volume)volume=overview.volumes.find(item=>Array.isArray(item.mountpoints)&&item.mountpoints.includes("/"));
+    if(!volume)volume=[...overview.volumes].sort((a,b)=>(Number(b.partition_size_bytes)||Number(b.total_bytes)||0)-(Number(a.partition_size_bytes)||Number(a.total_bytes)||0))[0];
+    if(storageCurrentPath)volume=storageVolumeForPath(storageCurrentPath,volume);
+    const path=storageCurrentPath&&storagePathMatchesMountpoint(storageCurrentPath,volume.mountpoint)?storageCurrentPath:volume.mountpoint;
     const hint=path===volume.mountpoint?volume.used_bytes:storageCurrentSize;
     await browseStoragePath(path,hint,volume);
   }catch(error){

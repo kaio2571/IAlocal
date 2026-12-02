@@ -43,7 +43,7 @@ import universal_model_catalog
 import self_update
 import settings_store
 
-VERSION = "0.25.5"
+VERSION = "0.25.6"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -247,60 +247,120 @@ def _disk_info() -> list[dict[str, Any]]:
             "size_bytes": int(item.get("size") or 0),
             "filesystem": item.get("fstype") or "",
             "partitions": [
-                {"name": child.get("name", ""), "size_bytes": int(child.get("size") or 0),
-                 "filesystem": child.get("fstype") or "", "mountpoints": child.get("mountpoints") or []}
+                {
+                    "name": child.get("name", ""),
+                    "path": child.get("path", ""),
+                    "size_bytes": int(child.get("size") or 0),
+                    "filesystem": child.get("fstype") or "",
+                    "mountpoints": child.get("mountpoints") or [],
+                }
                 for child in item.get("children", [])
+                if child.get("type") == "part"
             ],
         })
     return disks
 
 
+def _valid_storage_mountpoints(mountpoints: Any) -> list[Path]:
+    """Normalize existing absolute mountpoints without allowing symlink traversal."""
+    if isinstance(mountpoints, str):
+        mountpoints = [mountpoints]
+    if not isinstance(mountpoints, (list, tuple)):
+        return []
+    valid: dict[str, Path] = {}
+    for mountpoint in mountpoints:
+        if not isinstance(mountpoint, str) or not mountpoint.startswith("/") or len(mountpoint) > 4096:
+            continue
+        candidate = Path(os.path.abspath(mountpoint))
+        try:
+            resolved = candidate.resolve(strict=True)
+            if resolved != candidate or not resolved.is_dir():
+                continue
+            valid[str(resolved)] = resolved
+        except (OSError, RuntimeError):
+            continue
+    return sorted(valid.values(), key=lambda path: (len(path.parts), str(path)))
+
+
 def _storage_mount_roots(disks: list[dict[str, Any]] | None = None) -> list[tuple[Path, dict[str, Any]]]:
-    """Return mounted block-device roots only; never infer arbitrary filesystem paths."""
+    """Return current block-device mount roots, including aliases for safe browsing."""
     roots: list[tuple[Path, dict[str, Any]]] = []
     seen: set[Path] = set()
     for disk in disks if disks is not None else _disk_info():
         for partition in disk.get("partitions", []):
-            for mountpoint in partition.get("mountpoints", []):
-                if not isinstance(mountpoint, str) or not mountpoint.startswith("/") or len(mountpoint) > 4096:
+            for root in _valid_storage_mountpoints(partition.get("mountpoints")):
+                if root in seen:
                     continue
-                try:
-                    root = Path(mountpoint).resolve(strict=True)
-                    if root in seen or not root.is_dir():
-                        continue
-                    seen.add(root)
-                    roots.append((root, {"disk_name": disk.get("name", ""),
-                                         "disk_model": disk.get("model", ""),
-                                         "partition_name": partition.get("name", ""),
-                                         "filesystem": partition.get("filesystem", "")}))
-                except (OSError, RuntimeError):
-                    continue
+                seen.add(root)
+                roots.append((root, {
+                    "disk_name": disk.get("name", ""),
+                    "disk_model": disk.get("model", ""),
+                    "partition_name": partition.get("name", ""),
+                    "filesystem": partition.get("filesystem", ""),
+                    "partition_size_bytes": int(partition.get("size_bytes") or 0),
+                }))
     return roots
 
 
 def collect_storage_overview() -> dict[str, Any]:
-    """Collect fresh block-device and mounted-volume capacity without traversing directories."""
+    """Collect disks and partitions once; bind-mount aliases never duplicate capacity."""
     disks = _disk_info()
     volumes = []
-    for root, metadata in _storage_mount_roots(disks):
-        try:
-            usage = shutil.disk_usage(root)
-            stat = os.statvfs(root)
-            available = max(0, int(stat.f_bavail * stat.f_frsize))
-            volumes.append({
-                "mountpoint": str(root), "disk_name": metadata["disk_name"],
-                "disk_model": metadata["disk_model"], "partition_name": metadata["partition_name"],
-                "filesystem": metadata["filesystem"], "total_bytes": usage.total,
-                "used_bytes": usage.used, "free_bytes": usage.free,
+    for disk in disks:
+        for partition in disk.get("partitions", []):
+            mountpoints = _valid_storage_mountpoints(partition.get("mountpoints"))
+            primary_mountpoints: list[Path] = []
+            aliases: list[Path] = []
+            for mountpoint in mountpoints:
+                if any(parent == mountpoint or parent in mountpoint.parents for parent in primary_mountpoints):
+                    aliases.append(mountpoint)
+                else:
+                    primary_mountpoints.append(mountpoint)
+
+            primary = primary_mountpoints[0] if primary_mountpoints else (mountpoints[0] if mountpoints else None)
+            partition["mountpoints"] = [str(path) for path in mountpoints]
+            partition["primary_mountpoint"] = str(primary) if primary else None
+            partition["mountpoint_aliases"] = [str(path) for path in aliases]
+            partition["mounted"] = bool(primary)
+
+            if primary is None:
+                continue
+            try:
+                usage = shutil.disk_usage(primary)
+                stat = os.statvfs(primary)
+                available = max(0, int(stat.f_bavail * stat.f_frsize))
+            except OSError:
+                continue
+
+            volume = {
+                "mountpoint": str(primary),
+                "mountpoints": [str(path) for path in mountpoints],
+                "mountpoint_aliases": [str(path) for path in aliases],
+                "disk_name": disk.get("name", ""),
+                "disk_model": disk.get("model", ""),
+                "partition_name": partition.get("name", ""),
+                "partition_size_bytes": int(partition.get("size_bytes") or 0),
+                "filesystem": partition.get("filesystem", ""),
+                "total_bytes": usage.total,
+                "used_bytes": usage.used,
+                "free_bytes": usage.free,
                 "available_bytes": available,
+            }
+            partition.update({
+                "primary_mountpoint": volume["mountpoint"],
+                "total_bytes": volume["total_bytes"],
+                "used_bytes": volume["used_bytes"],
+                "free_bytes": volume["free_bytes"],
+                "available_bytes": volume["available_bytes"],
             })
-        except OSError:
-            continue
+            volumes.append(volume)
+
     return {
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "disks": disks, "volumes": volumes, "scope": "local-read-only",
+        "disks": disks,
+        "volumes": volumes,
+        "scope": "local-read-only",
     }
-
 
 def _storage_directory_size(root: Path, deadline: float, max_files: int = 50000) -> tuple[int, int, bool]:
     """Measure every regular file below a directory within a shared time and file budget."""
@@ -335,14 +395,28 @@ def browse_storage_directory(requested_path: str, limit: int = 250) -> dict[str,
         raise ValueError("invalid_storage_path")
     raw_path = Path(os.path.abspath(requested_path))
     roots = _storage_mount_roots()
-    allowed_root = next((root for root, _ in roots if raw_path == root or root in raw_path.parents), None)
-    if allowed_root is None:
+    matching_roots = []
+    for root, _metadata in roots:
+        try:
+            if os.path.commonpath((str(root), str(raw_path))) == str(root):
+                matching_roots.append(root)
+        except ValueError:
+            continue
+    if not matching_roots:
         raise PermissionError("storage_path_outside_mounted_volume")
+
+    # Prefer the most specific mount root. This handles nested bind mounts without
+    # allowing a path to escape the currently mounted filesystem.
+    allowed_root = max(matching_roots, key=lambda root: len(root.parts))
     cursor = raw_path
     while cursor != allowed_root:
         if cursor.is_symlink():
             raise PermissionError("storage_symlink_not_followed")
-        cursor = cursor.parent
+        parent = cursor.parent
+        if parent == cursor:
+            raise PermissionError("storage_path_outside_mounted_volume")
+        cursor = parent
+
     try:
         requested = raw_path.resolve(strict=True)
     except (OSError, RuntimeError):
@@ -396,7 +470,6 @@ def browse_storage_directory(requested_path: str, limit: int = 250) -> dict[str,
         raise
     except OSError:
         raise FileNotFoundError("storage_path_not_found")
-
 
 def _version(binary: str) -> str:
     path = shutil.which(binary)
