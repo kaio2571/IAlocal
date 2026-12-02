@@ -1765,7 +1765,7 @@ function setupChat(){
       const chip=document.createElement("span");
       chip.className="chat-attachment-chip is-stored";
       const name=document.createElement("span");name.className="chat-attachment-name";name.textContent=item.filename;
-      const stateLabel=document.createElement("small");stateLabel.textContent="No contexto";
+      const stateLabel=document.createElement("small");stateLabel.textContent="Pronto para enviar";stateLabel.title="Este arquivo já está salvo no Agent e será incluído no contexto quando você enviar a próxima mensagem.";
       const remove=document.createElement("button");remove.type="button";remove.className="chat-attachment-remove";
       remove.textContent="×";remove.setAttribute("aria-label","Remover anexo "+item.filename);remove.disabled=busy;
       remove.addEventListener("click",()=>removeStoredAttachment(item.id));
