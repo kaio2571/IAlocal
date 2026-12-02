@@ -2771,8 +2771,10 @@ function setupChat(){
     if(fileRequested&&(pendingFiles.length||existingAttachments.length)){setNotice("A geração estruturada de arquivos ainda não aceita anexos como entrada. Faça primeiro a análise em uma mensagem comum.");return;}
     // Unlock the persistent browser audio context during the Send gesture.
     const speechContextPromise=autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
-    let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false;
-    state.messages.push({role:"user",content:effectiveContent});
+    let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false,pendingUserMessage=null;
+    messagesNode.querySelectorAll(".chat-message-error").forEach(node=>node.remove());
+    pendingUserMessage={role:"user",content:effectiveContent};
+    state.messages.push(pendingUserMessage);
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
     busy=true;generationActive=true;followLatestDuringGeneration=true;scrollChatToLatest(true);
@@ -3080,7 +3082,9 @@ function setupChat(){
       if(liveSpeech)liveSpeech.cancel(error.name==="AbortError"?"generation_cancelled":"generation_failed");
       finishCognitivePanel(error.name==="AbortError"?"Geração cancelada":"Falha no processamento",error.message||"A solicitação foi interrompida.","error");
       setThinking(false);
-      state.messages.pop();saveChatState(state);renderMessages();
+      const failedMessageIndex=state.messages.lastIndexOf(pendingUserMessage);
+      if(failedMessageIndex>=0)state.messages.splice(failedMessageIndex,1);
+      saveChatState(state);renderMessages();
       input.value=content||effectiveContent;
       const failureArticle=document.createElement("article");
       failureArticle.className="chat-message assistant chat-message-error";
