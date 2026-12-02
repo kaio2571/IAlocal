@@ -3822,7 +3822,7 @@ function renderOllamaPullProgress(event,update){
 
 function setupModelStore(){
   const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName"),customAccordion=$("modelStoreCustomAccordion");
-  const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),progressPercent=$("modelPullPercent"),progressTrack=$("modelPullTrack"),downloadCenter=$("storeDownloadCenter"),refresh=$("modelStoreRefresh");
+  const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),progressPercent=$("modelPullPercent"),progressTrack=$("modelPullTrack"),downloadCenter=$("storeDownloadCenter"),refresh=$("modelStoreRefresh"),cancelPull=$("modelPullCancel");
   if(!list||!customForm)return;
   let installed=new Set(),pulling=false,controller=null,pullSupported=false,ollamaOnline=false;
   function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
@@ -3930,7 +3930,7 @@ function setupModelStore(){
     if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(name)||name.includes("..")){
       setNotice("Identificador inválido. Informe um nome de modelo do catálogo Ollama, não uma URL ou caminho.","error");return;
     }
-    pulling=true;controller=new AbortController();render();progress.hidden=false;updateProgress("Preparando instalação de "+name);
+    pulling=true;controller=new AbortController();render();progress.hidden=false;updateProgress("Preparando instalação de "+name);if(cancelPull){cancelPull.hidden=false;cancelPull.disabled=false;cancelPull.textContent="Cancelar download";}
     setNotice("A instalação acontece no armazenamento configurado pelo Ollama. O download pode ser grande.");
     try{
       const response=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
@@ -3942,15 +3942,27 @@ function setupModelStore(){
       installed.add(name);setNotice(name+" instalado com sucesso. O modelo já pode ser selecionado no Chat.","success");
       updateProgress("Instalação concluída",100);await refreshInstalled();
     }catch(error){
-      progress.hidden=true;
-      const message=error.name==="AbortError"?"A conexão de acompanhamento foi interrompida. Consulte os modelos instalados antes de iniciar outra transferência.":ollamaPullErrorMessage(error.code||error.message);
+      if(error.name==="AbortError"){
+        updateProgress("Download interrompido · o Ollama pode retomar os blobs pendentes na próxima tentativa",null);
+        setNotice("Download interrompido pelo usuário. O Ollama preserva os blobs já baixados e pode retomá-los na próxima tentativa.","warn");
+      }else{
+        progress.hidden=true;
+        setNotice(ollamaPullErrorMessage(error.code||error.message),"error");
+      }
       if(error.code==="ollama_model_already_installed")await refreshInstalled();
-      setNotice(message,"error");
       await refreshInstalled();
-    }finally{pulling=false;controller=null;render();}
+    }finally{
+      pulling=false;controller=null;
+      if(cancelPull){cancelPull.hidden=true;cancelPull.disabled=false;cancelPull.textContent="Cancelar download";}
+      render();
+    }
   }
   search?.addEventListener("input",render);
   customForm.addEventListener("submit",event=>{event.preventDefault();pullModel(customInput.value);});
+  cancelPull?.addEventListener("click",()=>{
+    if(!pulling||!controller||controller.signal.aborted)return;
+    cancelPull.disabled=true;cancelPull.textContent="Cancelando…";controller.abort();
+  });
   refresh?.addEventListener("click",refreshInstalled);
   render();refreshInstalled();
 }
@@ -4659,7 +4671,7 @@ function formatModelParameterCount(value){const count=Number(value);if(!Number.i
 function setupModelDetail(){
 const root=$("modelDetailRoot"),notice=$("modelDetailNotice");if(!root||!notice)return;
 const p=new URLSearchParams(location.search),kind=p.get("kind")||"universal",id=p.get("id")||"",source=p.get("source")||"",category=p.get("category")||"";
-const compat=window.IAlocalMediaCompatibility;let hardware=compat?compat.normalizeHardware(null):null,current=null;
+const compat=window.IAlocalMediaCompatibility;let hardware=compat?compat.normalizeHardware(null):null,current=null,detailPullController=null;
 const el=id=>document.getElementById(id),put=(id,value)=>{const n=el(id);if(n)n.textContent=value==null||value===""?"Não informado":String(value);};
 const gb=v=>Number(v)>0?Number(v).toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informado";
 const kv=(k,v)=>{const d=document.createElement("div");d.className="model-detail-kv-row";const a=document.createElement("span"),b=document.createElement("strong");a.textContent=k;b.textContent=v||"Não informado";d.append(a,b);return d;};
@@ -4682,10 +4694,16 @@ const meta=el("modelDetailMetadata");meta.replaceChildren();[["Desenvolvedor",it
 const button=el("modelDetailDownload"),info=el("modelDetailDownloadInfo"),token=el("modelDetailToken");button.disabled=false;button.onclick=null;button.textContent=kind==="ollama"?"Instalar no Ollama":kind==="media"?"Baixar modelo":"Baixar arquivo oficial";
 if(kind==="universal"){try{const u=new URL(item.direct_download_url||"");if(u.protocol==="https:"&&u.hostname==="huggingface.co"&&u.pathname.includes("/resolve/")){button.onclick=()=>window.open(u.href,"_blank","noopener");info.textContent="Arquivo individual: "+(item.direct_download_filename||"nome não informado")+". Modelos fragmentados podem exigir arquivos adicionais.";}else throw Error();}catch{button.disabled=true;info.textContent="Download direto não disponível para este registro.";}}
 else if(kind==="ollama"){
-const detailProgress=el("modelDetailPullProgress"),detailTrack=el("modelDetailPullTrack"),detailBar=el("modelDetailPullBar"),detailStatus=el("modelDetailPullStatus");
+const detailProgress=el("modelDetailPullProgress"),detailTrack=el("modelDetailPullTrack"),detailBar=el("modelDetailPullBar"),detailStatus=el("modelDetailPullStatus"),detailCancel=el("modelDetailPullCancel");
+detailCancel?.addEventListener("click",()=>{
+ if(!detailPullController||detailPullController.signal.aborted)return;
+ detailCancel.disabled=true;detailCancel.textContent="Cancelando…";detailPullController.abort();
+});
 button.onclick=async()=>{
  button.disabled=true;button.textContent="Baixando…";
+ detailPullController=new AbortController();
  if(detailProgress)detailProgress.hidden=false;
+ if(detailCancel){detailCancel.hidden=false;detailCancel.disabled=false;detailCancel.textContent="Cancelar download";}
  const updateDetailProgress=(label,percent)=>{
   if(detailStatus)detailStatus.textContent=label;
   if(detailBar){detailBar.style.width=percent===null?"":percent+"%";detailBar.classList.toggle("is-indeterminate",percent===null);}
@@ -4695,16 +4713,19 @@ button.onclick=async()=>{
   }
  };
  try{
-  const response=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({model:item.name})});
+  const response=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",signal:detailPullController.signal,body:JSON.stringify({model:item.name})});
   await consumeOllamaPullStream(response,event=>renderOllamaPullProgress(event,updateDetailProgress));
   button.textContent="Download concluído";button.disabled=true;
   info.textContent="Ollama confirmou o download. O modelo está disponível no runtime local.";
   updateDetailProgress("Instalação concluída",100);
  }catch(error){
   button.disabled=false;button.textContent="Tentar novamente";
-  const message=ollamaPullErrorMessage(error.code||error.message);
+  const message=error.name==="AbortError"?"Download interrompido. O Ollama pode retomar os blobs pendentes na próxima tentativa.":ollamaPullErrorMessage(error.code||error.message);
   info.textContent=message;
   updateDetailProgress(message,null);
+ }finally{
+  detailPullController=null;
+  if(detailCancel){detailCancel.hidden=true;detailCancel.disabled=false;detailCancel.textContent="Cancelar download";}
  }
 };
 info.textContent="Ollama transmite progresso por camada; o modelo só é marcado como concluído após o evento final de sucesso.";
