@@ -15,6 +15,8 @@ import importlib.util
 import re
 import selectors
 import socket
+import secrets
+import hmac
 import shutil
 import subprocess
 import sys
@@ -44,6 +46,8 @@ HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
 _OLLAMA_PULL_LOCKS: dict[str, threading.Lock] = {}
+_VOICE_RUNTIME_LOCK = threading.Lock()
+_VOICE_RUNTIME_PROCESS: subprocess.Popen[Any] | None = None
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
 CLIENT_HEADER = "X-IAlocal-Client"
 CLIENT_VALUE = "web-v1"
@@ -1793,6 +1797,118 @@ def allowed_origins() -> set[str]:
     extra = os.environ.get("IALOCAL_EXTRA_ORIGINS", "")
     origins.update(item.strip() for item in extra.split(",") if item.strip())
     return origins
+
+
+def _voice_runtime_upstream(ai_root: Path, text: str):
+    """Start the selected, validated local TTS runtime on demand and return its stream."""
+    global _VOICE_RUNTIME_PROCESS
+    active_path = ai_root / "Executors" / "TTS" / "active.json"
+    agent_config = ai_root / "Agents" / "ialocal-agent" / "config"
+    runtime_script = Path(__file__).resolve().parent / "voice_runtime_server.py"
+    active_root = (ai_root / "Models").resolve()
+    runtime_root = (ai_root / "Environments" / "TTS" / "runtimes").resolve()
+    if active_path.is_symlink() or not active_path.is_file() or not runtime_script.is_file():
+        raise RuntimeError("speech_not_configured")
+    try:
+        active = json.loads(active_path.read_text(encoding="utf-8"))
+        if not isinstance(active, dict) or active.get("engine") not in {"piper", "kokoro.cpp"}:
+            raise ValueError("invalid_active_voice")
+        runtime_path = Path(str(active.get("runtime_path") or "")).resolve()
+        model_path = Path(str(active.get("model_path") or "")).resolve()
+        def inside(path: Path, root: Path) -> bool:
+            try:
+                path.relative_to(root)
+                return True
+            except ValueError:
+                return False
+        if not inside(runtime_path, runtime_root) or not inside(model_path, active_root):
+            raise ValueError("unsafe_active_voice_path")
+        for key in ("config_path", "voice_path"):
+            value = str(active.get(key) or "")
+            if value and not inside(Path(value).resolve(), active_root):
+                raise ValueError("unsafe_active_voice_path")
+        library_path = str(active.get("library_path") or "")
+        if library_path and not inside(Path(library_path).resolve(), runtime_root):
+            raise ValueError("unsafe_active_voice_path")
+    except (OSError, ValueError, TypeError):
+        raise RuntimeError("speech_configuration_invalid") from None
+
+    agent_config.mkdir(parents=True, exist_ok=True)
+    token_path = agent_config / "voice-runtime.token"
+    if token_path.is_symlink():
+        raise RuntimeError("speech_credentials_unavailable")
+    try:
+        token = token_path.read_text(encoding="ascii").strip()
+        if token_path.stat().st_mode & 0o077 or len(token) < 32:
+            raise ValueError("unsafe_token")
+    except FileNotFoundError:
+        token = secrets.token_urlsafe(48)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        try:
+            fd = os.open(token_path, flags, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as handle:
+                handle.write(token + "\n")
+        except FileExistsError:
+            token = token_path.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError, ValueError):
+        raise RuntimeError("speech_credentials_unavailable") from None
+
+    health_request = urllib.request.Request(
+        "http://127.0.0.1:47655/health",
+        headers={"X-IAlocal-Voice-Token": token},
+        method="GET",
+    )
+    def health_ok() -> bool:
+        try:
+            with urllib.request.urlopen(health_request, timeout=0.7) as response:
+                data = json.loads(response.read(4096).decode("utf-8"))
+                return response.status == 200 and data.get("status") == "ok" and data.get("model_id") == active.get("model_id")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, UnicodeError):
+            return False
+
+    with _VOICE_RUNTIME_LOCK:
+        if not health_ok():
+            try:
+                if _VOICE_RUNTIME_PROCESS is not None and _VOICE_RUNTIME_PROCESS.poll() is not None:
+                    _VOICE_RUNTIME_PROCESS = None
+                log_path = ai_root / "Logs" / "voice-runtime.log"
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                with log_path.open("ab", buffering=0) as log:
+                    _VOICE_RUNTIME_PROCESS = subprocess.Popen(
+                        [sys.executable, str(runtime_script), "--config", str(active_path),
+                         "--host", "127.0.0.1", "--port", "47655", "--token", token],
+                        cwd=str(runtime_script.parent), stdin=subprocess.DEVNULL,
+                        stdout=log, stderr=subprocess.STDOUT, close_fds=True,
+                    )
+            except OSError:
+                raise RuntimeError("voice_runtime_start_failed") from None
+            ready = False
+            for _ in range(40):
+                if health_ok():
+                    ready = True
+                    break
+                if _VOICE_RUNTIME_PROCESS is not None and _VOICE_RUNTIME_PROCESS.poll() is not None:
+                    break
+                time.sleep(0.25)
+            if not ready:
+                if _VOICE_RUNTIME_PROCESS is not None and _VOICE_RUNTIME_PROCESS.poll() is None:
+                    _VOICE_RUNTIME_PROCESS.terminate()
+                raise RuntimeError("voice_runtime_unavailable")
+
+    body = json.dumps({"text": text}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    request = urllib.request.Request(
+        "http://127.0.0.1:47655/v1/speech",
+        data=body,
+        headers={"Content-Type": "application/json", "X-IAlocal-Voice-Token": token},
+        method="POST",
+    )
+    try:
+        return urllib.request.urlopen(request, timeout=120)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise RuntimeError("voice_runtime_rejected_request") from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise RuntimeError("voice_runtime_unavailable") from None
 
 
 class AgentHandler(BaseHTTPRequestHandler):
