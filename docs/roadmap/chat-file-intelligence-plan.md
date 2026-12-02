@@ -106,7 +106,7 @@ Incluído em `agent/attachment_store.py`:
 
 **Testes/evidências:** a suíte inclui 21 casos de armazenamento e testes HTTP de ingestão, consulta, exclusão, rollback, origem e limites. O workflow #681 passou em Python 3.10 e 3.12 para a revisão de FI-02 (armazenamento e transporte), antes da integração com composer/processadores. Isso não valida o HEAD atual.
 
-**Gate FI-02 implementado; validação da revisão integrada pendente:** núcleo e rotas HTTP dedicadas estão implementados, com limite isolado de 12 MiB por requisição de ingestão, sem alterar o teto de 512 KiB do chat. A revisão integrada precisa de CI verde no HEAD atual e testes E2E.
+**Gate FI-02 — CI validado:** núcleo e rotas HTTP dedicadas passaram na suíte do HEAD atual; continuam pendentes E2E em navegador e validação física no Zyphon. Limite de 12 MiB de ingestão segue isolado, preservando o teto de 512 KiB do chat.
 
 ### FI-02 — transporte HTTP
 
@@ -118,7 +118,7 @@ Incluído em `agent/attachment_store.py`:
 
 ### Gates restantes desta fatia
 
-1. Obter CI verde sobre o HEAD atual; workflows anteriores encontraram falhas de contrato de delimitadores/newline e não podem ser usados como evidência da revisão atual.
+1. Executar E2E no navegador: selecionar, enviar, alternar conversa, remover anexo, excluir histórico, falha de orçamento e concorrência.
 2. Executar E2E no navegador: selecionar, enviar, alternar conversa, remover anexos e excluir histórico.
 3. Validar instalação/armazenamento no host Zyphon sem atribuir sucesso antes de obter logs.
 4. Avançar para Deep Inspection determinístico com offsets/checkpoints antes de aumentar a classe de arquivos ou ativar PDF/DOCX.
@@ -127,7 +127,7 @@ Incluído em `agent/attachment_store.py`:
 
 ### FI-03 — composer de anexos
 
-**Implementado; CI pendente:** seleção múltipla, validação de extensão e tamanho, fila em memória até o envio, chips, remoção local, IDs e metadados associados à conversa no histórico local. O conteúdo do arquivo não é salvo no histórico do navegador.
+**Implementado; CI #740 passou no HEAD atual:** seleção múltipla, validação de extensão e tamanho, fila em memória até o envio, chips, remoção, IDs e metadados associados à conversa no histórico local. O conteúdo do arquivo não é salvo no histórico do navegador.
 
 ### FI-04 — processadores MVP
 
@@ -141,7 +141,7 @@ Incluído em `agent/attachment_store.py`:
 
 **Implementação inicial:** composer envia IDs de anexos vinculados ao ID da conversa; Agent resolve conteúdo local, valida propriedade, integra texto à última mensagem e define `num_ctx`/`num_predict` somente quando há anexos. Clientes antigos sem `attachments` preservam o caminho anterior. Geração estruturada com anexos é rejeitada explicitamente até adaptação própria.
 
-**Gate de validação:** o workflow #717 executou 267 testes nas duas versões Python e encontrou duas falhas de asserção relativas ao separador newline. A revisão atual registra comprimento exato do conteúdo e adiciona um caso com newline final real. Ainda não há CI verde vinculado ao HEAD atual; FI-03–06 permanecem implementações iniciais, não gates aprovados.
+**Gate de validação:** GitHub Actions #740 passou no HEAD `5bdebbc54d571038986e2aee9126508edf2375c7`, com dois jobs (Python 3.10/3.12), compilação, instalador, JavaScript/UI e 282 testes unitários/security em cada versão. #717 é evidência histórica de uma falha anterior de newline, já corrigida. E2E e validação no Zyphon seguem NOT_RUN.
 
 ### Ajustes de integração — UI e representação de contexto
 
@@ -159,4 +159,4 @@ Incluído em `agent/attachment_store.py`:
 - Exclusão em lote é idempotente para IDs já expirados/ausentes, sem permitir acesso a outra conversa.
 - Testes adversariais adicionados para limites de JSON/CSV, BOM, newline, Unicode inválido, proveniência e exclusão.
 
-**Estado de evidência:** alterações estão no branch atual, mas estes novos testes ainda não têm CI vinculado ao HEAD. O workflow #717 é evidência apenas da revisão antiga e não satisfaz o gate atual. E2E e Zyphon permanecem NOT_RUN.
+**Estado de evidência:** CI #740 verde no HEAD atual, com 282 testes em Python 3.10 e 3.12. Isso cobre os jobs existentes, não substitui E2E real, inspeção visual ou validação física. E2E e Zyphon permanecem NOT_RUN.
