@@ -207,7 +207,64 @@ class VoiceInstallManager:
             raise ValueError("unsafe_voice_model_path")
         return target
 
+    def start_prepare(self, state_path: Path) -> dict[str, Any]:
+        state_path = Path(state_path).resolve()
+        expected_dir = (self.root / "Catalog" / "media-downloads").resolve()
+        if not _inside(state_path, expected_dir) or state_path.suffix != ".json":
+            raise ValueError("unsafe_voice_job_state_path")
+        state = _read_json(state_path)
+        model_id = str(state.get("model_id") or "")
+        if state.get("category") != "tts" or model_id not in self.voice_models:
+            raise ValueError("voice_model_not_supported")
+        if state.get("status") in {"ready", "preparing"}:
+            return state
+        if model_id not in SUPPORTED_ADAPTERS:
+            return self._finish_unprepared(
+                state_path, "voice_runtime_adapter_not_verified",
+                "Pesos baixados. Este modelo ainda não tem runtime e benchmark validados para instalação automática."
+            )
+        model_dir = self._state_model_dir(state)
+        if not model_dir.is_dir():
+            raise VoicePreparationBlocked("voice_model_files_missing", "Os arquivos do modelo não estão completos.")
+        state.update({
+            "status": "preparing", "stage": "runtime",
+            "stage_label": STAGE_LABELS["runtime"], "stage_progress": 0.0,
+            "overall_progress": max(35.0, float(state.get("overall_progress") or 35.0)),
+            "progress_indeterminate": True, "activated": False,
+            "stage_message": "Download verificado. Preparando runtime isolado, otimização e benchmark.",
+            "preparation_started_at": _now(), "updated_at": _now(),
+        })
+        _write_json(state_path, state)
+        log_path = state_path.with_suffix(".prepare.log")
+        try:
+            with log_path.open("ab", buffering=0) as log:
+                process = subprocess.Popen(
+                    [sys.executable, str(Path(__file__).resolve()),
+                     "--prepare-state", str(state_path), "--root", str(self.root)],
+                    cwd=str(self.agent_dir), env=self._clean_env(),
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    start_new_session=True, close_fds=True,
+                )
+        except OSError:
+            state.update({
+                "status": "downloaded_unprepared", "stage": "unprepared",
+                "stage_label": STAGE_LABELS["unprepared"],
+                "preparation_reason": "voice_prepare_start_failed",
+                "stage_message": "Não foi possível iniciar a preparação. Os arquivos baixados foram preservados.",
+                "activated": False, "updated_at": _now(),
+            })
+            _write_json(state_path, state)
+            return state
+        state["prepare_pid"] = process.pid
+        state["updated_at"] = _now()
+        _write_json(state_path, state)
+        return state
+
     def prepare(self, state_path: Path) -> dict[str, Any]:
+        state_path = Path(state_path).resolve()
+        expected_dir = (self.root / "Catalog" / "media-downloads").resolve()
+        if not _inside(state_path, expected_dir) or state_path.suffix != ".json":
+            raise ValueError("unsafe_voice_job_state_path")
         state = _read_json(state_path)
         model_id = str(state.get("model_id") or "")
         if state.get("category") != "tts" or model_id not in self.voice_models:
@@ -431,7 +488,7 @@ class VoiceInstallManager:
             "hardware_fingerprint": fingerprint, "optimization": optimization,
             "benchmark": benchmark, "backend": "CPUExecutionProvider",
             "threads": max(1, min(6, os.cpu_count() or 1)),
-            "license_notice": "Piper GPL-3.0-or-later; voz Cadu: consulte MODEL_CARD e a licença da voz-base Lessac.",
+            "license_notice": "Piper GPL-3.0-or-later; confirme a licença específica da voz Cadu no metadata JSON e no model card upstream.",
         }
 
     def _prepare_kokoro(self, model_id: str, model_dir: Path, state_path: Path) -> dict[str, Any]:
@@ -700,3 +757,22 @@ class VoiceInstallManager:
             "uninstalled": True, "model_id": model_id, "removed_runtime": removed_runtime,
             "active_model_id": active_id, "shared_caches_preserved": True,
         }
+
+
+def main() -> int:
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--prepare-state", type=Path, required=True)
+    parser.add_argument("--root", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        from media_model_manager import MEDIA_MODELS
+        manager = VoiceInstallManager(args.root, Path(__file__).resolve().parent, MEDIA_MODELS["tts"])
+        manager.prepare(args.prepare_state)
+        return 0
+    except Exception:
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
