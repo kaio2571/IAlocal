@@ -155,6 +155,24 @@ class AttachmentProcessorTests(unittest.TestCase):
                 )
         self.assertEqual(error.exception.code, "attachment_csv_complexity_limit")
 
+    def test_csv_exact_row_and_cell_limits_are_accepted(self):
+        with mock.patch.object(attachment_processor, "MAX_CSV_ROWS", 2), mock.patch.object(attachment_processor, "MAX_CSV_CELLS", 2):
+            manifest = self.ingest("boundary.csv", b"a\nb")
+            _messages, info = attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+            )
+        self.assertEqual(info["coverage"], "full")
+
+    def test_csv_quoted_newline_does_not_count_as_an_extra_record(self):
+        with mock.patch.object(attachment_processor, "MAX_CSV_ROWS", 1), mock.patch.object(attachment_processor, "MAX_CSV_CELLS", 2):
+            manifest = self.ingest("quoted.csv", b'"first\nsecond",value')
+            _messages, info = attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+            )
+        self.assertEqual(info["coverage"], "full")
+
     def test_csv_field_limit_is_enforced(self):
         content = ("x" * (attachment_processor.MAX_CSV_FIELD_CHARS + 1)).encode("utf-8")
         manifest = self.ingest("large-field.csv", content)
