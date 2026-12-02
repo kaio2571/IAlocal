@@ -1865,7 +1865,7 @@ def uninstall_model_file_location(model_records: list[dict[str, Any]], relative_
         if record.get("source") != "model-file":
             continue
         relative_text = str(record.get("relative_path") or "")
-        if not relative_text.replace("\\", "/").casefold().startswith(prefix):
+        if not relative_text.replace("\\", "/").startswith(prefix):
             continue
         relative_file = Path(relative_text)
         if (relative_file.is_absolute() or "\\" in relative_text or
