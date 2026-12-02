@@ -2366,7 +2366,7 @@ function setupChat(){
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
-    send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||(!input.value.trim()&&stagedAttachments.length===0);
+    send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||(!input.value.trim()&&stagedAttachments.length===0&&normalizeChatAttachmentReferences(activeConversation.attachments).length===0);
     input.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready;
     select.disabled=busy||availableModels.length===0;
     if(modelPickerButton)modelPickerButton.disabled=busy;
@@ -2728,7 +2728,7 @@ function setupChat(){
     }
     state.model=selected.name;
     const effectiveContent=content||(pendingFiles.length||existingAttachments.length?"Analise os arquivos anexados a esta conversa.":"");
-    const fileRequested=isChatFileCreationRequest(effectiveContent,state.messages);
+    const fileRequested=isChatFileCreationRequest(effectiveContent,[...state.messages,{role:"user",content:effectiveContent}]);
     if(fileRequested&&(pendingFiles.length||existingAttachments.length)){setNotice("A geração estruturada de arquivos ainda não aceita anexos como entrada. Faça primeiro a análise em uma mensagem comum.");return;}
     // Unlock the persistent browser audio context during the Send gesture.
     const speechContextPromise=autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
@@ -2785,7 +2785,14 @@ function setupChat(){
             ollama_generation_failed:"A geração foi interrompida pelo Ollama.",
             ollama_stream_incomplete:"A conexão terminou antes do Ollama confirmar a conclusão.",
             ollama_response_too_large:"A resposta excedeu o limite de segurança do IAlocal.",
-            file_generation_failed:"O agente não conseguiu montar os arquivos."
+            file_generation_failed:"O agente não conseguiu montar os arquivos.",
+            attachment_context_budget_exceeded:"Os anexos inteiros excedem o orçamento conservador de contexto. Nenhum conteúdo foi cortado; divida os arquivos ou envie somente os trechos necessários.",
+            attachment_not_found:"Um anexo não pertence a esta conversa ou já foi removido.",
+            attachment_expired:"Um anexo expirou. Remova-o e envie o arquivo novamente.",
+            attachment_integrity_mismatch:"A integridade de um anexo mudou desde o envio. O conteúdo não foi usado.",
+            attachment_invalid_json:"Um arquivo JSON contém sintaxe inválida.",
+            attachment_invalid_csv:"Um arquivo CSV contém estrutura inválida.",
+            attachments_not_supported_for_file_generation:"A geração estruturada ainda não aceita anexos como entrada."
           };
           throw new Error(errors[event.error]||event.error||"Falha durante a geração.");
         }
