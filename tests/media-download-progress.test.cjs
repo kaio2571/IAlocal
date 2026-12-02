@@ -16,13 +16,17 @@ const model = new Function(app.slice(start, end) + "; return mediaDownloadProgre
 
 assert.deepEqual(model({
   status:"running", total_bytes:1000, downloaded_bytes:420,
-  download_progress:42, progress:42, progress_indeterminate:false, overall_progress:14.7
+  download_progress:42, progress:42, progress_schema_version:2, progress_indeterminate:false, overall_progress:14.7
 }), {visible:true,indeterminate:false,percent:42,done:420,total:1000,stage:"download"});
 
-const waiting = model({status:"running",total_bytes:1000,downloaded_bytes:0,progress:0,progress_indeterminate:true});
+const waiting = model({status:"running",total_bytes:1000,downloaded_bytes:0,progress:0,progress_schema_version:2,progress_indeterminate:true});
 assert.equal(waiting.visible,true);
 assert.equal(waiting.indeterminate,true);
 assert.equal(waiting.percent,null);
+
+const legacyAgent = model({status:"running",total_bytes:1000,downloaded_bytes:730,progress:73,progress_indeterminate:false});
+assert.equal(legacyAgent.indeterminate,true, "legacy filesystem-size estimates must not be displayed as transfer progress");
+assert.equal(legacyAgent.percent,null);
 
 const preparingUnknown = model({status:"preparing",stage_progress:null,overall_progress:55,progress_indeterminate:true});
 assert.equal(preparingUnknown.visible,true);
