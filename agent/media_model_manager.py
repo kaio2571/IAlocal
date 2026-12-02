@@ -854,10 +854,11 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
                 """Bridge Hugging Face transfer and reconstruction bars into durable job state."""
 
                 def __init__(self, *args: Any, **kwargs: Any):
-                    description = str(kwargs.get("desc") or "")
+                    description = str(kwargs.get("desc") or "").lower()
+                    unit = str(kwargs.get("unit") or "").upper()
                     self._ialocal_progress_kind = (
-                        "transfer" if description.lower().startswith("downloading bytes")
-                        else "written" if description.lower().startswith("reconstructing")
+                        "transfer" if "download" in description or "transfer" in description
+                        else "written" if "reconstruct" in description or unit == "B"
                         else ""
                     )
                     # Keep tqdm alive without writing terminal escape codes into the worker log.
