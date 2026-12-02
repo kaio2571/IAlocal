@@ -74,6 +74,27 @@ class AttachmentProcessorTests(unittest.TestCase):
         literal = self.decode_literal_content(messages[-1]["content"], manifest["attachment_id"])
         self.assertEqual(literal.encode("utf-8"), original)
 
+    def test_utf8_bom_is_preserved_in_full_context(self):
+        original = b"\xef\xbb\xbf# Documento com BOM"
+        manifest = self.ingest("bom.md", original)
+        messages, info = attachment_processor.prepare_full_context(
+            self.store, conversation_id=self.conversation_id,
+            attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+        )
+        literal = self.decode_literal_content(messages[-1]["content"], manifest["attachment_id"])
+        self.assertEqual(literal.encode("utf-8"), original)
+        self.assertEqual(info["sources"][0]["locator"]["end_byte"], len(original))
+
+    def test_json_with_utf8_bom_is_validated_without_removing_source_bom(self):
+        original = b'\xef\xbb\xbf{"valid": true}'
+        manifest = self.ingest("bom.json", original)
+        messages, _info = attachment_processor.prepare_full_context(
+            self.store, conversation_id=self.conversation_id,
+            attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+        )
+        literal = self.decode_literal_content(messages[-1]["content"], manifest["attachment_id"])
+        self.assertEqual(literal.encode("utf-8"), original)
+
     def test_json_is_validated_before_context(self):
         manifest = self.ingest("data.json", b'{"ok": true, "count": 3}')
         messages, info = attachment_processor.prepare_full_context(
@@ -180,6 +201,17 @@ class AttachmentProcessorTests(unittest.TestCase):
                 messages=self.messages(),
             )
         self.assertEqual(error.exception.code, "invalid_attachment_references")
+
+    def test_rejects_unpaired_surrogate_in_chat_messages(self):
+        manifest = self.ingest("one.txt", b"content")
+        messages = self.messages()
+        messages[-1]["content"] = "invalid surrogate: " + chr(0xD800)
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]], messages=messages,
+            )
+        self.assertEqual(error.exception.code, "invalid_chat_messages")
 
     def test_rejects_invalid_message_sequence(self):
         manifest = self.ingest("one.txt", b"one")
