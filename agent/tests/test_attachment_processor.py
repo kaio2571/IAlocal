@@ -92,6 +92,47 @@ class AttachmentProcessorTests(unittest.TestCase):
             )
         self.assertEqual(error.exception.code, "attachment_invalid_json")
 
+    def test_json_nesting_limit_is_enforced_before_parser_allocation(self):
+        depth = attachment_processor.MAX_JSON_DEPTH + 1
+        content = ("[" * depth + "0" + "]" * depth).encode("utf-8")
+        manifest = self.ingest("nested.json", content)
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+            )
+        self.assertEqual(error.exception.code, "attachment_json_complexity_limit")
+
+    def test_json_separator_limit_is_enforced(self):
+        content = ("[" + ",".join(["0"] * (attachment_processor.MAX_JSON_SEPARATORS + 2)) + "]").encode("utf-8")
+        manifest = self.ingest("wide.json", content)
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+            )
+        self.assertEqual(error.exception.code, "attachment_json_complexity_limit")
+
+    def test_csv_cell_limit_is_enforced_before_row_materialization(self):
+        content = ",".join(["x"] * (attachment_processor.MAX_CSV_CELLS + 1)).encode("utf-8")
+        manifest = self.ingest("wide.csv", content)
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+            )
+        self.assertEqual(error.exception.code, "attachment_csv_complexity_limit")
+
+    def test_csv_field_limit_is_enforced(self):
+        content = ("x" * (attachment_processor.MAX_CSV_FIELD_CHARS + 1)).encode("utf-8")
+        manifest = self.ingest("large-field.csv", content)
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+            )
+        self.assertEqual(error.exception.code, "attachment_csv_complexity_limit")
+
     def test_invalid_csv_is_rejected(self):
         manifest = self.ingest("broken.csv", b'"unterminated cell\nnext,row')
         with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
