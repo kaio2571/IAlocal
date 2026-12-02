@@ -1918,7 +1918,7 @@ function setupChat(){
       const name=document.createElement("strong");
       name.textContent=item.name||"Modelo sem nome";
       const detail=document.createElement("small");
-      const metadata=[item.details,item.parameter_size,item.quantization_level].filter(Boolean);
+      const metadata=[item.family,Number(item.size_bytes)>0?bytes(item.size_bytes):""].filter(Boolean);
       detail.textContent=metadata.length?metadata.join(" · "):(item.ready?"Disponível localmente":"Instalado, mas indisponível");
       info.append(name,detail);
       const status=document.createElement("span");
