@@ -266,14 +266,14 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             state_path = root / "state.json"
             media._write_json(state_path, {
                 "job_id": "b" * 32, "status": "running", "target": str(destination),
-                "total_bytes": 150, "downloaded_bytes": 0,
+                "total_bytes": 150 * 1024**2, "downloaded_bytes": 0,
                 "download_plan": [
                     {"repo_id": "models/main", "revision": "rev-main",
                      "allow_patterns": ["model.safetensors"], "target_subdir": "",
-                     "total_bytes": 100},
+                     "total_bytes": 100 * 1024**2},
                     {"repo_id": "models/vae", "revision": "rev-vae",
                      "allow_patterns": ["vae.safetensors"], "target_subdir": "vae",
-                     "total_bytes": 50},
+                     "total_bytes": 50 * 1024**2},
                 ],
             })
             observations = []
@@ -290,13 +290,13 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             def snapshot_download(**kwargs):
                 bar_type = kwargs["tqdm_class"]
                 if kwargs["repo_id"] == "models/main":
-                    transfer = bar_type(total=100, desc="Downloading bytes")
-                    transfer.update(80)
-                    reconstruct = bar_type(total=100, desc="Reconstructing (incomplete total...)")
-                    reconstruct.update(70)
+                    transfer = bar_type(total=100 * 1024**2, desc="Downloading bytes")
+                    transfer.update(80 * 1024**2)
+                    reconstruct = bar_type(total=100 * 1024**2, desc="Reconstructing (incomplete total...)")
+                    reconstruct.update(70 * 1024**2)
                 else:
-                    reconstruct = bar_type(total=50, desc="Reconstructing (incomplete total...)")
-                    reconstruct.update(40)
+                    reconstruct = bar_type(total=50 * 1024**2, desc="Reconstructing (incomplete total...)")
+                    reconstruct.update(40 * 1024**2)
                 observations.append(json.loads(state_path.read_text(encoding="utf-8")))
                 return kwargs["local_dir"]
 
@@ -310,12 +310,12 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
 
             self.assertEqual(result, 0)
             self.assertTrue(observations)
-            self.assertEqual(observations[0]["downloaded_bytes"], 80)
+            self.assertEqual(observations[0]["downloaded_bytes"], 80 * 1024**2)
             self.assertAlmostEqual(observations[0]["download_progress"], 53.3, delta=0.1)
-            self.assertEqual(observations[-1]["downloaded_bytes"], 140)
+            self.assertEqual(observations[-1]["downloaded_bytes"], 140 * 1024**2)
             final = json.loads(state_path.read_text(encoding="utf-8"))
             self.assertEqual(final["status"], "completed")
-            self.assertEqual(final["downloaded_bytes"], 150)
+            self.assertEqual(final["downloaded_bytes"], 150 * 1024**2)
             self.assertEqual(final["download_progress"], 100)
             self.assertFalse(final["progress_indeterminate"])
 
