@@ -20,6 +20,8 @@ assert.match(app, /storage-partition-segment/);
 assert.match(app, /storage-partition-card/);
 assert.match(app, /data-storage-volume-path=/);
 assert.match(app, /partition_size_bytes/);
+assert.match(app, /function storageVolumeForPath\(/);
+assert.match(app, /function storagePathMatchesMountpoint\(/);
 assert.doesNotMatch(app, /renderStorageVolumes|storageVolumeList/);
 assert.match(app, /flex-basis:\x27\+pct\.toFixed\(4\)\+\x27%/);
 assert.match(app, /window\.setInterval\(refreshStorageExplorer,10000\)/);
