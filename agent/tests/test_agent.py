@@ -1286,6 +1286,25 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertEqual(events[-1]["error"], "attachment_context_budget_exceeded")
             chat.assert_not_called()
 
+    def test_chat_stream_rejects_non_list_attachment_references(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        payload = {
+            "model": "qwen3.5:9b",
+            "conversation_id": "chat-0123456789-abcdef01",
+            "attachments": "not-a-list",
+            "messages": [
+                {"role": "system", "content": "Sistema do chat."},
+                {"role": "user", "content": "Analise o arquivo."},
+            ],
+        }
+        with mock.patch.object(agent, "ollama_chat") as chat:
+            status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+        self.assertEqual(events[-1]["type"], "error")
+        self.assertEqual(events[-1]["error"], "invalid_attachment_references")
+        chat.assert_not_called()
+
     def test_chat_post_uses_local_ollama_handler(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "Olá"}]}
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
