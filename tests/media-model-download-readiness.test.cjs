@@ -23,5 +23,5 @@ for (const [name, id] of unsupported) {
 
 assert.ok(app.includes("if(item.downloadId)"), "validated models keep the normal download action");
 assert.ok(app.includes("item.downloadDisabledReason"), "unsupported models display an explicit unavailable reason");
-assert.ok(app.includes("rawStagePercent===null||rawStagePercent===undefined?NaN:Number(rawStagePercent)"), "indeterminate preparation stages must not be rendered as 0%");
+assert.match(app, /const stage=number\(data\.stage_progress\);[\s\S]*?Number\.isFinite\(stage\)/, "indeterminate preparation stages must not be rendered as 0%");
 console.log("Media model download readiness: OK");
