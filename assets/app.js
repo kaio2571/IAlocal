@@ -2498,7 +2498,7 @@ function setupChat(){
           liveArticle.appendChild(meta);
           messagesNode.appendChild(liveArticle);
         }
-        const result=await readEventStream(response,event=>{
+        const result=await readEventStream(response,async event=>{
           if(event.type==="status"){setThinking(true,event.message||"Ollama está iniciando a geração…");setCognitiveStatus("Processamento local",event.message||"Ollama iniciou a solicitação.","active");return;}
           if(event.type==="thinking"){
             ensureLiveArticle();
