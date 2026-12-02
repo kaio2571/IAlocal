@@ -25,13 +25,14 @@ class AttachmentProcessorTests(unittest.TestCase):
         )
 
     def decode_metadata(self, content):
-        section = content.split("[ANEXO 1]\\n", 1)[1]
-        return json.loads(section.split("\\n", 1)[0])
+        newline = chr(10)
+        section = content.split("[ANEXO 1]" + newline, 1)[1]
+        return json.loads(section.split(newline, 1)[0])
 
     def decode_literal_content(self, content, attachment_id):
         metadata = self.decode_metadata(content)
         self.assertEqual(metadata["attachment_id"], attachment_id)
-        start = metadata["content_start_marker"] + "\\n"
+        start = metadata["content_start_marker"] + chr(10)
         block = content.split(start, 1)[1]
         return block[:metadata["content_chars"]]
 
@@ -63,7 +64,7 @@ class AttachmentProcessorTests(unittest.TestCase):
         self.assertEqual(info["sources"][0]["locator"]["kind"], "whole_file")
 
     def test_full_context_preserves_a_real_trailing_newline(self):
-        original = b"linha com terminador\\n"
+        original = b"linha com terminador" + bytes([10])
         manifest = self.ingest("newline.txt", original)
         messages, _info = attachment_processor.prepare_full_context(
             self.store, conversation_id=self.conversation_id,
@@ -71,7 +72,6 @@ class AttachmentProcessorTests(unittest.TestCase):
         )
         literal = self.decode_literal_content(messages[-1]["content"], manifest["attachment_id"])
         self.assertEqual(literal.encode("utf-8"), original)
-
 
     def test_json_is_validated_before_context(self):
         manifest = self.ingest("data.json", b'{"ok": true, "count": 3}')
