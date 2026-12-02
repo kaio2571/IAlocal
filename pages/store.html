@@ -89,7 +89,11 @@
 <label class="media-token-label" for="mediaDownloadToken">Token Hugging Face (opcional; necessário para repositórios gated)</label>
 <input id="mediaDownloadToken" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…">
 <p class="note">O token é enviado somente ao IAlocal Agent local durante a solicitação e não é salvo pelo IAlocal. Antes de baixar modelos gated, aceite os termos na página oficial do modelo. O download não ativa nem executa os pesos.</p>
-<div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">Os downloads ficam em Models/Downloads/TTS ou Models/Downloads/Image. Até 4 transferências paralelas por modelo; no máximo 2 downloads especializados simultâneos.</div>
+<div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">O Agent acompanha download, preparação, benchmark e ativação. Dependências de sistema ausentes bloqueiam a ativação sem alterar o sistema.</div>
+<section class="media-installed-section" aria-labelledby="mediaInstalledHeading">
+  <div class="media-installed-heading"><h3 id="mediaInstalledHeading">Modelos instalados</h3><span>Estado local e evidências</span></div>
+  <div id="mediaInstalledModels" class="media-installed-list" aria-live="polite"><p class="media-installed-empty">Consultando o Agent local…</p></div>
+</section>
 <div id="mediaDownloadJobs" class="media-download-jobs" aria-live="polite"></div>
   </div>
 </details>
