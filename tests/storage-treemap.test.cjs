@@ -23,6 +23,7 @@ assert.match(css, /\.storage-treemap/);
 assert.match(css, /\.storage-map-tile\.is-directory/);
 assert.match(agent, /def collect_storage_overview\(/);
 assert.match(agent, /def browse_storage_directory\(/);
+assert.match(agent, /def _storage_directory_size\(/);
 assert.match(agent, /storage_symlink_not_followed/);
 assert.match(agent, /elif route == "\/v1\/storage\/overview":/);
 assert.match(agent, /elif route == "\/v1\/storage\/browse":/);
