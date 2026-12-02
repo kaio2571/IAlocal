@@ -195,6 +195,13 @@ def _process_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
+    if sys.platform.startswith("linux"):
+        try:
+            fields = Path(f"/proc/{pid}/stat").read_text(encoding="ascii").split(") ", 1)[1].split()
+            if fields and fields[0] in {"Z", "X"}:
+                return False
+        except (OSError, IndexError):
+            pass
 
 
 def _directory_bytes(directory: Path) -> tuple[int, int]:
@@ -318,7 +325,7 @@ class MediaDownloadManager:
             try:
                 current = json.loads(registry.read_text(encoding="utf-8"))
                 size, files = _directory_bytes(target)
-                if current.get("status") == "downloaded" and files:
+                if current.get("status") in {"downloaded", "downloaded_unprepared", "ready"} and files:
                     return {
                         "already_downloaded": True, "status": "downloaded",
                         "downloaded_bytes": size, "target": str(target),
