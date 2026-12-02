@@ -3247,6 +3247,24 @@ return rankA-rankB||a.index-b.index;
 });
 }
 
+function getMediaCatalogInstallPresentation(category,modelId,state,inventoryLoaded,inventoryError=false){
+if(category!=="tts")return {label:"Baixar modelo",disabled:false,action:"download"};
+if(!modelId)return {label:"Download indisponível",disabled:true,action:"none"};
+if(inventoryError)return {label:"Agent indisponível",disabled:true,action:"none"};
+if(!inventoryLoaded)return {label:"Verificando instalação…",disabled:true,action:"none"};
+if(!state)return {label:"Baixar modelo",disabled:false,action:"download"};
+const status=String(state.status||"").toLowerCase();
+if(state.ready||status==="ready")return {label:"Pronto para usar",disabled:true,action:"none"};
+if(status==="running")return {label:"Baixando…",disabled:true,action:"none"};
+if(status==="preparing")return {label:"Preparando…",disabled:true,action:"none"};
+if(["downloaded","completed","downloaded_unprepared"].includes(status)){
+if(state.can_prepare===false)return {label:"Baixado · runtime pendente",disabled:true,action:"none"};
+return {label:"Preparar modelo",disabled:false,action:"prepare"};
+}
+if(["failed","interrupted","cancelled"].includes(status))return {label:"Tentar novamente",disabled:false,action:"download"};
+return {label:"Baixar modelo",disabled:false,action:"download"};
+}
+
 function setupMediaModelCatalog(){
 const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList")};
 const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),installedRoot=$("mediaInstalledModels"),hardwareSummary=$("mediaHardwareProfile"),downloadsAccordion=$("mediaDownloadsAccordion"),downloadsSummaryCount=$("mediaDownloadSummaryCount");
@@ -3276,6 +3294,17 @@ const installedUrl="http://127.0.0.1:47653/v1/models/media/installed";
 const prepareUrl="http://127.0.0.1:47653/v1/models/media/prepare";
 const uninstallUrl="http://127.0.0.1:47653/v1/models/media/uninstall";
 const liveJobs=new Map();
+const installedMediaModels=new Map();
+let installedInventoryLoaded=false;
+let installedInventoryError=false;
+function applyCatalogInstallState(modelId,payload){
+if(!modelId||!payload)return;
+const previous=installedMediaModels.get(modelId);
+const next={...(previous||{}),...payload,model_id:modelId,category:"tts"};
+const changed=!previous||previous.status!==next.status||previous.ready!==next.ready||previous.can_prepare!==next.can_prepare;
+installedMediaModels.set(modelId,next);
+if(changed)render();
+}
 function updateDownloadSummary(){
 if(!downloadsSummaryCount)return;
 const jobs=Array.from(liveJobs.values());
@@ -3379,6 +3408,7 @@ data=await response.json();
 if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
 }catch(error){view.detail.textContent="Não foi possível atualizar o progresso. O processo local pode continuar; recarregue a página para consultar novamente.";return;}
 job=data;updateJobView(view,data);
+if(job.category==="tts"&&job.model_id)applyCatalogInstallState(job.model_id,job);
 }
 if(job.status==="ready"){
 setDownloadNotice((view.itemName||job.model)+" preparado, benchmark registrado e runtime ativado.","success");
@@ -3403,6 +3433,7 @@ setDownloadNotice("Verificando os arquivos e iniciando a preparação do runtime
 try{
 const response=await fetch(prepareUrl,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({model_id:modelId})});
 const data=await response.json();if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+applyCatalogInstallState(modelId,{...data,category:"tts"});
 if(data.already_ready){setDownloadNotice("Este runtime já está preparado e ativo.","success");await loadInstalledModels();return;}
 const jobView=view||createJobView(data,data.model||modelId,null);
 if(jobView){updateJobView(jobView,data);if(!terminalStatus(data.status))await pollJob(data,jobView);}
@@ -3421,13 +3452,29 @@ await loadInstalledModels();
 }catch(error){setDownloadNotice(error.message||"Não foi possível desinstalar o modelo.","warn");}
 }
 async function loadInstalledModels(){
-if(!installedRoot)return;
+if(!installedRoot)return [];
 try{
 const response=await fetch(installedUrl,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
 if(!response.ok)throw new Error("Agent indisponível");
-const data=await response.json(),items=Array.isArray(data.items)?data.items:[];
+const data=await response.json(),items=Array.isArray(data.items)?data.items:[],jobs=Array.isArray(data.jobs)?data.jobs:[];
+const next=new Map();
+for(const item of items){if(item&&item.model_id)next.set(item.model_id,item);}
+for(const job of jobs){
+if(!job||job.category!=="tts"||!job.model_id)continue;
+const current=next.get(job.model_id);
+if(!current||["running","preparing"].includes(job.status))next.set(job.model_id,job);
+}
+installedMediaModels.clear();
+for(const [modelId,item] of next)installedMediaModels.set(modelId,item);
+installedInventoryLoaded=true;installedInventoryError=false;
 installedRoot.replaceChildren();
-if(!items.length){const empty=document.createElement("p");empty.className="media-installed-empty";empty.textContent="Nenhum modelo TTS especializado foi instalado ainda.";installedRoot.appendChild(empty);return;}
+if(!items.length){
+const empty=document.createElement("p");empty.className="media-installed-empty";
+empty.textContent=jobs.some(job=>job.category==="tts"&&["running","preparing"].includes(job.status))
+?"Nenhum modelo TTS concluído ainda. A instalação está em andamento abaixo."
+:"Nenhum modelo TTS especializado foi instalado ainda.";
+installedRoot.appendChild(empty);
+}else{
 for(const item of items){
 const card=document.createElement("article");card.className="media-installed-item";
 const copy=document.createElement("div");copy.className="media-installed-copy";
@@ -3444,9 +3491,15 @@ if(item.can_prepare){actions.append(createSmallStatusButton("Preparar novamente"
 actions.append(createSmallStatusButton("Desinstalar",()=>uninstallVoiceModel(item.model_id)));
 card.append(copy,actions);installedRoot.appendChild(card);
 }
+}
+render();
+return jobs;
 }catch{
+installedInventoryLoaded=true;installedInventoryError=true;installedMediaModels.clear();
 installedRoot.replaceChildren();
 const empty=document.createElement("p");empty.className="media-installed-empty";empty.textContent="Conecte o Agent para consultar os modelos instalados.";installedRoot.appendChild(empty);
+render();
+return [];
 }
 }
 async function startDownload(item,category,button){
@@ -3464,11 +3517,13 @@ body:JSON.stringify({category,model_id:item.downloadId,hf_token:token})});
 let data={};try{data=await response.json();}catch{}
 if(!response.ok)throw new Error(errorMessage(data.error||("HTTP "+response.status)));
 if(data.already_downloaded){
+if(category==="tts")applyCatalogInstallState(item.downloadId,{...data,category,status:"downloaded",can_prepare:true});
 button.textContent="Baixado";button.disabled=true;
 setDownloadNotice("Este modelo já está baixado em "+(data.target||"Models/Downloads/"+category.toUpperCase())+". Consulte o estado de preparação abaixo.","success");
 await loadInstalledModels();
 return;
 }
+if(category==="tts")applyCatalogInstallState(item.downloadId,{...data,category,status:data.status||"running"});
 button.textContent=data.already_running?"Acompanhando…":"Download iniciado…";
 const view=createJobView(data,item.name,button);if(!view)throw new Error("Painel de progresso indisponível.");
 updateJobView(view,data);
@@ -3507,7 +3562,19 @@ const mode=document.createElement("span");mode.className="model-store-card-mode"
 const fitBox=document.createElement("div");fitBox.className="model-store-card-compatibility";const badge=document.createElement("span");badge.className="model-store-card-status";badge.textContent=result.fit==="green"?"✓ Compatível":result.fit==="yellow"?"⚠ Limitado":result.fit==="red"?"× Incompatível":"● Não verificado";const why=document.createElement("p");why.textContent=result.reason;fitBox.append(badge,why);
 const actions=document.createElement("div");actions.className="model-store-card-actions";
 const details=document.createElement("a");details.className="model-store-card-details";details.href="model.html?kind=media&category="+encodeURIComponent(kind)+"&id="+encodeURIComponent(item.downloadId||item.name);details.textContent="›";details.setAttribute("aria-label","Ver detalhes do modelo");makeModelCardNavigable(card,details.href,item.name);actions.append(details);
-if(item.downloadId){const download=document.createElement("button");download.type="button";download.className="model-store-install media-model-download";download.textContent="Baixar modelo";download.addEventListener("click",()=>startDownload(item,kind,download));actions.prepend(download);}
+if(item.downloadId){
+const download=document.createElement("button");download.type="button";download.className="model-store-install media-model-download";
+const installState=kind==="tts"?installedMediaModels.get(item.downloadId):null;
+const presentation=getMediaCatalogInstallPresentation(kind,item.downloadId,installState,installedInventoryLoaded,installedInventoryError);
+download.disabled=presentation.disabled;download.textContent=presentation.label;
+download.addEventListener("click",()=>{
+const current=kind==="tts"?installedMediaModels.get(item.downloadId):null;
+const action=getMediaCatalogInstallPresentation(kind,item.downloadId,current,installedInventoryLoaded,installedInventoryError).action;
+if(action==="prepare")prepareVoiceModel(item.downloadId);
+else if(action==="download")startDownload(item,kind,download);
+});
+actions.prepend(download);
+}
 else{const unavailable=document.createElement("span");unavailable.className="media-model-download-note";unavailable.textContent=item.downloadDisabledReason||"Download indisponível";actions.prepend(unavailable);}
 card.append(identity,specs,fitBox,actions);target.appendChild(card);
 }
@@ -3515,20 +3582,15 @@ card.append(identity,specs,fitBox,actions);target.appendChild(card);
 }
 search?.addEventListener("input",render);
 render();
-loadInstalledModels();
-// Hardware polling is shared with the Ollama catalog by IAlocalMediaCompatibility.
 (async()=>{
-try{
-const response=await fetch(jobsUrl,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
-if(!response.ok)return;const result=await response.json();
-for(const job of (result.jobs||[]).slice(0,12)){
+const jobs=await loadInstalledModels();
+for(const job of jobs.slice(0,12)){
 const view=createJobView(job,job.model||job.model_id,null);updateJobView(view,job);
 if(!terminalStatus(job.status)&&job.status!=="downloaded"){
 if(downloadsAccordion)downloadsAccordion.open=true;
 pollJob(job,view);
 }
 }
-}catch{}
 })();
 }
 
