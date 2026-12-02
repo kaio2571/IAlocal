@@ -3952,7 +3952,6 @@ function setupModelStore(){
       await refreshInstalled();
     }finally{
       pulling=false;controller=null;
-      if(progressTrack)progressTrack.hidden=false;
       if(cancelPull){cancelPull.hidden=true;cancelPull.disabled=false;cancelPull.textContent="Cancelar download";}
       render();
     }
