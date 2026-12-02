@@ -3962,11 +3962,12 @@ function updateJobView(view,data){
  }
  if(state==="running"){
   const bytesText=progress.done>0?(progress.total>0?formatBytes(progress.done)+" / "+formatBytes(progress.total):formatBytes(progress.done)+" recebidos"):"";
+  const sourceLabel=data.stage_message?" · "+data.stage_message:"";
   view.detail.textContent=progress.indeterminate
-   ?"Aguardando o primeiro evento de progresso do mecanismo de download."+(bytesText?" · "+bytesText:"")
+   ?"Aguardando o primeiro evento de progresso do mecanismo de download."+(bytesText?" · "+bytesText:"")+sourceLabel
    :progress.total>0
-    ?bytesText+" · "+(progress.percent||0).toFixed(1)+"%"
-    :(progress.percent||0).toFixed(1)+"% confirmado";
+    ?bytesText+" · "+(progress.percent||0).toFixed(1)+"%"+sourceLabel
+    :(progress.percent||0).toFixed(1)+"% confirmado"+sourceLabel;
  }else if(state==="preparing"){
   const stageLabel=data.stage_label||"Preparando runtime";
   const stageMessage=data.stage_message||"";
