@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-02  
 **Escopo:** download de modelos Ollama, downloads especializados Hugging Face (TTS/imagem), download direto de arquivos individuais e integração visual.  
-**Estado:** correções implementadas nesta branch; evidência automatizada pendente de CI do HEAD final; transferência real/E2E no host não executados.
+**Estado:** correções implementadas; CI #752 aprovada no HEAD `f09843bb3b30f9fb42208101b46805162b1087ef`; transferência real/E2E no host não executados.
 
 ## 1. Resumo executivo
 
@@ -71,7 +71,7 @@ O detalhe de catálogo só abre diretamente um arquivo quando a URL é HTTPS, pe
 | Rejeição de symlink no destino e nos subdiretórios do worker | Implementado com testes Python |
 | Reserva agregada de espaço de downloads ativos | Implementado com testes Python |
 | Mapeamento HTTP do erro de destino inseguro | Implementado com teste da rota |
-| CI Python 3.10/3.12 no HEAD final | Pendente da execução CI |
+| CI Python 3.10/3.12 no HEAD `f09843bb3b30f9fb42208101b46805162b1087ef` | **PASS — execução #752**, os dois jobs concluídos com sucesso |
 | Navegador real (fluxo, console, requests, cancelamento e screenshots) | **NOT_RUN** |
 | Download real Hugging Face de tamanho representativo | **NOT_RUN** |
 | Download real Ollama com múltiplos digests e cancelamento/retomada | **NOT_RUN** |
