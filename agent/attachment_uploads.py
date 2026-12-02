@@ -627,6 +627,12 @@ class BinaryAttachmentUploadManager:
                 except OSError:
                     pass
                 raise UploadError("upload_assembly_failed", status=507) from None
+            except Exception:
+                try:
+                    assembled.unlink()
+                except OSError:
+                    pass
+                raise UploadError("upload_assembly_failed", status=500) from None
         return {"attachment": attachment, "already_completed": False}
 
     def cancel(self, upload_id: Any, *, conversation_id: Any) -> dict[str, Any]:
