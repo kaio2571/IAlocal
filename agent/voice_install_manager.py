@@ -385,6 +385,9 @@ class VoiceInstallManager:
         return state
 
     def _prepare_piper(self, model_id: str, model_dir: Path, state_path: Path) -> dict[str, Any]:
+        free_bytes = shutil.disk_usage(self.root).free
+        if free_bytes < 2 * 1024**3:
+            raise VoicePreparationBlocked("voice_disk_guard", "Menos de 2 GiB livres para preparar o runtime Piper com reserva de segurança.")
         model = model_dir / "pt" / "pt_BR" / "cadu" / "medium" / "pt_BR-cadu-medium.onnx"
         config = Path(str(model) + ".json")
         if not model.is_file() or not config.is_file():
@@ -570,23 +573,43 @@ class VoiceInstallManager:
                 valid = runtime_manifest.get("fingerprint") == fingerprint
             except (OSError, ValueError):
                 valid = False
+        vulkan_built = bool(vulkan and valid and runtime_manifest.get("vulkan_compiled"))
         if not valid:
             runtime_dir.mkdir(parents=True, exist_ok=True)
-            _set_stage(state_path, "runtime", 55, message="Configurando build Release com backend " + ("Vulkan candidato" if vulkan else "CPU") + ".")
-            _command([
-                "cmake", "-S", str(source), "-B", str(build),
-                "-DCMAKE_BUILD_TYPE=Release", "-DKOKORO_BUILD_CLI=ON",
-                "-DKOKORO_BUILD_TESTS=ON", "-DKOKORO_STATIC=OFF",
-                "-DKOKORO_VULKAN=" + ("ON" if vulkan else "OFF"),
-                "-DKOKORO_CUDA=OFF", "-DKOKORO_METAL=OFF",
-            ], timeout=300)
             jobs = max(1, min(2, (os.cpu_count() or 2) - 1))
-            _set_stage(state_path, "runtime", 65, message=f"Compilando com {jobs} tarefas paralelas para controlar a pressão de recursos.")
-            _command(["cmake", "--build", str(build), "--parallel", str(jobs)], timeout=1200)
-            _set_stage(state_path, "runtime", 85, message="Executando testes nativos do runtime.")
-            _command(["ctest", "--test-dir", str(build), "--output-on-failure"], timeout=300)
-            if not executable.is_file() or not library.is_file():
-                raise VoicePreparationBlocked("kokoro_build_artifact_missing", "O build terminou sem produzir o CLI e a biblioteca de runtime.")
+            candidates = ([("Vulkan", True), ("CPU", False)] if vulkan else [("CPU", False)])
+            build_succeeded = False
+            for backend_label, enable_vulkan in candidates:
+                build = runtime_dir / ("build-vulkan" if enable_vulkan else "build-cpu")
+                executable = build / "kokoro-cli"
+                library = build / "libkokoro.so"
+                try:
+                    _set_stage(state_path, "runtime", 55, message=f"Configurando build Release com backend {backend_label}.")
+                    _command([
+                        "cmake", "-S", str(source), "-B", str(build),
+                        "-DCMAKE_BUILD_TYPE=Release", "-DKOKORO_BUILD_CLI=ON",
+                        "-DKOKORO_BUILD_TESTS=ON", "-DKOKORO_STATIC=OFF",
+                        "-DKOKORO_VULKAN=" + ("ON" if enable_vulkan else "OFF"),
+                        "-DKOKORO_CUDA=OFF", "-DKOKORO_METAL=OFF",
+                    ], timeout=300)
+                    _set_stage(state_path, "runtime", 65, message=f"Compilando {backend_label} com {jobs} tarefas paralelas.")
+                    _command(["cmake", "--build", str(build), "--parallel", str(jobs)], timeout=1200)
+                    _set_stage(state_path, "runtime", 85, message=f"Executando CTest do runtime {backend_label}.")
+                    _command(["ctest", "--test-dir", str(build), "--output-on-failure"], timeout=300)
+                    if not executable.is_file() or not library.is_file():
+                        raise VoicePreparationBlocked("kokoro_build_artifact_missing", "O build terminou sem produzir o CLI e a biblioteca de runtime.")
+                    vulkan_built = enable_vulkan
+                    build_succeeded = True
+                    break
+                except VoicePreparationBlocked:
+                    if not enable_vulkan:
+                        raise
+                    if build.exists() and _inside(build, runtime_dir):
+                        _remove_managed(build, runtime_dir)
+                    _set_stage(state_path, "runtime", 58, message="Build Vulkan indisponível; aplicando fallback CPU sem alterar pacotes do sistema.")
+            if not build_succeeded:
+                raise VoicePreparationBlocked("kokoro_build_failed", "Nenhum backend Kokoro passou pelo build e CTest.")
+            runtime_manifest = {"vulkan_compiled": vulkan_built}
         _set_stage(state_path, "benchmark", 80, message="Testando síntese em CPU e, se compilado, Vulkan.")
         benchmark = self._benchmark_kokoro(executable, model, voice, vulkan)
         runtime_manifest = {
