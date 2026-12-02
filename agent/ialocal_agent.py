@@ -1907,7 +1907,8 @@ def _voice_runtime_upstream(ai_root: Path, text: str):
                 _VOICE_RUNTIME_PROCESS = None
                 _VOICE_RUNTIME_MODEL_ID = ""
             log_path = ai_root / "Agents" / "ialocal-agent" / "logs" / "voice-runtime.log"
-                log_path.parent.mkdir(parents=True, exist_ok=True)
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            try:
                 with log_path.open("ab", buffering=0) as log:
                     _VOICE_RUNTIME_PROCESS = subprocess.Popen(
                         [str(runtime_python if active.get("engine") == "piper" else Path(sys.executable).resolve()),
