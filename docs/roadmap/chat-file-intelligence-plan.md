@@ -205,3 +205,15 @@ Incluído em `agent/attachment_store.py`:
 - O fluxo de envio permanece o mesmo: anexo recém-selecionado é mostrado como aguardando envio; depois de a ingestão ser confirmada, o chip passa para pronto para enviar; a mensagem subsequente encaminha `conversation_id` e os IDs dos anexos ao endpoint de streaming.
 - O cache key do script da página Chat foi incrementado para `chat-file-intelligence-0.1.1`, evitando reutilizar uma cópia armazenada com o identificador anterior.
 - A regressão estática verifica o rótulo, a explicação acessível e o encaminhamento dos IDs de anexo. O log compartilhado pelo usuário continha chamadas ao endpoint de streaming, mas não o corpo NDJSON; por isso não permite identificar qual resposta de processamento ocorreu. Validação de navegador e host continua dependendo de execução real.
+
+
+### FI-10 — negociação de capacidades e recuperação de falhas de envio — 2026-12-02
+
+- O endpoint local `/v1/chat/models` anuncia capacidades explícitas `chat_stream` e `chat_attachments`. A interface não presume que um Agent antigo suporte anexos apenas porque ele implementa streaming.
+- Se a conversa tiver anexos pendentes ou armazenados e o Agent não anunciar `chat_attachments=true`, o botão Enviar é bloqueado antes de iniciar a geração e o status orienta a atualização do Agent pela página Configuração. Mensagens de texto sem anexos continuam disponíveis.
+- O payload de streaming usa uma lista normalizada de referências de anexo, garantindo que apenas IDs válidos sejam encaminhados com o `conversation_id`.
+- Em falha do processamento, o texto original ou a instrução implícita de análise de anexos permanece no composer para nova tentativa; a UI deixa uma mensagem de erro persistente no histórico visual em vez de apagar silenciosamente o estado de envio.
+- O erro interno `chat_failed` agora inclui a classe da exceção (sem conteúdo do prompt) e registra traceback no log local do Agent para diagnóstico. O evento continua sanitizado, sem expor conteúdo do arquivo ou da conversa.
+- A versão do Agent foi incrementada para `0.25.7`; a resposta do endpoint de modelos inclui as capacidades suportadas.
+
+**Validação requerida:** a CI deve executar regressões de negociação de capacidades, preservação do rascunho e diagnóstico do erro genérico. Teste real no Firefox com Agent atualizado e desatualizado, envio de anexo válido, falha de runtime e retry permanecem necessários no host; não declarar esses cenários como executados por CI.
