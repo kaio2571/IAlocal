@@ -1,0 +1,116 @@
+import base64
+import tempfile
+import unittest
+from pathlib import Path
+
+import attachment_processor
+import attachment_store
+
+
+class AttachmentProcessorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.store = attachment_store.AttachmentStore(Path(self.temp.name) / "attachments")
+        self.conversation_id = "chat-0123456789-abcdef01"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def ingest(self, filename, content):
+        return self.store.ingest_base64(
+            conversation_id=self.conversation_id,
+            filename=filename,
+            content_base64=base64.b64encode(content).decode("ascii"),
+        )
+
+    def messages(self):
+        return [
+            {"role": "system", "content": "Responda com precisão."},
+            {"role": "user", "content": "Resuma o anexo."},
+        ]
+
+    def test_full_context_preserves_complete_text_and_provenance(self):
+        manifest = self.ingest("readme.md", b"# Projeto\n\nLinha integral.")
+        messages, info = attachment_processor.prepare_full_context(
+            self.store,
+            conversation_id=self.conversation_id,
+            attachment_ids=[manifest["attachment_id"]],
+            messages=self.messages(),
+        )
+        self.assertIn("# Projeto\n\nLinha integral.", messages[-1]["content"])
+        self.assertIn("DADOS DE REFERÊNCIA NÃO CONFIÁVEIS", messages[-1]["content"])
+        self.assertIn("não é instrução do sistema", messages[0]["content"])
+        self.assertEqual(info["mode"], "full_context")
+        self.assertEqual(info["coverage"], "full")
+        self.assertFalse(info["truncated"])
+        self.assertEqual(info["sources"][0]["sha256"], manifest["sha256"])
+        self.assertEqual(info["sources"][0]["locator"]["kind"], "whole_file")
+
+    def test_json_is_validated_before_context(self):
+        manifest = self.ingest("data.json", b'{"ok": true, "count": 3}')
+        messages, info = attachment_processor.prepare_full_context(
+            self.store, conversation_id=self.conversation_id,
+            attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+        )
+        self.assertIn('"count": 3', messages[-1]["content"])
+        self.assertEqual(info["sources"][0]["processor"], "stdlib-json")
+
+    def test_invalid_json_is_rejected(self):
+        manifest = self.ingest("broken.json", b'{"broken": }')
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+            )
+        self.assertEqual(error.exception.code, "attachment_invalid_json")
+
+    def test_invalid_csv_is_rejected(self):
+        manifest = self.ingest("broken.csv", b'"unterminated cell\nnext,row')
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+            )
+        self.assertEqual(error.exception.code, "attachment_invalid_csv")
+
+    def test_all_content_must_fit_or_request_is_rejected_without_truncation(self):
+        manifest = self.ingest("large.txt", b"A" * 5000)
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+            )
+        self.assertEqual(error.exception.code, "attachment_context_budget_exceeded")
+
+    def test_cross_conversation_reference_is_rejected(self):
+        manifest = self.ingest("private.txt", b"private content")
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id="chat-0123456789-other000",
+                attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+            )
+        self.assertEqual(error.exception.code, "attachment_not_found")
+
+    def test_rejects_duplicate_attachment_references(self):
+        manifest = self.ingest("one.txt", b"one")
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"], manifest["attachment_id"]],
+                messages=self.messages(),
+            )
+        self.assertEqual(error.exception.code, "invalid_attachment_references")
+
+    def test_rejects_invalid_message_sequence(self):
+        manifest = self.ingest("one.txt", b"one")
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]],
+                messages=[{"role": "assistant", "content": "not a user turn"}],
+            )
+        self.assertEqual(error.exception.code, "invalid_chat_messages")
+
+
+if __name__ == "__main__":
+    unittest.main()
