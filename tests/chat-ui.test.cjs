@@ -17,5 +17,16 @@ assert.match(app, /followLatestDuringGeneration=\(window\.scrollY\+window\.inner
 assert.match(app, /generationActive=true;followLatestDuringGeneration=true;scrollChatToLatest\(true\)/);
 assert.match(app, /generationActive=false;/);
 assert.match(app, /scrollChatToLatest\(\);/);
+assert.match(html, /id="chatAttachmentInput" type="file" multiple/);
+assert.match(html, /id="chatAttachmentButton"/);
+assert.match(html, /id="chatAttachmentList"/);
+assert.match(app, /CHAT_ATTACHMENTS_INGEST_URL/);
+assert.match(app, /CHAT_ATTACHMENTS_DELETE_URL/);
+assert.match(app, /uploadStagedAttachments/);
+assert.match(app, /attachments:activeConversation\.attachments\.map\(item=>item\.id\)/);
+assert.match(app, /attachment_context_budget_exceeded/);
+assert.match(app, /normalizeChatAttachmentReferences\(item\.attachments\)/);
+assert.match(css, /\.chat-attachment-chip/);
+assert.match(css, /\.chat-attachment-list\[hidden\]/);
 assert.match(css, /\.chat-messages/);
 console.log("Chat UI regression checks passed.");
