@@ -408,6 +408,14 @@ class BinaryAttachmentUploadManager:
                     raise UploadError("invalid_upload_chunk_size", status=413)
                 directory = self._session_dir(session_id)
 
+            # Remove regular temp files left by an interrupted transfer of this same chunk.
+            for stale_path in directory.glob(".part-" + str(chunk_index) + "-*.tmp"):
+                try:
+                    info = stale_path.lstat()
+                    if stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode):
+                        stale_path.unlink()
+                except FileNotFoundError:
+                    pass
             temporary = directory / (".part-" + str(chunk_index) + "-" + uuid.uuid4().hex + ".tmp")
             destination = directory / ("part-" + format(chunk_index, "06d") + ".bin")
             digest = hashlib.sha256()
@@ -507,6 +515,14 @@ class BinaryAttachmentUploadManager:
                 raise UploadError("upload_chunks_missing", status=409)
 
             directory = self._session_dir(session_id)
+            # Remove stale assembly files from a prior process interruption.
+            for stale_path in directory.glob("assembled-*.tmp"):
+                try:
+                    info = stale_path.lstat()
+                    if stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode):
+                        stale_path.unlink()
+                except FileNotFoundError:
+                    pass
             assembled = directory / ("assembled-" + uuid.uuid4().hex + ".tmp")
             overall_digest = hashlib.sha256()
             total_bytes = 0
