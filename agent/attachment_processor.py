@@ -15,6 +15,10 @@ CONTEXT_WINDOW_TOKENS = DEFAULT_CONTEXT_WINDOW_TOKENS
 OUTPUT_RESERVE_TOKENS = 768
 INSTRUCTION_MARGIN_TOKENS = 256
 TOKEN_ESTIMATOR_ID = "utf8_bytes_x_2_over_3_v1"
+# Files below this threshold still receive deterministic format/complexity validation
+# before a context-budget rejection. Larger files are rejected from manifest metadata
+# first, so a 100 MiB upload is never materialized just to prove it cannot fit.
+PRE_READ_CONTEXT_REJECTION_BYTES = 1024 * 1024
 MAX_JSON_DEPTH = 64
 MAX_JSON_SEPARATORS = 20_000
 MAX_CSV_ROWS = 100_000
@@ -207,7 +211,8 @@ def prepare_full_context(
         base_prompt_estimate + source_token_estimate + metadata_margin
         + OUTPUT_RESERVE_TOKENS + INSTRUCTION_MARGIN_TOKENS
     )
-    if preflight_total > context_window_tokens:
+    if (source_bytes_estimate > PRE_READ_CONTEXT_REJECTION_BYTES
+            and preflight_total > context_window_tokens):
         raise AttachmentProcessingError(
             "attachment_context_budget_exceeded",
             details={
