@@ -357,16 +357,43 @@ class BinaryAttachmentUploadManager:
                     raise UploadError("chunk_checksum_mismatch", status=422)
 
                 existing = (manifest.get("received_chunks") or {}).get(str(chunk_index))
-                if existing is not None:
-                    if int(existing.get("size_bytes") or 0) == length and existing.get("sha256") == received_hash:
-                        temporary.unlink(missing_ok=True)
-                        return {"upload_id": session_id, "chunk_index": chunk_index,
-                                "received_bytes": int(manifest.get("received_bytes") or 0),
-                                "duplicate": True}
-                    raise UploadError("upload_chunk_conflict", status=409)
-
                 if destination.exists():
-                    raise UploadError("upload_chunk_conflict", status=409)
+                    info = destination.lstat()
+                    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or info.st_size != length:
+                        raise UploadError("upload_chunk_conflict", status=409)
+                    existing_fd = os.open(destination, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                    existing_digest = hashlib.sha256()
+                    try:
+                        with os.fdopen(existing_fd, "rb") as existing_file:
+                            for block in iter(lambda: existing_file.read(64 * 1024), b""):
+                                existing_digest.update(block)
+                    except Exception:
+                        try:
+                            os.close(existing_fd)
+                        except OSError:
+                            pass
+                        raise
+                    if existing_digest.hexdigest() != received_hash:
+                        raise UploadError("upload_chunk_conflict", status=409)
+                    temporary.unlink(missing_ok=True)
+                    if existing is None:
+                        manifest.setdefault("received_chunks", {})[str(chunk_index)] = {
+                            "size_bytes": length, "sha256": received_hash,
+                        }
+                        manifest["updated_at"] = _timestamp(_now())
+                        manifest["received_bytes"] = sum(
+                            int(item.get("size_bytes") or 0)
+                            for item in manifest["received_chunks"].values() if isinstance(item, dict)
+                        )
+                        self._write_manifest(session_id, manifest)
+                    elif int(existing.get("size_bytes") or 0) != length or existing.get("sha256") != received_hash:
+                        raise UploadError("upload_chunk_conflict", status=409)
+                    return {"upload_id": session_id, "chunk_index": chunk_index,
+                            "received_bytes": int(manifest.get("received_bytes") or 0),
+                            "duplicate": True, "recovered": existing is None}
+
+                # Metadata may have been persisted immediately before a process
+                # interruption removed or lost the part file. Re-sending repairs it.
                 os.replace(temporary, destination)
                 manifest.setdefault("received_chunks", {})[str(chunk_index)] = {
                     "size_bytes": length, "sha256": received_hash,
