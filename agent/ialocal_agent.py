@@ -51,6 +51,7 @@ PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
 _OLLAMA_PULL_LOCKS: dict[str, threading.Lock] = {}
 _VOICE_RUNTIME_LOCK = threading.Lock()
+_ATTACHMENT_CONTEXT_SEMAPHORE = threading.BoundedSemaphore(value=1)
 _VOICE_RUNTIME_PROCESS: subprocess.Popen[Any] | None = None
 _VOICE_RUNTIME_MODEL_ID = ""
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -3119,6 +3120,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self.wfile.write(line)
                 self.wfile.flush()
 
+            attachment_context_acquired = False
             try:
                 if emit_invalid:
                     emit({"type": "error", "error": "invalid_think_mode"})
@@ -3132,6 +3134,13 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if attachment_ids:
                     if is_files:
                         emit({"type": "error", "error": "attachments_not_supported_for_file_generation"})
+                        return
+                    if not _ATTACHMENT_CONTEXT_SEMAPHORE.acquire(blocking=False):
+                        emit({"type": "error", "error": "attachment_processing_busy"})
+                        return
+                    attachment_context_acquired = True
+                    conversation_id = payload.get("conversation_id")
+
                         return
                     conversation_id = payload.get("conversation_id")
                     ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -3213,6 +3222,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                 return
             except Exception:
                 emit({"type": "error", "error": "file_generation_failed" if is_files else "chat_failed"})
+            finally:
+                if attachment_context_acquired:
+                    _ATTACHMENT_CONTEXT_SEMAPHORE.release()
             return
 
         if route == "/v1/runtime/dependencies/inspect":
