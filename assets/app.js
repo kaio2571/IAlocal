@@ -2960,14 +2960,13 @@ function setupChat(){
           if(event.type==="attachment_context"){
             const context=event.context||{};
             const sources=Array.isArray(context.sources)?context.sources:[];
-            const preview=sources.slice(0,3).map(source=>{
+            const preview=sources.map(source=>{
               const filename=String(source.filename||"arquivo");
               const processor=String(source.processor||"processador");
-              const digest=String(source.sha256||"").slice(0,12);
+              const digest=String(source.sha256||"");
               const locator=String(source.locator?.kind||"localizador");
-              return filename+" ("+processor+" · "+locator+(digest?" · SHA-256 "+digest+"…":"")+")";
+              return filename+" ("+processor+" · "+locator+(digest?" · SHA-256 "+digest:"")+")";
             });
-            if(sources.length>preview.length)preview.push("+"+(sources.length-preview.length)+" arquivo(s)");
             const detail=String(context.mode||"full_context")+" · cobertura "+String(context.coverage||"unknown")+
               " · "+Number(context.source_bytes||0).toLocaleString("pt-BR")+" bytes"+
               " · estimativa "+Number(context.estimated_total_with_reserve||0).toLocaleString("pt-BR")+
