@@ -81,7 +81,7 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const pageHtml = fs.readFileSync(path.join(root, file), "utf8");
-  const styleVersion = file === "pages/store.html" ? "voice-runtime-lifecycle-0.5.0" : file === "pages/chat.html" ? "chat-auto-speech-0.1.0" : file === "pages/setup.html" ? "voice-settings-0.8.0" : file === "pages/storage.html" ? "storage-treemap-0.1.0" : file === "pages/models.html" ? "model-location-uninstall-0.1.0" : "sidebar-alignment-motion-0.1.0";
+  const styleVersion = file === "pages/store.html" ? "download-lifecycle-progress-0.1.0" : file === "pages/chat.html" ? "chat-auto-speech-0.1.0" : file === "pages/setup.html" ? "voice-settings-0.8.0" : file === "pages/storage.html" ? "storage-treemap-0.1.0" : file === "pages/models.html" ? "model-location-uninstall-0.1.0" : "sidebar-alignment-motion-0.1.0";
   assert.ok(pageHtml.includes("assets/app.css?v=" + styleVersion), file + " must use the refreshed shared stylesheet");
 }
 
