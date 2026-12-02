@@ -1,6 +1,6 @@
 # Chat File Intelligence — arquitetura e contratos
 
-**Status:** primeira fatia vertical integrada: intake local, API HTTP, composer, processadores textuais e Full Context conservador no streaming. Deep Inspection, parsers binários e hardening de produção permanecem pendentes (2026-12-02).
+**Status:** primeira fatia vertical integrada com intake local, API HTTP, composer, processadores textuais, orçamento Full Context, evento de cobertura/proveniência e limites básicos de complexidade de parser. Deep Inspection, parsers binários e hardening de produção permanecem pendentes (2026-12-02).
 **Escopo:** anexos locais no chat do IAlocal  
 **Princípio:** leitura e recuperação de documentos são capacidades distintas da geração de arquivos já existente.
 
@@ -175,14 +175,18 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 - Composer com seleção múltipla, chips, remoção, validação prévia de extensão/tamanho, fila em memória até o envio e persistência local somente de IDs/metadados.
 - Histórico associa os anexos ao ID da conversa. O fluxo envia IDs, não bytes nem caminhos; o Agent rejeita referência pertencente a outra conversa.
 - Processamento sem bibliotecas externas: texto UTF-8 para formatos allowlisted, validação sintática de JSON e CSV e provenance por arquivo/hash/locator.
-- Context Planner Full Context: inclui o conteúdo integral de todos os anexos da requisição ou rejeita a solicitação. Usa estimativa conservadora por bytes UTF-8, contexto configurado de 4096 tokens, reserva de 768 tokens para saída e margem de 256. A estimativa não é tokenizer exato.
+- Context Planner Full Context: inclui o conteúdo integral de todos os anexos da requisição ou rejeita a solicitação. A estimativa considera mensagens normalizadas e a instrução de segurança adicionada ao system prompt; usa heurística `utf8_bytes_x_2_over_3_v1`, contexto configurado de 4096 tokens, reserva de 768 tokens para saída e margem de 256. Não é tokenizer exato nem garantia de que o modelo processe uniformemente o contexto.
 - Conteúdo literal inserido entre marcadores de início/fim únicos por anexo; metadados JSON separados registram hash, localizador, contagem de caracteres e bytes UTF-8. O conteúdo não é escapado em JSON e não recebe newline artificial no final. Todo conteúdo permanece dado não confiável. Não há execução de macros, scripts ou conteúdo.
 - Geração estruturada de arquivos com anexos permanece bloqueada explicitamente; o fluxo `/v1/chat/files*` continua separado.
+- O stream emite `attachment_context` antes da geração, com `coverage`, modo, bytes, estimativa, hash SHA-256, processador e locator; a UI grava o resumo completo na atividade da resposta.
+- JSON é pré-verificado com profundidade máxima 64 e 20.000 separadores antes de `json.loads`. CSV tem limites de 100.000 linhas, 100.000 células e 128 KiB por campo antes da materialização; são limites de segurança, não validação semântica do dataset.
+- UTF-8 é estrito; BOM é preservado no texto encaminhado e removido apenas da cópia usada para validar JSON/CSV. Mensagens com surrogate Unicode isolado são rejeitadas.
+- Exclusão HTTP é idempotente para IDs já ausentes ou expirados; referências de outra conversa continuam sem acesso e sem exclusão.
 
 **Limitações conhecidas:**
 - Arquivos que excedem o orçamento Full Context são rejeitados sem truncamento; Deep Inspection com lotes/offsets/checkpoints ainda não foi implementado.
 - PDF, DOCX, XLSX, OCR, multimodalidade, recuperação seletiva e extração avançada não estão habilitados.
 - Limpeza de TTL é oportunista, não periódica.
-- Sem progresso granular por arquivo, E2E em navegador ou validação física no Zyphon nesta revisão.
+- Há progresso de contexto/proveniência agregado, mas ainda não há progresso granular por arquivo, E2E em navegador ou validação física no Zyphon nesta revisão.
 
-**Validação:** o workflow #717 executou o SHA `8a18b209760327ce8f4426e8dc8854203e3d4c5e` e encontrou duas falhas sobre o newline separador ser confundido com o conteúdo. A revisão posterior adicionou `content_chars`/`content_utf8_bytes` e teste para texto sem e com newline final real. O HEAD atual da PR ainda não tem CI verde associado; não declarar a fase aprovada antes de uma execução sobre o HEAD atual. Não há E2E em navegador nem validação física no Zyphon.
+**Validação:** o workflow #717 executou o SHA `8a18b209760327ce8f4426e8dc8854203e3d4c5e` e encontrou duas falhas de newline. Foram adicionados comprimentos explícitos para conteúdo, testes de BOM/newline, limites adversariais de JSON/CSV, exclusão idempotente e testes do evento de proveniência. Esses novos testes ainda não têm CI vinculado ao HEAD atual; não declarar a fase aprovada. E2E em navegador e validação física no Zyphon: NOT_RUN.
