@@ -399,7 +399,7 @@ class BinaryAttachmentUploadManager:
                 except attachment_store.AttachmentStoreError:
                     raise UploadError("upload_result_unavailable", status=410) from None
                 return {"attachment": attachment, "already_completed": True}
-            if manifest.get("status") != "uploading":
+            if manifest.get("status") not in {"uploading", "finalizing"}:
                 raise UploadError("upload_not_writable", status=409)
 
             received = manifest.get("received_chunks") or {}
@@ -408,7 +408,7 @@ class BinaryAttachmentUploadManager:
                 raise UploadError("upload_chunks_missing", status=409)
 
             directory = self._session_dir(session_id)
-            assembled = directory / "assembled.tmp"
+            assembled = directory / ("assembled-" + uuid.uuid4().hex + ".tmp")
             overall_digest = hashlib.sha256()
             total_bytes = 0
             decoder = codecs.getincrementaldecoder("utf-8-sig")("strict")
@@ -458,14 +458,31 @@ class BinaryAttachmentUploadManager:
                 if total_bytes != int(manifest["size_bytes"]):
                     raise UploadError("upload_size_mismatch", status=422)
 
+                final_digest = overall_digest.hexdigest()
+                if manifest.get("status") == "finalizing":
+                    if manifest.get("final_sha256") != final_digest or not manifest.get("attachment_id"):
+                        raise UploadError("upload_integrity_mismatch", status=422)
+                else:
+                    manifest["status"] = "finalizing"
+                    manifest["attachment_id"] = uuid.uuid4().hex
+                    manifest["final_sha256"] = final_digest
+                    manifest["updated_at"] = _timestamp(_now())
+                    self._write_manifest(session_id, manifest)
+
                 attachment = self.store.ingest_uploaded_file(
                     conversation_id=str(manifest["conversation_id"]),
                     filename=str(manifest["filename"]),
                     source_path=assembled,
+                    attachment_id=str(manifest["attachment_id"]),
+                    source_upload_id=session_id,
+                    expected_sha256=final_digest,
                 )
+                try:
+                    assembled.unlink()
+                except FileNotFoundError:
+                    pass
                 manifest["status"] = "completed"
-                manifest["attachment_id"] = attachment["attachment_id"]
-                manifest["sha256"] = overall_digest.hexdigest()
+                manifest["sha256"] = final_digest
                 manifest["completed_at"] = _timestamp(_now())
                 manifest["updated_at"] = manifest["completed_at"]
                 self._write_manifest(session_id, manifest)
@@ -501,7 +518,7 @@ class BinaryAttachmentUploadManager:
         session_id = self._session_id(upload_id)
         with _lock_for(self.root / session_id):
             manifest = self._owned_manifest(session_id, conversation_id)
-            if manifest.get("status") == "completed":
+            if manifest.get("status") in {"completed", "finalizing"}:
                 raise UploadError("upload_already_completed", status=409)
             self._remove_session(session_id)
         return {"upload_id": session_id, "status": "cancelled"}
