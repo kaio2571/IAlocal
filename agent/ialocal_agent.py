@@ -254,6 +254,149 @@ def _disk_info() -> list[dict[str, Any]]:
     return disks
 
 
+def _storage_mount_roots(disks: list[dict[str, Any]] | None = None) -> list[tuple[Path, dict[str, Any]]]:
+    """Return mounted block-device roots only; never infer arbitrary filesystem paths."""
+    roots: list[tuple[Path, dict[str, Any]]] = []
+    seen: set[Path] = set()
+    for disk in disks if disks is not None else _disk_info():
+        for partition in disk.get("partitions", []):
+            for mountpoint in partition.get("mountpoints", []):
+                if not isinstance(mountpoint, str) or not mountpoint.startswith("/") or len(mountpoint) > 4096:
+                    continue
+                try:
+                    root = Path(mountpoint).resolve(strict=True)
+                    if root in seen or not root.is_dir():
+                        continue
+                    seen.add(root)
+                    roots.append((root, {"disk_name": disk.get("name", ""),
+                                         "disk_model": disk.get("model", ""),
+                                         "partition_name": partition.get("name", ""),
+                                         "filesystem": partition.get("filesystem", "")}))
+                except (OSError, RuntimeError):
+                    continue
+    return roots
+
+
+def collect_storage_overview() -> dict[str, Any]:
+    """Collect fresh block-device and mounted-volume capacity without traversing directories."""
+    disks = _disk_info()
+    volumes = []
+    for root, metadata in _storage_mount_roots(disks):
+        try:
+            usage = shutil.disk_usage(root)
+            stat = os.statvfs(root)
+            available = max(0, int(stat.f_bavail * stat.f_frsize))
+            volumes.append({
+                "mountpoint": str(root), "disk_name": metadata["disk_name"],
+                "disk_model": metadata["disk_model"], "partition_name": metadata["partition_name"],
+                "filesystem": metadata["filesystem"], "total_bytes": usage.total,
+                "used_bytes": usage.used, "free_bytes": usage.free,
+                "available_bytes": available,
+            })
+        except OSError:
+            continue
+    return {
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "disks": disks, "volumes": volumes, "scope": "local-read-only",
+    }
+
+
+def _storage_directory_size(root: Path, deadline: float, max_files: int = 50000) -> tuple[int, int, bool]:
+    """Measure every regular file below a directory within a shared time and file budget."""
+    total = 0
+    count = 0
+    scan_errors: list[OSError] = []
+
+    def record_scan_error(error: OSError) -> None:
+        scan_errors.append(error)
+
+    for current, dirs, files in os.walk(root, followlinks=False, onerror=record_scan_error):
+        if time.monotonic() >= deadline:
+            return total, count, False
+        dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
+        for filename in files:
+            count += 1
+            if count > max_files or time.monotonic() >= deadline:
+                return total, count, False
+            candidate = Path(current) / filename
+            try:
+                if candidate.is_symlink():
+                    continue
+                total += max(0, int(candidate.stat(follow_symlinks=False).st_size))
+            except OSError as error:
+                scan_errors.append(error)
+    return total, count, not scan_errors
+
+
+def browse_storage_directory(requested_path: str, limit: int = 250) -> dict[str, Any]:
+    """List metadata under a currently mounted block volume; never follows symlinks or reads file contents."""
+    if not isinstance(requested_path, str) or not requested_path.startswith("/") or len(requested_path) > 4096:
+        raise ValueError("invalid_storage_path")
+    raw_path = Path(os.path.abspath(requested_path))
+    roots = _storage_mount_roots()
+    allowed_root = next((root for root, _ in roots if raw_path == root or root in raw_path.parents), None)
+    if allowed_root is None:
+        raise PermissionError("storage_path_outside_mounted_volume")
+    cursor = raw_path
+    while cursor != allowed_root:
+        if cursor.is_symlink():
+            raise PermissionError("storage_symlink_not_followed")
+        cursor = cursor.parent
+    try:
+        requested = raw_path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise FileNotFoundError("storage_path_not_found")
+    if requested != raw_path:
+        raise PermissionError("storage_symlink_not_followed")
+    if not requested.is_dir():
+        raise NotADirectoryError("storage_path_not_directory")
+    try:
+        relative = requested.relative_to(allowed_root)
+        if len(relative.parts) > 64:
+            raise ValueError("storage_path_too_deep")
+        entries = []
+        truncated = False
+        scan_deadline = time.monotonic() + 1.5
+        max_entries = max(1, min(int(limit), 250))
+        with os.scandir(requested) as iterator:
+            for entry in iterator:
+                if len(entries) >= max_entries:
+                    truncated = True
+                    break
+                try:
+                    if entry.is_symlink():
+                        entries.append({"name": entry.name, "kind": "symlink", "size_bytes": 0,
+                                        "size_complete": True, "modified_at": None})
+                        continue
+                    info = entry.stat(follow_symlinks=False)
+                    is_directory = entry.is_dir(follow_symlinks=False)
+                    size = 0 if is_directory else max(0, int(info.st_size))
+                    complete = True
+                    if is_directory:
+                        if time.monotonic() >= scan_deadline:
+                            size, complete = 0, False
+                        else:
+                            size, count, complete = _storage_directory_size(Path(entry.path), scan_deadline,
+                                                                              max_files=50000)
+                    entries.append({
+                        "name": entry.name, "kind": "directory" if is_directory else "file",
+                        "size_bytes": size, "size_complete": complete,
+                        "modified_at": dt.datetime.fromtimestamp(info.st_mtime, dt.timezone.utc).isoformat(),
+                    })
+                except (OSError, ValueError):
+                    continue
+        entries.sort(key=lambda item: (item["kind"] != "directory", -item["size_bytes"], item["name"].casefold()))
+        return {
+            "path": str(requested), "root": str(allowed_root), "entries": entries,
+            "truncated": truncated, "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "scope": "local-read-only",
+        }
+    except PermissionError:
+        raise
+    except OSError:
+        raise FileNotFoundError("storage_path_not_found")
+
+
 def _version(binary: str) -> str:
     path = shutil.which(binary)
     if not path:
@@ -1271,10 +1414,10 @@ def uninstall_ollama_model(model_name: str) -> dict[str, Any]:
     }
 
 
-def _bounded_directory_size(root: Path, max_files: int = 12000, max_seconds: float = 0.6) -> tuple[int, int]:
+def _bounded_directory_size(root: Path, max_files: int = 12000, max_seconds: float = 0.6, deadline: float | None = None) -> tuple[int, int]:
     total = 0
     count = 0
-    deadline = time.monotonic() + max_seconds
+    deadline = deadline if deadline is not None else time.monotonic() + max_seconds
     for current, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = [name for name in dirs if name not in {".git", "__pycache__", "node_modules"}]
         for filename in files:
@@ -2173,6 +2316,29 @@ class AgentHandler(BaseHTTPRequestHandler):
         elif route == "/v1/update/status":
             ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
             self._json(200, self_update.read_status(ai_root))
+        elif route == "/v1/storage/overview":
+            try:
+                self._json(200, collect_storage_overview())
+            except Exception as exc:
+                logging.getLogger("ialocal.storage").exception("GET /v1/storage/overview failed")
+                self._json(500, {"error": "storage_overview_failed", "message": type(exc).__name__})
+        elif route == "/v1/storage/browse":
+            try:
+                params = parse_qs(urlparse(self.path).query)
+                requested_path = params.get("path", [""])[0]
+                limit = int(params.get("limit", ["250"])[0])
+                self._json(200, browse_storage_directory(requested_path, limit))
+            except ValueError:
+                self._json(400, {"error": "invalid_storage_path_or_limit"})
+            except PermissionError:
+                self._json(403, {"error": "storage_path_outside_mounted_volume"})
+            except FileNotFoundError:
+                self._json(404, {"error": "storage_path_not_found"})
+            except NotADirectoryError:
+                self._json(400, {"error": "storage_path_not_directory"})
+            except Exception as exc:
+                logging.getLogger("ialocal.storage").exception("GET /v1/storage/browse failed")
+                self._json(500, {"error": "storage_browse_failed", "message": type(exc).__name__})
         elif route == "/v1/hardware":
             try:
                 self._json(200, collect_hardware_snapshot())

@@ -31,6 +31,8 @@ jobs:
         run: node tests/sidebar-hover.test.cjs
       - name: Test friendly settings layout
         run: node tests/settings-layout.test.cjs
+      - name: Test live storage treemap explorer
+        run: node tests/storage-treemap.test.cjs
       - name: Test voice selection and diagnostics
         run: node tests/voice-settings.test.cjs
       - name: Test Neural Speech Streaming

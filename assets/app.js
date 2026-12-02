@@ -10,6 +10,9 @@ const LUCIDE_PATHS = {
   code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
   "message-circle": '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
   mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/><path d="M8 22h8"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   "refresh-cw": '<path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.64 9A8 8 0 0 1 19.07 5.93L20 7"/><path d="M4 17l.93 1.07A8 8 0 0 0 18.36 15"/>',
   "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   settings: '<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/>',
@@ -650,23 +653,171 @@ function renderHardware(data){
   if(!rows.length){target.innerHTML='<div class="empty-state">Nenhum dado de hardware disponível.</div>';return;}
   target.innerHTML=rows.map(([label,value])=>'<div class="hardware-row"><strong>'+esc(label)+'</strong><span>'+esc(value)+'</span></div>').join("");
 }
-function renderStorage(data){
-  const hardware=data.hardware||{},disks=hardware.disks||[],models=groupInventoryModels(data.models||[]);
-  const diskTarget=$("diskList"),modelTarget=$("storageModelList");
-  if(diskTarget){
-    diskTarget.innerHTML=disks.length?disks.map(disk=>{
-      const title="Disco "+(disk.name||disk.path||"");
-      const detail=[disk.model,bytes(disk.size_bytes),disk.transport].filter(Boolean).join(" · ");
-      return '<div class="resource-row"><div><div class="resource-name">'+esc(title)+'</div><div class="resource-meta">'+esc(detail)+'</div></div><span class="resource-value">'+esc(disk.path||"")+'</span></div>';
-    }).join(""):'<div class="empty-state">Nenhum disco foi detectado.</div>';
+let storageRefreshTimer=null;
+let storageCurrentPath="";
+let storageCurrentVolume=null;
+let storageCurrentSize=0;
+let storageBrowseSequence=0;
+async function storageRequest(url){
+  const response=await fetch(url,{headers:{"X-IAlocal-Client":"web-v1"},cache:"no-store"});
+  if(!response.ok)throw new Error(response.status===403?"Acesso fora dos volumes montados.":response.status===404?"O caminho não está mais disponível.":"Falha ao consultar o armazenamento ("+response.status+").");
+  return response.json();
+}
+function renderStorageDisks(disks){
+  const target=$("storageDiskList");if(!target)return;
+  target.innerHTML=disks.length?disks.map(disk=>{
+    const parts=(disk.partitions||[]).map(part=>esc(part.name||"partição")+" · "+esc(bytes(part.size_bytes))+" · "+esc(part.filesystem||"sem FS")).join(" / ");
+    return '<article class="storage-disk-card"><span class="storage-disk-icon">'+lucideSvg("hard-drive")+'</span><div class="storage-disk-info"><strong>'+esc(disk.name||disk.path||"Disco")+'</strong><span>'+esc(disk.model||"Modelo não identificado")+' · '+esc(bytes(disk.size_bytes))+' · '+esc(disk.transport||"transporte desconhecido")+'</span><small>'+ (parts||"Sem partições identificadas")+'</small></div></article>';
+  }).join(""):'<div class="empty-state">Nenhum dispositivo de bloco foi identificado.</div>';
+}
+function renderStorageVolumes(volumes){
+  const target=$("storageVolumeList");if(!target)return;
+  target.innerHTML=volumes.length?volumes.map((volume,index)=>{
+    const percent=volume.total_bytes?Math.min(100,volume.used_bytes/volume.total_bytes*100):0;
+    const active=storageCurrentVolume&&storageCurrentVolume.mountpoint===volume.mountpoint;
+    return '<button type="button" class="storage-volume-button'+(active?' is-active':'')+'" data-storage-volume="'+index+'"><span class="storage-volume-top"><strong>'+esc(volume.disk_name||volume.partition_name||"Volume")+' · '+esc(volume.mountpoint)+'</strong><span>'+esc(bytes(volume.total_bytes))+'</span></span><span class="storage-volume-track"><span style="width:'+percent.toFixed(2)+'%"></span></span><span class="storage-volume-meta">'+esc(bytes(volume.used_bytes))+' usados · '+esc(bytes(volume.free_bytes))+' livres · '+esc(volume.filesystem||"FS não identificado")+'</span></button>';
+  }).join(""):'<div class="empty-state">Nenhum volume montado de disco físico está disponível para navegação.</div>';
+  if(!target.dataset.bound){
+    target.dataset.bound="1";
+    target.addEventListener("click",event=>{
+      const button=event.target.closest("[data-storage-volume]");
+      if(!button||!storageOverviewCache)return;
+      const volume=storageOverviewCache.volumes[Number(button.dataset.storageVolume)];
+      if(volume)browseStoragePath(volume.mountpoint,volume.used_bytes,volume);
+    });
   }
+}
+let storageOverviewCache=null;
+async function browseStoragePath(path,sizeHint=0,volume=storageCurrentVolume){
+  if(!path)return;
+  const sequence=++storageBrowseSequence;
+  const status=$("storageBrowseStatus");
+  if(status)status.textContent="Lendo metadados das pastas…";
+  try{
+    const data=await storageRequest("http://127.0.0.1:47653/v1/storage/browse?path="+encodeURIComponent(path)+"&limit=250");
+    if(sequence!==storageBrowseSequence)return;
+    storageCurrentPath=data.path;storageCurrentSize=sizeHint||0;storageCurrentVolume=volume||storageCurrentVolume;
+    renderStorageVolumes(storageOverviewCache?.volumes||[]);
+    renderStorageDirectory(data);
+  }catch(error){
+    if(sequence!==storageBrowseSequence)return;
+    if(status)status.textContent=error.message||"Não foi possível abrir esta localização.";
+    const map=$("storageTreemap");if(map)map.innerHTML="";
+    const list=$("storageEntryList");if(list)list.innerHTML="";
+  }
+}
+function renderStorageDirectory(data){
+  const volume=storageCurrentVolume;
+  const title=$("storageCurrentTitle"),map=$("storageTreemap"),list=$("storageEntryList"),status=$("storageBrowseStatus");
+  if(title)title.textContent=data.path.split("/").filter(Boolean).pop()||data.path;
+  const parent=$("storageUpButton");if(parent)parent.disabled=!volume||data.path===volume.mountpoint;
+  const crumb=$("storageBreadcrumb");
+  if(crumb&&volume){
+    const relative=data.path===volume.mountpoint?[]:data.path.slice(volume.mountpoint.length).split("/").filter(Boolean);
+    let cursor=volume.mountpoint;
+    const parts=['<button type="button" data-storage-crumb="'+esc(cursor)+'">'+esc(volume.mountpoint)+'</button>'];
+    relative.forEach(part=>{cursor=cursor.replace(/\/$/,"")+"/"+part;parts.push('<span aria-hidden="true">/</span><button type="button" data-storage-crumb="'+esc(cursor)+'">'+esc(part)+'</button>');});
+    crumb.innerHTML=parts.join("");
+    if(!crumb.dataset.bound){
+      crumb.dataset.bound="1";
+      crumb.addEventListener("click",event=>{const button=event.target.closest("[data-storage-crumb]");if(button)browseStoragePath(button.dataset.storageCrumb,0,storageCurrentVolume);});
+    }
+  }
+  const entries=Array.isArray(data.entries)?data.entries:[];
+  const sum=entries.reduce((total,item)=>total+Math.max(0,Number(item.size_bytes)||0),0);
+  const atRoot=!!volume&&data.path===volume.mountpoint;
+  const denominator=atRoot?Math.max(1,Number(volume.total_bytes)||1):Math.max(1,Number(storageCurrentSize)||sum);
+  const knownUsed=atRoot?Math.max(0,Number(volume.used_bytes)||0):denominator;
+  const displayedSum=Math.min(sum,knownUsed);
+  const scale=sum>knownUsed&&sum>0?knownUsed/sum:1;
+  const unknown=Math.max(0,knownUsed-displayedSum);
+  const tiles=entries.map((item,index)=>{
+    const size=Math.max(0,Number(item.size_bytes)||0)*scale;
+    const pct=Math.max(0,size/denominator*100);
+    const directory=item.kind==="directory";
+    const hue=(205+index*47)%360;
+    const label=pct>=7?esc(item.name):"";
+    return directory?'<button type="button" class="storage-map-tile is-directory" data-storage-open="'+esc(item.name)+'" data-storage-size="'+Math.round(item.size_bytes||0)+'" data-storage-complete="'+(item.size_complete!==false)+'" style="flex-basis:'+pct.toFixed(4)+'%;--tile-hue:'+hue+'" title="'+esc(item.name)+' · '+esc(bytes(item.size_bytes))+(item.size_complete===false?' · estimativa parcial':'')+'"><span class="storage-tile-icon">'+lucideSvg("folder")+'</span><span class="storage-tile-name">'+label+'</span><small>'+esc(bytes(item.size_bytes))+'</small></button>':'<div class="storage-map-tile is-file" style="flex-basis:'+pct.toFixed(4)+'%;--tile-hue:'+hue+'" title="'+esc(item.name)+' · '+esc(bytes(item.size_bytes))+'"><span class="storage-tile-icon">'+lucideSvg("file")+'</span><span class="storage-tile-name">'+label+'</span><small>'+esc(bytes(item.size_bytes))+'</small></div>';
+  }).join("");
+  const free=atRoot?Math.max(0,Number(volume.free_bytes)||0):0;
+  const unknownPct=unknown/denominator*100,freePct=free/denominator*100;
+  const extras=(unknownPct>0.25?'<div class="storage-map-tile is-unknown" style="flex-basis:'+unknownPct.toFixed(4)+'%"><span class="storage-tile-name">Não detalhado</span><small>'+esc(bytes(unknown))+'</small></div>':'')+
+    (freePct>0.25?'<div class="storage-map-tile is-free" style="flex-basis:'+freePct.toFixed(4)+'%"><span class="storage-tile-name">Livre</span><small>'+esc(bytes(free))+'</small></div>':'');
+  if(map){
+    map.innerHTML=tiles+extras||'<div class="empty-state">Esta pasta está vazia ou não contém itens legíveis.</div>';
+    if(!map.dataset.bound){
+      map.dataset.bound="1";
+      map.addEventListener("click",event=>{
+        const button=event.target.closest("[data-storage-open]");
+        if(!button||!storageCurrentPath)return;
+        const size=Number(button.dataset.storageSize)||0;
+        browseStoragePath(storageCurrentPath.replace(/\/$/,"")+"/"+button.dataset.storageOpen,button.dataset.storageComplete==="true"?size:0,storageCurrentVolume);
+      });
+    }
+  }
+  if(list){
+    list.innerHTML=entries.length?entries.map(item=>{
+      const directory=item.kind==="directory";
+      return '<div class="storage-entry-row"><span class="storage-entry-kind">'+(directory?lucideSvg("folder"):item.kind==="symlink"?lucideSvg("link"):lucideSvg("file"))+'</span><span class="storage-entry-name">'+esc(item.name)+'</span><span class="storage-entry-size">'+esc(bytes(item.size_bytes))+(item.size_complete===false?' · parcial':'')+'</span>'+(directory?'<button type="button" class="text-button" data-storage-open="'+esc(item.name)+'" data-storage-size="'+Math.round(item.size_bytes||0)+'" data-storage-complete="'+(item.size_complete!==false)+'">Abrir</button>':'<span class="storage-entry-readonly">'+(item.kind==="symlink"?"Link não seguido":"Somente leitura")+'</span>')+'</div>';
+    }).join(""):'<div class="empty-state">Nenhum item nesta pasta.</div>';
+    if(!list.dataset.bound){
+      list.dataset.bound="1";
+      list.addEventListener("click",event=>{
+        const button=event.target.closest("[data-storage-open]");
+        if(!button||!storageCurrentPath)return;
+        const size=Number(button.dataset.storageSize)||0;
+        browseStoragePath(storageCurrentPath.replace(/\/$/,"")+"/"+button.dataset.storageOpen,button.dataset.storageComplete==="true"?size:0,storageCurrentVolume);
+      });
+    }
+  }
+  const partial=entries.some(item=>item.size_complete===false);
+  if(status)status.textContent=(partial||data.truncated?"Leitura parcial — alguns tamanhos são estimativas limitadas para manter a interface responsiva. ":"Leitura concluída. ")+entries.length+" itens · atualização automática a cada 10 segundos.";
+  const updated=$("storageUpdatedAt");if(updated)updated.textContent="Atualizado em "+new Date(data.generated_at||Date.now()).toLocaleTimeString();
+}
+async function refreshStorageExplorer(){
+  try{
+    const overview=await storageRequest("http://127.0.0.1:47653/v1/storage/overview");
+    storageOverviewCache=overview;
+    renderStorageDisks(overview.disks||[]);
+    renderStorageVolumes(overview.volumes||[]);
+    if(!overview.volumes?.length){
+      const map=$("storageTreemap");if(map)map.innerHTML="";
+      const status=$("storageBrowseStatus");if(status)status.textContent="Nenhum volume montado de disco físico foi encontrado.";
+      return;
+    }
+    let volume=overview.volumes.find(item=>storageCurrentVolume&&item.mountpoint===storageCurrentVolume.mountpoint);
+    if(!volume)volume=overview.volumes[0];
+    const path=storageCurrentPath&&storageCurrentVolume&&volume.mountpoint===storageCurrentVolume.mountpoint?storageCurrentPath:volume.mountpoint;
+    const hint=path===volume.mountpoint?volume.used_bytes:storageCurrentSize;
+    await browseStoragePath(path,hint,volume);
+  }catch(error){
+    const status=$("storageBrowseStatus");if(status)status.textContent=error.message||"Agente local indisponível para consultar os discos.";
+  }
+}
+function startStorageExplorer(){
+  const refresh=$("storageRefreshButton");
+  if(refresh&&!refresh.dataset.bound){refresh.dataset.bound="1";refresh.addEventListener("click",refreshStorageExplorer);}
+  const up=$("storageUpButton");
+  if(up&&!up.dataset.bound){up.dataset.bound="1";up.addEventListener("click",()=>{
+    if(!storageCurrentVolume||!storageCurrentPath||storageCurrentPath===storageCurrentVolume.mountpoint)return;
+    const parent=storageCurrentPath.replace(/\/$/,"").split("/").slice(0,-1).join("/")||"/";
+    browseStoragePath(parent,0,storageCurrentVolume);
+  });}
+  if(storageRefreshTimer)clearInterval(storageRefreshTimer);
+  refreshStorageExplorer();
+  storageRefreshTimer=window.setInterval(refreshStorageExplorer,10000);
+}
+function renderStorage(data){
+  const models=groupInventoryModels(data.models||[]),modelTarget=$("storageModelList");
   if(modelTarget){
     modelTarget.innerHTML=models.length?models.map(model=>{
       const locations=Array.isArray(model.locations)?model.locations:[model.path].filter(Boolean);
       return '<div class="resource-row"><div><div class="resource-name">'+esc(modelName(model))+'</div><div class="resource-meta">'+esc(bytes(model.size_bytes))+' · '+esc(modelSource(model))+'</div></div><span class="resource-value">'+locations.length+' local(is)</span></div>'+locations.map(path=>'<div class="hardware-row"><strong>Localização</strong><span>'+esc(path)+'</span></div>').join("");
     }).join(""):'<div class="empty-state">Nenhum armazenamento de modelos identificado.</div>';
   }
+  startStorageExplorer();
 }
+
 function renderSoftware(data){
   const libs=data.python_libraries||[],warnings=data.warnings||[];
   const libTarget=$("pythonLibraries"),warningTarget=$("softwareWarnings");

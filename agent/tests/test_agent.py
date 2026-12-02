@@ -172,6 +172,62 @@ class UtilityTests(unittest.TestCase):
 
 
 
+class StorageInspectionTests(unittest.TestCase):
+    def test_storage_overview_reports_fresh_mounted_volume_capacity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            disk = {"name": "sda", "model": "Test SSD", "size_bytes": 250,
+                    "partitions": [{"name": "sda1", "filesystem": "ext4",
+                                    "mountpoints": [temporary]}]}
+            usage = agent.shutil._ntuple_diskusage(250, 150, 100)
+            with mock.patch.object(agent, "_disk_info", return_value=[disk]), \
+                 mock.patch.object(agent.shutil, "disk_usage", return_value=usage):
+                result = agent.collect_storage_overview()
+        self.assertEqual(len(result["volumes"]), 1)
+        self.assertEqual(result["volumes"][0]["total_bytes"], 250)
+        self.assertEqual(result["volumes"][0]["used_bytes"], 150)
+        self.assertEqual(result["volumes"][0]["free_bytes"], 100)
+        self.assertEqual(result["volumes"][0]["disk_name"], "sda")
+
+    def test_storage_browser_lists_folder_sizes_without_following_symlinks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / "large-folder"
+            folder.mkdir()
+            (folder / "weights.bin").write_bytes(b"x" * 1024)
+            (folder / "node_modules").mkdir()
+            (folder / "node_modules" / "dependency.bin").write_bytes(b"abc")
+            (root / "readme.txt").write_text("metadata", encoding="utf-8")
+            outside = root.parent / (root.name + "-outside")
+            outside.mkdir()
+            (outside / "secret.bin").write_bytes(b"secret")
+            try:
+                (root / "linked-folder").symlink_to(outside, target_is_directory=True)
+            except OSError:
+                pass
+            disk = {"name": "sda", "partitions": [{"name": "sda1", "mountpoints": [temporary]}]}
+            with mock.patch.object(agent, "_disk_info", return_value=[disk]):
+                result = agent.browse_storage_directory(temporary)
+            entries = {item["name"]: item for item in result["entries"]}
+            self.assertEqual(entries["large-folder"]["kind"], "directory")
+            self.assertEqual(entries["large-folder"]["size_bytes"], 1027)
+            self.assertEqual(entries["readme.txt"]["kind"], "file")
+            if "linked-folder" in entries:
+                self.assertEqual(entries["linked-folder"]["kind"], "symlink")
+                with mock.patch.object(agent, "_disk_info", return_value=[disk]):
+                    with self.assertRaises(PermissionError):
+                        agent.browse_storage_directory(str(root / "linked-folder"))
+            self.assertEqual(result["root"], temporary)
+            import shutil
+            shutil.rmtree(outside, ignore_errors=True)
+
+    def test_storage_browser_rejects_paths_outside_mounted_volumes(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as outside:
+            disk = {"name": "sda", "partitions": [{"name": "sda1", "mountpoints": [temporary]}]}
+            with mock.patch.object(agent, "_disk_info", return_value=[disk]):
+                with self.assertRaises(PermissionError):
+                    agent.browse_storage_directory(outside)
+
+
 class OllamaModelPullValidationTests(unittest.TestCase):
     def test_accepts_common_ollama_model_references(self):
         for name in ("qwen3:4b", "gemma3:1b", "org/model:latest", "nomic-embed-text"):
@@ -644,6 +700,27 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), expected)
         collect.assert_called_once_with()
+
+    def test_storage_overview_endpoint_returns_fresh_read_only_volume_data(self):
+        expected = {"disks": [], "volumes": [{"mountpoint": "/mnt/test", "total_bytes": 250}],
+                    "scope": "local-read-only"}
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "collect_storage_overview", return_value=expected) as collect:
+            status, _, body = self.request("GET", "/v1/storage/overview", headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        collect.assert_called_once_with()
+
+    def test_storage_browse_endpoint_passes_encoded_path_to_safe_browser(self):
+        expected = {"path": "/mnt/test disk", "entries": [], "scope": "local-read-only"}
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "browse_storage_directory", return_value=expected) as browse:
+            status, _, body = self.request("GET", "/v1/storage/browse?path=%2Fmnt%2Ftest%20disk&limit=50", headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        browse.assert_called_once_with("/mnt/test disk", 50)
 
     def test_hardware_endpoint_rejects_missing_client_header(self):
         status, _, body = self.request("GET", "/v1/hardware", {
