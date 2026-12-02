@@ -43,6 +43,7 @@ import universal_model_catalog
 import self_update
 import settings_store
 import attachment_store
+import attachment_processor
 
 VERSION = "0.25.6"
 HOST = "127.0.0.1"
@@ -3113,6 +3114,22 @@ class AgentHandler(BaseHTTPRequestHandler):
                     emit({"type": "error", "error": "invalid_think_mode"})
                     return
                 model, messages = payload.get("model"), payload.get("messages")
+                attachment_options = None
+                attachment_ids = payload.get("attachments", [])
+                if attachment_ids:
+                    if is_files:
+                        emit({"type": "error", "error": "attachments_not_supported_for_file_generation"})
+                        return
+                    conversation_id = payload.get("conversation_id")
+                    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                    store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
+                    messages, attachment_context = attachment_processor.prepare_full_context(
+                        store, conversation_id=conversation_id, attachment_ids=attachment_ids, messages=messages
+                    )
+                    attachment_options = {
+                        "num_ctx": attachment_processor.CONTEXT_WINDOW_TOKENS,
+                        "num_predict": attachment_processor.OUTPUT_RESERVE_TOKENS,
+                    }
                 if is_files:
                     emit({"type": "status", "phase": "preparing", "message": "Validando solicitação e preparando a geração estruturada."})
                     received_chars = 0
@@ -3146,8 +3163,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                             emit({"type": "metrics", "eval_count": int(metadata.get("eval_count") or 0),
                                   "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
                                   "total_duration_ns": int(metadata.get("total_duration") or 0)})
-                    result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
+                    result = ollama_chat(model, messages, options=attachment_options, timeout=90, think=think, on_chunk=chunk)
                     emit({"type": "complete", "result": result})
+            except attachment_processor.AttachmentProcessingError as exc:
+                emit({"type": "error", "error": exc.code})
+            except attachment_store.AttachmentStoreError as exc:
+                emit({"type": "error", "error": exc.code})
             except ValueError:
                 emit({"type": "error", "error": "invalid_file_request" if is_files else "invalid_chat_request"})
             except FileNotFoundError:
@@ -3160,7 +3181,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                            "ollama_invalid_stream", "ollama_stream_error", "ollama_http_error",
                            "ollama_think_unsupported", "ollama_output_context_limit",
                            "ollama_invalid_file_json", "generation_timeout", "generation_idle_timeout",
-                           "generation_output_limit", "generation_loop_detected"}
+                           "generation_output_limit", "generation_loop_detected", "attachment_not_found", "attachment_expired", "attachment_integrity_mismatch", "attachment_context_budget_exceeded", "attachment_invalid_json", "attachment_invalid_csv", "attachment_invalid_encoding", "attachment_binary_content_not_supported", "attachment_processor_not_supported", "attachment_csv_row_limit", "invalid_attachment_references", "invalid_chat_messages", "invalid_conversation_id"}
                 if code.startswith(("ollama_stream_error:", "ollama_http_error:")):
                     detail = code.split(":", 1)[1].strip()[:240]
                     if think and re.search(r"think|thinking|reason", detail, re.IGNORECASE):
