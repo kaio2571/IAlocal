@@ -147,12 +147,11 @@ A primeira ativação exige instalar o Agent 0.22.0 pelo comando de instalação
 - `GET /v1/chat/uploads/{id}?conversation_id=...` retorna fragmentos recebidos/faltantes e o estado da sessão, sem expor os bytes.
 - `POST /v1/chat/uploads/{id}/complete` reconstrói o arquivo em fluxo, verifica cada fragmento e o SHA-256 final, valida UTF-8 e publica o anexo atomicamente. A publicação usa um ID estável para recuperar uma conclusão interrompida sem criar anexos duplicados.
 - `POST /v1/chat/uploads/{id}/cancel` remove uma sessão incompleta pertencente à conversa.
-  Limites do transporte novo: **100 MiB por arquivo**, **250 MiB reservados por conversa**, até 10 anexos por conversa, fragmentos de 4 MiB e expiração de uploads incompletos após 24 horas. O Agent verifica espaço livre e preserva uma reserva operacional no volume.
+  Limites do transporte novo: **100 MiB por arquivo**, **250 MiB reservados por conversa**, até 10 anexos por conversa, fragmentos de 4 MiB e expiração de uploads incompletos após 24 horas; a limpeza é oportunista na próxima inicialização de upload ou consulta à sessão expirada. O Agent reserva espaço para os fragmentos e a reconstrução final coexistirem, além de preservar 256 MiB de margem operacional no volume.
 - `POST /v1/chat/attachments/ingest` permanece como caminho de compatibilidade Base64 para Agents/clients antigos: até 8 MiB por arquivo e 12 MiB por body. Não é usado para arquivos grandes.
 - `GET /v1/chat/attachments/{id}?conversation_id=...` retorna somente o manifesto e exige a conversa proprietária.
   O armazenamento preserva o original, SHA-256, proveniência e retenção padrão de 7 dias. A seleção ainda aceita somente as extensões textuais allowlisted e exige UTF-8; PDF, DOCX, XLSX, imagens, áudio, vídeo e binários ainda não são processados por este caminho.
   O Context Planner tenta Full Context somente após verificar os tamanhos no manifesto e inclui o documento inteiro apenas quando a estimativa conservadora cabe no contexto. Nenhum conteúdo é truncado. **Deep Inspection com checkpoints/offsets e recuperação híbrida para arquivos grandes continuam pendentes**; anexar 100 MiB significa armazenar o arquivo, não colocar 100 MiB no contexto do modelo.
-- `GET /v1/chat/attachments/{id}` exige `conversation_id` e nunca expõe o conteúdo original.
 - Uma única geração com anexos pode executar por vez; requisições concorrentes recebem `attachment_processing_busy`. Chats sem anexos não usam esse slot.
 - `POST /v1/chat/attachments/delete` exclui anexos pertencentes à conversa informada; IDs ausentes/expirados são tratados como já removidos.
 - `OPTIONS` para CORS preflight
