@@ -2073,6 +2073,8 @@ class AgentHandler(BaseHTTPRequestHandler):
         elif route == "/v1/models/media/installed":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                downloader = media_model_manager.MediaDownloadManager(ai_root, Path(__file__).resolve().parent)
+                downloader.list()  # Reconcile completed downloads and start any eligible preparation job.
                 installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
                 self._json(200, installer.installed())
             except Exception as exc:
