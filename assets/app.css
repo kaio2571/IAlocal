@@ -1255,3 +1255,32 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .model-location-row{align-items:flex-start;flex-direction:column;gap:6px}
   .model-location-row .uninstall-button{align-self:flex-start}
 }
+
+
+/* Download lifecycle: determinate transfer, separate preparation and history */
+.media-download-track[hidden]{display:none}
+.media-download-track[role="progressbar"]{height:8px}
+.media-download-job-status.cancelled{color:#aaa}
+.media-download-job[data-status="failed"],
+.media-download-job[data-status="interrupted"]{border-color:#704343}
+.media-download-job[data-status="cancelled"]{border-color:#454545;opacity:.9}
+.media-download-job[data-status="downloaded_unprepared"]{border-color:#6a5b37}
+.media-download-history{margin-top:13px;border-top:1px solid #292929;padding-top:10px}
+.media-download-history>summary{display:flex;align-items:center;gap:8px;color:#aaa;font-size:.68rem;cursor:pointer;list-style:none}
+.media-download-history>summary::-webkit-details-marker{display:none}
+.media-download-history>summary:after{content:"⌄";margin-left:auto;color:#777}
+.media-download-history[open]>summary:after{content:"⌃"}
+.media-download-history-list{display:grid;gap:6px;margin-top:9px}
+.media-download-history-row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-width:0;padding:9px 10px;border:1px solid #2b2b2b;border-radius:5px;background:#0b0b0b}
+.media-download-history-copy{display:grid;gap:3px;min-width:0}
+.media-download-history-copy strong{color:#ddd;font-size:.66rem}
+.media-download-history-copy span{color:#aaa;font-size:.61rem}
+.media-download-history-copy small{color:#777;font-size:.58rem}
+.media-download-history-row code{max-width:42%;color:#737373;font-size:.55rem;overflow-wrap:anywhere;text-align:right}
+.media-download-history-row.state-cancelled .media-download-history-copy span,
+.media-download-history-row.state-interrupted .media-download-history-copy span,
+.media-download-history-row.state-failed .media-download-history-copy span{color:#c08c8c}
+@media(max-width:620px){
+  .media-download-history-row{align-items:flex-start;flex-direction:column;gap:5px}
+  .media-download-history-row code{max-width:100%;text-align:left}
+}
