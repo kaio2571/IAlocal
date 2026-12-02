@@ -1855,6 +1855,76 @@ function setupChat(){
     }catch{}
     try{localStorage.removeItem(storageKey);}catch{}
   }
+  async function uploadChunkSha256(buffer){
+    const digest=await crypto.subtle.digest("SHA-256",buffer);
+    return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+  }
+  async function createBinaryUploadSession(file,conversationId,storageKey){
+    const response=await fetch(CHAT_UPLOAD_INIT_URL,{
+      method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+      headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+      targetAddressSpace:"loopback",signal:generationController?.signal,
+      body:JSON.stringify({conversation_id:conversationId,filename:file.name,size_bytes:file.size})
+    });
+    const session=await readUploadJson(response);
+    try{localStorage.setItem(storageKey,JSON.stringify({upload_id:session.upload_id}));}catch{}
+    return session;
+  }
+  async function uploadSessionMatchesFile(session,file,conversationId){
+    const received=Array.isArray(session.received_chunks)?session.received_chunks:[];
+    const hashes=session.received_chunk_hashes&&typeof session.received_chunk_hashes==="object"
+      ?session.received_chunk_hashes:{};
+    for(const chunkIndex of received){
+      const expected=hashes[String(chunkIndex)];
+      if(typeof expected!=="string"||!/^[a-f0-9]{64}$/.test(expected))return false;
+      const start=chunkIndex*session.chunk_size;
+      const end=Math.min(file.size,start+session.chunk_size);
+      if(start<0||end<=start||end>file.size)return false;
+      const buffer=await file.slice(start,end).arrayBuffer();
+      if(await uploadChunkSha256(buffer)!==expected)return false;
+    }
+    return true;
+  }
+  async function restartMismatchedUploadSession(session,file,conversationId,storageKey){
+    if(session.status==="uploading"){
+      const response=await fetch(CHAT_UPLOADS_URL+"/"+session.upload_id+"/cancel",{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({conversation_id:conversationId})
+      });
+      await readUploadJson(response);
+    }else if(session.status==="finalizing"){
+      const response=await fetch(CHAT_UPLOADS_URL+"/"+session.upload_id+"/complete",{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({conversation_id:conversationId})
+      });
+      const finalized=await readUploadJson(response);
+      const id=finalized.attachment?.attachment_id;
+      if(id&&!activeConversation.attachments.some(item=>item.id===id)){
+        const deleted=await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
+          method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+          targetAddressSpace:"loopback",
+          body:JSON.stringify({conversation_id:conversationId,attachment_ids:[id]})
+        });
+        if(!deleted.ok)throw new Error("Não foi possível descartar o upload anterior divergente.");
+      }
+    }else if(session.status==="completed"&&session.attachment?.attachment_id){
+      const id=session.attachment.attachment_id;
+      if(!activeConversation.attachments.some(item=>item.id===id)){
+        const deleted=await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
+          method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+          targetAddressSpace:"loopback",
+          body:JSON.stringify({conversation_id:conversationId,attachment_ids:[id]})
+        });
+        if(!deleted.ok)throw new Error("Não foi possível descartar o upload anterior divergente.");
+      }
+    }
+    try{localStorage.removeItem(storageKey);}catch{}
+    return createBinaryUploadSession(file,conversationId,storageKey);
+  }
   async function readUploadJson(response){
     let result={};try{result=await response.json();}catch{}
     if(!response.ok){
@@ -1900,15 +1970,16 @@ function setupChat(){
         if(error.name==="AbortError")throw error;
         session=null;
       }
-      if(!session){
-        const initResponse=await fetch(CHAT_UPLOAD_INIT_URL,{
-          method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
-          headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
-          targetAddressSpace:"loopback",signal:generationController?.signal,
-          body:JSON.stringify({conversation_id:conversationId,filename:file.name,size_bytes:file.size})
-        });
-        session=await readUploadJson(initResponse);
-        try{localStorage.setItem(storageKey,JSON.stringify({upload_id:session.upload_id}));}catch{}
+      if(!session)session=await createBinaryUploadSession(file,conversationId,storageKey);
+      if(!session.upload_id||!Number.isInteger(session.chunk_size)||!Number.isInteger(session.total_chunks)){
+        throw new Error("O Agent retornou um manifesto de upload inválido.");
+      }
+      if(!await uploadSessionMatchesFile(session,file,conversationId)){
+        setNotice("O arquivo selecionado difere do upload anterior. Reiniciando a sessão para preservar a integridade…");
+        session=await restartMismatchedUploadSession(session,file,conversationId,storageKey);
+        if(!session.upload_id||!Number.isInteger(session.chunk_size)||!Number.isInteger(session.total_chunks)){
+          throw new Error("O Agent não conseguiu reiniciar a sessão de upload.");
+        }
       }
       if(session.status==="completed"&&session.attachment){
         uploaded.push({
@@ -1917,9 +1988,6 @@ function setupChat(){
           expiresAt:session.attachment.expires_at
         });
         continue;
-      }
-      if(!session.upload_id||!Number.isInteger(session.chunk_size)||!Number.isInteger(session.total_chunks)){
-        throw new Error("O Agent retornou um manifesto de upload inválido.");
       }
       const missing=Array.isArray(session.missing_chunks)
         ?session.missing_chunks.slice()
@@ -1933,8 +2001,7 @@ function setupChat(){
           const start=chunkIndex*session.chunk_size;
           const end=Math.min(file.size,start+session.chunk_size);
           const buffer=await file.slice(start,end).arrayBuffer();
-          const digest=await crypto.subtle.digest("SHA-256",buffer);
-          const checksum=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+          const checksum=await uploadChunkSha256(buffer);
           const chunkUrl=CHAT_UPLOADS_URL+"/"+session.upload_id+"/chunks/"+chunkIndex+
             "?conversation_id="+encodeURIComponent(conversationId);
           const response=await fetch(chunkUrl,{
