@@ -14,7 +14,11 @@ const setupSource = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf
 const installerSource = fs.readFileSync(path.join(root, "agent", "install.sh"), "utf8");
 const releaseHelperSource = fs.readFileSync(path.join(root, "agent", "install_release.py"), "utf8");
 const organizationSource = fs.readFileSync(path.join(root, "agent", "model_organization.py"), "utf8");
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.25.5"'));
+const agentVersion = agentSource.match(/^VERSION = "([^"]+)"$/m)?.[1];
+const installerVersion = installerSource.match(/^EXPECTED_AGENT_VERSION="([^"]+)"$/m)?.[1];
+assert.ok(agentVersion, "agent version must be declared");
+assert.ok(installerVersion, "installer expected version must be declared");
+assert.equal(installerVersion, agentVersion, "installer and agent versions must match");
 assert.ok(installerSource.includes('IALOCAL_AI_ROOT'));
 assert.ok(installerSource.includes('Executors/Ollama/models'));
 assert.ok(installerSource.includes('Providers'));
