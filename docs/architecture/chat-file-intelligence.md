@@ -1,6 +1,6 @@
 # Chat File Intelligence — arquitetura e contratos
 
-**Status:** implementação incremental; intake e rotas HTTP FI-02 disponíveis, sem UI, parsers ou integração ao streaming (2026-12-02).
+**Status:** primeira fatia vertical integrada: intake local, API HTTP, composer, processadores textuais e Full Context conservador no streaming. Deep Inspection, parsers binários e hardening de produção permanecem pendentes (2026-12-02).
 **Escopo:** anexos locais no chat do IAlocal  
 **Princípio:** leitura e recuperação de documentos são capacidades distintas da geração de arquivos já existente.
 
@@ -169,14 +169,20 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 
 ## Estado de implementação — 2026-12-02
 
-**Implementado no FI-02:**
-- Núcleo de armazenamento em `agent/attachment_store.py`: Base64 estrito, allowlist textual, validação UTF-8, rejeição de NUL/binário, ID opaco aleatório, hash SHA-256 e manifesto versionado.
-- Rotas `POST /v1/chat/attachments/ingest`, `GET /v1/chat/attachments/{id}?conversation_id=...` e `POST /v1/chat/attachments/delete`.
-- O endpoint de ingestão aceita lotes de até 10 arquivos e tem limite próprio de 12 MiB por requisição; cada arquivo tem limite de 8 MiB.
-- Limites de 10 anexos por conversa e expiração de 7 dias. A limpeza é oportunista durante novas ingestões e quando um anexo expirado é consultado; ainda não há timer periódico.
-- Diretórios/arquivos privados (`0700`/`0600`), criação exclusiva, proteção contra symlinks, verificação de integridade, exclusão e rollback de lotes rejeitados.
-- Conteúdo classificado como `untrusted_document_data`; metadados não expõem bytes do arquivo. Nenhuma instrução do documento é executada e nenhuma extração é declarada.
+**Implementado na primeira fatia vertical:**
+- Armazenamento local privado em `agent/attachment_store.py`, IDs opacos, SHA-256, manifesto versionado, TTL de 7 dias, validação UTF-8/Base64, allowlist e proteção contra symlinks.
+- API dedicada: `POST /v1/chat/attachments/ingest`, `GET /v1/chat/attachments/{id}` (somente metadados) e `POST /v1/chat/attachments/delete`. Limite de 12 MiB apenas na ingestão; limite global de 512 KiB do chat preservado.
+- Composer com seleção múltipla, chips, remoção, validação prévia de extensão/tamanho, fila em memória até o envio e persistência local somente de IDs/metadados.
+- Histórico associa os anexos ao ID da conversa. O fluxo envia IDs, não bytes nem caminhos; o Agent rejeita referência pertencente a outra conversa.
+- Processamento sem bibliotecas externas: texto UTF-8 para formatos allowlisted, validação sintática de JSON e CSV e provenance por arquivo/hash/locator.
+- Context Planner Full Context: inclui o conteúdo integral de todos os anexos da requisição ou rejeita a solicitação. Usa estimativa conservadora por bytes UTF-8, contexto configurado de 4096 tokens, reserva de 768 tokens para saída e margem de 256. A estimativa não é tokenizer exato.
+- Conteúdo inserido como JSON delimitado e dado não confiável; instruções dentro dos documentos não ganham autoridade. Não há execução de macros, scripts ou conteúdo.
+- Geração estruturada de arquivos com anexos permanece bloqueada explicitamente; o fluxo `/v1/chat/files*` continua separado.
 
-**Ainda não implementado:** seletor de arquivos no composer, estado visual/progresso, integração dos IDs ao streaming, leitura do conteúdo pelo fluxo de chat, parsers e Context Planner. O endpoint de metadados não é um endpoint de download do conteúdo.
+**Limitações conhecidas:**
+- Arquivos que excedem o orçamento Full Context são rejeitados sem truncamento; Deep Inspection com lotes/offsets/checkpoints ainda não foi implementado.
+- PDF, DOCX, XLSX, OCR, multimodalidade, recuperação seletiva e extração avançada não estão habilitados.
+- Limpeza de TTL é oportunista, não periódica.
+- Sem progresso granular por arquivo, E2E em navegador ou validação física no Zyphon nesta revisão.
 
-**Validação:** workflow GitHub Actions #681 passou em Python 3.10 e 3.12 no HEAD `48531c2`. Os 21 testes focados do armazenamento passaram localmente; quatro testes HTTP novos foram executados pela suíte do CI. Não há validação no host Zyphon nem E2E de navegador.
+**Validação:** o primeiro CI com processadores encontrou duas falhas de asserção: os testes tratavam texto serializado em JSON como conteúdo bruto. As asserções foram corrigidas para decodificar o JSON; aguarda-se novo CI. Não declarar a fase aprovada até novo resultado verde.
