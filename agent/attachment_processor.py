@@ -187,11 +187,41 @@ def prepare_full_context(
     if last_user_index < 0 or normalized[-1]["role"] != "user":
         raise AttachmentProcessingError("invalid_chat_messages")
 
-    documents: list[dict[str, Any]] = []
-    extracted_total = 0
+    # Reject obviously oversized full-context requests from manifest metadata before
+    # reading their source bytes. Large uploads are valid stored artifacts, but they
+    # must not cause a 100 MiB allocation merely to discover that the model cannot fit them.
+    manifest_by_id: dict[str, dict[str, Any]] = {}
+    source_bytes_estimate = 0
     for attachment_id in attachment_ids:
         try:
             manifest = store.get_manifest(attachment_id=attachment_id, conversation_id=conversation_id)
+        except attachment_store.AttachmentStoreError as exc:
+            raise AttachmentProcessingError(exc.code) from None
+        manifest_by_id[attachment_id] = manifest
+        source_bytes_estimate += max(0, int(manifest.get("size_bytes") or 0))
+
+    source_token_estimate = (source_bytes_estimate * 2 + 2) // 3
+    base_prompt_estimate = sum(_estimate_tokens(item["content"]) for item in normalized)
+    metadata_margin = 128 + 96 * len(attachment_ids)
+    preflight_total = (
+        base_prompt_estimate + source_token_estimate + metadata_margin
+        + OUTPUT_RESERVE_TOKENS + INSTRUCTION_MARGIN_TOKENS
+    )
+    if preflight_total > context_window_tokens:
+        raise AttachmentProcessingError(
+            "attachment_context_budget_exceeded",
+            details={
+                "estimated_total_with_reserve": preflight_total,
+                "context_window_tokens": context_window_tokens,
+                "estimated_excess_tokens": max(0, preflight_total - context_window_tokens),
+            },
+        )
+
+    documents: list[dict[str, Any]] = []
+    extracted_total = 0
+    for attachment_id in attachment_ids:
+        manifest = manifest_by_id[attachment_id]
+        try:
             raw = store.read_source(attachment_id=attachment_id, conversation_id=conversation_id)
         except attachment_store.AttachmentStoreError as exc:
             raise AttachmentProcessingError(exc.code) from None
