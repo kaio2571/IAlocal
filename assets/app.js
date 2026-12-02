@@ -3901,7 +3901,7 @@ function errorMessage(code){
  };
  return messages[code]||("Falha no download: "+String(code||"erro desconhecido"));
 }
-function terminalStatus(status){return ["completed","ready","failed","interrupted","cancelled","downloaded_unprepared","downloaded"].includes(status);}
+function terminalStatus(status){return ["completed","ready","failed","interrupted","cancelled","downloaded_unprepared","downloaded","uninstalled"].includes(status);}
 function createJobView(data,itemName="",button=null){
  if(!jobsRoot||!data.job_id)return null;
  let view=liveJobs.get(data.job_id);
@@ -3945,7 +3945,7 @@ function updateJobView(view,data){
  if(data.category&&data.model_id)latestJobStates.set(data.category+"::"+data.model_id,data);
  view.state=state;
  view.card.dataset.status=state;
- const labels={running:"Baixando",preparing:data.stage_label||"Preparando runtime",ready:"Pronto para usar",downloaded_unprepared:"Baixado · não ativado",completed:"Download concluído",failed:"Falha no download",interrupted:"Download interrompido",cancelled:"Download cancelado",downloaded:"Já baixado"};
+ const labels={running:"Baixando",preparing:data.stage_label||"Preparando runtime",ready:"Pronto para usar",downloaded_unprepared:"Baixado · não ativado",completed:"Download concluído",failed:"Falha no download",interrupted:"Download interrompido",cancelled:"Download cancelado",downloaded:"Já baixado",uninstalled:"Desinstalado"};
  view.status.textContent=labels[state]||state;
  view.status.className="media-download-job-status "+(["ready","completed","downloaded"].includes(state)?"success":["failed","interrupted"].includes(state)?"error":state==="cancelled"?"cancelled":"");
  const progress=mediaDownloadProgressModel(data);
@@ -4024,6 +4024,7 @@ function renderDownloadHistory(items){
    completed:"Download concluído · aguardando executor",
    ready:"Pronto para usar",
    downloaded:"Já baixado",
+   uninstalled:"Desinstalado",
    failed:"Falha",
    interrupted:"Interrompido",
    cancelled:"Cancelado"
