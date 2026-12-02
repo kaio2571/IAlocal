@@ -689,6 +689,17 @@ class VoiceInstallManager:
                 if not target.is_dir() or target.is_symlink():
                     continue
                 status = receipt.get("status") or ("ready" if receipt.get("activated") else "downloaded_unprepared")
+                latest: dict[str, Any] = {}
+                for job_path in self.root.joinpath("Catalog", "media-downloads").glob("*.json"):
+                    try:
+                        candidate = _read_json(job_path)
+                        if candidate.get("category") == "tts" and candidate.get("model_id") == model_id:
+                            if not latest or job_path.stat().st_mtime > float(latest.get("_mtime") or 0):
+                                latest = {**candidate, "_mtime": job_path.stat().st_mtime}
+                    except (OSError, ValueError):
+                        continue
+                if latest.get("status") in {"running", "preparing", "downloaded_unprepared"}:
+                    status = latest["status"]
                 items.append({
                     "model_id": model_id, "name": receipt.get("name") or self.voice_models[model_id]["name"],
                     "status": status, "ready": status == "ready" and bool(receipt.get("activated")),
@@ -697,8 +708,8 @@ class VoiceInstallManager:
                     "optimization": receipt.get("optimization") or {},
                     "benchmark": receipt.get("benchmark") or {},
                     "license_notice": receipt.get("license_notice") or "",
-                    "can_prepare": model_id in SUPPORTED_ADAPTERS and status != "ready",
-                    "preparation_reason": receipt.get("preparation_reason") or "",
+                    "can_prepare": model_id in SUPPORTED_ADAPTERS and status in {"downloaded", "downloaded_unprepared"},
+                    "preparation_reason": latest.get("preparation_reason") or receipt.get("preparation_reason") or "",
                 })
             except (OSError, ValueError):
                 continue
