@@ -4228,6 +4228,7 @@ function errorMessage(code){
  huggingface_inspection_failed:"Falha ao consultar os metadados oficiais do modelo.",
  media_model_size_out_of_policy:"O tamanho informado excede o limite de segurança de 100 GB.",
  media_download_artifacts_incomplete:"A transferência terminou, mas nem todos os arquivos esperados foram validados. Os parciais foram preservados para inspeção ou retomada.",
+ media_download_storage_unsafe:"O destino ou um diretório do download contém um link simbólico ou caminho não seguro. Nenhum arquivo novo foi gravado.",
  media_download_concurrency_limit:"Já existem dois downloads em andamento. Aguarde um terminar antes de iniciar outro.",
  media_download_start_failed:"Não foi possível iniciar o processo de download.",
  insufficient_disk_space:"Espaço livre insuficiente no volume de armazenamento de modelos.",
