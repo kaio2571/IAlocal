@@ -49,7 +49,7 @@ assert.equal(speechSignal.aborted,true);assert.equal(session.getMetrics().state,
 async function main(){
 await segmentation();await progressiveAudio();await queueBackpressure();await cancellation();
 assert.match(app,/await onEvent\?\.\(event\)/);assert.match(app,/await liveSpeech\.pushText\(event\.content\)/);
-assert.match(app,/liveSpeech\.finish\(\)/);assert.match(app,/generationSignal:generationController\.signal/);
+assert.match(app,/liveSpeech\.finish\(\)/);assert.match(app,/generationSignal:generationController\.signal/);\nassert.match(app,/liveSpeechFailedBeforeAudio/);assert.match(app,/textGenerationCompleted&&liveSpeechFailedBeforeAudio/);
 assert.match(html,/live-speech\.js\?v=neural-speech-streaming-0\.1\.0/);
 console.log("Neural Speech Streaming tests passed.");
 }
