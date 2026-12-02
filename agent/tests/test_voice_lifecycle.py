@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import media_model_manager as media
 import voice_install_manager as voice_install
 import voice_runtime_server as voice_runtime
+import voice_piper_optimizer as voice_optimizer
 
 
 class VoiceRuntimeContractTests(unittest.TestCase):
@@ -59,6 +60,29 @@ class VoiceRuntimeContractTests(unittest.TestCase):
         ])
         with self.assertRaisesRegex(RuntimeError, "piper_audio_format_unsupported"):
             list(runtime._piper_events("test"))
+
+
+class PiperOptimizationEvidenceTests(unittest.TestCase):
+    def test_exact_pcm_equivalence_passes_numerical_gate(self):
+        samples = [100, 220, -140, 480, -350, 90] * 20
+        result = voice_optimizer.compare_audio((22050, samples), (22050, list(samples)))
+        self.assertTrue(result["passed"])
+        self.assertIsNone(result["snr_db"])
+        self.assertEqual(result["scope"], "numerical_waveform_similarity_not_perceptual_quality")
+
+    def test_small_pcm_rounding_differences_pass_but_material_distortion_fails(self):
+        reference = [1000, 2000, -1000, -2000, 4000, -4000] * 100
+        near = [value + (1 if index % 2 else -1) for index, value in enumerate(reference)]
+        self.assertTrue(voice_optimizer.compare_audio((24000, reference), (24000, near))["passed"])
+        distorted = [-value for value in reference]
+        self.assertFalse(voice_optimizer.compare_audio((24000, reference), (24000, distorted))["passed"])
+
+    def test_pcm_comparison_fails_closed_on_rate_or_silence_mismatch(self):
+        samples = [0, 0, 0, 0]
+        rate_mismatch = voice_optimizer.compare_audio((22050, [1, 2]), (24000, [1, 2]))
+        silent = voice_optimizer.compare_audio((22050, samples), (22050, samples))
+        self.assertFalse(rate_mismatch["passed"])
+        self.assertFalse(silent["passed"])
 
 
 class VoiceInstallManagerTests(unittest.TestCase):
