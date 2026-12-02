@@ -133,6 +133,7 @@ const CHAT_SYSTEM_PROMPT = [
 const SETUP_STATUS_URL = "http://127.0.0.1:47653/v1/setup/status";
 const GPU_POWER_URL = "http://127.0.0.1:47653/v1/settings/gpu";
 const CHAT_THINK_KEY = "ialocal.chat.think";
+const CHAT_AUTO_SPEAK_KEY = "ialocal.chat.auto-speak.v1";
 const CHAT_FONT_SIZE_KEY = "ialocal.chat.font-size";
 const SIDEBAR_PIN_KEY = "ialocal.sidebar.pinned-open.v1";
 const LOCAL_SETTINGS_URL = "http://127.0.0.1:47653/v1/settings/preferences";
@@ -141,6 +142,7 @@ const DEFAULT_CHAT_FONT_SIZE = 13;
 const DEFAULT_LOCAL_SETTINGS = Object.freeze({
   chat_font_size: DEFAULT_CHAT_FONT_SIZE,
   chat_think_enabled: false,
+  chat_auto_speak: false,
   sidebar_pinned_open: false
 });
 let localSettings = {...DEFAULT_LOCAL_SETTINGS};
@@ -159,6 +161,10 @@ function readLegacyLocalSettings(){
     if(think==="true"||think==="false")settings.chat_think_enabled=think==="true";
   }catch{}
   try{
+    const autoSpeak=localStorage.getItem(CHAT_AUTO_SPEAK_KEY);
+    if(autoSpeak==="true"||autoSpeak==="false")settings.chat_auto_speak=autoSpeak==="true";
+  }catch{}
+  try{
     settings.sidebar_pinned_open=localStorage.getItem(SIDEBAR_PIN_KEY)==="1";
   }catch{}
   return settings;
@@ -170,6 +176,7 @@ function readPendingLocalSettings(){
     const pending={};
     if(Number.isInteger(parsed.chat_font_size)&&parsed.chat_font_size>=12&&parsed.chat_font_size<=20)pending.chat_font_size=parsed.chat_font_size;
     if(typeof parsed.chat_think_enabled==="boolean")pending.chat_think_enabled=parsed.chat_think_enabled;
+    if(typeof parsed.chat_auto_speak==="boolean")pending.chat_auto_speak=parsed.chat_auto_speak;
     if(typeof parsed.sidebar_pinned_open==="boolean")pending.sidebar_pinned_open=parsed.sidebar_pinned_open;
     return pending;
   }catch{return {};}
@@ -183,6 +190,7 @@ function writePendingLocalSettings(settings){
 function syncLegacyLocalSettings(settings){
   try{localStorage.setItem(CHAT_FONT_SIZE_KEY,String(settings.chat_font_size));}catch{}
   try{localStorage.setItem(CHAT_THINK_KEY,String(settings.chat_think_enabled));}catch{}
+  try{localStorage.setItem(CHAT_AUTO_SPEAK_KEY,String(settings.chat_auto_speak));}catch{}
   try{localStorage.setItem(SIDEBAR_PIN_KEY,settings.sidebar_pinned_open?"1":"0");}catch{}
 }
 function setLocalSettingsStatus(message,available=false){
@@ -251,7 +259,7 @@ async function loadLocalSettings(){
 function saveLocalPreference(key,value){
   if(!Object.prototype.hasOwnProperty.call(DEFAULT_LOCAL_SETTINGS,key))return;
   if(key==="chat_font_size"&&(!Number.isInteger(value)||value<12||value>20))return;
-  if((key==="chat_think_enabled"||key==="sidebar_pinned_open")&&typeof value!=="boolean")return;
+  if((key==="chat_think_enabled"||key==="chat_auto_speak"||key==="sidebar_pinned_open")&&typeof value!=="boolean")return;
   localSettings={...localSettings,[key]:value};
   localSettingsLoaded=true;
   syncLegacyLocalSettings(localSettings);
@@ -1472,8 +1480,12 @@ function renderChatMessageContent(target,content,parser,allowDownloads){
     }
   }
 }
+function canAutoSpeakChatMessage(message,enabled){
+  return Boolean(enabled&&message&&message.role==="assistant"&&typeof message.content==="string"&&message.content.trim()&&!(Array.isArray(message.files)&&message.files.length));
+}
+
 function setupChat(){
-  const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel");
+  const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel"),autoSpeakToggle=$("chatAutoSpeakToggle");
   if(!select||!form||!input||!send||!messagesNode)return;
   const chatHistory=loadChatHistory();
   let activeConversation=chatHistory.conversations.find(item=>item.id===chatHistory.activeId)||chatHistory.conversations[0]||createChatConversation(chatHistory.model||"");
@@ -1966,6 +1978,56 @@ function setupChat(){
   }
   let activeSpeech=null;
   let speechGeneration=0;
+  let autoSpeechContext=null;
+  let autoSpeakEnabled=Boolean(localSettings.chat_auto_speak);
+
+  function updateAutoSpeakToggle(){
+    if(!autoSpeakToggle)return;
+    autoSpeakToggle.classList.toggle("is-active",autoSpeakEnabled);
+    autoSpeakToggle.setAttribute("aria-pressed",String(autoSpeakEnabled));
+    autoSpeakToggle.setAttribute("aria-label",autoSpeakEnabled?"Desativar fala automática":"Ativar fala automática");
+    autoSpeakToggle.title=autoSpeakEnabled?"Fala automática ligada. As novas respostas serão faladas.":"Fala automática desligada.";
+    const label=autoSpeakToggle.querySelector("[data-auto-speak-label]");
+    if(label)label.textContent=autoSpeakEnabled?"Falar respostas · ligada":"Falar respostas · desligada";
+  }
+
+  // Called synchronously from a user gesture (toggle or Send) to unlock browser audio playback.
+  function unlockAutoSpeechContext(){
+    const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+    if(!AudioContextClass)return Promise.reject(new Error("Este navegador não oferece suporte à reprodução de áudio."));
+    if(!autoSpeechContext||autoSpeechContext.state==="closed")autoSpeechContext=new AudioContextClass();
+    const context=autoSpeechContext;
+    return Promise.resolve(context.resume()).then(()=>context);
+  }
+
+  async function setAutoSpeakEnabled(enabled){
+    if(Boolean(enabled)===autoSpeakEnabled)return;
+    if(!enabled){
+      autoSpeakEnabled=false;
+      saveLocalPreference("chat_auto_speak",false);
+      updateAutoSpeakToggle();
+      stopSpeech();
+      const context=autoSpeechContext;autoSpeechContext=null;
+      if(context&&context.state!=="closed"){try{await context.close();}catch{}}
+      setNotice("Fala automática desligada. As próximas respostas serão apenas em texto.");
+      return;
+    }
+    try{
+      // Resume the audio context while this click still carries user activation.
+      const context=await unlockAutoSpeechContext();
+      if(context.state!=="running")throw new Error("O navegador não autorizou a reprodução de áudio.");
+      autoSpeakEnabled=true;
+      saveLocalPreference("chat_auto_speak",true);
+      updateAutoSpeakToggle();
+      setNotice("Fala automática ligada. As próximas respostas serão narradas pelo runtime de voz local.");
+    }catch(error){
+      autoSpeakEnabled=false;
+      saveLocalPreference("chat_auto_speak",false);
+      updateAutoSpeakToggle();
+      setNotice("Não foi possível ativar a reprodução automática: "+(error.message||"áudio indisponível."));
+    }
+  }
+
   function stopSpeech(){
     speechGeneration++;
     const current=activeSpeech;
@@ -1975,22 +2037,28 @@ function setupChat(){
     try{current.controller.abort();}catch{}
     for(const source of current.nodes){try{source.stop();}catch{}}
     current.nodes.clear();
-    try{current.context.close();}catch{}
+    if(!current.sharedContext){try{current.context.close();}catch{}}
     if(current.button){current.button.disabled=false;current.button.textContent="🔊 Ouvir novamente";current.button.setAttribute("aria-label","Ouvir resposta");}
   }
-  async function playSpeech(message,button){
+
+  async function playSpeech(message,button,options={}){
     if(activeSpeech&&activeSpeech.button===button){stopSpeech();return;}
     stopSpeech();
     const token=++speechGeneration;
     const controller=new AbortController();
     const AudioContextClass=window.AudioContext||window.webkitAudioContext;
     if(!AudioContextClass){button.textContent="Áudio indisponível";return;}
-    const context=new AudioContextClass();
-    const current={token,controller,context,nodes:new Set(),button,stopped:false,completed:false,nextTime:0};
-    activeSpeech=current;
-    button.disabled=false;button.textContent="⏳ Preparando áudio…";
+    let context=null,current=null;
+    const automatic=options.automatic===true;
     try{
+      context=automatic?await (options.contextPromise||unlockAutoSpeechContext()):new AudioContextClass();
+      if(token!==speechGeneration||(automatic&&!autoSpeakEnabled))return;
+      if(!context||context.state==="closed")throw new Error("Contexto de áudio indisponível.");
+      current={token,controller,context,nodes:new Set(),button,stopped:false,completed:false,nextTime:0,sharedContext:automatic};
+      activeSpeech=current;
+      button.disabled=false;button.textContent="⏳ Preparando áudio…";
       await context.resume();
+      if(token!==speechGeneration||current.stopped)return;
       const response=await fetch(CHAT_SPEECH_URL,{
         method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
@@ -1999,7 +2067,7 @@ function setupChat(){
       });
       if(!response.ok){
         let detail={};try{detail=await response.json();}catch{}
-        throw new Error(detail.error==="speech_not_configured"?"Credencial do Kokoro não configurada no Agent.":detail.error==="kokoro_unavailable"?"Servidor Kokoro indisponível.":"Falha ao solicitar áudio ("+response.status+").");
+        throw new Error(detail.error==="speech_not_configured"?"Nenhum runtime de voz está preparado e ativado. Instale uma voz TTS na Loja.":detail.error==="kokoro_unavailable"?"Runtime de voz local indisponível.":"Falha ao solicitar áudio ("+response.status+").");
       }
       if(!response.body||!response.body.getReader)throw new Error("Navegador sem suporte a áudio em fluxo.");
       const reader=response.body.getReader(),decoder=new TextDecoder();
@@ -2028,7 +2096,7 @@ function setupChat(){
         source.onended=()=>{
           current.nodes.delete(source);
           if(current.completed&&!current.nodes.size){
-            try{context.close();}catch{}
+            if(!current.sharedContext){try{context.close();}catch{}}
             if(activeSpeech===current)activeSpeech=null;
           }
         };
@@ -2047,23 +2115,29 @@ function setupChat(){
       }
       pending+=decoder.decode();
       if(pending.trim())consume(pending);
-      if(!receivedAudio)throw new Error("Kokoro não retornou amostras de áudio.");
+      if(!receivedAudio)throw new Error("O runtime de voz não retornou amostras de áudio.");
       current.completed=true;
       button.textContent="🔊 Reproduzir novamente";
       if(!current.nodes.size){
-        try{context.close();}catch{}
+        if(!current.sharedContext){try{context.close();}catch{}}
         if(activeSpeech===current)activeSpeech=null;
       }
     }catch(error){
       if(error.name!=="AbortError"&&token===speechGeneration){
-        for(const source of current.nodes){try{source.stop();}catch{}}
-        current.nodes.clear();
-        try{context.close();}catch{}
+        if(current){
+          for(const source of current.nodes){try{source.stop();}catch{}}
+          current.nodes.clear();
+          if(!current.sharedContext){try{context.close();}catch{}}
+        }else if(context&&!automatic){try{context.close();}catch{}}
         if(activeSpeech===current)activeSpeech=null;
         button.textContent="🔊 Tentar novamente";
         setNotice("Áudio: "+(error.message||"não foi possível reproduzir a resposta."));
       }
     }
+  }
+  if(autoSpeakToggle){
+    updateAutoSpeakToggle();
+    autoSpeakToggle.addEventListener("click",()=>{void setAutoSpeakEnabled(!autoSpeakEnabled);});
   }
   function renderMessages(){
     messagesNode.replaceChildren();
@@ -2205,6 +2279,8 @@ function setupChat(){
       setNotice("Selecione um modelo disponível e verifique se o Ollama está em execução.");return;
     }
     state.model=selected.name;
+    // Unlock the persistent browser audio context during the Send gesture.
+    const speechContextPromise=autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
     state.messages.push({role:"user",content});
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
@@ -2416,6 +2492,12 @@ function setupChat(){
         state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,eval_count:result.eval_count||0,
           activity:[...cognitiveEvents,{label:"Resposta concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)});
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
+        const completedMessage=state.messages[state.messages.length-1];
+        if(canAutoSpeakChatMessage(completedMessage,autoSpeakEnabled)){
+          const speechButtons=messagesNode.querySelectorAll(".chat-message.assistant .chat-speech-button");
+          const speechButton=speechButtons[speechButtons.length-1];
+          if(speechButton)void playSpeech(completedMessage,speechButton,{automatic:true,contextPromise:speechContextPromise});
+        }
         finishCognitivePanel("Resposta concluída",(result.eval_count||0)+" tokens gerados.","done");
         setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
       }
