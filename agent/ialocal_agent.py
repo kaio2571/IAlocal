@@ -3133,6 +3133,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                         "num_ctx": attachment_processor.CONTEXT_WINDOW_TOKENS,
                         "num_predict": attachment_processor.OUTPUT_RESERVE_TOKENS,
                     }
+                    emit({"type": "attachment_context", "context": attachment_context})
                 if is_files:
                     emit({"type": "status", "phase": "preparing", "message": "Validando solicitação e preparando a geração estruturada."})
                     received_chars = 0
