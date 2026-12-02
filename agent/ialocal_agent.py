@@ -41,7 +41,7 @@ import universal_model_catalog
 import self_update
 import settings_store
 
-VERSION = "0.24.1"
+VERSION = "0.25.0"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -1799,6 +1799,24 @@ def allowed_origins() -> set[str]:
     return origins
 
 
+def _stop_voice_runtime() -> None:
+    global _VOICE_RUNTIME_PROCESS
+    with _VOICE_RUNTIME_LOCK:
+        process = _VOICE_RUNTIME_PROCESS
+        _VOICE_RUNTIME_PROCESS = None
+        if process is None or process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+
+
 def _voice_runtime_upstream(ai_root: Path, text: str):
     """Start the selected, validated local TTS runtime on demand and return its stream."""
     global _VOICE_RUNTIME_PROCESS
@@ -1871,7 +1889,7 @@ def _voice_runtime_upstream(ai_root: Path, text: str):
             try:
                 if _VOICE_RUNTIME_PROCESS is not None and _VOICE_RUNTIME_PROCESS.poll() is not None:
                     _VOICE_RUNTIME_PROCESS = None
-                log_path = ai_root / "Logs" / "voice-runtime.log"
+                log_path = ai_root / "Agents" / "ialocal-agent" / "logs" / "voice-runtime.log"
                 log_path.parent.mkdir(parents=True, exist_ok=True)
                 with log_path.open("ab", buffering=0) as log:
                     _VOICE_RUNTIME_PROCESS = subprocess.Popen(
@@ -2047,6 +2065,13 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, manager.list())
             except Exception as exc:
                 self._json(500, {"error": "media_download_list_failed", "message": type(exc).__name__})
+        elif route == "/v1/models/media/installed":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
+                self._json(200, installer.installed())
+            except Exception as exc:
+                self._json(500, {"error": "voice_inventory_failed", "message": type(exc).__name__})
         elif route.startswith("/v1/models/media/downloads/"):
             job_id = route.rsplit("/", 1)[-1]
             try:
@@ -2081,7 +2106,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
+        if route not in {"/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -2091,7 +2116,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -2177,6 +2202,66 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(503 if error in {"media_downloader_not_installed", "huggingface_connection_failed"} else 409, {"error": error})
             return
 
+        if route == "/v1/models/media/prepare":
+            model_id = payload.get("model_id")
+            if not isinstance(model_id, str):
+                self._json(400, {"error": "invalid_voice_model_id"})
+                return
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                downloader = media_model_manager.MediaDownloadManager(ai_root, Path(__file__).resolve().parent)
+                candidates = []
+                for job_file in downloader.jobs_dir.glob("*.json"):
+                    try:
+                        state = json.loads(job_file.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        continue
+                    if state.get("category") == "tts" and state.get("model_id") == model_id:
+                        candidates.append((job_file.stat().st_mtime, job_file))
+                if not candidates:
+                    raise FileNotFoundError("voice_model_not_installed")
+                _mtime, state_path = max(candidates, key=lambda item: item[0])
+                installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
+                result = installer.start_prepare(state_path)
+                self._json(202 if result.get("status") == "preparing" else 200, result)
+            except KeyError:
+                self._json(404, {"error": "voice_model_not_supported"})
+            except ValueError:
+                self._json(400, {"error": "invalid_voice_model_id"})
+            except FileNotFoundError:
+                self._json(404, {"error": "voice_model_not_installed"})
+            except Exception as exc:
+                self._json(503, {"error": "voice_prepare_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/models/media/uninstall":
+            category, model_id = payload.get("category"), payload.get("model_id")
+            if not isinstance(category, str) or not isinstance(model_id, str):
+                self._json(400, {"error": "invalid_media_uninstall_request"})
+                return
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                active_path = ai_root / "Executors" / "TTS" / "active.json"
+                active_id = ""
+                try:
+                    active_id = json.loads(active_path.read_text(encoding="utf-8")).get("model_id", "")
+                except (OSError, ValueError, AttributeError):
+                    pass
+                installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
+                result = installer.uninstall(category, model_id)
+                if active_id == model_id:
+                    _stop_voice_runtime()
+                self._json(200, result)
+            except KeyError:
+                self._json(404, {"error": "voice_model_not_supported"})
+            except FileNotFoundError:
+                self._json(404, {"error": "voice_model_not_installed"})
+            except (OSError, ValueError):
+                self._json(409, {"error": "voice_model_uninstall_rejected"})
+            except Exception as exc:
+                self._json(500, {"error": "voice_model_uninstall_failed", "message": type(exc).__name__})
+            return
+
         if route == "/v1/models/media/cancel":
             job_id = payload.get("job_id")
             if not isinstance(job_id, str):
@@ -2203,6 +2288,37 @@ class AgentHandler(BaseHTTPRequestHandler):
             if voice_id not in {"pf_dora", "pm_alex", "pm_santa"}:
                 self._json(400, {"error": "invalid_voice"})
                 return
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            active_voice = ai_root / "Executors" / "TTS" / "active.json"
+            if active_voice.is_file() and not active_voice.is_symlink():
+                try:
+                    upstream = _voice_runtime_upstream(ai_root, text.strip())
+                except RuntimeError as exc:
+                    self._json(503, {"error": str(exc) if str(exc) in {
+                        "speech_not_configured", "speech_configuration_invalid",
+                        "speech_credentials_unavailable", "voice_runtime_start_failed",
+                        "voice_runtime_unavailable", "voice_runtime_rejected_request",
+                    } else "voice_runtime_unavailable"})
+                    return
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self._cors_headers()
+                    self.end_headers()
+                    while True:
+                        chunk = upstream.read(16384)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    return
+                finally:
+                    upstream.close()
+                return
+
             secret_file = os.environ.get("IALOCAL_KOKORO_CLIENT_FILE", "").strip()
             if not secret_file:
                 self._json(503, {"error": "speech_not_configured"})
