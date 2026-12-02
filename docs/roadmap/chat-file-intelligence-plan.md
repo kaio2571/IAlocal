@@ -90,3 +90,20 @@ Uma fase só é concluída quando:
 3. falhas e limitações aparecem no relatório;
 4. documentação acompanha o comportamento real;
 5. nenhum teste de regressão crítico foi removido ou enfraquecido.
+
+## Estado de execução — 2026-12-02
+
+### FI-02 — núcleo de armazenamento
+
+**Implementação parcial**
+
+Incluído em `agent/attachment_store.py`:
+- validação estrita de Base64 e UTF-8 e allowlist textual;
+- 8 MiB por arquivo, 10 anexos por conversa e retenção padrão de 7 dias;
+- IDs aleatórios sem uso de nomes fornecidos pelo cliente como caminhos;
+- manifesto com SHA-256, proveniência, estado de extração e rótulo de confiança;
+- permissões privadas, proteção contra symlinks, verificação de integridade, exclusão e expiração.
+
+**Testes focados:** 20 testes unitários passaram localmente. O workflow foi atualizado para compilar o módulo e a instalação do Agent foi atualizada para distribuí-lo. A validação CI do novo commit ainda está pendente.
+
+**Gate FI-02 ainda aberto:** falta integrar as rotas HTTP dedicadas com limite de corpo isolado, validar o contrato ponta a ponta e executar regressão completa. O composer não oferece anexos nesta entrega; não declarar upload funcional.
