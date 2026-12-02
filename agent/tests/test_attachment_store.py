@@ -160,6 +160,21 @@ class AttachmentStoreTests(unittest.TestCase):
         self.assertEqual(store.prune_expired(), 1)
         self.assertFalse((self.root / manifest["attachment_id"]).exists())
 
+    def test_expired_attachment_is_removed_and_rejected_on_access(self):
+        store = AttachmentStore(self.root, retention_seconds=0)
+        manifest = store.ingest_base64(
+            conversation_id="conversation-001",
+            filename="expired.txt",
+            content_base64=encode(b"expires immediately"),
+        )
+        with self.assertRaises(AttachmentStoreError) as error:
+            store.get_manifest(
+                attachment_id=manifest["attachment_id"],
+                conversation_id="conversation-001",
+            )
+        self.assertEqual(error.exception.code, "attachment_expired")
+        self.assertFalse((self.root / manifest["attachment_id"]).exists())
+
     def test_rejects_invalid_attachment_id(self):
         with self.assertRaises(AttachmentStoreError) as error:
             self.store.get_manifest(attachment_id="../outside", conversation_id="conversation-001")
