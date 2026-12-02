@@ -1340,7 +1340,7 @@ class HttpSecurityTests(unittest.TestCase):
         status, _, body = self.request(
             "POST", "/v1/chat/uploads/init", headers,
             {"conversation_id": "conversation-binary-limit-001", "filename": "large.txt",
-             "size_bytes": attachment_uploads.MAX_UPLOAD_BYTES + 1},
+             "size_bytes": agent.attachment_uploads.MAX_UPLOAD_BYTES + 1},
         )
         self.assertEqual(status, 413)
         self.assertEqual(json.loads(body)["error"], "file_too_large")
