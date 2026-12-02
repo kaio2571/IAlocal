@@ -205,7 +205,7 @@ python3 -c 'import ast,re,sys; source=open(sys.argv[1],encoding="utf-8").read();
 chmod 0644 "$TMP_AGENT"
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/dependency_manager.py" -o "$STAGING_DIR/dependency_manager.py"
 python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$STAGING_DIR/dependency_manager.py"
-for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py media_model_manager.py voice_install_manager.py voice_runtime_server.py voice_piper_optimizer.py universal_model_catalog.py self_update.py settings_store.py attachment_store.py; do
+for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py media_model_manager.py voice_install_manager.py voice_runtime_server.py voice_piper_optimizer.py universal_model_catalog.py self_update.py settings_store.py attachment_store.py attachment_processor.py; do
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$module" -o "$STAGING_DIR/$module"
   python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$STAGING_DIR/$module"
 done
