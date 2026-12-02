@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import math
 import statistics
+import struct
 import tempfile
 import time
 import wave
@@ -58,6 +60,51 @@ def _synthesize(voice: Any, text: str, output: Path) -> tuple[float, float, int]
     return elapsed, frames / rate, rate
 
 
+def _read_pcm(path: Path) -> tuple[int, list[int]]:
+    with wave.open(str(path), "rb") as wav_file:
+        if wav_file.getnchannels() != 1 or wav_file.getsampwidth() != 2:
+            raise RuntimeError("piper_audio_quality_format_invalid")
+        sample_rate = wav_file.getframerate()
+        raw = wav_file.readframes(wav_file.getnframes())
+    if sample_rate < 8000 or len(raw) < 2 or len(raw) % 2:
+        raise RuntimeError("piper_audio_quality_data_invalid")
+    return sample_rate, [sample[0] for sample in struct.iter_unpack("<h", raw)]
+
+
+def compare_audio(reference: tuple[int, list[int]], candidate: tuple[int, list[int]]) -> dict[str, Any]:
+    """Conservative numerical regression gate; this is not a perceptual MOS score."""
+    reference_rate, reference_samples = reference
+    candidate_rate, candidate_samples = candidate
+    if reference_rate != candidate_rate or len(reference_samples) < 2 or len(candidate_samples) < 2:
+        return {"passed": False, "reason": "sample_rate_or_sample_count_mismatch"}
+    count = min(len(reference_samples), len(candidate_samples))
+    left = reference_samples[:count]
+    right = candidate_samples[:count]
+    left_mean = sum(left) / count
+    right_mean = sum(right) / count
+    left_centered = [value - left_mean for value in left]
+    right_centered = [value - right_mean for value in right]
+    left_energy = sum(value * value for value in left_centered)
+    right_energy = sum(value * value for value in right_centered)
+    if left_energy <= 0 or right_energy <= 0:
+        return {"passed": False, "reason": "silent_or_degenerate_audio"}
+    cross = sum(a * b for a, b in zip(left_centered, right_centered))
+    correlation = cross / math.sqrt(left_energy * right_energy)
+    reference_rms = math.sqrt(sum(value * value for value in left) / count)
+    error_rms = math.sqrt(sum((a - b) ** 2 for a, b in zip(left, right)) / count)
+    snr_db = None if error_rms == 0 else 20 * math.log10(max(reference_rms, 1e-12) / error_rms)
+    passed = correlation >= 0.999 and (snr_db is None or snr_db >= 40.0)
+    return {
+        "sample_rate_hz": reference_rate,
+        "compared_samples": count,
+        "correlation": round(correlation, 8),
+        "snr_db": None if snr_db is None else round(snr_db, 3),
+        "passed": passed,
+        "thresholds": {"correlation_min": 0.999, "snr_db_min": 40.0},
+        "scope": "numerical_waveform_similarity_not_perceptual_quality",
+    }
+
+
 def _benchmark(model: Path, text: str, repeats: int) -> dict[str, Any]:
     from piper import PiperVoice
 
@@ -75,6 +122,7 @@ def _benchmark(model: Path, text: str, repeats: int) -> dict[str, Any]:
             timings.append(elapsed * 1000)
             durations.append(duration)
             sample_rate = rate
+        audio = _read_pcm(output)
     median_ms = statistics.median(timings)
     median_audio_seconds = statistics.median(durations)
     return {
@@ -85,6 +133,7 @@ def _benchmark(model: Path, text: str, repeats: int) -> dict[str, Any]:
         "real_time_factor": round((median_ms / 1000) / median_audio_seconds, 5),
         "sample_rate_hz": sample_rate,
         "samples_ms": [round(value, 3) for value in timings],
+        "_audio": audio,
     }
 
 
@@ -92,6 +141,7 @@ def benchmark(original: Path, optimized: Path, repeats: int) -> dict[str, Any]:
     text = "Olá. Esta é uma verificação local de geração de voz em português brasileiro."
     baseline = _benchmark(original, text, repeats)
     candidate = _benchmark(optimized, text, repeats)
+    audio_gate = compare_audio(baseline.pop("_audio"), candidate.pop("_audio"))
     duration_delta = abs(
         candidate["median_audio_seconds"] - baseline["median_audio_seconds"]
     ) / max(baseline["median_audio_seconds"], 1e-9)
@@ -100,15 +150,17 @@ def benchmark(original: Path, optimized: Path, repeats: int) -> dict[str, Any]:
         / max(baseline["median_synthesis_ms"], 1e-9)
     ) * 100
     return {
-        "method": "same text, same CPUExecutionProvider, warm model, median wall time",
+        "method": "same text, same CPUExecutionProvider, warm model, five wall-time repetitions, last-run PCM comparison",
         "runs_per_variant": repeats,
         "baseline": baseline,
         "optimized": candidate,
         "speedup_percent": round(speedup, 2),
         "audio_duration_delta_percent": round(duration_delta * 100, 2),
-        "quality_gate": "format-and-duration-smoke-only",
-        "promote_optimized": speedup >= 5.0 and duration_delta <= 0.05,
-        "promotion_rule": ">=5% lower median synthesis time and <=5% duration delta",
+        "audio_similarity": audio_gate,
+        "quality_gate": "numerical-waveform-similarity-not-perceptual-MOS",
+        "promote_optimized": speedup >= 5.0 and duration_delta <= 0.05 and audio_gate["passed"],
+        "promotion_rule": ">=5% lower median synthesis time, <=5% duration delta, correlation >=0.999 and SNR >=40 dB (or exact PCM)",
+        "limitations": ["One deterministic Portuguese sample", "Numerical similarity does not replace human listening or perceptual MOS evaluation"],
     }
 
 
