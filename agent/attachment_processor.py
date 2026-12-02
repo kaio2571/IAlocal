@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import io
 import json
-import math
 from typing import Any
 
 import attachment_store
@@ -14,6 +13,11 @@ CONTEXT_WINDOW_TOKENS = 4096
 OUTPUT_RESERVE_TOKENS = 768
 INSTRUCTION_MARGIN_TOKENS = 256
 TOKEN_ESTIMATOR_ID = "utf8_bytes_x_2_over_3_v1"
+MAX_JSON_DEPTH = 64
+MAX_JSON_SEPARATORS = 20_000
+MAX_CSV_ROWS = 100_000
+MAX_CSV_CELLS = 100_000
+MAX_CSV_FIELD_CHARS = 1_048_576
 SUPPORTED_PROCESSOR_EXTENSIONS = set(attachment_store.ALLOWED_EXTENSIONS)
 
 
@@ -29,6 +33,78 @@ def _estimate_tokens(text: str) -> int:
     return (size * 2 + 2) // 3
 
 
+def _validate_json_complexity(text: str) -> None:
+    depth = 0
+    separators = 0
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > MAX_JSON_DEPTH:
+                raise AttachmentProcessingError("attachment_json_complexity_limit")
+        elif char in "]}":
+            depth = max(0, depth - 1)
+        elif char in ",:":
+            separators += 1
+            if separators > MAX_JSON_SEPARATORS:
+                raise AttachmentProcessingError("attachment_json_complexity_limit")
+
+
+def _validate_csv_complexity(text: str) -> None:
+    rows = 0
+    cells = 1
+    field_chars = 0
+    in_quotes = False
+    at_field_start = True
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if in_quotes:
+            if char == '"':
+                if index + 1 < len(text) and text[index + 1] == '"':
+                    field_chars += 1
+                    index += 2
+                    continue
+                in_quotes = False
+            else:
+                field_chars += 1
+        elif char == '"' and at_field_start:
+            in_quotes = True
+            at_field_start = False
+        elif char == ",":
+            cells += 1
+            field_chars = 0
+            at_field_start = True
+            if cells > MAX_CSV_CELLS:
+                raise AttachmentProcessingError("attachment_csv_complexity_limit")
+        elif char in "\r\n":
+            if char == "\r" and index + 1 < len(text) and text[index + 1] == "\n":
+                index += 1
+            rows += 1
+            cells += 1
+            field_chars = 0
+            at_field_start = True
+            if rows > MAX_CSV_ROWS or cells > MAX_CSV_CELLS:
+                raise AttachmentProcessingError("attachment_csv_complexity_limit")
+        else:
+            field_chars += 1
+            at_field_start = False
+        if field_chars > MAX_CSV_FIELD_CHARS:
+            raise AttachmentProcessingError("attachment_csv_complexity_limit")
+        index += 1
+
+
 def _extract_text(filename: str, raw: bytes) -> tuple[str, str]:
     extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if "." + extension not in SUPPORTED_PROCESSOR_EXTENSIONS:
@@ -41,19 +117,19 @@ def _extract_text(filename: str, raw: bytes) -> tuple[str, str]:
         raise AttachmentProcessingError("attachment_binary_content_not_supported")
 
     if extension == "json":
+        _validate_json_complexity(text)
         try:
             json.loads(text, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
         except (ValueError, json.JSONDecodeError, RecursionError):
             raise AttachmentProcessingError("attachment_invalid_json") from None
         processor = "stdlib-json"
     elif extension == "csv":
+        _validate_csv_complexity(text)
         try:
             reader = csv.reader(io.StringIO(text, newline=""), strict=True)
             rows = 0
             for _row in reader:
                 rows += 1
-                if rows > 100_000:
-                    raise AttachmentProcessingError("attachment_csv_row_limit")
         except (csv.Error, UnicodeError):
             raise AttachmentProcessingError("attachment_invalid_csv") from None
         processor = "stdlib-csv"
