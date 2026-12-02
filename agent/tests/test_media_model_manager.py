@@ -484,6 +484,58 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             self.assertEqual(len(result["history"]), 1)
             self.assertEqual(result["history"][0]["job_id"], "2" * 32)
 
+    def test_worker_rejects_symlinked_source_subdirectory_before_snapshot_download(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            destination = root / "Models" / "Downloads" / "Image" / "bundle"
+            outside = root / "outside"
+            destination.mkdir(parents=True)
+            outside.mkdir()
+            try:
+                (destination / "vae").symlink_to(outside, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlinks are unavailable")
+            state_path = root / "job.json"
+            media._write_json(state_path, {
+                "job_id": "c" * 32, "status": "running", "target": str(destination),
+                "storage_root": str(root),
+                "download_plan": [{
+                    "repo_id": "models/vae", "revision": "pinned",
+                    "allow_patterns": ["vae.safetensors"], "target_subdir": "vae",
+                    "total_bytes": 7, "files": [{"path": "vae.safetensors", "size_bytes": 7}],
+                }],
+            })
+            snapshot = mock.Mock()
+            fake_hub = SimpleNamespace(snapshot_download=snapshot)
+            with mock.patch.dict(sys.modules, {"huggingface_hub": fake_hub}):
+                result = media._worker_download("models/vae", "pinned", destination, state_path)
+            self.assertEqual(result, 1)
+            snapshot.assert_not_called()
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state["status"], "failed")
+            self.assertEqual(state["error"], "media_download_storage_unsafe")
+            self.assertEqual(list(outside.iterdir()), [])
+
+    def test_corrupt_active_progress_keeps_a_conservative_disk_reservation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            manager.jobs_dir.mkdir(parents=True)
+            active_id = "b" * 32
+            media._write_json(manager._state_path(active_id), {
+                "job_id": active_id, "category": "image", "model_id": "dreamshaper-8-lcm",
+                "status": "running", "pid": 12345,
+                "total_bytes": "corrupt", "downloaded_bytes": "corrupt",
+            })
+            with mock.patch.object(manager, "_inspect", return_value={
+                "ok": True, "revision": "pinned-revision", "total_bytes": 1,
+                "file_count": 1, "files": [{"path": "model.safetensors", "size_bytes": 1}],
+            }), mock.patch.object(media, "_process_alive", return_value=True), \
+                 mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=media.DISK_RESERVE_BYTES + 1)):
+                with self.assertRaisesRegex(OSError, "insufficient_disk_space"):
+                    manager.start("image", "flux-1-schnell")
+            self.assertEqual(len(list(manager.jobs_dir.glob("*.json"))), 1)
+
     def test_downloader_missing_is_reported_without_falling_back_to_system_python(self):
         with tempfile.TemporaryDirectory() as temporary:
             manager = media.MediaDownloadManager(Path(temporary) / "AI", Path(__file__).resolve().parents[1])
