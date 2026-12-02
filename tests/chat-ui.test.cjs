@@ -15,6 +15,22 @@ assert.match(app, /mic: '<rect x="9" y="2" width="6" height="12" rx="3"/, "the m
 assert.match(app, /paperclip: '<path d=/, "the attachment icon must be bundled locally");
 assert.match(app, /function renderChatAttachments\(\)/);
 assert.match(app, /deleteConversationAttachments\(conversation\)/);
+const attachmentDeleteStart = app.indexOf("async function deleteConversationAttachments");
+const attachmentDeleteEnd = app.indexOf("\\n  function updateConversationHeading", attachmentDeleteStart);
+const attachmentDeleteSource = app.slice(attachmentDeleteStart, attachmentDeleteEnd);
+assert.match(attachmentDeleteSource, /if\(!response\.ok\)/, "attachment deletion must reject non-2xx responses");
+assert.match(attachmentDeleteSource, /deleted_attachment_ids/, "attachment deletion must validate confirmed IDs");
+assert.match(attachmentDeleteSource, /already_absent_attachment_ids/, "idempotent absence must count as confirmed deletion");
+assert.match(attachmentDeleteSource, /return false;/, "attachment deletion failures must propagate to the history handler");
+const historyDeleteStart = app.indexOf('remove.addEventListener("click",async event=>');
+const historyDeleteEnd = app.indexOf("row.append(open,remove)", historyDeleteStart);
+const historyDeleteSource = app.slice(historyDeleteStart, historyDeleteEnd);
+assert.match(historyDeleteSource, /await deleteConversationAttachments\(conversation\)/);
+assert.match(historyDeleteSource, /if\(!attachmentsDeleted\)/);
+assert.ok(
+  historyDeleteSource.indexOf("if(!attachmentsDeleted)") < historyDeleteSource.indexOf("chatHistory.conversations=chatHistory.conversations.filter"),
+  "local history must not be deleted before the Agent confirms attachment cleanup"
+);
 assert.match(app, /function scrollChatToLatest\(force=false\)/);
 assert.match(app, /followLatestDuringGeneration=\(window\.scrollY\+window\.innerHeight\)>=documentHeight-180/);
 assert.match(app, /generationActive=true;followLatestDuringGeneration=true;scrollChatToLatest\(true\)/);
