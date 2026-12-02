@@ -254,6 +254,113 @@ def _disk_info() -> list[dict[str, Any]]:
     return disks
 
 
+def _storage_mount_roots(disks: list[dict[str, Any]] | None = None) -> list[tuple[Path, dict[str, Any]]]:
+    """Return mounted block-device roots only; never infer arbitrary filesystem paths."""
+    roots: list[tuple[Path, dict[str, Any]]] = []
+    seen: set[Path] = set()
+    for disk in disks if disks is not None else _disk_info():
+        for partition in disk.get("partitions", []):
+            for mountpoint in partition.get("mountpoints", []):
+                if not isinstance(mountpoint, str) or not mountpoint.startswith("/") or len(mountpoint) > 4096:
+                    continue
+                try:
+                    root = Path(mountpoint).resolve(strict=True)
+                    if root in seen or not root.is_dir():
+                        continue
+                    seen.add(root)
+                    roots.append((root, {"disk_name": disk.get("name", ""),
+                                         "disk_model": disk.get("model", ""),
+                                         "partition_name": partition.get("name", ""),
+                                         "filesystem": partition.get("filesystem", "")}))
+                except (OSError, RuntimeError):
+                    continue
+    return roots
+
+
+def collect_storage_overview() -> dict[str, Any]:
+    """Collect fresh block-device and mounted-volume capacity without traversing directories."""
+    disks = _disk_info()
+    volumes = []
+    for root, metadata in _storage_mount_roots(disks):
+        try:
+            usage = shutil.disk_usage(root)
+            volumes.append({
+                "mountpoint": str(root), "disk_name": metadata["disk_name"],
+                "disk_model": metadata["disk_model"], "partition_name": metadata["partition_name"],
+                "filesystem": metadata["filesystem"], "total_bytes": usage.total,
+                "used_bytes": usage.used, "free_bytes": usage.free,
+                "available_bytes": getattr(usage, "free", 0),
+            })
+        except OSError:
+            continue
+    return {
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "disks": disks, "volumes": volumes, "scope": "local-read-only",
+    }
+
+
+def browse_storage_directory(requested_path: str, limit: int = 250) -> dict[str, Any]:
+    """List metadata under a currently mounted block volume; never follows symlinks or reads file contents."""
+    if not isinstance(requested_path, str) or not requested_path.startswith("/") or len(requested_path) > 4096:
+        raise ValueError("invalid_storage_path")
+    try:
+        requested = Path(requested_path).resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise FileNotFoundError("storage_path_not_found")
+    roots = _storage_mount_roots()
+    allowed_root = next((root for root, _ in roots if requested == root or root in requested.parents), None)
+    if allowed_root is None:
+        raise PermissionError("storage_path_outside_mounted_volume")
+    if not requested.is_dir():
+        raise NotADirectoryError("storage_path_not_directory")
+    try:
+        relative = requested.relative_to(allowed_root)
+        if len(relative.parts) > 64:
+            raise ValueError("storage_path_too_deep")
+        entries = []
+        truncated = False
+        scan_deadline = time.monotonic() + 1.5
+        max_entries = max(1, min(int(limit), 250))
+        with os.scandir(requested) as iterator:
+            for entry in iterator:
+                if len(entries) >= max_entries:
+                    truncated = True
+                    break
+                try:
+                    if entry.is_symlink():
+                        entries.append({"name": entry.name, "kind": "symlink", "size_bytes": 0,
+                                        "size_complete": True, "modified_at": None})
+                        continue
+                    info = entry.stat(follow_symlinks=False)
+                    is_directory = entry.is_dir(follow_symlinks=False)
+                    size = 0 if is_directory else max(0, int(info.st_size))
+                    complete = True
+                    if is_directory:
+                        if time.monotonic() >= scan_deadline:
+                            size, complete = 0, False
+                        else:
+                            size, count = _bounded_directory_size(Path(entry.path), max_files=50000,
+                                                                  max_seconds=1.5, deadline=scan_deadline)
+                            complete = count <= 50000 and time.monotonic() < scan_deadline
+                    entries.append({
+                        "name": entry.name, "kind": "directory" if is_directory else "file",
+                        "size_bytes": size, "size_complete": complete,
+                        "modified_at": dt.datetime.fromtimestamp(info.st_mtime, dt.timezone.utc).isoformat(),
+                    })
+                except (OSError, ValueError):
+                    continue
+        entries.sort(key=lambda item: (item["kind"] != "directory", -item["size_bytes"], item["name"].casefold()))
+        return {
+            "path": str(requested), "root": str(allowed_root), "entries": entries,
+            "truncated": truncated, "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "scope": "local-read-only",
+        }
+    except PermissionError:
+        raise
+    except OSError:
+        raise FileNotFoundError("storage_path_not_found")
+
+
 def _version(binary: str) -> str:
     path = shutil.which(binary)
     if not path:
@@ -1271,10 +1378,10 @@ def uninstall_ollama_model(model_name: str) -> dict[str, Any]:
     }
 
 
-def _bounded_directory_size(root: Path, max_files: int = 12000, max_seconds: float = 0.6) -> tuple[int, int]:
+def _bounded_directory_size(root: Path, max_files: int = 12000, max_seconds: float = 0.6, deadline: float | None = None) -> tuple[int, int]:
     total = 0
     count = 0
-    deadline = time.monotonic() + max_seconds
+    deadline = deadline if deadline is not None else time.monotonic() + max_seconds
     for current, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = [name for name in dirs if name not in {".git", "__pycache__", "node_modules"}]
         for filename in files:
