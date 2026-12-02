@@ -188,7 +188,7 @@ class AttachmentStore:
         timestamp = lambda value: value.isoformat(timespec="seconds").replace("+00:00", "Z")
         manifest = {
             "schema_version": 1, "attachment_id": "", "conversation_id": conversation_id,
-            "original_name": name, "media_type_detected": media_type, "extension": extension,
+            "original_name": name, "media_type_from_extension": media_type, "extension": extension,
             "size_bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(), "status": "accepted",
             "processor_id": "pending", "processor_version": "0", "created_at": timestamp(now),
             "expires_at": timestamp(now + timedelta(seconds=self.retention_seconds)),
