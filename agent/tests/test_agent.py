@@ -1178,6 +1178,46 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertEqual(json.loads(delete_body)["deleted_count"], 1)
             self.assertFalse((stored_root / attachment_id).exists())
 
+    def test_chat_attachment_delete_is_idempotent_for_expired_and_missing_ids(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        conversation_id = "conversation-delete-001"
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}):
+            root = Path(temporary) / "Agents" / "ialocal-agent" / "state" / "attachments"
+            store = agent.attachment_store.AttachmentStore(root)
+            expired = store.ingest_base64(
+                conversation_id=conversation_id, filename="expired.txt",
+                content_base64=base64.b64encode(b"expired").decode("ascii"),
+            )
+            active = store.ingest_base64(
+                conversation_id=conversation_id, filename="active.txt",
+                content_base64=base64.b64encode(b"active").decode("ascii"),
+            )
+            manifest_path = root / expired["attachment_id"] / "manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["expires_at"] = "2000-01-01T00:00:00Z"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            missing_id = "a" * 32
+            status, _, body = self.request(
+                "POST", "/v1/chat/attachments/delete", headers,
+                {"conversation_id": conversation_id,
+                 "attachment_ids": [expired["attachment_id"], missing_id, active["attachment_id"]]},
+            )
+            self.assertEqual(status, 200)
+            result = json.loads(body)
+            self.assertEqual(result["deleted_count"], 1)
+            self.assertEqual(result["already_absent_count"], 2)
+            self.assertFalse((root / expired["attachment_id"]).exists())
+            self.assertFalse((root / active["attachment_id"]).exists())
+
+    def test_chat_attachment_delete_rejects_non_string_ids(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        status, _, body = self.request(
+            "POST", "/v1/chat/attachments/delete", headers,
+            {"conversation_id": "conversation-delete-002", "attachment_ids": [{"id": "not-an-id"}]},
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"], "invalid_attachment_delete_request")
+
     def test_chat_attachment_batch_rolls_back_when_one_file_is_rejected(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
         with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}):
