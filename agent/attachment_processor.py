@@ -114,23 +114,24 @@ def _extract_text(filename: str, raw: bytes) -> tuple[str, str]:
     if "." + extension not in SUPPORTED_PROCESSOR_EXTENSIONS:
         raise AttachmentProcessingError("attachment_processor_not_supported")
     try:
-        text = raw.decode("utf-8-sig", errors="strict")
+        text = raw.decode("utf-8", errors="strict")
     except UnicodeDecodeError:
         raise AttachmentProcessingError("attachment_invalid_encoding") from None
     if "\x00" in text:
         raise AttachmentProcessingError("attachment_binary_content_not_supported")
 
+    validation_text = text[1:] if text.startswith("\ufeff") else text
     if extension == "json":
-        _validate_json_complexity(text)
+        _validate_json_complexity(validation_text)
         try:
-            json.loads(text, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
+            json.loads(validation_text, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
         except (ValueError, json.JSONDecodeError, RecursionError):
             raise AttachmentProcessingError("attachment_invalid_json") from None
         processor = "stdlib-json"
     elif extension == "csv":
-        _validate_csv_complexity(text)
+        _validate_csv_complexity(validation_text)
         try:
-            reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+            reader = csv.reader(io.StringIO(validation_text, newline=""), strict=True)
             rows = 0
             for _row in reader:
                 rows += 1
@@ -166,6 +167,10 @@ def prepare_full_context(
         role, content = message.get("role"), message.get("content")
         if role not in {"system", "user", "assistant"} or not isinstance(content, str) or not content.strip():
             raise AttachmentProcessingError("invalid_chat_messages")
+        try:
+            content.encode("utf-8", errors="strict")
+        except UnicodeEncodeError:
+            raise AttachmentProcessingError("invalid_chat_messages") from None
         normalized.append({"role": role, "content": content})
         if role == "user":
             last_user_index = index
