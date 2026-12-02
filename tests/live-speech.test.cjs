@@ -16,7 +16,7 @@ assert.deepEqual(s.push("A versão 2.5 mantém o comportamento anterior. "),["A 
 assert.deepEqual(s.push("Uma frase sem pontuação no final"),[]);assert.deepEqual(s.flush(),["Uma frase sem pontuação no final"]);
 const bounded=createSpeechSegmenter({minChars:12,maxChars:48}),parts=bounded.push("Palavra ".repeat(16));
 assert.ok(parts.length>=2);assert.ok(parts.every(v=>v.length<=128));
-assert.equal(createSpeechSegmenter().push("Texto com [link](https://example.invalid) e \u0060código\u0060. ").length,1);
+assert.equal(createSpeechSegmenter({minChars:12}).push("Texto com [link](https://example.invalid) e \u0060código\u0060. ").length,1);
 }
 async function progressiveAudio(){
 const ctx=context(),sent=[],events=[];
