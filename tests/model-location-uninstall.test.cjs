@@ -26,7 +26,7 @@ assert.equal(model.artifact_count, 2);
 assert.match(app, /data-remove-source="model-file-location"/);
 assert.match(app, /data-remove-location=/);
 assert.match(app, /location\?\{location\}/, "the selected location must be sent to the Agent");
-assert.match(app, /arquivos de configuração e outros arquivos serão preservados/);
+assert.match(app, /configurações e outros arquivos serão preservados/);
 assert.match(agent, /def uninstall_model_file_location\(/);
 assert.match(agent, /model_location_outside_recognized_roots/);
 assert.match(agent, /model_location_symlink_not_followed/);
