@@ -3814,6 +3814,8 @@ const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("image
 const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),historyRoot=$("mediaDownloadHistory"),historyDetails=$("mediaDownloadHistoryDetails"),historySummary=$("mediaDownloadHistorySummary"),installedRoot=$("mediaInstalledModels"),hardwareSummary=$("mediaHardwareProfile"),downloadsAccordion=$("mediaDownloadsAccordion"),downloadsSummaryCount=$("mediaDownloadSummaryCount");
 const compatibility=window.IAlocalMediaCompatibility;
 if(!targets.tts||!targets.image||!compatibility)return;
+const liveJobs=new Map();
+const latestJobStates=new Map();
 let hardwareProfile=compatibility.normalizeHardware(null);
 let hardwareState="Aguardando leitura do hardware local";
 let hardwareUpdatedAt="";
@@ -3839,8 +3841,6 @@ const cancelUrl="http://127.0.0.1:47653/v1/models/media/cancel";
 const installedUrl="http://127.0.0.1:47653/v1/models/media/installed";
 const prepareUrl="http://127.0.0.1:47653/v1/models/media/prepare";
 const uninstallUrl="http://127.0.0.1:47653/v1/models/media/uninstall";
-const liveJobs=new Map();
-const latestJobStates=new Map();
 function updateDownloadSummary(){
  if(!downloadsSummaryCount)return;
  const jobs=Array.from(liveJobs.values());
