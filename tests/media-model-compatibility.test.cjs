@@ -72,6 +72,36 @@ assert.doesNotMatch(mediaRenderer, /getInventory\(\)/, "media fit must not use s
 assert.match(mediaRenderer, /updateHardwareSummary[\s\S]*?render\(\)/,
   "live hardware updates must re-render the catalog and recalculate compatibility order");
 
+const installPresentationStart = app.indexOf("function getMediaCatalogInstallPresentation(");
+const installPresentationEnd = app.indexOf("\\nfunction setupMediaModelCatalog(", installPresentationStart);
+assert.ok(installPresentationStart >= 0 && installPresentationEnd > installPresentationStart,
+  "catalog install-state presentation helper must exist outside the DOM renderer");
+const getInstallPresentation = new Function(
+  app.slice(installPresentationStart, installPresentationEnd) + "\\nreturn getMediaCatalogInstallPresentation;"
+)();
+assert.deepEqual(getInstallPresentation("tts", "piper-cadu-medium", null, false),
+  {label:"Verificando instalação…", disabled:true, action:"none"});
+assert.deepEqual(getInstallPresentation("tts", "piper-cadu-medium", null, true),
+  {label:"Baixar modelo", disabled:false, action:"download"});
+assert.deepEqual(getInstallPresentation("tts", "piper-cadu-medium", {status:"running"}, true),
+  {label:"Baixando…", disabled:true, action:"none"});
+assert.deepEqual(getInstallPresentation("tts", "piper-cadu-medium", {status:"preparing"}, true),
+  {label:"Preparando…", disabled:true, action:"none"});
+assert.deepEqual(getInstallPresentation("tts", "piper-cadu-medium", {status:"ready",ready:true}, true),
+  {label:"Pronto para usar", disabled:true, action:"none"});
+assert.deepEqual(getInstallPresentation("tts", "piper-cadu-medium", {status:"downloaded_unprepared",can_prepare:true}, true),
+  {label:"Preparar modelo", disabled:false, action:"prepare"});
+assert.deepEqual(getInstallPresentation("tts", "unsupported", {status:"downloaded_unprepared",can_prepare:false}, true),
+  {label:"Baixado · runtime pendente", disabled:true, action:"none"});
+assert.deepEqual(getInstallPresentation("tts", "piper-cadu-medium", {status:"failed"}, true),
+  {label:"Tentar novamente", disabled:false, action:"download"});
+assert.deepEqual(getInstallPresentation("image", "sdxl-turbo", null, false),
+  {label:"Baixar modelo", disabled:false, action:"download"});
+assert.match(mediaRenderer, /const installedMediaModels=new Map\(\)/);
+assert.match(mediaRenderer, /Array\.isArray\(data\.jobs\)/);
+assert.match(mediaRenderer, /getMediaCatalogInstallPresentation\(kind,item\.downloadId/);
+assert.match(agent, /inventory\["jobs"\]\s*=\s*downloads\.get\("jobs",\s*\[\]\)/);
+
 const catalogStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
 const catalogEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", catalogStart);
 const catalogCode = app.slice(catalogStart, catalogEnd).replace("const MEDIA_MODEL_CATALOG=", "return ");
