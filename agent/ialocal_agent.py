@@ -2733,24 +2733,34 @@ class AgentHandler(BaseHTTPRequestHandler):
         if route == "/v1/chat/attachments/delete":
             conversation_id = payload.get("conversation_id")
             attachment_ids = payload.get("attachment_ids")
-            if not isinstance(attachment_ids, list) or not 1 <= len(attachment_ids) <= attachment_store.MAX_ATTACHMENTS_PER_CONVERSATION or len(set(map(str, attachment_ids))) != len(attachment_ids):
+            if (not isinstance(attachment_ids, list) or not 1 <= len(attachment_ids) <= attachment_store.MAX_ATTACHMENTS_PER_CONVERSATION
+                    or any(not isinstance(item, str) or not attachment_store.ATTACHMENT_ID_RE.fullmatch(item) for item in attachment_ids)
+                    or len(set(attachment_ids)) != len(attachment_ids)):
                 self._json(400, {"error": "invalid_attachment_delete_request"})
                 return
             ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
             store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
+            deleted_ids = []
+            already_absent_ids = []
             try:
                 for attachment_id in attachment_ids:
-                    store.get_manifest(attachment_id=attachment_id, conversation_id=conversation_id)
-                for attachment_id in attachment_ids:
-                    store.delete(attachment_id=attachment_id, conversation_id=conversation_id)
+                    try:
+                        store.delete(attachment_id=attachment_id, conversation_id=conversation_id)
+                        deleted_ids.append(attachment_id)
+                    except attachment_store.AttachmentStoreError as exc:
+                        if exc.code in {"attachment_not_found", "attachment_expired"}:
+                            already_absent_ids.append(attachment_id)
+                            continue
+                        raise
             except attachment_store.AttachmentStoreError as exc:
-                status = 410 if exc.code == "attachment_expired" else 404 if exc.code == "attachment_not_found" else 400
+                status = 400 if exc.code in {"invalid_conversation_id", "invalid_attachment_id"} else 500
                 self._json(status, {"error": exc.code})
                 return
             except Exception:
                 self._json(500, {"error": "chat_attachment_delete_failed"})
                 return
-            self._json(200, {"deleted_attachment_ids": attachment_ids, "deleted_count": len(attachment_ids)})
+            self._json(200, {"deleted_attachment_ids": deleted_ids, "already_absent_attachment_ids": already_absent_ids,
+                             "deleted_count": len(deleted_ids), "already_absent_count": len(already_absent_ids)})
             return
 
         if route == "/v1/settings/preferences":
