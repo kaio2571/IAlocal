@@ -2833,7 +2833,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     "huggingface_repo_not_found", "huggingface_connection_failed",
                     "huggingface_metadata_incomplete", "huggingface_inspection_failed",
                     "media_model_size_out_of_policy", "media_download_start_failed", "media_download_concurrency_limit",
-                    "media_download_artifacts_incomplete",
+                    "media_download_artifacts_incomplete", "media_download_storage_unsafe",
                     "voice_runtime_adapter_not_verified", "voice_runtime_adapter_unavailable",
                 }
                 error = str(exc) if str(exc) in allowed else "media_download_start_failed"
