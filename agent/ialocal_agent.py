@@ -37,6 +37,7 @@ import artifact_validator
 import gpu_power
 import model_organization
 import media_model_manager
+import voice_install_manager
 import universal_model_catalog
 import self_update
 import settings_store
