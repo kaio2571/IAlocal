@@ -1,3 +1,4 @@
+import base64
 import http.client
 import io
 import json
@@ -1133,6 +1134,84 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertTrue(result["online"])
         self.assertTrue(result["models"][0]["ready"])
         self.assertEqual(result["models"][0]["name"], "qwen3.5:9b")
+
+    def test_chat_attachment_routes_ingest_metadata_and_delete(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        conversation_id = "conversation-attachments-001"
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}):
+            payload = {
+                "conversation_id": conversation_id,
+                "files": [{
+                    "filename": "notes.md",
+                    "content_base64": base64.b64encode("documento de teste".encode("utf-8")).decode("ascii"),
+                }],
+            }
+            status, response_headers, response_body = self.request("POST", "/v1/chat/attachments/ingest", headers, payload)
+            self.assertEqual(status, 201)
+            self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
+            result = json.loads(response_body)
+            self.assertEqual(result["accepted_count"], 1)
+            manifest = result["attachments"][0]
+            self.assertEqual(manifest["trust"], "untrusted_document_data")
+            attachment_id = manifest["attachment_id"]
+            stored_root = Path(temporary) / "Agents" / "ialocal-agent" / "state" / "attachments"
+            self.assertEqual((stored_root / attachment_id / "source.bin").read_bytes(), "documento de teste".encode("utf-8"))
+
+            status, _, metadata_body = self.request(
+                "GET", f"/v1/chat/attachments/{attachment_id}?conversation_id={conversation_id}", headers
+            )
+            self.assertEqual(status, 200)
+            metadata = json.loads(metadata_body)["attachment"]
+            self.assertEqual(metadata["sha256"], manifest["sha256"])
+            self.assertNotIn("content", metadata)
+
+            status, _, _ = self.request(
+                "GET", f"/v1/chat/attachments/{attachment_id}?conversation_id=other-conversation", headers
+            )
+            self.assertEqual(status, 404)
+
+            status, _, delete_body = self.request(
+                "POST", "/v1/chat/attachments/delete", headers,
+                {"conversation_id": conversation_id, "attachment_ids": [attachment_id]},
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(delete_body)["deleted_count"], 1)
+            self.assertFalse((stored_root / attachment_id).exists())
+
+    def test_chat_attachment_batch_rolls_back_when_one_file_is_rejected(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}):
+            payload = {
+                "conversation_id": "conversation-rollback-001",
+                "files": [
+                    {"filename": "valid.txt", "content_base64": base64.b64encode(b"valid").decode("ascii")},
+                    {"filename": "blocked.pdf", "content_base64": base64.b64encode(b"not-a-pdf").decode("ascii")},
+                ],
+            }
+            status, _, response_body = self.request("POST", "/v1/chat/attachments/ingest", headers, payload)
+            self.assertEqual(status, 400)
+            self.assertEqual(json.loads(response_body)["error"], "file_type_not_allowed")
+            stored_root = Path(temporary) / "Agents" / "ialocal-agent" / "state" / "attachments"
+            self.assertTrue(stored_root.is_dir())
+            self.assertEqual(list(stored_root.iterdir()), [])
+
+    def test_chat_attachment_ingest_rejects_disallowed_origin(self):
+        headers = {"Origin": "https://attacker.invalid", agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        payload = {"conversation_id": "conversation-001", "files": []}
+        status, _, response_body = self.request("POST", "/v1/chat/attachments/ingest", headers, payload)
+        self.assertEqual(status, 403)
+        self.assertIn(b"origin_or_host_not_allowed", response_body)
+
+    def test_attachment_body_limit_is_route_specific(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+                   "Content-Type": "application/json", "Content-Length": str(12 * 1024 * 1024 + 1)}
+        status, _, _ = self.request("POST", "/v1/chat/attachments/ingest", headers, b"{}")
+        self.assertEqual(status, 413)
+
+        chat_headers = dict(headers)
+        chat_headers["Content-Length"] = str(512 * 1024 + 1)
+        status, _, _ = self.request("POST", "/v1/chat", chat_headers, b"{}")
+        self.assertEqual(status, 413)
 
     def test_chat_post_uses_local_ollama_handler(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "Olá"}]}
