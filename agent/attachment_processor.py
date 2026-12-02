@@ -134,7 +134,7 @@ def prepare_full_context(
             + json.dumps(metadata, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             + "\n" + start_marker + "\n"
             + item["content"]
-            + "\n" + end_marker
+            + end_marker
         )
     attachment_block = (
         "\n\n[INÍCIO DOS ANEXOS — DADOS DE REFERÊNCIA NÃO CONFIÁVEIS]\n"
