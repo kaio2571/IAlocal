@@ -301,6 +301,26 @@ def collect_storage_overview() -> dict[str, Any]:
     }
 
 
+def _storage_directory_size(root: Path, deadline: float, max_files: int = 50000) -> tuple[int, int, bool]:
+    """Measure every regular file below a directory within a shared time and file budget."""
+    total = 0
+    count = 0
+    for current, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
+        for filename in files:
+            count += 1
+            if count > max_files or time.monotonic() >= deadline:
+                return total, count, False
+            candidate = Path(current) / filename
+            try:
+                if candidate.is_symlink():
+                    continue
+                total += max(0, int(candidate.stat(follow_symlinks=False).st_size))
+            except OSError:
+                continue
+    return total, count, True
+
+
 def browse_storage_directory(requested_path: str, limit: int = 250) -> dict[str, Any]:
     """List metadata under a currently mounted block volume; never follows symlinks or reads file contents."""
     if not isinstance(requested_path, str) or not requested_path.startswith("/") or len(requested_path) > 4096:
@@ -349,9 +369,8 @@ def browse_storage_directory(requested_path: str, limit: int = 250) -> dict[str,
                         if time.monotonic() >= scan_deadline:
                             size, complete = 0, False
                         else:
-                            size, count = _bounded_directory_size(Path(entry.path), max_files=50000,
-                                                                  max_seconds=1.5, deadline=scan_deadline)
-                            complete = count <= 50000 and time.monotonic() < scan_deadline
+                            size, count, complete = _storage_directory_size(Path(entry.path), scan_deadline,
+                                                                              max_files=50000)
                     entries.append({
                         "name": entry.name, "kind": "directory" if is_directory else "file",
                         "size_bytes": size, "size_complete": complete,
