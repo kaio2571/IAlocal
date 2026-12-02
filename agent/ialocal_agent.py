@@ -3140,9 +3140,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                         return
                     attachment_context_acquired = True
                     conversation_id = payload.get("conversation_id")
-
-                        return
-                    conversation_id = payload.get("conversation_id")
                     ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                     store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
                     messages, attachment_context = attachment_processor.prepare_full_context(
