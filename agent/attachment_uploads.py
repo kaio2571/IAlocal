@@ -177,7 +177,7 @@ class BinaryAttachmentUploadManager:
     def _active_usage(self, conversation_id: str | None = None) -> tuple[int, int, int]:
         count = reserved = global_reserved = 0
         for _upload_id, manifest in self._iter_manifests():
-            if manifest.get("status") != "uploading":
+            if manifest.get("status") not in {"uploading", "finalizing"}:
                 continue
             size = max(0, int(manifest.get("size_bytes") or 0))
             global_reserved += size
@@ -270,7 +270,8 @@ class BinaryAttachmentUploadManager:
             raise UploadError("upload_cleanup_failed", status=507) from None
 
     def status(self, upload_id: Any, *, conversation_id: Any) -> dict[str, Any]:
-        with _lock_for(self.root):
+        session_id = self._session_id(upload_id)
+        with _lock_for(self.root / session_id):
             manifest = self._owned_manifest(upload_id, conversation_id)
             received = manifest.get("received_chunks") or {}
             received_indices = sorted(int(index) for index in received if str(index).isdigit())
