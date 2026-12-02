@@ -3224,14 +3224,21 @@ function makeModelCardNavigable(card,href,label){
 
 function setupModelStore(){
   const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName"),customAccordion=$("modelStoreCustomAccordion");
-  const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),refresh=$("modelStoreRefresh");
+  const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),progressPercent=$("modelPullPercent"),progressTrack=$("modelPullTrack"),downloadCenter=$("storeDownloadCenter"),refresh=$("modelStoreRefresh");
   if(!list||!customForm)return;
   let installed=new Set(),pulling=false,controller=null,pullSupported=false,ollamaOnline=false;
   function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
   function updateProgress(label,percent=null){
+    if(downloadCenter)downloadCenter.hidden=false;
     progress.hidden=false;progressLabel.textContent=label;
-    progressBar.style.width=percent===null?"32%":Math.max(0,Math.min(100,percent))+"%";
-    progressBar.classList.toggle("is-indeterminate",percent===null);
+    const bounded=percent===null?null:Math.max(0,Math.min(100,percent));
+    progressBar.style.width=bounded===null?"32%":bounded+"%";
+    progressBar.classList.toggle("is-indeterminate",bounded===null);
+    if(progressPercent)progressPercent.textContent=bounded===null?"Aguardando dados":bounded.toFixed(1)+"%";
+    if(progressTrack){
+      if(bounded===null){progressTrack.removeAttribute("aria-valuenow");progressTrack.setAttribute("aria-valuetext","Aguardando dados do Ollama");}
+      else{progressTrack.setAttribute("aria-valuenow",String(Math.round(bounded)));progressTrack.removeAttribute("aria-valuetext");}
+    }
   }
   const compatibility=window.IAlocalMediaCompatibility;
   let hardwareProfile=compatibility?compatibility.normalizeHardware(null):null;
@@ -3673,6 +3680,7 @@ function createJobView(data,itemName="",button=null){
 if(!jobsRoot)return null;
 let view=liveJobs.get(data.job_id);
 if(view)return view;
+const center=$("storeDownloadCenter");if(center)center.hidden=false;
 const card=document.createElement("article");card.className="media-download-job";card.dataset.jobId=data.job_id;
 const header=document.createElement("div");header.className="media-download-job-head";
 const title=document.createElement("strong");title.textContent=itemName||data.model||data.model_id||"Modelo";
@@ -3702,6 +3710,7 @@ finally{cancel.disabled=false;cancel.textContent="Cancelar";}
 return view;
 }
 function updateJobView(view,data){
+const center=$("storeDownloadCenter");if(center)center.hidden=false;
 const state=data.status||"running";
 view.state=state;
 const labels={running:"Baixando",preparing:data.stage_label||"Preparando runtime",ready:"Pronto para usar",downloaded_unprepared:"Baixado · não ativado",completed:"Download concluído",failed:"Falha no download",interrupted:"Download interrompido",cancelled:"Download cancelado",downloaded:"Já baixado"};
