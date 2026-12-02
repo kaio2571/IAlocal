@@ -892,7 +892,17 @@ async function removeModel(modelId,source,displayName,button,location=null){
     const fresh=await fetchAgentInventory();
     const payload={mode:"agent",data:fresh,scanned_at:new Date().toISOString()};
     saveInventory(payload);renderCurrentPage(payload);
-    if(notice)notice.textContent=displayName+" foi removido. Inventário atualizado.";
+    if(notice){
+      if(source==="model-file-location"){
+        const count=Number(result.removed_files)||0;
+        const freed=bytes(result.freed_bytes);
+        notice.textContent=displayName+": "+count+" arquivo(s) de modelo removido(s) · "+freed+" liberados. "+
+          (result.directory_removed?"A pasta local ficou vazia e foi removida.":"A pasta foi preservada porque ainda contém configurações ou arquivos não removidos.")+
+          " Inventário atualizado.";
+      }else{
+        notice.textContent=displayName+" foi removido. Inventário atualizado.";
+      }
+    }
   }catch(error){
     if(notice)notice.textContent="Não foi possível remover "+displayName+": "+(error.message||"erro de conexão");
     button.disabled=false;button.textContent="Tentar novamente";
