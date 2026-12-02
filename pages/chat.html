@@ -34,7 +34,8 @@
   </div>
   <form id="chatForm" class="chat-composer">
     <textarea id="chatInput" rows="1" maxlength="131072" placeholder="Escreva sua mensagem…" aria-label="Sua mensagem" disabled></textarea>
-    <div id="chatModelPicker" class="chat-model-picker">
+    <div class="chat-composer-actions">
+      <div id="chatModelPicker" class="chat-model-picker">
       <button id="chatModelPickerButton" class="chat-model-picker-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="chatModelPickerPanel" disabled>
         <span class="chat-model-picker-icon" data-lucide="cpu"></span>
         <span class="chat-model-picker-label"><small>Modelo</small><strong id="chatModelPickerCurrent">Carregando modelos…</strong></span>
@@ -52,8 +53,6 @@
         <div id="chatModelPickerList" class="chat-model-picker-list" role="listbox" aria-label="Modelos instalados"></div>
         <p id="chatModelPickerEmpty" class="chat-model-picker-empty" hidden>Nenhum modelo corresponde à busca.</p>
       </section>
-    </div>
-    <div class="chat-composer-actions">
       <button id="chatThinkToggle" class="chat-think-toggle" type="button" aria-pressed="false" aria-label="Ativar modo Think" title="Ativar modo Think">
         <span class="chat-think-toggle-icon" data-lucide="brain"></span><span>Think</span>
       </button>
