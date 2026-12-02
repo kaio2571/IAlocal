@@ -1189,3 +1189,57 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .store-download-heading .section-meta{white-space:normal;text-align:right}
   .store-ollama-progress{padding:11px}
 }
+
+
+/* Live storage treemap explorer */
+.storage-panel{overflow:hidden}
+.storage-disk-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:10px;margin-bottom:16px}
+.storage-disk-card{display:flex;align-items:center;gap:12px;min-width:0;padding:13px;border:1px solid #303030;border-radius:9px;background:#171717}
+.storage-disk-icon{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;border-radius:8px;background:#292929;color:#c5c5c5}
+.storage-disk-icon svg{width:20px;height:20px}
+.storage-disk-info{display:grid;gap:3px;min-width:0}
+.storage-disk-info strong{font-size:.84rem;color:#e7e7e7}
+.storage-disk-info span,.storage-disk-info small{font-size:.72rem;color:#929292;overflow-wrap:anywhere}
+.storage-volume-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:9px;margin-bottom:18px}
+.storage-volume-button{display:grid;gap:8px;width:100%;min-width:0;padding:12px;border:1px solid #303030;border-radius:9px;background:#111;color:#cfcfcf;text-align:left;cursor:pointer}
+.storage-volume-button:hover,.storage-volume-button.is-active{border-color:#777;background:#1a1a1a}
+.storage-volume-top{display:flex;justify-content:space-between;gap:10px;font-size:.76rem}
+.storage-volume-top strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.storage-volume-track{height:7px;overflow:hidden;border-radius:20px;background:#363636}
+.storage-volume-track span{display:block;height:100%;border-radius:inherit;background:#8b8b8b}
+.storage-volume-meta{font-size:.68rem;color:#929292}
+.storage-browser{padding:15px;border:1px solid #303030;border-radius:10px;background:#0d0d0d}
+.storage-browser-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:13px}
+.storage-browser-heading h3{margin:0 0 7px;font-size:.92rem;color:#e5e5e5}
+.storage-breadcrumb{display:flex;flex-wrap:wrap;align-items:center;gap:5px;color:#777;font-size:.7rem}
+.storage-breadcrumb button{padding:0;border:0;background:none;color:#bdbdbd;font:inherit;cursor:pointer}
+.storage-breadcrumb button:hover{color:#fff;text-decoration:underline}
+.storage-treemap{display:flex;align-items:stretch;gap:3px;width:100%;min-height:210px;overflow:hidden;border:1px solid #383838;border-radius:8px;background:#292929}
+.storage-map-tile{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;min-width:0;min-height:210px;overflow:hidden;padding:9px;border:0;border-radius:3px;color:#f1f1f1;text-align:left}
+.storage-map-tile.is-directory{background:hsl(var(--tile-hue) 42% 29%);cursor:pointer;transition:filter .14s ease}
+.storage-map-tile.is-directory:hover{filter:brightness(1.28)}
+.storage-map-tile.is-file{background:#555}
+.storage-map-tile.is-free{background:#343434;color:#c2c2c2}
+.storage-map-tile.is-unknown{background:#454545;color:#d2d2d2}
+.storage-tile-icon svg{width:19px;height:19px}
+.storage-tile-name{max-width:100%;overflow:hidden;font-size:.72rem;font-weight:650;text-overflow:ellipsis;white-space:nowrap}
+.storage-map-tile small{font-size:.65rem;opacity:.8;white-space:nowrap}
+.storage-status{margin:10px 0;color:#a0a0a0;font-size:.72rem;line-height:1.5}
+.storage-entry-list{display:grid;gap:2px;margin-top:12px}
+.storage-entry-row{display:flex;align-items:center;gap:10px;min-width:0;padding:8px 4px;border-bottom:1px solid #242424}
+.storage-entry-kind{display:grid;place-items:center;width:18px;color:#a9a9a9}
+.storage-entry-kind svg{width:16px;height:16px}
+.storage-entry-name{flex:1;min-width:0;overflow:hidden;color:#dedede;font-size:.75rem;text-overflow:ellipsis;white-space:nowrap}
+.storage-entry-size,.storage-entry-readonly{color:#888;font-size:.68rem;white-space:nowrap}
+.storage-entry-row .text-button{flex:0 0 auto}
+.storage-updated-at{margin:10px 0 0;color:#777;font-size:.66rem;text-align:right}
+@media(max-width:620px){
+  .storage-browser{padding:10px}
+  .storage-browser-heading{align-items:center}
+  .storage-treemap,.storage-map-tile{min-height:170px}
+  .storage-map-tile{padding:6px}
+  .storage-tile-name{font-size:.64rem}
+  .storage-map-tile small{font-size:.58rem}
+  .storage-entry-row{gap:7px}
+  .storage-entry-size{font-size:.62rem}
+}
