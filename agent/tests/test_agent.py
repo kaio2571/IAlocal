@@ -1248,6 +1248,13 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertEqual(status, 200)
             events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
             self.assertEqual(events[-1]["type"], "complete")
+            context_events = [event for event in events if event.get("type") == "attachment_context"]
+            self.assertEqual(len(context_events), 1)
+            context = context_events[0]["context"]
+            self.assertEqual(context["coverage"], "full")
+            self.assertFalse(context["truncated"])
+            self.assertEqual(context["sources"][0]["sha256"], manifest["sha256"])
+            self.assertEqual(context["sources"][0]["locator"]["kind"], "whole_file")
             self.assertEqual(captured["model"], "qwen3.5:9b")
             self.assertIn("Complete source text.", captured["messages"][-1]["content"])
             self.assertIn("DADOS DE REFERÊNCIA NÃO CONFIÁVEIS", captured["messages"][-1]["content"])
