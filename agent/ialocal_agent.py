@@ -43,7 +43,7 @@ import universal_model_catalog
 import self_update
 import settings_store
 
-VERSION = "0.25.5"
+VERSION = "0.25.6"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
