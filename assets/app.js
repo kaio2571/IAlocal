@@ -9,6 +9,7 @@ const LUCIDE_PATHS = {
   "hard-drive": '<path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 00-.212.896V18a2 2 0 002 2h16a2 2 0 002-2v-5.527a2 2 0 00-.212-.896L18.55 5.11A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/>',
   code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
   "message-circle": '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/><path d="M8 22h8"/>',
   "refresh-cw": '<path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.64 9A8 8 0 0 1 19.07 5.93L20 7"/><path d="M4 17l.93 1.07A8 8 0 0 0 18.36 15"/>',
   "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   settings: '<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/>',
@@ -1498,6 +1499,19 @@ function setupChat(){
   const chatHistory=loadChatHistory();
   let activeConversation=chatHistory.conversations.find(item=>item.id===chatHistory.activeId)||chatHistory.conversations[0]||createChatConversation(chatHistory.model||"");
   const state={model:activeConversation.model||chatHistory.model||"",messages:activeConversation.messages.slice(-40)};
+  let generationActive=false;
+  let followLatestDuringGeneration=true;
+  function scrollChatToLatest(force=false){
+    if(!force&&(!generationActive||!followLatestDuringGeneration))return;
+    const documentHeight=Math.max(document.documentElement.scrollHeight,document.body?.scrollHeight||0);
+    window.scrollTo({top:documentHeight,behavior:"auto"});
+    messagesNode.scrollTop=messagesNode.scrollHeight;
+  }
+  window.addEventListener("scroll",()=>{
+    if(!generationActive)return;
+    const documentHeight=Math.max(document.documentElement.scrollHeight,document.body?.scrollHeight||0);
+    followLatestDuringGeneration=(window.scrollY+window.innerHeight)>=documentHeight-180;
+  },{passive:true});
   const historyButton=$("chatHistoryButton"),historyCount=$("chatHistoryCount"),historyView=$("chatHistoryView");
   const historyList=$("chatHistoryList"),historySearch=$("chatHistorySearch"),chatPanel=$("chatPanel"),chatInfo=$("chatInfo");
   function updateConversationHeading(){
@@ -1911,14 +1925,14 @@ function setupChat(){
     summary.append(heading,state);
     const list=document.createElement("ol");list.className="chat-cognitive-steps";
     details.append(summary,list);article.appendChild(details);messagesNode.appendChild(article);cognitivePanel=article;
-    messagesNode.scrollTop=messagesNode.scrollHeight;
+    scrollChatToLatest();
     setCognitiveStatus("Preparando solicitação","Validando a mensagem e selecionando o modelo local.","active");
   }
   function setCognitiveStatus(label,detail="",kind="active"){
     if(!cognitivePanel)return;
     const key=label+"|"+detail;if(key===cognitiveCurrent&&kind==="active")return;
     cognitiveCurrent=key;cognitiveEvents.push({label,detail,kind});cognitiveEvents=cognitiveEvents.slice(-12);
-    renderCognitivePanel();messagesNode.scrollTop=messagesNode.scrollHeight;
+    renderCognitivePanel();scrollChatToLatest();
   }
   function updateCognitiveProgress(label,detail=""){
     if(!cognitivePanel)return;
@@ -1982,7 +1996,7 @@ function setupChat(){
     article.append(meta,bubble);
     messagesNode.appendChild(article);
     thinkingNode=article;
-    messagesNode.scrollTop=messagesNode.scrollHeight;
+    scrollChatToLatest();
   }
   let activeSpeech=null;
   let liveSpeechSession=null;
@@ -2229,7 +2243,7 @@ function setupChat(){
       }
       messagesNode.appendChild(article);
     }
-    messagesNode.scrollTop=messagesNode.scrollHeight;
+    scrollChatToLatest(true);
   }
   async function loadModels(){
     refresh.disabled=true;
@@ -2304,7 +2318,8 @@ function setupChat(){
     state.messages.push({role:"user",content});
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
-    busy=true;generationController=new AbortController();cancelGenerationButton.hidden=false;
+    busy=true;generationActive=true;followLatestDuringGeneration=true;scrollChatToLatest(true);
+    generationController=new AbortController();cancelGenerationButton.hidden=false;
     updateSendState();sendLabel.textContent="Gerando…";
     const fileRequested=isChatFileCreationRequest(content,state.messages);
     beginCognitivePanel();
@@ -2518,7 +2533,7 @@ function setupChat(){
               liveArticle.appendChild(liveThinkingDetails);
             }
             liveThinkingContent.textContent+=(event.content||"");
-            messagesNode.scrollTop=messagesNode.scrollHeight;
+            scrollChatToLatest();
             setCognitiveStatus("Raciocínio do modelo","Ollama está transmitindo metadados do canal de pensamento.","active");
             setThinking(true,"O modelo está elaborando o raciocínio…");
           }
@@ -2533,7 +2548,7 @@ function setupChat(){
             }
             liveBubble.textContent+=event.content||"";
             streamedChars+=String(event.content||"").length;
-            messagesNode.scrollTop=messagesNode.scrollHeight;
+            scrollChatToLatest();
             if(liveSpeech&&event.content){
               await liveSpeech.pushText(event.content);
               if(liveSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
@@ -2571,6 +2586,7 @@ function setupChat(){
       window.clearInterval(progressTimer);
       setThinking(false);
       generationController=null;cancelGenerationButton.hidden=true;
+      generationActive=false;
       busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
     }
   }

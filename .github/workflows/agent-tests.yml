@@ -40,6 +40,8 @@ jobs:
         # Validate the independently loaded catalog branding layer as well.
       - name: Validate catalog brand icon JavaScript
         run: node --check assets/model-brand-icons.js
+      - name: Test chat microphone and stream auto-follow
+        run: node tests/chat-ui.test.cjs
       - name: Test chat math normalization
         run: node tests/chat-math-normalization.test.cjs
       - name: Test chat code artifacts
