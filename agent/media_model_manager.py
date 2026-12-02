@@ -569,7 +569,7 @@ class MediaDownloadManager:
         with _START_LOCK:
             return self._start_unlocked(category, model_id, token)
 
-    def status(self, job_id: str) -> dict[str, Any]:
+    def status(self, job_id: str, *, advance_prepare: bool = True) -> dict[str, Any]:
         path = self._state_path(job_id)
         if not path.is_file():
             raise FileNotFoundError("media_download_not_found")
@@ -632,7 +632,7 @@ class MediaDownloadManager:
                     "activated": False,
                 }
                 _write_json(registry, receipt)
-            if state.get("category") == "tts":
+            if state.get("category") == "tts" and advance_prepare:
                 from voice_install_manager import VoiceInstallManager
                 installer = VoiceInstallManager(self.root, self.agent_dir, MEDIA_MODELS["tts"])
                 state = installer.start_prepare(path)
@@ -663,7 +663,7 @@ class MediaDownloadManager:
             if not JOB_ID_RE.fullmatch(job_id):
                 continue
             try:
-                state = self.status(job_id)
+                state = self.status(job_id, advance_prepare=False)
             except (OSError, ValueError, RuntimeError):
                 continue
             key = (str(state.get("category") or ""), str(state.get("model_id") or job_id))
