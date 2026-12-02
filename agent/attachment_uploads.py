@@ -352,6 +352,10 @@ class BinaryAttachmentUploadManager:
                 "chunk_size": int(manifest["chunk_size"]),
                 "total_chunks": int(manifest["total_chunks"]),
                 "received_chunks": received_indices,
+                "received_chunk_hashes": {
+                    str(index): str(received[str(index)]["sha256"])
+                    for index in received_indices
+                },
                 "received_bytes": int(manifest.get("received_bytes") or 0),
                 "missing_chunks": [
                     index for index in range(int(manifest["total_chunks"]))
