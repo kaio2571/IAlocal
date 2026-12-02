@@ -403,6 +403,29 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             self.assertEqual(result["download_progress"], 40.0)
             self.assertFalse(result["progress_indeterminate"])
 
+    def test_listing_completed_tts_job_does_not_start_runtime_preparation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            manager.jobs_dir.mkdir(parents=True)
+            target = root / "Models" / "Downloads" / "TTS" / "kokoro-82m"
+            target.mkdir(parents=True)
+            (target / "weights.gguf").write_bytes(b"weights")
+            job_id = "f" * 32
+            media._write_json(manager._state_path(job_id), {
+                "job_id": job_id, "category": "tts", "model_id": "kokoro-82m",
+                "model": "Kokoro TTS", "repo_id": "simonfxr/kokoro.cpp-GGUF",
+                "revision": "download-rev", "license": "MIT",
+                "status": "completed", "target": str(target),
+                "completed_at": media._now(),
+            })
+            result = manager.list()
+            self.assertEqual(len(result["history"]), 1)
+            self.assertEqual(result["history"][0]["status"], "completed")
+            self.assertNotIn("prepare_pid", result["history"][0])
+            registry = root / "Models" / "Registry" / "TTS" / "kokoro-82m.json"
+            self.assertTrue(registry.is_file())
+
     def test_removed_model_target_retires_old_ready_job(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "AI"
