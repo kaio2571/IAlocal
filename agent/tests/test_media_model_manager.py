@@ -403,6 +403,22 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             self.assertEqual(result["download_progress"], 40.0)
             self.assertFalse(result["progress_indeterminate"])
 
+    def test_removed_model_target_retires_old_ready_job(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            manager.jobs_dir.mkdir(parents=True)
+            job_id = "e" * 32
+            target = root / "Models" / "Downloads" / "TTS" / "kokoro-82m"
+            media._write_json(manager._state_path(job_id), {
+                "job_id": job_id, "category": "tts", "model_id": "kokoro-82m",
+                "status": "ready", "target": str(target),
+            })
+            result = manager.status(job_id)
+            self.assertEqual(result["status"], "uninstalled")
+            self.assertEqual(result["stage"], "uninstalled")
+            self.assertEqual(json.loads(manager._state_path(job_id).read_text())["status"], "uninstalled")
+
     def test_download_plan_completeness_requires_all_expected_files_and_sizes(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
