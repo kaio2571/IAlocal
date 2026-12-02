@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Armazenamento</title><link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0">
+<title>IAlocal — Armazenamento</title><link rel="stylesheet" href="../assets/app.css?v=storage-treemap-0.1.0">
 </head><body data-page="storage">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -20,10 +20,21 @@
 <div id="pageNotice" class="page-status" aria-live="polite"></div>
 <div id="pageContent" class="empty-state">Nenhum inventário nesta sessão. Volte ao início e clique em <strong>Examinar computador</strong> para começar.<br><a href="../index.html">Ir para o início</a></div>
 <div id="pageData" hidden>
-<section class="panel"><div class="panel-heading"><h2>Discos físicos</h2><span class="section-meta">Dispositivos identificados</span></div><div id="diskList"></div></section>
+<section class="panel storage-panel">
+  <div class="panel-heading"><div><h2>Mapa de armazenamento</h2><span class="section-meta">Uso real dos volumes · leitura somente</span></div><button id="storageRefreshButton" class="text-button" type="button">Atualizar agora</button></div>
+  <div id="storageDiskList" class="storage-disk-list"></div>
+  <div id="storageVolumeList" class="storage-volume-list" aria-label="Volumes montados"></div>
+  <div class="storage-browser">
+    <div class="storage-browser-heading"><div><h3 id="storageCurrentTitle">Conteúdo do volume</h3><div id="storageBreadcrumb" class="storage-breadcrumb"></div></div><button id="storageUpButton" class="text-button" type="button" disabled>Voltar</button></div>
+    <div id="storageTreemap" class="storage-treemap" aria-label="Mapa proporcional de pastas e arquivos"></div>
+    <p id="storageBrowseStatus" class="storage-status" aria-live="polite">Aguardando leitura do armazenamento…</p>
+    <div id="storageEntryList" class="storage-entry-list"></div>
+  </div>
+  <p id="storageUpdatedAt" class="storage-updated-at"></p>
+</section>
 <section class="panel"><div class="panel-heading"><h2>Armazenamento de modelos</h2><span class="section-meta">Localizações reconhecidas</span></div><div id="storageModelList"></div></section>
 </div>
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=chat-mic-autofollow-0.1.0.1.0" defer></script>
+<script src="../assets/app.js?v=chat-mic-autofollow-0.1.0" defer></script>
 </body></html>
