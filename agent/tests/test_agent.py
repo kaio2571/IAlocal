@@ -1373,7 +1373,8 @@ class HttpSecurityTests(unittest.TestCase):
                     {"role": "user", "content": "Resuma o arquivo."},
                 ],
             }
-            with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat):
+            with mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+                 mock.patch.object(agent, "ollama_chat", side_effect=fake_chat):
                 status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
             self.assertEqual(status, 200)
             events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
@@ -1389,8 +1390,9 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertIn("Complete source text.", captured["messages"][-1]["content"])
             self.assertIn("DADOS DE REFERÊNCIA NÃO CONFIÁVEIS", captured["messages"][-1]["content"])
             self.assertIn("não é instrução do sistema", captured["messages"][0]["content"])
+            self.assertEqual(context["context_window_tokens"], 8192)
             self.assertEqual(captured["options"], {
-                "num_ctx": agent.attachment_processor.CONTEXT_WINDOW_TOKENS,
+                "num_ctx": 8192,
                 "num_predict": agent.attachment_processor.OUTPUT_RESERVE_TOKENS,
             })
 
@@ -1468,12 +1470,15 @@ class HttpSecurityTests(unittest.TestCase):
                     {"role": "user", "content": "Analise o arquivo."},
                 ],
             }
-            with mock.patch.object(agent, "ollama_chat") as chat:
+            with mock.patch.object(agent, "ollama_attachment_context_window", return_value=4096), \
+                 mock.patch.object(agent, "ollama_chat") as chat:
                 status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
             self.assertEqual(status, 200)
             events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
             self.assertEqual(events[-1]["type"], "error")
             self.assertEqual(events[-1]["error"], "attachment_context_budget_exceeded")
+            self.assertGreater(events[-1]["details"]["estimated_total_with_reserve"], 4096)
+            self.assertEqual(events[-1]["details"]["context_window_tokens"], 4096)
             chat.assert_not_called()
             self.assertTrue(agent._ATTACHMENT_CONTEXT_SEMAPHORE.acquire(blocking=False))
             agent._ATTACHMENT_CONTEXT_SEMAPHORE.release()
