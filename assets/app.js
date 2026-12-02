@@ -2145,6 +2145,14 @@ function setupChat(){
     updateAutoSpeakToggle();
     autoSpeakToggle.addEventListener("click",()=>{void setAutoSpeakEnabled(!autoSpeakEnabled);});
   }
+  function speakCompletedAssistantMessage(message,contextPromise){
+    if(!canAutoSpeakChatMessage(message,autoSpeakEnabled))return false;
+    const buttons=messagesNode.querySelectorAll(".chat-message.assistant .chat-speech-button");
+    const button=buttons[buttons.length-1];
+    if(!button)return false;
+    void playSpeech({...message,content:getChatSpeechText(message)},button,{automatic:true,contextPromise});
+    return true;
+  }
   function renderMessages(){
     messagesNode.replaceChildren();
     if(!state.messages.length){
@@ -2192,11 +2200,11 @@ function setupChat(){
         article.appendChild(details);
       }
       article.appendChild(bubble);
-      if(item.role==="assistant"&&typeof item.content==="string"&&item.content.trim()&&!(Array.isArray(item.files)&&item.files.length)){
+      if(item.role==="assistant"&&getChatSpeechText(item)){
         const speechButton=document.createElement("button");
         speechButton.type="button";speechButton.className="chat-speech-button";
         speechButton.textContent="🔊 Ouvir";speechButton.setAttribute("aria-label","Ouvir resposta");
-        speechButton.addEventListener("click",()=>playSpeech(item,speechButton));
+        speechButton.addEventListener("click",()=>playSpeech({...item,content:getChatSpeechText(item)},speechButton));
         article.appendChild(speechButton);
       }
       if(item.role==="assistant"&&item.validation){
@@ -2431,6 +2439,8 @@ function setupChat(){
         try{await saveGeneratedFilesToLibrary(files,activeConversation,assistant.generatedAt);}
         catch(error){console.warn("IAlocal: biblioteca local indisponível.",error);}
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
+        const completedMessage=state.messages[state.messages.length-1];
+        speakCompletedAssistantMessage(completedMessage,speechContextPromise);
         const validation=result.validation||{};
         const validationText=validation.status==="failed"?"Validação encontrou erros":validation.status==="passed_with_warnings"?"Validação encontrou pontos de atenção":"Verificações estáticas aprovadas";
         finishCognitivePanel("Geração concluída",files.length+" arquivo(s) · "+validationText+".","done");
@@ -2499,11 +2509,7 @@ function setupChat(){
           activity:[...cognitiveEvents,{label:"Resposta concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)});
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
         const completedMessage=state.messages[state.messages.length-1];
-        if(canAutoSpeakChatMessage(completedMessage,autoSpeakEnabled)){
-          const speechButtons=messagesNode.querySelectorAll(".chat-message.assistant .chat-speech-button");
-          const speechButton=speechButtons[speechButtons.length-1];
-          if(speechButton)void playSpeech({...completedMessage,content:getChatSpeechText(completedMessage)},speechButton,{automatic:true,contextPromise:speechContextPromise});
-        }
+        speakCompletedAssistantMessage(completedMessage,speechContextPromise);
         finishCognitivePanel("Resposta concluída",(result.eval_count||0)+" tokens gerados.","done");
         setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
       }
