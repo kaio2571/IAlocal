@@ -1304,6 +1304,39 @@ class HttpSecurityTests(unittest.TestCase):
                 "num_predict": agent.attachment_processor.OUTPUT_RESERVE_TOKENS,
             })
 
+    def test_chat_stream_rejects_concurrent_attachment_context(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        conversation_id = "chat-0123456789-abcdef01"
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}):
+            store = agent.attachment_store.AttachmentStore(
+                Path(temporary) / "Agents" / "ialocal-agent" / "state" / "attachments"
+            )
+            manifest = store.ingest_base64(
+                conversation_id=conversation_id,
+                filename="notes.txt",
+                content_base64=base64.b64encode(b"documento").decode("ascii"),
+            )
+            payload = {
+                "model": "qwen3.5:9b",
+                "conversation_id": conversation_id,
+                "attachments": [manifest["attachment_id"]],
+                "messages": [
+                    {"role": "system", "content": "Sistema do chat."},
+                    {"role": "user", "content": "Analise o arquivo."},
+                ],
+            }
+            self.assertTrue(agent._ATTACHMENT_CONTEXT_SEMAPHORE.acquire(blocking=False))
+            try:
+                with mock.patch.object(agent, "ollama_chat") as chat:
+                    status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
+                self.assertEqual(status, 200)
+                events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+                self.assertEqual(events[-1]["type"], "error")
+                self.assertEqual(events[-1]["error"], "attachment_processing_busy")
+                chat.assert_not_called()
+            finally:
+                agent._ATTACHMENT_CONTEXT_SEMAPHORE.release()
+
     def test_chat_stream_rejects_attachment_context_that_exceeds_budget(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
         conversation_id = "chat-0123456789-abcdef01"
