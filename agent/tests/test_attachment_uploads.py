@@ -171,8 +171,11 @@ class BinaryAttachmentUploadTests(unittest.TestCase):
         self.assertEqual(error.exception.status, 404)
 
     def test_rejects_file_above_one_hundred_mib_before_reserving_storage(self):
+        manager = attachment_uploads.BinaryAttachmentUploadManager(
+            self.store, disk_reserve_bytes=0
+        )
         with self.assertRaises(attachment_uploads.UploadError) as error:
-            self.manager.init_upload(
+            manager.init_upload(
                 conversation_id=self.conversation_id,
                 filename="large.txt",
                 size_bytes=attachment_uploads.MAX_UPLOAD_BYTES + 1,
