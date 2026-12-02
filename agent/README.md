@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.25.8 oferece suporte a Linux com systemd e Python 3.10+, incluindo inventário hierárquico de discos, partições e pontos de montagem.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.25.9 oferece suporte a Linux com systemd e Python 3.10+, incluindo inventário hierárquico de discos, partições e pontos de montagem.
 
 
 ### Análise integral de anexos e orçamento de contexto
@@ -142,12 +142,19 @@ A primeira ativação exige instalar o Agent 0.22.0 pelo comando de instalação
 - `POST /v1/chat` encaminha mensagens limitadas ao modelo Ollama instalado, sem acessar serviços remotos.
 - `POST /v1/chat/stream` transmite fragmentos reais da resposta do Ollama como NDJSON.
 - `POST /v1/chat/files/stream` transmite o progresso da geração estruturada e entrega os arquivos somente após validação.
-- `POST /v1/chat/attachments/ingest` recebe lotes locais de arquivos textuais em Base64 (até 8 MiB por arquivo; body dedicado até 12 MiB).
-  O Agent armazena o arquivo localmente e só resolve seu conteúdo quando o streaming recebe o ID associado à mesma conversa. O MVP preserva UTF-8/BOM; JSON e CSV passam por validação sintática e limites de complexidade antes da materialização. O Context Planner inclui o documento inteiro apenas quando a estimativa conservadora (incluindo a instrução de segurança) cabe no contexto configurado; caso contrário rejeita sem truncar. O stream informa cobertura, hash, processador e locator. O endpoint de metadados não expõe os bytes.
-  Limites: 8 MiB por arquivo, body de ingestão de 12 MiB, 10 anexos por conversa e retenção padrão de 7 dias. A limpeza de expirados é oportunista durante ingestões e consultas, não um timer periódico.
+- `POST /v1/chat/uploads/init` inicia uma sessão de upload binário retomável para um arquivo textual local.
+- `POST /v1/chat/uploads/{id}/chunks/{index}` recebe um fragmento binário (`application/octet-stream`) de até 4 MiB e exige `X-IAlocal-Chunk-SHA256`. Os fragmentos podem chegar fora de ordem; repetição idêntica é idempotente e conflito de conteúdo é rejeitado.
+- `GET /v1/chat/uploads/{id}?conversation_id=...` retorna fragmentos recebidos/faltantes e o estado da sessão, sem expor os bytes.
+- `POST /v1/chat/uploads/{id}/complete` reconstrói o arquivo em fluxo, verifica cada fragmento e o SHA-256 final, valida UTF-8 e publica o anexo atomicamente. A publicação usa um ID estável para recuperar uma conclusão interrompida sem criar anexos duplicados.
+- `POST /v1/chat/uploads/{id}/cancel` remove uma sessão incompleta pertencente à conversa.
+  Limites do transporte novo: **100 MiB por arquivo**, **250 MiB reservados por conversa**, até 10 anexos por conversa, fragmentos de 4 MiB e expiração de uploads incompletos após 24 horas. O Agent verifica espaço livre e preserva uma reserva operacional no volume.
+- `POST /v1/chat/attachments/ingest` permanece como caminho de compatibilidade Base64 para Agents/clients antigos: até 8 MiB por arquivo e 12 MiB por body. Não é usado para arquivos grandes.
 - `GET /v1/chat/attachments/{id}?conversation_id=...` retorna somente o manifesto e exige a conversa proprietária.
-  Uma única geração com anexos pode executar por vez; requisições concorrentes recebem `attachment_processing_busy` e podem ser reenviadas. Chats sem anexos não usam esse slot.
-- `POST /v1/chat/attachments/delete` exclui anexos pertencentes à conversa informada; IDs ausentes ou expirados são tratados como já removidos, sem revelar se pertencem a outra conversa.
+  O armazenamento preserva o original, SHA-256, proveniência e retenção padrão de 7 dias. A seleção ainda aceita somente as extensões textuais allowlisted e exige UTF-8; PDF, DOCX, XLSX, imagens, áudio, vídeo e binários ainda não são processados por este caminho.
+  O Context Planner tenta Full Context somente após verificar os tamanhos no manifesto e inclui o documento inteiro apenas quando a estimativa conservadora cabe no contexto. Nenhum conteúdo é truncado. **Deep Inspection com checkpoints/offsets e recuperação híbrida para arquivos grandes continuam pendentes**; anexar 100 MiB significa armazenar o arquivo, não colocar 100 MiB no contexto do modelo.
+- `GET /v1/chat/attachments/{id}` exige `conversation_id` e nunca expõe o conteúdo original.
+- Uma única geração com anexos pode executar por vez; requisições concorrentes recebem `attachment_processing_busy`. Chats sem anexos não usam esse slot.
+- `POST /v1/chat/attachments/delete` exclui anexos pertencentes à conversa informada; IDs ausentes/expirados são tratados como já removidos.
 - `OPTIONS` para CORS preflight
 - `POST /v1/models/pull` instala um modelo pelo identificador Ollama validado e transmite o progresso do download.\n- `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
   - Ollama: remove o modelo e blobs que não sejam compartilhados.
