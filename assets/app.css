@@ -168,8 +168,8 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important}}
 
 /* Local chat */
-.chat-panel{display:flex;flex-direction:column;min-height:580px;border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}
-.chat-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 17px;border-bottom:1px solid var(--line-soft);background:#0d0d0d}
+.chat-panel{display:flex;flex-direction:column;min-height:580px;border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:visible}
+.chat-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 17px;border-bottom:1px solid var(--line-soft);border-radius:8px 8px 0 0;background:#0d0d0d}
 .chat-model-control{display:flex;align-items:center;gap:9px;min-width:0}
 .chat-model-control label{color:var(--muted);font-size:.68rem;white-space:nowrap}
 .chat-select{width:min(300px,42vw);min-height:34px;padding:0 10px;border:1px solid #3a3a3a;border-radius:4px;background:#111;color:#eee;font:inherit;font-size:.72rem}
