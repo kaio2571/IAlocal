@@ -696,6 +696,27 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(json.loads(body), expected)
         collect.assert_called_once_with()
 
+    def test_storage_overview_endpoint_returns_fresh_read_only_volume_data(self):
+        expected = {"disks": [], "volumes": [{"mountpoint": "/mnt/test", "total_bytes": 250}],
+                    "scope": "local-read-only"}
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "collect_storage_overview", return_value=expected) as collect:
+            status, _, body = self.request("GET", "/v1/storage/overview", headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        collect.assert_called_once_with()
+
+    def test_storage_browse_endpoint_passes_encoded_path_to_safe_browser(self):
+        expected = {"path": "/mnt/test disk", "entries": [], "scope": "local-read-only"}
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "browse_storage_directory", return_value=expected) as browse:
+            status, _, body = self.request("GET", "/v1/storage/browse?path=%2Fmnt%2Ftest%20disk&limit=50", headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        browse.assert_called_once_with("/mnt/test disk", 50)
+
     def test_hardware_endpoint_rejects_missing_client_header(self):
         status, _, body = self.request("GET", "/v1/hardware", {
             "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
