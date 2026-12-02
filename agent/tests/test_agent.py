@@ -1182,10 +1182,10 @@ class HttpSecurityTests(unittest.TestCase):
             def read(self, limit): return json.dumps({"model_info": model_info}).encode("utf-8")
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
-        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener), \\
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener), \
              mock.patch.object(agent, "_memory_info", return_value={"available_bytes": 16 * 1024**3}):
             self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 16384)
-        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener), \\
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener), \
              mock.patch.object(agent, "_memory_info", return_value={"available_bytes": 3 * 1024**3}):
             self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 8192)
 
