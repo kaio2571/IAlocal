@@ -38,7 +38,9 @@ assert.equal(canAutoSpeak({role:"assistant",content:"Resumo de dois arquivos.",s
 assert.ok(!getChatSpeechText({role:"assistant",content:"",files:[{filename:"index.html"}]}));
 assert.ok(appSource.includes('saveLocalPreference("chat_auto_speak",true)'));
 assert.ok(appSource.includes('saveLocalPreference("chat_auto_speak",false)'));
-assert.ok(appSource.includes('playSpeech({...completedMessage,content:getChatSpeechText(completedMessage)},speechButton,{automatic:true'));
+assert.ok(appSource.includes('playSpeech({...message,content:getChatSpeechText(message)},button,{automatic:true,contextPromise}'));
+assert.ok(appSource.includes('if(item.role==="assistant"&&getChatSpeechText(item))'), "generated-file messages must expose summary playback");
+assert.ok(appSource.includes('speakCompletedAssistantMessage(completedMessage,speechContextPromise)'), "both prose and generated-file replies must use automatic speech");
 
 assert.ok(appSource.includes('activeConversation.title=deriveChatTitle(firstUser.content)'));
 assert.ok(appSource.includes("As conversas anteriores continuam salvas no histórico."));
