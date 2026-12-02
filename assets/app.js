@@ -14,6 +14,8 @@ const LUCIDE_PATHS = {
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   "refresh-cw": '<path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.64 9A8 8 0 0 1 19.07 5.93L20 7"/><path d="M4 17l.93 1.07A8 8 0 0 0 18.36 15"/>',
+  "chevron-up": '<path d="m18 15-6-6-6 6"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>',
   "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   settings: '<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/>',
   "panel-left-close": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
@@ -1883,6 +1885,75 @@ function setupChat(){
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
   let availableModels=[],ollamaOnline=false,agentStreamingReady=false,busy=false,thinkingNode=null;
+  const modelPicker=$("chatModelPicker"),modelPickerButton=$("chatModelPickerButton"),modelPickerPanel=$("chatModelPickerPanel");
+  const modelPickerCurrent=$("chatModelPickerCurrent"),modelPickerList=$("chatModelPickerList");
+  const modelPickerSearch=$("chatModelSearch"),modelPickerCount=$("chatModelPickerCount"),modelPickerEmpty=$("chatModelPickerEmpty");
+  function closeModelPicker({restoreFocus=false}={}){
+    if(!modelPickerPanel||modelPickerPanel.hidden)return;
+    modelPickerPanel.hidden=true;
+    modelPickerButton?.setAttribute("aria-expanded","false");
+    if(restoreFocus)modelPickerButton?.focus();
+  }
+  function openModelPicker(){
+    if(!modelPickerPanel||!modelPickerButton||modelPickerButton.disabled)return;
+    modelPickerPanel.hidden=false;
+    modelPickerButton.setAttribute("aria-expanded","true");
+    if(modelPickerSearch){modelPickerSearch.value="";renderModelPicker();modelPickerSearch.focus();}
+  }
+  function renderModelPicker(){
+    if(!modelPickerList)return;
+    const query=String(modelPickerSearch?.value||"").trim().toLocaleLowerCase("pt-BR");
+    const filtered=availableModels.filter(item=>String(item.name||"").toLocaleLowerCase("pt-BR").includes(query));
+    modelPickerList.replaceChildren();
+    filtered.forEach(item=>{
+      const selected=item.name===select.value;
+      const option=document.createElement("button");
+      option.type="button";
+      option.className="chat-model-option"+(selected?" is-selected":"")+(item.ready?"":" is-unavailable");
+      option.setAttribute("role","option");
+      option.setAttribute("aria-selected",String(selected));
+      option.disabled=!item.ready||busy;
+      const info=document.createElement("span");
+      info.className="chat-model-option-info";
+      const name=document.createElement("strong");
+      name.textContent=item.name||"Modelo sem nome";
+      const detail=document.createElement("small");
+      const metadata=[item.family,Number(item.size_bytes)>0?bytes(item.size_bytes):""].filter(Boolean);
+      detail.textContent=metadata.length?metadata.join(" · "):(item.ready?"Disponível localmente":"Instalado, mas indisponível");
+      info.append(name,detail);
+      const status=document.createElement("span");
+      status.className="chat-model-option-status";
+      status.textContent=selected?"Selecionado":item.ready?"Disponível":"Indisponível";
+      option.append(info,status);
+      option.addEventListener("click",()=>{
+        if(!item.ready||busy)return;
+        select.value=item.name;
+        select.dispatchEvent(new Event("change",{bubbles:true}));
+        closeModelPicker({restoreFocus:true});
+      });
+      modelPickerList.appendChild(option);
+    });
+    if(modelPickerCount)modelPickerCount.textContent=availableModels.length+" modelo(s) local(is)";
+    if(modelPickerEmpty){
+      modelPickerEmpty.textContent=availableModels.length?"Nenhum modelo corresponde à busca.":"Nenhum modelo local encontrado. Atualize a lista ou instale um modelo pela Loja.";
+      modelPickerEmpty.hidden=filtered.length>0&&availableModels.length>0;
+    }
+    if(modelPickerButton)modelPickerButton.disabled=busy;
+    if(modelPickerCurrent){
+      const selected=availableModels.find(item=>item.name===select.value);
+      modelPickerCurrent.textContent=selected?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");
+    }
+  }
+  if(modelPickerButton)modelPickerButton.addEventListener("click",()=>{
+    if(modelPickerPanel?.hidden)openModelPicker();else closeModelPicker();
+  });
+  if(modelPickerSearch)modelPickerSearch.addEventListener("input",renderModelPicker);
+  document.addEventListener("pointerdown",event=>{
+    if(modelPickerPanel&&!modelPickerPanel.hidden&&!modelPicker?.contains(event.target))closeModelPicker();
+  });
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&modelPickerPanel&&!modelPickerPanel.hidden){event.preventDefault();closeModelPicker({restoreFocus:true});}
+  });
   let generationController=null;
   const cancelGenerationButton=document.createElement("button");
   cancelGenerationButton.type="button";
@@ -2179,6 +2250,9 @@ function setupChat(){
     send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||!input.value.trim();
     input.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready;
     select.disabled=busy||availableModels.length===0;
+    if(modelPickerButton)modelPickerButton.disabled=busy;
+    if(modelPickerPanel&&!modelPickerPanel.hidden)renderModelPicker();
+    else if(modelPickerCurrent){const selected=availableModels.find(item=>item.name===select.value);modelPickerCurrent.textContent=selected?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");}
   }
   function setThinking(visible,message){
     if(!visible){
@@ -2509,6 +2583,7 @@ function setupChat(){
         setNotice("Conectado ao Ollama local. As mensagens não passam por serviços externos.");
       }
       saveChatState(state);
+      renderModelPicker();
     }catch(error){
       ollamaOnline=false;availableModels=[];
       select.replaceChildren();
@@ -2517,8 +2592,9 @@ function setupChat(){
       runtime.className="status warn";runtime.textContent="Agente offline";
       setAgentStatus(false,"","","Agente offline");
       setNotice("Não foi possível conectar ao IAlocal Agent. Atualize ou inicie o agente local antes de conversar. ("+(error.message||"erro de conexão")+")");
+      renderModelPicker();
     }finally{
-      refresh.disabled=false;updateSendState();
+      refresh.disabled=false;updateSendState();renderModelPicker();
     }
   }
   async function sendMessage(){
@@ -2811,7 +2887,7 @@ function setupChat(){
   form.addEventListener("submit",event=>{event.preventDefault();sendMessage();});
   input.addEventListener("input",updateSendState);
   input.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();if(!send.disabled)sendMessage();}});
-  select.addEventListener("change",()=>{state.model=select.value;saveChatState(state);updateSendState();});
+  select.addEventListener("change",()=>{state.model=select.value;saveChatState(state);updateSendState();renderModelPicker();});
   refresh.addEventListener("click",loadModels);
   newButton.addEventListener("click",()=>{
     if(busy)return;
