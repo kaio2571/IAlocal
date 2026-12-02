@@ -491,6 +491,48 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
                 manager.start("tts", "kokoro-82m")
 
 
+    def test_preexisting_symlink_in_download_tree_is_rejected_before_inspection(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            outside = Path(temporary) / "outside"
+            outside.mkdir()
+            downloads = root / "Models" / "Downloads"
+            downloads.mkdir(parents=True)
+            try:
+                (downloads / "Image").symlink_to(outside, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlinks are unavailable")
+            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            with mock.patch.object(manager, "_inspect") as inspect, \
+                 mock.patch.object(media.subprocess, "Popen") as popen:
+                with self.assertRaisesRegex(RuntimeError, "media_download_storage_unsafe"):
+                    manager.start("image", "flux-1-schnell")
+            inspect.assert_not_called()
+            popen.assert_not_called()
+            self.assertEqual(list(outside.iterdir()), [])
+
+    def test_preflight_reserves_remaining_bytes_of_active_downloads(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            manager.jobs_dir.mkdir(parents=True)
+            active_id = "a" * 32
+            media._write_json(manager._state_path(active_id), {
+                "job_id": active_id, "category": "image", "model_id": "dreamshaper-8-lcm",
+                "status": "running", "pid": 12345,
+                "total_bytes": 700, "downloaded_bytes": 0,
+            })
+            with mock.patch.object(manager, "_inspect", return_value={
+                "ok": True, "revision": "pinned-revision", "total_bytes": 600,
+                "file_count": 1, "files": [{"path": "model.safetensors", "size_bytes": 600}],
+            }), mock.patch.object(media, "_process_alive", return_value=True), \
+                 mock.patch.object(media.shutil, "disk_usage", return_value=SimpleNamespace(free=1200)), \
+                 mock.patch.object(media, "DISK_RESERVE_BYTES", 100):
+                with self.assertRaisesRegex(OSError, "insufficient_disk_space"):
+                    manager.start("image", "flux-1-schnell")
+            self.assertEqual(len(list(manager.jobs_dir.glob("*.json"))), 1)
+
+
 class VerifiedVoiceAdapterGateTests(unittest.TestCase):
     def test_unverified_tts_adapter_is_rejected_before_downloader_or_hub_access(self):
         with tempfile.TemporaryDirectory() as temporary:
