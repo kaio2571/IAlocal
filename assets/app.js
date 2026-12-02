@@ -3930,7 +3930,7 @@ function setupModelStore(){
     if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(name)||name.includes("..")){
       setNotice("Identificador inválido. Informe um nome de modelo do catálogo Ollama, não uma URL ou caminho.","error");return;
     }
-    pulling=true;controller=new AbortController();render();progress.hidden=false;updateProgress("Preparando instalação de "+name);if(cancelPull){cancelPull.hidden=false;cancelPull.disabled=false;cancelPull.textContent="Cancelar download";}
+    pulling=true;controller=new AbortController();render();progress.hidden=false;if(progressTrack)progressTrack.hidden=false;updateProgress("Preparando instalação de "+name);if(cancelPull){cancelPull.hidden=false;cancelPull.disabled=false;cancelPull.textContent="Cancelar download";}
     setNotice("A instalação acontece no armazenamento configurado pelo Ollama. O download pode ser grande.");
     try{
       const response=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
@@ -3940,19 +3940,19 @@ function setupModelStore(){
         renderOllamaPullProgress(event,(label,percent)=>updateProgress(label,percent));
       });
       installed.add(name);setNotice(name+" instalado com sucesso. O modelo já pode ser selecionado no Chat.","success");
-      updateProgress("Instalação concluída",100);await refreshInstalled();
+      updateProgress("Instalação concluída",null);if(progressTrack)progressTrack.hidden=true;if(progressPercent)progressPercent.textContent="Concluído";await refreshInstalled();
     }catch(error){
       if(error.name==="AbortError"){
         updateProgress("Download interrompido · o Ollama pode retomar os blobs pendentes na próxima tentativa",null);
         setNotice("Download interrompido pelo usuário. O Ollama preserva os blobs já baixados e pode retomá-los na próxima tentativa.","warn");
       }else{
-        progress.hidden=true;
-        setNotice(ollamaPullErrorMessage(error.code||error.message),"error");
+        progress.hidden=error.code==="ollama_model_already_installed";
+        setNotice(ollamaPullErrorMessage(error.code||error.message),error.code==="ollama_model_already_installed"?"warn":"error");
       }
-      if(error.code==="ollama_model_already_installed")await refreshInstalled();
       await refreshInstalled();
     }finally{
       pulling=false;controller=null;
+      if(progressTrack)progressTrack.hidden=false;
       if(cancelPull){cancelPull.hidden=true;cancelPull.disabled=false;cancelPull.textContent="Cancelar download";}
       render();
     }
@@ -4703,6 +4703,7 @@ button.onclick=async()=>{
  button.disabled=true;button.textContent="Baixando…";
  detailPullController=new AbortController();
  if(detailProgress)detailProgress.hidden=false;
+ if(detailTrack)detailTrack.hidden=false;
  if(detailCancel){detailCancel.hidden=false;detailCancel.disabled=false;detailCancel.textContent="Cancelar download";}
  const updateDetailProgress=(label,percent)=>{
   if(detailStatus)detailStatus.textContent=label;
@@ -4717,7 +4718,8 @@ button.onclick=async()=>{
   await consumeOllamaPullStream(response,event=>renderOllamaPullProgress(event,updateDetailProgress));
   button.textContent="Download concluído";button.disabled=true;
   info.textContent="Ollama confirmou o download. O modelo está disponível no runtime local.";
-  updateDetailProgress("Instalação concluída",100);
+  if(detailTrack)detailTrack.hidden=true;
+  if(detailStatus)detailStatus.textContent="Instalação concluída.";
  }catch(error){
   button.disabled=false;button.textContent="Tentar novamente";
   const message=error.name==="AbortError"?"Download interrompido. O Ollama pode retomar os blobs pendentes na próxima tentativa.":ollamaPullErrorMessage(error.code||error.message);
