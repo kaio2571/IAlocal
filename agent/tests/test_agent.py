@@ -213,6 +213,9 @@ class StorageInspectionTests(unittest.TestCase):
             self.assertEqual(entries["readme.txt"]["kind"], "file")
             if "linked-folder" in entries:
                 self.assertEqual(entries["linked-folder"]["kind"], "symlink")
+                with mock.patch.object(agent, "_disk_info", return_value=[disk]):
+                    with self.assertRaises(PermissionError):
+                        agent.browse_storage_directory(str(root / "linked-folder"))
             self.assertEqual(result["root"], temporary)
             import shutil
             shutil.rmtree(outside, ignore_errors=True)
