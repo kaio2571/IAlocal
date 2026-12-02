@@ -3249,7 +3249,7 @@ return rankA-rankB||a.index-b.index;
 
 function setupMediaModelCatalog(){
 const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList")};
-const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),hardwareSummary=$("mediaHardwareProfile"),downloadsAccordion=$("mediaDownloadsAccordion"),downloadsSummaryCount=$("mediaDownloadSummaryCount");
+const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),installedRoot=$("mediaInstalledModels"),hardwareSummary=$("mediaHardwareProfile"),downloadsAccordion=$("mediaDownloadsAccordion"),downloadsSummaryCount=$("mediaDownloadSummaryCount");
 const compatibility=window.IAlocalMediaCompatibility;
 if(!targets.tts||!targets.image||!compatibility)return;
 // All catalogs consume one shared live hardware snapshot; no cached inventory is trusted.
@@ -3272,6 +3272,9 @@ compatibility.startHardwareMonitor();
 const downloadUrl="http://127.0.0.1:47653/v1/models/media/download";
 const jobsUrl="http://127.0.0.1:47653/v1/models/media/downloads";
 const cancelUrl="http://127.0.0.1:47653/v1/models/media/cancel";
+const installedUrl="http://127.0.0.1:47653/v1/models/media/installed";
+const prepareUrl="http://127.0.0.1:47653/v1/models/media/prepare";
+const uninstallUrl="http://127.0.0.1:47653/v1/models/media/uninstall";
 const liveJobs=new Map();
 function updateDownloadSummary(){
 if(!downloadsSummaryCount)return;
@@ -3298,7 +3301,7 @@ media_model_not_supported:"Este item ainda não tem download automático validad
 };
 return messages[code]||("Falha no download: "+String(code||"erro desconhecido"));
 }
-function terminalStatus(status){return ["completed","failed","interrupted","cancelled"].includes(status);}
+function terminalStatus(status){return ["completed","ready","failed","interrupted","cancelled","downloaded_unprepared","downloaded"].includes(status);}
 function createJobView(data,itemName="",button=null){
 if(!jobsRoot)return null;
 let view=liveJobs.get(data.job_id);
@@ -3313,9 +3316,13 @@ const bar=document.createElement("span");track.appendChild(bar);
 const detail=document.createElement("p");detail.className="media-download-job-detail";
 const path=document.createElement("code");path.className="media-download-job-path";
 const cancel=document.createElement("button");cancel.type="button";cancel.className="chat-refresh media-download-cancel";cancel.textContent="Cancelar";
-const actions=document.createElement("div");actions.className="media-download-job-actions";actions.append(path,cancel);
+const prepare=document.createElement("button");prepare.type="button";prepare.className="chat-refresh media-download-cancel";prepare.textContent="Preparar novamente";prepare.hidden=true;
+const uninstall=document.createElement("button");uninstall.type="button";uninstall.className="chat-refresh media-download-cancel";uninstall.textContent="Desinstalar";uninstall.hidden=true;
+const actions=document.createElement("div");actions.className="media-download-job-actions";actions.append(path,cancel,prepare,uninstall);
 card.append(header,track,detail,actions);jobsRoot.prepend(card);
-view={card,status,bar,detail,path,cancel,button,itemName,state:"running"};liveJobs.set(data.job_id,view);
+view={card,status,bar,detail,path,cancel,prepare,uninstall,button,itemName,state:"running"};liveJobs.set(data.job_id,view);
+prepare.addEventListener("click",()=>prepareVoiceModel(data.model_id,view));
+uninstall.addEventListener("click",()=>uninstallVoiceModel(data.model_id,view));
 cancel.addEventListener("click",async()=>{
 cancel.disabled=true;cancel.textContent="Cancelando…";
 try{
@@ -3330,19 +3337,36 @@ return view;
 function updateJobView(view,data){
 const state=data.status||"running";
 view.state=state;
-const labels={running:"Baixando",completed:"Download concluído",failed:"Falha no download",interrupted:"Download interrompido",cancelled:"Download cancelado",downloaded:"Já baixado"};
+const labels={running:"Baixando",preparing:data.stage_label||"Preparando runtime",ready:"Pronto para usar",downloaded_unprepared:"Baixado · não ativado",completed:"Download concluído",failed:"Falha no download",interrupted:"Download interrompido",cancelled:"Download cancelado",downloaded:"Já baixado"};
 view.status.textContent=labels[state]||state;
-view.status.className="media-download-job-status "+(state==="completed"||state==="downloaded"?"success":state==="failed"||state==="interrupted"?"error":"");
+view.status.className="media-download-job-status "+(["ready","completed","downloaded"].includes(state)?"success":["failed","interrupted"].includes(state)?"error":"");
 const done=Number(data.downloaded_bytes)||0,total=Number(data.total_bytes)||0;
-const percent=state==="completed"||state==="downloaded"?100:Number(data.progress)||0;
+const overall=Number(data.overall_progress);
+const percent=state==="ready"||state==="completed"||state==="downloaded"?100:
+state==="preparing"&&Number.isFinite(overall)?overall:Number(data.progress)||0;
 view.bar.style.width=percent?Math.max(0,Math.min(100,percent))+"%":"0%";
-view.bar.classList.toggle("is-indeterminate",state==="running"&&done===0);
-if(total) view.detail.textContent=formatBytes(done)+" / "+formatBytes(total)+" · "+percent.toFixed(1)+"%";
+view.bar.classList.toggle("is-indeterminate",Boolean(data.progress_indeterminate)||(state==="running"&&done===0));
+if(state==="preparing"){
+const stagePercent=Number(data.stage_progress);
+view.detail.textContent=(data.stage_label||"Preparando")+(Number.isFinite(stagePercent)?" · "+stagePercent.toFixed(1)+"%":" · etapa em execução")+(data.stage_message?" · "+data.stage_message:"");
+}else if(state==="ready"){
+const runtime=data.runtime||{};
+const benchmark=runtime.benchmark||data.benchmark||{};
+const speed=runtime.optimization?.benchmark?.speedup_percent??benchmark.candidate_speedup_percent;
+view.detail.textContent="Runtime "+(runtime.engine||"local")+" · backend "+(runtime.backend||"não informado")+(Number.isFinite(Number(speed))?" · ganho medido "+Number(speed).toFixed(1)+"%":"")+". Ativação confirmada.";
+}else if(state==="downloaded_unprepared"){
+view.detail.textContent=data.stage_message||"Modelo baixado, mas permanece inativo. "+(data.preparation_reason||"");
+}else if(total) view.detail.textContent=formatBytes(done)+" / "+formatBytes(total)+" · "+percent.toFixed(1)+"%";
 else view.detail.textContent=labels[state]||state;
 if(data.error)view.detail.textContent=errorMessage(data.error)+(done?" · Parcial preservado para retomada.":"");
 view.path.textContent=data.target||data.path||"";
 view.cancel.hidden=terminalStatus(state)||state==="downloaded";
-if(view.button&&terminalStatus(state)){view.button.disabled=false;view.button.textContent=state==="completed"?"Baixado":state==="cancelled"||state==="interrupted"?"Retomar download":"Tentar novamente";if(state==="completed")view.button.disabled=true;}
+view.prepare.hidden=!(state==="downloaded_unprepared"&&data.can_prepare!==false);
+view.uninstall.hidden=!(data.category==="tts"&&["ready","downloaded_unprepared","downloaded"].includes(state));
+if(view.button&&terminalStatus(state)){
+view.button.disabled=true;
+view.button.textContent=state==="ready"?"Pronto":state==="completed"||state==="downloaded"?"Baixado":state==="downloaded_unprepared"?"Baixado · não ativado":state==="cancelled"||state==="interrupted"?"Retomar download":"Tentar novamente";
+}
 updateDownloadSummary();
 }
 async function pollJob(job,view){
@@ -3356,9 +3380,73 @@ if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
 }catch(error){view.detail.textContent="Não foi possível atualizar o progresso. O processo local pode continuar; recarregue a página para consultar novamente.";return;}
 job=data;updateJobView(view,data);
 }
-if(job.status==="completed"){setDownloadNotice("Download de "+(view.itemName||job.model)+" concluído. Os pesos estão na pasta de downloads; ainda não foram ativados.","success");}
-else if(job.status==="failed"||job.status==="interrupted"){setDownloadNotice(errorMessage(job.error)+" O conteúdo parcial não foi apagado.","warn");}
-else if(job.status==="cancelled"){setDownloadNotice("Download cancelado. Os arquivos parciais foram mantidos para uma possível retomada.","warn");}
+if(job.status==="ready"){
+setDownloadNotice((view.itemName||job.model)+" preparado, benchmark registrado e runtime ativado.","success");
+loadInstalledModels();
+}else if(job.status==="downloaded_unprepared"){
+setDownloadNotice(job.stage_message||"O modelo foi baixado, mas não passou pela preparação. O original foi preservado.","warn");
+loadInstalledModels();
+}else if(job.status==="completed"){
+setDownloadNotice("Download concluído. O modelo foi preservado no staging; ainda não foi ativado por um executor.","success");
+}else if(job.status==="failed"||job.status==="interrupted"){
+setDownloadNotice(errorMessage(job.error)+" O conteúdo parcial não foi apagado.","warn");
+}else if(job.status==="cancelled"){
+setDownloadNotice("Download cancelado. Os arquivos parciais foram mantidos para uma possível retomada.","warn");
+}
+}
+function createSmallStatusButton(label,handler){
+const button=document.createElement("button");button.type="button";button.className="chat-refresh media-installed-action";button.textContent=label;button.addEventListener("click",handler);return button;
+}
+async function prepareVoiceModel(modelId,view=null){
+if(!modelId)return;
+setDownloadNotice("Verificando os arquivos e iniciando a preparação do runtime…");
+try{
+const response=await fetch(prepareUrl,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({model_id:modelId})});
+const data=await response.json();if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+const jobView=view||createJobView(data,data.model||modelId,null);
+if(jobView){updateJobView(jobView,data);if(!terminalStatus(data.status))await pollJob(data,jobView);}
+await loadInstalledModels();
+}catch(error){setDownloadNotice(error.message||"Não foi possível preparar o runtime.","warn");}
+}
+async function uninstallVoiceModel(modelId,view=null){
+if(!modelId)return;
+if(!window.confirm("Desinstalar os pesos e os arquivos próprios deste modelo? Caches compartilhados serão preservados."))return;
+try{
+const response=await fetch(uninstallUrl,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({category:"tts",model_id:modelId})});
+const data=await response.json();if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+if(view){view.card.remove();liveJobs.delete(view.card.dataset.jobId);updateDownloadSummary();}
+setDownloadNotice("Modelo desinstalado. "+(data.removed_runtime?"Runtime exclusivo removido. ":"Runtime compartilhado preservado. ")+"Caches compartilhados mantidos.","success");
+await loadInstalledModels();
+}catch(error){setDownloadNotice(error.message||"Não foi possível desinstalar o modelo.","warn");}
+}
+async function loadInstalledModels(){
+if(!installedRoot)return;
+try{
+const response=await fetch(installedUrl,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
+if(!response.ok)throw new Error("Agent indisponível");
+const data=await response.json(),items=Array.isArray(data.items)?data.items:[];
+installedRoot.replaceChildren();
+if(!items.length){const empty=document.createElement("p");empty.className="media-installed-empty";empty.textContent="Nenhum modelo TTS especializado foi instalado ainda.";installedRoot.appendChild(empty);return;}
+for(const item of items){
+const card=document.createElement("article");card.className="media-installed-item";
+const copy=document.createElement("div");copy.className="media-installed-copy";
+const title=document.createElement("strong");title.textContent=item.name||item.model_id;
+const detail=document.createElement("p");detail.className="media-installed-detail";
+const statusLabels={ready:"Pronto e ativo",downloaded_unprepared:"Baixado · não ativado",downloaded:"Baixado · aguardando preparação",preparing:"Preparando"};
+const status=document.createElement("span");status.className="media-installed-state "+(item.ready?"success":"");status.textContent=statusLabels[item.status]||item.status;
+const optimization=item.optimization||{},benchmark=optimization.benchmark||item.benchmark||{};
+const speed=benchmark.speedup_percent??benchmark.candidate_speedup_percent;
+detail.textContent=[item.backend?"Backend "+item.backend:"",optimization.applied?"Otimização aprovada":optimization.reason==="measured_gain_below_promotion_threshold"?"Mantido original (ganho abaixo do limite)":"",Number.isFinite(Number(speed))?"ganho medido "+Number(speed).toFixed(1)+"%":"",item.preparation_reason||""].filter(Boolean).join(" · ")||"Estado consultado no Agent local.";
+copy.append(title,status,detail);
+const actions=document.createElement("div");actions.className="media-installed-actions";
+if(item.can_prepare){actions.append(createSmallStatusButton("Preparar novamente",()=>prepareVoiceModel(item.model_id)));}
+actions.append(createSmallStatusButton("Desinstalar",()=>uninstallVoiceModel(item.model_id)));
+card.append(copy,actions);installedRoot.appendChild(card);
+}
+}catch{
+installedRoot.replaceChildren();
+const empty=document.createElement("p");empty.className="media-installed-empty";empty.textContent="Conecte o Agent para consultar os modelos instalados.";installedRoot.appendChild(empty);
+}
 }
 async function startDownload(item,category,button){
 if(!item.downloadId||button.disabled)return;
@@ -3384,6 +3472,7 @@ const view=createJobView(data,item.name,button);if(!view)throw new Error("Painel
 updateJobView(view,data);
 setDownloadNotice("Download iniciado. Os arquivos serão gravados na pasta de staging correspondente.","");
 await pollJob(data,view);
+await loadInstalledModels();
 }catch(error){
 button.disabled=false;button.textContent="Tentar novamente";
 setDownloadNotice(error.message||"Não foi possível iniciar o download.","warn");
@@ -3424,6 +3513,7 @@ card.append(identity,specs,fitBox,actions);target.appendChild(card);
 }
 search?.addEventListener("input",render);
 render();
+loadInstalledModels();
 // Hardware polling is shared with the Ollama catalog by IAlocalMediaCompatibility.
 (async()=>{
 try{
