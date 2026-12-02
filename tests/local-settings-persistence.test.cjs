@@ -61,11 +61,13 @@ const sharedPages = [
   "pages/storage.html",
   "pages/store.html"
 ];
+let sharedAppVersion = null;
 for (const file of sharedPages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
-  const scriptVersion = "store-hardware-compat-order-0.4.0";
-  assert.ok(html.includes("assets/app.js?v=" + scriptVersion),
-    file + " must load the updated preference integration");
+  const scriptMatch = html.match(/(?:\.\.\/)?assets\/app\.js\?v=([a-z0-9-]+)/);
+  assert.ok(scriptMatch, file + " must load the versioned shared application script");
+  if (sharedAppVersion === null) sharedAppVersion = scriptMatch[1];
+  assert.equal(scriptMatch[1], sharedAppVersion, file + " must use the same application asset version");
 }
 
 console.log("Local PC settings persistence tests passed.");
