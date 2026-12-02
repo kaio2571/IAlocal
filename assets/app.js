@@ -3942,6 +3942,7 @@ function createJobView(data,itemName="",button=null){
 function updateJobView(view,data){
  const center=$("storeDownloadCenter");if(center)center.hidden=false;
  const state=data.status||"running";
+ if(data.category&&data.model_id)latestJobStates.set(data.category+"::"+data.model_id,data);
  view.state=state;
  view.card.dataset.status=state;
  const labels={running:"Baixando",preparing:data.stage_label||"Preparando runtime",ready:"Pronto para usar",downloaded_unprepared:"Baixado · não ativado",completed:"Download concluído",failed:"Falha no download",interrupted:"Download interrompido",cancelled:"Download cancelado",downloaded:"Já baixado"};
