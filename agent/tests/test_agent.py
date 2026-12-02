@@ -403,6 +403,42 @@ class OllamaModelPullTests(unittest.TestCase):
         self.assertEqual(progress[1]["completed"], 50)
         self.assertEqual(progress[1]["total"], 100)
 
+    def test_pull_resets_progress_when_digest_changes_and_before_verification(self):
+        events = [
+            {"status": "pulling manifest"},
+            {"status": "downloading digest-a", "digest": "sha256:a", "completed": 40, "total": 100},
+            {"status": "downloading digest-a", "digest": "sha256:a", "completed": 80, "total": 100},
+            {"status": "downloading digest-b", "digest": "sha256:b", "completed": 10, "total": 50},
+            {"status": "verifying sha256 digest"},
+            {"status": "success"},
+        ]
+
+        class FakeResponse:
+            def __init__(self, payloads):
+                self.lines = [json.dumps(item).encode("utf-8") + b"\\n" for item in payloads]
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self, limit): return self.lines.pop(0) if self.lines else b""
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse(events)
+        progress = []
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_pull_model("qwen3:4b", progress.append)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(progress[2]["completed"], 80)
+        self.assertEqual(progress[2]["digest"], "sha256:a")
+        self.assertEqual(progress[2]["progress_scope"], "digest")
+        self.assertEqual(progress[3]["completed"], 10)
+        self.assertEqual(progress[3]["total"], 50)
+        self.assertEqual(progress[3]["digest"], "sha256:b")
+        self.assertEqual(progress[4]["completed"], 0)
+        self.assertEqual(progress[4]["total"], 0)
+        self.assertEqual(progress[4]["progress_scope"], "stage")
+        self.assertEqual(progress[5]["completed"], 0)
+        self.assertEqual(progress[5]["total"], 0)
+
     def test_pull_rejects_incomplete_stream(self):
         class FakeResponse:
             def __enter__(self): return self
