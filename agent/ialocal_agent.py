@@ -49,6 +49,7 @@ _OLLAMA_PULL_GUARD = threading.Lock()
 _OLLAMA_PULL_LOCKS: dict[str, threading.Lock] = {}
 _VOICE_RUNTIME_LOCK = threading.Lock()
 _VOICE_RUNTIME_PROCESS: subprocess.Popen[Any] | None = None
+_VOICE_RUNTIME_MODEL_ID = ""
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
 CLIENT_HEADER = "X-IAlocal-Client"
 CLIENT_VALUE = "web-v1"
@@ -1801,10 +1802,11 @@ def allowed_origins() -> set[str]:
 
 
 def _stop_voice_runtime() -> None:
-    global _VOICE_RUNTIME_PROCESS
+    global _VOICE_RUNTIME_PROCESS, _VOICE_RUNTIME_MODEL_ID
     with _VOICE_RUNTIME_LOCK:
         process = _VOICE_RUNTIME_PROCESS
         _VOICE_RUNTIME_PROCESS = None
+        _VOICE_RUNTIME_MODEL_ID = ""
         if process is None or process.poll() is not None:
             return
         process.terminate()
@@ -1820,7 +1822,7 @@ def _stop_voice_runtime() -> None:
 
 def _voice_runtime_upstream(ai_root: Path, text: str):
     """Start the selected, validated local TTS runtime on demand and return its stream."""
-    global _VOICE_RUNTIME_PROCESS
+    global _VOICE_RUNTIME_PROCESS, _VOICE_RUNTIME_MODEL_ID
     active_path = ai_root / "Executors" / "TTS" / "active.json"
     agent_config = ai_root / "Agents" / "ialocal-agent" / "config"
     runtime_script = Path(__file__).resolve().parent / "voice_runtime_server.py"
@@ -1890,10 +1892,21 @@ def _voice_runtime_upstream(ai_root: Path, text: str):
 
     with _VOICE_RUNTIME_LOCK:
         if not health_ok():
-            try:
-                if _VOICE_RUNTIME_PROCESS is not None and _VOICE_RUNTIME_PROCESS.poll() is not None:
-                    _VOICE_RUNTIME_PROCESS = None
-                log_path = ai_root / "Agents" / "ialocal-agent" / "logs" / "voice-runtime.log"
+            # A model switch must release port 47655 before the next runtime starts.
+            if _VOICE_RUNTIME_PROCESS is not None:
+                if _VOICE_RUNTIME_PROCESS.poll() is None:
+                    _VOICE_RUNTIME_PROCESS.terminate()
+                    try:
+                        _VOICE_RUNTIME_PROCESS.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        _VOICE_RUNTIME_PROCESS.kill()
+                        try:
+                            _VOICE_RUNTIME_PROCESS.wait(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            pass
+                _VOICE_RUNTIME_PROCESS = None
+                _VOICE_RUNTIME_MODEL_ID = ""
+            log_path = ai_root / "Agents" / "ialocal-agent" / "logs" / "voice-runtime.log"
                 log_path.parent.mkdir(parents=True, exist_ok=True)
                 with log_path.open("ab", buffering=0) as log:
                     _VOICE_RUNTIME_PROCESS = subprocess.Popen(
@@ -1909,6 +1922,7 @@ def _voice_runtime_upstream(ai_root: Path, text: str):
             for _ in range(40):
                 if health_ok():
                     ready = True
+                    _VOICE_RUNTIME_MODEL_ID = str(active.get("model_id") or "")
                     break
                 if _VOICE_RUNTIME_PROCESS is not None and _VOICE_RUNTIME_PROCESS.poll() is not None:
                     break
@@ -1916,6 +1930,12 @@ def _voice_runtime_upstream(ai_root: Path, text: str):
             if not ready:
                 if _VOICE_RUNTIME_PROCESS is not None and _VOICE_RUNTIME_PROCESS.poll() is None:
                     _VOICE_RUNTIME_PROCESS.terminate()
+                    try:
+                        _VOICE_RUNTIME_PROCESS.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        _VOICE_RUNTIME_PROCESS.kill()
+                _VOICE_RUNTIME_PROCESS = None
+                _VOICE_RUNTIME_MODEL_ID = ""
                 raise RuntimeError("voice_runtime_unavailable")
 
     body = json.dumps({"text": text}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -2216,20 +2236,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 return
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                downloader = media_model_manager.MediaDownloadManager(ai_root, Path(__file__).resolve().parent)
-                candidates = []
-                for job_file in downloader.jobs_dir.glob("*.json"):
-                    try:
-                        state = json.loads(job_file.read_text(encoding="utf-8"))
-                    except (OSError, ValueError):
-                        continue
-                    if state.get("category") == "tts" and state.get("model_id") == model_id:
-                        candidates.append((job_file.stat().st_mtime, job_file))
-                if not candidates:
-                    raise FileNotFoundError("voice_model_not_installed")
-                _mtime, state_path = max(candidates, key=lambda item: item[0])
                 installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
-                result = installer.start_prepare(state_path)
+                result = installer.start_prepare_existing(model_id)
                 self._json(202 if result.get("status") == "preparing" else 200, result)
             except KeyError:
                 self._json(404, {"error": "voice_model_not_supported"})
