@@ -30,6 +30,6 @@ assert.match(app, /arquivos de configuração e outros arquivos serão preservad
 assert.match(agent, /def uninstall_model_file_location\(/);
 assert.match(agent, /model_location_outside_recognized_roots/);
 assert.match(agent, /model_location_symlink_not_followed/);
-assert.match(agent, /target\\.unlink\\(\\)/, "only individually recognized weight files may be removed");
+assert.match(agent, /target\.unlink\(\)/, "only individually recognized weight files may be removed");
 assert.match(css, /\.model-location-list/);
 console.log("Model location uninstall regression checks passed.");
