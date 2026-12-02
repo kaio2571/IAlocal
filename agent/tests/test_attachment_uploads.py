@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import sys
@@ -192,6 +193,38 @@ class BinaryAttachmentUploadTests(unittest.TestCase):
         with self.assertRaises(attachment_uploads.UploadError) as error:
             self.manager.status(created["upload_id"], conversation_id="another-conversation")
         self.assertEqual(error.exception.status, 404)
+
+    def test_exactly_one_hundred_mib_upload_can_be_initialized_without_allocating_file_bytes(self):
+        manager = attachment_uploads.BinaryAttachmentUploadManager(
+            self.store, chunk_size=attachment_uploads.DEFAULT_CHUNK_BYTES,
+            max_file_bytes=attachment_uploads.MAX_UPLOAD_BYTES,
+            conversation_quota_bytes=attachment_uploads.MAX_UPLOAD_BYTES,
+            disk_reserve_bytes=0,
+        )
+        with mock.patch.object(attachment_uploads.shutil, "disk_usage", return_value=mock.Mock(free=2 * 1024**3)):
+            created = manager.init_upload(
+                conversation_id=self.conversation_id,
+                filename="large.txt",
+                size_bytes=attachment_uploads.MAX_UPLOAD_BYTES,
+            )
+        self.assertEqual(created["size_bytes"], 100 * 1024 * 1024)
+        self.assertEqual(created["chunk_size"], 4 * 1024 * 1024)
+        self.assertEqual(created["total_chunks"], 25)
+        manager.cancel(created["upload_id"], conversation_id=self.conversation_id)
+
+    def test_corrupt_manifest_fails_closed_during_quota_reservation(self):
+        created = self.manager.init_upload(
+            conversation_id=self.conversation_id, filename="first.txt", size_bytes=8
+        )
+        manifest_path = self.manager._session_dir(created["upload_id"]) / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["received_bytes"] = 1
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaises(attachment_uploads.UploadError) as error:
+            self.manager.init_upload(
+                conversation_id=self.conversation_id, filename="second.txt", size_bytes=4
+            )
+        self.assertEqual(error.exception.code, "upload_manifest_invalid")
 
     def test_rejects_file_above_one_hundred_mib_before_reserving_storage(self):
         manager = attachment_uploads.BinaryAttachmentUploadManager(
