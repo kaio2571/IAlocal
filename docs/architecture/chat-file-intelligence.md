@@ -1,6 +1,6 @@
 # Chat File Intelligence — arquitetura e contratos
 
-**Status:** proposta de implementação incremental  
+**Status:** implementação incremental; intake e rotas HTTP FI-02 disponíveis, sem UI, parsers ou integração ao streaming (2026-12-02).
 **Escopo:** anexos locais no chat do IAlocal  
 **Princípio:** leitura e recuperação de documentos são capacidades distintas da geração de arquivos já existente.
 
@@ -169,12 +169,14 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 
 ## Estado de implementação — 2026-12-02
 
-**Implementado no núcleo FI-02 (sem integração de transporte):**
-- `agent/attachment_store.py`: ingestão Base64 estrita, extensão allowlist, validação UTF-8, rejeição de NUL/binário, ID opaco aleatório, hash SHA-256 e manifesto versionado.
-- Limite de 8 MiB por arquivo, até 10 anexos por conversa e retenção padrão de 7 dias.
-- Diretórios/arquivos privados (`0700`/`0600`), criação exclusiva, leitura sem seguir symlinks, verificação de integridade, isolamento lógico por conversation_id e limpeza de expirados.
-- Conteúdo permanece classificado como `untrusted_document_data`; nenhuma instrução do documento é executada e nenhuma extração é declarada.
+**Implementado no FI-02:**
+- Núcleo de armazenamento em `agent/attachment_store.py`: Base64 estrito, allowlist textual, validação UTF-8, rejeição de NUL/binário, ID opaco aleatório, hash SHA-256 e manifesto versionado.
+- Rotas `POST /v1/chat/attachments/ingest`, `GET /v1/chat/attachments/{id}?conversation_id=...` e `POST /v1/chat/attachments/delete`.
+- O endpoint de ingestão aceita lotes de até 10 arquivos e tem limite próprio de 12 MiB por requisição; cada arquivo tem limite de 8 MiB.
+- Limites de 10 anexos por conversa e expiração de 7 dias. A limpeza é oportunista durante novas ingestões e quando um anexo expirado é consultado; ainda não há timer periódico.
+- Diretórios/arquivos privados (`0700`/`0600`), criação exclusiva, proteção contra symlinks, verificação de integridade, exclusão e rollback de lotes rejeitados.
+- Conteúdo classificado como `untrusted_document_data`; metadados não expõem bytes do arquivo. Nenhuma instrução do documento é executada e nenhuma extração é declarada.
 
-**Ainda não implementado:** endpoint HTTP de upload/consulta/exclusão, seletor de arquivos no composer, integração de IDs no streaming, parsers e Context Planner. Portanto, o usuário ainda não consegue anexar arquivos pela interface.
+**Ainda não implementado:** seletor de arquivos no composer, estado visual/progresso, integração dos IDs ao streaming, leitura do conteúdo pelo fluxo de chat, parsers e Context Planner. O endpoint de metadados não é um endpoint de download do conteúdo.
 
-**Validação local:** 20 testes unitários focados passaram em Python local após a implementação do módulo. A execução em CI e no host Zyphon ainda precisa ocorrer; não há validação física nem E2E nesta etapa.
+**Validação:** CI GitHub Actions executou com sucesso em Python 3.10 e 3.12 na revisão anterior ao incremento HTTP. A revisão HTTP/testes adicionados aguarda novo workflow. Testes locais focados de armazenamento passaram; não há validação no host Zyphon nem E2E.
