@@ -1,5 +1,6 @@
 import hashlib
 import io
+from concurrent.futures import ThreadPoolExecutor
 import json
 import tempfile
 import unittest
@@ -96,6 +97,28 @@ class BinaryAttachmentUploadTests(unittest.TestCase):
         self.assertEqual(
             self.store.read_source(
                 attachment_id=complete["attachment"]["attachment_id"],
+                conversation_id=self.conversation_id,
+            ),
+            original,
+        )
+
+    def test_distinct_chunks_can_be_received_concurrently(self):
+        original = b"abcdefghijklmnopqrstuvwx"
+        created = self.init(original)
+        upload_id = created["upload_id"]
+        chunks = [
+            (index, original[start:start + self.manager.chunk_size])
+            for index, start in enumerate(range(0, len(original), self.manager.chunk_size))
+        ]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda pair: self.put(upload_id, pair[0], pair[1]), chunks))
+        self.assertEqual(len(results), len(chunks))
+        status = self.manager.status(upload_id, conversation_id=self.conversation_id)
+        self.assertEqual(status["missing_chunks"], [])
+        completed = self.manager.complete(upload_id, conversation_id=self.conversation_id)
+        self.assertEqual(
+            self.store.read_source(
+                attachment_id=completed["attachment"]["attachment_id"],
                 conversation_id=self.conversation_id,
             ),
             original,
