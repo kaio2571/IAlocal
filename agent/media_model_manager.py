@@ -190,11 +190,10 @@ def _process_alive(pid: int) -> bool:
         return False
     try:
         os.kill(pid, 0)
-        return True
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        pass
     if sys.platform.startswith("linux"):
         try:
             fields = Path(f"/proc/{pid}/stat").read_text(encoding="ascii").split(") ", 1)[1].split()
@@ -202,6 +201,7 @@ def _process_alive(pid: int) -> bool:
                 return False
         except (OSError, IndexError):
             pass
+    return True
 
 
 def _directory_bytes(directory: Path) -> tuple[int, int]:
