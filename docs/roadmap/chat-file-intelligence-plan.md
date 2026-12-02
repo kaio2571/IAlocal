@@ -104,9 +104,9 @@ Incluído em `agent/attachment_store.py`:
 - manifesto com SHA-256, proveniência, estado de extração e rótulo de confiança;
 - permissões privadas, proteção contra symlinks, verificação de integridade, exclusão e expiração.
 
-**Testes focados:** 21 testes unitários de armazenamento passaram localmente. Quatro testes HTTP novos cobrem ingestão, consulta, exclusão, rollback, origem e limites. O workflow #681 passou em Python 3.10 e 3.12, incluindo compilação e regressão completa da suíte Python.
+**Testes/evidências:** a suíte inclui 21 casos de armazenamento e testes HTTP de ingestão, consulta, exclusão, rollback, origem e limites. O workflow #681 passou em Python 3.10 e 3.12 para a revisão de FI-02 (armazenamento e transporte), antes da integração com composer/processadores. Isso não valida o HEAD atual.
 
-**Gate FI-02 parcialmente atendido:** núcleo e rotas HTTP dedicadas foram implementados, com limite isolado de 12 MiB por requisição de ingestão, sem alterar o teto de 512 KiB do chat. O gate ainda exige CI verde no HEAD mais recente e testes E2E. O composer e a integração dos anexos ao conteúdo enviado ao modelo permanecem pendentes.
+**Gate FI-02 implementado; validação da revisão integrada pendente:** núcleo e rotas HTTP dedicadas estão implementados, com limite isolado de 12 MiB por requisição de ingestão, sem alterar o teto de 512 KiB do chat. A revisão integrada precisa de CI verde no HEAD atual e testes E2E.
 
 ### FI-02 — transporte HTTP
 
@@ -116,11 +116,12 @@ Incluído em `agent/attachment_store.py`:
 - Limite dedicado de 12 MiB por body de ingestão; o limite global do chat permanece 512 KiB.
 - A limpeza por TTL é oportunista, não um serviço periódico. Um timer dedicado fica para FI-09 após a política operacional ser definida.
 
-### Próximos gates
+### Gates restantes desta fatia
 
-1. Validar CI do HEAD com testes HTTP e expiração.
-2. Integrar seleção/remoção/progresso no composer sem persistir bytes em armazenamento remoto.
-3. Integrar IDs do chat com a resolução local de conteúdo e o Context Planner antes de permitir inferência baseada em anexos.
+1. Obter CI verde sobre o HEAD atual; workflows anteriores encontraram falhas de contrato de delimitadores/newline e não podem ser usados como evidência da revisão atual.
+2. Executar E2E no navegador: selecionar, enviar, alternar conversa, remover anexos e excluir histórico.
+3. Validar instalação/armazenamento no host Zyphon sem atribuir sucesso antes de obter logs.
+4. Avançar para Deep Inspection determinístico com offsets/checkpoints antes de aumentar a classe de arquivos ou ativar PDF/DOCX.
 
 ## Estado de execução complementar — 2026-12-02
 
@@ -140,7 +141,7 @@ Incluído em `agent/attachment_store.py`:
 
 **Implementação inicial:** composer envia IDs de anexos vinculados ao ID da conversa; Agent resolve conteúdo local, valida propriedade, integra texto à última mensagem e define `num_ctx`/`num_predict` somente quando há anexos. Clientes antigos sem `attachments` preservam o caminho anterior. Geração estruturada com anexos é rejeitada explicitamente até adaptação própria.
 
-**Gate de validação:** os CIs #694, #698 e #717 executaram 267 testes nas duas versões Python e encontraram divergências nos testes do formato de contexto. Os testes agora verificam marcadores, metadados e preservação exata do conteúdo de origem, inclusive newline final. Um novo CI verde é obrigatório antes de marcar FI-03–06 como aprovados.
+**Gate de validação:** o workflow #717 executou 267 testes nas duas versões Python e encontrou duas falhas de asserção relativas ao separador newline. A revisão atual registra comprimento exato do conteúdo e adiciona um caso com newline final real. Ainda não há CI verde vinculado ao HEAD atual; FI-03–06 permanecem implementações iniciais, não gates aprovados.
 
 ### Ajustes de integração — UI e representação de contexto
 
