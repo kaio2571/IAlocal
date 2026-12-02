@@ -51,9 +51,11 @@ class PiperRuntimeAdapterTests(unittest.TestCase):
 
         class FakePiperVoice:
             @staticmethod
-            def load(_path, use_cuda=False):
+            def load(_path, config_path=None, use_cuda=False):
                 if use_cuda:
                     raise AssertionError("CPU adapter must not request CUDA")
+                if config_path != str(config):
+                    raise AssertionError("runtime must load the explicitly validated config file")
                 return FakeVoice()
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -82,7 +84,9 @@ class PiperRuntimeAdapterTests(unittest.TestCase):
 
         class FakePiperVoice:
             @staticmethod
-            def load(_path, use_cuda=False):
+            def load(_path, config_path=None, use_cuda=False):
+                if config_path != str(config):
+                    raise AssertionError("runtime must load the explicitly validated config file")
                 return FakeVoice()
 
         with tempfile.TemporaryDirectory() as temporary:

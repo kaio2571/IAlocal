@@ -10,6 +10,7 @@ import json
 import re
 import struct
 import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -92,9 +93,12 @@ class VoiceRuntime:
     def _load_piper(self) -> None:
         from piper import PiperVoice
         model = Path(str(self.config["model_path"]))
-        if not model.is_file() or not Path(str(self.config.get("config_path") or "")).is_file():
+        config = Path(str(self.config.get("config_path") or ""))
+        if not model.is_file() or not config.is_file():
             raise RuntimeError("piper_voice_artifacts_missing")
-        self.piper_voice = PiperVoice.load(str(model), use_cuda=False)
+        # Use the exact config validated and recorded during installation instead
+        # of relying on Piper's implicit sidecar-name discovery.
+        self.piper_voice = PiperVoice.load(str(model), config_path=str(config), use_cuda=False)
         self.backend = "CPUExecutionProvider"
 
     def _load_kokoro(self) -> None:
@@ -240,9 +244,10 @@ def serve(config_path: Path, host: str, port: int, token: str) -> int:
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, OSError):
                 return
-            except Exception:
+            except Exception as exc:
+                traceback.print_exc()
                 try:
-                    event = (json.dumps({"type": "error", "error": "speech_generation_failed"}) + "\n").encode()
+                    event = (json.dumps({"type": "error", "error": "speech_generation_failed", "detail": type(exc).__name__}) + "\n").encode()
                     self.wfile.write(event)
                     self.wfile.flush()
                 except OSError:

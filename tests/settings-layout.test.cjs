@@ -17,13 +17,31 @@ const requiredIds = [
   "gpuPowerRefresh", "gpuPowerDetail", "gpuPowerPermissionCommand",
   "gpuPowerCopyPermission", "selfUpdateBadge", "selfUpdateInfo",
   "selfUpdateCheck", "selfUpdateApply", "setupInstallCommand",
-  "setupCopyInstall"
+  "setupCopyInstall", "voiceActiveStatus", "voiceModelSelect",
+  "voiceDiagnosticStatus", "voiceTechnicalOutput", "voiceRefreshButton",
+  "voiceActivateButton", "voiceTestButton"
 ];
 for (const id of requiredIds) {
   assert.ok(html.includes('id="' + id + '"'), "settings must preserve control " + id);
 }
 
 assert.match(html, /id="environmentSettings"/);
+
+const sectionOrder = [
+  html.indexOf('id="personalizationSettings"'),
+  html.indexOf('id="environmentSettings"'),
+  html.indexOf('id="performanceSettings"'),
+  html.indexOf('id="maintenanceSettings"')
+];
+assert.ok(sectionOrder.every(position => position >= 0));
+assert.deepEqual(sectionOrder, sectionOrder.slice().sort((a,b) => a-b),
+  "settings must progress from basic preferences to environment, hardware, and advanced maintenance");
+assert.match(html, /id="voiceSettingsPanel"/);
+assert.match(html, /id="voiceModelSelect"/);
+assert.match(html, /id="voiceTestButton"/);
+assert.match(html, /Mostrar detalhes técnicos/);
+assert.match(html, /id="performanceSettings"/);
+assert.match(html, /voice-settings-0\.8\.0/);
 assert.match(html, /id="personalizationSettings"/);
 assert.match(html, /id="maintenanceSettings"/);
 assert.match(html, /id="setupRuntimePanel"/);
@@ -31,7 +49,7 @@ assert.match(html, /id="chatAppearancePanel"/);
 assert.match(html, /id="gpuPowerPanel"/);
 assert.match(html, /id="selfUpdatePanel"/);
 assert.match(html, /id="setupInstallPanel"/);
-assert.match(html, /assets\/app\.css\?v=sidebar-alignment-motion-0\.1\.0/);
+assert.match(html, /assets\/app\.css\?v=voice-settings-0\.8\.0/);
 
 assert.match(css, /\.sidebar-toggle\{[^}]*display:none/);
 assert.match(css, /@media\(max-width:780px\)\{[\s\S]*?\.sidebar-toggle\{display:inline-grid\}/);
@@ -63,7 +81,7 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const pageHtml = fs.readFileSync(path.join(root, file), "utf8");
-  const styleVersion = file === "pages/store.html" ? "voice-runtime-lifecycle-0.5.0" : file === "pages/chat.html" ? "chat-auto-speech-0.1.0" : "sidebar-alignment-motion-0.1.0";
+  const styleVersion = file === "pages/store.html" ? "voice-runtime-lifecycle-0.5.0" : file === "pages/chat.html" ? "chat-auto-speech-0.1.0" : file === "pages/setup.html" ? "voice-settings-0.8.0" : "sidebar-alignment-motion-0.1.0";
   assert.ok(pageHtml.includes("assets/app.css?v=" + styleVersion), file + " must use the refreshed shared stylesheet");
 }
 

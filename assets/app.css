@@ -1150,3 +1150,22 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .media-installed-item{align-items:flex-start;flex-direction:column}
   .media-installed-actions{width:100%;justify-content:flex-start}
 }
+
+
+/* Voice selection and end-to-end browser verification */
+.settings-voice-control{display:grid;gap:7px;margin:15px 0 12px}
+.settings-voice-control label{color:#d7d7d7;font-size:.69rem;font-weight:650}
+.settings-voice-select{width:100%;min-height:40px;padding:0 12px;border:1px solid #373737;border-radius:7px;background:#101010;color:#ededed;font:inherit;font-size:.72rem}
+.settings-voice-select:focus-visible{outline:2px solid #aaa;outline-offset:2px}
+.settings-voice-actions{display:flex;flex-wrap:wrap;gap:7px}
+.settings-voice-actions button{display:inline-flex;align-items:center}
+.settings-voice-status{margin:12px 0 0;padding:10px 12px;border:1px solid #333;border-left:3px solid #777;border-radius:0 7px 7px 0;background:#101010;color:#c9c9c9;font-size:.68rem;line-height:1.6}
+.settings-voice-status[data-state="success"]{border-left-color:#76a98b}
+.settings-voice-status[data-state="warn"]{border-left-color:#c59a55}
+.settings-voice-details{margin-top:12px;border-top:1px solid #292929;padding-top:10px}
+.settings-voice-details summary{width:max-content;max-width:100%;color:#aaa;font-size:.65rem;cursor:pointer}
+.settings-voice-details pre{max-height:220px;overflow:auto;margin:10px 0 0;padding:11px;border:1px solid #292929;border-radius:6px;background:#090909;color:#aeb7b0;font: .62rem/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:680px){
+  .settings-voice-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+  .settings-voice-actions button{justify-content:center}
+}
