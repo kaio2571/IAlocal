@@ -45,7 +45,7 @@ import settings_store
 import attachment_store
 import attachment_processor
 
-VERSION = "0.25.6"
+VERSION = "0.25.7"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -624,6 +624,10 @@ def ollama_chat_models() -> dict[str, Any]:
         "online": online,
         "models": models,
         "agent": {"name": "IAlocal Agent", "version": VERSION, "platform": platform.platform()},
+        "capabilities": {
+            "chat_stream": True,
+            "chat_attachments": True,
+        },
     }
 
 
@@ -3233,8 +3237,15 @@ class AgentHandler(BaseHTTPRequestHandler):
                           ("ollama_file_generation_failed" if is_files else "ollama_generation_failed")})
             except (BrokenPipeError, ConnectionResetError):
                 return
-            except Exception:
-                emit({"type": "error", "error": "file_generation_failed" if is_files else "chat_failed"})
+            except Exception as exc:
+                logging.getLogger("ialocal.chat").exception(
+                    "POST %s failed with an unexpected internal error", route
+                )
+                emit({
+                    "type": "error",
+                    "error": "file_generation_failed" if is_files else "chat_failed",
+                    "detail": type(exc).__name__,
+                })
             finally:
                 if attachment_context_acquired:
                     _ATTACHMENT_CONTEXT_SEMAPHORE.release()

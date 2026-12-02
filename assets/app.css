@@ -192,6 +192,8 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-thinking-details[open] summary{border-bottom:1px solid #2c2c2c}
 .chat-thinking-content{max-height:320px;overflow:auto;padding:11px 13px;color:#aaa;font-size:.72rem;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .chat-message.user .chat-bubble{background:#202020;border-color:#3a3a3a}
+.chat-message-error .chat-message-meta{color:#d69b9b}
+.chat-error-bubble{border-color:#633d3d;background:#1b1111;color:#f0dada}
 .chat-message-metrics{color:var(--dim);font-size:.6rem}
 .chat-composer{display:flex;flex-direction:column;align-items:stretch;gap:5px;margin:0 17px 12px;padding:10px;border:1px solid #383838;border-radius:7px;background:#0b0b0b}
 .chat-attachment-list{display:flex;flex-wrap:wrap;gap:6px;padding:2px 8px 8px}

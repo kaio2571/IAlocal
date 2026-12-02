@@ -2030,7 +2030,7 @@ function setupChat(){
   let runtimeSessionId=null;
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
-  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,busy=false,thinkingNode=null;
+  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,attachmentSupportReady=false,busy=false,thinkingNode=null;
   const modelPicker=$("chatModelPicker"),modelPickerButton=$("chatModelPickerButton"),modelPickerPanel=$("chatModelPickerPanel");
   const modelPickerCurrent=$("chatModelPickerCurrent"),modelPickerList=$("chatModelPickerList");
   const modelPickerSearch=$("chatModelSearch"),modelPickerCount=$("chatModelPickerCount"),modelPickerEmpty=$("chatModelPickerEmpty");
@@ -2395,8 +2395,11 @@ function setupChat(){
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
-    send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||(!input.value.trim()&&stagedAttachments.length===0&&normalizeChatAttachmentReferences(activeConversation.attachments).length===0);
+    const hasAttachments=stagedAttachments.length>0||normalizeChatAttachmentReferences(activeConversation.attachments).length>0;
+    const attachmentGateBlocked=hasAttachments&&!attachmentSupportReady;
+    send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||attachmentGateBlocked||(!input.value.trim()&&!hasAttachments);
     input.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready;
+    if(attachmentGateBlocked)setNotice("Este IAlocal Agent não anunciou suporte a anexos. Atualize o Agent pela página Configuração antes de enviar arquivos.");
     select.disabled=busy||availableModels.length===0;
     if(modelPickerButton)modelPickerButton.disabled=busy;
     if(modelPickerPanel&&!modelPickerPanel.hidden)renderModelPicker();
@@ -2699,6 +2702,7 @@ function setupChat(){
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
       availableModels=Array.isArray(data.models)?data.models:[];
       ollamaOnline=Boolean(data.online);
+      attachmentSupportReady=data.capabilities?.chat_attachments===true;
       const versionParts=String(data.agent?.version||"0").split(".").map(part=>Number.parseInt(part,10)||0);
       agentStreamingReady=versionParts[0]>0||(versionParts[0]===0&&versionParts[1]>=9);
       setAgentStatus(true,data.agent?.version||"","Linux");
@@ -2727,6 +2731,8 @@ function setupChat(){
         setNotice("Atualize o IAlocal Agent para a versão 0.9.0 na página Configuração para habilitar o streaming e a geração longa.");
       }else if(!availableModels.length){
         setNotice("O Ollama está ativo, mas não há modelos instalados para conversar. Baixe um modelo com ollama pull e atualize a lista.");
+      }else if((activeConversation.attachments.length||stagedAttachments.length)&&!attachmentSupportReady){
+        setNotice("O Agent conectado (v"+String(data.agent?.version||"versão desconhecida")+") não anunciou suporte a anexos. Atualize o IAlocal Agent na página Configuração.");
       }else{
         setNotice("Conectado ao Ollama local. As mensagens não passam por serviços externos.");
       }
@@ -2751,6 +2757,10 @@ function setupChat(){
     const pendingFiles=stagedAttachments.slice();
     const existingAttachments=normalizeChatAttachmentReferences(activeConversation.attachments);
     if((!content&&!pendingFiles.length&&!existingAttachments.length)||busy)return;
+    if((pendingFiles.length||existingAttachments.length)&&!attachmentSupportReady){
+      setNotice("O Agent local não confirmou suporte a anexos. Atualize o IAlocal Agent na página Configuração e tente novamente.");
+      return;
+    }
     const selected=availableModels.find(item=>item.name===select.value);
     if(!ollamaOnline||!selected||!selected.ready){
       setNotice("Selecione um modelo disponível e verifique se o Ollama está em execução.");return;
@@ -2761,8 +2771,10 @@ function setupChat(){
     if(fileRequested&&(pendingFiles.length||existingAttachments.length)){setNotice("A geração estruturada de arquivos ainda não aceita anexos como entrada. Faça primeiro a análise em uma mensagem comum.");return;}
     // Unlock the persistent browser audio context during the Send gesture.
     const speechContextPromise=autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
-    let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false;
-    state.messages.push({role:"user",content:effectiveContent});
+    let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false,pendingUserMessage=null;
+    messagesNode.querySelectorAll(".chat-message-error").forEach(node=>node.remove());
+    pendingUserMessage={role:"user",content:effectiveContent};
+    state.messages.push(pendingUserMessage);
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
     busy=true;generationActive=true;followLatestDuringGeneration=true;scrollChatToLatest(true);
@@ -2815,6 +2827,7 @@ function setupChat(){
             ollama_stream_incomplete:"A conexão terminou antes do Ollama confirmar a conclusão.",
             ollama_response_too_large:"A resposta excedeu o limite de segurança do IAlocal.",
             file_generation_failed:"O agente não conseguiu montar os arquivos.",
+            chat_failed:"O Agent encontrou uma falha interna durante o processamento"+(event.detail?" ("+String(event.detail)+")":"")+". O texto foi mantido para nova tentativa. Consulte o log local do IAlocal Agent.",
             attachment_context_budget_exceeded:"Os anexos inteiros excedem o orçamento conservador de contexto. Nenhum conteúdo foi cortado; divida os arquivos ou envie somente os trechos necessários.",
             attachment_processing_busy:"O processamento de anexos já está ocupado por outra conversa. Tente enviar novamente em instantes.",
             attachment_not_found:"Um anexo não pertence a esta conversa ou já foi removido.",
@@ -2964,11 +2977,17 @@ function setupChat(){
         setCognitiveStatus("Enviando ao Ollama","Solicitação encaminhada ao runtime local.","active");
         setNotice("Solicitação enviada ao Ollama. Aguardando a resposta do modelo…");
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
+        const attachmentReferences=normalizeChatAttachmentReferences(activeConversation.attachments);
+        const requestPayload={model:selected.name,messages:conversation,think:thinkEnabled};
+        if(attachmentReferences.length){
+          requestPayload.conversation_id=activeConversation.id;
+          requestPayload.attachments=attachmentReferences.map(item=>item.id);
+        }
         const response=await fetch(CHAT_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
           targetAddressSpace:"loopback",signal:generationController.signal,
-          body:JSON.stringify({model:selected.name,messages:conversation,think:thinkEnabled,...(activeConversation.attachments.length?{conversation_id:activeConversation.id,attachments:activeConversation.attachments.map(item=>item.id)}:{})})
+          body:JSON.stringify(requestPayload)
         });
         let liveArticle=null,liveBubble=null,liveThinkingDetails=null,liveThinkingContent=null;
         function ensureLiveArticle(){
@@ -3063,8 +3082,25 @@ function setupChat(){
       if(liveSpeech)liveSpeech.cancel(error.name==="AbortError"?"generation_cancelled":"generation_failed");
       finishCognitivePanel(error.name==="AbortError"?"Geração cancelada":"Falha no processamento",error.message||"A solicitação foi interrompida.","error");
       setThinking(false);
-      state.messages.pop();saveChatState(state);renderMessages();input.value=content;
-      setNotice(error.name==="AbortError"?"Geração cancelada. O processamento foi interrompido.":"Não foi possível concluir a solicitação: "+(error.message||"erro de conexão"));
+      const failedMessageIndex=state.messages.lastIndexOf(pendingUserMessage);
+      if(failedMessageIndex>=0)state.messages.splice(failedMessageIndex,1);
+      saveChatState(state);renderMessages();
+      input.value=content||effectiveContent;
+      const failureArticle=document.createElement("article");
+      failureArticle.className="chat-message assistant chat-message-error";
+      failureArticle.setAttribute("role","alert");
+      const failureMeta=document.createElement("div");
+      failureMeta.className="chat-message-meta";
+      failureMeta.textContent="Falha no envio";
+      const failureBubble=document.createElement("div");
+      failureBubble.className="chat-bubble chat-error-bubble";
+      failureBubble.textContent=error.name==="AbortError"
+        ?"Geração cancelada. O pedido foi preservado no campo de mensagem para você tentar novamente."
+        :"Não foi possível concluir a solicitação: "+(error.message||"erro de conexão")+". O pedido foi preservado no campo de mensagem.";
+      failureArticle.append(failureMeta,failureBubble);
+      messagesNode.appendChild(failureArticle);
+      scrollChatToLatest(true);
+      setNotice(error.name==="AbortError"?"Geração cancelada. O pedido foi preservado para nova tentativa.":"Falha no processamento. O texto foi preservado; consulte a mensagem de erro na conversa.");
     }finally{
       window.clearInterval(progressTimer);
       setThinking(false);
