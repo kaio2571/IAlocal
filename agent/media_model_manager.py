@@ -444,6 +444,25 @@ class MediaDownloadManager:
                 state["downloaded_bytes"] = size
                 state["files"] = files
                 state["progress"] = min(99.9, (size / state["total_bytes"] * 100)) if state.get("total_bytes") else 0
+                state["stage"] = "download"
+                state["stage_label"] = "Baixando modelo"
+                state["stage_progress"] = state["progress"]
+                state["overall_progress"] = round(state["progress"] * 0.35, 1)
+                state["progress_indeterminate"] = False
+                state["updated_at"] = _now()
+        if state.get("status") == "preparing":
+            pid = int(state.get("prepare_pid") or 0)
+            if pid and not _process_alive(pid):
+                state.update({
+                    "status": "downloaded_unprepared",
+                    "stage": "unprepared",
+                    "stage_label": "Preparação interrompida",
+                    "preparation_reason": "voice_prepare_process_ended",
+                    "stage_message": "O processo de preparação foi encerrado sem recibo de ativação. O download original foi preservado.",
+                    "activated": False,
+                    "updated_at": _now(),
+                })
+                _write_json(path, state)
         if state.get("status") == "completed":
             category_folder = "TTS" if state["category"] == "tts" else "Image"
             registry = self.root / "Models" / "Registry" / category_folder / (state["model_id"] + ".json")
@@ -459,6 +478,10 @@ class MediaDownloadManager:
                     "activated": False,
                 }
                 _write_json(registry, receipt)
+            if state.get("category") == "tts":
+                from voice_install_manager import VoiceInstallManager
+                installer = VoiceInstallManager(self.root, self.agent_dir, MEDIA_MODELS["tts"])
+                state = installer.start_prepare(path)
         return state
 
     def list(self) -> dict[str, Any]:
@@ -479,6 +502,20 @@ class MediaDownloadManager:
         if not path.is_file():
             raise FileNotFoundError("media_download_not_found")
         state = json.loads(path.read_text(encoding="utf-8"))
+        if state.get("status") == "preparing":
+            pid = int(state.get("prepare_pid") or 0)
+            if pid and _process_alive(pid):
+                try:
+                    os.killpg(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+            state.update({
+                "status": "downloaded_unprepared", "stage": "unprepared",
+                "stage_label": "Preparação cancelada", "stage_message": "A preparação foi cancelada. Os pesos originais foram preservados.",
+                "preparation_reason": "cancelled_by_user", "activated": False, "updated_at": _now(),
+            })
+            _write_json(path, state)
+            return state
         if state.get("status") != "running":
             return state
         pid = int(state.get("pid") or 0)
