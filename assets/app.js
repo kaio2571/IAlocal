@@ -341,8 +341,8 @@ const titles = {
   chat:["Chat","Conversa local","Converse diretamente com os modelos servidos pelo Ollama neste computador."],
   setup:["Configuração","Preparar ambiente local","Instale, verifique e gerencie os componentes locais do IAlocal."]
 };
-function safeGet(key){try{return sessionStorage.getItem(key);}catch{return null;}}
-function safeSet(key,value){try{sessionStorage.setItem(key,value);}catch{}}
+function safeGet(key){try{return localStorage.getItem(key);}catch{return null;}}
+function safeSet(key,value){try{localStorage.setItem(key,value);}catch{}}
 function getSavedInventory(){
   try{const raw=safeGet(INVENTORY_KEY);return raw?JSON.parse(raw):null;}catch{return null;}
 }
@@ -1035,7 +1035,7 @@ function setupHome(payload){
   const button=$("scanButton"),clear=$("clearButton");
   if(button){button.textContent=payload?"Examinar novamente":"Examinar computador";button.addEventListener("click",()=>scanComputer({redirectToOverview:true}));}
   if(clear)clear.addEventListener("click",()=>{
-    try{sessionStorage.removeItem(INVENTORY_KEY);}catch{}
+    try{localStorage.removeItem(INVENTORY_KEY);}catch{}
     setAgentStatus(false,"","","Aguardando conexão");
     setScanMessage("Inventário removido desta sessão. Uma nova leitura será feita ao entrar novamente.");
     if(button)button.textContent="Examinar computador";
@@ -1824,7 +1824,7 @@ function setupChat(){
     if(!binaryUploadReady)return;
     const storageKey=uploadSessionStorageKey(file);
     let previous=null;
-    try{previous=JSON.parse(sessionStorage.getItem(storageKey)||"null");}catch{}
+    try{previous=JSON.parse(localStorage.getItem(storageKey)||"null");}catch{}
     const uploadId=String(previous?.upload_id||"");
     if(!/^[a-f0-9]{32}$/.test(uploadId))return;
     try{
@@ -1835,7 +1835,7 @@ function setupChat(){
         body:JSON.stringify({conversation_id:activeConversation.id})
       });
     }catch{}
-    try{sessionStorage.removeItem(storageKey);}catch{}
+    try{localStorage.removeItem(storageKey);}catch{}
   }
   async function readUploadJson(response){
     let result={};try{result=await response.json();}catch{}
@@ -1867,7 +1867,7 @@ function setupChat(){
       const storageKey=uploadSessionStorageKey(file);
       let session=null;
       try{
-        const previous=JSON.parse(sessionStorage.getItem(storageKey)||"null");
+        const previous=JSON.parse(localStorage.getItem(storageKey)||"null");
         if(previous&&/^[a-f0-9]{32}$/.test(String(previous.upload_id||""))){
           const statusUrl=CHAT_UPLOADS_URL+"/"+previous.upload_id+"?conversation_id="+encodeURIComponent(conversationId);
           const previousResponse=await fetch(statusUrl,{
@@ -1876,7 +1876,7 @@ function setupChat(){
             signal:generationController?.signal
           });
           if(previousResponse.ok)session=await previousResponse.json();
-          else sessionStorage.removeItem(storageKey);
+          else localStorage.removeItem(storageKey);
         }
       }catch(error){
         if(error.name==="AbortError")throw error;
@@ -1890,7 +1890,7 @@ function setupChat(){
           body:JSON.stringify({conversation_id:conversationId,filename:file.name,size_bytes:file.size})
         });
         session=await readUploadJson(initResponse);
-        try{sessionStorage.setItem(storageKey,JSON.stringify({upload_id:session.upload_id}));}catch{}
+        try{localStorage.setItem(storageKey,JSON.stringify({upload_id:session.upload_id}));}catch{}
       }
       if(session.status==="completed"&&session.attachment){
         uploaded.push({
@@ -1957,7 +1957,7 @@ function setupChat(){
       });
     }
     for(const file of files){
-      try{sessionStorage.removeItem(uploadSessionStorageKey(file));}catch{}
+      try{localStorage.removeItem(uploadSessionStorageKey(file));}catch{}
     }
     return uploaded;
   }
