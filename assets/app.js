@@ -1934,8 +1934,11 @@ function setupChat(){
       modelPickerList.appendChild(option);
     });
     if(modelPickerCount)modelPickerCount.textContent=availableModels.length+" modelo(s) local(is)";
-    if(modelPickerEmpty)modelPickerEmpty.hidden=filtered.length>0;
-    if(modelPickerButton)modelPickerButton.disabled=!availableModels.some(item=>item.ready)||busy;
+    if(modelPickerEmpty){
+      modelPickerEmpty.textContent=availableModels.length?"Nenhum modelo corresponde à busca.":"Nenhum modelo local encontrado. Atualize a lista ou instale um modelo pela Loja.";
+      modelPickerEmpty.hidden=filtered.length>0&&availableModels.length>0;
+    }
+    if(modelPickerButton)modelPickerButton.disabled=busy;
     if(modelPickerCurrent){
       const selected=availableModels.find(item=>item.name===select.value);
       modelPickerCurrent.textContent=selected?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");
@@ -2247,7 +2250,7 @@ function setupChat(){
     send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||!input.value.trim();
     input.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready;
     select.disabled=busy||availableModels.length===0;
-    if(modelPickerButton)modelPickerButton.disabled=busy||!availableModels.some(item=>item.ready);
+    if(modelPickerButton)modelPickerButton.disabled=busy;
     if(modelPickerPanel&&!modelPickerPanel.hidden)renderModelPicker();
     else if(modelPickerCurrent){const selected=availableModels.find(item=>item.name===select.value);modelPickerCurrent.textContent=selected?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");}
   }
