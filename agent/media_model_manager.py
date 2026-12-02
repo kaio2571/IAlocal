@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import io
 import json
 import os
 import re
@@ -729,6 +730,8 @@ def _inspect_repo(
 def _worker_download(repo_id: str, revision: str, destination: Path, state_path: Path) -> int:
     try:
         from huggingface_hub import snapshot_download
+        from tqdm.auto import tqdm
+
         token = os.environ.get("HF_TOKEN") or None
         state = json.loads(state_path.read_text(encoding="utf-8"))
         plan = state.get("download_plan")
@@ -736,8 +739,51 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
             plan = [{
                 "repo_id": repo_id, "revision": revision,
                 "allow_patterns": [], "target_subdir": "",
+                "total_bytes": int(state.get("total_bytes") or 0),
             }]
-        for source in plan:
+
+        total_bytes = max(0, int(state.get("total_bytes") or sum(
+            int(source.get("total_bytes") or 0) for source in plan if isinstance(source, dict)
+        )))
+        completed_base = 0
+        last_write = 0.0
+        last_bytes = 0
+        state_lock = threading.Lock()
+
+        def persist_progress(source_index: int, source_count: int, source_repo: str,
+                             source_total: int, transfer_bytes: int, written_bytes: int,
+                             *, force: bool = False) -> None:
+            nonlocal last_write, last_bytes, completed_base
+            current = min(source_total, max(transfer_bytes, written_bytes))
+            aggregate = min(total_bytes, completed_base + current) if total_bytes else 0
+            percent = min(99.9, aggregate / total_bytes * 100) if total_bytes else 0.0
+            now = time.monotonic()
+            with state_lock:
+                if not force and now - last_write < 0.35 and aggregate - last_bytes < 1024 * 1024:
+                    return
+                try:
+                    current_state = json.loads(state_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    return
+                if current_state.get("status") != "running":
+                    return
+                current_state.update({
+                    "stage": "download",
+                    "stage_label": "Baixando modelo",
+                    "stage_progress": round(percent, 1),
+                    "download_progress": round(percent, 1),
+                    "progress": round(percent, 1),
+                    "downloaded_bytes": aggregate,
+                    "progress_indeterminate": False,
+                    "progress_schema_version": 2,
+                    "stage_message": f"Arquivo(s) do repositório {source_index}/{source_count}: {source_repo}",
+                    "updated_at": _now(),
+                })
+                _write_json(state_path, current_state)
+                last_write = now
+                last_bytes = aggregate
+
+        for index, source in enumerate(plan, 1):
             if not isinstance(source, dict):
                 raise ValueError("invalid_media_model_download_plan")
             source_repo = str(source.get("repo_id") or "")
@@ -749,23 +795,95 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
                     or any(part in {"", ".", ".."} for part in relative.parts if subdir)
                     or not isinstance(patterns, list)):
                 raise ValueError("invalid_media_model_download_plan")
+
             local_dir = destination / relative
             local_dir.mkdir(parents=True, exist_ok=True)
+            source_total = max(
+                0,
+                int(source.get("total_bytes") or sum(
+                    int(item.get("size_bytes") or 0)
+                    for item in source.get("files", []) if isinstance(item, dict)
+                )),
+            )
+            progress_values = {"transfer": 0, "written": 0}
+            progress_lock = threading.Lock()
+
+            def on_progress(kind: str, amount: int) -> None:
+                with progress_lock:
+                    progress_values[kind] = max(progress_values[kind], max(0, amount))
+                    transfer = progress_values["transfer"]
+                    written = progress_values["written"]
+                if source_total:
+                    persist_progress(index, len(plan), source_repo, source_total, transfer, written)
+
+            class DownloadProgressTqdm(tqdm):
+                """Bridge Hugging Face transfer and reconstruction bars into durable job state."""
+
+                def __init__(self, *args: Any, **kwargs: Any):
+                    description = str(kwargs.get("desc") or "")
+                    self._ialocal_progress_kind = (
+                        "transfer" if description.lower().startswith("downloading bytes")
+                        else "written" if description.lower().startswith("reconstructing")
+                        else ""
+                    )
+                    # Keep tqdm alive without writing terminal escape codes into the worker log.
+                    kwargs["file"] = io.StringIO()
+                    kwargs["disable"] = False
+                    kwargs.setdefault("mininterval", 0.15)
+                    kwargs.setdefault("miniters", 1)
+                    super().__init__(*args, **kwargs)
+
+                def update(self, n: float = 1) -> bool | None:
+                    changed = super().update(n)
+                    if self._ialocal_progress_kind and changed:
+                        on_progress(self._ialocal_progress_kind, int(self.n))
+                    return changed
+
+            persist_progress(
+                index, len(plan), source_repo, source_total, 0, 0, force=True
+            )
             snapshot_download(
                 repo_id=source_repo, repo_type="model", revision=source_revision,
                 local_dir=str(local_dir), token=token, max_workers=HF_DOWNLOAD_WORKERS,
-                allow_patterns=patterns or None,
+                allow_patterns=patterns or None, tqdm_class=DownloadProgressTqdm,
             )
+            completed_base += source_total
+            with progress_lock:
+                transfer = progress_values["transfer"]
+                written = progress_values["written"]
+            persist_progress(
+                index, len(plan), source_repo, source_total, transfer, written, force=True
+            )
+
         state = json.loads(state_path.read_text(encoding="utf-8"))
-        state.update({"status": "completed", "path": str(destination), "completed_at": _now(), "updated_at": _now()})
+        if state.get("status") != "running":
+            return 0
+        final_bytes = total_bytes or int(state.get("downloaded_bytes") or 0)
+        state.update({
+            "status": "completed", "stage": "download_complete",
+            "stage_label": "Download concluído",
+            "stage_progress": 100.0, "download_progress": 100.0,
+            "progress": 100.0, "downloaded_bytes": final_bytes,
+            "progress_indeterminate": False, "progress_schema_version": 2,
+            "path": str(destination), "completed_at": _now(), "updated_at": _now(),
+        })
         _write_json(state_path, state)
         return 0
     except Exception as exc:
         try:
             state = json.loads(state_path.read_text(encoding="utf-8"))
+            # Cancellation owns the terminal transition; a worker exception must
+            # never replace a confirmed cancellation with a failure.
+            if state.get("status") == "cancelled":
+                return 1
             name = type(exc).__name__
-            error = "huggingface_auth_required" if name in {"GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"} else "media_download_failed"
-            state.update({"status": "failed", "error": error, "updated_at": _now()})
+            error = "huggingface_auth_required" if name in {
+                "GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"
+            } else "media_download_failed"
+            state.update({
+                "status": "failed", "stage": "failed", "stage_label": "Download falhou",
+                "error": error, "progress_indeterminate": False, "updated_at": _now(),
+            })
             _write_json(state_path, state)
         except Exception:
             pass
