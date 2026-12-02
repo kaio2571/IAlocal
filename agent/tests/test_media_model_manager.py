@@ -459,6 +459,9 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             manager = media.MediaDownloadManager(Path(temporary) / "AI", Path(__file__).resolve().parents[1])
             manager.jobs_dir.mkdir(parents=True)
+            prepared_target = manager.root / "Models" / "Downloads" / "TTS" / "piper-cadu-medium"
+            prepared_target.mkdir(parents=True)
+            (prepared_target / "weights.bin").write_bytes(b"preserved")
             states = [
                 {"job_id": "5" * 32, "category": "image", "model_id": "stable-diffusion-1-5",
                  "status": "running", "pid": 0, "total_bytes": 100, "downloaded_bytes": 10},
