@@ -104,7 +104,7 @@ Incluído em `agent/attachment_store.py`:
 - manifesto com SHA-256, proveniência, estado de extração e rótulo de confiança;
 - permissões privadas, proteção contra symlinks, verificação de integridade, exclusão e expiração.
 
-**Testes focados:** 20 testes unitários passaram localmente. O workflow foi atualizado para compilar o módulo e a instalação do Agent foi atualizada para distribuí-lo. A validação CI do novo commit ainda está pendente.
+**Testes focados:** 21 testes unitários de armazenamento passaram localmente. Quatro testes HTTP novos cobrem ingestão, consulta, exclusão, rollback, origem e limites. O workflow #681 passou em Python 3.10 e 3.12, incluindo compilação e regressão completa da suíte Python.
 
 **Gate FI-02 parcialmente atendido:** núcleo e rotas HTTP dedicadas foram implementados, com limite isolado de 12 MiB por requisição de ingestão, sem alterar o teto de 512 KiB do chat. O gate ainda exige CI verde no HEAD mais recente e testes E2E. O composer e a integração dos anexos ao conteúdo enviado ao modelo permanecem pendentes.
 
