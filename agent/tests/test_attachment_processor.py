@@ -201,6 +201,37 @@ class AttachmentProcessorTests(unittest.TestCase):
             )
         self.assertEqual(error.exception.code, "attachment_context_budget_exceeded")
 
+    def test_full_context_accepts_complete_file_when_adaptive_window_is_larger(self):
+        manifest = self.ingest("index.html", b"A" * 5000)
+        messages, info = attachment_processor.prepare_full_context(
+            self.store,
+            conversation_id=self.conversation_id,
+            attachment_ids=[manifest["attachment_id"]],
+            messages=self.messages(),
+            context_window_tokens=8192,
+        )
+        self.assertEqual(info["coverage"], "full")
+        self.assertFalse(info["truncated"])
+        self.assertEqual(info["context_window_tokens"], 8192)
+        self.assertEqual(info["source_bytes"], 5000)
+        self.assertIn("A" * 5000, messages[-1]["content"])
+
+    def test_budget_rejection_reports_estimate_and_limit_without_truncation(self):
+        manifest = self.ingest("large.html", b"A" * 5000)
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store,
+                conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]],
+                messages=self.messages(),
+                context_window_tokens=4096,
+            )
+        self.assertEqual(error.exception.code, "attachment_context_budget_exceeded")
+        self.assertGreater(error.exception.details["estimated_total_with_reserve"], 4096)
+        self.assertEqual(error.exception.details["context_window_tokens"], 4096)
+        self.assertEqual(error.exception.details["estimated_excess_tokens"],
+                         error.exception.details["estimated_total_with_reserve"] - 4096)
+
     def test_cross_conversation_reference_is_rejected(self):
         manifest = self.ingest("private.txt", b"private content")
         with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
