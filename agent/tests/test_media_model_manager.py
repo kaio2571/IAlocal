@@ -519,7 +519,12 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
     def test_corrupt_active_progress_keeps_a_conservative_disk_reservation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "AI"
-            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            agent_dir = Path(__file__).resolve().parents[1]
+            env_python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            env_python.parent.mkdir(parents=True)
+            env_python.write_text("#!/bin/sh\n", encoding="utf-8")
+            env_python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
             manager.jobs_dir.mkdir(parents=True)
             active_id = "b" * 32
             media._write_json(manager._state_path(active_id), {
@@ -554,7 +559,12 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
                 (downloads / "Image").symlink_to(outside, target_is_directory=True)
             except OSError:
                 self.skipTest("symlinks are unavailable")
-            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            agent_dir = Path(__file__).resolve().parents[1]
+            env_python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            env_python.parent.mkdir(parents=True)
+            env_python.write_text("#!/bin/sh\n", encoding="utf-8")
+            env_python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
             with mock.patch.object(manager, "_inspect") as inspect, \
                  mock.patch.object(media.subprocess, "Popen") as popen:
                 with self.assertRaisesRegex(RuntimeError, "media_download_storage_unsafe"):
@@ -566,7 +576,12 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
     def test_preflight_reserves_remaining_bytes_of_active_downloads(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "AI"
-            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            agent_dir = Path(__file__).resolve().parents[1]
+            env_python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            env_python.parent.mkdir(parents=True)
+            env_python.write_text("#!/bin/sh\n", encoding="utf-8")
+            env_python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
             manager.jobs_dir.mkdir(parents=True)
             active_id = "a" * 32
             media._write_json(manager._state_path(active_id), {
