@@ -65,6 +65,10 @@ class MediaManifestTests(unittest.TestCase):
         self.assertEqual(result["total_bytes"], 120)
         self.assertEqual(result["file_count"], 2)
         self.assertEqual(set(result["selected_files"]), {"model.onnx", "model.onnx.json"})
+        self.assertEqual(
+            {item["path"]: item["size_bytes"] for item in result["files"]},
+            {"model.onnx": 100, "model.onnx.json": 20},
+        )
 
     def test_invalid_category_and_model_id_are_rejected(self):
         manager = media.MediaDownloadManager(Path("/tmp/ialocal-test"), Path(__file__).resolve().parents[1])
@@ -254,6 +258,120 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
     def test_huggingface_worker_uses_bounded_parallelism(self):
         self.assertEqual(media.HF_DOWNLOAD_WORKERS, 4)
         self.assertLessEqual(media.HF_DOWNLOAD_WORKERS * media.MAX_CONCURRENT_DOWNLOADS, 8)
+
+    def test_worker_persists_transfer_progress_without_scanning_the_destination(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            destination = root / "bundle"
+            state_path = root / "state.json"
+            media._write_json(state_path, {
+                "job_id": "b" * 32, "status": "running", "target": str(destination),
+                "total_bytes": 150, "downloaded_bytes": 0,
+                "download_plan": [
+                    {"repo_id": "models/main", "revision": "rev-main",
+                     "allow_patterns": ["model.safetensors"], "target_subdir": "",
+                     "total_bytes": 100},
+                    {"repo_id": "models/vae", "revision": "rev-vae",
+                     "allow_patterns": ["vae.safetensors"], "target_subdir": "vae",
+                     "total_bytes": 50},
+                ],
+            })
+            observations = []
+
+            class FakeTqdm:
+                def __init__(self, *args, **kwargs):
+                    self.n = int(kwargs.get("initial", 0))
+                def update(self, amount=1):
+                    self.n += amount
+                    return True
+                def close(self):
+                    return None
+
+            def snapshot_download(**kwargs):
+                bar_type = kwargs["tqdm_class"]
+                if kwargs["repo_id"] == "models/main":
+                    transfer = bar_type(total=100, desc="Downloading bytes")
+                    transfer.update(80)
+                    reconstruct = bar_type(total=100, desc="Reconstructing (incomplete total...)")
+                    reconstruct.update(70)
+                else:
+                    reconstruct = bar_type(total=50, desc="Reconstructing (incomplete total...)")
+                    reconstruct.update(40)
+                observations.append(json.loads(state_path.read_text(encoding="utf-8")))
+                return kwargs["local_dir"]
+
+            fake_hub = SimpleNamespace(snapshot_download=snapshot_download)
+            fake_tqdm = SimpleNamespace(tqdm=FakeTqdm)
+            with mock.patch.dict(sys.modules, {
+                "huggingface_hub": fake_hub, "tqdm": SimpleNamespace(auto=fake_tqdm),
+                "tqdm.auto": fake_tqdm,
+            }), mock.patch.object(media, "_directory_bytes", side_effect=AssertionError("poll-time scan is forbidden")):
+                result = media._worker_download("fallback/model", "fallback-rev", destination, state_path)
+
+            self.assertEqual(result, 0)
+            self.assertTrue(observations)
+            self.assertEqual(observations[0]["downloaded_bytes"], 80)
+            self.assertAlmostEqual(observations[0]["download_progress"], 53.3, delta=0.1)
+            self.assertEqual(observations[-1]["downloaded_bytes"], 140)
+            final = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(final["status"], "completed")
+            self.assertEqual(final["downloaded_bytes"], 150)
+            self.assertEqual(final["download_progress"], 100)
+            self.assertFalse(final["progress_indeterminate"])
+
+    def test_running_status_uses_persisted_progress_without_directory_rescan(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = media.MediaDownloadManager(Path(temporary) / "AI", Path(__file__).resolve().parents[1])
+            manager.jobs_dir.mkdir(parents=True)
+            job_id = "d" * 32
+            media._write_json(manager._state_path(job_id), {
+                "job_id": job_id, "status": "running", "pid": 1234,
+                "target": str(manager.root / "Models" / "Downloads" / "Image" / "flux"),
+                "total_bytes": 1000, "downloaded_bytes": 400,
+                "download_progress": 40.0, "progress_indeterminate": False,
+            })
+            with mock.patch.object(media, "_process_alive", return_value=True), \
+                 mock.patch.object(media, "_directory_bytes", side_effect=AssertionError("unexpected full folder scan")):
+                result = manager.status(job_id)
+            self.assertEqual(result["downloaded_bytes"], 400)
+            self.assertEqual(result["download_progress"], 40.0)
+            self.assertFalse(result["progress_indeterminate"])
+
+    def test_download_plan_completeness_requires_all_expected_files_and_sizes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "model.safetensors").write_bytes(b"weights")
+            plan = [{"target_subdir": "", "files": [{"path": "model.safetensors", "size_bytes": 7}]}]
+            self.assertTrue(media._download_plan_complete(root, plan))
+            plan[0]["files"][0]["size_bytes"] = 8
+            self.assertFalse(media._download_plan_complete(root, plan))
+            plan[0]["files"][0]["size_bytes"] = 7
+            (root / "config.json").symlink_to(root / "model.safetensors")
+            plan[0]["files"].append({"path": "config.json", "size_bytes": 7})
+            self.assertFalse(media._download_plan_complete(root, plan))
+
+    def test_list_separates_active_attention_and_deduplicated_history(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = media.MediaDownloadManager(Path(temporary) / "AI", Path(__file__).resolve().parents[1])
+            manager.jobs_dir.mkdir(parents=True)
+            states = [
+                {"job_id": "1" * 32, "category": "image", "model_id": "stable-diffusion-1-5",
+                 "status": "cancelled", "updated_at": "2026-12-01T00:00:00+00:00"},
+                {"job_id": "2" * 32, "category": "image", "model_id": "stable-diffusion-1-5",
+                 "status": "cancelled", "updated_at": "2026-12-01T00:01:00+00:00"},
+                {"job_id": "3" * 32, "category": "tts", "model_id": "kokoro-82m",
+                 "status": "running", "pid": 0, "total_bytes": 100, "downloaded_bytes": 10},
+                {"job_id": "4" * 32, "category": "tts", "model_id": "piper-cadu-medium",
+                 "status": "downloaded_unprepared", "overall_progress": 35},
+            ]
+            for state in states:
+                media._write_json(manager._state_path(state["job_id"]), state)
+            result = manager.list()
+            self.assertEqual(len(result["jobs"]), 1)
+            self.assertEqual(result["jobs"][0]["model_id"], "kokoro-82m")
+            self.assertEqual(len(result["attention"]), 1)
+            self.assertEqual(len(result["history"]), 1)
+            self.assertEqual(result["history"][0]["job_id"], "2" * 32)
 
     def test_downloader_missing_is_reported_without_falling_back_to_system_python(self):
         with tempfile.TemporaryDirectory() as temporary:
