@@ -73,6 +73,8 @@ const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files";
 const CHAT_STREAM_URL = "http://127.0.0.1:47653/v1/chat/stream";
 const CHAT_FILES_STREAM_URL = "http://127.0.0.1:47653/v1/chat/files/stream";
 const CHAT_SPEECH_URL = "http://127.0.0.1:47653/v1/speech";
+const CHAT_ATTACHMENTS_INGEST_URL = "http://127.0.0.1:47653/v1/chat/attachments/ingest";
+const CHAT_ATTACHMENTS_DELETE_URL = "http://127.0.0.1:47653/v1/chat/attachments/delete";
 const VOICE_STATUS_URL = "http://127.0.0.1:47653/v1/voice/status";
 const VOICE_ACTIVATE_URL = "http://127.0.0.1:47653/v1/voice/activate";
 const MODEL_PULL_URL = "http://127.0.0.1:47653/v1/models/pull";
@@ -1156,7 +1158,16 @@ function createChatConversation(model="",messages=[]){
   const normalizedMessages=normalizeChatMessages(messages);
   const firstUser=normalizedMessages.find(item=>item.role==="user");
   const now=Date.now();
-  return {id:createChatId(),title:firstUser?deriveChatTitle(firstUser.content):"Nova conversa",createdAt:now,updatedAt:now,model:model||"",messages:normalizedMessages};
+  return {id:createChatId(),title:firstUser?deriveChatTitle(firstUser.content):"Nova conversa",createdAt:now,updatedAt:now,model:model||"",messages:normalizedMessages,attachments:[]};
+}
+function normalizeChatAttachmentReferences(items){
+  return (Array.isArray(items)?items:[])
+    .filter(item=>item&&typeof item.id==="string"&&/^[a-f0-9]{32}$/.test(item.id)&&
+      typeof item.filename==="string"&&Number.isFinite(Number(item.sizeBytes))&&
+      typeof item.sha256==="string"&&/^[a-f0-9]{64}$/.test(item.sha256))
+    .slice(0,10)
+    .map(item=>({id:item.id,filename:item.filename.slice(0,255),sizeBytes:Number(item.sizeBytes)||0,
+      sha256:item.sha256,expiresAt:typeof item.expiresAt==="string"?item.expiresAt:""}));
 }
 function normalizeChatConversation(item){
   if(!item||typeof item!=="object")return null;
@@ -1169,7 +1180,8 @@ function normalizeChatConversation(item){
     title:typeof item.title==="string"&&item.title!=="Nova conversa"?truncateChatTitle(item.title):(firstUser?deriveChatTitle(firstUser.content):"Nova conversa"),
     createdAt,updatedAt:Number(item.updatedAt)||createdAt,
     model:typeof item.model==="string"?item.model:"",
-    messages
+    messages,
+    attachments:normalizeChatAttachmentReferences(item.attachments)
   };
 }
 function loadChatHistory(){
@@ -1715,10 +1727,12 @@ function canAutoSpeakChatMessage(message,enabled){
 
 function setupChat(){
   const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel"),autoSpeakToggle=$("chatAutoSpeakToggle");
+  const attachmentInput=$("chatAttachmentInput"),attachmentButton=$("chatAttachmentButton"),attachmentList=$("chatAttachmentList");
   if(!select||!form||!input||!send||!messagesNode)return;
   const chatHistory=loadChatHistory();
   let activeConversation=chatHistory.conversations.find(item=>item.id===chatHistory.activeId)||chatHistory.conversations[0]||createChatConversation(chatHistory.model||"");
   const state={model:activeConversation.model||chatHistory.model||"",messages:activeConversation.messages.slice(-40)};
+  let stagedAttachments=[];
   let generationActive=false;
   let followLatestDuringGeneration=true;
   function scrollChatToLatest(force=false){
@@ -1734,6 +1748,106 @@ function setupChat(){
   },{passive:true});
   const historyButton=$("chatHistoryButton"),historyCount=$("chatHistoryCount"),historyView=$("chatHistoryView");
   const historyList=$("chatHistoryList"),historySearch=$("chatHistorySearch"),chatPanel=$("chatPanel"),chatInfo=$("chatInfo");
+  async function fileToBase64(file){
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    let binary="";
+    for(let offset=0;offset<bytes.length;offset+=0x8000){
+      binary+=String.fromCharCode(...bytes.subarray(offset,Math.min(offset+0x8000,bytes.length)));
+    }
+    return btoa(binary);
+  }
+  function renderChatAttachments(){
+    if(!attachmentList)return;
+    attachmentList.replaceChildren();
+    const stored=normalizeChatAttachmentReferences(activeConversation.attachments);
+    for(const item of stored){
+      const chip=document.createElement("span");
+      chip.className="chat-attachment-chip is-stored";
+      const name=document.createElement("span");name.className="chat-attachment-name";name.textContent=item.filename;
+      const stateLabel=document.createElement("small");stateLabel.textContent="No contexto";
+      const remove=document.createElement("button");remove.type="button";remove.className="chat-attachment-remove";
+      remove.textContent="×";remove.setAttribute("aria-label","Remover anexo "+item.filename);remove.disabled=busy;
+      remove.addEventListener("click",()=>removeStoredAttachment(item.id));
+      chip.append(name,stateLabel,remove);attachmentList.appendChild(chip);
+    }
+    for(const item of stagedAttachments){
+      const chip=document.createElement("span");chip.className="chat-attachment-chip";
+      const name=document.createElement("span");name.className="chat-attachment-name";name.textContent=item.name;
+      const size=document.createElement("small");size.textContent=(item.size/1024).toLocaleString("pt-BR",{maximumFractionDigits:0})+" KB · aguardando envio";
+      const remove=document.createElement("button");remove.type="button";remove.className="chat-attachment-remove";
+      remove.textContent="×";remove.setAttribute("aria-label","Remover arquivo "+item.name);remove.disabled=busy;
+      remove.addEventListener("click",()=>{stagedAttachments=stagedAttachments.filter(file=>file.key!==item.key);renderChatAttachments();updateSendState();});
+      chip.append(name,size,remove);attachmentList.appendChild(chip);
+    }
+    attachmentList.hidden=stored.length===0&&stagedAttachments.length===0;
+  }
+  async function uploadStagedAttachments(files){
+    if(!files.length)return [];
+    const encoded=[];
+    for(const file of files){
+      encoded.push({filename:file.name,content_base64:await fileToBase64(file)});
+    }
+    const body=JSON.stringify({conversation_id:activeConversation.id,files:encoded});
+    if(new TextEncoder().encode(body).length>12*1024*1024)throw new Error("O lote excede o limite de 12 MiB por envio. Remova alguns arquivos e tente novamente.");
+    const response=await fetch(CHAT_ATTACHMENTS_INGEST_URL,{
+      method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+      headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+      targetAddressSpace:"loopback",signal:generationController?.signal,body
+    });
+    let result={};try{result=await response.json();}catch{}
+    if(!response.ok){
+      const errors={
+        invalid_base64:"Um arquivo chegou em formato inválido.",
+        invalid_text_encoding:"O arquivo precisa usar codificação UTF-8.",
+        binary_content_not_supported:"O MVP aceita somente arquivos de texto.",
+        file_type_not_allowed:"Este formato ainda não está habilitado para anexos.",
+        file_too_large:"Um arquivo excede o limite de 8 MiB.",
+        conversation_attachment_limit_reached:"Esta conversa já atingiu o limite de 10 anexos.",
+        invalid_filename:"Um nome de arquivo não é permitido.",
+        invalid_conversation_id:"A conversa atual tem um identificador inválido."
+      };
+      throw new Error(errors[result.error]||result.error||("Falha ao enviar anexos (HTTP "+response.status+")."));
+    }
+    if(!Array.isArray(result.attachments)||result.attachments.length!==files.length)throw new Error("O agente não confirmou todos os anexos.");
+    return result.attachments.map(item=>({
+      id:item.attachment_id,filename:item.original_name,sizeBytes:item.size_bytes,
+      sha256:item.sha256,expiresAt:item.expires_at
+    }));
+  }
+  async function removeStoredAttachment(attachmentId){
+    if(busy)return;
+    const existing=activeConversation.attachments.find(item=>item.id===attachmentId);
+    if(!existing)return;
+    try{
+      const response=await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",
+        body:JSON.stringify({conversation_id:activeConversation.id,attachment_ids:[attachmentId]})
+      });
+      let result={};try{result=await response.json();}catch{}
+      if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+      activeConversation.attachments=activeConversation.attachments.filter(item=>item.id!==attachmentId);
+      saveChatState(state);renderChatAttachments();updateSendState();
+      setNotice("Anexo removido desta conversa e do armazenamento local.");
+    }catch(error){
+      setNotice("Não foi possível remover o anexo: "+(error.message||"erro de conexão")+". Ele continua vinculado à conversa.");
+    }
+  }
+  async function deleteConversationAttachments(conversation){
+    const references=normalizeChatAttachmentReferences(conversation?.attachments);
+    if(!references.length)return;
+    try{
+      await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",
+        body:JSON.stringify({conversation_id:conversation.id,attachment_ids:references.map(item=>item.id)})
+      });
+    }catch(error){
+      console.warn("IAlocal: anexos da conversa serão removidos pela política de expiração.",error);
+    }
+  }
   function updateConversationHeading(){
     const heading=$("pageHeading");
     if(heading)heading.textContent=activeConversation.title||"Nova conversa";
@@ -1745,6 +1859,7 @@ function setupChat(){
     const firstUser=currentState.messages.find(item=>item.role==="user");
     activeConversation.model=currentState.model||"";
     activeConversation.messages=currentState.messages.slice(-40);
+    activeConversation.attachments=normalizeChatAttachmentReferences(activeConversation.attachments);
     if(firstUser&&(!activeConversation.title||activeConversation.title==="Nova conversa"))activeConversation.title=deriveChatTitle(firstUser.content);
     else if(!firstUser)activeConversation.title="Nova conversa";
     activeConversation.updatedAt=Date.now();
@@ -1825,6 +1940,7 @@ function setupChat(){
       remove.addEventListener("click",event=>{
         event.stopPropagation();
         if(busy||!window.confirm("Excluir a conversa “"+conversation.title+"”? Esta ação não pode ser desfeita."))return;
+        void deleteConversationAttachments(conversation);
         chatHistory.conversations=chatHistory.conversations.filter(item=>item.id!==conversation.id);
         if(activeConversation.id===conversation.id){
           activeConversation=createChatConversation(select.value||state.model||"");
@@ -1846,6 +1962,7 @@ function setupChat(){
     const selectedConversation=chatHistory.conversations.find(item=>item.id===id);
     if(!selectedConversation)return;
     activeConversation=selectedConversation;
+    stagedAttachments=[];renderChatAttachments();
     state.model=activeConversation.model||"";
     state.messages=activeConversation.messages.slice(-40);
     if(state.model&&Array.from(select.options).some(option=>option.value===state.model))select.value=state.model;
@@ -1939,6 +2056,8 @@ function setupChat(){
       modelPickerEmpty.hidden=filtered.length>0&&availableModels.length>0;
     }
     if(modelPickerButton)modelPickerButton.disabled=busy;
+    if(attachmentButton)attachmentButton.disabled=busy||!ollamaOnline||!agentStreamingReady;
+    if(attachmentInput)attachmentInput.disabled=busy||!ollamaOnline||!agentStreamingReady;
     if(modelPickerCurrent){
       const selected=availableModels.find(item=>item.name===select.value);
       modelPickerCurrent.textContent=selected?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");
@@ -2247,7 +2366,7 @@ function setupChat(){
   function setNotice(message){notice.textContent=message||"";}
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
-    send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||!input.value.trim();
+    send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||(!input.value.trim()&&stagedAttachments.length===0);
     input.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready;
     select.disabled=busy||availableModels.length===0;
     if(modelPickerButton)modelPickerButton.disabled=busy;
@@ -2600,22 +2719,26 @@ function setupChat(){
   async function sendMessage(){
     stopSpeech();
     const content=input.value.trim();
-    if(!content||busy)return;
+    const pendingFiles=stagedAttachments.slice();
+    const existingAttachments=normalizeChatAttachmentReferences(activeConversation.attachments);
+    if((!content&&!pendingFiles.length&&!existingAttachments.length)||busy)return;
     const selected=availableModels.find(item=>item.name===select.value);
     if(!ollamaOnline||!selected||!selected.ready){
       setNotice("Selecione um modelo disponível e verifique se o Ollama está em execução.");return;
     }
     state.model=selected.name;
+    const effectiveContent=content||(pendingFiles.length||existingAttachments.length?"Analise os arquivos anexados a esta conversa.":"");
+    const fileRequested=isChatFileCreationRequest(effectiveContent,state.messages);
+    if(fileRequested&&(pendingFiles.length||existingAttachments.length)){setNotice("A geração estruturada de arquivos ainda não aceita anexos como entrada. Faça primeiro a análise em uma mensagem comum.");return;}
     // Unlock the persistent browser audio context during the Send gesture.
     const speechContextPromise=autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
     let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false;
-    state.messages.push({role:"user",content});
+    state.messages.push({role:"user",content:effectiveContent});
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
     busy=true;generationActive=true;followLatestDuringGeneration=true;scrollChatToLatest(true);
     generationController=new AbortController();cancelGenerationButton.hidden=false;
     updateSendState();sendLabel.textContent="Gerando…";
-    const fileRequested=isChatFileCreationRequest(content,state.messages);
     beginCognitivePanel();
     setThinking(true,fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
     setNotice(fileRequested
@@ -2761,6 +2884,13 @@ function setupChat(){
         finishCognitivePanel("Geração concluída",files.length+" arquivo(s) · "+validationText+".","done");
         setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+validationText+" · "+(result.eval_count||0)+" tokens.");
       }else{
+        if(pendingFiles.length){
+          setThinking(true,"Enviando anexos ao armazenamento local…");
+          setNotice("Enviando "+pendingFiles.length+" anexo(s) ao agente local…");
+          const uploaded=await uploadStagedAttachments(pendingFiles.map(item=>item.file));
+          activeConversation.attachments=normalizeChatAttachmentReferences([...activeConversation.attachments,...uploaded]);
+          stagedAttachments=[];renderChatAttachments();saveChatState(state);
+        }
         if(autoSpeakEnabled&&speechContextPromise&&window.IAlocalLiveSpeech){
           try{
             liveSpeech=window.IAlocalLiveSpeech.createSession({
@@ -2799,7 +2929,7 @@ function setupChat(){
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
           targetAddressSpace:"loopback",signal:generationController.signal,
-          body:JSON.stringify({model:selected.name,messages:conversation,think:thinkEnabled})
+          body:JSON.stringify({model:selected.name,messages:conversation,think:thinkEnabled,...(activeConversation.attachments.length?{conversation_id:activeConversation.id,attachments:activeConversation.attachments.map(item=>item.id)}:{})})
         });
         let liveArticle=null,liveBubble=null,liveThinkingDetails=null,liveThinkingContent=null;
         function ensureLiveArticle(){
@@ -2881,11 +3011,34 @@ function setupChat(){
       setThinking(false);
       generationController=null;cancelGenerationButton.hidden=true;
       generationActive=false;
-      busy=false;sendLabel.textContent="Enviar";updateSendState();input.focus();
+      busy=false;sendLabel.textContent="Enviar";renderChatAttachments();updateSendState();input.focus();
     }
+  }
+  if(attachmentButton&&attachmentInput){
+    attachmentButton.addEventListener("click",()=>attachmentInput.click());
+    attachmentInput.addEventListener("change",()=>{
+      const selectedFiles=Array.from(attachmentInput.files||[]);
+      attachmentInput.value="";
+      if(!selectedFiles.length)return;
+      const allowed=new Set([".txt",".md",".csv",".json",".py",".js",".mjs",".cjs",".ts",".tsx",".jsx",".html",".htm",".css",".scss",".sh",".bash",".rs",".toml",".yaml",".yml",".xml",".sql",".c",".h",".cc",".cpp",".hpp",".java",".go",".rb",".php",".swift",".kt",".kts"]);
+      const currentCount=activeConversation.attachments.length+stagedAttachments.length;
+      if(currentCount+selectedFiles.length>10){setNotice("Cada conversa pode conter até 10 anexos.");return;}
+      const accepted=[];
+      for(const file of selectedFiles){
+        const extension="."+file.name.split(".").pop().toLowerCase();
+        if(!allowed.has(extension)){setNotice("Formato não habilitado: "+file.name);continue;}
+        if(file.size<1||file.size>8*1024*1024){setNotice("O arquivo deve ter entre 1 byte e 8 MiB: "+file.name);continue;}
+        accepted.push({key:createChatId(),name:file.name,size:file.size,file});
+      }
+      const encodedEstimate=stagedAttachments.reduce((sum,item)=>sum+4*Math.ceil(item.size/3),0)+accepted.reduce((sum,item)=>sum+4*Math.ceil(item.size/3),0)+2048;
+      if(encodedEstimate>12*1024*1024){setNotice("O lote excede 12 MiB após codificação. Envie menos arquivos por vez.");return;}
+      stagedAttachments.push(...accepted);renderChatAttachments();updateSendState();
+      if(accepted.length)setNotice(accepted.length+" arquivo(s) preparado(s). Eles serão enviados somente quando você enviar a mensagem.");
+    });
   }
   form.addEventListener("submit",event=>{event.preventDefault();sendMessage();});
   input.addEventListener("input",updateSendState);
+  renderChatAttachments();
   input.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();if(!send.disabled)sendMessage();}});
   select.addEventListener("change",()=>{state.model=select.value;saveChatState(state);updateSendState();renderModelPicker();});
   refresh.addEventListener("click",loadModels);
@@ -2894,6 +3047,7 @@ function setupChat(){
     stopSpeech();
     saveChatState(state);
     activeConversation=createChatConversation(select.value||state.model||"");
+    stagedAttachments=[];renderChatAttachments();
     state.model=activeConversation.model;
     state.messages=[];
     renderMessages();
