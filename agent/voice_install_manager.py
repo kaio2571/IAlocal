@@ -360,13 +360,26 @@ class VoiceInstallManager:
 
     def _finish_unprepared(self, state_path: Path, reason: str, message: str) -> dict[str, Any]:
         state = _read_json(state_path)
+        receipt_path = self.registry_root / (str(state.get("model_id") or "") + ".json")
+        if receipt_path.is_file():
+            try:
+                receipt = _read_json(receipt_path)
+                receipt.update({
+                    "schema_version": 2, "status": "downloaded_unprepared",
+                    "activated": False, "preparation_reason": reason,
+                    "preparation_message": message, "preparation_checked_at": _now(),
+                })
+                _write_json(receipt_path, receipt)
+            except (OSError, ValueError):
+                pass
         state.update({
             "status": "downloaded_unprepared", "stage": "unprepared",
             "stage_label": STAGE_LABELS["unprepared"],
             "stage_progress": None, "progress_indeterminate": False,
             "overall_progress": max(float(state.get("overall_progress") or 35), 35.0),
             "preparation_reason": reason, "stage_message": message,
-            "activated": False, "updated_at": _now(),
+            "activated": False, "can_prepare": str(state.get("model_id") or "") in SUPPORTED_ADAPTERS,
+            "updated_at": _now(),
         })
         _write_json(state_path, state)
         return state
@@ -656,6 +669,8 @@ class VoiceInstallManager:
         env = os.environ.copy()
         env.pop("HF_TOKEN", None)
         env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
+        env["PIP_CACHE_DIR"] = str(self.root / "Caches" / "Pip")
+        env["HF_HOME"] = str(self.root / "Caches" / "HuggingFace")
         env["HF_HUB_DISABLE_TELEMETRY"] = "1"
         return env
 
@@ -680,7 +695,10 @@ class VoiceInstallManager:
                     "runtime_id": receipt.get("runtime_id") or "",
                     "backend": receipt.get("backend") or "",
                     "optimization": receipt.get("optimization") or {},
+                    "benchmark": receipt.get("benchmark") or {},
                     "license_notice": receipt.get("license_notice") or "",
+                    "can_prepare": model_id in SUPPORTED_ADAPTERS and status != "ready",
+                    "preparation_reason": receipt.get("preparation_reason") or "",
                 })
             except (OSError, ValueError):
                 continue
