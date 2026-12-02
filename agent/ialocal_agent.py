@@ -43,7 +43,7 @@ import universal_model_catalog
 import self_update
 import settings_store
 
-VERSION = "0.25.4"
+VERSION = "0.25.5"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -2672,6 +2672,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     "huggingface_repo_not_found", "huggingface_connection_failed",
                     "huggingface_metadata_incomplete", "huggingface_inspection_failed",
                     "media_model_size_out_of_policy", "media_download_start_failed", "media_download_concurrency_limit",
+                    "media_download_artifacts_incomplete",
                     "voice_runtime_adapter_not_verified", "voice_runtime_adapter_unavailable",
                 }
                 error = str(exc) if str(exc) in allowed else "media_download_start_failed"

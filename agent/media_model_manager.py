@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import io
 import json
 import os
 import re
@@ -273,6 +274,41 @@ def _directory_bytes(directory: Path) -> tuple[int, int]:
     return total, count
 
 
+def _download_plan_complete(target: Path, plan: list[dict[str, Any]]) -> bool:
+    """Return true only when every metadata-verified payload file exists at its expected size."""
+    if not plan:
+        return False
+    for source in plan:
+        if not isinstance(source, dict) or not isinstance(source.get("files"), list) or not source["files"]:
+            return False
+        subdir = Path(str(source.get("target_subdir") or ""))
+        if subdir.is_absolute() or any(part in {"", ".", ".."} for part in subdir.parts if str(source.get("target_subdir") or "")):
+            return False
+        source_root = target / subdir
+        for item in source["files"]:
+            if not isinstance(item, dict):
+                return False
+            relative_text = str(item.get("path") or "")
+            relative = Path(relative_text)
+            expected_size = item.get("size_bytes")
+            if (not relative_text or "\\" in relative_text or relative.is_absolute()
+                    or any(part in {"", ".", ".."} for part in relative.parts)
+                    or not isinstance(expected_size, int) or expected_size < 0):
+                return False
+            candidate = source_root / relative
+            try:
+                if candidate.is_symlink():
+                    return False
+                info = candidate.stat(follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode) or info.st_size != expected_size:
+                    return False
+                if candidate.resolve(strict=True) != candidate:
+                    return False
+            except (OSError, RuntimeError):
+                return False
+    return True
+
+
 class MediaDownloadManager:
     def __init__(self, root: Path, agent_dir: Path):
         self.root = Path(root).expanduser().resolve()
@@ -348,9 +384,6 @@ class MediaDownloadManager:
         token = token.strip()
         if token and not TOKEN_RE.fullmatch(token):
             raise ValueError("invalid_huggingface_token")
-        if not self.python.is_file() or not self.worker.is_file():
-            raise RuntimeError("media_downloader_not_installed")
-
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         running_count = 0
         for path in self.jobs_dir.glob("*.json"):
@@ -358,17 +391,32 @@ class MediaDownloadManager:
                 existing = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if existing.get("status") != "running":
+            existing_status = existing.get("status")
+            if existing_status not in {"running", "preparing"}:
                 continue
-            pid = int(existing.get("pid") or 0)
-            if _process_alive(pid):
-                running_count += 1
+            pid = int(existing.get("pid") if existing_status == "running" else existing.get("prepare_pid") or 0)
+            alive = _process_alive(pid)
+            if alive:
+                if existing_status == "running":
+                    running_count += 1
                 if existing.get("category") == category and existing.get("model_id") == model_id:
                     return {**existing, "already_running": True}
+            elif existing_status == "running":
+                existing.update({
+                    "status": "interrupted", "error": "process_ended_unexpectedly",
+                    "stage": "interrupted", "progress_indeterminate": False,
+                    "updated_at": _now(),
+                })
+                _write_json(path, existing)
             else:
-                existing["status"] = "interrupted"
-                existing["error"] = "process_ended_unexpectedly"
-                existing["updated_at"] = _now()
+                existing.update({
+                    "status": "downloaded_unprepared", "stage": "unprepared",
+                    "stage_label": "Preparação interrompida",
+                    "stage_message": "A preparação foi encerrada sem concluir a ativação. Os arquivos baixados foram preservados.",
+                    "preparation_reason": "voice_prepare_process_ended",
+                    "activated": False, "progress_indeterminate": False,
+                    "updated_at": _now(),
+                })
                 _write_json(path, existing)
         if running_count >= MAX_CONCURRENT_DOWNLOADS:
             raise RuntimeError("media_download_concurrency_limit")
@@ -379,15 +427,39 @@ class MediaDownloadManager:
         if registry.is_file() and target.is_dir():
             try:
                 current = json.loads(registry.read_text(encoding="utf-8"))
-                size, files = _directory_bytes(target)
-                if current.get("status") in {"downloaded", "downloaded_unprepared", "ready"} and files:
+                existing_plan = current.get("download_plan") or []
+                receipt_status = current.get("status") in {"downloaded", "downloaded_unprepared", "ready"}
+                if receipt_status and _download_plan_complete(target, existing_plan):
+                    verified_bytes = sum(
+                        int(item.get("size_bytes") or 0)
+                        for source in existing_plan for item in (source.get("files") or [])
+                    )
                     return {
                         "already_downloaded": True, "status": "downloaded",
-                        "downloaded_bytes": size, "target": str(target),
-                        "model": definition["name"],
+                        "downloaded_bytes": verified_bytes, "total_bytes": verified_bytes,
+                        "verification": "manifest_files_and_sizes",
+                        "target": str(target), "model": definition["name"],
                     }
+                # Older receipts did not persist per-file manifest sizes. Preserve
+                # those previously completed installs without pretending we can
+                # validate their exact transfer total.
+                has_file_manifest = any(
+                    bool(source.get("files")) for source in existing_plan if isinstance(source, dict)
+                )
+                if receipt_status and not has_file_manifest:
+                    legacy_bytes, legacy_files = _directory_bytes(target)
+                    if legacy_files:
+                        return {
+                            "already_downloaded": True, "status": "downloaded",
+                            "downloaded_bytes": legacy_bytes, "total_bytes": 0,
+                            "verification": "legacy_completion_receipt",
+                            "target": str(target), "model": definition["name"],
+                        }
             except (OSError, ValueError):
                 pass
+
+        if not self.python.is_file() or not self.worker.is_file():
+            raise RuntimeError("media_downloader_not_installed")
 
         configured_sources = definition.get("sources")
         if configured_sources is None:
@@ -434,6 +506,7 @@ class MediaDownloadManager:
                 "target_subdir": subdir,
                 "file_count": int(info.get("file_count") or 0),
                 "total_bytes": source_bytes,
+                "files": info.get("files") or [],
             })
         if total_bytes <= 0 or total_bytes > MAX_DOWNLOAD_BYTES:
             raise RuntimeError("media_model_size_out_of_policy")
@@ -450,9 +523,12 @@ class MediaDownloadManager:
             "job_id": job_id, "category": category, "model_id": model_id,
             "model": definition["name"], "repo_id": definition["repo_id"],
             "revision": download_plan[0]["revision"], "download_plan": download_plan,
-            "status": "running", "pid": 0,
+            "status": "running", "stage": "download",
+            "stage_label": "Aguardando transferência", "pid": 0,
             "total_bytes": total_bytes, "total_files": total_files,
-            "downloaded_bytes": 0, "files": 0,
+            "downloaded_bytes": 0, "download_progress": 0.0,
+            "progress": 0.0, "progress_indeterminate": True,
+            "files": 0, "progress_schema_version": 2,
             "target": str(target), "license": definition["license"],
             "note": definition["note"], "started_at": _now(), "updated_at": _now(),
         }
@@ -475,10 +551,17 @@ class MediaDownloadManager:
             raise RuntimeError("media_download_start_failed") from None
         finally:
             log_handle.close()
-        initial["pid"] = process.pid
-        initial["updated_at"] = _now()
-        _write_json(state_path, initial)
-        return {**initial, "available_bytes": free_bytes, "already_running": False}
+        # The worker may start writing progress or even finish before Popen
+        # returns. Merge the PID into the latest durable state instead of
+        # overwriting a newer status with the original "running" snapshot.
+        try:
+            current_state = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            current_state = dict(initial)
+        current_state["pid"] = process.pid
+        current_state["updated_at"] = _now()
+        _write_json(state_path, current_state)
+        return {**current_state, "available_bytes": free_bytes, "already_running": False}
 
     def start(self, category: str, model_id: str, token: str = "") -> dict[str, Any]:
         # The Agent serves requests on multiple threads; serialize preflight and
@@ -486,7 +569,7 @@ class MediaDownloadManager:
         with _START_LOCK:
             return self._start_unlocked(category, model_id, token)
 
-    def status(self, job_id: str) -> dict[str, Any]:
+    def status(self, job_id: str, *, advance_prepare: bool = True) -> dict[str, Any]:
         path = self._state_path(job_id)
         if not path.is_file():
             raise FileNotFoundError("media_download_not_found")
@@ -494,24 +577,33 @@ class MediaDownloadManager:
             state = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             raise RuntimeError("media_download_state_corrupt") from None
+        if state.get("status") in {"completed", "ready", "downloaded_unprepared", "downloaded"}:
+            category_folder = "TTS" if state.get("category") == "tts" else "Image"
+            target = Path(str(state.get("target") or self.root / "Models" / "Downloads" / category_folder / str(state.get("model_id") or "")))
+            registry = self.root / "Models" / "Registry" / category_folder / (str(state.get("model_id") or "") + ".json")
+            if not target.is_dir() and not registry.is_file():
+                state.update({
+                    "status": "uninstalled", "stage": "uninstalled",
+                    "stage_label": "Modelo desinstalado",
+                    "progress_indeterminate": False, "updated_at": _now(),
+                })
+                _write_json(path, state)
+                return state
         if state.get("status") == "running":
             pid = int(state.get("pid") or 0)
             if pid and not _process_alive(pid):
-                state["status"] = "interrupted"
-                state["error"] = "process_ended_unexpectedly"
-                state["updated_at"] = _now()
+                state.update({
+                    "status": "interrupted", "error": "process_ended_unexpectedly",
+                    "stage": "interrupted", "stage_label": "Download interrompido",
+                    "progress_indeterminate": False, "updated_at": _now(),
+                })
                 _write_json(path, state)
             else:
-                size, files = _directory_bytes(Path(state["target"]))
-                state["downloaded_bytes"] = size
-                state["files"] = files
-                state["progress"] = min(99.9, (size / state["total_bytes"] * 100)) if state.get("total_bytes") else 0
-                state["stage"] = "download"
-                state["stage_label"] = "Baixando modelo"
-                state["stage_progress"] = state["progress"]
-                state["overall_progress"] = round(state["progress"] * 0.35, 1)
-                state["progress_indeterminate"] = False
-                state["updated_at"] = _now()
+                # Progress is written by the transfer worker. Never rescan a multi-GB
+                # model directory on every status poll just to redraw the UI.
+                state.setdefault("progress_indeterminate", True)
+                state.setdefault("stage", "download")
+                state.setdefault("stage_label", "Baixando modelo")
         if state.get("status") == "preparing":
             pid = int(state.get("prepare_pid") or 0)
             if pid and not _process_alive(pid):
@@ -540,24 +632,68 @@ class MediaDownloadManager:
                     "activated": False,
                 }
                 _write_json(registry, receipt)
-            if state.get("category") == "tts":
+            if state.get("category") == "tts" and advance_prepare:
                 from voice_install_manager import VoiceInstallManager
                 installer = VoiceInstallManager(self.root, self.agent_dir, MEDIA_MODELS["tts"])
                 state = installer.start_prepare(path)
         return state
 
     def list(self) -> dict[str, Any]:
+        """Return active work, models needing attention, and one recent record per model."""
         jobs: list[dict[str, Any]] = []
+        attention: list[dict[str, Any]] = []
+        history: list[dict[str, Any]] = []
+        latest_by_model: dict[tuple[str, str], dict[str, Any]] = {}
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
-        for path in sorted(self.jobs_dir.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True)[:30]:
+        paths = sorted(
+            self.jobs_dir.glob("*.json"),
+            key=lambda item: item.stat().st_mtime,
+            reverse=True,
+        )[:100]
+        def lifecycle_priority(state: dict[str, Any]) -> int:
+            status = state.get("status")
+            if status in {"running", "preparing"}:
+                return 3
+            if status == "downloaded_unprepared":
+                return 2
+            return 1
+
+        for path in paths:
             job_id = path.stem
             if not JOB_ID_RE.fullmatch(job_id):
                 continue
             try:
-                jobs.append(self.status(job_id))
+                state = self.status(job_id, advance_prepare=False)
             except (OSError, ValueError, RuntimeError):
                 continue
-        return {"jobs": jobs}
+            key = (str(state.get("category") or ""), str(state.get("model_id") or job_id))
+            existing = latest_by_model.get(key)
+            # An active process always wins over a newer stale terminal record.
+            # Within the same lifecycle class, paths are already newest-first.
+            if existing is None or lifecycle_priority(state) > lifecycle_priority(existing):
+                latest_by_model[key] = state
+
+        for state in latest_by_model.values():
+            status = state.get("status")
+            if status in {"running", "preparing"}:
+                jobs.append(state)
+            elif status == "downloaded_unprepared":
+                attention.append(state)
+            elif status in {"completed", "ready", "failed", "interrupted", "cancelled", "downloaded", "uninstalled"}:
+                history.append(state)
+
+        sort_recent = lambda items: items.sort(
+            key=lambda item: str(item.get("updated_at") or item.get("started_at") or ""),
+            reverse=True,
+        )
+        sort_recent(jobs)
+        sort_recent(attention)
+        sort_recent(history)
+        return {
+            "jobs": jobs[:MAX_CONCURRENT_DOWNLOADS + 2],
+            "attention": attention[:8],
+            "history": history[:12],
+        }
 
     def cancel(self, job_id: str) -> dict[str, Any]:
         path = self._state_path(job_id)
@@ -609,21 +745,30 @@ def _inspect_repo(
             ]
         total = 0
         unknown = 0
+        selected_files: list[dict[str, Any]] = []
         for item in siblings:
             size = getattr(item, "size", None)
             if size is None:
                 lfs = getattr(item, "lfs", None)
                 size = lfs.get("size") if isinstance(lfs, dict) else getattr(lfs, "size", None)
-            if isinstance(size, int) and size >= 0:
+            filename = str(getattr(item, "rfilename", ""))
+            relative = Path(filename)
+            safe_name = (
+                bool(filename) and not filename.startswith(("/", "\\")) and
+                "\\" not in filename and not relative.is_absolute() and
+                all(part not in {"", ".", ".."} for part in relative.parts)
+            )
+            if isinstance(size, int) and size > 0 and safe_name:
                 total += size
+                selected_files.append({"path": filename, "size_bytes": size})
             else:
                 unknown += 1
-        if not siblings or total <= 0 or unknown:
+        if not siblings or total <= 0 or unknown or len(selected_files) != len(siblings):
             return {"ok": False, "error": "huggingface_metadata_incomplete"}
         return {
             "ok": True, "revision": str(info.sha), "total_bytes": total,
-            "file_count": len(siblings),
-            "selected_files": [str(getattr(item, "rfilename", "")) for item in siblings],
+            "file_count": len(siblings), "files": selected_files,
+            "selected_files": [item["path"] for item in selected_files],
         }
     except Exception as exc:
         name = type(exc).__name__
@@ -637,6 +782,20 @@ def _inspect_repo(
 def _worker_download(repo_id: str, revision: str, destination: Path, state_path: Path) -> int:
     try:
         from huggingface_hub import snapshot_download
+        try:
+            from tqdm.auto import tqdm
+        except ImportError:
+            # Unit-test and constrained environments can still use the worker
+            # contract; production MediaDownloader installs tqdm with HF Hub.
+            class tqdm:
+                def __init__(self, *args: Any, **kwargs: Any):
+                    self.n = int(kwargs.get("initial") or 0)
+                def update(self, amount: float = 1) -> bool:
+                    self.n += amount
+                    return True
+                def close(self) -> None:
+                    return None
+
         token = os.environ.get("HF_TOKEN") or None
         state = json.loads(state_path.read_text(encoding="utf-8"))
         plan = state.get("download_plan")
@@ -644,8 +803,51 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
             plan = [{
                 "repo_id": repo_id, "revision": revision,
                 "allow_patterns": [], "target_subdir": "",
+                "total_bytes": int(state.get("total_bytes") or 0),
             }]
-        for source in plan:
+
+        total_bytes = max(0, int(state.get("total_bytes") or sum(
+            int(source.get("total_bytes") or 0) for source in plan if isinstance(source, dict)
+        )))
+        completed_base = 0
+        last_write = 0.0
+        last_bytes = 0
+        state_lock = threading.Lock()
+
+        def persist_progress(source_index: int, source_count: int, source_repo: str,
+                             source_total: int, transfer_bytes: int, written_bytes: int,
+                             *, force: bool = False) -> None:
+            nonlocal last_write, last_bytes, completed_base
+            current = min(source_total, max(transfer_bytes, written_bytes))
+            aggregate = min(total_bytes, completed_base + current) if total_bytes else 0
+            percent = min(99.9, aggregate / total_bytes * 100) if total_bytes else 0.0
+            now = time.monotonic()
+            with state_lock:
+                if not force and now - last_write < 0.35 and aggregate - last_bytes < 1024 * 1024:
+                    return
+                try:
+                    current_state = json.loads(state_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    return
+                if current_state.get("status") != "running":
+                    return
+                current_state.update({
+                    "stage": "download",
+                    "stage_label": "Baixando modelo",
+                    "stage_progress": round(percent, 1),
+                    "download_progress": round(percent, 1),
+                    "progress": round(percent, 1),
+                    "downloaded_bytes": aggregate,
+                    "progress_indeterminate": False,
+                    "progress_schema_version": 2,
+                    "stage_message": f"Arquivo(s) do repositório {source_index}/{source_count}: {source_repo}",
+                    "updated_at": _now(),
+                })
+                _write_json(state_path, current_state)
+                last_write = now
+                last_bytes = aggregate
+
+        for index, source in enumerate(plan, 1):
             if not isinstance(source, dict):
                 raise ValueError("invalid_media_model_download_plan")
             source_repo = str(source.get("repo_id") or "")
@@ -657,23 +859,108 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
                     or any(part in {"", ".", ".."} for part in relative.parts if subdir)
                     or not isinstance(patterns, list)):
                 raise ValueError("invalid_media_model_download_plan")
+
             local_dir = destination / relative
             local_dir.mkdir(parents=True, exist_ok=True)
+            source_total = max(
+                0,
+                int(source.get("total_bytes") or sum(
+                    int(item.get("size_bytes") or 0)
+                    for item in source.get("files", []) if isinstance(item, dict)
+                )),
+            )
+            progress_values = {"transfer": 0, "written": 0}
+            progress_lock = threading.Lock()
+
+            def on_progress(kind: str, amount: int) -> None:
+                with progress_lock:
+                    progress_values[kind] = max(progress_values[kind], max(0, amount))
+                    transfer = progress_values["transfer"]
+                    written = progress_values["written"]
+                if source_total:
+                    persist_progress(index, len(plan), source_repo, source_total, transfer, written)
+
+            class DownloadProgressTqdm(tqdm):
+                """Bridge Hugging Face transfer and reconstruction bars into durable job state."""
+
+                def __init__(self, *args: Any, **kwargs: Any):
+                    description = str(kwargs.get("desc") or "").lower()
+                    unit = str(kwargs.get("unit") or "").upper()
+                    self._ialocal_progress_kind = (
+                        "transfer" if "download" in description or "transfer" in description
+                        else "written" if "reconstruct" in description or unit == "B"
+                        else ""
+                    )
+                    # Keep tqdm alive without writing terminal escape codes into the worker log.
+                    kwargs["file"] = io.StringIO()
+                    kwargs["disable"] = False
+                    kwargs.setdefault("mininterval", 0.15)
+                    kwargs.setdefault("miniters", 1)
+                    super().__init__(*args, **kwargs)
+
+                def update(self, n: float = 1) -> bool | None:
+                    changed = super().update(n)
+                    if self._ialocal_progress_kind and changed:
+                        on_progress(self._ialocal_progress_kind, int(self.n))
+                    return changed
+
+            persist_progress(
+                index, len(plan), source_repo, source_total, 0, 0, force=True
+            )
             snapshot_download(
                 repo_id=source_repo, repo_type="model", revision=source_revision,
                 local_dir=str(local_dir), token=token, max_workers=HF_DOWNLOAD_WORKERS,
-                allow_patterns=patterns or None,
+                allow_patterns=patterns or None, tqdm_class=DownloadProgressTqdm,
             )
+            with progress_lock:
+                transfer = progress_values["transfer"]
+                written = progress_values["written"]
+            # Close this source at its inspected total before advancing the
+            # aggregate base to the next repository.
+            persist_progress(
+                index, len(plan), source_repo, source_total,
+                source_total, source_total, force=True,
+            )
+            completed_base += source_total
+
         state = json.loads(state_path.read_text(encoding="utf-8"))
-        state.update({"status": "completed", "path": str(destination), "completed_at": _now(), "updated_at": _now()})
+        if state.get("status") != "running":
+            return 0
+        has_exact_manifest = bool(plan) and all(
+            isinstance(source, dict) and bool(source.get("files")) for source in plan
+        )
+        if has_exact_manifest and not _download_plan_complete(destination, plan):
+            raise RuntimeError("media_download_artifacts_incomplete")
+        final_bytes = total_bytes or int(state.get("downloaded_bytes") or 0)
+        state.update({
+            "status": "completed", "stage": "download_complete",
+            "stage_label": "Download concluído",
+            "stage_progress": 100.0, "download_progress": 100.0,
+            "progress": 100.0, "downloaded_bytes": final_bytes,
+            "progress_indeterminate": False, "progress_schema_version": 2,
+            "path": str(destination), "completed_at": _now(), "updated_at": _now(),
+        })
         _write_json(state_path, state)
         return 0
     except Exception as exc:
         try:
             state = json.loads(state_path.read_text(encoding="utf-8"))
+            # Cancellation owns the terminal transition; a worker exception must
+            # never replace a confirmed cancellation with a failure.
+            if state.get("status") == "cancelled":
+                return 1
             name = type(exc).__name__
-            error = "huggingface_auth_required" if name in {"GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"} else "media_download_failed"
-            state.update({"status": "failed", "error": error, "updated_at": _now()})
+            error = (
+                "media_download_artifacts_incomplete"
+                if isinstance(exc, RuntimeError) and str(exc) == "media_download_artifacts_incomplete"
+                else "huggingface_auth_required" if name in {
+                    "GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"
+                } else "media_download_failed"
+            )
+            state.update({
+                "status": "failed", "stage": "failed", "stage_label": "Download falhou",
+                "error": error, "progress_indeterminate": False, "updated_at": _now(),
+            })
             _write_json(state_path, state)
         except Exception:
             pass
