@@ -166,7 +166,7 @@ assert.ok(agentSource.includes('ollama_output_context_limit'));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
 assert.ok(installerSource.includes("IALOCAL_AGENT_SOURCE_REF"));
-assert.ok(installerSource.includes('EXPECTED_AGENT_VERSION="0.25.5"'));
+assert.equal(installerVersion, agentVersion, "installer and agent versions must match");
 assert.ok(installerSource.includes("SOURCE_SHA"));
 assert.ok(installerSource.includes("install_release.py"));
 assert.ok(releaseHelperSource.includes("RENAME_EXCHANGE"));
