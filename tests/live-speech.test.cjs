@@ -25,7 +25,7 @@ await session.pushText("Primeira frase possui conteúdo suficiente. Segunda fras
 const stats=await session.finish();
 assert.deepEqual(sent,["Primeira frase possui conteúdo suficiente.","Segunda frase também possui conteúdo."]);
 assert.equal(stats.segments_synthesized,2);assert.equal(stats.audio_chunks,2);assert.ok(stats.first_audio_ms>=0);
-assert.equal(stats.state,"draining");assert.equal(ctx.scheduled.length,2);assert.ok(ctx.scheduled[1]>=ctx.scheduled[0]);assert.ok(events.includes("first_audio"));
+assert.equal(stats.state,"speaking");assert.equal(ctx.scheduled.length,2);assert.ok(ctx.scheduled[1]>=ctx.scheduled[0]);assert.ok(events.includes("first_audio"));
 ctx.completePlayback();assert.ok(events.includes("complete"));
 }
 async function queueBackpressure(){
