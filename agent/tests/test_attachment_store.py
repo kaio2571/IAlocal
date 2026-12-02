@@ -84,7 +84,7 @@ class AttachmentStoreTests(unittest.TestCase):
     def test_streamed_file_ingest_publishes_verified_source_without_base64(self):
         upload_id = "c" * 32
         attachment_id = "b" * 32
-        original = b"streamed source bytes\\nsecond line"
+        original = b"streamed source bytes\nsecond line"
         staging = self.root / ".uploads" / upload_id
         staging.mkdir(parents=True)
         source = staging / "assembled.tmp"
@@ -134,8 +134,8 @@ class AttachmentStoreTests(unittest.TestCase):
         staging = self.root / ".uploads" / ("f" * 32)
         staging.mkdir(parents=True)
         for name, data, expected in (
-            ("invalid.txt", b"\\xff", "invalid_text_encoding"),
-            ("binary.txt", b"text\\x00payload", "binary_content_not_supported"),
+            ("invalid.txt", b"\xff", "invalid_text_encoding"),
+            ("binary.txt", b"text\x00payload", "binary_content_not_supported"),
         ):
             source = staging / name
             source.write_bytes(data)
