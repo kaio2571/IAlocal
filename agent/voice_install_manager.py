@@ -21,9 +21,9 @@ from typing import Any
 
 KOKORO_REPOSITORY = "https://github.com/simonfxr/kokoro.cpp.git"
 KOKORO_COMMIT = "a9e31430838c8bdc3d4beaaab62753681b9f7839"
-PIPER_VERSION = "1.3.1"
+PIPER_VERSION = "1.8.0"
 ONNXRUNTIME_VERSION = "1.23.2"
-PIPER_RUNTIME_ID = "piper-1.3.1-onnxruntime-1.23.2"
+PIPER_RUNTIME_ID = "piper-1.8.0-onnxruntime-1.23.2"
 KOKORO_RUNTIME_ID = "kokoro.cpp-" + KOKORO_COMMIT[:12]
 KOKORO_LICENSE_NOTICE = "GPL-3.0-or-later for the linked binary (kokoro.cpp links espeak-ng); source project MIT"
 SUPPORTED_ADAPTERS = {"piper-cadu-medium": "piper", "kokoro-82m": "kokoro.cpp"}
@@ -506,7 +506,7 @@ class VoiceInstallManager:
             "hardware_fingerprint": fingerprint, "optimization": optimization,
             "benchmark": benchmark, "backend": "CPUExecutionProvider",
             "threads": max(1, min(6, os.cpu_count() or 1)),
-            "license_notice": "Piper GPL-3.0-or-later; confirme a licença específica da voz Cadu no metadata JSON e no model card upstream.",
+            "license_notice": "Runtime Piper GPL-3.0-or-later; o model card da voz Cadu informa dataset CC0 e registra lineage Lessac; confira a versão atual do model card antes de redistribuir.",
         }
 
     def _prepare_kokoro(self, model_id: str, model_dir: Path, state_path: Path) -> dict[str, Any]:
