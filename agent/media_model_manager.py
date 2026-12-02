@@ -577,6 +577,18 @@ class MediaDownloadManager:
             state = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             raise RuntimeError("media_download_state_corrupt") from None
+        if state.get("status") in {"completed", "ready", "downloaded_unprepared", "downloaded"}:
+            category_folder = "TTS" if state.get("category") == "tts" else "Image"
+            target = Path(str(state.get("target") or self.root / "Models" / "Downloads" / category_folder / str(state.get("model_id") or "")))
+            registry = self.root / "Models" / "Registry" / category_folder / (str(state.get("model_id") or "") + ".json")
+            if not target.is_dir() and not registry.is_file():
+                state.update({
+                    "status": "uninstalled", "stage": "uninstalled",
+                    "stage_label": "Modelo desinstalado",
+                    "progress_indeterminate": False, "updated_at": _now(),
+                })
+                _write_json(path, state)
+                return state
         if state.get("status") == "running":
             pid = int(state.get("pid") or 0)
             if pid and not _process_alive(pid):
@@ -667,7 +679,7 @@ class MediaDownloadManager:
                 jobs.append(state)
             elif status == "downloaded_unprepared":
                 attention.append(state)
-            elif status in {"completed", "ready", "failed", "interrupted", "cancelled", "downloaded"}:
+            elif status in {"completed", "ready", "failed", "interrupted", "cancelled", "downloaded", "uninstalled"}:
                 history.append(state)
 
         sort_recent = lambda items: items.sort(
