@@ -102,7 +102,7 @@ h2{margin:0;font-size:.9rem;font-weight:650;letter-spacing:-.015em}
 .uninstall-button:disabled{opacity:.5;cursor:wait}
 .model-details{margin-top:6px}
 .model-details summary{padding:0;color:var(--dim);font-size:.64rem;cursor:pointer}
-.model-details p{margin:7px 0 0;color:var(--muted);font-size:.65rem;line-height:1.55;overflow-wrap:anywhere}
+.model-details p,.model-details-content{margin:7px 0 0;color:var(--muted);font-size:.65rem;line-height:1.55;overflow-wrap:anywhere}
 .note{margin:12px 0 0;color:var(--dim);font-size:.65rem;line-height:1.55}
 .executor-row,.resource-row{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:13px 0;border-bottom:1px solid var(--line-soft)}
 .executor-row:first-child,.resource-row:first-child{border-top:1px solid var(--line-soft)}
