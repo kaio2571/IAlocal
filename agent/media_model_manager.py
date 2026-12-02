@@ -740,7 +740,13 @@ def _inspect_repo(
                 lfs = getattr(item, "lfs", None)
                 size = lfs.get("size") if isinstance(lfs, dict) else getattr(lfs, "size", None)
             filename = str(getattr(item, "rfilename", ""))
-            if isinstance(size, int) and size > 0 and filename:
+            relative = Path(filename)
+            safe_name = (
+                bool(filename) and not filename.startswith(("/", "\\\\")) and
+                "\\\\" not in filename and not relative.is_absolute() and
+                all(part not in {"", ".", ".."} for part in relative.parts)
+            )
+            if isinstance(size, int) and size > 0 and safe_name:
                 total += size
                 selected_files.append({"path": filename, "size_bytes": size})
             else:
