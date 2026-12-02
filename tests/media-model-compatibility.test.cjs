@@ -73,11 +73,11 @@ assert.match(mediaRenderer, /updateHardwareSummary[\s\S]*?render\(\)/,
   "live hardware updates must re-render the catalog and recalculate compatibility order");
 
 const installPresentationStart = app.indexOf("function getMediaCatalogInstallPresentation(");
-const installPresentationEnd = app.indexOf("\\nfunction setupMediaModelCatalog(", installPresentationStart);
+const installPresentationEnd = app.indexOf("\nfunction setupMediaModelCatalog(", installPresentationStart);
 assert.ok(installPresentationStart >= 0 && installPresentationEnd > installPresentationStart,
   "catalog install-state presentation helper must exist outside the DOM renderer");
 const getInstallPresentation = new Function(
-  app.slice(installPresentationStart, installPresentationEnd) + "\\nreturn getMediaCatalogInstallPresentation;"
+  app.slice(installPresentationStart, installPresentationEnd) + "\nreturn getMediaCatalogInstallPresentation;"
 )();
 assert.deepEqual(getInstallPresentation("tts", "piper-cadu-medium", null, false),
   {label:"Verificando instalação…", disabled:true, action:"none"});
