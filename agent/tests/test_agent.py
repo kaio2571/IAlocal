@@ -1167,6 +1167,38 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertIn(b"client_header_required", body)
 
+    def test_ollama_attachment_context_window_uses_model_limit_and_ram_budget(self):
+        model_info = {
+            "general.architecture": "qwen3",
+            "qwen3.context_length": 32768,
+            "qwen3.block_count": 28,
+            "qwen3.attention.head_count": 16,
+            "qwen3.attention.head_count_kv": 8,
+            "qwen3.embedding_length": 1024,
+        }
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return json.dumps({"model_info": model_info}).encode("utf-8")
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener), \\
+             mock.patch.object(agent, "_memory_info", return_value={"available_bytes": 16 * 1024**3}):
+            self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 16384)
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener), \\
+             mock.patch.object(agent, "_memory_info", return_value={"available_bytes": 3 * 1024**3}):
+            self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 8192)
+
+    def test_ollama_attachment_context_window_falls_back_when_model_metadata_is_missing(self):
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit): return b'{"model_info":{}}'
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 4096)
+
     def test_chat_models_lists_local_models_and_runtime_status(self):
         inventory = {"models": [
             {"name": "qwen3.5:9b", "source": "ollama-manifest", "size_bytes": 7000000000}
