@@ -197,3 +197,11 @@ Incluído em `agent/attachment_store.py`:
 - Testes de regressão verificam o tratamento de HTTP não-2xx, confirmação por ID, idempotência para anexos ausentes e ordem da operação local.
 
 **Evidência:** GitHub Actions **#746** passou no HEAD `af76127d4983fe9f89299a36e4aa77f0882961e1`, com os dois jobs concluídos com sucesso (Python 3.10 e 3.12). Em ambos passaram o teste de regressão `tests/chat-ui.test.cjs`, `node --check assets/app.js`, compilação dos módulos e a suíte unitária/de segurança. O teste de UI é estático; não é E2E de navegador. E2E real em navegador e validação física no Zyphon continuam **NOT_RUN** e não são declarados como aprovados por CI headless.
+
+
+### FI-03 — estado visual dos anexos salvos — 2026-12-02
+
+- O chip de anexo persistido na conversa deixou de exibir `No contexto`, rótulo ambíguo que sugeria ausência de vínculo. Agora exibe `Pronto para enviar` com explicação acessível: o arquivo já está salvo no Agent e será incluído no contexto quando a próxima mensagem for enviada.
+- O fluxo de envio permanece o mesmo: anexo recém-selecionado é mostrado como aguardando envio; depois de a ingestão ser confirmada, o chip passa para pronto para enviar; a mensagem subsequente encaminha `conversation_id` e os IDs dos anexos ao endpoint de streaming.
+- O cache key do script da página Chat foi incrementado para `chat-file-intelligence-0.1.1`, evitando reutilizar uma cópia armazenada com o identificador anterior.
+- A regressão estática verifica o rótulo, a explicação acessível e o encaminhamento dos IDs de anexo. O log compartilhado pelo usuário continha chamadas ao endpoint de streaming, mas não o corpo NDJSON; por isso não permite identificar qual resposta de processamento ocorreu. Validação de navegador e host continua dependendo de execução real.
