@@ -1944,6 +1944,7 @@ function setupChat(){
         chatHistory.conversations=chatHistory.conversations.filter(item=>item.id!==conversation.id);
         if(activeConversation.id===conversation.id){
           activeConversation=createChatConversation(select.value||state.model||"");
+          stagedAttachments=[];renderChatAttachments();
           state.model=activeConversation.model;
           state.messages=[];
           renderMessages();
@@ -1961,8 +1962,10 @@ function setupChat(){
     saveChatState(state);
     const selectedConversation=chatHistory.conversations.find(item=>item.id===id);
     if(!selectedConversation)return;
+    const switchingConversation=activeConversation.id!==selectedConversation.id;
     activeConversation=selectedConversation;
-    stagedAttachments=[];renderChatAttachments();
+    if(switchingConversation)stagedAttachments=[];
+    renderChatAttachments();
     state.model=activeConversation.model||"";
     state.messages=activeConversation.messages.slice(-40);
     if(state.model&&Array.from(select.options).some(option=>option.value===state.model))select.value=state.model;
