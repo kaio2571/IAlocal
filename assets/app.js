@@ -3343,7 +3343,7 @@ view.status.className="media-download-job-status "+(["ready","completed","downlo
 const done=Number(data.downloaded_bytes)||0,total=Number(data.total_bytes)||0;
 const overall=Number(data.overall_progress);
 const percent=state==="ready"||state==="completed"||state==="downloaded"?100:
-state==="preparing"&&Number.isFinite(overall)?overall:Number(data.progress)||0;
+(state==="preparing"||state==="downloaded_unprepared")&&Number.isFinite(overall)?overall:Number(data.progress)||0;
 view.bar.style.width=percent?Math.max(0,Math.min(100,percent))+"%":"0%";
 view.bar.classList.toggle("is-indeterminate",Boolean(data.progress_indeterminate)||(state==="running"&&done===0));
 if(state==="preparing"){
@@ -3403,6 +3403,7 @@ setDownloadNotice("Verificando os arquivos e iniciando a preparação do runtime
 try{
 const response=await fetch(prepareUrl,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({model_id:modelId})});
 const data=await response.json();if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+if(data.already_ready){setDownloadNotice("Este runtime já está preparado e ativo.","success");await loadInstalledModels();return;}
 const jobView=view||createJobView(data,data.model||modelId,null);
 if(jobView){updateJobView(jobView,data);if(!terminalStatus(data.status))await pollJob(data,jobView);}
 await loadInstalledModels();
