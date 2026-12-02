@@ -9,7 +9,9 @@ from typing import Any
 
 import attachment_store
 
-CONTEXT_WINDOW_TOKENS = 4096
+DEFAULT_CONTEXT_WINDOW_TOKENS = 4096
+MAX_CONTEXT_WINDOW_TOKENS = 16384
+CONTEXT_WINDOW_TOKENS = DEFAULT_CONTEXT_WINDOW_TOKENS
 OUTPUT_RESERVE_TOKENS = 768
 INSTRUCTION_MARGIN_TOKENS = 256
 TOKEN_ESTIMATOR_ID = "utf8_bytes_x_2_over_3_v1"
@@ -22,9 +24,10 @@ SUPPORTED_PROCESSOR_EXTENSIONS = set(attachment_store.ALLOWED_EXTENSIONS)
 
 
 class AttachmentProcessingError(ValueError):
-    def __init__(self, code: str):
+    def __init__(self, code: str, *, details: dict[str, int] | None = None):
         super().__init__(code)
         self.code = code
+        self.details = details or {}
 
 
 def _estimate_tokens(text: str) -> int:
@@ -152,8 +155,12 @@ def prepare_full_context(
     conversation_id: str,
     attachment_ids: Any,
     messages: Any,
+    context_window_tokens: int = CONTEXT_WINDOW_TOKENS,
 ) -> tuple[list[dict[str, str]], dict[str, Any]]:
     """Add all eligible attachment text to the last user message or reject without truncating."""
+    if (not isinstance(context_window_tokens, int) or isinstance(context_window_tokens, bool)
+            or not 2048 <= context_window_tokens <= MAX_CONTEXT_WINDOW_TOKENS):
+        raise AttachmentProcessingError("invalid_attachment_context_window")
     conversation_id = attachment_store.validate_conversation_id(conversation_id)
     if not isinstance(attachment_ids, list) or not 1 <= len(attachment_ids) <= attachment_store.MAX_ATTACHMENTS_PER_CONVERSATION:
         raise AttachmentProcessingError("invalid_attachment_references")
@@ -255,8 +262,15 @@ def prepare_full_context(
     prompt_estimate = sum(_estimate_tokens(item["content"]) for item in normalized)
     attachment_estimate = _estimate_tokens(attachment_block)
     total_estimate = prompt_estimate + OUTPUT_RESERVE_TOKENS + INSTRUCTION_MARGIN_TOKENS
-    if len(updated_last.encode("utf-8")) > 131072 or total_estimate > CONTEXT_WINDOW_TOKENS:
-        raise AttachmentProcessingError("attachment_context_budget_exceeded")
+    if len(updated_last.encode("utf-8")) > 131072 or total_estimate > context_window_tokens:
+        raise AttachmentProcessingError(
+            "attachment_context_budget_exceeded",
+            details={
+                "estimated_total_with_reserve": total_estimate,\n        "available_prompt_tokens": max(0, context_window_tokens - OUTPUT_RESERVE_TOKENS - INSTRUCTION_MARGIN_TOKENS),
+                "context_window_tokens": context_window_tokens,
+                "estimated_excess_tokens": max(0, total_estimate - context_window_tokens),
+            },
+        )
 
     info = {
         "mode": "full_context",
@@ -266,7 +280,7 @@ def prepare_full_context(
         "estimated_attachment_tokens": attachment_estimate,
         "estimated_prompt_tokens": prompt_estimate,
         "estimated_total_with_reserve": total_estimate,
-        "context_window_tokens": CONTEXT_WINDOW_TOKENS,
+        "context_window_tokens": context_window_tokens,
         "token_estimator": TOKEN_ESTIMATOR_ID,
         "truncated": False,
         "sources": [
