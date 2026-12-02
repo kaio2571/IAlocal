@@ -3420,12 +3420,13 @@ function setupModelStore(){
     if(downloadCenter)downloadCenter.hidden=false;
     progress.hidden=false;progressLabel.textContent=label;
     const bounded=percent===null?null:Math.max(0,Math.min(100,percent));
-    progressBar.style.width=bounded===null?"32%":bounded+"%";
+    // Indeterminate progress is animated by CSS; it never claims an arbitrary 32%.
+    progressBar.style.width=bounded===null?"":bounded+"%";
     progressBar.classList.toggle("is-indeterminate",bounded===null);
-    if(progressPercent)progressPercent.textContent=bounded===null?"Aguardando dados":bounded.toFixed(1)+"%";
+    if(progressPercent)progressPercent.textContent=bounded===null?"Aguardando dados reais":bounded.toFixed(1)+"%";
     if(progressTrack){
-      if(bounded===null){progressTrack.removeAttribute("aria-valuenow");progressTrack.setAttribute("aria-valuetext","Aguardando dados do Ollama");}
-      else{progressTrack.setAttribute("aria-valuenow",String(Math.round(bounded)));progressTrack.removeAttribute("aria-valuetext");}
+      if(bounded===null){progressTrack.removeAttribute("aria-valuenow");progressTrack.setAttribute("aria-valuetext","Aguardando dados reais do Ollama");}
+      else{progressTrack.setAttribute("aria-valuenow",String(Math.round(bounded)));progressTrack.setAttribute("aria-valuetext",bounded.toFixed(1)+" por cento");}
     }
   }
   const compatibility=window.IAlocalMediaCompatibility;
@@ -3526,7 +3527,7 @@ function setupModelStore(){
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
         signal:controller.signal,body:JSON.stringify({model:name})});
       if(!response.ok){let data={};try{data=await response.json();}catch{};const messages={ollama_unavailable:"O Ollama está offline.",invalid_model_name:"Identificador de modelo inválido.",ollama_model_download_in_progress:"Este modelo já está sendo baixado em outra aba ou janela.",ollama_model_already_installed:"Este modelo já está instalado no Ollama."};
-        if(data.error==="ollama_model_already_installed"){await refreshInstalled();setNotice(messages[data.error],"warn");return;}
+        if(data.error==="ollama_model_already_installed"){progress.hidden=true;await refreshInstalled();setNotice(messages[data.error],"warn");return;}
         throw new Error(messages[data.error]||data.error||("HTTP "+response.status));}
       if(!response.body?.getReader)throw new Error("Este navegador não oferece suporte ao progresso de download.");
       const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",completed=false;
@@ -3554,7 +3555,9 @@ function setupModelStore(){
       installed.add(name);setNotice(name+" instalado com sucesso. O modelo já pode ser selecionado no Chat.","success");
       updateProgress("Instalação concluída",100);await refreshInstalled();
     }catch(error){
-      setNotice(error.name==="AbortError"?"Instalação interrompida.":error.message||"Falha na instalação.","error");
+      progress.hidden=true;
+      setNotice(error.name==="AbortError"?"A conexão de acompanhamento foi interrompida. Consulte os modelos instalados antes de iniciar outra transferência.":error.message||"Falha na instalação.","error");
+      await refreshInstalled();
     }finally{pulling=false;controller=null;render();}
   }
   search?.addEventListener("input",render);
