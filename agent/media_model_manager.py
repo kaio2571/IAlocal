@@ -848,10 +848,10 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
 
         token = os.environ.get("HF_TOKEN") or None
         state = json.loads(state_path.read_text(encoding="utf-8"))
-        # The worker rechecks the target after process start; a symlink introduced
+        # The worker rechecks managed paths after process start; a symlink introduced
         # between preflight and launch must not redirect writes outside AI storage.
-        destination_root = destination.parents[3]
-        _assert_confined_path(destination_root, destination, directory=True)
+        storage_root = Path(str(state.get("storage_root") or destination.parent)).resolve()
+        _assert_confined_path(storage_root, destination, directory=True)
         plan = state.get("download_plan")
         if not isinstance(plan, list) or not plan:
             plan = [{
@@ -916,6 +916,16 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
 
             local_dir = destination / relative
             _assert_confined_path(destination, local_dir, directory=True)
+            _assert_confined_path(destination, local_dir / ".cache" / "huggingface", directory=True)
+            for planned_file in source.get("files", []):
+                if not isinstance(planned_file, dict):
+                    raise RuntimeError("invalid_media_model_download_plan")
+                relative_file = Path(str(planned_file.get("path") or ""))
+                if (not str(planned_file.get("path") or "") or relative_file.is_absolute()
+                        or "\\" in str(planned_file.get("path") or "")
+                        or any(part in {"", ".", ".."} for part in relative_file.parts)):
+                    raise RuntimeError("invalid_media_model_download_plan")
+                _assert_confined_path(destination, local_dir / relative_file)
             local_dir.mkdir(parents=True, exist_ok=True)
             source_total = max(
                 0,
@@ -1008,6 +1018,8 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
             error = (
                 "media_download_artifacts_incomplete"
                 if isinstance(exc, RuntimeError) and str(exc) == "media_download_artifacts_incomplete"
+                else "media_download_storage_unsafe"
+                if isinstance(exc, RuntimeError) and str(exc) == "media_download_storage_unsafe"
                 else "huggingface_auth_required" if name in {
                     "GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"
                 } else "media_download_failed"
