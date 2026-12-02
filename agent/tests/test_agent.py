@@ -194,6 +194,8 @@ class StorageInspectionTests(unittest.TestCase):
             folder = root / "large-folder"
             folder.mkdir()
             (folder / "weights.bin").write_bytes(b"x" * 1024)
+            (folder / "node_modules").mkdir()
+            (folder / "node_modules" / "dependency.bin").write_bytes(b"abc")
             (root / "readme.txt").write_text("metadata", encoding="utf-8")
             outside = root.parent / (root.name + "-outside")
             outside.mkdir()
@@ -207,7 +209,7 @@ class StorageInspectionTests(unittest.TestCase):
                 result = agent.browse_storage_directory(temporary)
             entries = {item["name"]: item for item in result["entries"]}
             self.assertEqual(entries["large-folder"]["kind"], "directory")
-            self.assertEqual(entries["large-folder"]["size_bytes"], 1024)
+            self.assertEqual(entries["large-folder"]["size_bytes"], 1027)
             self.assertEqual(entries["readme.txt"]["kind"], "file")
             if "linked-folder" in entries:
                 self.assertEqual(entries["linked-folder"]["kind"], "symlink")
