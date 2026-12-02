@@ -2280,6 +2280,29 @@ class AgentHandler(BaseHTTPRequestHandler):
         elif route == "/v1/update/status":
             ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
             self._json(200, self_update.read_status(ai_root))
+        elif route == "/v1/storage/overview":
+            try:
+                self._json(200, collect_storage_overview())
+            except Exception as exc:
+                logging.getLogger("ialocal.storage").exception("GET /v1/storage/overview failed")
+                self._json(500, {"error": "storage_overview_failed", "message": type(exc).__name__})
+        elif route == "/v1/storage/browse":
+            try:
+                params = parse_qs(urlparse(self.path).query)
+                requested_path = params.get("path", [""])[0]
+                limit = int(params.get("limit", ["250"])[0])
+                self._json(200, browse_storage_directory(requested_path, limit))
+            except ValueError:
+                self._json(400, {"error": "invalid_storage_path_or_limit"})
+            except PermissionError:
+                self._json(403, {"error": "storage_path_outside_mounted_volume"})
+            except FileNotFoundError:
+                self._json(404, {"error": "storage_path_not_found"})
+            except NotADirectoryError:
+                self._json(400, {"error": "storage_path_not_directory"})
+            except Exception as exc:
+                logging.getLogger("ialocal.storage").exception("GET /v1/storage/browse failed")
+                self._json(500, {"error": "storage_browse_failed", "message": type(exc).__name__})
         elif route == "/v1/hardware":
             try:
                 self._json(200, collect_hardware_snapshot())
