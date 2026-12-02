@@ -3116,6 +3116,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                 model, messages = payload.get("model"), payload.get("messages")
                 attachment_options = None
                 attachment_ids = payload.get("attachments", [])
+                if not isinstance(attachment_ids, list):
+                    emit({"type": "error", "error": "invalid_attachment_references"})
+                    return
                 if attachment_ids:
                     if is_files:
                         emit({"type": "error", "error": "attachments_not_supported_for_file_generation"})
