@@ -123,6 +123,16 @@ class AttachmentProcessorTests(unittest.TestCase):
             )
         self.assertEqual(error.exception.code, "attachment_csv_complexity_limit")
 
+    def test_csv_row_limit_is_enforced_including_final_unterminated_record(self):
+        content = ("x\n" * attachment_processor.MAX_CSV_ROWS + "last").encode("utf-8")
+        manifest = self.ingest("many-rows.csv", content)
+        with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+            attachment_processor.prepare_full_context(
+                self.store, conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+            )
+        self.assertEqual(error.exception.code, "attachment_csv_complexity_limit")
+
     def test_csv_field_limit_is_enforced(self):
         content = ("x" * (attachment_processor.MAX_CSV_FIELD_CHARS + 1)).encode("utf-8")
         manifest = self.ingest("large-field.csv", content)
