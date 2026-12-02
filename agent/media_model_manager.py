@@ -291,7 +291,7 @@ def _download_plan_complete(target: Path, plan: list[dict[str, Any]]) -> bool:
             relative_text = str(item.get("path") or "")
             relative = Path(relative_text)
             expected_size = item.get("size_bytes")
-            if (not relative_text or "\\\\" in relative_text or relative.is_absolute()
+            if (not relative_text or "\\" in relative_text or relative.is_absolute()
                     or any(part in {"", ".", ".."} for part in relative.parts)
                     or not isinstance(expected_size, int) or expected_size < 0):
                 return False
@@ -431,8 +431,8 @@ class MediaDownloadManager:
             try:
                 current = json.loads(registry.read_text(encoding="utf-8"))
                 existing_plan = current.get("download_plan") or []
-                if (current.get("status") in {"downloaded", "downloaded_unprepared", "ready"}
-                        and _download_plan_complete(target, existing_plan)):
+                receipt_status = current.get("status") in {"downloaded", "downloaded_unprepared", "ready"}
+                if receipt_status and _download_plan_complete(target, existing_plan):
                     verified_bytes = sum(
                         int(item.get("size_bytes") or 0)
                         for source in existing_plan for item in (source.get("files") or [])
@@ -440,9 +440,24 @@ class MediaDownloadManager:
                     return {
                         "already_downloaded": True, "status": "downloaded",
                         "downloaded_bytes": verified_bytes, "total_bytes": verified_bytes,
-                        "progress": 100.0, "download_progress": 100.0,
+                        "verification": "manifest_files_and_sizes",
                         "target": str(target), "model": definition["name"],
                     }
+                # Older receipts did not persist per-file manifest sizes. Preserve
+                # those previously completed installs without pretending we can
+                # validate their exact transfer total.
+                has_file_manifest = any(
+                    bool(source.get("files")) for source in existing_plan if isinstance(source, dict)
+                )
+                if receipt_status and not has_file_manifest:
+                    legacy_bytes, legacy_files = _directory_bytes(target)
+                    if legacy_files:
+                        return {
+                            "already_downloaded": True, "status": "downloaded",
+                            "downloaded_bytes": legacy_bytes, "total_bytes": 0,
+                            "verification": "legacy_completion_receipt",
+                            "target": str(target), "model": definition["name"],
+                        }
             except (OSError, ValueError):
                 pass
 
