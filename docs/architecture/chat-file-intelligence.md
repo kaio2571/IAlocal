@@ -189,4 +189,4 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 - Limpeza de TTL é oportunista, não periódica.
 - Há progresso de contexto/proveniência agregado, mas ainda não há progresso granular por arquivo, E2E em navegador ou validação física no Zyphon nesta revisão.
 
-**Validação:** o workflow #717 executou o SHA `8a18b209760327ce8f4426e8dc8854203e3d4c5e` e encontrou duas falhas de newline. Foram adicionados comprimentos explícitos para conteúdo, testes de BOM/newline, limites adversariais de JSON/CSV, exclusão idempotente e testes do evento de proveniência. Esses novos testes ainda não têm CI vinculado ao HEAD atual; não declarar a fase aprovada. E2E em navegador e validação física no Zyphon: NOT_RUN.
+**Validação:** GitHub Actions #740 passou no HEAD `5bdebbc54d571038986e2aee9126508edf2375c7`, em Python 3.10 e 3.12. Cada job compilou os módulos, validou o instalador e o JavaScript, executou as verificações de UI e concluiu `282` testes unitários/security (`OK`). O run anterior #717 registrou duas falhas de newline, corrigidas antes do #740. E2E real em navegador e validação física no Zyphon: NOT_RUN.
