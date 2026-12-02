@@ -136,10 +136,10 @@ A primeira ativação exige instalar o Agent 0.22.0 pelo comando de instalação
 - `POST /v1/chat/stream` transmite fragmentos reais da resposta do Ollama como NDJSON.
 - `POST /v1/chat/files/stream` transmite o progresso da geração estruturada e entrega os arquivos somente após validação.
 - `POST /v1/chat/attachments/ingest` recebe lotes locais de arquivos textuais em Base64 (até 8 MiB por arquivo; body dedicado até 12 MiB).
-  O Agent armazena o arquivo localmente e só resolve seu conteúdo quando o streaming recebe o ID associado à mesma conversa. O MVP extrai texto UTF-8; JSON e CSV passam por validação sintática. O Context Planner inclui o documento inteiro apenas quando a estimativa conservadora cabe no contexto configurado; caso contrário rejeita sem truncar. O endpoint de metadados não expõe os bytes.
+  O Agent armazena o arquivo localmente e só resolve seu conteúdo quando o streaming recebe o ID associado à mesma conversa. O MVP preserva UTF-8/BOM; JSON e CSV passam por validação sintática e limites de complexidade antes da materialização. O Context Planner inclui o documento inteiro apenas quando a estimativa conservadora (incluindo a instrução de segurança) cabe no contexto configurado; caso contrário rejeita sem truncar. O stream informa cobertura, hash, processador e locator. O endpoint de metadados não expõe os bytes.
   Limites: 8 MiB por arquivo, body de ingestão de 12 MiB, 10 anexos por conversa e retenção padrão de 7 dias. A limpeza de expirados é oportunista durante ingestões e consultas, não um timer periódico.
 - `GET /v1/chat/attachments/{id}?conversation_id=...` retorna somente o manifesto e exige a conversa proprietária.
-- `POST /v1/chat/attachments/delete` exclui anexos pertencentes à conversa informada.
+- `POST /v1/chat/attachments/delete` exclui anexos pertencentes à conversa informada; IDs ausentes ou expirados são tratados como já removidos, sem revelar se pertencem a outra conversa.
 - `OPTIONS` para CORS preflight
 - `POST /v1/models/pull` instala um modelo pelo identificador Ollama validado e transmite o progresso do download.\n- `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
   - Ollama: remove o modelo e blobs que não sejam compartilhados.
