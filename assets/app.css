@@ -701,6 +701,10 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .model-pull-track{height:5px;margin-top:10px;border-radius:8px;background:#292929;overflow:hidden}
 .model-pull-track span{display:block;width:0;height:100%;border-radius:8px;background:#e8e8e8;transition:width .2s ease}
 .model-pull-track span.is-indeterminate{width:32%;animation:model-pull-indeterminate 1.25s ease-in-out infinite}
+.model-detail-pull-progress[hidden]{display:none}
+.model-detail-pull-progress{margin:10px 0 2px;padding:10px;border:1px solid #303030;border-radius:6px;background:#101010}
+.model-detail-pull-progress p{margin:8px 0 0;color:#aaa;font-size:.62rem;line-height:1.5;overflow-wrap:anywhere}
+
 @keyframes model-pull-indeterminate{0%{transform:translateX(-110%)}100%{transform:translateX(330%)}}
 .model-store-search-wrap{margin-bottom:14px}
 .model-store-search-wrap input{width:100%}

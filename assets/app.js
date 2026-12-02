@@ -3745,9 +3745,84 @@ function makeModelCardNavigable(card,href,label){
   });
 }
 
+async function consumeOllamaPullStream(response,onEvent){
+  if(!response.ok){
+    let payload={};
+    try{payload=await response.json();}catch{}
+    const error=new Error(payload.error||("HTTP "+response.status));
+    error.code=payload.error||"ollama_pull_failed";
+    throw error;
+  }
+  if(!response.body?.getReader)throw new Error("Este navegador não oferece suporte ao recebimento progressivo do download.");
+  const reader=response.body.getReader(),decoder=new TextDecoder();
+  let buffer="",completed=false;
+  const handleLine=async line=>{
+    if(!line.trim())return;
+    let event;
+    try{event=JSON.parse(line);}catch{throw new Error("ollama_pull_invalid_stream");}
+    if(!event||typeof event!=="object"||Array.isArray(event))throw new Error("ollama_pull_invalid_stream");
+    if(event.type==="error"||event.error){
+      const error=new Error(String(event.error||"ollama_pull_failed"));
+      error.code=String(event.error||"ollama_pull_failed");
+      throw error;
+    }
+    if(event.type==="complete"||String(event.status||"").toLowerCase()==="success")completed=true;
+    await onEvent?.(event);
+  };
+  try{
+    while(true){
+      const part=await reader.read();
+      if(part.done)break;
+      buffer+=decoder.decode(part.value||new Uint8Array(),{stream:true});
+      const lines=buffer.split("\n");
+      buffer=lines.pop()||"";
+      for(const line of lines)await handleLine(line);
+      if(buffer.length>1_000_000)throw new Error("ollama_pull_response_too_large");
+    }
+    buffer+=decoder.decode();
+    if(buffer.trim())await handleLine(buffer);
+  }catch(error){
+    try{await reader.cancel();}catch{}
+    throw error;
+  }
+  if(!completed)throw new Error("ollama_pull_incomplete");
+  return true;
+}
+function ollamaPullErrorMessage(code){
+  const messages={
+    ollama_unavailable:"O Ollama está offline.",
+    invalid_model_name:"Identificador de modelo inválido.",
+    ollama_model_download_in_progress:"Este modelo já está sendo baixado em outra aba ou janela.",
+    ollama_model_already_installed:"Este modelo já está instalado no Ollama.",
+    ollama_pull_failed:"O Ollama não conseguiu baixar esse modelo. Verifique o identificador e a conexão.",
+    ollama_pull_incomplete:"O download foi interrompido antes da confirmação.",
+    ollama_pull_invalid_stream:"O Ollama retornou um fluxo de download inválido.",
+    ollama_pull_response_too_large:"O Ollama retornou um evento de download acima do limite de segurança."
+  };
+  return messages[code]||String(code||"Falha na instalação do modelo.");
+}
+function renderOllamaPullProgress(event,update){
+  if(event.type==="status"){
+    update(String(event.status||"Conectando ao Ollama"),null);
+    return;
+  }
+  if(event.type!=="progress")return;
+  const total=Number(event.total)||0,done=Number(event.completed)||0;
+  const digest=typeof event.digest==="string"?event.digest:"";
+  if(event.progress_scope==="digest"&&digest&&total>0){
+    const shortDigest=digest.length>20?digest.slice(0,12)+"…"+digest.slice(-6):digest;
+    update(
+      "Camada atual "+shortDigest+" · "+formatBytes(Math.min(done,total))+" / "+formatBytes(total),
+      Math.max(0,Math.min(100,done/total*100))
+    );
+  }else{
+    update(String(event.status||"Etapa do Ollama"),null);
+  }
+}
+
 function setupModelStore(){
   const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName"),customAccordion=$("modelStoreCustomAccordion");
-  const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),progressPercent=$("modelPullPercent"),progressTrack=$("modelPullTrack"),downloadCenter=$("storeDownloadCenter"),refresh=$("modelStoreRefresh");
+  const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),progressPercent=$("modelPullPercent"),progressTrack=$("modelPullTrack"),downloadCenter=$("storeDownloadCenter"),refresh=$("modelStoreRefresh"),cancelPull=$("modelPullCancel");
   if(!list||!customForm)return;
   let installed=new Set(),pulling=false,controller=null,pullSupported=false,ollamaOnline=false;
   function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
@@ -3855,48 +3930,38 @@ function setupModelStore(){
     if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(name)||name.includes("..")){
       setNotice("Identificador inválido. Informe um nome de modelo do catálogo Ollama, não uma URL ou caminho.","error");return;
     }
-    pulling=true;controller=new AbortController();render();progress.hidden=false;updateProgress("Preparando instalação de "+name);
+    pulling=true;controller=new AbortController();render();progress.hidden=false;if(progressTrack)progressTrack.hidden=false;updateProgress("Preparando instalação de "+name);if(cancelPull){cancelPull.hidden=false;cancelPull.disabled=false;cancelPull.textContent="Cancelar download";}
     setNotice("A instalação acontece no armazenamento configurado pelo Ollama. O download pode ser grande.");
     try{
       const response=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
         signal:controller.signal,body:JSON.stringify({model:name})});
-      if(!response.ok){let data={};try{data=await response.json();}catch{};const messages={ollama_unavailable:"O Ollama está offline.",invalid_model_name:"Identificador de modelo inválido.",ollama_model_download_in_progress:"Este modelo já está sendo baixado em outra aba ou janela.",ollama_model_already_installed:"Este modelo já está instalado no Ollama."};
-        if(data.error==="ollama_model_already_installed"){progress.hidden=true;await refreshInstalled();setNotice(messages[data.error],"warn");return;}
-        throw new Error(messages[data.error]||data.error||("HTTP "+response.status));}
-      if(!response.body?.getReader)throw new Error("Este navegador não oferece suporte ao progresso de download.");
-      const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",completed=false;
-      const handleLine=line=>{
-        if(!line.trim())return;
-        const event=JSON.parse(line);
-        if(event.type==="status")updateProgress(event.status||"Conectando ao Ollama");
-        if(event.type==="progress"){
-          const total=Number(event.total)||0,done=Number(event.completed)||0;
-          updateProgress((event.status||"Baixando modelo")+(total?" · "+formatBytes(done)+" / "+formatBytes(total):""),total?done/total*100:null);
-        }
-        if(event.type==="error"){
-          const errors={ollama_unavailable:"O Ollama está offline.",ollama_pull_failed:"O Ollama não conseguiu baixar esse modelo. Verifique o identificador e a conexão.",ollama_pull_incomplete:"O download foi interrompido antes da confirmação.",ollama_pull_invalid_stream:"O Ollama retornou um fluxo de download inválido."};
-          throw new Error(errors[event.error]||event.error||"Falha na instalação.");
-        }
-        if(event.type==="complete")completed=true;
-      };
-      while(true){
-        const {value,done}=await reader.read();if(done)break;
-        buffer+=decoder.decode(value,{stream:true});
-        const lines=buffer.split("\n");buffer=lines.pop()||"";lines.forEach(handleLine);
-      }
-      buffer+=decoder.decode();if(buffer.trim())handleLine(buffer);
-      if(!completed)throw new Error("O fluxo terminou sem confirmar a instalação.");
+      await consumeOllamaPullStream(response,event=>{
+        renderOllamaPullProgress(event,(label,percent)=>updateProgress(label,percent));
+      });
       installed.add(name);setNotice(name+" instalado com sucesso. O modelo já pode ser selecionado no Chat.","success");
-      updateProgress("Instalação concluída",100);await refreshInstalled();
+      updateProgress("Instalação concluída",null);if(progressTrack)progressTrack.hidden=true;if(progressPercent)progressPercent.textContent="Concluído";await refreshInstalled();
     }catch(error){
-      progress.hidden=true;
-      setNotice(error.name==="AbortError"?"A conexão de acompanhamento foi interrompida. Consulte os modelos instalados antes de iniciar outra transferência.":error.message||"Falha na instalação.","error");
+      if(error.name==="AbortError"){
+        updateProgress("Download interrompido · o Ollama pode retomar os blobs pendentes na próxima tentativa",null);
+        setNotice("Download interrompido pelo usuário. O Ollama preserva os blobs já baixados e pode retomá-los na próxima tentativa.","warn");
+      }else{
+        progress.hidden=error.code==="ollama_model_already_installed";
+        setNotice(ollamaPullErrorMessage(error.code||error.message),error.code==="ollama_model_already_installed"?"warn":"error");
+      }
       await refreshInstalled();
-    }finally{pulling=false;controller=null;render();}
+    }finally{
+      pulling=false;controller=null;
+      if(cancelPull){cancelPull.hidden=true;cancelPull.disabled=false;cancelPull.textContent="Cancelar download";}
+      render();
+    }
   }
   search?.addEventListener("input",render);
   customForm.addEventListener("submit",event=>{event.preventDefault();pullModel(customInput.value);});
+  cancelPull?.addEventListener("click",()=>{
+    if(!pulling||!controller||controller.signal.aborted)return;
+    cancelPull.disabled=true;cancelPull.textContent="Cancelando…";controller.abort();
+  });
   refresh?.addEventListener("click",refreshInstalled);
   render();refreshInstalled();
 }
@@ -4228,6 +4293,7 @@ function errorMessage(code){
  huggingface_inspection_failed:"Falha ao consultar os metadados oficiais do modelo.",
  media_model_size_out_of_policy:"O tamanho informado excede o limite de segurança de 100 GB.",
  media_download_artifacts_incomplete:"A transferência terminou, mas nem todos os arquivos esperados foram validados. Os parciais foram preservados para inspeção ou retomada.",
+ media_download_storage_unsafe:"O destino ou um diretório do download contém um link simbólico ou caminho não seguro. Nenhum arquivo novo foi gravado.",
  media_download_concurrency_limit:"Já existem dois downloads em andamento. Aguarde um terminar antes de iniciar outro.",
  media_download_start_failed:"Não foi possível iniciar o processo de download.",
  insufficient_disk_space:"Espaço livre insuficiente no volume de armazenamento de modelos.",
@@ -4604,7 +4670,7 @@ function formatModelParameterCount(value){const count=Number(value);if(!Number.i
 function setupModelDetail(){
 const root=$("modelDetailRoot"),notice=$("modelDetailNotice");if(!root||!notice)return;
 const p=new URLSearchParams(location.search),kind=p.get("kind")||"universal",id=p.get("id")||"",source=p.get("source")||"",category=p.get("category")||"";
-const compat=window.IAlocalMediaCompatibility;let hardware=compat?compat.normalizeHardware(null):null,current=null;
+const compat=window.IAlocalMediaCompatibility;let hardware=compat?compat.normalizeHardware(null):null,current=null,detailPullController=null;
 const el=id=>document.getElementById(id),put=(id,value)=>{const n=el(id);if(n)n.textContent=value==null||value===""?"Não informado":String(value);};
 const gb=v=>Number(v)>0?Number(v).toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informado";
 const kv=(k,v)=>{const d=document.createElement("div");d.className="model-detail-kv-row";const a=document.createElement("span"),b=document.createElement("strong");a.textContent=k;b.textContent=v||"Não informado";d.append(a,b);return d;};
@@ -4626,7 +4692,45 @@ const evidence=el("modelDetailEvidence");evidence.replaceChildren();[["Origem",i
 const meta=el("modelDetailMetadata");meta.replaceChildren();[["Desenvolvedor",item.developer||item.namespace],["Parâmetros",item.parameter_count?formatModelParameterCount(item.parameter_count):item.parameters],["Tarefa",item.task||item.category],["Variantes",item.variants_count?String(item.variants_count):""],["Tamanho publicado",item.disk_gb?gb(item.disk_gb):""],["GPU",item.gpu_vendor]].forEach(([k,v])=>meta.append(kv(k,v)));
 const button=el("modelDetailDownload"),info=el("modelDetailDownloadInfo"),token=el("modelDetailToken");button.disabled=false;button.onclick=null;button.textContent=kind==="ollama"?"Instalar no Ollama":kind==="media"?"Baixar modelo":"Baixar arquivo oficial";
 if(kind==="universal"){try{const u=new URL(item.direct_download_url||"");if(u.protocol==="https:"&&u.hostname==="huggingface.co"&&u.pathname.includes("/resolve/")){button.onclick=()=>window.open(u.href,"_blank","noopener");info.textContent="Arquivo individual: "+(item.direct_download_filename||"nome não informado")+". Modelos fragmentados podem exigir arquivos adicionais.";}else throw Error();}catch{button.disabled=true;info.textContent="Download direto não disponível para este registro.";}}
-else if(kind==="ollama"){button.onclick=async()=>{button.disabled=true;button.textContent="Solicitando ao Ollama…";try{const r=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({model:item.name})});let data={};try{data=await r.json();}catch{}if(!r.ok)throw Error(data.error||"Falha ao iniciar instalação");button.textContent="Instalação iniciada";info.textContent="Solicitação aceita pelo agente. Acompanhe o progresso na Loja.";}catch(e){button.disabled=false;button.textContent="Tentar novamente";info.textContent=e.message||"Falha ao instalar";}};info.textContent="Instalação executada pelo Ollama local; acompanhe o progresso na Loja.";}
+else if(kind==="ollama"){
+const detailProgress=el("modelDetailPullProgress"),detailTrack=el("modelDetailPullTrack"),detailBar=el("modelDetailPullBar"),detailStatus=el("modelDetailPullStatus"),detailCancel=el("modelDetailPullCancel");
+detailCancel?.addEventListener("click",()=>{
+ if(!detailPullController||detailPullController.signal.aborted)return;
+ detailCancel.disabled=true;detailCancel.textContent="Cancelando…";detailPullController.abort();
+});
+button.onclick=async()=>{
+ button.disabled=true;button.textContent="Baixando…";
+ detailPullController=new AbortController();
+ if(detailProgress)detailProgress.hidden=false;
+ if(detailTrack)detailTrack.hidden=false;
+ if(detailCancel){detailCancel.hidden=false;detailCancel.disabled=false;detailCancel.textContent="Cancelar download";}
+ const updateDetailProgress=(label,percent)=>{
+  if(detailStatus)detailStatus.textContent=label;
+  if(detailBar){detailBar.style.width=percent===null?"":percent+"%";detailBar.classList.toggle("is-indeterminate",percent===null);}
+  if(detailTrack){
+   if(percent===null){detailTrack.removeAttribute("aria-valuenow");detailTrack.setAttribute("aria-valuetext",label);}
+   else{detailTrack.setAttribute("aria-valuenow",String(Math.round(percent)));detailTrack.setAttribute("aria-valuetext",percent.toFixed(1)+" por cento da camada atual");}
+  }
+ };
+ try{
+  const response=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",signal:detailPullController.signal,body:JSON.stringify({model:item.name})});
+  await consumeOllamaPullStream(response,event=>renderOllamaPullProgress(event,updateDetailProgress));
+  button.textContent="Download concluído";button.disabled=true;
+  info.textContent="Ollama confirmou o download. O modelo está disponível no runtime local.";
+  if(detailTrack)detailTrack.hidden=true;
+  if(detailStatus)detailStatus.textContent="Instalação concluída.";
+ }catch(error){
+  button.disabled=false;button.textContent="Tentar novamente";
+  const message=error.name==="AbortError"?"Download interrompido. O Ollama pode retomar os blobs pendentes na próxima tentativa.":ollamaPullErrorMessage(error.code||error.message);
+  info.textContent=message;
+  updateDetailProgress(message,null);
+ }finally{
+  detailPullController=null;
+  if(detailCancel){detailCancel.hidden=true;detailCancel.disabled=false;detailCancel.textContent="Cancelar download";}
+ }
+};
+info.textContent="Ollama transmite progresso por camada; o modelo só é marcado como concluído após o evento final de sucesso.";
+}
 else if(kind==="media"){button.disabled=!item.downloadId;info.textContent=item.downloadId?"Arquivos: "+(item.downloadSizeLabel||"tamanho verificado antes do início")+". "+(item.installationNote||"O download registra os pesos no workspace, mas não ativa o executor."):" "+(item.downloadDisabledReason||"Download automático indisponível.");button.onclick=async()=>{button.disabled=true;button.textContent="Verificando Agent…";try{await ensureMediaAgentVersion();button.textContent="Preparando download…";const r=await fetch("http://127.0.0.1:47653/v1/models/media/download",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({category,model_id:item.downloadId,hf_token:String(token?.value||"").trim()})});const data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao iniciar download");button.textContent=data.already_downloaded?"Já baixado":"Download iniciado";info.textContent=data.target||"Acompanhe a transferência na seção Downloads especializados da Loja.";}catch(e){button.disabled=false;button.textContent="Tentar novamente";info.textContent=e.message||"Falha ao iniciar download";}};}
 }
 async function load(){if(!id){notice.textContent="Identificador do modelo ausente. Volte à Loja e selecione um card.";return;}try{

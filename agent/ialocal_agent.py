@@ -540,6 +540,7 @@ def ollama_pull_model(model: str, on_progress: Callable[[dict[str, Any]], None])
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     completed = total = 0
+    current_digest = ""
     last_status = "Iniciando instalação"
     try:
         with opener.open(request, timeout=60) as response:
@@ -558,12 +559,25 @@ def ollama_pull_model(model: str, on_progress: Callable[[dict[str, Any]], None])
                 if event.get("error"):
                     raise RuntimeError("ollama_pull_failed")
                 last_status = str(event.get("status") or last_status)[:160]
-                if isinstance(event.get("completed"), (int, float)):
+                digest_value = event.get("digest")
+                event_digest = digest_value.strip()[:96] if isinstance(digest_value, str) else ""
+                if event_digest != current_digest:
+                    current_digest = event_digest
+                    completed = total = 0
+                if not current_digest and last_status.lower() not in {"success"}:
+                    # Manifest, verification and manifest-writing steps are not
+                    # byte-transfer progress. Never carry a completed blob's 100%.
+                    completed = total = 0
+                if isinstance(event.get("completed"), (int, float)) and not isinstance(event.get("completed"), bool):
                     completed = max(0, int(event["completed"]))
-                if isinstance(event.get("total"), (int, float)):
+                if isinstance(event.get("total"), (int, float)) and not isinstance(event.get("total"), bool):
                     total = max(0, int(event["total"]))
+                if total > 0:
+                    completed = min(completed, total)
                 on_progress({
                     "status": last_status,
+                    "digest": current_digest,
+                    "progress_scope": "digest" if current_digest else "stage",
                     "completed": completed,
                     "total": total,
                 })
@@ -2833,7 +2847,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     "huggingface_repo_not_found", "huggingface_connection_failed",
                     "huggingface_metadata_incomplete", "huggingface_inspection_failed",
                     "media_model_size_out_of_policy", "media_download_start_failed", "media_download_concurrency_limit",
-                    "media_download_artifacts_incomplete",
+                    "media_download_artifacts_incomplete", "media_download_storage_unsafe",
                     "voice_runtime_adapter_not_verified", "voice_runtime_adapter_unavailable",
                 }
                 error = str(exc) if str(exc) in allowed else "media_download_start_failed"

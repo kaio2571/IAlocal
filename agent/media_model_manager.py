@@ -274,6 +274,35 @@ def _directory_bytes(directory: Path) -> tuple[int, int]:
     return total, count
 
 
+def _assert_confined_path(root: Path, path: Path, *, directory: bool = False) -> None:
+    """Reject pre-existing symlinks and non-directory parents before writing managed downloads."""
+    root = Path(root).resolve()
+    candidate = Path(path)
+    try:
+        relative = candidate.relative_to(root)
+    except ValueError:
+        raise RuntimeError("media_download_storage_unsafe") from None
+    if any(part in {"", ".", ".."} for part in relative.parts):
+        raise RuntimeError("media_download_storage_unsafe")
+    current = root
+    for index, part in enumerate(relative.parts):
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            raise RuntimeError("media_download_storage_unsafe") from None
+        if stat.S_ISLNK(info.st_mode):
+            raise RuntimeError("media_download_storage_unsafe")
+        is_leaf = index == len(relative.parts) - 1
+        if not is_leaf or directory:
+            if not stat.S_ISDIR(info.st_mode):
+                raise RuntimeError("media_download_storage_unsafe")
+        elif not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
+            raise RuntimeError("media_download_storage_unsafe")
+
+
 def _download_plan_complete(target: Path, plan: list[dict[str, Any]]) -> bool:
     """Return true only when every metadata-verified payload file exists at its expected size."""
     if not plan:
@@ -384,8 +413,10 @@ class MediaDownloadManager:
         token = token.strip()
         if token and not TOKEN_RE.fullmatch(token):
             raise ValueError("invalid_huggingface_token")
+        _assert_confined_path(self.root, self.jobs_dir, directory=True)
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         running_count = 0
+        reserved_download_bytes = 0
         for path in self.jobs_dir.glob("*.json"):
             try:
                 existing = json.loads(path.read_text(encoding="utf-8"))
@@ -399,6 +430,13 @@ class MediaDownloadManager:
             if alive:
                 if existing_status == "running":
                     running_count += 1
+                    try:
+                        planned = max(0, int(existing.get("total_bytes") or 0))
+                        downloaded = max(0, int(existing.get("downloaded_bytes") or 0))
+                        reserved_download_bytes += max(0, planned - min(planned, downloaded))
+                    except (TypeError, ValueError, OverflowError):
+                        # Corrupt progress must not release a disk reservation.
+                        reserved_download_bytes += MAX_DOWNLOAD_BYTES
                 if existing.get("category") == category and existing.get("model_id") == model_id:
                     return {**existing, "already_running": True}
             elif existing_status == "running":
@@ -424,6 +462,15 @@ class MediaDownloadManager:
         category_folder = "TTS" if category == "tts" else "Image"
         registry = self.root / "Models" / "Registry" / category_folder / (model_id + ".json")
         target = self.root / "Models" / "Downloads" / category_folder / model_id
+        _assert_confined_path(self.root, registry.parent, directory=True)
+        _assert_confined_path(self.root, registry)
+        _assert_confined_path(self.root, target, directory=True)
+        for cache_path in (
+            self.root / "Caches" / "HuggingFace",
+            self.root / "Caches" / "HuggingFace" / "hub",
+            self.root / "Caches" / "HuggingFace" / "xet",
+        ):
+            _assert_confined_path(self.root, cache_path, directory=True)
         if registry.is_file() and target.is_dir():
             try:
                 current = json.loads(registry.read_text(encoding="utf-8"))
@@ -511,13 +558,16 @@ class MediaDownloadManager:
         if total_bytes <= 0 or total_bytes > MAX_DOWNLOAD_BYTES:
             raise RuntimeError("media_model_size_out_of_policy")
         free_bytes = shutil.disk_usage(self.root).free
-        required_bytes = total_bytes + DISK_RESERVE_BYTES
+        required_bytes = total_bytes + reserved_download_bytes + DISK_RESERVE_BYTES
         if free_bytes < required_bytes:
             raise OSError("insufficient_disk_space")
 
         job_id = uuid.uuid4().hex
         state_path = self._state_path(job_id)
         log_path = self.jobs_dir / (job_id + ".log")
+        _assert_confined_path(self.root, target, directory=True)
+        _assert_confined_path(self.root, state_path)
+        _assert_confined_path(self.root, log_path)
         target.mkdir(parents=True, exist_ok=True)
         initial = {
             "job_id": job_id, "category": category, "model_id": model_id,
@@ -798,6 +848,10 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
 
         token = os.environ.get("HF_TOKEN") or None
         state = json.loads(state_path.read_text(encoding="utf-8"))
+        # The worker rechecks managed paths after process start; a symlink introduced
+        # between preflight and launch must not redirect writes outside AI storage.
+        storage_root = Path(str(state.get("storage_root") or destination.parent)).resolve()
+        _assert_confined_path(storage_root, destination, directory=True)
         plan = state.get("download_plan")
         if not isinstance(plan, list) or not plan:
             plan = [{
@@ -861,6 +915,17 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
                 raise ValueError("invalid_media_model_download_plan")
 
             local_dir = destination / relative
+            _assert_confined_path(destination, local_dir, directory=True)
+            _assert_confined_path(destination, local_dir / ".cache" / "huggingface", directory=True)
+            for planned_file in source.get("files", []):
+                if not isinstance(planned_file, dict):
+                    raise RuntimeError("invalid_media_model_download_plan")
+                relative_file = Path(str(planned_file.get("path") or ""))
+                if (not str(planned_file.get("path") or "") or relative_file.is_absolute()
+                        or "\\" in str(planned_file.get("path") or "")
+                        or any(part in {"", ".", ".."} for part in relative_file.parts)):
+                    raise RuntimeError("invalid_media_model_download_plan")
+                _assert_confined_path(destination, local_dir / relative_file)
             local_dir.mkdir(parents=True, exist_ok=True)
             source_total = max(
                 0,
@@ -953,6 +1018,8 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
             error = (
                 "media_download_artifacts_incomplete"
                 if isinstance(exc, RuntimeError) and str(exc) == "media_download_artifacts_incomplete"
+                else "media_download_storage_unsafe"
+                if isinstance(exc, RuntimeError) and str(exc) == "media_download_storage_unsafe"
                 else "huggingface_auth_required" if name in {
                     "GatedRepoError", "RepositoryNotFoundError", "HfHubHTTPError"
                 } else "media_download_failed"

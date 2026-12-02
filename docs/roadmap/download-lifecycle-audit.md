@@ -1,0 +1,82 @@
+# Auditoria do ciclo de downloads
+
+**Data:** 2026-12-02  
+**Escopo:** download de modelos Ollama, downloads especializados Hugging Face (TTS/imagem), download direto de arquivos individuais e integração visual.  
+**Estado:** correções implementadas; CI #752 aprovada no HEAD `f09843bb3b30f9fb42208101b46805162b1087ef`; transferência real/E2E no host não executados.
+
+## 1. Resumo executivo
+
+A inspeção encontrou falhas concretas na experiência de download Ollama e lacunas de integridade do armazenamento dos downloads especializados.
+
+1. A página de detalhes tentava ler como JSON único um endpoint que responde NDJSON. O erro de parsing era engolido, e a interface podia anunciar que a instalação havia começado sem consumir o stream. Foi substituída pelo leitor NDJSON compartilhado com a Loja.
+2. A API Ollama reporta `completed` e `total` por digest/blob, não como progresso agregado do modelo. O adaptador local preservava os contadores entre digests e a UI apresentava o resultado como se fosse uma barra única. Agora os contadores são reiniciados quando o digest muda, e a interface identifica a porcentagem como pertencente à camada atual.
+3. A Loja e a página de detalhes não ofereciam cancelamento explícito do pull Ollama. Ambas agora permitem abortar o request de streaming e indicam que a tentativa pode ser retomada posteriormente.
+4. A pré-checagem do downloader especializado não rejeitava links simbólicos preexistentes nos diretórios de destino/cache antes de começar a gravar.
+5. A reserva de espaço em disco considerava o novo download, mas não o restante dos downloads ativos. Agora a soma de bytes restantes em tarefas ativas entra no cálculo de espaço disponível antes de aceitar uma nova tarefa.
+
+## 2. Fluxo Ollama
+
+### Contrato observado
+
+O Agent envia `POST http://127.0.0.1:11434/api/pull` em loopback, com `stream: true`, e transmite NDJSON para o navegador pelo endpoint local `/v1/models/pull`. O stream contém eventos de estado, eventos de transferência por digest e um evento terminal de sucesso. A documentação Ollama descreve `digest`, `total` e `completed` para cada blob; pulls cancelados podem retomar o trabalho e chamadas simultâneas compartilham o progresso. Referência: [Ollama API — Pull a Model](https://docs.ollama.com/api/pull).
+
+### Correções
+
+- Um único leitor NDJSON (`consumeOllamaPullStream`) trata respostas HTTP não-2xx, eventos NDJSON fragmentados entre chunks, erros de protocolo, cancelamento do reader e ausência de evento terminal.
+- A Loja e a página de detalhes usam esse mesmo leitor; nenhuma delas tenta fazer `response.json()` no stream.
+- O Agent identifica o digest ativo, zera os contadores na troca de blob e nos estágios sem transferência, limita `completed` a `total` e envia `progress_scope` explícito.
+- A interface apresenta bytes e percentual como progresso da camada/digest atual, sem afirmar que o valor representa o total do modelo.
+- A Loja e a página de detalhes mostram ação explícita de cancelamento ligada ao `AbortSignal` do request. O estado apresentado é “interrompido/retomável”, não “instalado”.
+
+### Limites
+
+- O endpoint Ollama é request-scoped; não há um ledger persistente de jobs Ollama equivalente ao sistema especializado Hugging Face.
+- A interrupção via desconexão do stream depende do comportamento do servidor Ollama no host. A documentação descreve retomada de pulls cancelados, mas a integração com uma transferência real não foi executada nesta auditoria.
+- O percentual é por digest; o protocolo não fornece, nesses eventos, um percentual global confiável do modelo inteiro.
+
+## 3. Downloads especializados Hugging Face
+
+### Controles observados
+
+- Catálogo local allowlisted: categoria/model_id selecionam repositórios conhecidos; o navegador não envia URLs ou caminhos de repositório arbitrários.
+- Inspeção de metadados antes de iniciar: revisão remota fixada, allow-patterns, caminhos relativos seguros, tamanhos conhecidos e limite de tamanho do modelo.
+- Token opcional validado e encaminhado apenas pelo ambiente do worker; não é colocado na linha de comando nem no estado JSON persistido.
+- Ambiente isolado `MediaDownloader`; paralelismo limitado no worker e máximo de duas tarefas simultâneas.
+- Estado local durável, log por job, polling após reload, cancelamento do grupo de processos e estados distintos para download, preparação, falha e cancelamento.
+- Para modelos de voz, os pesos baixados não são tratados como runtime pronto: preparação/benchmark/ativação são estágios separados e só adaptadores verificados podem prosseguir.
+
+### Correções
+
+- Caminhos de jobs, registry, cache, destino e arquivos planejados são verificados antes de escrita; links simbólicos preexistentes ou componentes que não sejam diretórios são rejeitados.
+- O worker repete a verificação do destino, subdiretório, cache Hugging Face e caminhos dos arquivos imediatamente antes de invocar `snapshot_download`, reduzindo a janela entre preflight e gravação.
+- O cálculo de espaço exigido soma os bytes restantes reservados por tarefas ativas, além do novo plano e da reserva operacional fixa. Progresso corrompido não libera a reserva: o cálculo falha de forma conservadora.
+
+### Limites e riscos residuais
+
+- A verificação local de conclusão compara os arquivos esperados e seus tamanhos; este fluxo não grava um SHA-256 local próprio para cada peso no recibo final. O mecanismo de cache/verificação de integridade de `huggingface_hub` continua responsável pela transferência subjacente. A documentação do cliente descreve `revision` fixada, `allow_patterns`, `local_dir` e `max_workers`: [snapshot_download](https://huggingface.co/docs/huggingface_hub/en/package_reference/file_download#huggingface_hub.snapshot_download).
+- A defesa por `lstat` e revalidação do worker protege contra links simbólicos que já existam nas verificações. Ela não equivale a operações filesystem baseadas em `openat/O_NOFOLLOW` transacionais para cada criação; uma corrida deliberada por outro processo sob a mesma conta local continua sendo um limite.
+- Retomada real, consumo máximo de disco em tarefas simultâneas, cancelamento real, integridade dos arquivos resultantes e preparação de TTS precisam de validação no host, com modelo/revisão, logs e métricas registrados.
+
+## 4. Downloads diretos do catálogo universal
+
+O detalhe de catálogo só abre diretamente um arquivo quando a URL é HTTPS, pertence a `huggingface.co` e contém `/resolve/`. Esse caminho usa o gerenciador de download do navegador e representa **um arquivo individual**, não um snapshot completo de modelo. A UI informa que modelos fragmentados podem exigir artefatos adicionais. Não é contabilizado como instalação gerenciada nem marcado como modelo pronto.
+
+## 5. Matriz de validação
+
+| Verificação | Estado nesta branch |
+|---|---|
+| Leitor NDJSON compartilhado, fragmentação de chunks, evento terminal e erros | Implementado com teste automatizado |
+| Troca de digest e reinício correto dos contadores | Implementado com teste Python |
+| Cancelamento explícito nas duas superfícies Ollama | Implementado com regressão estática |
+| Rejeição de symlink no destino e nos subdiretórios do worker | Implementado com testes Python |
+| Reserva agregada de espaço de downloads ativos | Implementado com testes Python |
+| Mapeamento HTTP do erro de destino inseguro | Implementado com teste da rota |
+| CI Python 3.10/3.12 no HEAD `f09843bb3b30f9fb42208101b46805162b1087ef` | **PASS — execução #752**, os dois jobs concluídos com sucesso |
+| Navegador real (fluxo, console, requests, cancelamento e screenshots) | **NOT_RUN** |
+| Download real Hugging Face de tamanho representativo | **NOT_RUN** |
+| Download real Ollama com múltiplos digests e cancelamento/retomada | **NOT_RUN** |
+| Validação física, I/O, espaço livre e recuperação no Zyphon | **NOT_RUN** |
+
+## 6. Critério de conclusão
+
+CI verde valida apenas os testes executados no commit. Não comprova uma transferência real, a interação de cancelamento no navegador ou o comportamento físico do armazenamento do host. Esses gates permanecem explícitos para a próxima validação operacional.

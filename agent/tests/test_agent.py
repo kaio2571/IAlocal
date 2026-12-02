@@ -403,6 +403,42 @@ class OllamaModelPullTests(unittest.TestCase):
         self.assertEqual(progress[1]["completed"], 50)
         self.assertEqual(progress[1]["total"], 100)
 
+    def test_pull_resets_progress_when_digest_changes_and_before_verification(self):
+        events = [
+            {"status": "pulling manifest"},
+            {"status": "downloading digest-a", "digest": "sha256:a", "completed": 40, "total": 100},
+            {"status": "downloading digest-a", "digest": "sha256:a", "completed": 80, "total": 100},
+            {"status": "downloading digest-b", "digest": "sha256:b", "completed": 10, "total": 50},
+            {"status": "verifying sha256 digest"},
+            {"status": "success"},
+        ]
+
+        class FakeResponse:
+            def __init__(self, payloads):
+                self.lines = [json.dumps(item).encode("utf-8") + b"\n" for item in payloads]
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self, limit): return self.lines.pop(0) if self.lines else b""
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse(events)
+        progress = []
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_pull_model("qwen3:4b", progress.append)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(progress[2]["completed"], 80)
+        self.assertEqual(progress[2]["digest"], "sha256:a")
+        self.assertEqual(progress[2]["progress_scope"], "digest")
+        self.assertEqual(progress[3]["completed"], 10)
+        self.assertEqual(progress[3]["total"], 50)
+        self.assertEqual(progress[3]["digest"], "sha256:b")
+        self.assertEqual(progress[4]["completed"], 0)
+        self.assertEqual(progress[4]["total"], 0)
+        self.assertEqual(progress[4]["progress_scope"], "stage")
+        self.assertEqual(progress[5]["completed"], 0)
+        self.assertEqual(progress[5]["total"], 0)
+
     def test_pull_rejects_incomplete_stream(self):
         class FakeResponse:
             def __enter__(self): return self
@@ -893,6 +929,17 @@ class HttpSecurityTests(unittest.TestCase):
             }, {"category": "image", "model_id": "../../outside", "hf_token": ""})
         self.assertEqual(status, 404)
         self.assertEqual(json.loads(body)["error"], "media_model_not_supported")
+
+    def test_media_download_route_rejects_unsafe_managed_storage_paths(self):
+        with mock.patch.object(agent.media_model_manager, "MediaDownloadManager") as manager_class:
+            manager_class.return_value.start.side_effect = RuntimeError("media_download_storage_unsafe")
+            status, _, body = self.request("POST", "/v1/models/media/download", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"category": "image", "model_id": "flux-1-schnell", "hf_token": ""})
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body)["error"], "media_download_storage_unsafe")
 
     def test_media_download_list_is_local_and_requires_client_header(self):
         with mock.patch.object(agent.media_model_manager, "MediaDownloadManager") as manager_class:
