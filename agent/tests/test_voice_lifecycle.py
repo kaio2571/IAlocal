@@ -131,6 +131,47 @@ class VoiceInstallManagerTests(unittest.TestCase):
         self.assertEqual(saved["status"], "downloaded_unprepared")
         self.assertFalse(saved["activated"])
 
+    def test_existing_download_without_recent_job_can_be_prepared(self):
+        _state_path, target, receipt = self.create_state("qwen3-tts-0-6b")
+        (target / "legacy.weights").write_bytes(b"weights")
+        result = self.manager.start_prepare_existing("qwen3-tts-0-6b")
+        self.assertEqual(result["status"], "downloaded_unprepared")
+        self.assertFalse(result["activated"])
+        jobs = list(self.jobs_dir.glob("*.json"))
+        self.assertEqual(len(jobs), 2)
+        self.assertTrue(receipt.is_file())
+        self.assertEqual(result["source"], "existing-local-installation")
+
+    def test_successful_prepare_persists_complete_runtime_receipt(self):
+        state_path, _target, receipt = self.create_state()
+        runtime = {
+            "engine": "piper",
+            "runtime_id": voice_install.PIPER_RUNTIME_ID,
+            "runtime_path": str(self.manager.runtime_root / voice_install.PIPER_RUNTIME_ID),
+            "runtime_python": str(self.manager.runtime_root / voice_install.PIPER_RUNTIME_ID / "bin" / "python"),
+            "model_path": str(self.root / "Models" / "Downloads" / "TTS" / "piper-cadu-medium" / "voice.onnx"),
+            "config_path": str(self.root / "Models" / "Downloads" / "TTS" / "piper-cadu-medium" / "voice.onnx.json"),
+            "backend": "CPUExecutionProvider",
+            "threads": 6,
+            "source_revision": "pinned-revision",
+            "hardware_fingerprint": "hardware-fingerprint",
+            "optimization": {"applied": True},
+            "benchmark": {"speedup_percent": 12.5},
+            "license_notice": "test-license",
+        }
+        with mock.patch.object(self.manager, "_prepare_piper", return_value=runtime):
+            result = self.manager.prepare(state_path)
+        self.assertEqual(result["status"], "ready")
+        self.assertTrue(result["activated"])
+        saved = json.loads(receipt.read_text(encoding="utf-8"))
+        self.assertEqual(saved["engine"], "piper")
+        self.assertEqual(saved["runtime_python"], runtime["runtime_python"])
+        self.assertEqual(saved["threads"], 6)
+        self.assertEqual(saved["source_revision"], "pinned-revision")
+        active = json.loads(self.manager.active_path.read_text(encoding="utf-8"))
+        self.assertEqual(active["model_id"], "piper-cadu-medium")
+        self.assertEqual(active["engine"], "piper")
+
     def test_preparation_rejects_a_download_still_in_progress(self):
         state_path, _target, _receipt = self.create_state(status="running")
         with self.assertRaisesRegex(ValueError, "voice_download_not_complete"):
