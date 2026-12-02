@@ -1837,16 +1837,27 @@ function setupChat(){
   }
   async function deleteConversationAttachments(conversation){
     const references=normalizeChatAttachmentReferences(conversation?.attachments);
-    if(!references.length)return;
+    if(!references.length)return true;
     try{
-      await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
+      const response=await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
         method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
         targetAddressSpace:"loopback",
         body:JSON.stringify({conversation_id:conversation.id,attachment_ids:references.map(item=>item.id)})
       });
+      const result=await response.json().catch(()=>null);
+      if(!response.ok)throw new Error(result?.error||"HTTP "+response.status);
+      const confirmedIds=new Set([
+        ...(Array.isArray(result?.deleted_attachment_ids)?result.deleted_attachment_ids:[]),
+        ...(Array.isArray(result?.already_absent_attachment_ids)?result.already_absent_attachment_ids:[])
+      ]);
+      if(!references.every(item=>confirmedIds.has(item.id))){
+        throw new Error("Resposta do Agent não confirmou a exclusão de todos os anexos.");
+      }
+      return true;
     }catch(error){
-      console.warn("IAlocal: anexos da conversa serão removidos pela política de expiração.",error);
+      console.warn("IAlocal: não foi possível confirmar a exclusão dos anexos da conversa.",error);
+      return false;
     }
   }
   function updateConversationHeading(){
@@ -1938,10 +1949,23 @@ function setupChat(){
       remove.textContent="×";
       remove.setAttribute("aria-label","Excluir conversa "+conversation.title);
       remove.title="Excluir conversa";
-      remove.addEventListener("click",event=>{
+      remove.addEventListener("click",async event=>{
         event.stopPropagation();
-        if(busy||!window.confirm("Excluir a conversa “"+conversation.title+"”? Esta ação não pode ser desfeita."))return;
-        void deleteConversationAttachments(conversation);
+        if(busy||remove.disabled||!window.confirm("Excluir a conversa “"+conversation.title+"”? Esta ação não pode ser desfeita."))return;
+        remove.disabled=true;
+        remove.textContent="…";
+        remove.setAttribute("aria-label","Excluindo conversa "+conversation.title);
+        remove.setAttribute("aria-busy","true");
+        const attachmentsDeleted=await deleteConversationAttachments(conversation);
+        if(!attachmentsDeleted){
+          remove.disabled=false;
+          remove.textContent="×";
+          remove.setAttribute("aria-label","Excluir conversa "+conversation.title);
+          remove.removeAttribute("aria-busy");
+          setNotice("O Agent não confirmou a exclusão dos anexos. A conversa foi mantida no histórico; verifique o Agent e tente novamente.");
+          if(notice)notice.hidden=false;
+          return;
+        }
         chatHistory.conversations=chatHistory.conversations.filter(item=>item.id!==conversation.id);
         if(activeConversation.id===conversation.id){
           activeConversation=createChatConversation(select.value||state.model||"");
