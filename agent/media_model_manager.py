@@ -638,6 +638,14 @@ class MediaDownloadManager:
             key=lambda item: item.stat().st_mtime,
             reverse=True,
         )[:100]
+        def lifecycle_priority(state: dict[str, Any]) -> int:
+            status = state.get("status")
+            if status in {"running", "preparing"}:
+                return 3
+            if status == "downloaded_unprepared":
+                return 2
+            return 1
+
         for path in paths:
             job_id = path.stem
             if not JOB_ID_RE.fullmatch(job_id):
@@ -647,7 +655,11 @@ class MediaDownloadManager:
             except (OSError, ValueError, RuntimeError):
                 continue
             key = (str(state.get("category") or ""), str(state.get("model_id") or job_id))
-            latest_by_model.setdefault(key, state)
+            existing = latest_by_model.get(key)
+            # An active process always wins over a newer stale terminal record.
+            # Within the same lifecycle class, paths are already newest-first.
+            if existing is None or lifecycle_priority(state) > lifecycle_priority(existing):
+                latest_by_model[key] = state
 
         for state in latest_by_model.values():
             status = state.get("status")
