@@ -76,6 +76,8 @@ const CHAT_FILES_STREAM_URL = "http://127.0.0.1:47653/v1/chat/files/stream";
 const CHAT_SPEECH_URL = "http://127.0.0.1:47653/v1/speech";
 const CHAT_ATTACHMENTS_INGEST_URL = "http://127.0.0.1:47653/v1/chat/attachments/ingest";
 const CHAT_ATTACHMENTS_DELETE_URL = "http://127.0.0.1:47653/v1/chat/attachments/delete";
+const CHAT_UPLOAD_INIT_URL = "http://127.0.0.1:47653/v1/chat/uploads/init";
+const CHAT_UPLOADS_URL = "http://127.0.0.1:47653/v1/chat/uploads";
 const VOICE_STATUS_URL = "http://127.0.0.1:47653/v1/voice/status";
 const VOICE_ACTIVATE_URL = "http://127.0.0.1:47653/v1/voice/activate";
 const MODEL_PULL_URL = "http://127.0.0.1:47653/v1/models/pull";
@@ -339,8 +341,8 @@ const titles = {
   chat:["Chat","Conversa local","Converse diretamente com os modelos servidos pelo Ollama neste computador."],
   setup:["Configuração","Preparar ambiente local","Instale, verifique e gerencie os componentes locais do IAlocal."]
 };
-function safeGet(key){try{return sessionStorage.getItem(key);}catch{return null;}}
-function safeSet(key,value){try{sessionStorage.setItem(key,value);}catch{}}
+function safeGet(key){try{return localStorage.getItem(key);}catch{return null;}}
+function safeSet(key,value){try{localStorage.setItem(key,value);}catch{}}
 function getSavedInventory(){
   try{const raw=safeGet(INVENTORY_KEY);return raw?JSON.parse(raw):null;}catch{return null;}
 }
@@ -1033,7 +1035,7 @@ function setupHome(payload){
   const button=$("scanButton"),clear=$("clearButton");
   if(button){button.textContent=payload?"Examinar novamente":"Examinar computador";button.addEventListener("click",()=>scanComputer({redirectToOverview:true}));}
   if(clear)clear.addEventListener("click",()=>{
-    try{sessionStorage.removeItem(INVENTORY_KEY);}catch{}
+    try{localStorage.removeItem(INVENTORY_KEY);}catch{}
     setAgentStatus(false,"","","Aguardando conexão");
     setScanMessage("Inventário removido desta sessão. Uma nova leitura será feita ao entrar novamente.");
     if(button)button.textContent="Examinar computador";
@@ -1777,19 +1779,19 @@ function setupChat(){
       const size=document.createElement("small");size.textContent=(item.size/1024).toLocaleString("pt-BR",{maximumFractionDigits:0})+" KB · aguardando envio";
       const remove=document.createElement("button");remove.type="button";remove.className="chat-attachment-remove";
       remove.textContent="×";remove.setAttribute("aria-label","Remover arquivo "+item.name);remove.disabled=busy;
-      remove.addEventListener("click",()=>{stagedAttachments=stagedAttachments.filter(file=>file.key!==item.key);renderChatAttachments();updateSendState();});
+      remove.addEventListener("click",()=>{void cancelPendingUpload(item);stagedAttachments=stagedAttachments.filter(file=>file.key!==item.key);renderChatAttachments();updateSendState();});
       chip.append(name,size,remove);attachmentList.appendChild(chip);
     }
     attachmentList.hidden=stored.length===0&&stagedAttachments.length===0;
   }
-  async function uploadStagedAttachments(files){
+  async function uploadStagedAttachmentsLegacy(files){
     if(!files.length)return [];
     const encoded=[];
     for(const file of files){
       encoded.push({filename:file.name,content_base64:await fileToBase64(file)});
     }
     const body=JSON.stringify({conversation_id:activeConversation.id,files:encoded});
-    if(new TextEncoder().encode(body).length>12*1024*1024)throw new Error("O lote excede o limite de 12 MiB por envio. Remova alguns arquivos e tente novamente.");
+    if(new TextEncoder().encode(body).length>12*1024*1024)throw new Error("O lote legado excede 12 MiB. Atualize o Agent para habilitar upload binário retomável.");
     const response=await fetch(CHAT_ATTACHMENTS_INGEST_URL,{
       method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
       headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
@@ -1802,7 +1804,7 @@ function setupChat(){
         invalid_text_encoding:"O arquivo precisa usar codificação UTF-8.",
         binary_content_not_supported:"O MVP aceita somente arquivos de texto.",
         file_type_not_allowed:"Este formato ainda não está habilitado para anexos.",
-        file_too_large:"Um arquivo excede o limite de 8 MiB.",
+        file_too_large:"Um arquivo excede o limite legado de 8 MiB.",
         conversation_attachment_limit_reached:"Esta conversa já atingiu o limite de 10 anexos.",
         invalid_filename:"Um nome de arquivo não é permitido.",
         invalid_conversation_id:"A conversa atual tem um identificador inválido."
@@ -1814,6 +1816,235 @@ function setupChat(){
       id:item.attachment_id,filename:item.original_name,sizeBytes:item.size_bytes,
       sha256:item.sha256,expiresAt:item.expires_at
     }));
+  }
+  function uploadSessionStorageKey(file){
+    return "ialocal.chat.upload.v1:"+activeConversation.id+":"+file.name+":"+file.size+":"+Number(file.lastModified||0);
+  }
+  async function cancelPendingUpload(file){
+    if(!binaryUploadReady)return;
+    const storageKey=uploadSessionStorageKey(file);
+    let previous=null;
+    try{previous=JSON.parse(localStorage.getItem(storageKey)||"null");}catch{}
+    const uploadId=String(previous?.upload_id||"");
+    if(!/^[a-f0-9]{32}$/.test(uploadId))return;
+    const conversationId=activeConversation.id;
+    try{
+      const cancelled=await fetch(CHAT_UPLOADS_URL+"/"+uploadId+"/cancel",{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",
+        body:JSON.stringify({conversation_id:conversationId})
+      });
+      if(cancelled.status===409){
+        const status=await fetch(CHAT_UPLOADS_URL+"/"+uploadId+"?conversation_id="+encodeURIComponent(conversationId),{
+          method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"
+        });
+        if(status.ok){
+          const result=await status.json();
+          if(result.status==="completed"&&result.attachment?.attachment_id){
+            await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
+              method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+              headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+              targetAddressSpace:"loopback",
+              body:JSON.stringify({conversation_id:conversationId,attachment_ids:[result.attachment.attachment_id]})
+            });
+          }
+        }
+      }
+    }catch{}
+    try{localStorage.removeItem(storageKey);}catch{}
+  }
+  async function uploadChunkSha256(buffer){
+    const digest=await crypto.subtle.digest("SHA-256",buffer);
+    return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+  }
+  async function createBinaryUploadSession(file,conversationId,storageKey){
+    const response=await fetch(CHAT_UPLOAD_INIT_URL,{
+      method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+      headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+      targetAddressSpace:"loopback",signal:generationController?.signal,
+      body:JSON.stringify({conversation_id:conversationId,filename:file.name,size_bytes:file.size})
+    });
+    const session=await readUploadJson(response);
+    try{localStorage.setItem(storageKey,JSON.stringify({upload_id:session.upload_id}));}catch{}
+    return session;
+  }
+  async function uploadSessionMatchesFile(session,file,conversationId){
+    const received=Array.isArray(session.received_chunks)?session.received_chunks:[];
+    const hashes=session.received_chunk_hashes&&typeof session.received_chunk_hashes==="object"
+      ?session.received_chunk_hashes:{};
+    for(const chunkIndex of received){
+      const expected=hashes[String(chunkIndex)];
+      if(typeof expected!=="string"||!/^[a-f0-9]{64}$/.test(expected))return false;
+      const start=chunkIndex*session.chunk_size;
+      const end=Math.min(file.size,start+session.chunk_size);
+      if(start<0||end<=start||end>file.size)return false;
+      const buffer=await file.slice(start,end).arrayBuffer();
+      if(await uploadChunkSha256(buffer)!==expected)return false;
+    }
+    return true;
+  }
+  async function restartMismatchedUploadSession(session,file,conversationId,storageKey){
+    if(session.status==="uploading"){
+      const response=await fetch(CHAT_UPLOADS_URL+"/"+session.upload_id+"/cancel",{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({conversation_id:conversationId})
+      });
+      await readUploadJson(response);
+    }else if(session.status==="finalizing"){
+      const response=await fetch(CHAT_UPLOADS_URL+"/"+session.upload_id+"/complete",{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:JSON.stringify({conversation_id:conversationId})
+      });
+      const finalized=await readUploadJson(response);
+      const id=finalized.attachment?.attachment_id;
+      if(id&&!activeConversation.attachments.some(item=>item.id===id)){
+        const deleted=await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
+          method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+          targetAddressSpace:"loopback",
+          body:JSON.stringify({conversation_id:conversationId,attachment_ids:[id]})
+        });
+        if(!deleted.ok)throw new Error("Não foi possível descartar o upload anterior divergente.");
+      }
+    }else if(session.status==="completed"&&session.attachment?.attachment_id){
+      const id=session.attachment.attachment_id;
+      if(!activeConversation.attachments.some(item=>item.id===id)){
+        const deleted=await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
+          method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+          targetAddressSpace:"loopback",
+          body:JSON.stringify({conversation_id:conversationId,attachment_ids:[id]})
+        });
+        if(!deleted.ok)throw new Error("Não foi possível descartar o upload anterior divergente.");
+      }
+    }
+    try{localStorage.removeItem(storageKey);}catch{}
+    return createBinaryUploadSession(file,conversationId,storageKey);
+  }
+  async function readUploadJson(response){
+    let result={};try{result=await response.json();}catch{}
+    if(!response.ok){
+      const errors={
+        file_too_large:"O arquivo excede o limite de 100 MiB.",
+        conversation_storage_limit_reached:"A conversa atingiu o limite de armazenamento de 250 MiB.",
+        conversation_attachment_limit_reached:"Esta conversa já atingiu o limite de 10 anexos.",
+        insufficient_storage:"O volume de armazenamento não tem espaço livre suficiente para iniciar este upload.",
+        invalid_upload_chunk_size:"O fragmento enviado tem tamanho inválido.",
+        chunk_checksum_mismatch:"A integridade de um fragmento falhou. Tente enviar novamente.",
+        upload_chunk_integrity_mismatch:"Um fragmento armazenado não passou na verificação de integridade.",
+        invalid_text_encoding:"O arquivo precisa usar codificação UTF-8.",
+        binary_content_not_supported:"Este caminho aceita somente arquivos textuais UTF-8.",
+        file_type_not_allowed:"Este formato ainda não está habilitado para anexos.",
+        upload_expired:"A sessão de upload expirou. Selecione o arquivo novamente.",
+        upload_not_found:"A sessão de upload não foi encontrada para esta conversa."
+      };
+      throw new Error(errors[result.error]||result.error||("HTTP "+response.status));
+    }
+    return result;
+  }
+  async function uploadStagedAttachments(files){
+    if(!files.length)return [];
+    if(!binaryUploadReady)return uploadStagedAttachmentsLegacy(files);
+    const uploaded=[];
+    const conversationId=activeConversation.id;
+    for(const file of files){
+      const storageKey=uploadSessionStorageKey(file);
+      let session=null;
+      try{
+        const previous=JSON.parse(localStorage.getItem(storageKey)||"null");
+        if(previous&&/^[a-f0-9]{32}$/.test(String(previous.upload_id||""))){
+          const statusUrl=CHAT_UPLOADS_URL+"/"+previous.upload_id+"?conversation_id="+encodeURIComponent(conversationId);
+          const previousResponse=await fetch(statusUrl,{
+            method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+            headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback",
+            signal:generationController?.signal
+          });
+          if(previousResponse.ok)session=await previousResponse.json();
+          else localStorage.removeItem(storageKey);
+        }
+      }catch(error){
+        if(error.name==="AbortError")throw error;
+        session=null;
+      }
+      if(!session)session=await createBinaryUploadSession(file,conversationId,storageKey);
+      if(!session.upload_id||!Number.isInteger(session.chunk_size)||!Number.isInteger(session.total_chunks)){
+        throw new Error("O Agent retornou um manifesto de upload inválido.");
+      }
+      if(!await uploadSessionMatchesFile(session,file,conversationId)){
+        setNotice("O arquivo selecionado difere do upload anterior. Reiniciando a sessão para preservar a integridade…");
+        session=await restartMismatchedUploadSession(session,file,conversationId,storageKey);
+        if(!session.upload_id||!Number.isInteger(session.chunk_size)||!Number.isInteger(session.total_chunks)){
+          throw new Error("O Agent não conseguiu reiniciar a sessão de upload.");
+        }
+      }
+      if(session.status==="completed"&&session.attachment){
+        uploaded.push({
+          id:session.attachment.attachment_id,filename:session.attachment.original_name,
+          sizeBytes:session.attachment.size_bytes,sha256:session.attachment.sha256,
+          expiresAt:session.attachment.expires_at
+        });
+        continue;
+      }
+      const missing=Array.isArray(session.missing_chunks)
+        ?session.missing_chunks.slice()
+        :Array.from({length:session.total_chunks},(_,index)=>index);
+      let completedBytes=Number(session.received_bytes)||0;
+      const pending=missing.slice();
+      let next=0,workerFailure=null;
+      async function transferWorker(){
+        while(next<pending.length&&!workerFailure){
+          const chunkIndex=pending[next++];
+          const start=chunkIndex*session.chunk_size;
+          const end=Math.min(file.size,start+session.chunk_size);
+          const buffer=await file.slice(start,end).arrayBuffer();
+          const checksum=await uploadChunkSha256(buffer);
+          const chunkUrl=CHAT_UPLOADS_URL+"/"+session.upload_id+"/chunks/"+chunkIndex+
+            "?conversation_id="+encodeURIComponent(conversationId);
+          const response=await fetch(chunkUrl,{
+            method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+            headers:{
+              "X-IAlocal-Client":"web-v1",
+              "Content-Type":"application/octet-stream",
+              "X-IAlocal-Chunk-SHA256":checksum
+            },
+            targetAddressSpace:"loopback",signal:generationController?.signal,body:buffer
+          });
+          const result=await readUploadJson(response);
+          completedBytes=Math.min(file.size,completedBytes+(end-start));
+          const percent=Math.min(100,completedBytes/file.size*100);
+          setNotice("Enviando "+file.name+" · "+percent.toFixed(1)+"% · "+
+            (completedBytes/1024/1024).toFixed(1)+" / "+(file.size/1024/1024).toFixed(1)+" MiB");
+          updateCognitiveProgress("Upload binário",file.name+" · "+percent.toFixed(1)+"% transferido.");
+        }
+      }
+      const workers=Array.from({length:Math.min(2,pending.length)},async()=>{
+        try{await transferWorker();}catch(error){workerFailure=workerFailure||error;}
+      });
+      await Promise.all(workers);
+      if(workerFailure)throw workerFailure;
+      setNotice("Verificando integridade e finalizando "+file.name+"…");
+      const completeResponse=await fetch(CHAT_UPLOADS_URL+"/"+session.upload_id+"/complete",{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",signal:generationController?.signal,
+        body:JSON.stringify({conversation_id:conversationId})
+      });
+      const completed=await readUploadJson(completeResponse);
+      if(!completed.attachment)throw new Error("O Agent não confirmou a publicação do anexo.");
+      uploaded.push({
+        id:completed.attachment.attachment_id,filename:completed.attachment.original_name,
+        sizeBytes:completed.attachment.size_bytes,sha256:completed.attachment.sha256,
+        expiresAt:completed.attachment.expires_at
+      });
+    }
+    for(const file of files){
+      try{localStorage.removeItem(uploadSessionStorageKey(file));}catch{}
+    }
+    return uploaded;
   }
   async function removeStoredAttachment(attachmentId){
     if(busy)return;
@@ -2030,7 +2261,7 @@ function setupChat(){
   let runtimeSessionId=null;
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
-  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,attachmentSupportReady=false,busy=false,thinkingNode=null;
+  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,attachmentSupportReady=false,binaryUploadReady=false,busy=false,thinkingNode=null;
   const modelPicker=$("chatModelPicker"),modelPickerButton=$("chatModelPickerButton"),modelPickerPanel=$("chatModelPickerPanel");
   const modelPickerCurrent=$("chatModelPickerCurrent"),modelPickerList=$("chatModelPickerList");
   const modelPickerSearch=$("chatModelSearch"),modelPickerCount=$("chatModelPickerCount"),modelPickerEmpty=$("chatModelPickerEmpty");
@@ -2703,6 +2934,7 @@ function setupChat(){
       availableModels=Array.isArray(data.models)?data.models:[];
       ollamaOnline=Boolean(data.online);
       attachmentSupportReady=data.capabilities?.chat_attachments===true;
+      binaryUploadReady=data.capabilities?.chat_binary_uploads===true;
       const versionParts=String(data.agent?.version||"0").split(".").map(part=>Number.parseInt(part,10)||0);
       agentStreamingReady=versionParts[0]>0||(versionParts[0]===0&&versionParts[1]>=9);
       setAgentStatus(true,data.agent?.version||"","Linux");
@@ -2739,7 +2971,7 @@ function setupChat(){
       saveChatState(state);
       renderModelPicker();
     }catch(error){
-      ollamaOnline=false;availableModels=[];
+      ollamaOnline=false;availableModels=[];binaryUploadReady=false;
       select.replaceChildren();
       const option=document.createElement("option");
       option.value="";option.textContent="Agente local indisponível";select.appendChild(option);
@@ -3130,11 +3362,18 @@ function setupChat(){
       for(const file of selectedFiles){
         const extension="."+file.name.split(".").pop().toLowerCase();
         if(!allowed.has(extension)){setNotice("Formato não habilitado: "+file.name);continue;}
-        if(file.size<1||file.size>8*1024*1024){setNotice("O arquivo deve ter entre 1 byte e 8 MiB: "+file.name);continue;}
+        const maximumFileBytes=(binaryUploadReady?100:8)*1024*1024;
+        if(file.size<1||file.size>maximumFileBytes){setNotice("O arquivo deve ter entre 1 byte e "+(binaryUploadReady?"100 MiB":"8 MiB")+" neste Agent: "+file.name);continue;}
         accepted.push({key:createChatId(),name:file.name,size:file.size,file});
       }
-      const encodedEstimate=stagedAttachments.reduce((sum,item)=>sum+4*Math.ceil(item.size/3),0)+accepted.reduce((sum,item)=>sum+4*Math.ceil(item.size/3),0)+2048;
-      if(encodedEstimate>12*1024*1024){setNotice("O lote excede 12 MiB após codificação. Envie menos arquivos por vez.");return;}
+      const storedBytes=normalizeChatAttachmentReferences(activeConversation.attachments).reduce((sum,item)=>sum+Math.max(0,Number(item.sizeBytes)||0),0);
+      const stagedBytes=stagedAttachments.reduce((sum,item)=>sum+item.size,0);
+      const acceptedBytes=accepted.reduce((sum,item)=>sum+item.size,0);
+      if(storedBytes+stagedBytes+acceptedBytes>250*1024*1024){setNotice("A conversa pode reservar até 250 MiB em anexos.");return;}
+      if(!binaryUploadReady){
+        const encodedEstimate=stagedAttachments.reduce((sum,item)=>sum+4*Math.ceil(item.size/3),0)+accepted.reduce((sum,item)=>sum+4*Math.ceil(item.size/3),0)+2048;
+        if(encodedEstimate>12*1024*1024){setNotice("O Agent antigo aceita até 12 MiB por lote legado. Atualize o Agent para upload binário retomável.");return;}
+      }
       stagedAttachments.push(...accepted);renderChatAttachments();updateSendState();
       if(accepted.length)setNotice(accepted.length+" arquivo(s) preparado(s). Eles serão enviados somente quando você enviar a mensagem.");
     });

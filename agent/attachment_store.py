@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import codecs
 import binascii
 import hashlib
 import hmac
@@ -18,7 +19,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-MAX_FILE_BYTES = 8 * 1024 * 1024
+MAX_FILE_BYTES = 100 * 1024 * 1024
+MAX_BASE64_FILE_BYTES = 8 * 1024 * 1024
+MAX_CONVERSATION_BYTES = 250 * 1024 * 1024
 MAX_ATTACHMENTS_PER_CONVERSATION = 10
 DEFAULT_RETENTION_SECONDS = 7 * 86400
 ATTACHMENT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -67,7 +70,7 @@ def validate_filename(value: Any) -> tuple[str, str, str]:
     return name, extension, media_type
 
 
-def decode_text_base64(encoded: Any, max_bytes: int = MAX_FILE_BYTES) -> bytes:
+def decode_text_base64(encoded: Any, max_bytes: int = MAX_BASE64_FILE_BYTES) -> bytes:
     if not isinstance(encoded, str) or not encoded:
         raise AttachmentStoreError("invalid_file_content")
     if len(encoded) > 4 * ((max_bytes + 2) // 3):
@@ -166,8 +169,9 @@ class AttachmentStore:
         os.replace(temporary, directory / "manifest.json")
         os.chmod(directory / "manifest.json", 0o600)
 
-    def _count_for_conversation(self, conversation_id: str) -> int:
+    def _usage_for_conversation(self, conversation_id: str) -> tuple[int, int]:
         count = 0
+        total_bytes = 0
         for directory in self.root.iterdir():
             try:
                 info = directory.lstat()
@@ -176,14 +180,26 @@ class AttachmentStore:
                 manifest = json.loads(self._read_regular(directory / "manifest.json", 256 * 1024).decode("utf-8"))
                 if isinstance(manifest, dict) and manifest.get("conversation_id") == conversation_id:
                     count += 1
+                    size = manifest.get("size_bytes", 0)
+                    if isinstance(size, int) and size > 0:
+                        total_bytes += size
             except (OSError, ValueError, TypeError):
                 continue
-        return count
+        return count, total_bytes
+
+    def conversation_usage(self, conversation_id: str) -> tuple[int, int]:
+        conversation_id = validate_conversation_id(conversation_id)
+        with _STORE_LOCK:
+            self._ensure_root()
+            return self._usage_for_conversation(conversation_id)
+
+    def _count_for_conversation(self, conversation_id: str) -> int:
+        return self._usage_for_conversation(conversation_id)[0]
 
     def ingest_base64(self, *, conversation_id: str, filename: str, content_base64: str) -> dict[str, Any]:
         conversation_id = validate_conversation_id(conversation_id)
         name, extension, media_type = validate_filename(filename)
-        raw = decode_text_base64(content_base64, self.max_file_bytes)
+        raw = decode_text_base64(content_base64, min(self.max_file_bytes, MAX_BASE64_FILE_BYTES))
         now = datetime.now(timezone.utc)
         timestamp = lambda value: value.isoformat(timespec="seconds").replace("+00:00", "Z")
         manifest = {
@@ -199,8 +215,11 @@ class AttachmentStore:
         with _STORE_LOCK:
             self._ensure_root()
             self.prune_expired()
-            if self._count_for_conversation(conversation_id) >= self.max_attachments_per_conversation:
+            existing_count, existing_bytes = self._usage_for_conversation(conversation_id)
+            if existing_count >= self.max_attachments_per_conversation:
                 raise AttachmentStoreError("conversation_attachment_limit_reached")
+            if existing_bytes + len(raw) > MAX_CONVERSATION_BYTES:
+                raise AttachmentStoreError("conversation_storage_limit_reached")
             directory = None
             try:
                 for _ in range(3):
@@ -220,6 +239,162 @@ class AttachmentStore:
             except (AttachmentStoreError, OSError) as exc:
                 if directory is not None:
                     shutil.rmtree(directory, ignore_errors=True)
+                if isinstance(exc, AttachmentStoreError):
+                    raise
+                raise AttachmentStoreError("storage_write_failed") from None
+        return dict(manifest)
+
+    def ingest_uploaded_file(
+        self, *, conversation_id: str, filename: str, source_path: str | Path,
+        attachment_id: str | None = None, source_upload_id: str | None = None,
+        expected_sha256: str | None = None,
+    ) -> dict[str, Any]:
+        """Validate and atomically publish a staged UTF-8 file, idempotently when upload IDs are supplied."""
+        conversation_id = validate_conversation_id(conversation_id)
+        name, extension, media_type = validate_filename(filename)
+        final_id = self._attachment_id(attachment_id) if attachment_id is not None else uuid.uuid4().hex
+        if source_upload_id is not None and not ATTACHMENT_ID_RE.fullmatch(source_upload_id):
+            raise AttachmentStoreError("invalid_upload_id")
+        source = Path(source_path)
+        root_resolved = self.root.resolve()
+        try:
+            source_info = source.lstat()
+            if not stat.S_ISREG(source_info.st_mode) or stat.S_ISLNK(source_info.st_mode):
+                raise AttachmentStoreError("attachment_source_unavailable")
+            resolved_source = source.resolve(strict=True)
+            if not resolved_source.is_relative_to(root_resolved):
+                raise AttachmentStoreError("unsafe_attachment_source")
+            cursor = source.parent
+            while cursor != self.root and cursor != cursor.parent:
+                component = cursor.lstat()
+                if not stat.S_ISDIR(component.st_mode) or stat.S_ISLNK(component.st_mode):
+                    raise AttachmentStoreError("unsafe_attachment_source")
+                cursor = cursor.parent
+            size_bytes = int(source_info.st_size)
+            if size_bytes < 1:
+                raise AttachmentStoreError("empty_file")
+            if size_bytes > self.max_file_bytes:
+                raise AttachmentStoreError("file_too_large")
+
+            digest = hashlib.sha256()
+            decoder = codecs.getincrementaldecoder("utf-8-sig")("strict")
+            fd = os.open(source, os.O_RDONLY | _NOFOLLOW)
+            try:
+                opened = os.fstat(fd)
+                if not stat.S_ISREG(opened.st_mode) or opened.st_dev != source_info.st_dev or opened.st_ino != source_info.st_ino:
+                    raise AttachmentStoreError("attachment_source_unavailable")
+                with os.fdopen(fd, "rb") as handle:
+                    measured = 0
+                    while True:
+                        block = handle.read(1024 * 1024)
+                        if not block:
+                            break
+                        if b"\x00" in block:
+                            raise AttachmentStoreError("binary_content_not_supported")
+                        try:
+                            decoder.decode(block, final=False)
+                        except UnicodeDecodeError:
+                            raise AttachmentStoreError("invalid_text_encoding") from None
+                        digest.update(block)
+                        measured += len(block)
+                    try:
+                        decoder.decode(b"", final=True)
+                    except UnicodeDecodeError:
+                        raise AttachmentStoreError("invalid_text_encoding") from None
+                if measured != size_bytes:
+                    raise AttachmentStoreError("attachment_integrity_mismatch")
+            except Exception:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                raise
+        except AttachmentStoreError:
+            raise
+        except FileNotFoundError:
+            raise AttachmentStoreError("attachment_source_unavailable") from None
+        except OSError:
+            raise AttachmentStoreError("attachment_source_unavailable") from None
+
+        actual_digest = digest.hexdigest()
+        if expected_sha256 is not None and not hmac.compare_digest(actual_digest, str(expected_sha256)):
+            raise AttachmentStoreError("attachment_integrity_mismatch")
+
+        now = datetime.now(timezone.utc)
+        timestamp = lambda value: value.isoformat(timespec="seconds").replace("+00:00", "Z")
+        manifest = {
+            "schema_version": 1, "attachment_id": final_id, "conversation_id": conversation_id,
+            "original_name": name, "media_type_from_extension": media_type, "extension": extension,
+            "size_bytes": size_bytes, "sha256": actual_digest, "status": "accepted",
+            "processor_id": "pending", "processor_version": "0", "created_at": timestamp(now),
+            "expires_at": timestamp(now + timedelta(seconds=self.retention_seconds)),
+            "extraction": {"extracted_bytes": 0}, "coverage": "none",
+            "warnings": ["Conteúdo recebido; extração ainda não executada."],
+            "exclusions": [], "trust": "untrusted_document_data",
+            "ingest_transport": "resumable_binary_chunks" if source_upload_id else "local_file",
+        }
+        if source_upload_id:
+            manifest["source_upload_id"] = source_upload_id
+
+        with _STORE_LOCK:
+            self._ensure_root()
+            self.prune_expired()
+            target = self._directory(final_id)
+            try:
+                target_info = target.lstat()
+            except FileNotFoundError:
+                target_info = None
+            if target_info is not None:
+                if not stat.S_ISDIR(target_info.st_mode) or stat.S_ISLNK(target_info.st_mode):
+                    raise AttachmentStoreError("attachment_id_collision")
+                try:
+                    existing = json.loads(self._read_regular(target / "manifest.json", 256 * 1024).decode("utf-8"))
+                except (OSError, ValueError, TypeError):
+                    existing = None
+                if (source_upload_id and isinstance(existing, dict)
+                        and existing.get("source_upload_id") == source_upload_id
+                        and existing.get("conversation_id") == conversation_id
+                        and existing.get("size_bytes") == size_bytes
+                        and hmac.compare_digest(str(existing.get("sha256", "")), actual_digest)):
+                    return existing
+                # A target with no manifest can be a crash residue from this same
+                # preallocated upload ID. It is safe to recover only for upload-scoped IDs.
+                if source_upload_id and existing is None:
+                    shutil.rmtree(target)
+                else:
+                    raise AttachmentStoreError("attachment_id_collision")
+
+            if source_upload_id:
+                # A crash between staging directory creation and atomic publication can
+                # leave a private .ingest directory. The same upload ID owns this prefix,
+                # so it is safe to remove only real directories with this exact prefix.
+                for stale in self.root.glob(".ingest-" + final_id + "-*"):
+                    try:
+                        stale_info = stale.lstat()
+                        if stat.S_ISDIR(stale_info.st_mode) and not stat.S_ISLNK(stale_info.st_mode):
+                            shutil.rmtree(stale)
+                    except FileNotFoundError:
+                        pass
+
+            existing_count, existing_bytes = self._usage_for_conversation(conversation_id)
+            if existing_count >= self.max_attachments_per_conversation:
+                raise AttachmentStoreError("conversation_attachment_limit_reached")
+            if existing_bytes + size_bytes > MAX_CONVERSATION_BYTES:
+                raise AttachmentStoreError("conversation_storage_limit_reached")
+
+            staging = self.root / (".ingest-" + final_id + "-" + uuid.uuid4().hex)
+            try:
+                os.mkdir(staging, 0o700)
+                current = source.lstat()
+                if (not stat.S_ISREG(current.st_mode) or stat.S_ISLNK(current.st_mode)
+                        or current.st_dev != source_info.st_dev or current.st_ino != source_info.st_ino):
+                    raise AttachmentStoreError("attachment_source_unavailable")
+                os.replace(source, staging / "source.bin")
+                os.chmod(staging / "source.bin", 0o600)
+                self._write_manifest(staging, manifest)
+                os.replace(staging, target)
+            except (AttachmentStoreError, OSError) as exc:
+                shutil.rmtree(staging, ignore_errors=True)
                 if isinstance(exc, AttachmentStoreError):
                     raise
                 raise AttachmentStoreError("storage_write_failed") from None

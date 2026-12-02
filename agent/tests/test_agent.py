@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import http.client
 import io
 import json
@@ -1215,6 +1216,7 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(result["models"][0]["name"], "qwen3.5:9b")
         self.assertTrue(result["capabilities"]["chat_stream"])
         self.assertTrue(result["capabilities"]["chat_attachments"])
+        self.assertTrue(result["capabilities"]["chat_binary_uploads"])
 
     def test_chat_attachment_routes_ingest_metadata_and_delete(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
@@ -1258,6 +1260,90 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(json.loads(delete_body)["deleted_count"], 1)
             self.assertFalse((stored_root / attachment_id).exists())
+
+    def test_chat_binary_upload_http_roundtrip_and_resume_status(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        conversation_id = "conversation-binary-http-001"
+        original = "Upload binário retomável — íntegro.".encode("utf-8")
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}):
+            status, response_headers, body = self.request(
+                "POST", "/v1/chat/uploads/init", headers,
+                {"conversation_id": conversation_id, "filename": "notes.txt", "size_bytes": len(original)},
+            )
+            self.assertEqual(status, 201)
+            self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
+            initialized = json.loads(body)
+            upload_id = initialized["upload_id"]
+            self.assertEqual(initialized["status"], "uploading")
+            self.assertEqual(initialized["total_chunks"], 1)
+
+            preflight_headers = {
+                **headers,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "x-ialocal-client, content-type, x-ialocal-chunk-sha256",
+            }
+            status, options_headers, _ = self.request(
+                "OPTIONS",
+                f"/v1/chat/uploads/{upload_id}/chunks/0?conversation_id={conversation_id}",
+                preflight_headers,
+            )
+            self.assertEqual(status, 204)
+            self.assertIn("x-ialocal-chunk-sha256", options_headers.get("Access-Control-Allow-Headers", "").lower())
+
+            chunk_headers = {
+                **headers,
+                "Content-Type": "application/octet-stream",
+                "X-IAlocal-Chunk-SHA256": hashlib.sha256(original).hexdigest(),
+            }
+            status, _, chunk_body = self.request(
+                "POST",
+                f"/v1/chat/uploads/{upload_id}/chunks/0?conversation_id={conversation_id}",
+                chunk_headers,
+                original,
+            )
+            self.assertEqual(status, 201)
+            self.assertEqual(json.loads(chunk_body)["received_bytes"], len(original))
+
+            status, _, status_body = self.request(
+                "GET", f"/v1/chat/uploads/{upload_id}?conversation_id={conversation_id}", headers
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(status_body)["missing_chunks"], [])
+
+            status, _, complete_body = self.request(
+                "POST", f"/v1/chat/uploads/{upload_id}/complete", headers,
+                {"conversation_id": conversation_id},
+            )
+            self.assertEqual(status, 200)
+            attachment = json.loads(complete_body)["attachment"]
+            stored_root = Path(temporary) / "Agents" / "ialocal-agent" / "state" / "attachments"
+            self.assertEqual(
+                (stored_root / attachment["attachment_id"] / "source.bin").read_bytes(),
+                original,
+            )
+            self.assertEqual(attachment["sha256"], hashlib.sha256(original).hexdigest())
+
+            status, _, final_status = self.request(
+                "GET", f"/v1/chat/uploads/{upload_id}?conversation_id={conversation_id}", headers
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(final_status)["status"], "completed")
+
+            status, _, foreign_status = self.request(
+                "GET", f"/v1/chat/uploads/{upload_id}?conversation_id=another-conversation", headers
+            )
+            self.assertEqual(status, 404)
+            self.assertIn(b"upload_not_found", foreign_status)
+
+    def test_chat_binary_upload_rejects_file_above_one_hundred_mib(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        status, _, body = self.request(
+            "POST", "/v1/chat/uploads/init", headers,
+            {"conversation_id": "conversation-binary-limit-001", "filename": "large.txt",
+             "size_bytes": agent.attachment_uploads.MAX_UPLOAD_BYTES + 1},
+        )
+        self.assertEqual(status, 413)
+        self.assertEqual(json.loads(body)["error"], "file_too_large")
 
     def test_chat_attachment_delete_is_idempotent_for_expired_and_missing_ids(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}

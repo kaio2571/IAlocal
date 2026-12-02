@@ -44,8 +44,9 @@ import self_update
 import settings_store
 import attachment_store
 import attachment_processor
+import attachment_uploads
 
-VERSION = "0.25.8"
+VERSION = "0.25.9"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -693,6 +694,7 @@ def ollama_chat_models() -> dict[str, Any]:
         "capabilities": {
             "chat_stream": True,
             "chat_attachments": True,
+            "chat_binary_uploads": True,
         },
     }
 
@@ -2542,7 +2544,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type")
+            self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type, X-IAlocal-Chunk-SHA256")
             self.send_header("Access-Control-Max-Age", "600")
 
     def _json(self, status: int, payload: dict[str, Any], cors: bool = True) -> None:
@@ -2569,6 +2571,9 @@ class AgentHandler(BaseHTTPRequestHandler):
         required_headers = {CLIENT_HEADER.lower()}
         if requested_method == "POST":
             required_headers.add("content-type")
+            requested_path = urlparse(self.path).path
+            if re.fullmatch(r"/v1/chat/uploads/[0-9a-f]{32}/chunks/[0-9]+", requested_path):
+                required_headers.add("x-ialocal-chunk-sha256")
         if not required_headers.issubset(requested):
             self._json(403, {"error": "required_request_headers_missing"}, cors=False)
             return
@@ -2719,6 +2724,19 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "media_download_not_found"})
             except Exception as exc:
                 self._json(500, {"error": "media_download_status_failed", "message": type(exc).__name__})
+        elif re.fullmatch(r"/v1/chat/uploads/[0-9a-f]{32}", route):
+            upload_id = route.rsplit("/", 1)[-1]
+            params = parse_qs(urlparse(self.path).query)
+            conversation_id = params.get("conversation_id", [""])[0]
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
+                manager = attachment_uploads.BinaryAttachmentUploadManager(store)
+                self._json(200, manager.status(upload_id, conversation_id=conversation_id))
+            except attachment_uploads.UploadError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except Exception:
+                self._json(500, {"error": "upload_status_failed"})
         elif route.startswith("/v1/chat/attachments/") and route.count("/") == 4:
             attachment_id = route.rsplit("/", 1)[-1]
             params = parse_qs(urlparse(self.path).query)
@@ -2755,8 +2773,41 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/voice/activate", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/chat/attachments/ingest", "/v1/chat/attachments/delete", "/v1/speech", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
+        upload_chunk_match = re.fullmatch(r"/v1/chat/uploads/([0-9a-f]{32})/chunks/([0-9]+)", route)
+        upload_action_match = re.fullmatch(r"/v1/chat/uploads/([0-9a-f]{32})/(complete|cancel)", route)
+        upload_json_route = route == "/v1/chat/uploads/init" or upload_action_match is not None
+        allowed_routes = {"/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/voice/activate", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/chat/attachments/ingest", "/v1/chat/attachments/delete", "/v1/chat/uploads/init", "/v1/speech", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}
+        if route not in allowed_routes and upload_chunk_match is None and upload_action_match is None:
             self._json(405, {"error": "method_not_allowed"})
+            return
+        if upload_chunk_match is not None:
+            if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/octet-stream":
+                self._json(415, {"error": "binary_upload_content_type_required"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if length < 1 or length > attachment_uploads.DEFAULT_CHUNK_BYTES:
+                self._json(413, {"error": "invalid_upload_chunk_size"})
+                return
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
+            manager = attachment_uploads.BinaryAttachmentUploadManager(store)
+            params = parse_qs(urlparse(self.path).query)
+            conversation_id = params.get("conversation_id", [""])[0]
+            try:
+                result = manager.put_chunk(
+                    upload_chunk_match.group(1), conversation_id=conversation_id,
+                    index=upload_chunk_match.group(2), content_length=length,
+                    expected_sha256=self.headers.get("X-IAlocal-Chunk-SHA256", ""),
+                    stream=self.rfile,
+                )
+                self._json(200 if result.get("duplicate") else 201, result)
+            except attachment_uploads.UploadError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except Exception:
+                self._json(500, {"error": "upload_chunk_failed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
             self._json(415, {"error": "application_json_required"})
@@ -2765,7 +2816,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -2778,6 +2829,46 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid_request"})
             return
 
+
+        if route == "/v1/chat/uploads/init":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
+                manager = attachment_uploads.BinaryAttachmentUploadManager(store)
+                result = manager.init_upload(
+                    conversation_id=payload.get("conversation_id"),
+                    filename=payload.get("filename"),
+                    size_bytes=payload.get("size_bytes"),
+                )
+                self._json(201, result)
+            except attachment_uploads.UploadError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except attachment_store.AttachmentStoreError as exc:
+                status = 413 if exc.code in {"file_too_large", "conversation_storage_limit_reached"} else 409 if exc.code == "conversation_attachment_limit_reached" else 400
+                self._json(status, {"error": exc.code})
+            except Exception:
+                self._json(500, {"error": "upload_init_failed"})
+            return
+
+        if upload_action_match is not None:
+            upload_id, action = upload_action_match.groups()
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
+                manager = attachment_uploads.BinaryAttachmentUploadManager(store)
+                if action == "complete":
+                    result = manager.complete(upload_id, conversation_id=payload.get("conversation_id"))
+                    self._json(200, result)
+                else:
+                    result = manager.cancel(upload_id, conversation_id=payload.get("conversation_id"))
+                    self._json(200, result)
+            except attachment_uploads.UploadError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except attachment_store.AttachmentStoreError as exc:
+                self._json(400, {"error": exc.code})
+            except Exception:
+                self._json(500, {"error": "upload_action_failed"})
+            return
 
         if route == "/v1/chat/attachments/ingest":
             conversation_id = payload.get("conversation_id")

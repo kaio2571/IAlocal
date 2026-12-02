@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feat/chat-resumable-binary-uploads]
 
 permissions:
   contents: read
@@ -67,6 +67,6 @@ jobs:
       - name: Test media model runtime download readiness
         run: node tests/media-model-download-readiness.test.cjs
       - name: Compile agent modules
-        run: python -m py_compile agent/ialocal_agent.py agent/model_organization.py agent/media_model_manager.py agent/voice_install_manager.py agent/voice_runtime_server.py agent/voice_piper_optimizer.py agent/universal_model_catalog.py agent/settings_store.py agent/attachment_store.py agent/attachment_processor.py agent/install_release.py
+        run: python -m py_compile agent/ialocal_agent.py agent/model_organization.py agent/media_model_manager.py agent/voice_install_manager.py agent/voice_runtime_server.py agent/voice_piper_optimizer.py agent/universal_model_catalog.py agent/settings_store.py agent/attachment_store.py agent/attachment_processor.py agent/attachment_uploads.py agent/install_release.py
       - name: Run unit and security tests
         run: python -m unittest discover -s agent/tests -v

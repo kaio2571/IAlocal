@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import base64
+import hashlib
 import os
 import stat
 import tempfile
@@ -79,6 +80,97 @@ class AttachmentStoreTests(unittest.TestCase):
         with self.assertRaises(AttachmentStoreError) as error:
             self.ingest(content=b"text\x00payload")
         self.assertEqual(error.exception.code, "binary_content_not_supported")
+
+    def test_streamed_file_ingest_publishes_verified_source_without_base64(self):
+        upload_id = "c" * 32
+        attachment_id = "b" * 32
+        original = b"streamed source bytes\nsecond line"
+        staging = self.root / ".uploads" / upload_id
+        staging.mkdir(parents=True)
+        source = staging / "assembled.tmp"
+        source.write_bytes(original)
+
+        manifest = self.store.ingest_uploaded_file(
+            conversation_id="conversation-001",
+            filename="streamed.txt",
+            source_path=source,
+            attachment_id=attachment_id,
+            source_upload_id=upload_id,
+            expected_sha256=hashlib.sha256(original).hexdigest(),
+        )
+        self.assertEqual(manifest["attachment_id"], attachment_id)
+        self.assertEqual(manifest["ingest_transport"], "resumable_binary_chunks")
+        self.assertEqual(self.store.read_source(
+            attachment_id=attachment_id, conversation_id="conversation-001"
+        ), original)
+        self.assertFalse(source.exists())
+
+    def test_streamed_file_ingest_is_idempotent_for_same_upload_and_digest(self):
+        upload_id = "d" * 32
+        attachment_id = "e" * 32
+        original = b"exactly once"
+        expected = hashlib.sha256(original).hexdigest()
+        first_source = self.root / ".uploads" / upload_id / "first.tmp"
+        first_source.parent.mkdir(parents=True)
+        first_source.write_bytes(original)
+        first = self.store.ingest_uploaded_file(
+            conversation_id="conversation-001", filename="same.txt",
+            source_path=first_source, attachment_id=attachment_id,
+            source_upload_id=upload_id, expected_sha256=expected,
+        )
+
+        retry_source = self.root / ".uploads" / upload_id / "retry.tmp"
+        retry_source.write_bytes(original)
+        repeated = self.store.ingest_uploaded_file(
+            conversation_id="conversation-001", filename="same.txt",
+            source_path=retry_source, attachment_id=attachment_id,
+            source_upload_id=upload_id, expected_sha256=expected,
+        )
+        self.assertEqual(first["attachment_id"], repeated["attachment_id"])
+        self.assertEqual(self.store.conversation_usage("conversation-001"), (1, len(original)))
+        self.assertTrue(retry_source.exists())
+
+    def test_streamed_file_ingest_removes_stale_private_staging_from_same_upload(self):
+        upload_id = "f" * 32
+        attachment_id = "a" * 32
+        stale = self.root / (".ingest-" + attachment_id + "-interrupted")
+        stale.mkdir(parents=True)
+        (stale / "partial.bin").write_bytes(b"partial")
+        source = self.root / ".uploads" / upload_id / "assembled.tmp"
+        source.parent.mkdir(parents=True)
+        original = b"recovered after staging interruption"
+        source.write_bytes(original)
+
+        self.store.ingest_uploaded_file(
+            conversation_id="conversation-001", filename="recovered.txt",
+            source_path=source, attachment_id=attachment_id,
+            source_upload_id=upload_id, expected_sha256=hashlib.sha256(original).hexdigest(),
+        )
+        self.assertFalse(stale.exists())
+        self.assertEqual(
+            self.store.read_source(
+                attachment_id=attachment_id, conversation_id="conversation-001"
+            ),
+            original,
+        )
+
+    def test_streamed_file_ingest_rejects_invalid_utf8_and_nul(self):
+        staging = self.root / ".uploads" / ("f" * 32)
+        staging.mkdir(parents=True)
+        for name, data, expected in (
+            ("invalid.txt", b"\xff", "invalid_text_encoding"),
+            ("binary.txt", b"text\x00payload", "binary_content_not_supported"),
+        ):
+            source = staging / name
+            source.write_bytes(data)
+            with self.subTest(error=expected):
+                with self.assertRaises(AttachmentStoreError) as error:
+                    self.store.ingest_uploaded_file(
+                        conversation_id="conversation-001",
+                        filename=name,
+                        source_path=source,
+                    )
+                self.assertEqual(error.exception.code, expected)
 
     def test_conversation_ownership_blocks_read_and_delete(self):
         manifest = self.ingest()

@@ -192,6 +192,21 @@ class AttachmentProcessorTests(unittest.TestCase):
             )
         self.assertEqual(error.exception.code, "attachment_invalid_csv")
 
+    def test_oversized_manifest_is_rejected_before_source_materialization(self):
+        manifest = self.ingest("large.md", b"A" * (attachment_processor.PRE_READ_CONTEXT_REJECTION_BYTES + 1))
+        with mock.patch.object(self.store, "read_source", side_effect=AssertionError("must not read source")) as read:
+            with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+                attachment_processor.prepare_full_context(
+                    self.store,
+                    conversation_id=self.conversation_id,
+                    attachment_ids=[manifest["attachment_id"]],
+                    messages=self.messages(),
+                    context_window_tokens=4096,
+                )
+        self.assertEqual(error.exception.code, "attachment_context_budget_exceeded")
+        self.assertEqual(error.exception.details["context_window_tokens"], 4096)
+        read.assert_not_called()
+
     def test_all_content_must_fit_or_request_is_rejected_without_truncation(self):
         manifest = self.ingest("large.txt", b"A" * 5000)
         with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
