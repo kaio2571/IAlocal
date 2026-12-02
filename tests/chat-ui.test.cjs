@@ -19,10 +19,13 @@ assert.match(app, /attachmentGateBlocked=hasAttachments&&!attachmentSupportReady
 assert.match(app, /chat_failed:"O Agent encontrou uma falha interna/, "unexpected Agent failures must have a visible explanation");
 assert.match(app, /input\.value=content\|\|effectiveContent/, "attachment-only failed prompts must remain available for retry");
 assert.match(app, /chat-message-error/, "failed sends must leave a visible error in the conversation");
+assert.match(app, /pendingUserMessage=\{role:"user",content:effectiveContent\}/, "the current outgoing message must have a stable reference");
+assert.match(app, /state\.messages\.lastIndexOf\(pendingUserMessage\)/, "failure recovery must remove only the pending outgoing message");
+assert.match(css, /\.chat-error-bubble/, "failed sends must have a distinct visible error style");
 
 assert.match(app, /stateLabel\.textContent="Pronto para enviar"/, "stored attachments must show an actionable ready state");
 assert.match(app, /será incluído no contexto quando você enviar a próxima mensagem/i, "the stored attachment tooltip must explain when it enters context");
-assert.match(app, /attachments:activeConversation\.attachments\.map\(item=>item\.id\)/, "stored attachment IDs must accompany chat requests");
+assert.match(app, /requestPayload\.attachments=attachmentReferences\.map\(item=>item\.id\)/, "normalized stored attachment IDs must accompany chat requests");
 assert.match(app, /deleteConversationAttachments\(conversation\)/);
 const attachmentDeleteStart = app.indexOf("async function deleteConversationAttachments");
 const attachmentDeleteEnd = app.indexOf("\n  function updateConversationHeading", attachmentDeleteStart);
