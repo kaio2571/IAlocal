@@ -320,9 +320,9 @@ class StorageInspectionTests(unittest.TestCase):
                 }],
             }
             usage = agent.shutil._ntuple_diskusage(900, 300, 600)
-            with mock.patch.object(agent, "_disk_info", return_value=[disk]), \\
-                 mock.patch.object(agent.shutil, "disk_usage", return_value=usage) as disk_usage:
-                result = agent.collect_storage_overview()
+            with mock.patch.object(agent, "_disk_info", return_value=[disk]):
+                with mock.patch.object(agent.shutil, "disk_usage", return_value=usage) as disk_usage:
+                    result = agent.collect_storage_overview()
 
         self.assertEqual(len(result["volumes"]), 1)
         volume = result["volumes"][0]
