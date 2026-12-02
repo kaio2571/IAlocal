@@ -130,6 +130,30 @@ class AttachmentStoreTests(unittest.TestCase):
         self.assertEqual(self.store.conversation_usage("conversation-001"), (1, len(original)))
         self.assertTrue(retry_source.exists())
 
+    def test_streamed_file_ingest_removes_stale_private_staging_from_same_upload(self):
+        upload_id = "f" * 32
+        attachment_id = "a" * 32
+        stale = self.root / (".ingest-" + attachment_id + "-interrupted")
+        stale.mkdir(parents=True)
+        (stale / "partial.bin").write_bytes(b"partial")
+        source = self.root / ".uploads" / upload_id / "assembled.tmp"
+        source.parent.mkdir(parents=True)
+        original = b"recovered after staging interruption"
+        source.write_bytes(original)
+
+        self.store.ingest_uploaded_file(
+            conversation_id="conversation-001", filename="recovered.txt",
+            source_path=source, attachment_id=attachment_id,
+            source_upload_id=upload_id, expected_sha256=hashlib.sha256(original).hexdigest(),
+        )
+        self.assertFalse(stale.exists())
+        self.assertEqual(
+            self.store.read_source(
+                attachment_id=attachment_id, conversation_id="conversation-001"
+            ),
+            original,
+        )
+
     def test_streamed_file_ingest_rejects_invalid_utf8_and_nul(self):
         staging = self.root / ".uploads" / ("f" * 32)
         staging.mkdir(parents=True)
