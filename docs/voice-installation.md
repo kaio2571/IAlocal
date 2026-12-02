@@ -1,6 +1,6 @@
 # Voice engines and installation lifecycle
 
-**Status:** implementation baseline for IAlocal Agent 0.25.1.  
+**Status:** implementation baseline for IAlocal Agent 0.25.2.  
 **Scope:** local TTS model downloads, runtime preparation, activation, synthesis and removal.
 
 ## Supported automatic installations
@@ -38,6 +38,15 @@ Download progress is byte-based. Runtime preparation reports named stages; when 
 - Downloads and preparation run in process groups. Cancellation waits for termination and escalates to SIGKILL when necessary before publishing a terminal job state. A process that cannot be confirmed stopped leaves the job state non-terminal.
 - Unsupported TTS adapters are rejected by the Agent before any Hugging Face metadata inspection or download.
 - The installer resolves a branch/tag to a commit SHA so files cannot come from different moving revisions during one installation.
+
+## Selecting and verifying a voice
+
+- The Settings page lists only TTS models whose registry receipt is `ready` and whose preparation/benchmark completed. Downloaded or unprepared models cannot be activated.
+- Activation validates the model and runtime file paths against the managed workspace, then atomically writes the active voice configuration. Switching models stops the Agent-owned runtime so the next request starts the selected engine.
+- The voice status endpoint distinguishes configuration validity from runtime state. The local TTS runtime is normally started on demand; a ready-on-demand state is not treated as a failed runtime.
+- The **Test audio** action sends a real local synthesis request, validates NDJSON PCM chunks and attempts browser playback through Web Audio. It reports synthesis and browser playback success. It cannot prove that physical speakers are connected, unmuted or at an audible volume.
+- Legacy runtime token files ending in the literal characters `\\n` are migrated to a real newline using an atomic mode-0600 rewrite. The Agent does not kill an unknown process occupying TCP port 47655; it reports a port conflict instead.
+- Piper is loaded with the exact ONNX JSON config file recorded by the installer. The configured voice is Cadu Medium; the Kokoro package currently contains `pf_dora`.
 
 ## Speech timing
 

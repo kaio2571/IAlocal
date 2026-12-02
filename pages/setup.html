@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0">
+<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=voice-settings-0.8.0">
 </head><body data-page="setup">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -28,15 +28,68 @@
 <p id="settingsPersistenceStatus" class="setup-note settings-persistence-status" role="status" aria-live="polite">Conectando ao IAlocal Agent para carregar as preferências salvas no computador…</p>
 
 <nav class="settings-jump-nav" aria-label="Seções de configuração">
+  <a href="#personalizationSettings"><span data-lucide="sliders-horizontal"></span> Básicas</a>
   <a href="#environmentSettings"><span data-lucide="activity"></span> Ambiente</a>
-  <a href="#personalizationSettings"><span data-lucide="sliders-horizontal"></span> Preferências</a>
-  <a href="#maintenanceSettings"><span data-lucide="wrench"></span> Instalação e manutenção</a>
+  <a href="#performanceSettings"><span data-lucide="gauge"></span> Hardware</a>
+  <a href="#maintenanceSettings"><span data-lucide="wrench"></span> Avançadas</a>
 </nav>
+
+<section class="settings-section" id="personalizationSettings" aria-labelledby="personalizationSettingsTitle">
+  <div class="settings-section-heading">
+    <span class="settings-section-icon" data-lucide="sliders-horizontal" aria-hidden="true"></span>
+    <div><span class="settings-section-kicker">01 / BÁSICO</span><h2 id="personalizationSettingsTitle">Preferências básicas</h2><p>Ajuste a leitura do Chat e escolha como as respostas serão faladas.</p></div>
+  </div>
+  <div class="settings-card-grid">
+    <section class="panel settings-card" id="chatAppearancePanel">
+      <div class="settings-card-heading">
+        <div><span class="settings-card-index">LEITURA E ACESSIBILIDADE</span><h3>Aparência do Chat</h3></div>
+        <span class="settings-card-symbol" data-lucide="type" aria-hidden="true"></span>
+      </div>
+      <p class="panel-description">Ajuste o tamanho das letras das mensagens. A mudança é aplicada imediatamente e vale também para as próximas conversas.</p>
+      <div class="chat-font-settings">
+        <div class="chat-font-control">
+          <div class="chat-font-control-heading"><label for="chatFontSizeRange">Tamanho das letras</label><output id="chatFontSizeValue" for="chatFontSizeRange">13 px</output></div>
+          <input id="chatFontSizeRange" type="range" min="12" max="20" step="1" value="13">
+          <div class="chat-font-scale"><span>Menor</span><span>Maior</span></div>
+        </div>
+        <div class="chat-font-preview" aria-live="polite">
+          <span class="chat-font-preview-caption">PRÉVIA DAS MENSAGENS</span>
+          <p class="chat-font-preview-sample">Esta é uma prévia do tamanho das letras nas mensagens do chat.</p>
+        </div>
+      </div>
+      <p class="setup-note">Salvo neste navegador. Não altera as demais páginas.</p>
+    </section>
+    <section class="panel settings-card" id="voiceSettingsPanel">
+  <div class="settings-card-heading">
+    <div><span class="settings-card-index">ÁUDIO E ACESSIBILIDADE</span><h3>Modelo de voz</h3></div>
+    <span id="voiceActiveStatus" class="status warn">Verificando</span>
+  </div>
+  <p class="panel-description">Escolha qual modelo local narrará as respostas. A troca só é permitida entre vozes que concluíram instalação, preparação e benchmark.</p>
+  <div class="settings-voice-control">
+    <label for="voiceModelSelect">Voz preparada</label>
+    <select id="voiceModelSelect" class="settings-voice-select" aria-describedby="voiceDiagnosticStatus">
+      <option value="">Consultando vozes instaladas…</option>
+    </select>
+  </div>
+  <div class="setup-actions settings-voice-actions">
+    <button id="voiceActivateButton" class="primary" type="button" disabled><span data-lucide="check"></span> Ativar voz</button>
+    <button id="voiceTestButton" type="button" disabled><span data-lucide="volume-2"></span> Testar áudio</button>
+    <button id="voiceRefreshButton" type="button"><span data-lucide="refresh-cw"></span> Verificar</button>
+  </div>
+  <p id="voiceDiagnosticStatus" class="settings-voice-status" role="status" aria-live="polite">Consultando o IAlocal Agent…</p>
+  <p class="settings-footnote">Para instalar outra voz, abra a <a href="store.html">Loja de modelos → Catálogo de voz</a>. O teste realiza uma síntese real e reproduz as amostras pelo navegador; ele não consegue detectar se os alto-falantes estão fisicamente audíveis ou no volume desejado.</p>
+  <details class="settings-voice-details">
+    <summary>Mostrar detalhes técnicos</summary>
+    <pre id="voiceTechnicalOutput">Aguardando diagnóstico do Agent local…</pre>
+  </details>
+</section>
+  </div>
+</section>
 
 <section class="settings-section" id="environmentSettings" aria-labelledby="environmentSettingsTitle">
   <div class="settings-section-heading">
     <span class="settings-section-icon" data-lucide="activity" aria-hidden="true"></span>
-    <div><span class="settings-section-kicker">01 / DIAGNÓSTICO</span><h2 id="environmentSettingsTitle">Ambiente e serviços</h2><p>Veja se os componentes locais estão prontos e controle o runtime de modelos.</p></div>
+    <div><span class="settings-section-kicker">02 / AMBIENTE</span><h2 id="environmentSettingsTitle">Ambiente e serviços</h2><p>Confira o estado do Agent e gerencie o serviço local de modelos.</p></div>
   </div>
   <div class="settings-card-grid">
     <section class="panel settings-card" id="setupEnvironmentPanel">
@@ -65,33 +118,14 @@
   </div>
 </section>
 
-<section class="settings-section" id="personalizationSettings" aria-labelledby="personalizationSettingsTitle">
-  <div class="settings-section-heading">
-    <span class="settings-section-icon" data-lucide="sliders-horizontal" aria-hidden="true"></span>
-    <div><span class="settings-section-kicker">02 / PREFERÊNCIAS</span><h2 id="personalizationSettingsTitle">Personalização e desempenho</h2><p>Ajustes de leitura e recursos de hardware disponíveis para o agente.</p></div>
-  </div>
-  <div class="settings-card-grid">
-    <section class="panel settings-card" id="chatAppearancePanel">
-      <div class="settings-card-heading">
-        <div><span class="settings-card-index">LEITURA E ACESSIBILIDADE</span><h3>Aparência do Chat</h3></div>
-        <span class="settings-card-symbol" data-lucide="type" aria-hidden="true"></span>
-      </div>
-      <p class="panel-description">Ajuste o tamanho das letras das mensagens. A mudança é aplicada imediatamente e vale também para as próximas conversas.</p>
-      <div class="chat-font-settings">
-        <div class="chat-font-control">
-          <div class="chat-font-control-heading"><label for="chatFontSizeRange">Tamanho das letras</label><output id="chatFontSizeValue" for="chatFontSizeRange">13 px</output></div>
-          <input id="chatFontSizeRange" type="range" min="12" max="20" step="1" value="13">
-          <div class="chat-font-scale"><span>Menor</span><span>Maior</span></div>
-        </div>
-        <div class="chat-font-preview" aria-live="polite">
-          <span class="chat-font-preview-caption">PRÉVIA DAS MENSAGENS</span>
-          <p class="chat-font-preview-sample">Esta é uma prévia do tamanho das letras nas mensagens do chat.</p>
-        </div>
-      </div>
-      <p class="setup-note">Salvo neste navegador. Não altera as demais páginas.</p>
-    </section>
 
-    <section class="panel settings-card" id="gpuPowerPanel">
+
+<section class="settings-section" id="performanceSettings" aria-labelledby="performanceSettingsTitle">
+  <div class="settings-section-heading">
+    <span class="settings-section-icon" data-lucide="gauge" aria-hidden="true"></span>
+    <div><span class="settings-section-kicker">03 / HARDWARE</span><h2 id="performanceSettingsTitle">Hardware e desempenho</h2><p>Ajustes de baixo nível que alteram limites físicos e comportamento do driver.</p></div>
+  </div>
+  <div class="settings-card-grid"><section class="panel settings-card" id="gpuPowerPanel">
       <div class="settings-card-heading">
         <div><span class="settings-card-index">HARDWARE AMDGPU</span><h3>Limite de potência da GPU</h3></div>
         <span id="gpuPowerStatus" class="status">Verificando driver</span>
@@ -111,14 +145,13 @@
         <button id="gpuPowerCopyPermission" class="settings-secondary-action" type="button" hidden>Copiar comando de permissão</button>
       </div>
       <p class="settings-footnote">Este controle limita a potência, não a utilização percentual da GPU. O driver pode redefini-lo após uma reinicialização.</p>
-    </section>
-  </div>
+    </section></div>
 </section>
 
 <section class="settings-section" id="maintenanceSettings" aria-labelledby="maintenanceSettingsTitle">
   <div class="settings-section-heading">
     <span class="settings-section-icon" data-lucide="wrench" aria-hidden="true"></span>
-    <div><span class="settings-section-kicker">03 / MANUTENÇÃO</span><h2 id="maintenanceSettingsTitle">Instalação e atualizações</h2><p>Prepare o agente local e mantenha seus componentes atualizados com segurança.</p></div>
+    <div><span class="settings-section-kicker">04 / AVANÇADO</span><h2 id="maintenanceSettingsTitle">Instalação e manutenção</h2><p>Ações técnicas de instalação, atualização e recuperação do ambiente.</p></div>
   </div>
   <div class="settings-card-grid">
     <section class="panel settings-card" id="setupInstallPanel">
@@ -154,5 +187,5 @@
 </section>
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=voice-runtime-lifecycle-0.7.0" defer></script>
+<script src="../assets/app.js?v=voice-settings-0.8.0" defer></script>
 </body></html>

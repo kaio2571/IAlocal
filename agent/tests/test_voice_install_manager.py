@@ -87,5 +87,92 @@ class KokoroBuildEvidenceTests(unittest.TestCase):
             self.assertEqual(manifest["build_variant"], "build-cpu")
 
 
+
+class VoiceActivationTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name) / "AI"
+        self.manager = voice.VoiceInstallManager(
+            self.root, Path(__file__).resolve().parents[1], media_model_manager.MEDIA_MODELS["tts"]
+        )
+        self.model_dir = self.root / "Models" / "Downloads" / "TTS" / "piper-cadu-medium"
+        self.model_dir.mkdir(parents=True)
+        self.model = self.model_dir / "pt_BR-cadu-medium.onnx"
+        self.config = Path(str(self.model) + ".json")
+        self.model.write_bytes(b"onnx-model")
+        self.config.write_text("{}", encoding="utf-8")
+        self.runtime = self.root / "Environments" / "TTS" / "runtimes" / "piper-test"
+        self.runtime_python = self.runtime / "bin" / "python"
+        self.runtime_python.parent.mkdir(parents=True)
+        self.runtime_python.symlink_to(Path(sys._base_executable).resolve())
+        self.registry = self.manager.registry_root / "piper-cadu-medium.json"
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def _receipt(self, **overrides):
+        receipt = {
+            "schema_version": 2,
+            "status": "ready",
+            "activated": True,
+            "name": "Piper TTS · Cadu pt-BR",
+            "engine": "piper",
+            "runtime_id": "piper-test",
+            "runtime_path": str(self.runtime),
+            "runtime_python": str(self.runtime_python),
+            "model_path": str(self.model),
+            "config_path": str(self.config),
+            "backend": "CPUExecutionProvider",
+            "threads": 2,
+            "optimization": {"applied": False},
+            "benchmark": {"real_time_factor": 0.4},
+        }
+        receipt.update(overrides)
+        voice._write_json(self.registry, receipt)
+        return receipt
+
+    def test_activation_selects_ready_voice_and_preserves_venv_symlink_entrypoint(self):
+        self._receipt()
+        result = self.manager.activate("piper-cadu-medium")
+        self.assertTrue(result["activated"])
+        self.assertEqual(result["active_model_id"], "piper-cadu-medium")
+        active = json.loads(self.manager.active_path.read_text(encoding="utf-8"))
+        self.assertEqual(active["engine"], "piper")
+        self.assertEqual(active["model_path"], str(self.model.resolve()))
+        self.assertEqual(active["runtime_python"], str(self.runtime_python.absolute()))
+        self.assertTrue(Path(active["runtime_python"]).is_symlink())
+        inventory = self.manager.installed()
+        self.assertEqual(inventory["active_model_id"], "piper-cadu-medium")
+        self.assertTrue(inventory["items"][0]["active"])
+        self.assertTrue(inventory["items"][0]["can_activate"])
+        diagnostics = self.manager.diagnostics()
+        self.assertTrue(diagnostics["voice"]["configured"])
+        self.assertEqual(diagnostics["voice"]["status"], "ready")
+
+    def test_activation_rejects_a_downloaded_but_unprepared_voice(self):
+        self._receipt(status="downloaded_unprepared", activated=False)
+        with self.assertRaisesRegex(RuntimeError, "voice_model_not_ready"):
+            self.manager.activate("piper-cadu-medium")
+        self.assertFalse(self.manager.active_path.exists())
+
+    def test_activation_rejects_model_paths_outside_managed_storage(self):
+        outside = Path(self.temporary.name) / "outside.onnx"
+        outside.write_bytes(b"not-managed")
+        self._receipt(model_path=str(outside))
+        with self.assertRaisesRegex(RuntimeError, "voice_runtime_artifact_unsafe"):
+            self.manager.activate("piper-cadu-medium")
+        self.assertFalse(self.manager.active_path.exists())
+
+    def test_activation_rejects_a_venv_python_symlink_to_an_unexpected_interpreter(self):
+        unrelated = Path(self.temporary.name) / "unexpected-python"
+        unrelated.write_text("#!/bin/sh\\n", encoding="utf-8")
+        self.runtime_python.unlink()
+        self.runtime_python.symlink_to(unrelated)
+        self._receipt()
+        with self.assertRaisesRegex(RuntimeError, "voice_runtime_artifact_unsafe"):
+            self.manager.activate("piper-cadu-medium")
+        self.assertFalse(self.manager.active_path.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

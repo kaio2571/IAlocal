@@ -797,7 +797,149 @@ class VoiceInstallManager:
                 })
             except (OSError, ValueError):
                 continue
-        return {"items": items, "active_model_id": self._active_model_id()}
+        active_model_id = self._active_model_id()
+        for item in items:
+            item["active"] = item["model_id"] == active_model_id
+            item["can_activate"] = bool(item["status"] == "ready" and item["ready"])
+        return {"items": items, "active_model_id": active_model_id}
+
+    def _validated_active_config(self, model_id: str, receipt: dict[str, Any]) -> dict[str, Any]:
+        engine = str(receipt.get("engine") or "")
+        if engine not in {"piper", "kokoro.cpp"}:
+            raise RuntimeError("voice_runtime_engine_invalid")
+
+        def managed_path(value: Any, root: Path, *, directory: bool = False) -> str:
+            if not isinstance(value, str) or not value:
+                raise RuntimeError("voice_runtime_artifact_missing")
+            candidate = Path(value).expanduser()
+            if candidate.is_symlink():
+                raise RuntimeError("voice_runtime_artifact_unsafe")
+            try:
+                resolved = candidate.resolve(strict=True)
+                allowed_root = root.resolve(strict=True)
+            except OSError:
+                raise RuntimeError("voice_runtime_artifact_missing") from None
+            if not _inside(resolved, allowed_root):
+                raise RuntimeError("voice_runtime_artifact_unsafe")
+            if directory and not resolved.is_dir():
+                raise RuntimeError("voice_runtime_artifact_missing")
+            if not directory and not resolved.is_file():
+                raise RuntimeError("voice_runtime_artifact_missing")
+            return str(resolved)
+
+        runtime_path = managed_path(receipt.get("runtime_path"), self.runtime_root, directory=True)
+        model_path = managed_path(receipt.get("model_path"), self.root / "Models")
+        active: dict[str, Any] = {
+            "schema_version": 1,
+            "model_id": model_id,
+            "name": receipt.get("name") or self.voice_models[model_id]["name"],
+            "engine": engine,
+            "runtime_id": str(receipt.get("runtime_id") or ""),
+            "runtime_path": runtime_path,
+            "runtime_python": str(receipt.get("runtime_python") or sys.executable),
+            "model_path": model_path,
+            "backend": str(receipt.get("backend") or "cpu"),
+            "threads": max(1, min(8, int(receipt.get("threads") or 2))),
+            "hardware_fingerprint": str(receipt.get("hardware_fingerprint") or ""),
+            "source_revision": str(receipt.get("source_revision") or ""),
+            "license_notice": str(receipt.get("license_notice") or ""),
+            "optimization": receipt.get("optimization") or {},
+            "benchmark": receipt.get("benchmark") or {},
+            "activated_at": _now(),
+        }
+        if engine == "piper":
+            candidate = Path(str(receipt.get("runtime_python") or "")).expanduser()
+            try:
+                runtime_bin = (Path(runtime_path) / "bin").resolve(strict=True)
+                resolved_python = candidate.resolve(strict=True)
+                candidate_parent = candidate.parent.resolve(strict=True)
+            except OSError:
+                raise RuntimeError("voice_runtime_artifact_missing") from None
+            if candidate.name != "python" or candidate_parent != runtime_bin or not resolved_python.is_file():
+                raise RuntimeError("voice_runtime_artifact_unsafe")
+            if candidate.is_symlink():
+                try:
+                    base_python = Path(sys._base_executable).resolve(strict=True)
+                except (AttributeError, OSError):
+                    raise RuntimeError("voice_runtime_artifact_unsafe") from None
+                if resolved_python != base_python:
+                    raise RuntimeError("voice_runtime_artifact_unsafe")
+            elif not _inside(resolved_python, Path(runtime_path)):
+                raise RuntimeError("voice_runtime_artifact_unsafe")
+            # Keep the venv entry-point path, not the resolved base interpreter:
+            # Python uses the adjacent pyvenv.cfg to establish sys.prefix.
+            active["runtime_python"] = str(candidate.absolute())
+            active["config_path"] = managed_path(receipt.get("config_path"), self.root / "Models")
+        else:
+            active["voice_path"] = managed_path(receipt.get("voice_path"), self.root / "Models")
+            active["library_path"] = managed_path(receipt.get("library_path"), Path(runtime_path))
+        return active
+
+    def activate(self, model_id: str) -> dict[str, Any]:
+        if model_id not in self.voice_models:
+            raise KeyError("voice_model_not_supported")
+        registry = self.registry_root / (model_id + ".json")
+        if registry.is_symlink() or not registry.is_file():
+            raise FileNotFoundError("voice_model_not_installed")
+        receipt = _read_json(registry)
+        if receipt.get("status") != "ready" or not receipt.get("activated"):
+            raise RuntimeError("voice_model_not_ready")
+        active = self._validated_active_config(model_id, receipt)
+        already_active = self._active_model_id() == model_id
+        _write_json(self.active_path, active)
+        return {
+            "activated": True,
+            "already_active": already_active,
+            "active_model_id": model_id,
+            "name": active["name"],
+            "engine": active["engine"],
+            "backend": active["backend"],
+            "runtime_id": active["runtime_id"],
+        }
+
+    def diagnostics(self) -> dict[str, Any]:
+        inventory = self.installed()
+        active_model_id = str(inventory.get("active_model_id") or "")
+        if not active_model_id:
+            return {
+                **inventory,
+                "voice": {
+                    "configured": False,
+                    "status": "not_configured",
+                    "message": "Nenhum modelo de voz foi ativado. Instale ou selecione uma voz pronta.",
+                },
+            }
+        try:
+            receipt_path = self.registry_root / (active_model_id + ".json")
+            if receipt_path.is_symlink() or not receipt_path.is_file():
+                raise RuntimeError("voice_registry_missing")
+            receipt = _read_json(receipt_path)
+            active = self._validated_active_config(active_model_id, receipt)
+        except (OSError, ValueError, RuntimeError, TypeError) as exc:
+            reason = str(exc) if str(exc).startswith("voice_") else "voice_configuration_invalid"
+            return {
+                **inventory,
+                "voice": {
+                    "configured": False,
+                    "status": "invalid",
+                    "model_id": active_model_id,
+                    "reason": reason,
+                    "message": "A configuração ativa não passou pela verificação de arquivos e caminhos.",
+                },
+            }
+        return {
+            **inventory,
+            "voice": {
+                "configured": True,
+                "status": "ready",
+                "model_id": active_model_id,
+                "name": active["name"],
+                "engine": active["engine"],
+                "backend": active["backend"],
+                "runtime_id": active["runtime_id"],
+                "message": "Modelo ativo e arquivos do runtime verificados. A síntese será iniciada sob demanda.",
+            },
+        }
 
     def _active_model_id(self) -> str:
         try:
