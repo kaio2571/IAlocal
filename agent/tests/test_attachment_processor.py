@@ -27,7 +27,10 @@ class AttachmentProcessorTests(unittest.TestCase):
     def decode_literal_content(self, content, attachment_id):
         start = "IALOCAL_ATTACHMENT_" + attachment_id + "_CONTENT_START_0"
         end = "IALOCAL_ATTACHMENT_" + attachment_id + "_CONTENT_END_0"
-        return content.split(start, 1)[1].split(end, 1)[0].lstrip("\n")
+        block = content.split(start, 1)[1]
+        if block.startswith("\n"):
+            block = block[1:]
+        return block.split(end, 1)[0]
 
     def decode_metadata(self, content):
         section = content.split("[ANEXO 1]\n", 1)[1]
