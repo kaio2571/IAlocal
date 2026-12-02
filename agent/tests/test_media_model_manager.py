@@ -262,5 +262,67 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
                 manager.start("tts", "kokoro-82m")
 
 
+class VerifiedVoiceAdapterGateTests(unittest.TestCase):
+    def test_unverified_tts_adapter_is_rejected_before_downloader_or_hub_access(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = media.MediaDownloadManager(Path(temporary) / "AI", Path(__file__).resolve().parents[1])
+            with mock.patch.object(manager, "_inspect") as inspect:
+                with self.assertRaisesRegex(RuntimeError, "voice_runtime_adapter_not_verified"):
+                    manager.start("tts", "xtts-v2")
+            inspect.assert_not_called()
+
+
+class MediaJobCancellationTests(unittest.TestCase):
+    def make_job(self, root: Path, status: str, **extra):
+        manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+        manager.jobs_dir.mkdir(parents=True, exist_ok=True)
+        job_id = "c" * 32
+        media._write_json(manager._state_path(job_id), {
+            "job_id": job_id, "category": "tts", "model_id": "kokoro-82m",
+            "status": status, "pid": 0, "prepare_pid": 0, **extra,
+        })
+        return manager, job_id, manager._state_path(job_id)
+
+    def test_cancel_waits_for_download_process_group_before_marking_cancelled(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager, job_id, path = self.make_job(Path(temporary) / "AI", "running", pid=12345)
+            with mock.patch.object(media, "_terminate_process_group") as terminate:
+                result = manager.cancel(job_id)
+            terminate.assert_called_once_with(12345)
+            self.assertEqual(result["status"], "cancelled")
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["status"], "cancelled")
+
+    def test_cancel_preparation_preserves_weights_and_marks_unprepared_only_after_stop(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager, job_id, path = self.make_job(Path(temporary) / "AI", "preparing", prepare_pid=23456)
+            with mock.patch.object(media, "_terminate_process_group") as terminate:
+                result = manager.cancel(job_id)
+            terminate.assert_called_once_with(23456)
+            self.assertEqual(result["status"], "downloaded_unprepared")
+            self.assertEqual(result["preparation_reason"], "cancelled_by_user")
+
+    def test_failed_termination_does_not_publish_a_terminal_state(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager, job_id, path = self.make_job(Path(temporary) / "AI", "running", pid=34567)
+            with mock.patch.object(media, "_terminate_process_group", side_effect=RuntimeError("media_job_termination_unconfirmed")):
+                with self.assertRaisesRegex(RuntimeError, "media_job_termination_unconfirmed"):
+                    manager.cancel(job_id)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["status"], "running")
+
+    def test_worker_completion_wins_a_cancel_race(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager, job_id, path = self.make_job(Path(temporary) / "AI", "running", pid=45678)
+
+            def finish_before_cancel(_pid):
+                state = json.loads(path.read_text(encoding="utf-8"))
+                state.update({"status": "completed", "completed_at": media._now()})
+                media._write_json(path, state)
+
+            with mock.patch.object(media, "_terminate_process_group", side_effect=finish_before_cancel):
+                result = manager.cancel(job_id)
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["status"], "completed")
+
+
 if __name__ == "__main__":
     unittest.main()

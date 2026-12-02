@@ -3441,7 +3441,7 @@ const percent=state==="ready"||state==="completed"||state==="downloaded"?100:
 view.bar.style.width=percent?Math.max(0,Math.min(100,percent))+"%":"0%";
 view.bar.classList.toggle("is-indeterminate",Boolean(data.progress_indeterminate)||(state==="running"&&done===0));
 if(state==="preparing"){
-const stagePercent=Number(data.stage_progress);
+const rawStagePercent=data.stage_progress;const stagePercent=rawStagePercent===null||rawStagePercent===undefined?NaN:Number(rawStagePercent);
 view.detail.textContent=(data.stage_label||"Preparando")+(Number.isFinite(stagePercent)?" · "+stagePercent.toFixed(1)+"%":" · etapa em execução")+(data.stage_message?" · "+data.stage_message:"");
 }else if(state==="ready"){
 const runtime=data.runtime||{};

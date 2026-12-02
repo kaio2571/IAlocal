@@ -667,6 +667,17 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 202)
         self.assertEqual(json.loads(body), expected)
 
+    def test_media_download_route_returns_conflict_for_unverified_tts_adapter(self):
+        with mock.patch.object(agent.media_model_manager, "MediaDownloadManager") as manager_class:
+            manager_class.return_value.start.side_effect = RuntimeError("voice_runtime_adapter_not_verified")
+            status, _, body = self.request("POST", "/v1/models/media/download", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"category": "tts", "model_id": "xtts-v2", "hf_token": ""})
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body)["error"], "voice_runtime_adapter_not_verified")
+
     def test_media_download_route_rejects_arbitrary_model_ids(self):
         with mock.patch.object(agent.media_model_manager, "MediaDownloadManager") as manager_class:
             manager_class.return_value.start.side_effect = KeyError("media_model_not_supported")

@@ -19,6 +19,7 @@ import threading
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -204,6 +205,53 @@ def _process_alive(pid: int) -> bool:
     return True
 
 
+def _process_group_alive(pgid: int) -> bool:
+    if pgid <= 0:
+        return False
+    if sys.platform.startswith("linux"):
+        for stat_path in Path("/proc").glob("[0-9]*/stat"):
+            try:
+                fields = stat_path.read_text(encoding="ascii").rsplit(") ", 1)[1].split()
+                if len(fields) > 2 and int(fields[2]) == pgid and fields[0] not in {"Z", "X"}:
+                    return True
+            except (OSError, ValueError, IndexError):
+                continue
+        return False
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _terminate_process_group(pgid: int, term_timeout: float = 5.0, kill_timeout: float = 3.0) -> None:
+    """Stop the complete installer process group before exposing a terminal job state."""
+    if pgid <= 0:
+        raise RuntimeError("media_job_process_starting")
+    if not _process_group_alive(pgid):
+        return
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    deadline = time.monotonic() + max(0.0, term_timeout)
+    while _process_group_alive(pgid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if not _process_group_alive(pgid):
+        return
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    deadline = time.monotonic() + max(0.0, kill_timeout)
+    while _process_group_alive(pgid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if _process_group_alive(pgid):
+        raise RuntimeError("media_job_termination_unconfirmed")
+
+
 def _directory_bytes(directory: Path) -> tuple[int, int]:
     total = 0
     count = 0
@@ -290,6 +338,13 @@ class MediaDownloadManager:
 
     def _start_unlocked(self, category: str, model_id: str, token: str = "") -> dict[str, Any]:
         definition = self._definition(category, model_id)
+        if category == "tts":
+            try:
+                from voice_install_manager import SUPPORTED_ADAPTERS
+            except ImportError:
+                raise RuntimeError("voice_runtime_adapter_unavailable") from None
+            if model_id not in SUPPORTED_ADAPTERS:
+                raise RuntimeError("voice_runtime_adapter_not_verified")
         token = token.strip()
         if token and not TOKEN_RE.fullmatch(token):
             raise ValueError("invalid_huggingface_token")
@@ -509,28 +564,29 @@ class MediaDownloadManager:
         if not path.is_file():
             raise FileNotFoundError("media_download_not_found")
         state = json.loads(path.read_text(encoding="utf-8"))
-        if state.get("status") == "preparing":
+        status = state.get("status")
+        if status == "preparing":
             pid = int(state.get("prepare_pid") or 0)
-            if pid and _process_alive(pid):
-                try:
-                    os.killpg(pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
+            _terminate_process_group(pid)
+            # The worker may have completed immediately before SIGTERM arrived.
+            state = json.loads(path.read_text(encoding="utf-8"))
+            if state.get("status") != "preparing":
+                return state
             state.update({
                 "status": "downloaded_unprepared", "stage": "unprepared",
-                "stage_label": "Preparação cancelada", "stage_message": "A preparação foi cancelada. Os pesos originais foram preservados.",
+                "stage_label": "Preparação cancelada", "stage_message": "A preparação foi encerrada. Os pesos originais foram preservados.",
                 "preparation_reason": "cancelled_by_user", "activated": False, "updated_at": _now(),
             })
             _write_json(path, state)
             return state
-        if state.get("status") != "running":
+        if status != "running":
             return state
         pid = int(state.get("pid") or 0)
-        if pid and _process_alive(pid):
-            try:
-                os.killpg(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+        _terminate_process_group(pid)
+        # Do not overwrite a completion record if the worker won the cancellation race.
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if state.get("status") != "running":
+            return state
         state["status"] = "cancelled"
         state["error"] = "cancelled_by_user"
         state["updated_at"] = _now()
