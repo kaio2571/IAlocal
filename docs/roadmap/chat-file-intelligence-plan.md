@@ -139,7 +139,7 @@ Incluído em `agent/attachment_store.py`:
 
 ### FI-03 — composer de anexos
 
-**Implementado; CI #741 passou no HEAD `997d398b1442fe6780ee355f2eb4458368358055`:** seleção múltipla, validação de extensão e tamanho, fila em memória até o envio, chips, remoção, IDs e metadados associados à conversa no histórico local. O conteúdo do arquivo não é salvo no histórico do navegador.
+**Implementado parcialmente; CI #742 passou no HEAD `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a`:** seleção múltipla, validação de extensão e tamanho, fila em memória até o envio, chips, remoção, IDs e metadados associados à conversa no histórico local. O conteúdo do arquivo não é salvo no histórico do navegador. O gate E2E de navegador continua NOT_RUN.
 
 ### FI-04 — processadores MVP
 
@@ -168,7 +168,21 @@ Incluído em `agent/attachment_store.py`:
 - Conteúdo UTF-8 mantém BOM na passagem ao contexto; BOM só é removido na cópia usada para validar JSON/CSV. Mensagens com surrogate Unicode isolado são rejeitadas.
 - O orçamento agora inclui também a instrução de segurança realmente anexada ao system prompt; a estimativa continua heurística e identificada como tal.
 - Streaming emite `attachment_context` com cobertura, modo, bytes, estimativa, processador, SHA-256 e locator; a interface grava o resumo na atividade da resposta.
-- Exclusão em lote trata IDs ausentes/expirados como já removidos e não permite excluir anexos de outra conversa. A idempotência concorrente está sendo endurecida na próxima revisão.
+- Exclusão em lote trata IDs ausentes/expirados como já removidos e não permite excluir anexos de outra conversa. O commit `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a` move validação de propriedade e remoção para dentro do mesmo `_STORE_LOCK`, e faz a rota HTTP distinguir remoção efetiva de item já ausente. Isso serializa threads no processo do Agent; não coordena múltiplos processos independentes.
 - Testes adversariais adicionados para limites de JSON/CSV, BOM, newline, Unicode inválido, proveniência e exclusão.
 
 **Estado de evidência:** CI #740 verde no HEAD atual, com 282 testes em Python 3.10 e 3.12. Isso cobre os jobs existentes, não substitui E2E real, inspeção visual ou validação física. E2E e Zyphon permanecem NOT_RUN.
+
+
+### FI-09 — idempotência concorrente da exclusão — 2026-12-02
+
+**Implementado no commit `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a`:**
+- Validação da propriedade e exclusão do diretório ocorrem sob o mesmo lock de processo, evitando a janela de corrida entre duas threads.
+- A operação retorna `true` quando remove o anexo e `false` quando ele já está ausente ou expirado.
+- A rota HTTP usa esse resultado para preencher corretamente `deleted_attachment_ids` e `already_absent_attachment_ids`.
+- A referência de outra conversa continua produzindo erro e nunca é convertida em sucesso idempotente.
+- Teste concorrente com duas threads e teste HTTP de repetição após exclusão foram adicionados.
+
+**Evidência:** GitHub Actions #742 passou no HEAD `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a`, com jobs Python 3.10 e 3.12. Em ambos, passaram validação do instalador Linux, verificação JavaScript/UI, compilação dos módulos e suíte unitária/de segurança. [Execução #742](https://github.com/kaio2571/IAlocal/actions/runs/46975243391).
+
+**Limite conhecido:** `threading.RLock` protege threads dentro de um processo. Se a arquitetura passar a executar múltiplos processos Agent apontando para o mesmo armazenamento, será necessário um mecanismo interprocesso (por exemplo, lock advisory no sistema operacional ou coordenação transacional). E2E real de navegador e validação física no Zyphon permanecem NOT_RUN.
