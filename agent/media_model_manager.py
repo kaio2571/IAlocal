@@ -436,7 +436,7 @@ class MediaDownloadManager:
                         reserved_download_bytes += max(0, planned - min(planned, downloaded))
                     except (TypeError, ValueError, OverflowError):
                         # Corrupt progress must not release a disk reservation.
-                        reserved_download_bytes += max(0, int(existing.get("total_bytes") or MAX_DOWNLOAD_BYTES))
+                        reserved_download_bytes += MAX_DOWNLOAD_BYTES
                 if existing.get("category") == category and existing.get("model_id") == model_id:
                     return {**existing, "already_running": True}
             elif existing_status == "running":
@@ -848,6 +848,10 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
 
         token = os.environ.get("HF_TOKEN") or None
         state = json.loads(state_path.read_text(encoding="utf-8"))
+        # The worker rechecks the target after process start; a symlink introduced
+        # between preflight and launch must not redirect writes outside AI storage.
+        destination_root = destination.parents[3]
+        _assert_confined_path(destination_root, destination, directory=True)
         plan = state.get("download_plan")
         if not isinstance(plan, list) or not plan:
             plan = [{
@@ -911,6 +915,7 @@ def _worker_download(repo_id: str, revision: str, destination: Path, state_path:
                 raise ValueError("invalid_media_model_download_plan")
 
             local_dir = destination / relative
+            _assert_confined_path(destination, local_dir, directory=True)
             local_dir.mkdir(parents=True, exist_ok=True)
             source_total = max(
                 0,
