@@ -415,7 +415,7 @@ class OllamaModelPullTests(unittest.TestCase):
 
         class FakeResponse:
             def __init__(self, payloads):
-                self.lines = [json.dumps(item).encode("utf-8") + b"\\n" for item in payloads]
+                self.lines = [json.dumps(item).encode("utf-8") + b"\n" for item in payloads]
             def __enter__(self): return self
             def __exit__(self, *args): return False
             def readline(self, limit): return self.lines.pop(0) if self.lines else b""
