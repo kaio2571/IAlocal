@@ -62,7 +62,7 @@ assert.ok(mediaStart >= 0 && mediaEnd > mediaStart, "media store renderer must e
 const mediaRenderer = app.slice(mediaStart, mediaEnd);
 assert.doesNotMatch(mediaRenderer, /Ver fonte oficial|media-model-source|target=_blank/);
 assert.match(mediaRenderer, /fit-/);
-assert.match(mediaRenderer, /appendModelBrandVisual\(mark,item\.brand\)/);
+assert.match(mediaRenderer, /appendModelBrandVisual\(mark,item\.brand\|\|"generic"\)/);
 assert.match(mediaRenderer, /evaluateModelFit/);
 assert.match(mediaRenderer, /updateHardwareSummary/);
 assert.match(mediaRenderer, /await ensureMediaAgentVersion\(\)/);
