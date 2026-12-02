@@ -23,6 +23,19 @@ assert.ok(appSource.includes("function renderChatHistory()"));
 assert.ok(appSource.includes("function openConversation(id)"));
 assert.ok(appSource.includes("function showHistoryView()"));
 assert.ok(appSource.includes("function showConversationView()"));
+const autoSpeechStart = appSource.indexOf("function canAutoSpeakChatMessage(");
+const autoSpeechEnd = appSource.indexOf("\nfunction setupChat(", autoSpeechStart);
+assert.ok(autoSpeechStart >= 0 && autoSpeechEnd > autoSpeechStart, "automatic speech eligibility helper must exist");
+const canAutoSpeak = new Function(appSource.slice(autoSpeechStart, autoSpeechEnd) + "\nreturn canAutoSpeakChatMessage;")();
+assert.equal(canAutoSpeak({role:"assistant",content:"Resposta local."}, true), true);
+assert.equal(canAutoSpeak({role:"assistant",content:"Resposta local."}, false), false);
+assert.equal(canAutoSpeak({role:"user",content:"Mensagem do usuário."}, true), false);
+assert.equal(canAutoSpeak({role:"assistant",content:" "}, true), false);
+assert.equal(canAutoSpeak({role:"assistant",content:"Arquivo gerado.",files:[{filename:"index.html"}]}, true), false);
+assert.ok(appSource.includes('saveLocalPreference("chat_auto_speak",true)'));
+assert.ok(appSource.includes('saveLocalPreference("chat_auto_speak",false)'));
+assert.ok(appSource.includes('playSpeech(completedMessage,speechButton,{automatic:true'));
+
 assert.ok(appSource.includes('activeConversation.title=deriveChatTitle(firstUser.content)'));
 assert.ok(appSource.includes("As conversas anteriores continuam salvas no histórico."));
 assert.ok(appSource.includes("MAX_CHAT_HISTORY_CONVERSATIONS=30"));
@@ -65,7 +78,12 @@ assert.ok(pageSource.includes('id="chatHistoryButton"'));
 assert.ok(pageSource.includes('id="chatHistoryView"'));
 assert.ok(pageSource.includes('id="chatHistoryList"'));
 assert.ok(pageSource.includes('id="chatHistorySearch"'));
+assert.ok(pageSource.includes('id="chatAutoSpeakToggle"'), "chat must expose an automatic speech toggle");
+assert.ok(pageSource.includes("Falar respostas · desligada"));
+
 const cssSource = fs.readFileSync(path.join(__dirname, "..", "assets", "app.css"), "utf8");
 assert.ok(cssSource.includes(".chat-history-entry{"));
 assert.ok(cssSource.includes(".chat-history-search{"));
+assert.ok(cssSource.includes(".chat-auto-speak-toggle.is-active"), "automatic speech state must be visually distinguishable");
+
 console.log("Local chat history and intent-title tests passed.");
