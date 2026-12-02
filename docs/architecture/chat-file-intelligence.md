@@ -185,4 +185,4 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 - Limpeza de TTL é oportunista, não periódica.
 - Sem progresso granular por arquivo, E2E em navegador ou validação física no Zyphon nesta revisão.
 
-**Validação:** os CIs #694, #698 e #717 encontraram divergências de formato nos testes de contrato. O processador agora usa marcadores de início/fim sem newline artificial final e os testes comparam o texto de origem exato, incluindo trailing newline, além de verificar os metadados. Aguardando CI verde do HEAD atual; não declarar a fase aprovada antes desse resultado.
+**Validação:** o workflow #717 executou o SHA `8a18b209760327ce8f4426e8dc8854203e3d4c5e` e encontrou duas falhas sobre o newline separador ser confundido com o conteúdo. A revisão posterior adicionou `content_chars`/`content_utf8_bytes` e teste para texto sem e com newline final real. O HEAD atual da PR ainda não tem CI verde associado; não declarar a fase aprovada antes de uma execução sobre o HEAD atual. Não há E2E em navegador nem validação física no Zyphon.
