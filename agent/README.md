@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.25.0 oferece suporte a Linux com systemd e Python 3.10+.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.25.6 oferece suporte a Linux com systemd e Python 3.10+, incluindo inventário hierárquico de discos, partições e pontos de montagem.
 
 ## O que inventaria
 
