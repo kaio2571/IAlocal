@@ -3812,6 +3812,31 @@ return rankA-rankB||a.index-b.index;
 });
 }
 
+function mediaDownloadProgressModel(data={}){
+ const status=String(data.status||"running");
+ const number=value=>value===null||value===undefined||value===""?NaN:Number(value);
+ if(status==="running"){
+  const total=Math.max(0,number(data.total_bytes)||0);
+  const done=Math.max(0,number(data.downloaded_bytes)||0);
+  const raw=number(data.download_progress??data.progress);
+  const indeterminate=Boolean(data.progress_indeterminate)||!Number.isFinite(raw);
+  const percent=indeterminate?null:Math.max(0,Math.min(99.9,raw));
+  return {visible:true,indeterminate,percent,done,total,stage:"download"};
+ }
+ if(status==="preparing"){
+  const stage=number(data.stage_progress);
+  const indeterminate=Boolean(data.progress_indeterminate)||!Number.isFinite(stage);
+  return {
+   visible:true,indeterminate,
+   percent:indeterminate?null:Math.max(0,Math.min(99.9,stage)),
+   done:0,total:0,stage:String(data.stage||"runtime")
+  };
+ }
+ // Download is already complete in terminal and downloaded_unprepared states.
+ // Preparation lifecycle weights must never masquerade as transfer percentages.
+ return {visible:false,indeterminate:false,percent:null,done:0,total:0,stage:"terminal"};
+}
+
 function setupMediaModelCatalog(){
 const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList")};
 const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),historyRoot=$("mediaDownloadHistory"),historyDetails=$("mediaDownloadHistoryDetails"),historySummary=$("mediaDownloadHistorySummary"),installedRoot=$("mediaInstalledModels"),hardwareSummary=$("mediaHardwareProfile"),downloadsAccordion=$("mediaDownloadsAccordion"),downloadsSummaryCount=$("mediaDownloadSummaryCount");
