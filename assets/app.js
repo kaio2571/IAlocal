@@ -724,8 +724,26 @@ function renderStorageDisks(disks){
   }
 }
 let storageOverviewCache=null;
+function storagePathMatchesMountpoint(path,mountpoint){
+  const normalized=String(mountpoint||"").replace(/\/+$/,"")||"/";
+  return !!path&&(path===normalized||path.startsWith(normalized==="/"?"/":normalized+"/"));
+}
+function storageVolumeForPath(path,fallback=storageCurrentVolume){
+  const volumes=storageOverviewCache?.volumes||[];
+  let best=null;
+  for(const volume of volumes){
+    const mountpoints=Array.isArray(volume.mountpoints)?volume.mountpoints:[volume.mountpoint];
+    for(const root of mountpoints){
+      if(root&&storagePathMatchesMountpoint(path,root)&&(!best||root.length>best.root.length)){
+        best={volume,root};
+      }
+    }
+  }
+  return best?{...best.volume,mountpoint:best.root}:fallback;
+}
 async function browseStoragePath(path,sizeHint=0,volume=storageCurrentVolume){
   if(!path)return;
+  volume=storageVolumeForPath(path,volume);
   const sequence=++storageBrowseSequence;
   const status=$("storageBrowseStatus");
   if(status)status.textContent="Lendo metadados das pastas…";
@@ -824,15 +842,10 @@ async function refreshStorageExplorer(){
     let volume=overview.volumes.find(item=>storageCurrentVolume&&item.disk_name===storageCurrentVolume.disk_name&&item.partition_name===storageCurrentVolume.partition_name);
     if(!volume)volume=overview.volumes.find(item=>Array.isArray(item.mountpoints)&&item.mountpoints.includes("/"));
     if(!volume)volume=[...overview.volumes].sort((a,b)=>(Number(b.partition_size_bytes)||Number(b.total_bytes)||0)-(Number(a.partition_size_bytes)||Number(a.total_bytes)||0))[0];
-    const mountpoints=Array.isArray(volume.mountpoints)?volume.mountpoints:[volume.mountpoint];
-    const currentRoot=storageCurrentPath&&mountpoints.find(root=>{
-      const normalized=String(root||"").replace(/\/+$/,"")||"/";
-      return storageCurrentPath===normalized||storageCurrentPath.startsWith(normalized==="/"?"/":normalized+"/");
-    });
-    const path=currentRoot?storageCurrentPath:volume.mountpoint;
-    const selectedVolume=currentRoot&&currentRoot!==volume.mountpoint?{...volume,mountpoint:currentRoot}:volume;
-    const hint=path===selectedVolume.mountpoint?volume.used_bytes:storageCurrentSize;
-    await browseStoragePath(path,hint,selectedVolume);
+    if(storageCurrentPath)volume=storageVolumeForPath(storageCurrentPath,volume);
+    const path=storageCurrentPath&&storagePathMatchesMountpoint(storageCurrentPath,volume.mountpoint)?storageCurrentPath:volume.mountpoint;
+    const hint=path===volume.mountpoint?volume.used_bytes:storageCurrentSize;
+    await browseStoragePath(path,hint,volume);
   }catch(error){
     const status=$("storageBrowseStatus");if(status)status.textContent=error.message||"Agente local indisponível para consultar os discos.";
   }
