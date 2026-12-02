@@ -1480,8 +1480,14 @@ function renderChatMessageContent(target,content,parser,allowDownloads){
     }
   }
 }
+function getChatSpeechText(message){
+  if(!message||message.role!=="assistant")return "";
+  const isGeneratedBundle=Array.isArray(message.files)&&message.files.length>0;
+  const text=isGeneratedBundle?(message.summary||message.content):message.content;
+  return typeof text==="string"?text.trim():"";
+}
 function canAutoSpeakChatMessage(message,enabled){
-  return Boolean(enabled&&message&&message.role==="assistant"&&typeof message.content==="string"&&message.content.trim()&&!(Array.isArray(message.files)&&message.files.length));
+  return Boolean(enabled&&getChatSpeechText(message));
 }
 
 function setupChat(){
@@ -2496,7 +2502,7 @@ function setupChat(){
         if(canAutoSpeakChatMessage(completedMessage,autoSpeakEnabled)){
           const speechButtons=messagesNode.querySelectorAll(".chat-message.assistant .chat-speech-button");
           const speechButton=speechButtons[speechButtons.length-1];
-          if(speechButton)void playSpeech(completedMessage,speechButton,{automatic:true,contextPromise:speechContextPromise});
+          if(speechButton)void playSpeech({...completedMessage,content:getChatSpeechText(completedMessage)},speechButton,{automatic:true,contextPromise:speechContextPromise});
         }
         finishCognitivePanel("Resposta concluída",(result.eval_count||0)+" tokens gerados.","done");
         setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
