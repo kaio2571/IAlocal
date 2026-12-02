@@ -2300,7 +2300,7 @@ function setupChat(){
     state.model=selected.name;
     // Unlock the persistent browser audio context during the Send gesture.
     const speechContextPromise=autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
-    let liveSpeech=null,liveSpeechQueued=false;
+    let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false;
     state.messages.push({role:"user",content});
     state.messages=state.messages.slice(-40);
     saveChatState(state);renderMessages();input.value="";
@@ -2465,6 +2465,11 @@ function setupChat(){
                   setNotice("Resposta sendo narrada enquanto o modelo continua gerando o texto.");
                 }else if(event.type==="error"){
                   if(liveSpeechSession===liveSpeech)liveSpeechSession=null;
+                  liveSpeechFailedBeforeAudio=event.metrics?.first_audio_ms===null;
+                  if(textGenerationCompleted&&liveSpeechFailedBeforeAudio&&!fallbackSpeechStarted&&completedMessage){
+                    fallbackSpeechStarted=true;
+                    speakCompletedAssistantMessage(completedMessage,speechContextPromise);
+                  }
                   setNotice("A síntese de voz encontrou uma falha. O texto continuará disponível e poderá ser reproduzido novamente.");
                 }else if(event.type==="complete"){
                   if(liveSpeechSession===liveSpeech)liveSpeechSession=null;
@@ -2547,8 +2552,12 @@ function setupChat(){
         state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,eval_count:result.eval_count||0,
           activity:[...cognitiveEvents,{label:"Resposta concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)});
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
-        const completedMessage=state.messages[state.messages.length-1];
-        if(!liveSpeechQueued)speakCompletedAssistantMessage(completedMessage,speechContextPromise);
+        completedMessage=state.messages[state.messages.length-1];
+        textGenerationCompleted=true;
+        if((!liveSpeechQueued||liveSpeechFailedBeforeAudio)&&!fallbackSpeechStarted){
+          fallbackSpeechStarted=true;
+          speakCompletedAssistantMessage(completedMessage,speechContextPromise);
+        }
         finishCognitivePanel("Resposta concluída",(result.eval_count||0)+" tokens gerados.","done");
         setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
       }
