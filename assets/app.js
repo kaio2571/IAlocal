@@ -3828,6 +3828,7 @@ const empty=document.createElement("p");empty.className="media-installed-empty";
 async function startDownload(item,category,button){
 if(!item.downloadId||button.disabled)return;
 if(downloadsAccordion)downloadsAccordion.open=true;
+const center=$("storeDownloadCenter");if(center)center.hidden=false;
 button.disabled=true;button.textContent="Verificando Agent…";
 setDownloadNotice("Verificando a versão do Agent e os arquivos selecionados antes de iniciar o download.");
 try{
