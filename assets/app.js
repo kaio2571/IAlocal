@@ -1827,13 +1827,31 @@ function setupChat(){
     try{previous=JSON.parse(localStorage.getItem(storageKey)||"null");}catch{}
     const uploadId=String(previous?.upload_id||"");
     if(!/^[a-f0-9]{32}$/.test(uploadId))return;
+    const conversationId=activeConversation.id;
     try{
-      await fetch(CHAT_UPLOADS_URL+"/"+uploadId+"/cancel",{
+      const cancelled=await fetch(CHAT_UPLOADS_URL+"/"+uploadId+"/cancel",{
         method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
         targetAddressSpace:"loopback",
-        body:JSON.stringify({conversation_id:activeConversation.id})
+        body:JSON.stringify({conversation_id:conversationId})
       });
+      if(cancelled.status===409){
+        const status=await fetch(CHAT_UPLOADS_URL+"/"+uploadId+"?conversation_id="+encodeURIComponent(conversationId),{
+          method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+          headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"
+        });
+        if(status.ok){
+          const result=await status.json();
+          if(result.status==="completed"&&result.attachment?.attachment_id){
+            await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
+              method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+              headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+              targetAddressSpace:"loopback",
+              body:JSON.stringify({conversation_id:conversationId,attachment_ids:[result.attachment.attachment_id]})
+            });
+          }
+        }
+      }
     }catch{}
     try{localStorage.removeItem(storageKey);}catch{}
   }
@@ -1845,7 +1863,7 @@ function setupChat(){
         conversation_storage_limit_reached:"A conversa atingiu o limite de armazenamento de 250 MiB.",
         conversation_attachment_limit_reached:"Esta conversa já atingiu o limite de 10 anexos.",
         insufficient_storage:"O volume de armazenamento não tem espaço livre suficiente para iniciar este upload.",
-        upload_chunk_size_invalid:"O fragmento enviado tem tamanho inválido.",
+        invalid_upload_chunk_size:"O fragmento enviado tem tamanho inválido.",
         chunk_checksum_mismatch:"A integridade de um fragmento falhou. Tente enviar novamente.",
         upload_chunk_integrity_mismatch:"Um fragmento armazenado não passou na verificação de integridade.",
         invalid_text_encoding:"O arquivo precisa usar codificação UTF-8.",
