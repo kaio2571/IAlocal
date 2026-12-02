@@ -3864,6 +3864,7 @@ function errorMessage(code){
  huggingface_metadata_incomplete:"O Hugging Face não forneceu metadados de tamanho suficientes; download automático bloqueado.",
  huggingface_inspection_failed:"Falha ao consultar os metadados oficiais do modelo.",
  media_model_size_out_of_policy:"O tamanho informado excede o limite de segurança de 100 GB.",
+ media_download_artifacts_incomplete:"A transferência terminou, mas nem todos os arquivos esperados foram validados. Os parciais foram preservados para inspeção ou retomada.",
  media_download_concurrency_limit:"Já existem dois downloads em andamento. Aguarde um terminar antes de iniciar outro.",
  media_download_start_failed:"Não foi possível iniciar o processo de download.",
  insufficient_disk_space:"Espaço livre insuficiente no volume de armazenamento de modelos.",
@@ -3914,6 +3915,7 @@ function updateJobView(view,data){
  const center=$("storeDownloadCenter");if(center)center.hidden=false;
  const state=data.status||"running";
  view.state=state;
+ view.card.dataset.status=state;
  const labels={running:"Baixando",preparing:data.stage_label||"Preparando runtime",ready:"Pronto para usar",downloaded_unprepared:"Baixado · não ativado",completed:"Download concluído",failed:"Falha no download",interrupted:"Download interrompido",cancelled:"Download cancelado",downloaded:"Já baixado"};
  view.status.textContent=labels[state]||state;
  view.status.className="media-download-job-status "+(["ready","completed","downloaded"].includes(state)?"success":["failed","interrupted"].includes(state)?"error":state==="cancelled"?"cancelled":"");
@@ -3934,10 +3936,12 @@ function updateJobView(view,data){
   view.track.removeAttribute("aria-valuetext");
  }
  if(state==="running"){
-  const bytesText=progress.total>0?" · "+formatBytes(progress.done)+" / "+formatBytes(progress.total):"";
+  const bytesText=progress.done>0?(progress.total>0?formatBytes(progress.done)+" / "+formatBytes(progress.total):formatBytes(progress.done)+" recebidos"):"";
   view.detail.textContent=progress.indeterminate
-   ?"Aguardando o primeiro evento de progresso do mecanismo de download."+bytesText
-   :formatBytes(progress.done)+" / "+formatBytes(progress.total||progress.done)+" · "+(progress.percent||0).toFixed(1)+"%";
+   ?"Aguardando o primeiro evento de progresso do mecanismo de download."+(bytesText?" · "+bytesText:"")
+   :progress.total>0
+    ?bytesText+" · "+(progress.percent||0).toFixed(1)+"%"
+    :(progress.percent||0).toFixed(1)+"% confirmado";
  }else if(state==="preparing"){
   const stageLabel=data.stage_label||"Preparando runtime";
   const stageMessage=data.stage_message||"";
@@ -4046,9 +4050,19 @@ async function pollJob(job,view){
    try{
     const response=await fetch(jobsUrl+"/"+encodeURIComponent(current.job_id),{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
     const data=await response.json();
-    if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+    if(!response.ok){
+     const error=new Error(data.error||("HTTP "+response.status));
+     error.fatal=response.status===404||response.status===403;
+     throw error;
+    }
     current=data;failedPolls=0;retryDelay=1800;updateJobView(view,data);
    }catch(error){
+    if(error.fatal){
+     current={...current,status:"interrupted",error:"media_download_not_found"};
+     updateJobView(view,current);
+     setDownloadNotice("O Agent não encontrou o registro desta tarefa. Atualize o inventário antes de tentar novamente.","warn");
+     break;
+    }
     failedPolls++;
     const backoff=Math.min(8000,1800*Math.pow(2,Math.min(failedPolls-1,2)));
     retryDelay=backoff;
