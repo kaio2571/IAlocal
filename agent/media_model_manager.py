@@ -742,8 +742,8 @@ def _inspect_repo(
             filename = str(getattr(item, "rfilename", ""))
             relative = Path(filename)
             safe_name = (
-                bool(filename) and not filename.startswith(("/", "\\\\")) and
-                "\\\\" not in filename and not relative.is_absolute() and
+                bool(filename) and not filename.startswith(("/", "\\")) and
+                "\\" not in filename and not relative.is_absolute() and
                 all(part not in {"", ".", ".."} for part in relative.parts)
             )
             if isinstance(size, int) and size > 0 and safe_name:
