@@ -1838,11 +1838,15 @@ def uninstall_model_file_location(model_records: list[dict[str, Any]], relative_
             "\\" in relative_directory or Path(relative_directory).is_absolute()):
         raise ValueError("invalid_model_location_id")
     relative_root = Path(relative_directory)
-    if any(part in {"", ".", ".."} for part in relative_root.parts):
+    if (not relative_root.parts or relative_root.as_posix() != relative_directory or
+            any(part in {"", ".", ".."} for part in relative_root.parts)):
         raise ValueError("invalid_model_location_id")
     if not isinstance(requested_location, str) or not requested_location.startswith("/") or len(requested_location) > 4096:
         raise ValueError("invalid_model_location")
+    raw_location = Path(requested_location)
     requested_root = Path(os.path.abspath(requested_location))
+    if raw_location != requested_root:
+        raise ValueError("invalid_model_location")
     allowed_roots = _other_model_roots()
     storage_root = next((root for root in allowed_roots if requested_root == root / relative_root), None)
     if storage_root is None:
@@ -1957,6 +1961,7 @@ def uninstall_detected_model(source: str, model_id: str, confirm_model: str, loc
     if source == "model-file-location":
         relative_directory = Path(model_id)
         if (not model_id or "\\" in model_id or relative_directory.is_absolute() or
+                not relative_directory.parts or relative_directory.as_posix() != model_id or
                 any(part in {"", ".", ".."} for part in relative_directory.parts) or
                 confirm_model != relative_directory.name or not location):
             raise ValueError("invalid_model_location_confirmation")
