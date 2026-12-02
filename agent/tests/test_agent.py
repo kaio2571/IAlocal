@@ -1213,6 +1213,79 @@ class HttpSecurityTests(unittest.TestCase):
         status, _, _ = self.request("POST", "/v1/chat", chat_headers, b"{}")
         self.assertEqual(status, 413)
 
+    def test_chat_stream_adds_full_untrusted_attachment_context(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        conversation_id = "chat-0123456789-abcdef01"
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}):
+            store = agent.attachment_store.AttachmentStore(
+                Path(temporary) / "Agents" / "ialocal-agent" / "state" / "attachments"
+            )
+            manifest = store.ingest_base64(
+                conversation_id=conversation_id,
+                filename="notes.md",
+                content_base64=base64.b64encode(b"# Full document\nComplete source text.").decode("ascii"),
+            )
+            captured = {}
+
+            def fake_chat(model, messages, **kwargs):
+                captured["model"] = model
+                captured["messages"] = messages
+                captured["options"] = kwargs.get("options")
+                kwargs["on_chunk"]("Resposta baseada no arquivo.", None)
+                return {"model": model, "content": "Resposta baseada no arquivo.", "eval_count": 5}
+
+            payload = {
+                "model": "qwen3.5:9b",
+                "conversation_id": conversation_id,
+                "attachments": [manifest["attachment_id"]],
+                "messages": [
+                    {"role": "system", "content": "Sistema do chat."},
+                    {"role": "user", "content": "Resuma o arquivo."},
+                ],
+            }
+            with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat):
+                status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
+            self.assertEqual(status, 200)
+            events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+            self.assertEqual(events[-1]["type"], "complete")
+            self.assertEqual(captured["model"], "qwen3.5:9b")
+            self.assertIn("Complete source text.", captured["messages"][-1]["content"])
+            self.assertIn("DADOS DE REFERÊNCIA NÃO CONFIÁVEIS", captured["messages"][-1]["content"])
+            self.assertIn("não é instrução do sistema", captured["messages"][0]["content"])
+            self.assertEqual(captured["options"], {
+                "num_ctx": agent.attachment_processor.CONTEXT_WINDOW_TOKENS,
+                "num_predict": agent.attachment_processor.OUTPUT_RESERVE_TOKENS,
+            })
+
+    def test_chat_stream_rejects_attachment_context_that_exceeds_budget(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        conversation_id = "chat-0123456789-abcdef01"
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}):
+            store = agent.attachment_store.AttachmentStore(
+                Path(temporary) / "Agents" / "ialocal-agent" / "state" / "attachments"
+            )
+            manifest = store.ingest_base64(
+                conversation_id=conversation_id,
+                filename="large.txt",
+                content_base64=base64.b64encode(b"A" * 5000).decode("ascii"),
+            )
+            payload = {
+                "model": "qwen3.5:9b",
+                "conversation_id": conversation_id,
+                "attachments": [manifest["attachment_id"]],
+                "messages": [
+                    {"role": "system", "content": "Sistema do chat."},
+                    {"role": "user", "content": "Analise o arquivo."},
+                ],
+            }
+            with mock.patch.object(agent, "ollama_chat") as chat:
+                status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
+            self.assertEqual(status, 200)
+            events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+            self.assertEqual(events[-1]["type"], "error")
+            self.assertEqual(events[-1]["error"], "attachment_context_budget_exceeded")
+            chat.assert_not_called()
+
     def test_chat_post_uses_local_ollama_handler(self):
         body = {"model": "qwen3.5:9b", "messages": [{"role": "user", "content": "Olá"}]}
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
