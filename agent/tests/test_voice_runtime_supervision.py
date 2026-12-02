@@ -158,7 +158,7 @@ class ManagedVoiceRuntimeTokenTests(unittest.TestCase):
             agent._VOICE_RUNTIME_PROCESS = process
             agent._VOICE_RUNTIME_MODEL_ID = "piper-cadu-medium"
             try:
-                with mock.patch.object(agent.subprocess, "Popen", side_effect=AssertionError("healthy runtime must be reused")), \\
+                with mock.patch.object(agent.subprocess, "Popen", side_effect=AssertionError("healthy runtime must be reused")), \
                      mock.patch.object(agent.urllib.request, "urlopen", side_effect=fake_urlopen):
                     response = agent._voice_runtime_upstream(root, "Teste Cadu")
                     response.close()
