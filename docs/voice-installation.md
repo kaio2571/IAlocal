@@ -50,7 +50,16 @@ Download progress is byte-based. Runtime preparation reports named stages; when 
 
 ## Speech timing
 
-Automatic speech begins after the local text generation has completed. The TTS response itself is delivered as audio chunks and played progressively. This is not yet token-synchronous TTS: text generation and synthesis do not run concurrently.
+**Neural Speech Streaming (experimental implementation):** when automatic speech is enabled in Chat and a supported voice is active, the browser feeds actual Ollama text deltas to a bounded speech queue. The segmenter waits for sentence boundaries or a maximum segment size, then sends each segment to the existing local TTS endpoint. The browser schedules returned PCM chunks progressively through the existing AudioContext while Ollama is still generating the answer.
+
+- The browser pauses consumption of the model event stream when the bounded speech queue is full, applying backpressure instead of allowing unbounded audio work to accumulate.
+- Generation cancellation, disabling automatic speech, or starting another playback cancels queued synthesis and active TTS requests.
+- TTS failure is isolated from text generation. The complete text response is retained and can still be played with its message-level speaker control.
+- Code/file-generation requests are excluded from live narration; their validated summary continues to use the existing post-completion voice path.
+- Queue depth, segment count, first-audio latency and synthesized-audio timing are measured locally. Internal Ollama timings are only used when the local API reports them.
+- Automatic speech remains subject to the browser's user-gesture audio policy. The Chat toggle/Send action unlocks the AudioContext before streaming begins.
+
+The first implementation is behind the existing automatic-speech preference and uses the active voice adapter without changing Piper/Kokoro runtime contracts. Host validation is still required for actual Piper Cadu synthesis, browser audio playback, cancellation under load and resource usage. CI mocks validate segmentation, ordering, queue backpressure and cancellation; they do not prove audible playback on physical hardware.
 
 ## License and provenance
 

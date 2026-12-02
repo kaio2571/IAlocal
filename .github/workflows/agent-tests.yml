@@ -33,6 +33,8 @@ jobs:
         run: node tests/settings-layout.test.cjs
       - name: Test voice selection and diagnostics
         run: node tests/voice-settings.test.cjs
+      - name: Test Neural Speech Streaming
+        run: node tests/live-speech.test.cjs
       - name: Test PC-backed local settings
         run: node tests/local-settings-persistence.test.cjs
         # Validate the independently loaded catalog branding layer as well.
