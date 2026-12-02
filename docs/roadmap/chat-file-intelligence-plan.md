@@ -238,3 +238,24 @@ Incluído em `agent/attachment_store.py`:
 
 
 **Evidência automatizada FI-11:** GitHub Actions **#760** passou no HEAD `a851fd9479eb822d46f781c830b2af77e33e671c`, com os dois jobs Python 3.10 e 3.12 aprovados. Foram executados validação de JavaScript, compilação dos módulos Agent e testes unitários/de segurança, incluindo os testes de contexto adaptativo e de orçamento sem truncamento. O teste do navegador Firefox com o arquivo real e a medição física no Zyphon continuam **NOT_RUN**.
+
+
+### FI-02 v2 — upload binário retomável — 2026-12-02
+
+**Implementação na branch `feat/chat-resumable-binary-uploads`; validação CI ainda pendente.**
+
+- Novo `agent/attachment_uploads.py` implementa sessões privadas de upload, fragmentos binários de 4 MiB, envio fora de ordem, SHA-256 individual, retomada por consulta de fragmentos recebidos/faltantes, cancelamento e expiração de sessões incompletas em 24 horas.
+- O limite operacional é 100 MiB por arquivo e 250 MiB reservados por conversa, mantendo até 10 anexos. O preflight verifica espaço livre e reserva operacional do volume antes de aceitar uma nova sessão.
+- O Agent recebe `application/octet-stream`, sem Base64, e só publica o anexo após reconstrução em fluxo, validação UTF-8, ausência de NUL, conferência dos hashes e troca atômica do diretório final.
+- A publicação mantém ID estável e estado `finalizing` para que uma interrupção entre publicação do arquivo e confirmação da sessão possa ser recuperada sem duplicar o anexo.
+- A interface negocia `chat_binary_uploads` com o Agent. Agents antigos continuam no transporte Base64 legado, limitado a 8 MiB por arquivo e 12 MiB por body. O novo caminho mantém dois fragmentos simultâneos por arquivo e persiste o ID da sessão em `sessionStorage` para retomada após reload.
+- O `AttachmentStore` aceita origem binária em arquivo staged e calcula SHA-256 em fluxo, sem materializar o arquivo inteiro em RAM. O endpoint Base64 legado conserva seu limite antigo.
+- O Context Planner faz preflight com tamanho/metadados antes de ler os bytes do documento; quando a estimativa já excede o orçamento Full Context, rejeita sem carregar o arquivo inteiro na memória.
+
+**Limites intencionais desta fatia:**
+- O formato aceito continua restrito às extensões textuais allowlisted e UTF-8. PDF, DOCX, XLSX, imagem, áudio, vídeo e binários não são habilitados por este transporte.
+- Upload concluído significa arquivo armazenado e íntegro; não significa que 100 MiB caibam no contexto do modelo.
+- Deep Inspection com lotes/offsets/checkpoints, indexação lexical/semântica e recuperação híbrida ainda não estão implementados. Para documentos acima do orçamento, a conversa continua retornando diagnóstico sem truncamento.
+- E2E real no Firefox, transferência real de 100 MiB, interrupção/reinício do Agent, volume com pouco espaço e medição física de RAM/I/O no Zyphon continuam **NOT_RUN** até validação no host.
+
+**Verificações automatizadas adicionadas nesta branch:** cobertura de fragmentos fora de ordem, faltantes, repetição idempotente, conflito, checksum inválido, arquivo parcial/manifesto inconsistente, propriedade por conversa, quota, cancelamento, retomada de finalização, UTF-8/NUL, rota HTTP e preflight de contexto sem materialização. Resultado final depende da CI executada no HEAD exato da PR.
