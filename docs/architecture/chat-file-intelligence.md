@@ -179,4 +179,4 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 
 **Ainda não implementado:** seletor de arquivos no composer, estado visual/progresso, integração dos IDs ao streaming, leitura do conteúdo pelo fluxo de chat, parsers e Context Planner. O endpoint de metadados não é um endpoint de download do conteúdo.
 
-**Validação:** CI GitHub Actions executou com sucesso em Python 3.10 e 3.12 na revisão anterior ao incremento HTTP. A revisão HTTP/testes adicionados aguarda novo workflow. Testes locais focados de armazenamento passaram; não há validação no host Zyphon nem E2E.
+**Validação:** workflow GitHub Actions #681 passou em Python 3.10 e 3.12 no HEAD `48531c2`. Os 21 testes focados do armazenamento passaram localmente; quatro testes HTTP novos foram executados pela suíte do CI. Não há validação no host Zyphon nem E2E de navegador.
