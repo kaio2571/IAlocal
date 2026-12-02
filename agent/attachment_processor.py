@@ -129,6 +129,10 @@ def prepare_full_context(
                 break
             marker_index += 1
         metadata = {key: value for key, value in item.items() if key != "content"}
+        metadata["content_chars"] = len(item["content"])
+        metadata["content_utf8_bytes"] = len(item["content"].encode("utf-8"))
+        metadata["content_start_marker"] = start_marker
+        metadata["content_end_marker"] = end_marker
         attachment_sections.append(
             f"[ANEXO {index}]\n"
             + json.dumps(metadata, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
