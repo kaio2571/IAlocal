@@ -42,6 +42,8 @@ import voice_install_manager
 import universal_model_catalog
 import self_update
 import settings_store
+import attachment_store
+import attachment_processor
 
 VERSION = "0.25.6"
 HOST = "127.0.0.1"
@@ -49,6 +51,7 @@ PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
 _OLLAMA_PULL_LOCKS: dict[str, threading.Lock] = {}
 _VOICE_RUNTIME_LOCK = threading.Lock()
+_ATTACHMENT_CONTEXT_SEMAPHORE = threading.BoundedSemaphore(value=1)
 _VOICE_RUNTIME_PROCESS: subprocess.Popen[Any] | None = None
 _VOICE_RUNTIME_MODEL_ID = ""
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
@@ -2632,6 +2635,20 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "media_download_not_found"})
             except Exception as exc:
                 self._json(500, {"error": "media_download_status_failed", "message": type(exc).__name__})
+        elif route.startswith("/v1/chat/attachments/") and route.count("/") == 4:
+            attachment_id = route.rsplit("/", 1)[-1]
+            params = parse_qs(urlparse(self.path).query)
+            conversation_id = params.get("conversation_id", [""])[0]
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
+                manifest = store.get_manifest(attachment_id=attachment_id, conversation_id=conversation_id)
+                self._json(200, {"attachment": manifest})
+            except attachment_store.AttachmentStoreError as exc:
+                status = 410 if exc.code == "attachment_expired" else 400 if exc.code == "invalid_conversation_id" else 404
+                self._json(status, {"error": exc.code})
+            except Exception:
+                self._json(500, {"error": "chat_attachment_lookup_failed"})
         elif route == "/v1/settings/preferences":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -2654,7 +2671,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route not in {"/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/voice/activate", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/speech", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
+        if route not in {"/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/voice/activate", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/chat/attachments/ingest", "/v1/chat/attachments/delete", "/v1/speech", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}:
             self._json(405, {"error": "method_not_allowed"})
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -2664,7 +2681,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -2677,6 +2694,77 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid_request"})
             return
 
+
+        if route == "/v1/chat/attachments/ingest":
+            conversation_id = payload.get("conversation_id")
+            files = payload.get("files")
+            if not isinstance(files, list) or not 1 <= len(files) <= attachment_store.MAX_ATTACHMENTS_PER_CONVERSATION:
+                self._json(400, {"error": "invalid_attachment_batch"})
+                return
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
+            accepted = []
+            try:
+                for item in files:
+                    if not isinstance(item, dict) or set(item) != {"filename", "content_base64"}:
+                        raise attachment_store.AttachmentStoreError("invalid_attachment_payload")
+                    accepted.append(store.ingest_base64(
+                        conversation_id=conversation_id, filename=item["filename"], content_base64=item["content_base64"]
+                    ))
+            except attachment_store.AttachmentStoreError as exc:
+                for item in accepted:
+                    try:
+                        store.delete(attachment_id=item["attachment_id"], conversation_id=item["conversation_id"])
+                    except attachment_store.AttachmentStoreError:
+                        pass
+                status = 413 if exc.code == "file_too_large" else 409 if exc.code == "conversation_attachment_limit_reached" else 507 if exc.code in {"storage_unavailable", "storage_write_failed"} else 400
+                self._json(status, {"error": exc.code})
+                return
+            except Exception:
+                for item in accepted:
+                    try:
+                        store.delete(attachment_id=item["attachment_id"], conversation_id=item["conversation_id"])
+                    except attachment_store.AttachmentStoreError:
+                        pass
+                self._json(507, {"error": "chat_attachment_storage_failed"})
+                return
+            self._json(201, {"attachments": accepted, "accepted_count": len(accepted)})
+            return
+
+        if route == "/v1/chat/attachments/delete":
+            conversation_id = payload.get("conversation_id")
+            attachment_ids = payload.get("attachment_ids")
+            if (not isinstance(attachment_ids, list) or not 1 <= len(attachment_ids) <= attachment_store.MAX_ATTACHMENTS_PER_CONVERSATION
+                    or any(not isinstance(item, str) or not attachment_store.ATTACHMENT_ID_RE.fullmatch(item) for item in attachment_ids)
+                    or len(set(attachment_ids)) != len(attachment_ids)):
+                self._json(400, {"error": "invalid_attachment_delete_request"})
+                return
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
+            deleted_ids = []
+            already_absent_ids = []
+            try:
+                for attachment_id in attachment_ids:
+                    try:
+                        if store.delete(attachment_id=attachment_id, conversation_id=conversation_id):
+                            deleted_ids.append(attachment_id)
+                        else:
+                            already_absent_ids.append(attachment_id)
+                    except attachment_store.AttachmentStoreError as exc:
+                        if exc.code in {"attachment_not_found", "attachment_expired"}:
+                            already_absent_ids.append(attachment_id)
+                            continue
+                        raise
+            except attachment_store.AttachmentStoreError as exc:
+                status = 400 if exc.code in {"invalid_conversation_id", "invalid_attachment_id"} else 500
+                self._json(status, {"error": exc.code})
+                return
+            except Exception:
+                self._json(500, {"error": "chat_attachment_delete_failed"})
+                return
+            self._json(200, {"deleted_attachment_ids": deleted_ids, "already_absent_attachment_ids": already_absent_ids,
+                             "deleted_count": len(deleted_ids), "already_absent_count": len(already_absent_ids)})
+            return
 
         if route == "/v1/settings/preferences":
             try:
@@ -3034,11 +3122,36 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self.wfile.write(line)
                 self.wfile.flush()
 
+            attachment_context_acquired = False
             try:
                 if emit_invalid:
                     emit({"type": "error", "error": "invalid_think_mode"})
                     return
                 model, messages = payload.get("model"), payload.get("messages")
+                attachment_options = None
+                attachment_ids = payload.get("attachments", [])
+                if not isinstance(attachment_ids, list):
+                    emit({"type": "error", "error": "invalid_attachment_references"})
+                    return
+                if attachment_ids:
+                    if is_files:
+                        emit({"type": "error", "error": "attachments_not_supported_for_file_generation"})
+                        return
+                    if not _ATTACHMENT_CONTEXT_SEMAPHORE.acquire(blocking=False):
+                        emit({"type": "error", "error": "attachment_processing_busy"})
+                        return
+                    attachment_context_acquired = True
+                    conversation_id = payload.get("conversation_id")
+                    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                    store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
+                    messages, attachment_context = attachment_processor.prepare_full_context(
+                        store, conversation_id=conversation_id, attachment_ids=attachment_ids, messages=messages
+                    )
+                    attachment_options = {
+                        "num_ctx": attachment_processor.CONTEXT_WINDOW_TOKENS,
+                        "num_predict": attachment_processor.OUTPUT_RESERVE_TOKENS,
+                    }
+                    emit({"type": "attachment_context", "context": attachment_context})
                 if is_files:
                     emit({"type": "status", "phase": "preparing", "message": "Validando solicitação e preparando a geração estruturada."})
                     received_chars = 0
@@ -3072,8 +3185,15 @@ class AgentHandler(BaseHTTPRequestHandler):
                             emit({"type": "metrics", "eval_count": int(metadata.get("eval_count") or 0),
                                   "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
                                   "total_duration_ns": int(metadata.get("total_duration") or 0)})
-                    result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
+                    if attachment_options is None:
+                        result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
+                    else:
+                        result = ollama_chat(model, messages, options=attachment_options, timeout=90, think=think, on_chunk=chunk)
                     emit({"type": "complete", "result": result})
+            except attachment_processor.AttachmentProcessingError as exc:
+                emit({"type": "error", "error": exc.code})
+            except attachment_store.AttachmentStoreError as exc:
+                emit({"type": "error", "error": exc.code})
             except ValueError:
                 emit({"type": "error", "error": "invalid_file_request" if is_files else "invalid_chat_request"})
             except FileNotFoundError:
@@ -3086,7 +3206,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                            "ollama_invalid_stream", "ollama_stream_error", "ollama_http_error",
                            "ollama_think_unsupported", "ollama_output_context_limit",
                            "ollama_invalid_file_json", "generation_timeout", "generation_idle_timeout",
-                           "generation_output_limit", "generation_loop_detected"}
+                           "generation_output_limit", "generation_loop_detected", "attachment_not_found", "attachment_expired", "attachment_integrity_mismatch", "attachment_context_budget_exceeded", "attachment_invalid_json", "attachment_invalid_csv", "attachment_invalid_encoding", "attachment_binary_content_not_supported", "attachment_processor_not_supported", "attachment_csv_row_limit", "invalid_attachment_references", "invalid_chat_messages", "invalid_conversation_id"}
                 if code.startswith(("ollama_stream_error:", "ollama_http_error:")):
                     detail = code.split(":", 1)[1].strip()[:240]
                     if think and re.search(r"think|thinking|reason", detail, re.IGNORECASE):
@@ -3101,6 +3221,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                 return
             except Exception:
                 emit({"type": "error", "error": "file_generation_failed" if is_files else "chat_failed"})
+            finally:
+                if attachment_context_acquired:
+                    _ATTACHMENT_CONTEXT_SEMAPHORE.release()
             return
 
         if route == "/v1/runtime/dependencies/inspect":

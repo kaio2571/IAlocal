@@ -135,6 +135,12 @@ A primeira ativação exige instalar o Agent 0.22.0 pelo comando de instalação
 - `POST /v1/chat` encaminha mensagens limitadas ao modelo Ollama instalado, sem acessar serviços remotos.
 - `POST /v1/chat/stream` transmite fragmentos reais da resposta do Ollama como NDJSON.
 - `POST /v1/chat/files/stream` transmite o progresso da geração estruturada e entrega os arquivos somente após validação.
+- `POST /v1/chat/attachments/ingest` recebe lotes locais de arquivos textuais em Base64 (até 8 MiB por arquivo; body dedicado até 12 MiB).
+  O Agent armazena o arquivo localmente e só resolve seu conteúdo quando o streaming recebe o ID associado à mesma conversa. O MVP preserva UTF-8/BOM; JSON e CSV passam por validação sintática e limites de complexidade antes da materialização. O Context Planner inclui o documento inteiro apenas quando a estimativa conservadora (incluindo a instrução de segurança) cabe no contexto configurado; caso contrário rejeita sem truncar. O stream informa cobertura, hash, processador e locator. O endpoint de metadados não expõe os bytes.
+  Limites: 8 MiB por arquivo, body de ingestão de 12 MiB, 10 anexos por conversa e retenção padrão de 7 dias. A limpeza de expirados é oportunista durante ingestões e consultas, não um timer periódico.
+- `GET /v1/chat/attachments/{id}?conversation_id=...` retorna somente o manifesto e exige a conversa proprietária.
+  Uma única geração com anexos pode executar por vez; requisições concorrentes recebem `attachment_processing_busy` e podem ser reenviadas. Chats sem anexos não usam esse slot.
+- `POST /v1/chat/attachments/delete` exclui anexos pertencentes à conversa informada; IDs ausentes ou expirados são tratados como já removidos, sem revelar se pertencem a outra conversa.
 - `OPTIONS` para CORS preflight
 - `POST /v1/models/pull` instala um modelo pelo identificador Ollama validado e transmite o progresso do download.\n- `POST /v1/models/uninstall` remove um modelo identificado pelo inventário local, com confirmação explícita:
   - Ollama: remove o modelo e blobs que não sejam compartilhados.
@@ -148,7 +154,7 @@ O navegador deve iniciar a conexão após uma ação explícita do usuário. A p
 
 ## Chat local
 
-A página Chat usa somente modelos servidos pelo Ollama neste computador. O agente encaminha as mensagens para `http://127.0.0.1:11434/api/chat` em loopback. Use a página **Configuração** para verificar o runtime e controlar os serviços gerenciados pelo systemd do usuário. Serviços globais já existentes são detectados e preservados, mas não são controlados pelo agente por exigirem privilégios administrativos. A conversa fica na sessão atual do navegador; não é enviada ao GitHub Pages.
+A página Chat usa somente modelos servidos pelo Ollama neste computador. O agente encaminha as mensagens para `http://127.0.0.1:11434/api/chat` em loopback. Use a página **Configuração** para verificar o runtime e controlar os serviços gerenciados pelo systemd do usuário. Serviços globais já existentes são detectados e preservados, mas não são controlados pelo agente por exigirem privilégios administrativos. O histórico e as referências dos anexos ficam no armazenamento local do navegador; o conteúdo dos arquivos permanece no armazenamento privado do Agent e é enviado ao Ollama local somente como contexto de uma mensagem da conversa. Nada disso é enviado ao GitHub Pages.
 
 ## Loja de modelos e biblioteca local
 
@@ -166,7 +172,7 @@ A Loja usa `POST /v1/models/pull` para solicitar ao Ollama local a instalação 
 - Arquivos genéricos: remove somente o arquivo de pesos identificado, sem aceitar caminhos do navegador; metadados e arquivos vizinhos são mantidos.
 - O chat aceita somente nomes exatos de modelos anunciados pelo Ollama local, até 40 mensagens com papéis `system`, `user` e `assistant`, com limite total de 512 KiB por requisição.
 - O agente encaminha a conversa exclusivamente para `127.0.0.1:11434/api/chat`; não aceita URLs, comandos, ferramentas ou destinos de rede informados pelo navegador.
-- A API não oferece terminal remoto, comandos arbitrários, upload ou exclusão de caminhos arbitrários.
+- A API não oferece terminal remoto, comandos arbitrários nem acesso a caminhos arbitrários. O upload de anexos é limitado a formatos textuais allowlisted, IDs gerados pelo agente e armazenamento privado local; não executa conteúdo nem oferece leitura direta por caminho.
 - Caminhos e nomes dos modelos podem aparecer na página local; feche a página se não quiser exibi-los na tela.
 
 O cabeçalho de origem e o CORS limitam quais páginas no navegador podem ler o inventário. Isto não é uma fronteira contra malware ou outros processos que já executam sob a mesma conta do usuário.

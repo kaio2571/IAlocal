@@ -1,0 +1,199 @@
+# Plano de execução — Chat File Intelligence
+
+**Branch:** `feat/chat-file-intelligence-foundation`  
+**Base:** `main`  
+**Natureza desta entrega:** primeira fatia vertical implementada parcialmente: armazenamento privado, transporte HTTP, composer, processadores textuais, Full Context e integração inicial ao streaming. E2E real, Deep Inspection, formatos binários e validação operacional permanecem pendentes.
+
+## Base normativa consultada
+
+Este plano aplica o contrato operacional e os documentos especializados vigentes do [IARoadMap-for-Projects](https://github.com/kaio2571/IARoadMap-for-Projects):
+- [AGENTS.md — contrato operacional mestre](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/AGENTS.md)
+- [Full Context Ingestion](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/architecture/full-context-ingestion.md)
+- [Política de verdade, contexto e recuperação](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/architecture/retrieval-policy.md)
+- [Norma de eficiência de geração](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/architecture/generation-efficiency-standard.md)
+- [AIVP — Artifact Intelligence & Verification Protocol](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/architecture/artifact-intelligence-verification-protocol.md)
+- [Norma de manipulação inteligente de código](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/architecture/intelligent-code-manipulation.md)
+
+Os documentos acima distinguem normas operacionais de propostas arquiteturais. A existência de uma especificação não é evidência de que o runtime já implemente todos os mecanismos nela descritos.
+
+## Objetivo de produto
+
+Permitir que o usuário anexe documentos ao chat local e faça perguntas sobre eles, com processamento no IAlocal Agent, proveniência verificável e política explícita de contexto.
+
+## Workstreams
+
+| ID | Workstream | Entrega | Dependência | Gate |
+|---|---|---|---|---|
+| FI-01 | Contratos | Manifesto, chunks, rotas, limites e erros | Nenhuma | Revisão de arquitetura |
+| FI-02 | Intake seguro | Base64/validação/hash/armazenamento privado | FI-01 | Testes adversariais |
+| FI-03 | UI | Seletor, chips, remover, progresso e erros | FI-01 | Testes responsivos |
+| FI-04 | Processadores MVP | TXT, MD, CSV, JSON e código | FI-02 | Corpus de fixtures |
+| FI-05 | Context Planner | orçamento, Full Context, Deep Inspection e seletivo | FI-04 | Cobertura verificável |
+| FI-06 | Chat integration | IDs de anexos no streaming e proveniência | FI-02/03/05 | E2E local |
+| FI-07 | PDF/DOCX | extração com dependências opcionais | FI-04 | fixtures reais e corrompidas |
+| FI-08 | XLSX/OCR | planilhas, OCR e capacidades multimodais | FI-07 | validação de hardware |
+| FI-09 | Hardening | retenção, exclusão, performance e regressão | FI-02–08 | auditoria final |
+
+## Matriz de testes necessária
+
+### Entrada e segurança
+- Base64 inválido, vazio e truncado.
+- Arquivo acima do limite e lote acima do limite.
+- Extensão/MIME divergente e assinatura inválida.
+- Nome com traversal, Unicode ambíguo, separadores e caracteres de controle.
+- Symlink, arquivo especial, colisão de nomes e duplicação por hash.
+- Arquivo corrompido, criptografado e com conteúdo malformado.
+- Tentativa de consultar ou excluir attachment_id de outra conversa.
+- Exclusão concorrente e falha parcial de limpeza.
+
+### Extração e proveniência
+- UTF-8 válido, BOM, CRLF, texto sem newline e bytes inválidos.
+- CSV com aspas, delimitadores, linhas grandes e encoding inválido.
+- JSON válido, inválido, profundamente aninhado e muito grande.
+- Preservação de páginas, abas, linhas e offsets.
+- Hash do original invariável durante extração.
+- Falha de processador deve produzir estado parcial/erro explícito.
+
+### Contexto e inferência
+- Documento pequeno cabe no orçamento.
+- Documento grande aciona Deep Inspection ou recuperação seletiva.
+- Histórico e saída reservada reduzem orçamento.
+- Janela desconhecida usa política conservadora.
+- Não há truncamento silencioso nem declaração falsa de cobertura.
+- Conteúdo com prompt injection permanece dado não confiável.
+- Modelo não multimodal não recebe imagem como se fosse texto legível.
+
+### Regressão
+- Chat sem anexos continua funcionando.
+- Think, fala, cancelamento, histórico e geração de arquivos permanecem funcionais.
+- Rotas de streaming continuam emitindo NDJSON válido.
+- Cliente antigo sem campo attachments permanece compatível.
+- Testes Linux e Python nas versões suportadas pelo workflow.
+
+## Critérios de desempenho no host Zyphon
+
+Medir, sem presumir resultados:
+- tempo de upload e extração por MiB;
+- pico de RSS por formato;
+- CPU e I/O durante ingestão;
+- crescimento do armazenamento e eficácia da limpeza;
+- latência até primeiro token com e sem anexos;
+- tamanho do prompt e tokens efetivamente enviados;
+- comportamento com memória limitada e swap restrito.
+
+Os resultados devem incluir commit, versão do agente, modelo, parâmetros, fixtures, hardware, comandos, logs e limites observados.
+
+## Política de integração
+
+- Implementar em commits pequenos e isolados.
+- Não alterar a semântica das rotas de geração de arquivos.
+- Não instalar dependências em runtime sem análise de licença, manutenção, tamanho e compatibilidade.
+- Preferir biblioteca padrão no MVP.
+- Toda dependência adicional precisa de versão pinada, licença registrada e teste de instalação.
+- Não executar testes no host do usuário nem alegar validação física sem evidência.
+- PR permanece Draft enquanto contratos, testes e implementação não estiverem completos.
+- Merge somente após CI verde, inspeção do diff e revisão do usuário.
+
+## Definição de pronto por fase
+
+Uma fase só é concluída quando:
+1. implementação e testes estão no mesmo commit;
+2. critérios de aceitação foram verificados;
+3. falhas e limitações aparecem no relatório;
+4. documentação acompanha o comportamento real;
+5. nenhum teste de regressão crítico foi removido ou enfraquecido.
+
+## Estado de execução — 2026-12-02
+
+### FI-02 — núcleo de armazenamento
+
+**Implementação parcial**
+
+Incluído em `agent/attachment_store.py`:
+- validação estrita de Base64 e UTF-8 e allowlist textual;
+- 8 MiB por arquivo, 10 anexos por conversa e retenção padrão de 7 dias;
+- IDs aleatórios sem uso de nomes fornecidos pelo cliente como caminhos;
+- manifesto com SHA-256, proveniência, estado de extração e rótulo de confiança;
+- permissões privadas, proteção contra symlinks, verificação de integridade, exclusão e expiração.
+
+**Testes/evidências:** a suíte inclui 21 casos de armazenamento e testes HTTP de ingestão, consulta, exclusão, rollback, origem e limites. O workflow #681 passou em Python 3.10 e 3.12 para a revisão de FI-02 (armazenamento e transporte), antes da integração com composer/processadores. Isso não valida o HEAD atual.
+
+**Gate FI-02 — CI validado:** núcleo e rotas HTTP dedicadas passaram na suíte do HEAD atual; continuam pendentes E2E em navegador e validação física no Zyphon. Limite de 12 MiB de ingestão segue isolado, preservando o teto de 512 KiB do chat.
+
+### FI-02 — transporte HTTP
+
+- `POST /v1/chat/attachments/ingest`: ingestão local de lotes textuais com validação e rollback em caso de rejeição parcial.
+- `GET /v1/chat/attachments/{id}`: consulta somente do manifesto, exigindo conversation_id.
+- `POST /v1/chat/attachments/delete`: exclusão de IDs pertencentes à conversa informada.
+- Limite dedicado de 12 MiB por body de ingestão; o limite global do chat permanece 512 KiB.
+- A limpeza por TTL é oportunista, não um serviço periódico. Um timer dedicado fica para FI-09 após a política operacional ser definida.
+
+### Gates restantes desta fatia
+
+1. Executar E2E real no navegador: seleção múltipla, upload, envio ao modelo, alternância de conversa, remoção individual, exclusão do histórico, orçamento excedido, cancelamento e chamadas concorrentes.
+2. Validar instalação e ciclo de vida do armazenamento no Zyphon, registrando commit, ambiente, fixtures, logs, RSS, CPU e I/O. Não presumir sucesso sem execução física.
+3. Revalidar o orçamento de contexto contra a configuração efetivamente enviada ao Ollama. O valor atual de 4096 é uma configuração explícita do adaptador, não uma descoberta da janela nativa de cada modelo; a estimativa continua heurística.
+4. Após os gates anteriores, implementar Deep Inspection determinístico com lotes, offsets, hashes por intervalo e checkpoints persistentes. Não ampliar formatos antes disso.
+
+## Estado de execução complementar — 2026-12-02
+
+### FI-03 — composer de anexos
+
+**Implementado parcialmente; CI #742 passou no HEAD `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a`:** seleção múltipla, validação de extensão e tamanho, fila em memória até o envio, chips, remoção, IDs e metadados associados à conversa no histórico local. O conteúdo do arquivo não é salvo no histórico do navegador. O gate E2E de navegador continua NOT_RUN.
+
+### FI-04 — processadores MVP
+
+**Implementação inicial:** processador UTF-8 para formatos textuais allowlisted; validação sintática para JSON/CSV; SHA-256 e locator whole-file preservados. Nenhum arquivo é executado. PDF/DOCX/XLSX/OCR continuam fora do MVP.
+
+### FI-05 — Context Planner
+
+**Implementação inicial:** Full Context inclui todos os anexos referenciados ou rejeita sem truncar. Estimador `utf8_bytes_x_2_over_3_v1`, contexto de 4096 tokens, reserva de 768 para saída e margem de 256. A estimativa é heurística e explícita, não é tokenizer específico do modelo. Deep Inspection com checkpoints/offsets permanece pendente.
+
+### FI-06 — integração ao chat
+
+**Implementação inicial:** composer envia IDs de anexos vinculados ao ID da conversa; Agent resolve conteúdo local, valida propriedade, integra texto à última mensagem e define `num_ctx`/`num_predict` somente quando há anexos. Clientes antigos sem `attachments` preservam o caminho anterior. Geração estruturada com anexos é rejeitada explicitamente até adaptação própria.
+
+**Gate de validação:** GitHub Actions #740 passou no HEAD `5bdebbc54d571038986e2aee9126508edf2375c7`, com dois jobs (Python 3.10/3.12), compilação, instalador, JavaScript/UI e 282 testes unitários/security em cada versão. #717 é evidência histórica de uma falha anterior de newline, já corrigida. E2E e validação no Zyphon seguem NOT_RUN.
+
+### Ajustes de integração — UI e representação de contexto
+
+- O composer apresenta o seletor de arquivos, chips e ações de remoção; o HTML atualiza os cache keys de CSS/JS para que clientes recebam a nova interface.
+- O contexto transmitido ao modelo usa texto literal delimitado, com metadados JSON separados. O manifesto de contexto registra `content_chars` e `content_utf8_bytes`; nenhum newline artificial é inserido antes do marcador final.
+- O teste de UI verifica os seletores, handlers, CSS e ícone paperclip; o teste do processador verifica conteúdo literal e SHA-256/localizador.
+
+## Hardening FI-04/FI-06 — 2026-12-02 (implementação; CI #742 passou no HEAD de código)
+
+- JSON: pré-verificação determinística de profundidade (`64`) e separadores (`20.000`) antes de `json.loads`, com erro explícito quando exceder o limite.
+- CSV: scanner de complexidade antes de `csv.reader`, com limites de `100.000` linhas, `100.000` células e `128 KiB` por campo. O scanner não substitui a validação sintática/semântica do dataset.
+- Conteúdo UTF-8 mantém BOM na passagem ao contexto; BOM só é removido na cópia usada para validar JSON/CSV. Mensagens com surrogate Unicode isolado são rejeitadas.
+- O orçamento agora inclui também a instrução de segurança realmente anexada ao system prompt; a estimativa continua heurística e identificada como tal.
+- Streaming emite `attachment_context` com cobertura, modo, bytes, estimativa, processador, SHA-256 e locator; a interface grava o resumo na atividade da resposta.
+- Exclusão em lote trata IDs ausentes/expirados como já removidos e não permite excluir anexos de outra conversa. O commit `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a` move validação de propriedade e remoção para dentro do mesmo `_STORE_LOCK`, e faz a rota HTTP distinguir remoção efetiva de item já ausente. Isso serializa threads no processo do Agent; não coordena múltiplos processos independentes.
+- Testes adversariais adicionados para limites de JSON/CSV, BOM, newline, Unicode inválido, proveniência e exclusão.
+
+**Estado de evidência:** CI #742 passou no HEAD de código `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a`, em Python 3.10 e 3.12. O workflow validou instalador, JavaScript/UI, compilação e suíte unitária/de segurança. O #740 é evidência histórica de uma revisão anterior; não é usado como aprovação do HEAD atual. E2E real, inspeção visual e Zyphon permanecem NOT_RUN.
+
+
+### FI-09 — idempotência concorrente da exclusão — 2026-12-02
+
+**Implementado no commit `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a`:**
+- Validação da propriedade e exclusão do diretório ocorrem sob o mesmo lock de processo, evitando a janela de corrida entre duas threads.
+- A operação retorna `true` quando remove o anexo e `false` quando ele já está ausente ou expirado.
+- A rota HTTP usa esse resultado para preencher corretamente `deleted_attachment_ids` e `already_absent_attachment_ids`.
+- A referência de outra conversa continua produzindo erro e nunca é convertida em sucesso idempotente.
+- Teste concorrente com duas threads e teste HTTP de repetição após exclusão foram adicionados.
+
+**Evidência:** GitHub Actions #742 passou no HEAD `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a`, com jobs Python 3.10 e 3.12. Em ambos, passaram validação do instalador Linux, verificação JavaScript/UI, compilação dos módulos e suíte unitária/de segurança. [Execução #742](https://github.com/kaio2571/IAlocal/actions/runs/46975243391).
+
+**Limite conhecido:** `threading.RLock` protege threads dentro de um processo. Se a arquitetura passar a executar múltiplos processos Agent apontando para o mesmo armazenamento, será necessário um mecanismo interprocesso (por exemplo, lock advisory no sistema operacional ou coordenação transacional). E2E real de navegador e validação física no Zyphon permanecem NOT_RUN.
+
+
+### FI-09 — confirmação de exclusão na interface — 2026-12-02
+
+**Correção implementada na branch desta PR:**
+- A função `deleteConversationAttachments` agora exige uma resposta HTTP 2xx do Agent, interpreta o JSON e confirma que cada ID solicitado aparece em `deleted_attachment_ids` ou `already_absent_attachment_ids`.
+- Uma resposta de erro, JSON inválido ou confirmação incompleta é tratada como falha; não é mais confundida com sucesso por `fetch`.
+- O handler do histórico aguarda a confirmação antes de remover a conversa do armazenamento local. Em caso de falha, mantém a conversa, reabilita a ação para nova tentativa e mostra um aviso acessível no status da página.
+- Testes de regressão verificam o tratamento de HTTP não-2xx, confirmação por ID, idempotência para anexos ausentes e ordem da operação local.
+
+**Evidência:** GitHub Actions **#746** passou no HEAD `af76127d4983fe9f89299a36e4aa77f0882961e1`, com os dois jobs concluídos com sucesso (Python 3.10 e 3.12). Em ambos passaram o teste de regressão `tests/chat-ui.test.cjs`, `node --check assets/app.js`, compilação dos módulos e a suíte unitária/de segurança. O teste de UI é estático; não é E2E de navegador. E2E real em navegador e validação física no Zyphon continuam **NOT_RUN** e não são declarados como aprovados por CI headless.

@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=chat-inline-model-picker-0.2.0">
+<title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=chat-file-intelligence-0.1.0">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
 </head><body data-page="chat">
 <div class="app-shell">
@@ -33,6 +33,8 @@
     <div class="chat-welcome"><span class="chat-welcome-icon" data-lucide="message-circle"></span><h2>Comece uma conversa</h2><p>Escolha um modelo local e envie sua primeira mensagem.</p></div>
   </div>
   <form id="chatForm" class="chat-composer">
+    <div id="chatAttachmentList" class="chat-attachment-list" aria-label="Anexos desta conversa" aria-live="polite" hidden></div>
+    <input id="chatAttachmentInput" type="file" multiple accept=".txt,.md,.csv,.json,.py,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.htm,.css,.scss,.sh,.bash,.rs,.toml,.yaml,.yml,.xml,.sql,.c,.h,.cc,.cpp,.hpp,.java,.go,.rb,.php,.swift,.kt,.kts" hidden>
     <textarea id="chatInput" rows="1" maxlength="131072" placeholder="Escreva sua mensagem…" aria-label="Sua mensagem" disabled></textarea>
     <div class="chat-composer-actions">
       <div id="chatModelPicker" class="chat-model-picker">
@@ -54,6 +56,7 @@
         <p id="chatModelPickerEmpty" class="chat-model-picker-empty" hidden>Nenhum modelo corresponde à busca.</p>
       </section>
       </div>
+      <button id="chatAttachmentButton" class="chat-think-toggle chat-attachment-button" type="button" aria-label="Anexar arquivos" title="Anexar arquivos locais" disabled><span class="chat-think-toggle-icon" data-lucide="paperclip"></span><span>Anexar</span></button>
       <button id="chatThinkToggle" class="chat-think-toggle" type="button" aria-pressed="false" aria-label="Ativar modo Think" title="Ativar modo Think">
         <span class="chat-think-toggle-icon" data-lucide="brain"></span><span>Think</span>
       </button>
@@ -114,5 +117,5 @@
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous" defer></script>
 <script src="../assets/live-speech.js?v=neural-speech-streaming-0.1.0" defer></script>
-<script src="../assets/app.js?v=chat-inline-model-picker-0.2.0" defer></script>
+<script src="../assets/app.js?v=chat-file-intelligence-0.1.0" defer></script>
 </body></html>
