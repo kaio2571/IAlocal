@@ -148,3 +148,15 @@ Incluído em `agent/attachment_store.py`:
 - O composer apresenta o seletor de arquivos, chips e ações de remoção; o HTML atualiza os cache keys de CSS/JS para que clientes recebam a nova interface.
 - O contexto transmitido ao modelo usa texto literal delimitado, com metadados JSON separados. O manifesto de contexto registra `content_chars` e `content_utf8_bytes`; nenhum newline artificial é inserido antes do marcador final.
 - O teste de UI verifica os seletores, handlers, CSS e ícone paperclip; o teste do processador verifica conteúdo literal e SHA-256/localizador.
+
+## Hardening FI-04/FI-06 — 2026-12-02 (implementação; CI pendente)
+
+- JSON: pré-verificação determinística de profundidade (`64`) e separadores (`20.000`) antes de `json.loads`, com erro explícito quando exceder o limite.
+- CSV: scanner de complexidade antes de `csv.reader`, com limites de `100.000` linhas, `100.000` células e `128 KiB` por campo. O scanner não substitui a validação sintática/semântica do dataset.
+- Conteúdo UTF-8 mantém BOM na passagem ao contexto; BOM só é removido na cópia usada para validar JSON/CSV. Mensagens com surrogate Unicode isolado são rejeitadas.
+- O orçamento agora inclui também a instrução de segurança realmente anexada ao system prompt; a estimativa continua heurística e identificada como tal.
+- Streaming emite `attachment_context` com cobertura, modo, bytes, estimativa, processador, SHA-256 e locator; a interface grava o resumo na atividade da resposta.
+- Exclusão em lote é idempotente para IDs já expirados/ausentes, sem permitir acesso a outra conversa.
+- Testes adversariais adicionados para limites de JSON/CSV, BOM, newline, Unicode inválido, proveniência e exclusão.
+
+**Estado de evidência:** alterações estão no branch atual, mas estes novos testes ainda não têm CI vinculado ao HEAD. O workflow #717 é evidência apenas da revisão antiga e não satisfaz o gate atual. E2E e Zyphon permanecem NOT_RUN.
