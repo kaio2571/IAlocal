@@ -41,7 +41,7 @@ release();await pushing;await session.finish();assert.equal(sent.length,2);asser
 async function cancellation(){
 const ctx=context(),generation=new AbortController();let speechSignal=null;
 const session=createSession({url:"http://127.0.0.1:47653/v1/speech",contextPromise:Promise.resolve(ctx),generationSignal:generation.signal,maxAudioAheadSeconds:100,segmenterOptions:{minChars:12,maxChars:100},fetchImpl:async(_u,r)=>{speechSignal=r.signal;return new Promise((_resolve,reject)=>r.signal.addEventListener("abort",()=>{const e=new Error("aborted");e.name="AbortError";reject(e);},{once:true}));}});
-await session.pushText("Esta frase inicia uma solicitação de áudio.");
+await session.pushText("Esta frase inicia uma solicitação de áudio. ");
 for(let i=0;i<20&&!speechSignal;i++)await new Promise(resolve=>setTimeout(resolve,5));
 assert.ok(speechSignal);generation.abort();await new Promise(resolve=>setTimeout(resolve,5));
 assert.equal(speechSignal.aborted,true);assert.equal(session.getMetrics().state,"cancelled");
