@@ -25,6 +25,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             saved = first.update({
                 "chat_font_size": 18,
                 "chat_think_enabled": True,
+                "chat_auto_speak": True,
                 "sidebar_pinned_open": True,
             })
             second = settings_store.IAlocalSettingsStore(temporary)
@@ -33,6 +34,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             self.assertEqual(loaded["settings"], {
                 "chat_font_size": 18,
                 "chat_think_enabled": True,
+                "chat_auto_speak": True,
                 "sidebar_pinned_open": True,
             })
             self.assertTrue(loaded["settings_file"].endswith("config/preferences.json"))
@@ -40,11 +42,12 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
     def test_partial_update_preserves_other_preferences(self):
         with tempfile.TemporaryDirectory() as temporary:
             store = settings_store.IAlocalSettingsStore(temporary)
-            store.update({"chat_font_size": 16, "chat_think_enabled": True})
+            store.update({"chat_font_size": 16, "chat_think_enabled": True, "chat_auto_speak": True})
             result = store.update({"chat_font_size": 19})
             self.assertEqual(result["settings"], {
                 "chat_font_size": 19,
                 "chat_think_enabled": True,
+                "chat_auto_speak": True,
                 "sidebar_pinned_open": False,
             })
 
@@ -56,6 +59,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 {"chat_font_size": 21},
                 {"chat_font_size": True},
                 {"chat_think_enabled": 1},
+                {"chat_auto_speak": "true"},
                 {"sidebar_pinned_open": "true"},
                 {"unknown_option": True},
                 {},
@@ -68,7 +72,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
 
     def test_settings_file_and_directory_have_private_permissions(self):
         with tempfile.TemporaryDirectory() as temporary:
-            result = settings_store.IAlocalSettingsStore(temporary).update({"chat_think_enabled": True})
+            result = settings_store.IAlocalSettingsStore(temporary).update({"chat_auto_speak": True})
             directory_mode = stat.S_IMODE(Path(result["config_directory"]).stat().st_mode)
             file_mode = stat.S_IMODE(Path(result["settings_file"]).stat().st_mode)
             self.assertEqual(directory_mode, 0o700)

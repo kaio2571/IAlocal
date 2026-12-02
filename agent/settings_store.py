@@ -15,6 +15,7 @@ SCHEMA_VERSION = 1
 DEFAULT_SETTINGS: dict[str, Any] = {
     "chat_font_size": 13,
     "chat_think_enabled": False,
+    "chat_auto_speak": False,
     "sidebar_pinned_open": False,
 }
 SETTING_KEYS = frozenset(DEFAULT_SETTINGS)
