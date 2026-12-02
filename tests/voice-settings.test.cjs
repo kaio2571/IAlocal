@@ -31,8 +31,10 @@ assert.match(app, /credential_migrated/);
 
 assert.match(manager, /def activate\(self, model_id: str\)/);
 assert.match(manager, /def diagnostics\(self\)/);
-assert.match(manager, /"can_activate": bool\(item\["status"\] == "ready" and item\["ready"\]\)/);
+assert.match(manager, /item\["can_activate"\] = bool\(item\["status"\] == "ready" and item\["ready"\]\)/);
 assert.match(manager, /voice_runtime_artifact_unsafe/);
+assert.match(manager, /Keep the venv entry-point path/);
+assert.match(agent, /runtime_python_entry/);
 assert.match(agent, /def _read_voice_runtime_token/);
 assert.match(agent, /def _probe_voice_runtime/);
 assert.match(agent, /route == "\/v1\/voice\/status"/);
