@@ -78,6 +78,12 @@ function responseFromChunks(chunks, options = {}) {
   assert.ok(detail.includes('id="modelDetailPullProgress"'));
   assert.ok(detail.includes('id="modelDetailPullTrack"'));
   assert.ok(detail.includes('aria-live="polite"'));
+  assert.ok(app.includes('cancelPull?.addEventListener("click"'), "the Store must expose an explicit Ollama cancellation action");
+  assert.ok(app.includes("detailPullController.abort()"), "model details must expose an explicit Ollama cancellation action");
+  assert.ok(app.includes("signal:controller.signal"), "the Store cancellation action must close its stream request");
+  assert.ok(app.includes("signal:detailPullController.signal"), "the model detail cancellation action must close its stream request");
+  assert.ok(fs.readFileSync(path.join(root, "pages", "store.html"), "utf8").includes('id="modelPullCancel"'));
+  assert.ok(detail.includes('id="modelDetailPullCancel"'));
   assert.match(agent, /"progress_scope": "digest" if current_digest else "stage"/);
   assert.match(agent, /"digest": current_digest/);
   console.log("Model download stream integration tests passed.");
