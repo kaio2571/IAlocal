@@ -194,12 +194,9 @@ class BinaryAttachmentUploadManager:
     def init_upload(self, *, conversation_id: Any, filename: Any, size_bytes: Any) -> dict[str, Any]:
         cid = attachment_store.validate_conversation_id(conversation_id)
         name, _extension, _media_type = attachment_store.validate_filename(filename)
-        if isinstance(size_bytes, bool):
+        if not isinstance(size_bytes, int) or isinstance(size_bytes, bool):
             raise UploadError("invalid_upload_size")
-        try:
-            size = int(size_bytes)
-        except (TypeError, ValueError, OverflowError):
-            raise UploadError("invalid_upload_size") from None
+        size = size_bytes
         if size < 1:
             raise UploadError("empty_file")
         if size > self.max_file_bytes:
