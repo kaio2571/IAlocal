@@ -161,7 +161,7 @@ Incluído em `agent/attachment_store.py`:
 - O contexto transmitido ao modelo usa texto literal delimitado, com metadados JSON separados. O manifesto de contexto registra `content_chars` e `content_utf8_bytes`; nenhum newline artificial é inserido antes do marcador final.
 - O teste de UI verifica os seletores, handlers, CSS e ícone paperclip; o teste do processador verifica conteúdo literal e SHA-256/localizador.
 
-## Hardening FI-04/FI-06 — 2026-12-02 (implementação; CI #741 passou no HEAD de referência)
+## Hardening FI-04/FI-06 — 2026-12-02 (implementação; CI #742 passou no HEAD de código)
 
 - JSON: pré-verificação determinística de profundidade (`64`) e separadores (`20.000`) antes de `json.loads`, com erro explícito quando exceder o limite.
 - CSV: scanner de complexidade antes de `csv.reader`, com limites de `100.000` linhas, `100.000` células e `128 KiB` por campo. O scanner não substitui a validação sintática/semântica do dataset.
@@ -171,7 +171,7 @@ Incluído em `agent/attachment_store.py`:
 - Exclusão em lote trata IDs ausentes/expirados como já removidos e não permite excluir anexos de outra conversa. O commit `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a` move validação de propriedade e remoção para dentro do mesmo `_STORE_LOCK`, e faz a rota HTTP distinguir remoção efetiva de item já ausente. Isso serializa threads no processo do Agent; não coordena múltiplos processos independentes.
 - Testes adversariais adicionados para limites de JSON/CSV, BOM, newline, Unicode inválido, proveniência e exclusão.
 
-**Estado de evidência:** CI #740 verde no HEAD atual, com 282 testes em Python 3.10 e 3.12. Isso cobre os jobs existentes, não substitui E2E real, inspeção visual ou validação física. E2E e Zyphon permanecem NOT_RUN.
+**Estado de evidência:** CI #742 passou no HEAD de código `bf4659b4b9bef8dbba7ef5ac5881df6ba297eb5a`, em Python 3.10 e 3.12. O workflow validou instalador, JavaScript/UI, compilação e suíte unitária/de segurança. O #740 é evidência histórica de uma revisão anterior; não é usado como aprovação do HEAD atual. E2E real, inspeção visual e Zyphon permanecem NOT_RUN.
 
 
 ### FI-09 — idempotência concorrente da exclusão — 2026-12-02
