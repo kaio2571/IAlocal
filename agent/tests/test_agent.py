@@ -1365,6 +1365,8 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertEqual(events[-1]["type"], "error")
             self.assertEqual(events[-1]["error"], "attachment_context_budget_exceeded")
             chat.assert_not_called()
+            self.assertTrue(agent._ATTACHMENT_CONTEXT_SEMAPHORE.acquire(blocking=False))
+            agent._ATTACHMENT_CONTEXT_SEMAPHORE.release()
 
     def test_chat_stream_rejects_non_list_attachment_references(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
