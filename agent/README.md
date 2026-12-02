@@ -136,7 +136,8 @@ A primeira ativação exige instalar o Agent 0.22.0 pelo comando de instalação
 - `POST /v1/chat/stream` transmite fragmentos reais da resposta do Ollama como NDJSON.
 - `POST /v1/chat/files/stream` transmite o progresso da geração estruturada e entrega os arquivos somente após validação.
 - `POST /v1/chat/attachments/ingest` recebe lotes locais de arquivos textuais em Base64 (até 8 MiB por arquivo; body dedicado até 12 MiB).
-  A ingestão apenas armazena e registra proveniência; não extrai conteúdo nem o envia ao modelo. A expiração padrão é de 7 dias, com limpeza oportunista por ingestão/consulta.
+  O Agent armazena o arquivo localmente e só resolve seu conteúdo quando o streaming recebe o ID associado à mesma conversa. O MVP extrai texto UTF-8; JSON e CSV passam por validação sintática. O Context Planner inclui o documento inteiro apenas quando a estimativa conservadora cabe no contexto configurado; caso contrário rejeita sem truncar. O endpoint de metadados não expõe os bytes.
+  Limites: 8 MiB por arquivo, body de ingestão de 12 MiB, 10 anexos por conversa e retenção padrão de 7 dias. A limpeza de expirados é oportunista durante ingestões e consultas, não um timer periódico.
 - `GET /v1/chat/attachments/{id}?conversation_id=...` retorna somente o manifesto e exige a conversa proprietária.
 - `POST /v1/chat/attachments/delete` exclui anexos pertencentes à conversa informada.
 - `OPTIONS` para CORS preflight
@@ -152,7 +153,7 @@ O navegador deve iniciar a conexão após uma ação explícita do usuário. A p
 
 ## Chat local
 
-A página Chat usa somente modelos servidos pelo Ollama neste computador. O agente encaminha as mensagens para `http://127.0.0.1:11434/api/chat` em loopback. Use a página **Configuração** para verificar o runtime e controlar os serviços gerenciados pelo systemd do usuário. Serviços globais já existentes são detectados e preservados, mas não são controlados pelo agente por exigirem privilégios administrativos. A conversa fica na sessão atual do navegador; não é enviada ao GitHub Pages.
+A página Chat usa somente modelos servidos pelo Ollama neste computador. O agente encaminha as mensagens para `http://127.0.0.1:11434/api/chat` em loopback. Use a página **Configuração** para verificar o runtime e controlar os serviços gerenciados pelo systemd do usuário. Serviços globais já existentes são detectados e preservados, mas não são controlados pelo agente por exigirem privilégios administrativos. O histórico e as referências dos anexos ficam no armazenamento local do navegador; o conteúdo dos arquivos permanece no armazenamento privado do Agent e é enviado ao Ollama local somente como contexto de uma mensagem da conversa. Nada disso é enviado ao GitHub Pages.
 
 ## Loja de modelos e biblioteca local
 
