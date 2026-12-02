@@ -24,17 +24,16 @@ class AttachmentProcessorTests(unittest.TestCase):
             content_base64=base64.b64encode(content).decode("ascii"),
         )
 
-    def decode_literal_content(self, content, attachment_id):
-        start = "IALOCAL_ATTACHMENT_" + attachment_id + "_CONTENT_START_0"
-        end = "IALOCAL_ATTACHMENT_" + attachment_id + "_CONTENT_END_0"
-        block = content.split(start, 1)[1]
-        if block.startswith("\n"):
-            block = block[1:]
-        return block.split(end, 1)[0]
-
     def decode_metadata(self, content):
-        section = content.split("[ANEXO 1]\n", 1)[1]
-        return json.loads(section.split("\n", 1)[0])
+        section = content.split("[ANEXO 1]\\n", 1)[1]
+        return json.loads(section.split("\\n", 1)[0])
+
+    def decode_literal_content(self, content, attachment_id):
+        metadata = self.decode_metadata(content)
+        self.assertEqual(metadata["attachment_id"], attachment_id)
+        start = metadata["content_start_marker"] + "\\n"
+        block = content.split(start, 1)[1]
+        return block[:metadata["content_chars"]]
 
     def messages(self):
         return [
@@ -62,6 +61,17 @@ class AttachmentProcessorTests(unittest.TestCase):
         self.assertFalse(info["truncated"])
         self.assertEqual(info["sources"][0]["sha256"], manifest["sha256"])
         self.assertEqual(info["sources"][0]["locator"]["kind"], "whole_file")
+
+    def test_full_context_preserves_a_real_trailing_newline(self):
+        original = b"linha com terminador\\n"
+        manifest = self.ingest("newline.txt", original)
+        messages, _info = attachment_processor.prepare_full_context(
+            self.store, conversation_id=self.conversation_id,
+            attachment_ids=[manifest["attachment_id"]], messages=self.messages(),
+        )
+        literal = self.decode_literal_content(messages[-1]["content"], manifest["attachment_id"])
+        self.assertEqual(literal.encode("utf-8"), original)
+
 
     def test_json_is_validated_before_context(self):
         manifest = self.ingest("data.json", b'{"ok": true, "count": 3}')
