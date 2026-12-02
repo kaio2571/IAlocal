@@ -215,6 +215,18 @@ class AttachmentStore:
         with _STORE_LOCK:
             self._ensure_root()
             self.prune_expired()
+            if source_upload_id:
+                # A crash between staging directory creation and atomic publication can
+                # leave a private .ingest directory. The same upload ID owns this prefix,
+                # so it is safe to remove only real directories with this exact prefix.
+                for stale in self.root.glob(".ingest-" + final_id + "-*"):
+                    try:
+                        stale_info = stale.lstat()
+                        if stat.S_ISDIR(stale_info.st_mode) and not stat.S_ISLNK(stale_info.st_mode):
+                            shutil.rmtree(stale)
+                    except FileNotFoundError:
+                        pass
+
             existing_count, existing_bytes = self._usage_for_conversation(conversation_id)
             if existing_count >= self.max_attachments_per_conversation:
                 raise AttachmentStoreError("conversation_attachment_limit_reached")
