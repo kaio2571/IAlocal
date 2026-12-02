@@ -305,7 +305,14 @@ def _storage_directory_size(root: Path, deadline: float, max_files: int = 50000)
     """Measure every regular file below a directory within a shared time and file budget."""
     total = 0
     count = 0
-    for current, dirs, files in os.walk(root, followlinks=False):
+    scan_errors: list[OSError] = []
+
+    def record_scan_error(error: OSError) -> None:
+        scan_errors.append(error)
+
+    for current, dirs, files in os.walk(root, followlinks=False, onerror=record_scan_error):
+        if time.monotonic() >= deadline:
+            return total, count, False
         dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
         for filename in files:
             count += 1
@@ -316,9 +323,9 @@ def _storage_directory_size(root: Path, deadline: float, max_files: int = 50000)
                 if candidate.is_symlink():
                     continue
                 total += max(0, int(candidate.stat(follow_symlinks=False).st_size))
-            except OSError:
-                continue
-    return total, count, True
+            except OSError as error:
+                scan_errors.append(error)
+    return total, count, not scan_errors
 
 
 def browse_storage_directory(requested_path: str, limit: int = 250) -> dict[str, Any]:
