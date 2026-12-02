@@ -92,6 +92,10 @@ class BinaryAttachmentUploadTests(unittest.TestCase):
         self.put(upload_id, 2, original[8:10])
         status = self.manager.status(upload_id, conversation_id=self.conversation_id)
         self.assertEqual(status["missing_chunks"], [1])
+        self.assertEqual(status["received_chunk_hashes"], {
+            "0": self.checksum(original[0:4]),
+            "2": self.checksum(original[8:10]),
+        })
 
         self.put(upload_id, 1, original[4:8])
         complete = self.manager.complete(upload_id, conversation_id=self.conversation_id)
