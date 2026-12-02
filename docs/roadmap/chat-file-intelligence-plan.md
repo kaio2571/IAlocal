@@ -121,3 +121,23 @@ Incluído em `agent/attachment_store.py`:
 1. Validar CI do HEAD com testes HTTP e expiração.
 2. Integrar seleção/remoção/progresso no composer sem persistir bytes em armazenamento remoto.
 3. Integrar IDs do chat com a resolução local de conteúdo e o Context Planner antes de permitir inferência baseada em anexos.
+
+## Estado de execução complementar — 2026-12-02
+
+### FI-03 — composer de anexos
+
+**Implementado; CI pendente:** seleção múltipla, validação de extensão e tamanho, fila em memória até o envio, chips, remoção local, IDs e metadados associados à conversa no histórico local. O conteúdo do arquivo não é salvo no histórico do navegador.
+
+### FI-04 — processadores MVP
+
+**Implementação inicial:** processador UTF-8 para formatos textuais allowlisted; validação sintática para JSON/CSV; SHA-256 e locator whole-file preservados. Nenhum arquivo é executado. PDF/DOCX/XLSX/OCR continuam fora do MVP.
+
+### FI-05 — Context Planner
+
+**Implementação inicial:** Full Context inclui todos os anexos referenciados ou rejeita sem truncar. Estimador `utf8_bytes_x_2_over_3_v1`, contexto de 4096 tokens, reserva de 768 para saída e margem de 256. A estimativa é heurística e explícita, não é tokenizer específico do modelo. Deep Inspection com checkpoints/offsets permanece pendente.
+
+### FI-06 — integração ao chat
+
+**Implementação inicial:** composer envia IDs de anexos vinculados ao ID da conversa; Agent resolve conteúdo local, valida propriedade, integra texto à última mensagem e define `num_ctx`/`num_predict` somente quando há anexos. Clientes antigos sem `attachments` preservam o caminho anterior. Geração estruturada com anexos é rejeitada explicitamente até adaptação própria.
+
+**Gate de validação:** o CI #694 executou 267 testes nas duas versões Python, com duas falhas em asserções que não decodificavam o JSON dos anexos. Os testes foram corrigidos; novo CI é obrigatório antes de marcar FI-03–06 como aprovados.
