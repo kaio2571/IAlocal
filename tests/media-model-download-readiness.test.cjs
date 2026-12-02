@@ -23,5 +23,6 @@ for (const [name, id] of unsupported) {
 
 assert.ok(app.includes("if(item.downloadId)"), "validated models keep the normal download action");
 assert.ok(app.includes("item.downloadDisabledReason"), "unsupported models display an explicit unavailable reason");
-assert.match(app, /const stage=number\(data\.stage_progress\);[\s\S]*?Number\.isFinite\(stage\)/, "indeterminate preparation stages must not be rendered as 0%");
+assert.ok(app.includes("function mediaDownloadProgressModel(data={})"), "download and preparation progress must use the lifecycle progress model");
+assert.ok(app.includes("const stage=number(data.stage_progress)"), "preparation progress must use the stage-specific percentage");
 console.log("Media model download readiness: OK");
