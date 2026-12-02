@@ -33,7 +33,7 @@ ctx.completePlayback();assert.ok(events.includes("complete"));
 async function queueBackpressure(){
 const ctx=context();let release;const sent=[];
 const session=createSession({url:"http://127.0.0.1:47653/v1/speech",contextPromise:Promise.resolve(ctx),maxQueuedSegments:1,maxAudioAheadSeconds:100,segmenterOptions:{minChars:12,maxChars:100},fetchImpl:async(_u,r)=>{sent.push(JSON.parse(r.body).text);if(sent.length===1)await new Promise(resolve=>{release=resolve;});return response([audioEvent()]);}});
-const pushing=session.pushText("Primeira frase completa para teste. Segunda frase completa para teste.");
+const pushing=session.pushText("Primeira frase completa para teste. Segunda frase completa para teste. ");
 await new Promise(resolve=>setTimeout(resolve,15));assert.equal(sent.length,1);
 let settled=false;pushing.then(()=>{settled=true;});await new Promise(resolve=>setTimeout(resolve,10));assert.equal(settled,false);
 release();await pushing;await session.finish();assert.equal(sent.length,2);assert.ok(session.getMetrics().max_queue_depth<=1);session.cancel("test_complete");
