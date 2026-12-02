@@ -10,6 +10,9 @@ const LUCIDE_PATHS = {
   code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
   "message-circle": '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
   mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/><path d="M8 22h8"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   "refresh-cw": '<path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.64 9A8 8 0 0 1 19.07 5.93L20 7"/><path d="M4 17l.93 1.07A8 8 0 0 0 18.36 15"/>',
   "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   settings: '<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/>',
@@ -734,25 +737,36 @@ function renderStorageDirectory(data){
     const directory=item.kind==="directory";
     const hue=(205+index*47)%360;
     const label=pct>=7?esc(item.name):"";
-    return '<div class="storage-map-tile '+(directory?'is-directory':'is-file')+'" style="flex-basis:'+pct.toFixed(4)+'%;--tile-hue:'+hue+'" title="'+esc(item.name)+' · '+esc(bytes(item.size_bytes))+(item.size_complete===false?' · estimativa parcial':'')+'">'+(directory?'<span class="storage-tile-icon">'+lucideSvg("folder")+'</span>':'<span class="storage-tile-icon">'+lucideSvg("file")+'</span>')+'<span class="storage-tile-name">'+label+'</span><small>'+esc(bytes(item.size_bytes))+'</small></div>';
+    return directory?'<button type="button" class="storage-map-tile is-directory" data-storage-open="'+esc(item.name)+'" data-storage-size="'+Math.round(item.size_bytes||0)+'" data-storage-complete="'+(item.size_complete!==false)+'" style="flex-basis:'+pct.toFixed(4)+'%;--tile-hue:'+hue+'" title="'+esc(item.name)+' · '+esc(bytes(item.size_bytes))+(item.size_complete===false?' · estimativa parcial':'')+'"><span class="storage-tile-icon">'+lucideSvg("folder")+'</span><span class="storage-tile-name">'+label+'</span><small>'+esc(bytes(item.size_bytes))+'</small></button>':'<div class="storage-map-tile is-file" style="flex-basis:'+pct.toFixed(4)+'%;--tile-hue:'+hue+'" title="'+esc(item.name)+' · '+esc(bytes(item.size_bytes))+'"><span class="storage-tile-icon">'+lucideSvg("file")+'</span><span class="storage-tile-name">'+label+'</span><small>'+esc(bytes(item.size_bytes))+'</small></div>';
   }).join("");
   const free=atRoot?Math.max(0,Number(volume.free_bytes)||0):0;
   const unknownPct=unknown/denominator*100,freePct=free/denominator*100;
   const extras=(unknownPct>0.25?'<div class="storage-map-tile is-unknown" style="flex-basis:'+unknownPct.toFixed(4)+'%"><span class="storage-tile-name">Não detalhado</span><small>'+esc(bytes(unknown))+'</small></div>':'')+
     (freePct>0.25?'<div class="storage-map-tile is-free" style="flex-basis:'+freePct.toFixed(4)+'%"><span class="storage-tile-name">Livre</span><small>'+esc(bytes(free))+'</small></div>':'');
-  if(map)map.innerHTML=tiles+extras||'<div class="empty-state">Esta pasta está vazia ou não contém itens legíveis.</div>';
+  if(map){
+    map.innerHTML=tiles+extras||'<div class="empty-state">Esta pasta está vazia ou não contém itens legíveis.</div>';
+    if(!map.dataset.bound){
+      map.dataset.bound="1";
+      map.addEventListener("click",event=>{
+        const button=event.target.closest("[data-storage-open]");
+        if(!button||!storageCurrentPath)return;
+        const size=Number(button.dataset.storageSize)||0;
+        browseStoragePath(storageCurrentPath.replace(/\/$/,"")+"/"+button.dataset.storageOpen,button.dataset.storageComplete==="true"?size:0,storageCurrentVolume);
+      });
+    }
+  }
   if(list){
     list.innerHTML=entries.length?entries.map(item=>{
       const directory=item.kind==="directory";
-      return '<div class="storage-entry-row"><span class="storage-entry-kind">'+(directory?lucideSvg("folder"):item.kind==="symlink"?lucideSvg("link"):lucideSvg("file"))+'</span><span class="storage-entry-name">'+esc(item.name)+'</span><span class="storage-entry-size">'+esc(bytes(item.size_bytes))+(item.size_complete===false?' · parcial':'')+'</span>'+(directory?'<button type="button" class="text-button" data-storage-open="'+esc(item.name)+'">Abrir</button>':'<span class="storage-entry-readonly">'+(item.kind==="symlink"?"Link não seguido":"Somente leitura")+'</span>')+'</div>';
+      return '<div class="storage-entry-row"><span class="storage-entry-kind">'+(directory?lucideSvg("folder"):item.kind==="symlink"?lucideSvg("link"):lucideSvg("file"))+'</span><span class="storage-entry-name">'+esc(item.name)+'</span><span class="storage-entry-size">'+esc(bytes(item.size_bytes))+(item.size_complete===false?' · parcial':'')+'</span>'+(directory?'<button type="button" class="text-button" data-storage-open="'+esc(item.name)+'" data-storage-size="'+Math.round(item.size_bytes||0)+'" data-storage-complete="'+(item.size_complete!==false)+'">Abrir</button>':'<span class="storage-entry-readonly">'+(item.kind==="symlink"?"Link não seguido":"Somente leitura")+'</span>')+'</div>';
     }).join(""):'<div class="empty-state">Nenhum item nesta pasta.</div>';
     if(!list.dataset.bound){
       list.dataset.bound="1";
       list.addEventListener("click",event=>{
         const button=event.target.closest("[data-storage-open]");
         if(!button||!storageCurrentPath)return;
-        const item=entries.find(entry=>entry.name===button.dataset.storageOpen&&entry.kind==="directory");
-        if(item)browseStoragePath(storageCurrentPath.replace(/\/$/,"")+"/"+item.name,item.size_complete?item.size_bytes:0,storageCurrentVolume);
+        const size=Number(button.dataset.storageSize)||0;
+        browseStoragePath(storageCurrentPath.replace(/\/$/,"")+"/"+button.dataset.storageOpen,button.dataset.storageComplete==="true"?size:0,storageCurrentVolume);
       });
     }
   }
