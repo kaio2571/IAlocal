@@ -25,8 +25,8 @@ class AttachmentProcessorTests(unittest.TestCase):
         )
 
     def decode_documents(self, content):
-        block = content.split("Não afirme ter lido partes que não estejam presentes neste bloco.\\n", 1)[1]
-        payload = block.split("\\n[FIM DOS ANEXOS]", 1)[0]
+        block = content.split("Não afirme ter lido partes que não estejam presentes neste bloco.\n", 1)[1]
+        payload = block.split("\n[FIM DOS ANEXOS]", 1)[0]
         return json.loads(payload)
 
     def messages(self):
