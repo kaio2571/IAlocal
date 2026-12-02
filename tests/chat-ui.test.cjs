@@ -62,7 +62,7 @@ assert.match(app, /crypto\.subtle\.digest\("SHA-256"/, "each binary chunk must b
 assert.match(app, /"Content-Type":"application\/octet-stream"/, "large uploads must use binary transport rather than Base64 JSON");
 assert.match(app, /"X-IAlocal-Chunk-SHA256":checksum/, "binary chunk requests must carry their SHA-256");
 assert.match(app, /missing_chunks/, "upload retries must request only missing chunks");
-assert.match(app, /sessionStorage\.setItem\(storageKey/, "resumable upload ID must survive browser reloads");
+assert.match(app, /localStorage\.setItem\(storageKey/, "resumable upload ID must survive browser reloads");
 assert.match(app, /cancelPendingUpload\(item\)/, "removing a staged file must cancel its incomplete upload session");
 assert.match(app, /file\.size>maximumFileBytes/, "the composer must apply the negotiated 100 MiB limit");
 assert.match(app, /requestPayload\.attachments=attachmentReferences\.map\(item=>item\.id\)/, "only normalized attachment IDs must be sent");
