@@ -176,7 +176,7 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 - Histórico associa os anexos ao ID da conversa. O fluxo envia IDs, não bytes nem caminhos; o Agent rejeita referência pertencente a outra conversa.
 - Processamento sem bibliotecas externas: texto UTF-8 para formatos allowlisted, validação sintática de JSON e CSV e provenance por arquivo/hash/locator.
 - Context Planner Full Context: inclui o conteúdo integral de todos os anexos da requisição ou rejeita a solicitação. Usa estimativa conservadora por bytes UTF-8, contexto configurado de 4096 tokens, reserva de 768 tokens para saída e margem de 256. A estimativa não é tokenizer exato.
-- Conteúdo literal inserido em blocos com marcadores de início/fim únicos por anexo, além de metadados JSON separados; o texto não é escapado em JSON e preserva quebras de linha. Todo conteúdo permanece dado não confiável. Não há execução de macros, scripts ou conteúdo.
+- Conteúdo literal inserido entre marcadores de início/fim únicos por anexo; metadados JSON separados registram hash, localizador, contagem de caracteres e bytes UTF-8. O conteúdo não é escapado em JSON e não recebe newline artificial no final. Todo conteúdo permanece dado não confiável. Não há execução de macros, scripts ou conteúdo.
 - Geração estruturada de arquivos com anexos permanece bloqueada explicitamente; o fluxo `/v1/chat/files*` continua separado.
 
 **Limitações conhecidas:**
@@ -185,4 +185,4 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 - Limpeza de TTL é oportunista, não periódica.
 - Sem progresso granular por arquivo, E2E em navegador ou validação física no Zyphon nesta revisão.
 
-**Validação:** os CIs #694 e #698 detectaram divergência entre o formato de contexto e os testes de contrato. A implementação final preserva o conteúdo literal com marcadores e metadados separados; os testes agora verificam os delimitadores e a proveniência. Aguardando CI verde do HEAD atual. Não declarar a fase aprovada antes desse resultado.
+**Validação:** os CIs #694, #698 e #717 encontraram divergências de formato nos testes de contrato. O processador agora usa marcadores de início/fim sem newline artificial final e os testes comparam o texto de origem exato, incluindo trailing newline, além de verificar os metadados. Aguardando CI verde do HEAD atual; não declarar a fase aprovada antes desse resultado.
