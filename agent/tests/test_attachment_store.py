@@ -1,7 +1,9 @@
+from concurrent.futures import ThreadPoolExecutor
 import base64
 import os
 import stat
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -144,6 +146,25 @@ class AttachmentStoreTests(unittest.TestCase):
         with self.assertRaises(AttachmentStoreError):
             self.store.get_manifest(attachment_id=first["attachment_id"], conversation_id="conversation-001")
         self.assertTrue(self.store.read_source(attachment_id=second["attachment_id"], conversation_id="conversation-001"))
+
+    def test_delete_is_idempotent_for_concurrent_retries(self):
+        manifest = self.ingest(filename="concurrent.txt")
+        attachment_id = manifest["attachment_id"]
+        barrier = threading.Barrier(2)
+
+        def delete_same_attachment():
+            barrier.wait(timeout=5)
+            return self.store.delete(
+                attachment_id=attachment_id,
+                conversation_id="conversation-001",
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(delete_same_attachment) for _ in range(2)]
+            outcomes = [future.result(timeout=10) for future in futures]
+
+        self.assertCountEqual(outcomes, [True, False])
+        self.assertFalse((self.root / attachment_id).exists())
 
     def test_enforces_per_conversation_attachment_limit(self):
         store = AttachmentStore(self.root, max_attachments_per_conversation=1)

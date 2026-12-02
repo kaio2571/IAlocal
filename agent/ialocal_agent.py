@@ -2746,8 +2746,10 @@ class AgentHandler(BaseHTTPRequestHandler):
             try:
                 for attachment_id in attachment_ids:
                     try:
-                        store.delete(attachment_id=attachment_id, conversation_id=conversation_id)
-                        deleted_ids.append(attachment_id)
+                        if store.delete(attachment_id=attachment_id, conversation_id=conversation_id):
+                            deleted_ids.append(attachment_id)
+                        else:
+                            already_absent_ids.append(attachment_id)
                     except attachment_store.AttachmentStoreError as exc:
                         if exc.code in {"attachment_not_found", "attachment_expired"}:
                             already_absent_ids.append(attachment_id)

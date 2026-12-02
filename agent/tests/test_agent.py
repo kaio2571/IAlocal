@@ -1209,6 +1209,15 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertFalse((root / expired["attachment_id"]).exists())
             self.assertFalse((root / active["attachment_id"]).exists())
 
+            status, _, repeated_body = self.request(
+                "POST", "/v1/chat/attachments/delete", headers,
+                {"conversation_id": conversation_id, "attachment_ids": [active["attachment_id"]]},
+            )
+            self.assertEqual(status, 200)
+            repeated = json.loads(repeated_body)
+            self.assertEqual(repeated["deleted_count"], 0)
+            self.assertEqual(repeated["already_absent_count"], 1)
+
     def test_chat_attachment_delete_rejects_non_string_ids(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
         status, _, body = self.request(

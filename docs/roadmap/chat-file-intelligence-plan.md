@@ -2,7 +2,19 @@
 
 **Branch:** `feat/chat-file-intelligence-foundation`  
 **Base:** `main`  
-**Natureza desta entrega:** contratos, núcleo de armazenamento e transporte HTTP limitados; UI, extração e integração ao streaming permanecem pendentes.
+**Natureza desta entrega:** primeira fatia vertical implementada parcialmente: armazenamento privado, transporte HTTP, composer, processadores textuais, Full Context e integração inicial ao streaming. E2E real, Deep Inspection, formatos binários e validação operacional permanecem pendentes.
+
+## Base normativa consultada
+
+Este plano aplica o contrato operacional e os documentos especializados vigentes do [IARoadMap-for-Projects](https://github.com/kaio2571/IARoadMap-for-Projects):
+- [AGENTS.md — contrato operacional mestre](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/AGENTS.md)
+- [Full Context Ingestion](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/architecture/full-context-ingestion.md)
+- [Política de verdade, contexto e recuperação](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/architecture/retrieval-policy.md)
+- [Norma de eficiência de geração](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/architecture/generation-efficiency-standard.md)
+- [AIVP — Artifact Intelligence & Verification Protocol](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/architecture/artifact-intelligence-verification-protocol.md)
+- [Norma de manipulação inteligente de código](https://github.com/kaio2571/IARoadMap-for-Projects/blob/main/architecture/intelligent-code-manipulation.md)
+
+Os documentos acima distinguem normas operacionais de propostas arquiteturais. A existência de uma especificação não é evidência de que o runtime já implemente todos os mecanismos nela descritos.
 
 ## Objetivo de produto
 
@@ -118,16 +130,16 @@ Incluído em `agent/attachment_store.py`:
 
 ### Gates restantes desta fatia
 
-1. Executar E2E no navegador: selecionar, enviar, alternar conversa, remover anexo, excluir histórico, falha de orçamento e concorrência.
-2. Executar E2E no navegador: selecionar, enviar, alternar conversa, remover anexos e excluir histórico.
-3. Validar instalação/armazenamento no host Zyphon sem atribuir sucesso antes de obter logs.
-4. Avançar para Deep Inspection determinístico com offsets/checkpoints antes de aumentar a classe de arquivos ou ativar PDF/DOCX.
+1. Executar E2E real no navegador: seleção múltipla, upload, envio ao modelo, alternância de conversa, remoção individual, exclusão do histórico, orçamento excedido, cancelamento e chamadas concorrentes.
+2. Validar instalação e ciclo de vida do armazenamento no Zyphon, registrando commit, ambiente, fixtures, logs, RSS, CPU e I/O. Não presumir sucesso sem execução física.
+3. Revalidar o orçamento de contexto contra a configuração efetivamente enviada ao Ollama. O valor atual de 4096 é uma configuração explícita do adaptador, não uma descoberta da janela nativa de cada modelo; a estimativa continua heurística.
+4. Após os gates anteriores, implementar Deep Inspection determinístico com lotes, offsets, hashes por intervalo e checkpoints persistentes. Não ampliar formatos antes disso.
 
 ## Estado de execução complementar — 2026-12-02
 
 ### FI-03 — composer de anexos
 
-**Implementado; CI #740 passou no HEAD atual:** seleção múltipla, validação de extensão e tamanho, fila em memória até o envio, chips, remoção, IDs e metadados associados à conversa no histórico local. O conteúdo do arquivo não é salvo no histórico do navegador.
+**Implementado; CI #741 passou no HEAD `997d398b1442fe6780ee355f2eb4458368358055`:** seleção múltipla, validação de extensão e tamanho, fila em memória até o envio, chips, remoção, IDs e metadados associados à conversa no histórico local. O conteúdo do arquivo não é salvo no histórico do navegador.
 
 ### FI-04 — processadores MVP
 
@@ -149,14 +161,14 @@ Incluído em `agent/attachment_store.py`:
 - O contexto transmitido ao modelo usa texto literal delimitado, com metadados JSON separados. O manifesto de contexto registra `content_chars` e `content_utf8_bytes`; nenhum newline artificial é inserido antes do marcador final.
 - O teste de UI verifica os seletores, handlers, CSS e ícone paperclip; o teste do processador verifica conteúdo literal e SHA-256/localizador.
 
-## Hardening FI-04/FI-06 — 2026-12-02 (implementação; CI pendente)
+## Hardening FI-04/FI-06 — 2026-12-02 (implementação; CI #741 passou no HEAD de referência)
 
 - JSON: pré-verificação determinística de profundidade (`64`) e separadores (`20.000`) antes de `json.loads`, com erro explícito quando exceder o limite.
 - CSV: scanner de complexidade antes de `csv.reader`, com limites de `100.000` linhas, `100.000` células e `128 KiB` por campo. O scanner não substitui a validação sintática/semântica do dataset.
 - Conteúdo UTF-8 mantém BOM na passagem ao contexto; BOM só é removido na cópia usada para validar JSON/CSV. Mensagens com surrogate Unicode isolado são rejeitadas.
 - O orçamento agora inclui também a instrução de segurança realmente anexada ao system prompt; a estimativa continua heurística e identificada como tal.
 - Streaming emite `attachment_context` com cobertura, modo, bytes, estimativa, processador, SHA-256 e locator; a interface grava o resumo na atividade da resposta.
-- Exclusão em lote é idempotente para IDs já expirados/ausentes, sem permitir acesso a outra conversa.
+- Exclusão em lote trata IDs ausentes/expirados como já removidos e não permite excluir anexos de outra conversa. A idempotência concorrente está sendo endurecida na próxima revisão.
 - Testes adversariais adicionados para limites de JSON/CSV, BOM, newline, Unicode inválido, proveniência e exclusão.
 
 **Estado de evidência:** CI #740 verde no HEAD atual, com 282 testes em Python 3.10 e 3.12. Isso cobre os jobs existentes, não substitui E2E real, inspeção visual ou validação física. E2E e Zyphon permanecem NOT_RUN.

@@ -270,16 +270,37 @@ class AttachmentStore:
         return raw
 
     def delete(self, *, attachment_id: str, conversation_id: str) -> bool:
-        self.get_manifest(attachment_id=attachment_id, conversation_id=conversation_id)
+        conversation_id = validate_conversation_id(conversation_id)
         directory = self._directory(attachment_id)
         with _STORE_LOCK:
             try:
                 info = directory.lstat()
-                if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
-                    raise AttachmentStoreError("attachment_not_found")
-                shutil.rmtree(directory)
-            except AttachmentStoreError:
+            except FileNotFoundError:
+                return False
+            except OSError:
+                raise AttachmentStoreError("attachment_delete_failed") from None
+
+            if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                raise AttachmentStoreError("attachment_not_found")
+
+            try:
+                self.get_manifest(attachment_id=attachment_id, conversation_id=conversation_id)
+            except AttachmentStoreError as exc:
+                if exc.code == "attachment_expired":
+                    return False
+                if exc.code == "attachment_not_found":
+                    # Do not turn a foreign conversation's ID into a successful delete.
+                    # A second lstat distinguishes a genuinely concurrent disappearance.
+                    try:
+                        directory.lstat()
+                    except FileNotFoundError:
+                        return False
                 raise
+
+            try:
+                shutil.rmtree(directory)
+            except FileNotFoundError:
+                return False
             except OSError:
                 raise AttachmentStoreError("attachment_delete_failed") from None
         return True
