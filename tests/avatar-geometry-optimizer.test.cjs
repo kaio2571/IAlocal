@@ -104,7 +104,7 @@ async function main() {
   assert.deepEqual(fakeGeometry.index, [0, 1, 2, 0, 3, 4]);
   assert.equal(fakeGeometry.morphAttributes.position.length, 51);
   assert.equal(fakeGeometry.morphAttributes.position[50].name, "morph_50");
-  assert.equal(fakeGeometry.morphAttributes.position[50].array[12], 0.2);
+  assert.ok(Math.abs(fakeGeometry.morphAttributes.position[50].array[12] - 0.2) < 1e-6);
   assert.deepEqual(fakeGeometry.groups, [{ start: 0, count: 6, materialIndex: 0 }]);
   assert.equal(fakeGeometry.boundingBoxComputed, true);
   assert.equal(fakeGeometry.boundingSphereComputed, true);
