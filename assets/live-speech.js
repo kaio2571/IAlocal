@@ -62,6 +62,19 @@ function cancel(reason){if(stopped||failed||completed)return;stopped=true;metric
 for(const request of controllers){try{request.abort();}catch(_error){}}stopNodes();cleanupSignal();notifySpace();notifyDrain();emit({type:"cancelled",reason:reason||"cancelled"});}
 function fail(error){if(stopped||failed||completed)return;failed=true;metrics.state="failed";metrics.error=error&&error.message?String(error.message):"speech_generation_failed";queue=[];
 for(const request of controllers){try{request.abort();}catch(_error){}}stopNodes();cleanupSignal();notifySpace();notifyDrain();emit({type:"error",error:metrics.error});}
+function emitAudioEnvelope(samples,rate,startTime){
+if(typeof cfg.onAudioEnvelope!=="function"||!context)return;
+const frameSamples=Math.max(1,Math.round(rate*.02)),levels=[];
+for(let offset=0;offset<samples.length&&levels.length<5000;offset+=frameSamples){
+const end=Math.min(samples.length,offset+frameSamples);let energy=0;
+for(let i=offset;i<end;i++)energy+=samples[i]*samples[i];
+const rms=Math.sqrt(energy/Math.max(1,end-offset));
+levels.push(Math.max(0,Math.min(1,(rms-.008)*5)));
+}
+if(!levels.length)return;
+const leadMs=Math.max(0,(startTime-context.currentTime)*1000);
+try{cfg.onAudioEnvelope({scheduledAtMs:now()+leadMs,frameDurationMs:frameSamples/rate*1000,levels});}catch(_error){}
+}
 function schedule(event){
 const rate=Number(event.sample_rate_hz||0);if(!Number.isFinite(rate)||rate<8000||rate>96000)throw new Error("speech_audio_sample_rate_invalid");
 if(typeof event.samples_f32le!=="string")throw new Error("speech_audio_payload_invalid");
@@ -72,6 +85,7 @@ const buffer=context.createBuffer(1,count,rate);if(typeof buffer.copyToChannel==
 const source=context.createBufferSource();source.buffer=buffer;source.connect(context.destination);nodes.add(source);
 source.onended=()=>{nodes.delete(source);completeIfDrained();};
 const start=Math.max(nextTime,context.currentTime+0.025);source.start(start);nextTime=start+buffer.duration;metrics.audio_chunks++;
+emitAudioEnvelope(samples,rate,start);
 metrics.max_audio_ahead_ms=Math.max(metrics.max_audio_ahead_ms,Math.max(0,nextTime-context.currentTime)*1000);
 if(metrics.first_audio_ms===null){metrics.first_audio_ms=Math.max(0,now()-startedAt);metrics.state="speaking";emit({type:"first_audio"});}
 }
