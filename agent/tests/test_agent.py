@@ -581,6 +581,35 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(result["content"], "Ola mundo")
         self.assertEqual(result["eval_count"], 2)
 
+    def test_avatar_emotion_uses_one_bounded_structured_local_classification(self):
+        messages = [{"role": "user", "content": "Explique o resultado."}]
+        generated = {"emotion": "curiosity"}
+        with mock.patch.object(agent, "ollama_chat", return_value={
+            "content": json.dumps(generated)
+        }) as classify:
+            emotion = agent.ollama_avatar_emotion(
+                "qwen3.5:9b", messages, "A análise revela uma relação interessante."
+            )
+        self.assertEqual(emotion, "curiosity")
+        call = classify.call_args
+        self.assertEqual(call.args[0], "qwen3.5:9b")
+        self.assertEqual(call.kwargs["options"], {"temperature": 0, "num_predict": 48})
+        self.assertEqual(call.kwargs["timeout"], 20)
+        self.assertFalse(call.kwargs["think"])
+        self.assertEqual(call.kwargs["format_schema"]["properties"]["emotion"]["enum"],
+                         sorted(agent.AVATAR_EMOTIONS))
+        self.assertIn("A análise revela", call.args[1][-1]["content"])
+
+    def test_avatar_emotion_fails_closed_to_neutral_on_invalid_model_output(self):
+        for content in ("not-json", '{"emotion":"anger"}', '{"emotion":3}'):
+            with self.subTest(content=content), mock.patch.object(
+                agent, "ollama_chat", return_value={"content": content}
+            ):
+                self.assertEqual(
+                    agent.ollama_avatar_emotion("qwen3.5:9b", [], "Resposta"),
+                    "neutral",
+                )
+
     def test_chat_forwards_only_bounded_messages_to_ollama(self):
         class FakeResponse:
             def __enter__(self): return self
@@ -1582,6 +1611,54 @@ class HttpSecurityTests(unittest.TestCase):
                 "num_ctx": 8192,
                 "num_predict": agent.attachment_processor.OUTPUT_RESERVE_TOKENS,
             })
+
+    def test_chat_stream_emits_agent_selected_avatar_emotion_after_completion(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        messages = [
+            {"role": "system", "content": "Sistema do chat."},
+            {"role": "user", "content": "Explique uma descoberta."},
+        ]
+        payload = {"model": "qwen3.5:9b", "messages": messages, "avatar_control": True}
+
+        def fake_chat(model, chat_messages, **kwargs):
+            kwargs["on_chunk"]("Uma descoberta importante foi confirmada.", None)
+            return {"model": model, "content": "Uma descoberta importante foi confirmada."}
+
+        with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), \
+             mock.patch.object(agent, "ollama_avatar_emotion", return_value="surprise") as classify:
+            status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
+
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+        self.assertEqual(events[-2]["type"], "complete")
+        self.assertEqual(events[-1], {"type": "avatar_emotion", "emotion": "surprise"})
+        classify.assert_called_once_with(
+            "qwen3.5:9b", messages, "Uma descoberta importante foi confirmada."
+        )
+
+    def test_chat_stream_does_not_run_avatar_classification_unless_requested(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        payload = {
+            "model": "qwen3.5:9b",
+            "messages": [
+                {"role": "system", "content": "Sistema do chat."},
+                {"role": "user", "content": "Olá."},
+            ],
+        }
+
+        def fake_chat(model, messages, **kwargs):
+            kwargs["on_chunk"]("Olá.", None)
+            return {"model": model, "content": "Olá."}
+
+        with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), \
+             mock.patch.object(agent, "ollama_avatar_emotion") as classify:
+            status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
+
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+        self.assertEqual(events[-1]["type"], "complete")
+        self.assertFalse(any(event.get("type") == "avatar_emotion" for event in events))
+        classify.assert_not_called()
 
     def test_chat_stream_reports_internal_failure_type_and_logs_traceback(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
