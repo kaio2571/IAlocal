@@ -3,6 +3,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
 <title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=settings-persistence-v0.9.0">
+<link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.2.0">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 </head><body data-page="setup">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -43,6 +45,7 @@
 
 <nav class="settings-jump-nav" aria-label="Seções de configuração">
   <a href="#personalizationSettings"><span data-lucide="sliders-horizontal"></span> Básicas</a>
+  <a href="#avatarSettings"><span data-lucide="user-round"></span> Avatar facial</a>
   <a href="#environmentSettings"><span data-lucide="activity"></span> Ambiente</a>
   <a href="#performanceSettings"><span data-lucide="gauge"></span> Hardware</a>
   <a href="#maintenanceSettings"><span data-lucide="wrench"></span> Avançadas</a>
@@ -97,6 +100,53 @@
     <pre id="voiceTechnicalOutput">Aguardando diagnóstico do Agent local…</pre>
   </details>
 </section>
+  </div>
+</section>
+
+
+<section class="settings-section" id="avatarSettings" aria-labelledby="avatarSettingsTitle">
+  <div class="settings-section-heading">
+    <span class="settings-section-icon" data-lucide="user-round" aria-hidden="true"></span>
+    <div><span class="settings-section-kicker">ROSTO 3D / CONTROLE LOCAL</span><h2 id="avatarSettingsTitle">Avatar facial</h2><p>Extraia somente a cabeça, os olhos, a boca e os Morph Targets do MetaHuman V9. O laboratório original não é carregado no Chat.</p></div>
+  </div>
+  <div class="avatar-settings-layout">
+    <section class="panel settings-card avatar-preview-card">
+      <div class="settings-card-heading">
+        <div><span class="settings-card-index">PRÉVIA FACIAL</span><h3>Visualização 3D</h3></div>
+        <span class="status" id="avatarPreviewBadge">Modelo não importado</span>
+      </div>
+      <div class="avatar-preview-stage">
+        <canvas id="avatarPreviewCanvas" aria-label="Prévia 3D do rosto MetaHuman"></canvas>
+        <div id="avatarPreviewPlaceholder" class="avatar-preview-placeholder"><span data-lucide="scan-face"></span><strong>Seu avatar aparecerá aqui</strong><span>Importe o HTML MetaHuman V9 para extrair o rosto.</span></div>
+      </div>
+      <p id="avatarPreviewStatus" class="settings-voice-status" role="status" aria-live="polite">Aguardando arquivo MetaHuman V9.</p>
+      <div class="setup-actions avatar-import-actions">
+        <input id="avatarSourceInput" type="file" accept=".html,.htm,text/html" hidden>
+        <button id="avatarImportButton" class="primary" type="button"><span data-lucide="file-up"></span> Importar / extrair rosto</button>
+        <button id="avatarRemoveButton" type="button" disabled><span data-lucide="trash-2"></span> Remover ativo</button>
+      </div>
+      <p id="avatarAssetDetails" class="settings-footnote">O arquivo completo é processado localmente e descartado após a extração. Somente o GLB facial compacto e seus Morph Targets são mantidos no IndexedDB.</p>
+    </section>
+    <section class="panel settings-card avatar-controls-card">
+      <div class="settings-card-heading"><div><span class="settings-card-index">AJUSTES PERSISTENTES</span><h3>Comportamento no Chat</h3></div></div>
+      <label class="avatar-setting-check"><input id="avatarEnabled" type="checkbox" checked><span><strong>Ativar avatar flutuante</strong><small>Exibir o rosto compacto sobre o Chat.</small></span></label>
+      <label class="avatar-setting-check"><input id="avatarFollowCursor" type="checkbox" checked><span><strong>Acompanhar o cursor</strong><small>Deslocar o avatar suavemente e orientar o olhar.</small></span></label>
+      <label class="avatar-setting-check"><input id="avatarVoiceSync" type="checkbox" checked><span><strong>Sincronizar mandíbula com a voz</strong><small>Usar a amplitude dos blocos de áudio reais do Piper/Kokoro.</small></span></label>
+      <div class="avatar-setting-range"><div><label for="avatarScale">Escala no Chat</label><output id="avatarScaleValue">1,00×</output></div><input id="avatarScale" type="range" min="0.65" max="1.50" step="0.05" value="1"></div>
+      <div class="avatar-setting-range"><div><label for="avatarGazeSensitivity">Sensibilidade do olhar</label><output id="avatarGazeSensitivityValue">1,00×</output></div><input id="avatarGazeSensitivity" type="range" min="0.50" max="2.00" step="0.05" value="1"></div>
+      <div class="avatar-setting-range"><div><label for="avatarMouthGain">Intensidade da mandíbula</label><output id="avatarMouthGainValue">1,25×</output></div><input id="avatarMouthGain" type="range" min="0.50" max="2.00" step="0.05" value="1.25"></div>
+      <div class="avatar-setting-range"><div><label for="avatarFrameRate">Limite de renderização</label><output id="avatarFrameRateValue">30 FPS</output></div><input id="avatarFrameRate" type="range" min="15" max="60" step="5" value="30"></div>
+      <div class="avatar-expression-tests">
+        <span class="settings-card-index">TESTE DE EXPRESSÕES</span>
+        <div class="avatar-expression-buttons">
+          <button type="button" data-avatar-expression="neutral">Neutro</button>
+          <button type="button" data-avatar-expression="joy">Alegria</button>
+          <button type="button" data-avatar-expression="curious">Curiosidade</button>
+          <button type="button" data-avatar-expression="surprise">Surpresa</button>
+        </div>
+      </div>
+      <p class="settings-footnote">As configurações ficam neste navegador. O controle de voz usa o envelope do áudio já produzido; não ativa microfone, não envia áudio e não executa inferências adicionais por quadro.</p>
+    </section>
   </div>
 </section>
 
@@ -202,4 +252,5 @@
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/app.js?v=home-presentation-media-state-v1.0.1" defer></script>
+<script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.2.0"></script>
 </body></html>
