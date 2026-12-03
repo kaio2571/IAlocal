@@ -47,10 +47,10 @@ class MediaProcessorTests(unittest.TestCase):
     def test_pdf_digital_text_uses_page_locators_without_ocr(self):
         def fake_run(command, *, timeout, stdout=media.subprocess.PIPE, **kwargs):
             if command[0] == "pdfinfo":
-                return b"Pages:          1\nEncrypted:      no\n"
+                return media.subprocess.CompletedProcess(command, 0, b"Pages:          1\nEncrypted:      no\n", b"")
             if command[0] == "pdftotext":
                 stdout.write(b"Texto digital suficientemente longo para evitar OCR.\f")
-                return b""
+                return media.subprocess.CompletedProcess(command, 0, b"", b"")
             raise AssertionError(command)
         with mock.patch.object(media.subprocess, "run", side_effect=fake_run):
             text, details = media._extract_pdf(b"%PDF-1.7\nminimal")
@@ -60,7 +60,7 @@ class MediaProcessorTests(unittest.TestCase):
 
     def test_pdf_rejects_encrypted_document(self):
         def fake_run(command, *, timeout, stdout=media.subprocess.PIPE, **kwargs):
-            return b"Pages: 1\nEncrypted: yes\n"
+            return media.subprocess.CompletedProcess(command, 0, b"Pages: 1\nEncrypted: yes\n", b"")
         with mock.patch.object(media.subprocess, "run", side_effect=fake_run):
             with self.assertRaises(media.MediaExtractionError) as error:
                 media._extract_pdf(b"%PDF-1.7\nminimal")
@@ -80,13 +80,13 @@ class MediaProcessorTests(unittest.TestCase):
     def test_scanned_pdf_falls_back_to_local_ocr(self):
         def fake_run(command, *, timeout, stdout=media.subprocess.PIPE, **kwargs):
             if command[0] == "pdfinfo":
-                return b"Pages: 1\nEncrypted: no\n"
+                return media.subprocess.CompletedProcess(command, 0, b"Pages: 1\nEncrypted: no\n", b"")
             if command[0] == "pdftotext":
                 stdout.write(b"\f")
-                return b""
+                return media.subprocess.CompletedProcess(command, 0, b"", b"")
             if command[0] == "pdftoppm":
                 Path(command[-1] + ".png").write_bytes(b"fake png")
-                return b""
+                return media.subprocess.CompletedProcess(command, 0, b"", b"")
             raise AssertionError(command)
         with mock.patch.object(media.subprocess, "run", side_effect=fake_run), \
              mock.patch.object(media, "_tesseract", return_value="Texto OCR da página"):
