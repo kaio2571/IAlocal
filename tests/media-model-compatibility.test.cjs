@@ -40,7 +40,7 @@ assert.match(app, /downloadId:"flux-1-dev"/);
 assert.match(store, /mediaDownloadToken/);
 assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
-assert.match(store, /compat-engine-0.1.0/);
+assert.match(store, /compat-engine-0.1.1/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
 assert.match(agent, /\/v1\/models\/media\/cancel/);
@@ -151,8 +151,11 @@ const exhaustedGpu = compatibility.normalizeHardware({
   memory: { total_bytes: 32 * gib, available_bytes: 24 * gib },
   gpus: [{ name: "GPU sem VRAM livre", vendor: "NVIDIA", vram_bytes: 8 * gib, vram_free_bytes: 0 }]
 });
-assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 6, cpuFallback: false }, exhaustedGpu).fit, "red",
-  "zero free VRAM must not fall back to total VRAM");
+const exhaustedGpuFit = compatibility.evaluateModelFit({ vramGb: 2, ramGb: 6, cpuFallback: false }, exhaustedGpu);
+assert.equal(exhaustedGpuFit.fit, "green",
+  "temporary VRAM occupancy must not turn sufficient installed capacity into incompatibility");
+assert.equal(exhaustedGpuFit.resourcePressure.vram, true,
+  "current VRAM pressure must remain visible independently from physical fit");
 
 assert.equal(compatibility.FIT_LABELS.green, "Compatível · estimativa");
 assert.equal(compatibility.FIT_LABELS.unknown, "Não verificado");
@@ -173,7 +176,61 @@ const ampleHost = compatibility.normalizeHardware({
   memory: { total_bytes: 64 * gib, available_bytes: 52 * gib },
   gpus: [{ name: "Large GPU", vendor: "NVIDIA", vram_bytes: 24 * gib }]
 });
+
 assert.equal(compatibility.evaluateModelFit({vramGb:16,ramGb:22,cpuFallback:false},ampleHost).fit,"green");
+
+// Regression: DeepSeek-R1 8B fits the user's 15 GiB RAM / 8 GiB RX 5700 XT
+// capacity profile even when the current snapshot reports the model/GPU as occupied.
+const modelCatalogStart = app.indexOf("const MODEL_STORE_CATALOG=[");
+const modelCatalogEnd = app.indexOf("\n];", modelCatalogStart);
+assert.ok(modelCatalogStart >= 0 && modelCatalogEnd > modelCatalogStart, "Ollama model store catalog must exist");
+const modelCatalog = new Function(
+  app.slice(modelCatalogStart, modelCatalogEnd + 3).replace("const MODEL_STORE_CATALOG=", "return ")
+)();
+const deepseekR1 = modelCatalog.find(item => item.name === "deepseek-r1:8b");
+assert.ok(deepseekR1, "DeepSeek-R1 8B must exist in the Ollama catalog");
+assert.deepEqual(
+  {ramGb:deepseekR1.requirements.ramGb,vramGb:deepseekR1.requirements.vramGb,cpuFallback:deepseekR1.requirements.cpuFallback},
+  {ramGb:11,vramGb:5.5,cpuFallback:true}
+);
+const deepseekHost = compatibility.normalizeHardware({
+  memory:{total_bytes:15*gib,available_bytes:7*gib},
+  gpus:[{name:"Radeon RX 5700 XT",vendor:"AMD",vram_bytes:8*gib,
+    vram_used_bytes:8*gib,vram_free_bytes:0}]
+});
+const deepseekFit = compatibility.evaluateModelFit(deepseekR1.requirements,deepseekHost);
+assert.equal(deepseekFit.fit,"green",
+  "15 GiB RAM and 8 GiB VRAM physical capacity must not be red because the live snapshot is occupied");
+assert.equal(deepseekFit.executionMode,"GPU");
+assert.ok(deepseekFit.usableRamGb >= 11);
+assert.ok(deepseekFit.usableVramGb >= 5.5);
+assert.deepEqual(deepseekFit.resourcePressure,{ram:true,vram:true});
+
+// A fully occupied RAM snapshot still has a known physical capacity. Free memory
+// must affect the pressure indicator, not erase the hardware profile.
+const saturatedRamHost = compatibility.normalizeHardware({
+  memory:{total_bytes:15*gib,available_bytes:0},
+  gpus:[{name:"Radeon RX 5700 XT",vendor:"AMD",vram_bytes:8*gib,
+    vram_used_bytes:8*gib,vram_free_bytes:0}]
+});
+assert.equal(saturatedRamHost.detected,true,
+  "zero free RAM must not make physically detected hardware unknown");
+const saturatedRamFit = compatibility.evaluateModelFit(deepseekR1.requirements,saturatedRamHost);
+assert.equal(saturatedRamFit.fit,"green",
+  "installed capacity remains compatible when the live RAM snapshot is exhausted");
+assert.equal(saturatedRamFit.resourcePressure.ram,true,
+  "zero free RAM must remain visible as current resource pressure");
+
+assert.match(deepseekFit.reason,/concorrência momentânea/);
+
+// Hard capacity limits still prevent false positives.
+const insufficientPhysicalRam = compatibility.normalizeHardware({
+  memory:{total_bytes:8*gib,available_bytes:6*gib},
+  gpus:[{name:"Radeon RX 5700 XT",vendor:"AMD",vram_bytes:8*gib}]
+});
+assert.equal(compatibility.evaluateModelFit(deepseekR1.requirements,insufficientPhysicalRam).fit,"red",
+  "insufficient installed RAM capacity must remain incompatible");
+
 
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
