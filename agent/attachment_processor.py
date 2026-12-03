@@ -235,6 +235,22 @@ def _prepare_deep_inspection_context(
             })
             continue
 
+        if extension in {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}:
+            if size_bytes > 16 * 1024 * 1024:
+                raise AttachmentProcessingError("attachment_document_too_large_for_safe_extraction")
+            try:
+                raw = store.read_source(attachment_id=attachment_id, conversation_id=conversation_id)
+                text, processor = _extract_text(filename, raw)
+            except attachment_store.AttachmentStoreError as exc:
+                raise AttachmentProcessingError(exc.code) from None
+            documents.append({
+                "attachment_id": attachment_id, "filename": filename,
+                "sha256": manifest["sha256"], "processor": processor,
+                "source_bytes": len(raw), "coverage": "full",
+                "content": text, "segments": [],
+            })
+            continue
+
         # JSON and CSV have additional whole-document structural validators. Until their
         # streaming validators are implemented, do not index a large structured file
         # while bypassing those existing safety/complexity contracts.
