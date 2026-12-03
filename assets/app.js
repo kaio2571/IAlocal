@@ -4224,10 +4224,52 @@ function renderOllamaPullProgress(event,update){
   }
 }
 
+function setupStoreDownloadOverlay(){
+  const center=$("storeDownloadCenter"),toggle=$("storeDownloadToggle");
+  if(!center||!toggle||center.dataset.overlayBound==="true")return;
+  center.dataset.overlayBound="true";
+  let hovered=false,focused=false,pinned=false,hoverSuppressed=false;
+  function sync(){
+    const expanded=hovered||focused||pinned;
+    center.classList.toggle("is-expanded",expanded);
+    document.body.classList.toggle("download-center-expanded",expanded);
+    toggle.setAttribute("aria-expanded",String(expanded));
+    toggle.setAttribute("aria-label",expanded?"Recolher painel de downloads":"Expandir painel de downloads");
+  }
+  center.addEventListener("pointerenter",event=>{
+    if(event.pointerType==="touch"||hoverSuppressed)return;
+    hovered=true;sync();
+  });
+  center.addEventListener("pointerleave",()=>{
+    hovered=false;hoverSuppressed=false;sync();
+  });
+  center.addEventListener("focusin",()=>{focused=true;sync();});
+  center.addEventListener("focusout",event=>{
+    if(event.relatedTarget&&center.contains(event.relatedTarget))return;
+    focused=false;sync();
+  });
+  toggle.addEventListener("click",()=>{
+    if(pinned){
+      pinned=false;hovered=false;focused=false;hoverSuppressed=true;
+      toggle.blur();
+    }else{
+      pinned=true;hoverSuppressed=false;
+    }
+    sync();
+  });
+  center.addEventListener("keydown",event=>{
+    if(event.key!=="Escape")return;
+    event.preventDefault();
+    pinned=false;hovered=false;focused=false;hoverSuppressed=true;
+    toggle.blur();sync();
+  });
+}
+
 function setupModelStore(){
   const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName"),customAccordion=$("modelStoreCustomAccordion");
   const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),progressPercent=$("modelPullPercent"),progressTrack=$("modelPullTrack"),downloadCenter=$("storeDownloadCenter"),refresh=$("modelStoreRefresh"),cancelPull=$("modelPullCancel");
   if(!list||!customForm)return;
+  setupStoreDownloadOverlay();
   let installed=new Set(),pulling=false,controller=null,pullSupported=false,ollamaOnline=false;
   function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
   function updateProgress(label,percent=null){
