@@ -129,3 +129,64 @@ export function buildMorphSafeIndex(attributes, morphAttributes = {}) {
     morphTargetAssignmentCount: morphEntries.length
   };
 }
+
+function compactedAttribute(source, uniqueSourceIndices) {
+  const itemSize = source.itemSize;
+  const compactArray = new source.array.constructor(uniqueSourceIndices.length * itemSize);
+  for (let compactIndex = 0; compactIndex < uniqueSourceIndices.length; compactIndex += 1) {
+    const sourceOffset = uniqueSourceIndices[compactIndex] * itemSize;
+    compactArray.set(
+      source.array.subarray(sourceOffset, sourceOffset + itemSize),
+      compactIndex * itemSize
+    );
+  }
+  const result = new source.constructor(compactArray, itemSize, source.normalized);
+  result.name = source.name || '';
+  if (source.usage !== undefined && typeof result.setUsage === 'function') {
+    result.setUsage(source.usage);
+  }
+  if (source.gpuType !== undefined) result.gpuType = source.gpuType;
+  return result;
+}
+
+/**
+ * Compact a non-indexed BufferGeometry in place, including every morph target.
+ * Geometry groups and draw ranges remain valid because index length still
+ * equals the original triangle-corner count.
+ */
+export function compactMorphSafeGeometry(geometry) {
+  const position = geometry && geometry.getAttribute && geometry.getAttribute('position');
+  if (!geometry || !position) throw new Error('avatar_face_geometry_position_missing');
+  const existingAssignments = Object.values(geometry.morphAttributes || {}).reduce(
+    (sum, targets) => sum + targets.length, 0
+  );
+  if (geometry.index) {
+    return {
+      before: position.count,
+      after: position.count,
+      assignments: existingAssignments,
+      alreadyIndexed: true
+    };
+  }
+
+  const morphAttributes = geometry.morphAttributes || {};
+  const indexed = buildMorphSafeIndex(geometry.attributes, morphAttributes);
+  for (const [name, attribute] of Object.entries(geometry.attributes)) {
+    geometry.setAttribute(name, compactedAttribute(attribute, indexed.uniqueSourceIndices));
+  }
+  for (const [name, targets] of Object.entries(morphAttributes)) {
+    geometry.morphAttributes[name] = targets.map(target =>
+      compactedAttribute(target, indexed.uniqueSourceIndices)
+    );
+  }
+  geometry.setIndex(indexed.indices);
+  if (typeof geometry.computeBoundingBox === 'function') geometry.computeBoundingBox();
+  if (typeof geometry.computeBoundingSphere === 'function') geometry.computeBoundingSphere();
+
+  return {
+    before: indexed.originalVertexCount,
+    after: indexed.compactedVertexCount,
+    assignments: indexed.morphTargetAssignmentCount,
+    alreadyIndexed: false
+  };
+}
