@@ -25,7 +25,21 @@
 </div>
 
 <div id="setupNotice" class="page-status settings-global-status" role="status" aria-live="polite">Verificando os componentes locais…</div>
-<p id="settingsPersistenceStatus" class="setup-note settings-persistence-status" role="status" aria-live="polite">Conectando ao IAlocal Agent para carregar as preferências salvas no computador…</p>
+<section id="settingsPersistenceCard" class="settings-persistence-card" data-state="loading" role="status" aria-live="polite" aria-label="Persistência das configurações locais">
+  <div class="settings-persistence-main">
+    <span class="settings-persistence-icon" data-lucide="hard-drive" aria-hidden="true"></span>
+    <div class="settings-persistence-copy">
+      <strong id="settingsPersistenceTitle">Carregando configurações locais</strong>
+      <span id="settingsPersistenceStatus">Consultando o IAlocal Agent e o arquivo de preferências deste computador…</span>
+    </div>
+  </div>
+  <div class="settings-persistence-storage">
+    <code id="settingsPersistencePath" hidden>Consultando armazenamento local…</code>
+    <button id="settingsPersistenceCopy" class="settings-persistence-copy-button" type="button" hidden>
+      <span data-lucide="copy" aria-hidden="true"></span> Copiar caminho
+    </button>
+  </div>
+</section>
 
 <nav class="settings-jump-nav" aria-label="Seções de configuração">
   <a href="#personalizationSettings"><span data-lucide="sliders-horizontal"></span> Básicas</a>
