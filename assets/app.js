@@ -3109,6 +3109,14 @@ function setupChat(){
             unsafe_attachment_index:"O caminho do índice do anexo não passou na validação de segurança.",
             attachment_invalid_encoding:"O anexo contém bytes que não formam UTF-8 válido.",
             attachment_binary_content_not_supported:"Este fluxo de inspeção aceita somente arquivos textuais UTF-8.",
+            attachment_processor_dependency_missing:"Este formato requer Poppler e/ou Tesseract instalados localmente. Consulte a documentação de processamento de arquivos.",
+            attachment_processing_timeout:"O processamento excedeu o tempo limite de segurança. Tente um arquivo menor ou menos páginas.",
+            attachment_media_parse_failed:"Não foi possível interpretar o arquivo. Verifique se ele está íntegro e não está protegido.",
+            attachment_pdf_encrypted:"PDF protegido por senha não é aceito para extração.",
+            attachment_pdf_page_limit:"O PDF excede o limite de páginas suportado pelo processador local.",
+            attachment_pdf_no_text:"Não foi possível extrair texto deste PDF. Verifique a qualidade do scan e os idiomas OCR instalados.",
+            attachment_ocr_no_text:"O OCR local não identificou texto legível nesta imagem.",
+            attachment_invalid_media_signature:"A assinatura do arquivo não corresponde à extensão informada.",
             attachment_processor_not_supported:"O formato do anexo ainda não possui um processador compatível.",
             attachments_not_supported_for_file_generation:"A geração estruturada ainda não aceita anexos como entrada."
           };
