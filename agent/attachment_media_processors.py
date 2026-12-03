@@ -159,7 +159,7 @@ def _extract_pdf(raw: bytes) -> tuple[str, dict[str, Any]]:
         page_count = int(pages_match.group(1))
         if page_count < 1 or page_count > MAX_PDF_PAGES:
             raise MediaExtractionError("attachment_pdf_page_limit")
-        if re.search(r"^Encrypted:\\s+yes", info, re.MULTILINE | re.IGNORECASE):
+        if re.search(r"^Encrypted:\s+yes", info, re.MULTILINE | re.IGNORECASE):
             raise MediaExtractionError("attachment_pdf_encrypted")
         output_path = Path(directory) / "text.txt"
         try:
