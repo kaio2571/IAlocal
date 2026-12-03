@@ -40,7 +40,7 @@ def _run(command: list[str], *, timeout: int, stdout: Any = subprocess.PIPE) -> 
         result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=stdout,
                                 stderr=subprocess.PIPE, timeout=timeout, check=False,
                                 shell=False, close_fds=True,
-                                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8"})
+                                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "OMP_THREAD_LIMIT": "2"})
     except FileNotFoundError:
         raise MediaExtractionError("attachment_processor_dependency_missing") from None
     except subprocess.TimeoutExpired:
@@ -107,7 +107,7 @@ def _extract_pptx(raw: bytes) -> tuple[str, dict[str, Any]]:
 
 
 def _tesseract(image_path: str) -> str:
-    output = _run(["tesseract", image_path, "stdout", "-l", "por+eng", "--psm", "3"],
+    output = _run(["tesseract", image_path, "stdout", "-l", "por+eng", "--psm", "3", "--dpi", str(OCR_DPI)],
                   timeout=MAX_OCR_SECONDS)
     if len(output) > MAX_PAGE_TEXT_BYTES:
         raise MediaExtractionError("attachment_extracted_text_limit")
@@ -174,7 +174,7 @@ def _extract_pdf(raw: bytes) -> tuple[str, dict[str, Any]]:
             if len(page_text.strip()) < MIN_PAGE_TEXT_CHARS:
                 prefix = str(Path(directory) / ("page-" + str(page_number)))
                 _run(["pdftoppm", "-f", str(page_number), "-l", str(page_number), "-singlefile",
-                      "-r", str(OCR_DPI), "-png", str(source), prefix], timeout=MAX_OCR_SECONDS)
+                      "-scale-to", "2400", "-png", str(source), prefix], timeout=MAX_OCR_SECONDS)
                 image_path = prefix + ".png"
                 if not os.path.isfile(image_path) or os.path.getsize(image_path) > 24 * 1024 * 1024:
                     raise MediaExtractionError("attachment_pdf_render_limit")
