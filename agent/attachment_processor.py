@@ -15,7 +15,7 @@ import attachment_media_processors
 DEFAULT_CONTEXT_WINDOW_TOKENS = 4096
 MAX_CONTEXT_WINDOW_TOKENS = 16384
 CONTEXT_WINDOW_TOKENS = DEFAULT_CONTEXT_WINDOW_TOKENS
-OUTPUT_RESERVE_TOKENS = 768
+OUTPUT_RESERVE_TOKENS = 2048
 INSTRUCTION_MARGIN_TOKENS = 256
 TOKEN_ESTIMATOR_ID = "utf8_bytes_x_2_over_3_v1"
 # Files below this threshold still receive deterministic format/complexity validation
