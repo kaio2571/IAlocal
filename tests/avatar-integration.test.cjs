@@ -39,9 +39,14 @@ assert.match(renderer, /for \(const texture of textures\) texture\.dispose\(\)/)
 assert.match(store, /face-glb-v1/);
 assert.match(store, /removeLegacySource/);
 assert.match(settingsModule, /extractFaceFromHtml/);
+assert.match(settingsModule, /import\(['"]\.\/avatar-renderer\.mjs['"]\)/);
+assert.match(settingsModule, /import\(['"]\.\/avatar-extractor\.mjs['"]\)/);
+assert.doesNotMatch(settingsModule, /^import .*avatar-renderer\.mjs/m);
 assert.match(settingsModule, /avatarPreviewCanvas/);
 assert.match(settingsModule, /avatarFrameRate/);
 assert.match(chatModule, /AvatarRenderer/);
+assert.match(chatModule, /await import\(['"]\.\/avatar-renderer\.mjs['"]\)/);
+assert.doesNotMatch(chatModule, /^import .*avatar-renderer\.mjs/m);
 assert.match(chatModule, /watchAgentStream/);
 assert.match(chatModule, /avatar_pose/);
 assert.match(chatModule, /queueAudioEnvelope/);
