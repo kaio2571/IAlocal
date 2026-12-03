@@ -45,24 +45,21 @@ async function main() {
     }
   };
   const morphAttributes = {
-    position: [{
-      count: 6,
-      itemSize: 3,
-      array: new Float32Array([
-        0, 0, 0,
-        0.1, 0, 0,
-        0, 0.2, 0,
-        0, 0, 0,
-        0, 0, 0,
-        0.2, 0, 0
-      ])
-    }]
+    position: Array.from({ length: 51 }, (_, targetIndex) => {
+      const values = new Float32Array(18);
+      if (targetIndex === 0) {
+        values.set([0, 0, 0, 0.1, 0, 0, 0, 0.2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      }
+      // The final target differs only on vertex 5. It must not be merged
+      // with vertex 0 even though position, normal and UV are identical.
+      if (targetIndex === 50) values[15] = 0.2;
+      return { count: 6, itemSize: 3, array: values };
+    })
   };
-
   const result = buildMorphSafeIndex(attributes, morphAttributes);
   assert.equal(result.originalVertexCount, 6);
   assert.equal(result.compactedVertexCount, 5);
-  assert.equal(result.morphTargetAssignmentCount, 1);
+  assert.equal(result.morphTargetAssignmentCount, 51);
   assert.deepEqual(result.indices, [0, 1, 2, 0, 3, 4]);
   assert.deepEqual(result.uniqueSourceIndices, [0, 1, 2, 4, 5]);
 
