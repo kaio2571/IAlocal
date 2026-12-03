@@ -31,8 +31,8 @@ assert.ok(renderStart >= 0 && renderEnd > renderStart, "data-lucide renderer mus
 const renderIcons = new Function("document","lucideSvg",
   app.slice(renderStart, renderEnd) + "; return renderNavigationIcons;") (iconDocument, iconApi.lucideSvg);
 renderIcons();
-assert.match(downloadIconNode.innerHTML, /^<svg[\s\S]*<\/svg>$/,
-  "data-lucide=download must render a complete SVG rather than an empty dock");
+assert.equal(downloadIconNode.innerHTML, iconApi.lucideSvg("download", "lucide-icon"),
+  "data-lucide=download must render the registered SVG through the shared renderer");
 
 
 const start = app.indexOf("function mediaDownloadProgressModel(data={}){");
