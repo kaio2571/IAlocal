@@ -100,6 +100,8 @@ def _extract_pptx(raw: bytes) -> tuple[str, dict[str, Any]]:
                 raise MediaExtractionError("attachment_extracted_text_limit")
             return text, {"format": "pptx", "slides": len(ordered), "shapes": shapes,
                           "coverage": "complete", "excluded": ["speaker_notes", "images", "charts", "embedded_objects"]}
+    except MediaExtractionError:
+        raise
     except office.DocumentExtractionError as exc:
         raise MediaExtractionError(exc.code) from None
     except (KeyError, ValueError, ET.ParseError, RecursionError):
