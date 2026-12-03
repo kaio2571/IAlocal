@@ -74,14 +74,16 @@ assert.match(js, /setupStoreDownloadOverlay\(\);/,
   "download overlay controller must be wired to the Store page");
 assert.match(css, /\.store-download-center\s*\{[^}]*inset-block-end:/s,
   "download center must stay at the bottom edge, respecting safe-area insets");
-assert.match(css, /backdrop-filter:\s*blur\(20px\)/,
+assert.match(css, /backdrop-filter:\s*blur\(22px\)/,
   "download center must use glassmorphism blur");
 assert.match(css, /\.store-download-center\[hidden\]\s*\{display:none!important\}/,
   "inactive download center must remain hidden");
-assert.match(css, /@media\(max-width:780px\)[\s\S]*?\.store-download-center\s*\{[\s\S]*?width:calc\(100vw - 24px\)/,
+assert.match(css, /@media\(max-width:780px\)[\s\S]*?\.store-download-center\s*\{[\s\S]*?width:calc\(100vw - 28px\)/,
   "overlay must expand to a usable width on narrow viewports");
-assert.match(store, /app\.css\?v=download-glass-overlay-0\.1\.0/,
+assert.match(store, /app\.css\?v=download-hover-panel-0\.1\.0/,
   "Store must request the updated stylesheet instead of a cached version");
+assert.match(store, /app\\.js\\?v=download-hover-panel-0\\.1\\.0/,
+  "Store must request the updated interaction script instead of a cached version");
 
 class FakeClassList {
   constructor(){this.values=new Set();}
@@ -101,7 +103,7 @@ const documentMock={body};
 const elements={storeDownloadCenter:center,storeDownloadToggle:toggle};
 const setupOverlay=new Function("$","document",app.slice(
   app.indexOf("function setupStoreDownloadOverlay(){"),
-  app.indexOf("\\nfunction setupModelStore(){",app.indexOf("function setupStoreDownloadOverlay(){"))
+  app.indexOf("\nfunction setupModelStore(){",app.indexOf("function setupStoreDownloadOverlay(){"))
 )+"; return setupStoreDownloadOverlay;") (id=>elements[id]||null,documentMock);
 setupOverlay();
 assert.equal(toggle.attributes["aria-expanded"],"false");
