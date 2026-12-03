@@ -46,6 +46,36 @@ async function main() {
   renamedFace.meshes[3].name = "unrelated_mesh";
   assert.equal(await isValidGlbContainer(makeGlb(renamedFace)), false, "unrelated four-mesh model should be rejected");
 
+  // Three.js GLTFExporter stores names on nodes, with node.mesh indices;
+  // mesh.name is optional and is omitted by its exporter implementation.
+  const threeExporterDocument = {
+    ...facialDocument(),
+    meshes: facialDocument().meshes.map(({ primitives }) => ({ primitives })),
+    nodes: ["head_lod0_ORIGINAL", "eyeLeft_ORIGINAL", "eyeRight_ORIGINAL", "teeth_ORIGINAL"]
+      .map((name, mesh) => ({ name, mesh }))
+  };
+  assert.equal(
+    await isValidGlbContainer(makeGlb(threeExporterDocument)),
+    true,
+    "Three.js GLTFExporter node.name -> node.mesh GLB should be accepted"
+  );
+
+  const renamedExporterNode = structuredClone(threeExporterDocument);
+  renamedExporterNode.nodes[3].name = "unrelated_mesh";
+  assert.equal(
+    await isValidGlbContainer(makeGlb(renamedExporterNode)),
+    false,
+    "GLB missing the original teeth node name should be rejected"
+  );
+
+  const duplicatedExporterNode = structuredClone(threeExporterDocument);
+  duplicatedExporterNode.nodes[3].name = "head_lod0_ORIGINAL";
+  assert.equal(
+    await isValidGlbContainer(makeGlb(duplicatedExporterNode)),
+    false,
+    "duplicate face node names must be rejected"
+  );
+
   const wrongVersion = facialDocument();
   wrongVersion.asset.version = "1.0";
   assert.equal(await isValidGlbContainer(makeGlb(wrongVersion)), false, "non-GLB 2.0 model should be rejected");
