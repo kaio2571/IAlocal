@@ -48,6 +48,14 @@ export function buildMorphSafeIndex(attributes, morphAttributes = {}) {
       morphEntries.push(attribute);
     }
   }
+  // Reject invalid deltas even when a vertex has no duplicate candidate.
+  for (const attribute of morphEntries) {
+    for (let index = 0; index < attribute.count * attribute.itemSize; index += 1) {
+      if (!Number.isFinite(attribute.array[index])) {
+        throw new Error('avatar_geometry_morph_non_finite');
+      }
+    }
+  }
 
   const buckets = new Map();
   const uniqueSourceIndices = [];
