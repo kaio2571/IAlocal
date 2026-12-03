@@ -53,6 +53,14 @@ async function main() {
   assert.deepEqual(invalid.unknownChannels, ["invented"]);
   assert.deepEqual(invalid.invalidValues, ["mouthsmileleft"]);
 
+  const speechFailurePose = composeAvatarFacePose({
+    generationState: "idle",
+    speechState: "error",
+    availableChannels: available
+  });
+  assert.equal(speechFailurePose.browinnerup, 0.38, "speech errors should resolve to the explicit error face state");
+  assert.equal(speechFailurePose.mouthfrownleft, 0.24);
+
   const withoutVoiceSync = composeAvatarFacePose({
     generationState: "idle",
     speechState: "speaking",
