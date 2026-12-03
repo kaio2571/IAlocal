@@ -194,9 +194,9 @@ assert.deepEqual(
   {ramGb:11,vramGb:5.5,cpuFallback:true}
 );
 const deepseekHost = compatibility.normalizeHardware({
-  memory:{total_bytes:15*compatibilityTestGib,available_bytes:7*compatibilityTestGib},
-  gpus:[{name:"Radeon RX 5700 XT",vendor:"AMD",vram_bytes:8*compatibilityTestGib,
-    vram_used_bytes:8*compatibilityTestGib,vram_free_bytes:0}]
+  memory:{total_bytes:15*gib,available_bytes:7*gib},
+  gpus:[{name:"Radeon RX 5700 XT",vendor:"AMD",vram_bytes:8*gib,
+    vram_used_bytes:8*gib,vram_free_bytes:0}]
 });
 const deepseekFit = compatibility.evaluateModelFit(deepseekR1.requirements,deepseekHost);
 assert.equal(deepseekFit.fit,"green",
@@ -209,8 +209,8 @@ assert.match(deepseekFit.reason,/concorrência momentânea/);
 
 // Hard capacity limits still prevent false positives.
 const insufficientPhysicalRam = compatibility.normalizeHardware({
-  memory:{total_bytes:8*compatibilityTestGib,available_bytes:6*compatibilityTestGib},
-  gpus:[{name:"Radeon RX 5700 XT",vendor:"AMD",vram_bytes:8*compatibilityTestGib}]
+  memory:{total_bytes:8*gib,available_bytes:6*gib},
+  gpus:[{name:"Radeon RX 5700 XT",vendor:"AMD",vram_bytes:8*gib}]
 });
 assert.equal(compatibility.evaluateModelFit(deepseekR1.requirements,insufficientPhysicalRam).fit,"red",
   "insufficient installed RAM capacity must remain incompatible");
