@@ -1,29 +1,53 @@
-# Avatar flutuante no Chat — IAlocal
+# Avatar facial compacto — IAlocal
 
-## Escopo
+## Objetivo
 
-Esta entrega integra somente o avatar MetaHuman ao Chat. Não instala nem substitui o runtime TTS atual.
+Substituir a integração anterior baseada em iframe pelo renderizador WebGL do rosto MetaHuman V9. Somente a cabeça, os dois olhos, os dentes, os materiais faciais e os Morph Targets são extraídos do FBX incorporado.
 
-## Comportamento
+## Extração e armazenamento
 
-- O usuário importa manualmente um arquivo HTML do MetaHuman V9.
-- O arquivo permanece no IndexedDB do perfil do navegador; não é enviado ao Agent nem ao Git.
-- O avatar é renderizado em um iframe sandboxed com `allow-scripts`, sem `allow-same-origin`.
-- Como o HTML importado pode conter JavaScript e dependências CDN, a importação exige confiança explícita na origem do arquivo; o iframe não recebe acesso same-origin ao Chat, mas scripts importados ainda podem fazer requisições de rede.
-- O painel permite acompanhar o cursor, fixar a posição, recarregar, ocultar e remover o avatar.
-- O script observa uma cópia do stream NDJSON de `/v1/chat/stream`; não consome o stream usado pelo chat.
-- Expressões textuais e movimentos de olhar são heurísticos. A abertura da mandíbula pode receber o evento local `ialocal-avatar-jaw`, mas esta PR não declara sincronização labial de áudio.
+- O usuário importa o HTML V9 em Configurações → Avatar facial.
+- O processo lê apenas o bloco fbx-payload e os mapas faciais incorporados. Não executa scripts do HTML importado.
+- O extrator mantém as malhas head_lod0_ORIGINAL, eyeLeft_ORIGINAL, eyeRight_ORIGINAL e teeth_ORIGINAL, além dos ancestrais estruturais indispensáveis.
+- Os mapas de pele, íris, dentes e tecido oral são convertidos em texturas compatíveis com o GLB.
+- O ativo facial é exportado como GLB e salvo no IndexedDB local. O HTML original não é mantido após a extração; a chave legada metahuman-v9, se existir, é apagada.
+- O Chat carrega somente o GLB compacto, nunca o laboratório ou os painéis de edição do HTML V9.
 
-## Segurança e limitações
+## Renderização e interação
 
-- Importe somente HTML em que você confia. Scripts do documento importado executam dentro do iframe e não recebem acesso same-origin ao Chat.
-- O iframe não recebe permissões de câmera, microfone ou formulários.
-- O renderizador original pode depender de recursos de terceiros, incluindo Three.js via CDN. A disponibilidade desses recursos depende da rede e do navegador.
-- A integração não incorpora o HTML/FBX original ao repositório e não envia a imagem/arquivo para servidores.
-- A CI valida sintaxe e contratos estáticos. Renderização WebGL, fluidez e comportamento real no navegador continuam sendo gates de E2E no host.
+- Canvas WebGL com fundo alfa, iluminação facial e orçamento de renderização ajustável.
+- O avatar flutua sobre a interface e acompanha o cursor; os olhos também acompanham a posição do ponteiro.
+- Configurações persistentes: ativação, acompanhamento do cursor, escala, sensibilidade do olhar, ganho da mandíbula e limite de FPS.
+- O preview 3D maior e os testes de expressão ficam em Configurações.
+
+## Voz e Agent
+
+- O TTS atual (Piper/Kokoro) continua sendo o único produtor de áudio.
+- O pipeline de fala já recebe amostras PCM float32. A sessão calcula envelopes RMS em janelas de 20 ms e informa o instante de reprodução previsto ao avatar.
+- O renderizador usa esse envelope para modular jawOpen e mouthFunnel. Nenhum microfone é ativado, nenhum áudio é transmitido e não há inferência adicional por quadro.
+- O envelope de amplitude não equivale a sincronização fonética por visemas. Para articulação fonética precisa, o TTS precisaria fornecer alinhamento de fonemas ou visemas com timestamps.
+- O avatar acompanha os estados reais do stream do Agent (thinking, delta, metrics e error). O bridge também aceita eventos estruturados avatar_pose e avatar_emotion, com canais validados contra os Morph Targets existentes. O endpoint atual não emite emoções semânticas por padrão; esse contrato permite integrar essa capacidade no Agent sem heurísticas textuais no renderizador.
+
+## Segurança e privacidade
+
+- O HTML importado é tratado como dados: somente o FBX Base64 e mapas de imagem declarados são extraídos.
+- Não há iframe, execução dos scripts do laboratório, acesso à câmera ou captura do microfone.
+- O arquivo-fonte não é enviado ao Agent, GitHub ou serviço externo.
+- O GLB e as preferências são armazenados no IndexedDB deste navegador.
 
 ## Validação
 
-- `node --check assets/avatar/avatar-integration.js`
-- `node tests/avatar-integration.test.cjs`
-- Inspeção visual no navegador desktop e mobile.
+CI:
+- node --check assets/avatar/avatar-store.mjs
+- node --check assets/avatar/avatar-extractor.mjs
+- node --check assets/avatar/avatar-renderer.mjs
+- node --check assets/avatar/avatar-settings.mjs
+- node --check assets/avatar/avatar-chat.mjs
+- node tests/avatar-integration.test.cjs
+- node tests/live-speech.test.cjs
+
+Ainda exigem validação visual no navegador e no Zyphon: fidelidade final dos materiais exportados, estabilidade do contexto WebGL, enquadramento desktop/mobile, carga de GPU/CPU e sincronismo perceptual do áudio no hardware real.
+
+## Licença
+
+Código de integração distribuído sob GPL-3.0-or-later. A licença do projeto não concede licença adicional sobre marcas, modelos, checkpoints ou ativos de terceiros.
