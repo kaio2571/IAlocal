@@ -3504,8 +3504,12 @@ class AgentHandler(BaseHTTPRequestHandler):
             is_files = route == "/v1/chat/files/stream"
             think = payload.get("think", False)
             emit_invalid = not isinstance(think, bool)
+            avatar_control = payload.get("avatar_control", False) if not is_files else False
+            emit_invalid_avatar_control = not isinstance(avatar_control, bool)
             if emit_invalid:
                 think = False
+            if emit_invalid_avatar_control:
+                avatar_control = False
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -3522,6 +3526,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             try:
                 if emit_invalid:
                     emit({"type": "error", "error": "invalid_think_mode"})
+                    return
+                if emit_invalid_avatar_control:
+                    emit({"type": "error", "error": "invalid_avatar_control"})
                     return
                 model, messages = payload.get("model"), payload.get("messages")
                 attachment_options = None
@@ -3609,6 +3616,18 @@ class AgentHandler(BaseHTTPRequestHandler):
                     else:
                         result = ollama_chat(model, messages, options=attachment_options, timeout=90, think=think, on_chunk=chunk)
                     emit({"type": "complete", "result": result})
+                    if avatar_control and isinstance(result, dict):
+                        try:
+                            emotion = ollama_avatar_emotion(
+                                model, messages, str(result.get("content") or "")
+                            )
+                            emit({"type": "avatar_emotion", "emotion": emotion})
+                        except (BrokenPipeError, ConnectionResetError):
+                            return
+                        except Exception as exc:
+                            logging.getLogger("ialocal.chat").warning(
+                                "Avatar expression selection failed: %s", type(exc).__name__
+                            )
             except attachment_processor.AttachmentProcessingError as exc:
                 event = {"type": "error", "error": exc.code}
                 if exc.details:
