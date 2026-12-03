@@ -496,7 +496,9 @@ class OllamaChatTests(unittest.TestCase):
 
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
-        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat_files("qwen3.5:9b", [
                 {"role": "user", "content": "me gere uma calculadora"}
             ])
@@ -505,7 +507,7 @@ class OllamaChatTests(unittest.TestCase):
         sent = json.loads(request.data.decode("utf-8"))
         self.assertEqual(sent["format"], agent.FILE_OUTPUT_SCHEMA)
         self.assertEqual(sent["options"]["temperature"], 0.1)
-        self.assertEqual(sent["options"]["num_predict"], -1)
+        self.assertEqual(sent["options"]["num_predict"], 4096)
         self.assertEqual(sent["options"]["num_ctx"], 8192)
         self.assertEqual(opener.open.call_args.kwargs["timeout"], 90)
         self.assertEqual(result["file_count"], 2)
@@ -566,6 +568,7 @@ class OllamaChatTests(unittest.TestCase):
         opener.open.return_value = FakeResponse()
         chunks = []
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat("qwen3.5:9b", [
                 {"role": "user", "content": "Olá"},
@@ -1945,6 +1948,7 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         opener.open.return_value = FakeResponse()
         chunks = []
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat(
                 "qwen3.5:9b", [{"role": "user", "content": "test"}], think=True,
