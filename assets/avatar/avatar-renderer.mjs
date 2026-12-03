@@ -17,6 +17,7 @@ export class AvatarRenderer {
     this.pose = new Map();
     this.gazeKeys = [];
     this.morphMeshes = [];
+    this.availableMorphChannels = new Set();
     this.root = null;
     this.zoom = 1;
     this.scene = new THREE.Scene();
@@ -74,6 +75,7 @@ export class AvatarRenderer {
     this.root = nextRoot;
     this.scene.add(this.root);
     this.morphMeshes = [];
+    this.availableMorphChannels.clear();
     this.pose.clear();
     this.gazeKeys = [];
     this.root.traverse(node => {
@@ -84,7 +86,10 @@ export class AvatarRenderer {
       const channels = Object.entries(dictionary)
         .filter(entry => Number.isInteger(entry[1]) && entry[1] >= 0 && entry[1] < influences.length)
         .map(entry => ({ name: MORPH_NAME(entry[0]), index: entry[1] }));
-      if (channels.length) this.morphMeshes.push({ node, channels });
+      if (channels.length) {
+        this.morphMeshes.push({ node, channels });
+        for (const channel of channels) this.availableMorphChannels.add(channel.name);
+      }
     });
     if (!this.morphMeshes.length) throw new Error('avatar_glb_has_no_morph_targets');
     const bounds = new THREE.Box3().setFromObject(this.root);
@@ -174,18 +179,48 @@ export class AvatarRenderer {
       gaze.eyeLookDownLeft = -vertical * 0.55;
       gaze.eyeLookDownRight = -vertical * 0.55;
     }
-    this.gazeKeys = Object.keys(gaze).map(MORPH_NAME);
-    for (const [name, value] of Object.entries(gaze)) this.pose.set(MORPH_NAME(name), value);
+    this.gazeKeys = Object.keys(gaze)
+      .map(MORPH_NAME)
+      .filter(name => this.availableMorphChannels.has(name));
+    for (const [name, value] of Object.entries(gaze)) {
+      const normalized = MORPH_NAME(name);
+      if (this.availableMorphChannels.has(normalized)) this.pose.set(normalized, value);
+    }
   }
 
   setPose(pose, merge = false) {
     if (!merge) this.pose.clear();
     if (!pose || typeof pose !== 'object' || Array.isArray(pose)) return;
     for (const [name, raw] of Object.entries(pose)) {
-      const value = Number(raw);
-      if (!Number.isFinite(value)) continue;
-      this.pose.set(MORPH_NAME(name), this.clamp(value, 0, 1));
+      const normalized = MORPH_NAME(name);
+      if (!this.availableMorphChannels.has(normalized)) continue;
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
+      this.pose.set(normalized, this.clamp(raw, 0, 1));
     }
+  }
+
+  getPoseDiagnostics() {
+    let nonFiniteInfluenceCount = 0;
+    let activeInfluenceCount = 0;
+    for (const item of this.morphMeshes) {
+      const influences = item.node.morphTargetInfluences || [];
+      for (const channel of item.channels) {
+        const value = influences[channel.index];
+        if (!Number.isFinite(value)) nonFiniteInfluenceCount += 1;
+        else if (Math.abs(value) > 0.01) activeInfluenceCount += 1;
+      }
+    }
+    const invalidPoseTargets = [...this.pose.keys()]
+      .filter(name => !this.availableMorphChannels.has(name));
+    return {
+      loaded: this.loaded,
+      morphMeshCount: this.morphMeshes.length,
+      morphChannelCount: this.availableMorphChannels.size,
+      requestedPoseChannelCount: this.pose.size,
+      invalidPoseTargetCount: invalidPoseTargets.length,
+      nonFiniteInfluenceCount,
+      activeInfluenceCount
+    };
   }
 
   clearPose() {
@@ -220,6 +255,7 @@ export class AvatarRenderer {
     if (this.root) this.scene.remove(this.root);
     this.root = null;
     this.morphMeshes = [];
+    this.availableMorphChannels.clear();
     this.pose.clear();
     this.gazeKeys = [];
     this.loaded = false;
@@ -253,6 +289,9 @@ export class AvatarRenderer {
     this.disposeObject(this.root);
     if (this.root) this.scene.remove(this.root);
     this.root = null;
+    this.morphMeshes = [];
+    this.availableMorphChannels.clear();
+    this.pose.clear();
     this.renderer.dispose();
   }
 }
