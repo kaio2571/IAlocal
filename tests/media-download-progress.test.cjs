@@ -82,6 +82,8 @@ assert.match(css, /@media\(max-width:780px\)[\s\S]*?\.store-download-center\s*\{
   "overlay must expand to a usable width on narrow viewports");
 assert.match(store, /app\.css\?v=download-hover-panel-0\.1\.0/,
   "Store must request the updated stylesheet instead of a cached version");
+assert.match(store, /app\.js\?v=download-hover-panel-0\.1\.0/,
+  "Store must request the updated interaction script instead of a cached version");
 assert.match(store, /app\\.js\\?v=download-hover-panel-0\\.1\\.0/,
   "Store must request the updated interaction script instead of a cached version");
 
