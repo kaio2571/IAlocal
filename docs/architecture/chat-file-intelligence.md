@@ -194,7 +194,7 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 
 ## Incremento DOCX/XLSX — branch feat/chat-document-intelligence-v2
 
-**Implementado no branch, aguardando CI:**
+**Implementado e validado por CI no HEAD `b99bec6d8688e378e4eb9b3c74c0b243806829f8`:**
 - Intake Base64 e upload retomável aceitam bytes binários somente para `.docx` e `.xlsx`; os formatos textuais continuam sujeitos a UTF-8 estrito.
 - `agent/attachment_document_processors.py` extrai DOCX/XLSX sem dependências externas, sem executar macros/fórmulas, com limites de entradas ZIP, expansão, tamanho de membro, razão de compressão, profundidade XML e quantidade de células.
 - A extração conserva localizadores legíveis (parágrafo/tabela/linha/aba/célula) no texto enviado ao modelo e declara exclusões conhecidas.
@@ -202,3 +202,8 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 - Testes cobrem extração, proveniência, relações externas, traversal, DTD/ENTITY, limite de compressão, ingestão binária e integração com Full Context.
 
 **Limites desta revisão:** arquivos Office acima de 16 MiB são armazenados dentro dos limites gerais, mas a extração é rejeitada com erro explícito; PDF, OCR, extração de imagens, embeddings e validação física no Zyphon permanecem NOT_RUN. O repositório mantém sua licença existente GPL-2.0; a licença não foi alterada.
+
+
+**Evidência de CI DOCX/XLSX:** GitHub Actions #873 passou nos jobs Python 3.10 e 3.12, com `350 tests` aprovados em cada ambiente, compilação dos módulos do Agent, validação do instalador Linux, `node --check` e testes estáticos de UI. O gate canônico IA Roadmap V1 e o Chromium V2 também passaram; Chromium validou 11 larguras (1440 a 320 px), Think toggle, model picker/teclado, carregamento de assets e ausência de erros de página. Evidências: [Agent tests #873](https://github.com/kaio2571/IAlocal/actions/runs/47020515419) · [Web quality #13](https://github.com/kaio2571/IAlocal/actions/runs/47020515449) · [artefato de evidências](https://github.com/kaio2571/IAlocal/actions/runs/47020515449/artifacts/15679311273).
+
+**Não coberto por esses gates:** envio real de arquivos DOCX/XLSX pelo Firefox/Chromium com Agent local e inferência Ollama, nem validação física no Zyphon. Esses itens continuam NOT_RUN.
