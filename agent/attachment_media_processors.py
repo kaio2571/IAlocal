@@ -147,7 +147,7 @@ def _extract_pdf(raw: bytes) -> tuple[str, dict[str, Any]]:
         source = Path(directory) / "source.pdf"
         source.write_bytes(raw)
         info = _run(["pdfinfo", str(source)], timeout=15).decode("utf-8", "replace")
-        pages_match = re.search(r"^Pages:\\s+(\\d+)\\s*$", info, re.MULTILINE)
+        pages_match = re.search(r"^Pages:\s+(\d+)\s*$", info, re.MULTILINE)
         if not pages_match:
             raise MediaExtractionError("attachment_pdf_metadata_invalid")
         page_count = int(pages_match.group(1))
@@ -162,7 +162,7 @@ def _extract_pdf(raw: bytes) -> tuple[str, dict[str, Any]]:
                      timeout=MAX_PDF_SECONDS, stdout=output)
             if output_path.stat().st_size > MAX_TEXT_BYTES:
                 raise MediaExtractionError("attachment_extracted_text_limit")
-            pages = output_path.read_bytes().decode("utf-8", "replace").split("\\f")
+            pages = output_path.read_bytes().decode("utf-8", "replace").split("\f")
         except OSError:
             raise MediaExtractionError("attachment_processing_failed") from None
         if pages and not pages[-1].strip():
