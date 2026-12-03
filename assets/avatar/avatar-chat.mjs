@@ -142,6 +142,7 @@ if (document.body.dataset.page === 'chat') {
       return;
     }
     if (event.type === 'status') {
+      if (generationState === 'idle' || generationState === 'error') agentPose = {};
       if (event.phase === 'generating') generationState = 'generating';
       else if (['preparing', 'deep_inspection'].includes(event.phase)) generationState = 'thinking';
       return;
@@ -150,6 +151,7 @@ if (document.body.dataset.page === 'chat') {
       generationState = 'thinking';
       agentPose = {};
     } else if (event.type === 'delta') {
+      if (generationState === 'idle' || generationState === 'error') agentPose = {};
       generationState = 'generating';
     } else if (event.type === 'complete') {
       generationState = 'idle';
@@ -188,8 +190,27 @@ if (document.body.dataset.page === 'chat') {
         audioLevel > 0.02 && !hasVoiceMorph) {
       health = 'voice-sync-unavailable';
     }
+    const faceLabels = {
+      thinking: 'Analisando',
+      generating: 'Gerando resposta',
+      preparing_speech: 'Preparando fala',
+      speaking: 'Falando',
+      generating_and_speaking: 'Gerando e falando',
+      error: 'Falha',
+      idle: 'Neutro'
+    };
+    const healthLabels = {
+      ok: 'Rosto verificado',
+      settling: 'Expressão ajustando',
+      degraded: 'Verificar renderização facial',
+      'voice-sync-unavailable': 'Sincronização oral indisponível'
+    };
     dock.dataset.faceState = faceState;
     dock.dataset.faceHealth = health;
+    dock.setAttribute('aria-label', 'Avatar facial · ' + (faceLabels[faceState] || faceState) +
+      ' · ' + (healthLabels[health] || health));
+    dock.title = 'Estado facial: ' + (faceLabels[faceState] || faceState) +
+      ' · ' + (healthLabels[health] || health);
     const signature = [
       faceState, health, renderCheck.morphMeshCount,
       renderCheck.morphChannelCount, renderCheck.invalidPoseTargetCount,
