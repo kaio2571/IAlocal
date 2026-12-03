@@ -6,6 +6,8 @@ on:
     paths:
       - "assets/avatar/**"
       - "assets/live-speech.js"
+      - "agent/ialocal_agent.py"
+      - "agent/tests/test_agent.py"
       - "pages/chat.html"
       - "pages/setup.html"
       - "docs/floating-avatar-integration.md"
