@@ -4,6 +4,42 @@ const STORE_NAME = 'assets';
 const LEGACY_KEY = 'metahuman-v9';
 const KEYS = Object.freeze({ model: 'face-glb-v1', meta: 'face-meta-v1', settings: 'avatar-settings-v1' });
 
+export async function isValidGlbContainer(blob) {
+  if (!(blob instanceof Blob) || blob.size < 32 || blob.size > MAX_GLB_BYTES) return false;
+  try {
+    const headerBytes = await blob.slice(0, 20).arrayBuffer();
+    if (headerBytes.byteLength !== 20) return false;
+    const header = new DataView(headerBytes);
+    if (header.getUint32(0, true) !== 0x46546c67) return false;
+    if (header.getUint32(4, true) !== 2) return false;
+    if (header.getUint32(8, true) !== blob.size) return false;
+    const jsonLength = header.getUint32(12, true);
+    if (header.getUint32(16, true) !== 0x4e4f534a) return false;
+    if (jsonLength < 2 || jsonLength % 4 !== 0 || 20 + jsonLength + 8 > blob.size) return false;
+    const jsonBytes = await blob.slice(20, 20 + jsonLength).arrayBuffer();
+    const document = JSON.parse(new TextDecoder().decode(jsonBytes).trim());
+    if (!document || document.asset?.version !== '2.0') return false;
+    if (!Array.isArray(document.meshes) || document.meshes.length < 4) return false;
+    if (!document.meshes.every(mesh => Array.isArray(mesh.primitives) && mesh.primitives.length > 0)) return false;
+    if (!document.meshes.some(mesh => mesh.primitives.some(primitive =>
+      Array.isArray(primitive.targets) && primitive.targets.length > 0
+    ))) return false;
+    const buffers = document.buffers;
+    if (!Array.isArray(buffers) || buffers.length !== 1 || buffers[0].uri) return false;
+    const jsonEnd = 20 + jsonLength;
+    const binaryHeaderBytes = await blob.slice(jsonEnd, jsonEnd + 8).arrayBuffer();
+    if (binaryHeaderBytes.byteLength !== 8) return false;
+    const binaryHeader = new DataView(binaryHeaderBytes);
+    const binaryLength = binaryHeader.getUint32(0, true);
+    if (binaryHeader.getUint32(4, true) !== 0x004e4942) return false;
+    if (binaryLength < 4 || binaryLength % 4 !== 0 || jsonEnd + 8 + binaryLength !== blob.size) return false;
+    return Number.isInteger(buffers[0].byteLength) &&
+      buffers[0].byteLength > 0 && buffers[0].byteLength <= binaryLength;
+  } catch {
+    return false;
+  }
+}
+
 let dbPromise = null;
 function openDatabase() {
   if (dbPromise) return dbPromise;
@@ -49,7 +85,7 @@ function remove(keys) {
   }));
 }
 async function saveModel(blob, metadata) {
-  if (!(blob instanceof Blob) || blob.size < 1024) throw new Error('avatar_model_blob_invalid');
+  if (!(await isValidGlbContainer(blob))) throw new Error('avatar_model_glb_invalid');
   await writeMany([[KEYS.model, blob], [KEYS.meta, metadata || {}]]);
 }
 
@@ -62,17 +98,19 @@ export const AvatarStore = Object.freeze({
   async migrateLegacySource(extractFace, onProgress = () => {}) {
     if (typeof extractFace !== 'function') throw new Error('avatar_migration_extractor_required');
     const existingModel = await read(KEYS.model);
-    if (existingModel) {
+    if (await isValidGlbContainer(existingModel)) {
       await remove([LEGACY_KEY]);
       return { migrated: false, existingModel: true };
     }
     const legacySource = await read(LEGACY_KEY);
-    if (!legacySource) return { migrated: false, existingModel: false };
+    if (!legacySource) {
+      if (existingModel) throw new Error('avatar_stored_model_invalid');
+      return { migrated: false, existingModel: false };
+    }
     if (!(legacySource instanceof Blob) || typeof legacySource.text !== 'function') {
       throw new Error('avatar_legacy_source_invalid');
     }
     if (legacySource.size > 100 * 1024 * 1024) throw new Error('avatar_legacy_source_too_large');
-
     onProgress('Migrando o MetaHuman salvo anteriormente para o ativo facial compacto…');
     const source = await legacySource.text();
     const extracted = await extractFace(source, onProgress);
