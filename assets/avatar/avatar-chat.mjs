@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 import { AvatarStore } from './avatar-store.mjs';
-import { AvatarRenderer } from './avatar-renderer.mjs';
 
 if (document.body.dataset.page === 'chat') {
   const $ = id => document.getElementById(id);
@@ -284,6 +283,7 @@ if (document.body.dataset.page === 'chat') {
         }
         return;
       }
+      const { AvatarRenderer } = await import('./avatar-renderer.mjs');
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.onStatus = message => console.debug(message);
       const loaded = await renderer.load(blob);
