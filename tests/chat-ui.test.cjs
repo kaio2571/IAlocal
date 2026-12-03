@@ -18,6 +18,10 @@ assert.match(html, /class="chat-composer-response-tools" role="group" aria-label
 assert.match(html, /id="chatThinkToggle"/);
 assert.match(html, /id="chatAutoSpeakToggle"/);
 assert.match(html, /id="chatSendButton"/);
+assert.match(html, /id="chatAttachmentInput"[^>]*accept="[^"]*\\.docx[^"]*\\.xlsx/,
+  "the file picker must advertise DOCX and XLSX support");
+assert.match(app, /const allowed=new Set\\(\\[[^;]*"\\.docx","\\.xlsx"/,
+  "client-side validation must accept the same Office formats as the Agent");
 assert.match(css, /\.chat-composer-primary-tools/);
 assert.match(css, /\.chat-composer-response-tools/);
 assert.match(css, /@media\(max-width:1150px\)/,
