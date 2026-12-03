@@ -205,6 +205,22 @@ assert.equal(deepseekFit.executionMode,"GPU");
 assert.ok(deepseekFit.usableRamGb >= 11);
 assert.ok(deepseekFit.usableVramGb >= 5.5);
 assert.deepEqual(deepseekFit.resourcePressure,{ram:true,vram:true});
+
+// A fully occupied RAM snapshot still has a known physical capacity. Free memory
+// must affect the pressure indicator, not erase the hardware profile.
+const saturatedRamHost = compatibility.normalizeHardware({
+  memory:{total_bytes:15*gib,available_bytes:0},
+  gpus:[{name:"Radeon RX 5700 XT",vendor:"AMD",vram_bytes:8*gib,
+    vram_used_bytes:8*gib,vram_free_bytes:0}]
+});
+assert.equal(saturatedRamHost.detected,true,
+  "zero free RAM must not make physically detected hardware unknown");
+const saturatedRamFit = compatibility.evaluateModelFit(deepseekR1.requirements,saturatedRamHost);
+assert.equal(saturatedRamFit.fit,"green",
+  "installed capacity remains compatible when the live RAM snapshot is exhausted");
+assert.equal(saturatedRamFit.resourcePressure.ram,true,
+  "zero free RAM must remain visible as current resource pressure");
+
 assert.match(deepseekFit.reason,/concorrência momentânea/);
 
 // Hard capacity limits still prevent false positives.
