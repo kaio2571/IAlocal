@@ -3069,6 +3069,16 @@ function setupChat(){
             attachment_invalid_csv:"Um arquivo CSV contém estrutura inválida.",
             attachment_json_complexity_limit:"O JSON excede os limites estruturais de profundidade ou elementos do IAlocal.",
             attachment_csv_complexity_limit:"O CSV excede os limites de linhas, células ou tamanho de campo do IAlocal.",
+            attachment_large_structured_file_requires_streaming_validator:"Este arquivo JSON/CSV é grande demais para a validação integral atual. O indexador não ignorou as regras estruturais; a validação em fluxo ainda está pendente.",
+            attachment_index_corrupt:"O índice local do anexo está corrompido e precisa ser reconstruído.",
+            attachment_index_storage_failed:"Não foi possível gravar o índice local do anexo. Verifique espaço e permissões do armazenamento.",
+            attachment_index_build_failed:"O IAlocal não conseguiu concluir a indexação do anexo.",
+            attachment_index_not_ready:"O índice do anexo ainda não está íntegro ou pronto para consulta.",
+            attachment_index_integrity_mismatch:"A integridade do índice ou dos segmentos do anexo não confere.",
+            unsafe_attachment_index:"O caminho do índice do anexo não passou na validação de segurança.",
+            attachment_invalid_encoding:"O anexo contém bytes que não formam UTF-8 válido.",
+            attachment_binary_content_not_supported:"Este fluxo de inspeção aceita somente arquivos textuais UTF-8.",
+            attachment_processor_not_supported:"O formato do anexo ainda não possui um processador compatível.",
             attachments_not_supported_for_file_generation:"A geração estruturada ainda não aceita anexos como entrada."
           };
           let errorMessage=errors[event.error]||event.error||"Falha durante a geração.";
@@ -3248,20 +3258,48 @@ function setupChat(){
               const filename=String(source.filename||"arquivo");
               const processor=String(source.processor||"processador");
               const digest=String(source.sha256||"");
-              const locator=String(source.locator?.kind||"localizador");
-              return filename+" ("+processor+" · "+locator+(digest?" · SHA-256 "+digest:"")+")";
+              const coverage=String(source.coverage||"full");
+              const indexCoverage=String(source.index_coverage||"");
+              const coverageLabel=coverage==="selected_segments"?"contexto parcial":"contexto integral";
+              const indexLabel=indexCoverage==="full_source_indexed"?"índice integral do original":(indexCoverage?"índice "+indexCoverage:"");
+              const segments=Array.isArray(source.segments)?source.segments:[];
+              const locator=source.locator?.kind
+                ?String(source.locator.kind)
+                :(segments.length?segments.length+" segmentos · "+segments.map(segment=>{
+                  const loc=segment.locator||{};
+                  return "bytes "+Number(loc.start_byte||0).toLocaleString("pt-BR")+"–"+Number(loc.end_byte||0).toLocaleString("pt-BR");
+                }).join(", "):coverage);
+              return filename+" ("+processor+" · "+coverageLabel+(indexLabel?" · "+indexLabel:"")+" · "+locator+(digest?" · SHA-256 "+digest:"")+")";
             });
             const detail=String(context.mode||"full_context")+" · cobertura "+String(context.coverage||"unknown")+
-              " · "+Number(context.source_bytes||0).toLocaleString("pt-BR")+" bytes"+
+              " · original "+Number(context.source_bytes||0).toLocaleString("pt-BR")+" bytes"+
+              (context.mode==="deep_inspection"
+                ?" · indexados "+Number(context.indexed_bytes||0).toLocaleString("pt-BR")+" bytes · recuperados "+
+                  Number(context.retrieved_bytes||0).toLocaleString("pt-BR")+" bytes · segmentos "+Number(context.retrieved_segments||0)
+                :"")+
               " · estimativa "+Number(context.estimated_total_with_reserve||0).toLocaleString("pt-BR")+
               "/"+Number(context.context_window_tokens||0)+" tokens"+
               (preview.length?" · "+preview.join("; "):"");
             setCognitiveStatus("Proveniência dos anexos",detail,"done");
-            setNotice("Anexos verificados · cobertura "+String(context.coverage||"unknown")+
-              " · estimativa conservadora "+Number(context.estimated_total_with_reserve||0).toLocaleString("pt-BR")+" tokens.");
+            setNotice(context.mode==="deep_inspection"
+              ?"Deep Inspection concluída: índice verificado no original; o modelo recebeu apenas segmentos selecionados. Cobertura parcial, sem truncamento."
+              :"Anexos verificados · cobertura "+String(context.coverage||"unknown")+
+                " · estimativa conservadora "+Number(context.estimated_total_with_reserve||0).toLocaleString("pt-BR")+" tokens.");
             return;
           }
-          if(event.type==="status"){setThinking(true,event.message||"Ollama está iniciando a geração…");setCognitiveStatus("Processamento local",event.message||"Ollama iniciou a solicitação.","active");return;}
+          if(event.type==="status"){
+            const message=event.message||"Ollama está iniciando a geração…";
+            if(event.phase==="deep_inspection"){
+              setThinking(true,message);
+              setCognitiveStatus("Deep Inspection",message,"active");
+              updateCognitiveProgress("Indexação de anexos",message);
+              setNotice(message);
+            }else{
+              setThinking(true,message);
+              setCognitiveStatus("Processamento local",message,"active");
+            }
+            return;
+          }
           if(event.type==="thinking"){
             ensureLiveArticle();
             if(!liveThinkingDetails){
