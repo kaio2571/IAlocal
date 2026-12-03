@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.3.1';
+import { FACE_STATE_POSES, sanitizeAgentFacePose, composeAvatarFacePose, resolveAvatarFaceState, inspectAvatarFacePose } from './avatar-state.mjs?v=0.1.0';
 
 if (document.body.dataset.page === 'chat') {
   const $ = id => document.getElementById(id);
@@ -17,23 +18,6 @@ if (document.body.dataset.page === 'chat') {
     enabled: true, followCursor: true, voiceSync: true, aiControl: true,
     scale: 1, gazeSensitivity: 1, mouthGain: 1.25, frameRate: 30
   });
-  const RESERVED_AGENT_CHANNELS = new Set([
-    'jawopen', 'mouthfunnel',
-    'eyelookoutleft', 'eyelookinright', 'eyelookinleft', 'eyelookoutright',
-    'eyelookupleft', 'eyelookupright', 'eyelookdownleft', 'eyelookdownright'
-  ]);
-
-  const STATE_POSES = Object.freeze({
-    thinking: { browDownLeft: 0.14, browDownRight: 0.14, eyeLookUpLeft: 0.16, eyeLookUpRight: 0.16 },
-    generating: { browInnerUp: 0.12, eyeWideLeft: 0.08, eyeWideRight: 0.08 },
-    error: { browInnerUp: 0.38, mouthFrownLeft: 0.24, mouthFrownRight: 0.24 },
-    neutral: {},
-    joy: { mouthSmileLeft: 0.58, mouthSmileRight: 0.58, cheekSquintLeft: 0.18, cheekSquintRight: 0.18 },
-    sadness: { browInnerUp: 0.52, mouthFrownLeft: 0.32, mouthFrownRight: 0.32 },
-    surprise: { browInnerUp: 0.68, eyeWideLeft: 0.58, eyeWideRight: 0.58, jawOpen: 0.16 },
-    curiosity: { browInnerUp: 0.35, browOuterUpLeft: 0.2, browOuterUpRight: 0.2 },
-    anger: { browDownLeft: 0.28, browDownRight: 0.28, noseSneerLeft: 0.18, noseSneerRight: 0.18, mouthPressLeft: 0.18, mouthPressRight: 0.18 }
-  });
 
   let settings = { ...DEFAULTS };
   let renderer = null;
@@ -41,7 +25,11 @@ if (document.body.dataset.page === 'chat') {
   let knownChannels = new Set();
   let poseChannels = [];
   let agentPose = {};
+  let generationState = 'idle';
+  let speechState = 'idle';
   let audioQueue = [];
+  let lastFaceVerification = 0;
+  let lastFaceReport = '';
   let pointer = { x: window.innerWidth * 0.72, y: window.innerHeight * 0.58 };
   let manualVisibility = null;
   let visible = false;
@@ -133,16 +121,7 @@ if (document.body.dataset.page === 'chat') {
   }
 
   function sanitizePose(pose) {
-    if (!pose || typeof pose !== 'object' || Array.isArray(pose)) return {};
-    const clean = {};
-    for (const [name, raw] of Object.entries(pose)) {
-      const normalized = name.toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (!knownChannels.has(normalized) || RESERVED_AGENT_CHANNELS.has(normalized)) continue;
-      if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
-      clean[normalized] = clamp(raw, 0, 1);
-      if (Object.keys(clean).length >= 16) break;
-    }
-    return clean;
+    return sanitizeAgentFacePose(pose, knownChannels);
   }
 
   function setAgentPose(pose) {
@@ -152,22 +131,120 @@ if (document.body.dataset.page === 'chat') {
   function applyAgentEvent(event) {
     if (!event || typeof event !== 'object') return;
     if (event.type === 'avatar_pose' && event.pose) {
+      generationState = 'idle';
       setAgentPose(event.pose);
       return;
     }
     if (event.type === 'avatar_emotion' && typeof event.emotion === 'string') {
+      generationState = 'idle';
       const emotion = event.emotion.toLowerCase();
-      setAgentPose(STATE_POSES[emotion] || STATE_POSES.neutral);
+      setAgentPose(FACE_STATE_POSES[emotion] || FACE_STATE_POSES.neutral);
+      return;
+    }
+    if (event.type === 'status') {
+      if (generationState === 'idle' || generationState === 'error') agentPose = {};
+      if (event.phase === 'generating') generationState = 'generating';
+      else if (['preparing', 'deep_inspection'].includes(event.phase)) generationState = 'thinking';
       return;
     }
     if (event.type === 'thinking') {
-      agentPose = STATE_POSES.thinking;
+      generationState = 'thinking';
+      agentPose = {};
     } else if (event.type === 'delta') {
-      if (!Object.keys(agentPose).length) agentPose = STATE_POSES.generating;
-    } else if (event.type === 'metrics' || event.type === 'complete') {
-      agentPose = STATE_POSES.neutral;
+      if (generationState === 'idle' || generationState === 'error') agentPose = {};
+      generationState = 'generating';
+    } else if (event.type === 'complete') {
+      generationState = 'idle';
     } else if (event.type === 'error') {
-      agentPose = STATE_POSES.error;
+      generationState = 'error';
+      agentPose = {};
+    }
+  }
+
+  function setSpeechState(eventType) {
+    if (eventType === 'ready' || eventType === 'preparing') speechState = 'preparing';
+    else if (eventType === 'first_audio') speechState = 'speaking';
+    else if (eventType === 'complete' || eventType === 'cancelled') {
+      speechState = 'idle';
+      audioQueue = [];
+    } else if (eventType === 'error') {
+      speechState = 'error';
+      audioQueue = [];
+    }
+  }
+
+  function verifyFaceRuntime(timestamp, pose, audioLevel) {
+    if (!renderer || timestamp - lastFaceVerification < 500) return;
+    lastFaceVerification = timestamp;
+    const faceState = resolveAvatarFaceState(generationState, speechState);
+    const poseCheck = inspectAvatarFacePose(pose, knownChannels);
+    const renderCheck = renderer.getPoseDiagnostics();
+    const hasVoiceMorph = knownChannels.has('jawopen') || knownChannels.has('mouthfunnel');
+    let health = 'ok';
+    if (!renderCheck.loaded || renderCheck.morphMeshCount < 1 ||
+        renderCheck.invalidPoseTargetCount > 0 ||
+        renderCheck.nonFiniteInfluenceCount > 0 ||
+        renderCheck.outOfRangeInfluenceCount > 0 || !poseCheck.valid) {
+      health = 'degraded';
+    } else if (settings.voiceSync && ['speaking', 'draining'].includes(speechState) &&
+        audioLevel > 0.02 && !hasVoiceMorph) {
+      health = 'voice-sync-unavailable';
+    } else if (renderCheck.poseLagCount > 0) {
+      health = 'settling';
+    }
+    const faceLabels = {
+      thinking: 'Analisando',
+      generating: 'Gerando resposta',
+      thinking_and_preparing_speech: 'Analisando e preparando fala',
+      generating_and_preparing_speech: 'Gerando resposta e preparando fala',
+      preparing_speech: 'Preparando fala',
+      speaking: 'Falando',
+      generating_and_speaking: 'Gerando e falando',
+      error: 'Falha',
+      idle: 'Neutro'
+    };
+    const healthLabels = {
+      ok: 'Rosto verificado',
+      settling: 'Expressão ajustando',
+      degraded: 'Verificar renderização facial',
+      'voice-sync-unavailable': 'Sincronização oral indisponível'
+    };
+    dock.dataset.faceState = faceState;
+    dock.dataset.faceHealth = health;
+    dock.setAttribute('aria-label', 'Avatar facial · ' + (faceLabels[faceState] || faceState) +
+      ' · ' + (healthLabels[health] || health));
+    dock.title = 'Estado facial: ' + (faceLabels[faceState] || faceState) +
+      ' · ' + (healthLabels[health] || health);
+    const signature = [
+      faceState, health, renderCheck.morphMeshCount,
+      renderCheck.morphChannelCount, renderCheck.invalidPoseTargetCount,
+      renderCheck.nonFiniteInfluenceCount, renderCheck.outOfRangeInfluenceCount,
+      renderCheck.poseLagCount
+    ].join(':');
+    if (signature !== lastFaceReport) {
+      lastFaceReport = signature;
+      const detail = {
+        state: faceState,
+        generation: generationState,
+        speech: speechState,
+        health,
+        loaded: renderCheck.loaded,
+        morphMeshes: renderCheck.morphMeshCount,
+        morphChannels: renderCheck.morphChannelCount,
+        activeInfluences: renderCheck.activeInfluenceCount,
+        invalidTargets: renderCheck.invalidPoseTargetCount,
+        nonFiniteInfluences: renderCheck.nonFiniteInfluenceCount,
+        outOfRangeInfluences: renderCheck.outOfRangeInfluenceCount,
+        poseLagCount: renderCheck.poseLagCount,
+        voiceSyncEnabled: settings.voiceSync,
+        voiceSyncAvailable: hasVoiceMorph
+      };
+      window.dispatchEvent(new CustomEvent('ialocal-avatar-state', { detail }));
+      if (health === 'degraded' || health === 'voice-sync-unavailable') {
+        console.warn('Avatar facial state verification:', detail);
+      } else {
+        console.debug('Avatar facial state verified:', detail);
+      }
     }
   }
 
@@ -198,7 +275,8 @@ if (document.body.dataset.page === 'chat') {
         }
       } catch (error) {
         console.debug('Avatar Agent stream observer:', error);
-        agentPose = STATE_POSES.neutral;
+        generationState = 'error';
+        agentPose = {};
       }
     })();
   }
@@ -250,9 +328,7 @@ if (document.body.dataset.page === 'chat') {
           if (typeof cfg.onStatus === 'function') {
             try { cfg.onStatus(event); } catch {}
           }
-          if (event && ['complete', 'cancelled', 'error'].includes(event.type)) {
-            if (event.type !== 'complete') audioQueue = [];
-          }
+          if (event && typeof event.type === 'string') setSpeechState(event.type);
         }
       });
     };
@@ -267,14 +343,19 @@ if (document.body.dataset.page === 'chat') {
       const position = updatePosition();
       const gazeX = ((pointer.x - (position.x + position.width * 0.5)) / Math.max(1, position.width * 0.5));
       const gazeY = ((position.y + position.height * 0.5 - pointer.y) / Math.max(1, position.height * 0.5));
-      const pose = { ...agentPose };
-      if (settings.voiceSync) {
-        const level = readAudioLevel(timestamp);
-        pose.jawOpen = Math.max(Number(pose.jawOpen) || 0, level * settings.mouthGain * 0.52);
-        pose.mouthFunnel = Math.max(Number(pose.mouthFunnel) || 0, level * settings.mouthGain * 0.12);
-      }
+      const level = settings.voiceSync ? readAudioLevel(timestamp) : 0;
+      const pose = composeAvatarFacePose({
+        generationState,
+        speechState,
+        agentPose,
+        audioLevel: level,
+        voiceSync: settings.voiceSync,
+        mouthGain: settings.mouthGain,
+        availableChannels: knownChannels
+      });
       renderer.setPose(pose);
       renderer.setGaze(gazeX, gazeY, settings.gazeSensitivity);
+      verifyFaceRuntime(timestamp, pose, level);
     };
     tickHandle = requestAnimationFrame(frame);
   }
@@ -288,6 +369,12 @@ if (document.body.dataset.page === 'chat') {
   }, { passive: true });
   window.addEventListener('ialocal-avatar-pose', event => {
     if (event.detail && event.detail.pose) setAgentPose(event.detail.pose);
+  });
+  window.addEventListener('ialocal-speech-state', event => {
+    if (event.detail && typeof event.detail.type === 'string') setSpeechState(event.detail.type);
+  });
+  window.addEventListener('ialocal-speech-envelope', event => {
+    if (event.detail) queueAudioEnvelope(event.detail);
   });
   if (toggle) toggle.addEventListener('click', () => {
     manualVisibility = !visible;
@@ -311,7 +398,7 @@ if (document.body.dataset.page === 'chat') {
         }
         return;
       }
-      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.3.0');
+      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.4.0');
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.onStatus = message => console.debug(message);
       const loaded = await renderer.load(blob);

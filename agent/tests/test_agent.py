@@ -22,6 +22,20 @@ class UtilityTests(unittest.TestCase):
         self.assertEqual(agent._format_bytes(1024), "1 KB")
         self.assertEqual(agent._format_bytes(1024 ** 3), "1.0 GB")
 
+    def test_speech_text_removes_emoji_graphemes_without_corrupting_words_numbers_or_punctuation(self):
+        self.assertEqual(
+            agent.normalize_speech_text("Olá 👋🏽, tudo bem? 😀🚀"),
+            "Olá, tudo bem?",
+        )
+        self.assertEqual(
+            agent.normalize_speech_text("Família 👨‍👩‍👧‍👦 e bandeira 🇧🇷."),
+            "Família e bandeira.",
+        )
+        self.assertEqual(agent.normalize_speech_text("Passo 1️⃣: avance 2.5°C."), "Passo: avance 2.5°C.")
+        self.assertEqual(agent.normalize_speech_text("😀🚀👋"), "")
+        self.assertEqual(agent.normalize_speech_text("Texto sem emoji mantém acentos: ação, coração."), "Texto sem emoji mantém acentos: ação, coração.")
+        self.assertEqual(agent.normalize_speech_text("Copyright © 2026. A marca é ™."), "Copyright © 2026. A marca é ™.")
+
     def test_ollama_manifest_is_discovered_without_server(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -1186,13 +1200,24 @@ class HttpSecurityTests(unittest.TestCase):
                         "Host": f"{agent.HOST}:{self.port}",
                         "Origin": agent.PUBLIC_ORIGIN,
                         agent.CLIENT_HEADER: agent.CLIENT_VALUE,
-                    }, {"text": "Olá, mundo!", "voice_id": "pf_dora"})
+                    }, {"text": "Olá 👋🏽, mundo! 🚀", "voice_id": "pf_dora"})
             self.assertEqual(status, 200)
             self.assertIn("application/x-ndjson", headers.get("Content-Type", ""))
             self.assertEqual(body, b'{"type":"audio"}\n{"type":"complete"}\n')
             request = urlopen.call_args.args[0]
+            upstream_payload = json.loads(request.data.decode("utf-8"))
+            self.assertEqual(upstream_payload["text"], "Olá, mundo!")
             self.assertEqual(request.get_header("X-ialocal-client"), "test-secret")
             upstream.close.assert_called_once()
+
+    def test_speech_route_rejects_emoji_only_text_after_normalization(self):
+        status, _, body = self.request("POST", "/v1/speech", {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }, {"text": "😀🚀👋", "voice_id": "pf_dora"})
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"], "invalid_speech_text")
 
     def test_python_execution_route_requires_local_origin_and_returns_output(self):
         with mock.patch.object(agent, "execute_local_code", return_value={

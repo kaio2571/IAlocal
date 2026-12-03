@@ -2775,6 +2775,31 @@ function setupChat(){
     }
   }
 
+  function dispatchAvatarSpeechState(type){
+    try{
+      window.dispatchEvent(new CustomEvent("ialocal-speech-state",{detail:{type}}));
+    }catch{}
+  }
+  function dispatchAvatarSpeechEnvelope(samples,rate,startAt,context){
+    if(!samples||!samples.length||!Number.isFinite(rate)||rate<=0||!context)return;
+    const frameSamples=Math.max(1,Math.round(rate*.02)),levels=[];
+    for(let offset=0;offset<samples.length&&levels.length<5000;offset+=frameSamples){
+      const end=Math.min(samples.length,offset+frameSamples);let energy=0;
+      for(let i=offset;i<end;i++)energy+=samples[i]*samples[i];
+      const rms=Math.sqrt(energy/Math.max(1,end-offset));
+      levels.push(Math.max(0,Math.min(1,(rms-.008)*5)));
+    }
+    if(!levels.length)return;
+    const leadMs=Math.max(0,(startAt-context.currentTime)*1000);
+    try{
+      window.dispatchEvent(new CustomEvent("ialocal-speech-envelope",{detail:{
+        scheduledAtMs:performance.now()+leadMs,
+        frameDurationMs:frameSamples/rate*1000,
+        levels
+      }}));
+    }catch{}
+  }
+
   function stopSpeech(){
     speechGeneration++;
     const liveSession=liveSpeechSession;liveSpeechSession=null;
@@ -2783,6 +2808,7 @@ function setupChat(){
     activeSpeech=null;
     if(!current)return;
     current.stopped=true;
+    dispatchAvatarSpeechState("cancelled");
     try{current.controller.abort();}catch{}
     for(const source of current.nodes){try{source.stop();}catch{}}
     current.nodes.clear();
@@ -2794,6 +2820,14 @@ function setupChat(){
     if(activeSpeech&&activeSpeech.button===button){stopSpeech();return;}
     stopSpeech();
     const token=++speechGeneration;
+    const speechText=window.IAlocalLiveSpeech&&typeof window.IAlocalLiveSpeech.cleanSpeechText==="function"
+      ?window.IAlocalLiveSpeech.cleanSpeechText(message.content)
+      :String(message.content||"").trim();
+    if(!speechText){
+      button.disabled=false;
+      button.textContent="Sem texto para narrar";
+      return;
+    }
     const controller=new AbortController();
     const AudioContextClass=window.AudioContext||window.webkitAudioContext;
     if(!AudioContextClass){button.textContent="Áudio indisponível";return;}
@@ -2803,8 +2837,9 @@ function setupChat(){
       context=automatic?await (options.contextPromise||unlockAutoSpeechContext()):new AudioContextClass();
       if(token!==speechGeneration||(automatic&&!autoSpeakEnabled))return;
       if(!context||context.state==="closed")throw new Error("Contexto de áudio indisponível.");
-      current={token,controller,context,nodes:new Set(),button,stopped:false,completed:false,nextTime:0,sharedContext:automatic};
+      current={token,controller,context,nodes:new Set(),button,stopped:false,completed:false,started:false,nextTime:0,sharedContext:automatic};
       activeSpeech=current;
+      dispatchAvatarSpeechState("preparing");
       button.disabled=false;button.textContent="⏳ Preparando áudio…";
       await context.resume();
       if(token!==speechGeneration||current.stopped)return;
@@ -2812,11 +2847,11 @@ function setupChat(){
         method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
         targetAddressSpace:"loopback",signal:controller.signal,
-        body:JSON.stringify({text:message.content,voice_id:"pf_dora"})
+        body:JSON.stringify({text:speechText,voice_id:"pf_dora"})
       });
       if(!response.ok){
         let detail={};try{detail=await response.json();}catch{}
-        throw new Error(detail.error==="speech_not_configured"?"Nenhum runtime de voz está preparado e ativado. Instale uma voz TTS na Loja.":detail.error==="kokoro_unavailable"?"Runtime de voz local indisponível.":"Falha ao solicitar áudio ("+response.status+").");
+        throw new Error(detail.error==="speech_not_configured"?"Nenhum runtime de voz está preparado e ativado. Instale uma voz TTS na Loja.":detail.error==="kokoro_unavailable"?"Runtime de voz local indisponível.":detail.error==="invalid_speech_text"?"A resposta não contém texto narrável após remover os emojis.":"Falha ao solicitar áudio ("+response.status+").");
       }
       if(!response.body||!response.body.getReader)throw new Error("Navegador sem suporte a áudio em fluxo.");
       const reader=response.body.getReader(),decoder=new TextDecoder();
@@ -2847,10 +2882,17 @@ function setupChat(){
           if(current.completed&&!current.nodes.size){
             if(!current.sharedContext){try{context.close();}catch{}}
             if(activeSpeech===current)activeSpeech=null;
+            dispatchAvatarSpeechState("complete");
           }
         };
         current.nextTime=Math.max(current.nextTime,context.currentTime+0.025);
-        source.start(current.nextTime);
+        const scheduledAt=current.nextTime;
+        source.start(scheduledAt);
+        dispatchAvatarSpeechEnvelope(samples,rate,scheduledAt,context);
+        if(!current.started){
+          current.started=true;
+          dispatchAvatarSpeechState("first_audio");
+        }
         current.nextTime+=buffer.duration;
         receivedAudio=true;
         button.textContent="⏹ Parar áudio";
@@ -2870,6 +2912,7 @@ function setupChat(){
       if(!current.nodes.size){
         if(!current.sharedContext){try{context.close();}catch{}}
         if(activeSpeech===current)activeSpeech=null;
+        dispatchAvatarSpeechState("complete");
       }
     }catch(error){
       if(error.name!=="AbortError"&&token===speechGeneration){
@@ -2879,6 +2922,7 @@ function setupChat(){
           if(!current.sharedContext){try{context.close();}catch{}}
         }else if(context&&!automatic){try{context.close();}catch{}}
         if(activeSpeech===current)activeSpeech=null;
+        dispatchAvatarSpeechState("error");
         button.textContent="🔊 Tentar novamente";
         setNotice("Áudio: "+(error.message||"não foi possível reproduzir a resposta."));
       }

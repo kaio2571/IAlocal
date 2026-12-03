@@ -4,12 +4,41 @@ if(typeof module==="object"&&module.exports)module.exports=api;else root.IAlocal
 })(typeof globalThis!=="undefined"?globalThis:this,function(root){
 "use strict";
 function now(){return root.performance&&typeof root.performance.now==="function"?root.performance.now():Date.now();}
+const EMOJI_PRESENTATION_RE = /\p{Emoji_Presentation}/u;
+const EXTENDED_PICTOGRAPHIC_RE = /\p{Extended_Pictographic}/u;
+const REGIONAL_INDICATOR_RE = /\p{Regional_Indicator}/u;
+const EMOJI_MODIFIER_RE = /\p{Emoji_Modifier}/u;
+const KEYCAP_RE = /^[#*0-9]\uFE0F?\u20E3$/u;
+function isEmojiCluster(cluster){
+if(KEYCAP_RE.test(cluster)||EMOJI_PRESENTATION_RE.test(cluster)||
+REGIONAL_INDICATOR_RE.test(cluster)||EMOJI_MODIFIER_RE.test(cluster))return true;
+return EXTENDED_PICTOGRAPHIC_RE.test(cluster)&&
+(cluster.includes("\uFE0F")||cluster.includes("\u200D"));
+}
+function stripEmojiClusters(value){
+const text=String(value||"");
+try{
+if(root.Intl&&typeof root.Intl.Segmenter==="function"){
+const segmenter=new root.Intl.Segmenter(undefined,{granularity:"grapheme"});
+const parts=[];
+for(const item of segmenter.segment(text)){
+const cluster=item.segment;
+parts.push(isEmojiCluster(cluster)?" ":cluster);
+}
+return parts.join("");
+}
+}catch(_error){}
+return text
+.replace(/(?:[#*0-9]\uFE0F?\u20E3)|(?:\p{Regional_Indicator}{2})|(?:\p{Emoji_Presentation}(?:\uFE0F)?(?:\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F)?(?:\p{Emoji_Modifier})?)*)|(?:\p{Extended_Pictographic}\uFE0F)|(?:\p{Emoji_Modifier})/gu," ")
+.replace(/[\u{E0020}-\u{E007F}]/gu," ");
+}
 function cleanSpeechText(value){
-return String(value||"").replace(/!\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/\[([^\]]+)\]\([^)]*\)/g,"$1")
+const cleaned=String(value||"").replace(/!\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/\[([^\]]+)\]\([^)]*\)/g,"$1")
 .replace(/\u0060{3}[a-zA-Z0-9_+#.-]*[ \t]*\n?/g," ").replace(/\u0060([^\u0060]+)\u0060/g,"$1")
 .replace(/^\s*#{1,6}\s*/gm,"").replace(/^\s*[-*+]\s+/gm," ").replace(/^\s*\d+[.)]\s+/gm,"")
 .replace(/^\s*>\s?/gm,"").replace(/https?:\/\/\S+/g,"link").replace(/[*_~]/g,"")
-.replace(/[|]/g," ").replace(/\s+/g," ").trim();
+.replace(/[|]/g," ");
+return stripEmojiClusters(cleaned).replace(/\s+([,.;:!?])/g,"$1").replace(/\s+/g," ").trim();
 }
 function createSpeechSegmenter(options){
 const cfg=options||{},min=Math.max(12,Number(cfg.minChars)||24),max=Math.max(min+24,Number(cfg.maxChars)||260);let buffer="";
@@ -121,7 +150,7 @@ if(stopped||failed)return;queue.push(text);metrics.segments_queued++;metrics.max
 const readyPromise=Promise.resolve(contextPromise).then(async value=>{
 if(!value||value.state==="closed")throw new Error("speech_audio_context_unavailable");
 if(value.state!=="running"&&typeof value.resume==="function")await value.resume();
-if(value.state==="closed")throw new Error("speech_audio_context_closed");context=value;metrics.state="ready";return context;
+if(value.state==="closed")throw new Error("speech_audio_context_closed");context=value;metrics.state="ready";emit({type:"ready"});return context;
 }).catch(error=>{if(!stopped&&!failed)fail(error);return null;});
 function onAbort(){cancel("generation_cancelled");}
 if(generationSignal&&typeof generationSignal.addEventListener==="function"){if(generationSignal.aborted)onAbort();else generationSignal.addEventListener("abort",onAbort,{once:true});}

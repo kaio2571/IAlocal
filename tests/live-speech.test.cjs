@@ -2,13 +2,19 @@
 const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const path=require("node:path");
-const {createSpeechSegmenter,createSession}=require("../assets/live-speech.js");
+const {cleanSpeechText,createSpeechSegmenter,createSession}=require("../assets/live-speech.js");
 const app=fs.readFileSync(path.join(__dirname,"..","assets","app.js"),"utf8");
 const html=fs.readFileSync(path.join(__dirname,"..","pages","chat.html"),"utf8");
 function audioEvent(){const samples=new Float32Array([0.1,-0.1,0.2,-0.2]);return {type:"audio",samples_f32le:Buffer.from(samples.buffer).toString("base64"),sample_rate_hz:24000};}
 function response(events){const bytes=new TextEncoder().encode(events.map(e=>JSON.stringify(e)).join("\n")+"\n");let sent=false;return {ok:true,status:200,body:{getReader(){return {async read(){if(sent)return {done:true};sent=true;return {done:false,value:bytes};},async cancel(){}};}}};}
 function context(){const sources=[],scheduled=[];return {sources,scheduled,currentTime:0,state:"running",destination:{},async resume(){this.state="running";},createBuffer(_c,n,r){return {duration:n/r,copyToChannel(){}};},createBufferSource(){const node={connect(){},start(t){scheduled.push(t);},stop(){if(this.onended)this.onended();}};sources.push(node);return node;},completePlayback(){for(const node of sources.splice(0))if(node.onended)node.onended();}};}
 async function segmentation(){
+assert.equal(cleanSpeechText("Olá 👋🏽, tudo bem? 😀🚀"),"Olá, tudo bem?");
+assert.equal(cleanSpeechText("Família 👨‍👩‍👧‍👦 e bandeira 🇧🇷!"),"Família e bandeira!");
+assert.equal(cleanSpeechText("Passo 1️⃣: avance 2.5°C."),"Passo: avance 2.5°C.");
+assert.equal(cleanSpeechText("Texto com acentos: ação, coração."),"Texto com acentos: ação, coração.");
+assert.equal(cleanSpeechText("Copyright © 2026. A marca é ™."),"Copyright © 2026. A marca é ™.");
+assert.equal(cleanSpeechText("😀🚀👋"),"");
 const s=createSpeechSegmenter({minChars:18,maxChars:72});
 const fast=createSpeechSegmenter();assert.deepEqual(fast.push("A resposta está começando agora. "),["A resposta está começando agora."]);
 const decimal=createSpeechSegmenter({minChars:12});assert.deepEqual(decimal.push("A versão 2."),[]);assert.deepEqual(decimal.push("5 foi mantida. "),["A versão 2.5 foi mantida."]);
@@ -23,7 +29,7 @@ assert.equal(createSpeechSegmenter({minChars:12}).push("Texto com [link](https:/
 async function progressiveAudio(){
 const ctx=context(),sent=[],events=[],envelopes=[];
 const session=createSession({url:"http://127.0.0.1:47653/v1/speech",contextPromise:Promise.resolve(ctx),fetchImpl:async(_u,r)=>{sent.push(JSON.parse(r.body).text);return response([audioEvent()]);},startedAt:performance.now()-20,maxQueuedSegments:3,maxAudioAheadSeconds:100,segmenterOptions:{minChars:12,maxChars:100},onStatus:e=>events.push(e.type),onAudioEnvelope:e=>envelopes.push(e)});
-await session.pushText("Primeira frase possui conteúdo suficiente. Segunda frase também possui conteúdo.");
+await session.pushText("Primeira frase 👋 possui conteúdo suficiente. Segunda frase 😀 também possui conteúdo.");
 const stats=await session.finish();
 assert.deepEqual(sent,["Primeira frase possui conteúdo suficiente.","Segunda frase também possui conteúdo."]);
 assert.equal(stats.segments_synthesized,2);assert.equal(stats.audio_chunks,2);assert.ok(stats.first_audio_ms>=0);
@@ -51,7 +57,11 @@ await segmentation();await progressiveAudio();await queueBackpressure();await ca
 assert.match(app,/await onEvent\?\.\(event\)/);assert.match(app,/await liveSpeech\.pushText\(event\.content\)/);
 assert.match(app,/liveSpeech\.finish\(\)/);assert.match(app,/generationSignal:generationController\.signal/);
 assert.match(app,/liveSpeechFailedBeforeAudio/);assert.match(app,/textGenerationCompleted&&liveSpeechFailedBeforeAudio/);
-assert.match(html,/live-speech\.js\?v=neural-speech-streaming-0\.1\.0/);
+assert.match(app,/cleanSpeechText\(message\.content\)/);
+assert.match(app,/dispatchAvatarSpeechEnvelope\(samples,rate,scheduledAt,context\)/);
+assert.match(app,/dispatchAvatarSpeechState\("first_audio"\)/);
+assert.match(html,/avatar-chat\.mjs\?v=0\.4\.0/);
+assert.match(html,/live-speech\.js\?v=neural-speech-emoji-face-state-0\.2\.0/);
 console.log("Neural Speech Streaming tests passed.");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

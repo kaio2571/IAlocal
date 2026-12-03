@@ -67,3 +67,14 @@ Código de integração distribuído sob GPL-2.0-only, conforme a licença raiz 
 - O validador aceita os dois layouts válidos usados na integração: nome diretamente em `meshes[].name` (GLBs pré-convertidos) ou nome do objeto em `nodes[].name` referenciando `nodes[].mesh` (formato emitido pelo Three.js GLTFExporter).
 - Os quatro nomes faciais devem resolver para quatro índices de mesh distintos, cada um contendo primitivas e Morph Targets. Isso evita rejeitar GLBs corretos por exigir o nome no objeto glTF errado.
 - `tests/avatar-storage.test.cjs` cobre explicitamente o formato do Three.js, nomes ausentes, referências duplicadas e o GLB pré-convertido.
+
+
+### Normalização da fala e coordenação do estado facial
+
+- A fala automática segmenta a resposta e remove emojis por grafema antes de solicitar TTS. A remoção cobre pictogramas, modificadores de tom de pele, sequências ZWJ (famílias/profissões), bandeiras e keycaps. O texto visível no Chat permanece inalterado.
+- O endpoint local `/v1/speech` repete a normalização antes de encaminhar texto ao Piper/Kokoro, cobrindo chamadas diretas e fallback. Conteúdo que consistir apenas em emojis é recusado como texto não narrável.
+- A expressão do Agent é uma camada independente. Mandíbula/funil são reservados ao envelope de áudio PCM; olhar continua reservado ao cursor. Uma pose do Agent não pode sobrescrever esses controles.
+- Estados coordenados: `thinking`, `generating`, `preparing_speech`, `speaking`, `generating_and_speaking`, `error` e `idle`. A fala só entra em `speaking` após o primeiro chunk de áudio ser efetivamente agendado; a geração textual pode continuar em paralelo.
+- O renderizador expõe diagnósticos dos canais Morph Target carregados, canais solicitados, alvos desconhecidos, influências não finitas/fora de intervalo, canais ativos e divergência entre a pose solicitada e a influência efetivamente aplicada. O avatar verifica esse estado a cada 500 ms enquanto está visível; divergência transitória é indicada como `settling`, não como falha, e o evento local `ialocal-avatar-state` publica o diagnóstico.
+- A sincronização oral é dirigida por RMS de PCM para chunks programados, tanto no TTS simultâneo como no botão de reprodução manual/fallback. Isso não é sincronização fonética por visemas.
+- Testes: `node tests/avatar-state.test.cjs`, `node tests/live-speech.test.cjs`, `node tests/avatar-integration.test.cjs` e a suíte Python do Agent (3.10/3.12).
