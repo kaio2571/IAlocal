@@ -101,7 +101,7 @@ def main() -> int:
 
             response = page.goto(f"{origin}/pages/agents.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Agents page failed to load"
-            assert page.locator("h1#pageHeading").inner_text() == "Agentes"
+            assert page.locator("h1#pageHeading").inner_text() == "Agentes especializados"
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
             assert page.get_by_text("A criação, edição, execução e sincronização de perfis ainda não estão habilitadas", exact=False).count() == 1
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
