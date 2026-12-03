@@ -230,7 +230,7 @@ class AttachmentProcessorTests(unittest.TestCase):
             next(
                 item["content"] for item in attachment_processor.attachment_intelligence.AttachmentIntelligenceIndex(self.store).search(
                     manifest["attachment_id"], conversation_id=self.conversation_id,
-                    query="Encontre o identificador WTR-7391.", max_snippet_chars=1200
+                    query="Encontre o identificador WTR-7391.", max_snippet_chars=128
                 )["segments"] if item["locator"] == locator
             ),
         )
