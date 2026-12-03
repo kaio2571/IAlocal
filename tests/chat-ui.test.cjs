@@ -63,7 +63,7 @@ assert.match(app, /generationActive=false;/);
 assert.match(app, /scrollChatToLatest\(\);/);
 assert.match(html, /id="chatAttachmentInput" type="file" multiple/);
 assert.match(html, /id="chatAttachmentButton"/);
-assert.match(html, /id="chatAttachmentInput" type="file" aria-label="Arquivos para anexar"/);
+assert.match(html, /id="chatAttachmentInput" type="file" multiple aria-label="Arquivos para anexar"/);
 assert.match(html, /id="chatAttachmentList"/);
 assert.match(app, /CHAT_ATTACHMENTS_INGEST_URL/);
 assert.match(app, /CHAT_ATTACHMENTS_DELETE_URL/);
