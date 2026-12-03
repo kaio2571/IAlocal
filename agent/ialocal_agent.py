@@ -2736,9 +2736,11 @@ class AgentHandler(BaseHTTPRequestHandler):
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                 downloader = media_model_manager.MediaDownloadManager(ai_root, Path(__file__).resolve().parent)
-                downloader.list()  # Reconcile completed downloads and start any eligible preparation job.
+                downloads = downloader.list()  # Reconcile completed downloads and eligible preparation jobs.
                 installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
-                self._json(200, installer.installed())
+                inventory = installer.installed()
+                inventory["jobs"] = downloads.get("jobs", [])
+                self._json(200, inventory)
             except Exception as exc:
                 self._json(500, {"error": "voice_inventory_failed", "message": type(exc).__name__})
         elif route == "/v1/voice/status":
