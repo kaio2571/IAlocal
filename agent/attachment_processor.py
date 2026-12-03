@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 import attachment_store
 import attachment_intelligence
+import attachment_document_processors
 
 DEFAULT_CONTEXT_WINDOW_TOKENS = 4096
 MAX_CONTEXT_WINDOW_TOKENS = 16384
@@ -122,6 +123,12 @@ def _validate_csv_complexity(text: str) -> None:
 
 def _extract_text(filename: str, raw: bytes) -> tuple[str, str]:
     extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if extension in {"docx", "xlsx"}:
+        try:
+            text, processor, _details = attachment_document_processors.extract_office_document(filename, raw)
+            return text, processor
+        except attachment_document_processors.DocumentExtractionError as exc:
+            raise AttachmentProcessingError(exc.code) from None
     if "." + extension not in SUPPORTED_PROCESSOR_EXTENSIONS:
         raise AttachmentProcessingError("attachment_processor_not_supported")
     try:
@@ -201,6 +208,23 @@ def _prepare_deep_inspection_context(
                 "coverage": "full",
                 "content": text,
                 "segments": [],
+            })
+            continue
+
+        if extension in {".docx", ".xlsx"}:
+            # OOXML parsing is bounded independently from the general intake ceiling.
+            if size_bytes > 16 * 1024 * 1024:
+                raise AttachmentProcessingError("attachment_document_too_large_for_safe_extraction")
+            try:
+                raw = store.read_source(attachment_id=attachment_id, conversation_id=conversation_id)
+                text, processor = _extract_text(filename, raw)
+            except attachment_store.AttachmentStoreError as exc:
+                raise AttachmentProcessingError(exc.code) from None
+            documents.append({
+                "attachment_id": attachment_id, "filename": filename,
+                "sha256": manifest["sha256"], "processor": processor,
+                "source_bytes": len(raw), "coverage": "full",
+                "content": text, "segments": [],
             })
             continue
 

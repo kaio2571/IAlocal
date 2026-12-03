@@ -1,6 +1,6 @@
 # Chat File Intelligence — arquitetura e contratos
 
-**Status:** primeira fatia vertical integrada com intake local, API HTTP, composer, processadores textuais, orçamento Full Context, evento de cobertura/proveniência e limites básicos de complexidade de parser. Deep Inspection, parsers binários e hardening de produção permanecem pendentes (2026-12-02).
+**Status:** primeira fatia vertical integrada com intake local, API HTTP, composer, processadores textuais, indexação lexical/Deep Inspection, orçamento Full Context e proveniência. Esta revisão acrescenta extração local e limitada de DOCX/XLSX por OOXML/stdlib; PDF, OCR, embeddings e hardening de produção permanecem pendentes (2026-12-02).
 **Escopo:** anexos locais no chat do IAlocal  
 **Princípio:** leitura e recuperação de documentos são capacidades distintas da geração de arquivos já existente.
 
@@ -104,11 +104,11 @@ O frontend envia os IDs de anexos na requisição de chat. O agente resolve some
 ### MVP — texto e dados tabulares simples
 TXT, MD, CSV, JSON e código-fonte textual allowlisted. Decodificação estrita UTF-8 com detecção explícita de falha; sem substituição silenciosa de bytes. CSV mantém cabeçalho, linhas e limites; JSON é validado e formatado de modo determinístico.
 
-### Segunda etapa — documentos
-PDF textual e DOCX com dependências opcionais verificadas e versões pinadas. PDF escaneado retorna estado `partial`/aviso até OCR local ser implementado. DOCX não executa macros nem relações externas.
+### Segunda etapa — documentos (DOCX habilitado; PDF pendente)
+DOCX é extraído por parser OOXML baseado na biblioteca padrão, com limites de ZIP/XML, rejeição de traversal, symlinks, entradas criptografadas, expansão excessiva, DTD/ENTITY e relações externas. Parágrafos, títulos e tabelas preservam marcadores de origem. Cabeçalhos, rodapés, comentários e objetos incorporados são explicitamente excluídos. PDF textual permanece pendente até seleção e validação de um parser local seguro; PDF escaneado exige OCR e nunca é presumido legível.
 
-### Terceira etapa — planilhas e imagens avançadas
-XLSX preservando abas, células e fórmulas como dados; imagens com OCR e/ou visão somente quando o executor local e o modelo suportarem a operação. OCR nunca é presumido disponível.
+### Terceira etapa — planilhas e imagens avançadas (XLSX habilitado parcialmente)
+XLSX é extraído por OOXML/stdlib, preservando nome da aba, linha, coordenada da célula, valor e fórmula como dados; fórmulas não são executadas e formatação numérica/datas ainda não é interpretada. Gráficos, imagens, objetos incorporados e links externos são excluídos/rejeitados conforme o caso. OCR/visão somente quando o executor local e o modelo suportarem a operação.
 
 ZIP não entra no MVP. Se aprovado futuramente, exigirá limites de expansão, quantidade de entradas, profundidade, rejeição de path traversal, symlinks e arquivos aninhados.
 
@@ -185,8 +185,25 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 
 **Limitações conhecidas:**
 - Arquivos que excedem o orçamento Full Context são rejeitados sem truncamento; Deep Inspection com lotes/offsets/checkpoints ainda não foi implementado.
-- PDF, DOCX, XLSX, OCR, multimodalidade, recuperação seletiva e extração avançada não estão habilitados.
+- PDF, OCR, multimodalidade, embeddings/hybrid retrieval e interpretação de estilos/formatos de células XLSX não estão habilitados.
 - Limpeza de TTL é oportunista, não periódica.
 - Há progresso de contexto/proveniência agregado, mas ainda não há progresso granular por arquivo, E2E em navegador ou validação física no Zyphon nesta revisão.
 
-**Validação:** GitHub Actions #740 passou no HEAD `5bdebbc54d571038986e2aee9126508edf2375c7`, em Python 3.10 e 3.12. Cada job compilou os módulos, validou o instalador e o JavaScript, executou as verificações de UI e concluiu `282` testes unitários/security (`OK`). O run anterior #717 registrou duas falhas de newline, corrigidas antes do #740. E2E real em navegador e validação física no Zyphon: NOT_RUN.
+**Validação anterior à revisão DOCX/XLSX:** GitHub Actions #740 passou no HEAD `5bdebbc54d571038986e2aee9126508edf2375c7`, em Python 3.10 e 3.12. Cada job compilou os módulos, validou o instalador e o JavaScript, executou as verificações de UI e concluiu `282` testes unitários/security (`OK`). O run anterior #717 registrou duas falhas de newline, corrigidas antes do #740. E2E real em navegador e validação física no Zyphon: NOT_RUN.
+
+
+## Incremento DOCX/XLSX — branch feat/chat-document-intelligence-v2
+
+**Implementado e validado por CI no HEAD `b99bec6d8688e378e4eb9b3c74c0b243806829f8`:**
+- Intake Base64 e upload retomável aceitam bytes binários somente para `.docx` e `.xlsx`; os formatos textuais continuam sujeitos a UTF-8 estrito.
+- `agent/attachment_document_processors.py` extrai DOCX/XLSX sem dependências externas, sem executar macros/fórmulas, com limites de entradas ZIP, expansão, tamanho de membro, razão de compressão, profundidade XML e quantidade de células.
+- A extração conserva localizadores legíveis (parágrafo/tabela/linha/aba/célula) no texto enviado ao modelo e declara exclusões conhecidas.
+- O picker do chat expõe DOCX/XLSX; upload inválido recebe mensagem específica.
+- Testes cobrem extração, proveniência, relações externas, traversal, DTD/ENTITY, limite de compressão, ingestão binária e integração com Full Context.
+
+**Limites desta revisão:** arquivos Office acima de 16 MiB são armazenados dentro dos limites gerais, mas a extração é rejeitada com erro explícito; PDF, OCR, extração de imagens, embeddings e validação física no Zyphon permanecem NOT_RUN. O repositório mantém sua licença existente GPL-2.0; a licença não foi alterada.
+
+
+**Evidência de CI DOCX/XLSX:** GitHub Actions #873 passou nos jobs Python 3.10 e 3.12, com `350 tests` aprovados em cada ambiente, compilação dos módulos do Agent, validação do instalador Linux, `node --check` e testes estáticos de UI. O gate canônico IA Roadmap V1 e o Chromium V2 também passaram; Chromium validou 11 larguras (1440 a 320 px), Think toggle, model picker/teclado, carregamento de assets e ausência de erros de página. Evidências: [Agent tests #873](https://github.com/kaio2571/IAlocal/actions/runs/47020515419) · [Web quality #13](https://github.com/kaio2571/IAlocal/actions/runs/47020515449) · [artefato de evidências](https://github.com/kaio2571/IAlocal/actions/runs/47020515449/artifacts/15679311273).
+
+**Não coberto por esses gates:** envio real de arquivos DOCX/XLSX pelo Firefox/Chromium com Agent local e inferência Ollama, nem validação física no Zyphon. Esses itens continuam NOT_RUN.

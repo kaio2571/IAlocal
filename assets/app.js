@@ -1832,6 +1832,7 @@ function setupChat(){
         invalid_base64:"Um arquivo chegou em formato inválido.",
         invalid_text_encoding:"O arquivo precisa usar codificação UTF-8.",
         binary_content_not_supported:"O MVP aceita somente arquivos de texto.",
+        invalid_office_container:"O arquivo DOCX/XLSX não contém um pacote Office ZIP válido.",
         file_type_not_allowed:"Este formato ainda não está habilitado para anexos.",
         file_too_large:"Um arquivo excede o limite legado de 8 MiB.",
         conversation_attachment_limit_reached:"Esta conversa já atingiu o limite de 10 anexos.",
@@ -1966,7 +1967,8 @@ function setupChat(){
         chunk_checksum_mismatch:"A integridade de um fragmento falhou. Tente enviar novamente.",
         upload_chunk_integrity_mismatch:"Um fragmento armazenado não passou na verificação de integridade.",
         invalid_text_encoding:"O arquivo precisa usar codificação UTF-8.",
-        binary_content_not_supported:"Este caminho aceita somente arquivos textuais UTF-8.",
+        invalid_office_container:"O arquivo DOCX/XLSX não contém um pacote Office ZIP válido.",
+        binary_content_not_supported:"Este caminho aceita somente arquivos textuais UTF-8 ou documentos Office suportados.",
         file_type_not_allowed:"Este formato ainda não está habilitado para anexos.",
         upload_expired:"A sessão de upload expirou. Selecione o arquivo novamente.",
         upload_not_found:"A sessão de upload não foi encontrada para esta conversa."
@@ -3422,7 +3424,7 @@ function setupChat(){
       const selectedFiles=Array.from(attachmentInput.files||[]);
       attachmentInput.value="";
       if(!selectedFiles.length)return;
-      const allowed=new Set([".txt",".md",".csv",".json",".py",".js",".mjs",".cjs",".ts",".tsx",".jsx",".html",".htm",".css",".scss",".sh",".bash",".rs",".toml",".yaml",".yml",".xml",".sql",".c",".h",".cc",".cpp",".hpp",".java",".go",".rb",".php",".swift",".kt",".kts"]);
+      const allowed=new Set([".txt",".md",".csv",".json",".docx",".xlsx",".py",".js",".mjs",".cjs",".ts",".tsx",".jsx",".html",".htm",".css",".scss",".sh",".bash",".rs",".toml",".yaml",".yml",".xml",".sql",".c",".h",".cc",".cpp",".hpp",".java",".go",".rb",".php",".swift",".kt",".kts"]);
       const currentCount=activeConversation.attachments.length+stagedAttachments.length;
       if(currentCount+selectedFiles.length>10){setNotice("Cada conversa pode conter até 10 anexos.");return;}
       const accepted=[];
