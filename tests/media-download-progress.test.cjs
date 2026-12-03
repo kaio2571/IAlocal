@@ -78,6 +78,10 @@ assert.match(css, /\.store-download-center\s*\{[^}]*inset-block-end:/s,
   "download center must stay at the bottom edge, respecting safe-area insets");
 assert.match(css, /backdrop-filter:\s*blur\(22px\)/,
   "download center must use glassmorphism blur");
+assert.match(css, /@media\(prefers-reduced-transparency:reduce\)[\s\S]*?backdrop-filter:none/,
+  "glass panel must become opaque when reduced transparency is requested");
+assert.match(css, /prefers-reduced-motion:reduce/,
+  "download dock transitions must honor reduced-motion preferences");
 assert.match(css, /\.store-download-center\[hidden\]\s*\{display:none!important\}/,
   "inactive download center must remain hidden");
 assert.match(css, /@media\(max-width:780px\)[\s\S]*?\.store-download-center\s*\{[\s\S]*?width:calc\(100vw - 28px\)/,
@@ -113,6 +117,11 @@ center.emit("pointerenter",{pointerType:"mouse"});
 assert.equal(center.classList.contains("is-expanded"),true,"mouse hover expands the dock");
 assert.equal(body.classList.contains("download-center-expanded"),true,"expanded dock activates workspace blur");
 assert.equal(toggle.attributes["aria-expanded"],"true");
+toggle.emit("click");
+assert.equal(center.classList.contains("is-expanded"),false,"the X control closes a panel opened only by hover");
+center.emit("pointerleave");
+center.emit("pointerenter",{pointerType:"mouse"});
+assert.equal(center.classList.contains("is-expanded"),true,"hover can reopen the dock after manual close");
 center.emit("pointerleave");
 assert.equal(center.classList.contains("is-expanded"),false,"leaving the dock closes it");
 center.emit("pointerenter",{pointerType:"touch"});
