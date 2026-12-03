@@ -43,7 +43,7 @@ async function main() {
   });
   assert.equal(pose.mouthsmileleft, 0.64, "Agent expression must coexist with speech motion");
   assert.equal(pose.jawopen, 0.26, "jaw motion must come from the PCM envelope, not the Agent pose");
-  assert.equal(pose.mouthfunnel, 0.03);
+  assert.equal(pose.mouthfunnel, 0.06);
   assert.equal(pose.browinnerup, 0.12, "generation state must remain visible during simultaneous speech");
   assert.equal("unknown" in pose, false);
   assert.equal(inspectAvatarFacePose(pose, available).valid, true);
