@@ -9,7 +9,9 @@ const html = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 
 const requiredIds = [
-  "setupNotice", "setupChecks", "setupRefreshButton",
+  "setupNotice", "settingsPersistenceCard", "settingsPersistenceTitle",
+  "settingsPersistenceStatus", "settingsPersistencePath", "settingsPersistenceCopy",
+  "setupChecks", "setupRefreshButton",
   "setupRuntimeStatus", "setupRuntimeInfo", "setupStartButton",
   "setupRestartButton", "setupStopButton", "chatFontSizeRange",
   "chatFontSizeValue", "gpuPowerStatus", "gpuPowerValue",
@@ -41,15 +43,20 @@ assert.match(html, /id="voiceModelSelect"/);
 assert.match(html, /id="voiceTestButton"/);
 assert.match(html, /Mostrar detalhes técnicos/);
 assert.match(html, /id="performanceSettings"/);
-assert.match(html, /voice-settings-0\.8\.0/);
+assert.match(html, /settings-persistence-v0\.9\.0/);
 assert.match(html, /id="personalizationSettings"/);
 assert.match(html, /id="maintenanceSettings"/);
 assert.match(html, /id="setupRuntimePanel"/);
 assert.match(html, /id="chatAppearancePanel"/);
 assert.match(html, /id="gpuPowerPanel"/);
+assert.match(css, /\.settings-persistence-card/);
+assert.match(css, /\.settings-persistence-storage code/);
+assert.match(css, /\.settings-persistence-copy-button/);
+assert.match(html, /id="settingsPersistenceCard"/);
+assert.match(html, /id="settingsPersistenceCopy"/);
 assert.match(html, /id="selfUpdatePanel"/);
 assert.match(html, /id="setupInstallPanel"/);
-assert.match(html, /assets\/app\.css\?v=voice-settings-0\.8\.0/);
+assert.match(html, /assets\/app\.css\?v=settings-persistence-v0\.9\.0/);
 
 assert.match(css, /\.sidebar-toggle\{[^}]*display:none/);
 assert.match(css, /@media\(max-width:780px\)\{[\s\S]*?\.sidebar-toggle\{display:inline-grid\}/);
@@ -81,7 +88,7 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const pageHtml = fs.readFileSync(path.join(root, file), "utf8");
-  const styleVersion = file === "pages/store.html" ? "download-lifecycle-progress-0.1.0" : file === "pages/chat.html" ? "chat-file-intelligence-0.1.0" : file === "pages/setup.html" ? "voice-settings-0.8.0" : file === "pages/storage.html" ? "storage-disk-hierarchy-0.2.0" : file === "pages/models.html" ? "model-location-uninstall-0.1.0" : "sidebar-alignment-motion-0.1.0";
+  const styleVersion = file === "pages/store.html" ? "download-lifecycle-progress-0.1.0" : file === "pages/chat.html" ? "chat-file-intelligence-0.1.0" : file === "pages/setup.html" ? "settings-persistence-v0.9.0" : file === "pages/storage.html" ? "storage-disk-hierarchy-0.2.0" : file === "pages/models.html" ? "model-location-uninstall-0.1.0" : "sidebar-alignment-motion-0.1.0";
   assert.ok(pageHtml.includes("assets/app.css?v=" + styleVersion), file + " must use the refreshed shared stylesheet");
 }
 

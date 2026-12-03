@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=voice-settings-0.8.0">
+<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=settings-persistence-v0.9.0">
 </head><body data-page="setup">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -25,7 +25,21 @@
 </div>
 
 <div id="setupNotice" class="page-status settings-global-status" role="status" aria-live="polite">Verificando os componentes locais…</div>
-<p id="settingsPersistenceStatus" class="setup-note settings-persistence-status" role="status" aria-live="polite">Conectando ao IAlocal Agent para carregar as preferências salvas no computador…</p>
+<section id="settingsPersistenceCard" class="settings-persistence-card" data-state="loading" role="status" aria-live="polite" aria-label="Persistência das configurações locais">
+  <div class="settings-persistence-main">
+    <span class="settings-persistence-icon" data-lucide="hard-drive" aria-hidden="true"></span>
+    <div class="settings-persistence-copy">
+      <strong id="settingsPersistenceTitle">Carregando configurações locais</strong>
+      <span id="settingsPersistenceStatus">Consultando o IAlocal Agent e o arquivo de preferências deste computador…</span>
+    </div>
+  </div>
+  <div class="settings-persistence-storage">
+    <code id="settingsPersistencePath" hidden>Consultando armazenamento local…</code>
+    <button id="settingsPersistenceCopy" class="settings-persistence-copy-button" type="button" hidden>
+      <span data-lucide="copy" aria-hidden="true"></span> Copiar caminho
+    </button>
+  </div>
+</section>
 
 <nav class="settings-jump-nav" aria-label="Seções de configuração">
   <a href="#personalizationSettings"><span data-lucide="sliders-horizontal"></span> Básicas</a>
@@ -187,5 +201,5 @@
 </section>
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=chat-binary-uploads-v1" defer></script>
+<script src="../assets/app.js?v=settings-gpu-persistence-v1" defer></script>
 </body></html>

@@ -207,10 +207,38 @@ function syncLegacyLocalSettings(settings){
   try{localStorage.setItem(SIDEBAR_PIN_KEY,settings.sidebar_pinned_open?"1":"0");}catch{}
 }
 function setLocalSettingsStatus(message,available=false){
+  const card=$("settingsPersistenceCard");
+  const title=$("settingsPersistenceTitle");
   const target=$("settingsPersistenceStatus");
+  const path=$("settingsPersistencePath");
+  const copy=$("settingsPersistenceCopy");
   if(!target)return;
+  const separator=available?message.indexOf(": "):-1;
+  if(available&&separator>=0){
+    const prefix=message.slice(0,separator);
+    const directory=message.slice(separator+2);
+    const migrated=prefix.startsWith("Preferências migradas");
+    if(title)title.textContent=migrated?"Preferências migradas para este computador":"Configurações lidas do computador";
+    target.textContent="Persistência local ativa · alterações gravadas pelo IAlocal Agent.";
+    if(path){
+      path.textContent=directory;
+      path.title=directory;
+      path.hidden=false;
+    }
+    if(copy)copy.hidden=false;
+    if(card)card.dataset.state="saved";
+    return;
+  }
+  const writePending=message.startsWith("Não foi possível gravar");
+  if(title)title.textContent=writePending?"Gravação local pendente":"Agente local desconectado";
   target.textContent=message;
-  target.dataset.state=available?"saved":"fallback";
+  if(path){
+    path.textContent="As configurações estão temporariamente neste navegador.";
+    path.title="";
+    path.hidden=false;
+  }
+  if(copy)copy.hidden=true;
+  if(card)card.dataset.state="fallback";
 }
 async function requestLocalSettings(method="GET",payload=null){
   const controller=new AbortController();
@@ -3449,6 +3477,8 @@ function setupSetupPage(){
   const gpuRange=$("gpuPowerRange"),gpuDetail=$("gpuPowerDetail"),gpuApply=$("gpuPowerApply");
   const gpuRefresh=$("gpuPowerRefresh"),gpuPermissionCommand=$("gpuPowerPermissionCommand");
   const gpuCopyPermission=$("gpuPowerCopyPermission");
+  const settingsPersistenceCopy=$("settingsPersistenceCopy");
+  const settingsPersistencePath=$("settingsPersistencePath");
   const updateBadge=$("selfUpdateBadge"),updateInfo=$("selfUpdateInfo");
   const updateCheck=$("selfUpdateCheck"),updateApply=$("selfUpdateApply");
   let updateCommit="";
@@ -3718,59 +3748,103 @@ function setupSetupPage(){
         headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+      const savedPercent=Number.isInteger(data.saved_percent)?data.saved_percent:null;
       if(!data.supported){
-        gpuStatus.textContent="Não disponível";gpuStatus.className="status warn";
+        gpuStatus.textContent=savedPercent!==null?"Limite salvo · driver indisponível":"Não disponível";
+        gpuStatus.className="status warn";
         gpuRange.disabled=true;
-        setGpuDetail("O driver não expôs um controle AMDGPU power1_cap compatível. Nenhum limite foi alterado.");
+        if(savedPercent!==null){
+          if(gpuValue)gpuValue.textContent=savedPercent+"%";
+          setGpuDetail("A preferência de "+savedPercent+"% está salva no computador, mas o Agent não encontrou o controle AMDGPU power1_cap para reaplicá-la. Ela será verificada novamente quando o driver estiver disponível.");
+        }else{
+          setGpuDetail("O driver não expôs um controle AMDGPU power1_cap compatível. Nenhum limite foi alterado.");
+        }
         if(gpuWatts)gpuWatts.textContent="Controle de potência não detectado";
         return;
       }
       gpuRange.min=String(Math.max(30,Number(data.min_percent)||30));
       gpuRange.max="100";
-      gpuRange.value=String(Math.min(100,Math.max(Number(gpuRange.min),Number(data.current_percent)||100)));
+      const desiredPercent=savedPercent!==null?savedPercent:(Number(data.current_percent)||100);
+      gpuRange.value=String(Math.min(100,Math.max(Number(gpuRange.min),desiredPercent)));
       gpuRange.disabled=!data.writable;
       updateGpuRangeLabel();
-      if(gpuWatts)gpuWatts.textContent="Atual: "+Number(data.current_watts).toFixed(1)+" W · Faixa do driver: "+Number(data.min_watts).toFixed(1)+"–"+Number(data.max_watts).toFixed(1)+" W";
-      gpuStatus.textContent=data.writable?"AMDGPU disponível":"Permissão necessária";
-      gpuStatus.className="status "+(data.writable?"ok":"warn");
+      const actualWatts=Number(data.current_watts);
+      const savedLabel=savedPercent!==null?" · Salvo: "+savedPercent+"%":"";
+      if(gpuWatts)gpuWatts.textContent="Atual no driver: "+actualWatts.toFixed(1)+" W"+savedLabel+
+        " · Faixa: "+Number(data.min_watts).toFixed(1)+"–"+Number(data.max_watts).toFixed(1)+" W";
+      if(data.restore_pending){
+        gpuStatus.textContent="Salvo · aplicação pendente";
+        gpuStatus.className="status warn";
+      }else if(savedPercent!==null){
+        gpuStatus.textContent=data.restored?"Limite restaurado":"Configuração salva neste computador";
+        gpuStatus.className="status ok";
+      }else{
+        gpuStatus.textContent=data.writable?"AMDGPU disponível":"Permissão necessária";
+        gpuStatus.className="status "+(data.writable?"ok":"warn");
+      }
       if(gpuApply)gpuApply.disabled=!data.writable;
+      if(data.restore_pending){
+        const pendingReason=data.restore_error==="gpu_power_cap_permission_denied"
+          ?"O percentual "+savedPercent+"% está salvo em preferences.json, mas o Agent ainda não tem permissão para escrever no driver. Configure a permissão dedicada ao grupo ialocal-gpu e entre novamente na sessão; ao atualizar esta página, o Agent tentará aplicar o valor salvo."
+          :"O percentual "+savedPercent+"% está salvo neste computador, mas ainda não corresponde ao limite ativo do driver. O Agent tentará reaplicá-lo quando o controle estiver disponível.";
+        setGpuDetail(pendingReason);
+      }else if(data.restored){
+        setGpuDetail("Limite restaurado automaticamente da configuração local: "+savedPercent+"% · "+actualWatts.toFixed(1)+" W. O valor será conferido novamente quando esta página for aberta.");
+      }else if(savedPercent!==null){
+        setGpuDetail("Configuração local e driver estão sincronizados. O alvo de "+savedPercent+"% está salvo em preferences.json e o limite atual é "+actualWatts.toFixed(1)+" W.");
+      }else if(data.writable){
+        setGpuDetail("Controle ativo. Ao clicar em Aplicar, o percentual escolhido será gravado no computador e restaurado automaticamente quando esta página consultar o Agent.");
+      }else{
+        setGpuDetail("O driver oferece o controle, mas o agente não tem permissão de escrita. Configure a permissão dedicada para o grupo ialocal-gpu; depois será necessário sair e entrar novamente na sessão.");
+      }
       if(data.writable){
-        setGpuDetail("Controle ativo. O percentual representa a fração do limite máximo de potência permitido pelo driver, não um teto rígido de utilização da GPU. A alteração pode ser redefinida pelo driver após reinicialização.");
         if(gpuPermissionCommand)gpuPermissionCommand.hidden=true;
         if(gpuCopyPermission)gpuCopyPermission.hidden=true;
       }else{
-        setGpuDetail("O driver oferece o controle, mas o agente não tem permissão de escrita. Se desejar habilitá-lo, configure a permissão dedicada para o grupo ialocal-gpu; depois será necessário sair e entrar novamente na sessão.");
         if(gpuPermissionCommand){gpuPermissionCommand.textContent=data.permission_setup_command||"";gpuPermissionCommand.hidden=!data.permission_setup_command;}
         if(gpuCopyPermission)gpuCopyPermission.hidden=!data.permission_setup_command;
       }
     }catch(error){
       gpuStatus.textContent="Agente indisponível";gpuStatus.className="status warn";
       gpuRange.disabled=true;
-      setGpuDetail("Não foi possível consultar o limite de potência: "+(error.message||"erro de conexão"));
+      setGpuDetail("Não foi possível consultar a configuração local da GPU: "+(error.message||"erro de conexão"));
     }finally{if(gpuRefresh)gpuRefresh.disabled=false;}
   }
   async function applyGpuPower(){
     if(!gpuRange||!gpuApply)return;
     const percent=Number(gpuRange.value);
-    gpuApply.disabled=true;gpuStatus.textContent="Aplicando…";
+    gpuApply.disabled=true;gpuStatus.textContent="Salvando e aplicando…";
     try{
       const response=await fetch(GPU_POWER_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
         body:JSON.stringify({percent})});
       const data=await response.json();
       if(!response.ok){
-        const messages={gpu_power_cap_permission_denied:"Permissão negada pelo sistema. Configure a permissão dedicada indicada abaixo.",
+        const messages={invalid_gpu_power_percent:"Escolha um limite entre 30% e 100%.",
+          gpu_power_settings_write_failed:"Não foi possível gravar a preferência no arquivo local do Agent.",
+          gpu_power_cap_permission_denied:"O limite foi recebido, mas o sistema negou a escrita no driver.",
           amd_power_cap_unavailable:"O driver AMDGPU não disponibiliza este controle.",
           gpu_power_cap_apply_failed:"O driver recusou a alteração do limite de potência."};
         throw new Error(messages[data.error]||data.error||("HTTP "+response.status));
       }
-      gpuStatus.textContent="Limite aplicado";gpuStatus.className="status ok";
-      setGpuDetail("Limite aplicado: "+Number(data.applied_watts).toFixed(1)+" W ("+data.requested_percent+"% do máximo do driver).");
       await refreshGpuPower();
-      setNotice("Limite de potência da GPU atualizado.");
+      if(data.saved&&data.applied){
+        gpuStatus.textContent="Salvo e aplicado";gpuStatus.className="status ok";
+        setNotice("Limite de potência salvo no computador e aplicado à GPU.");
+      }else if(data.saved){
+        gpuStatus.textContent="Salvo · aguardando aplicação";gpuStatus.className="status warn";
+        if(data.restore_error==="gpu_power_cap_permission_denied"){
+          setGpuDetail("O limite de "+percent+"% foi salvo no computador, mas ainda não foi aplicado por falta de permissão no driver. Configure o acesso do grupo ialocal-gpu e atualize esta página para tentar novamente.");
+        }else{
+          setGpuDetail("O limite de "+percent+"% foi salvo no computador. A aplicação será repetida assim que o controle AMDGPU estiver disponível.");
+        }
+        setNotice("Preferência da GPU salva. A aplicação física ainda está pendente.");
+      }else{
+        throw new Error("O Agent não confirmou a persistência da configuração.");
+      }
     }catch(error){
-      setGpuDetail(error.message||"Não foi possível aplicar o limite.");
-      gpuStatus.textContent="Falha ao aplicar";gpuStatus.className="status warn";
+      setGpuDetail(error.message||"Não foi possível salvar o limite.");
+      gpuStatus.textContent="Falha ao salvar";gpuStatus.className="status warn";
     }finally{gpuApply.disabled=gpuRange.disabled;}
   }
   function setUpdateState(label,detail,kind=""){
@@ -3952,6 +4026,15 @@ function setupSetupPage(){
   refresh.addEventListener("click",refreshStatus);
   if(updateCheck)updateCheck.addEventListener("click",checkUpdates);
   if(updateApply)updateApply.addEventListener("click",applyUpdate);
+  if(settingsPersistenceCopy&&settingsPersistencePath)settingsPersistenceCopy.addEventListener("click",async()=>{
+    try{
+      await navigator.clipboard.writeText(settingsPersistencePath.textContent||"");
+      settingsPersistenceCopy.textContent="Caminho copiado";
+    }catch{
+      settingsPersistenceCopy.textContent="Não foi possível copiar";
+    }
+    window.setTimeout(()=>{settingsPersistenceCopy.textContent="Copiar caminho";},1800);
+  });
   if(gpuRefresh)gpuRefresh.addEventListener("click",refreshGpuPower);
   if(gpuRange)gpuRange.addEventListener("input",updateGpuRangeLabel);
   if(gpuApply)gpuApply.addEventListener("click",applyGpuPower);

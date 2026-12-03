@@ -27,6 +27,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 "chat_think_enabled": True,
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": True,
+                "gpu_power_percent": 80,
             })
             second = settings_store.IAlocalSettingsStore(temporary)
             loaded = second.read()
@@ -36,6 +37,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 "chat_think_enabled": True,
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": True,
+                "gpu_power_percent": 80,
             })
             self.assertTrue(loaded["settings_file"].endswith("config/preferences.json"))
 
@@ -49,6 +51,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 "chat_think_enabled": True,
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": False,
+                "gpu_power_percent": None,
             })
 
     def test_invalid_and_unknown_settings_are_rejected(self):
@@ -61,6 +64,10 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 {"chat_think_enabled": 1},
                 {"chat_auto_speak": "true"},
                 {"sidebar_pinned_open": "true"},
+                {"gpu_power_percent": 29},
+                {"gpu_power_percent": 101},
+                {"gpu_power_percent": True},
+                {"gpu_power_percent": "80"},
                 {"unknown_option": True},
                 {},
                 [],
@@ -69,6 +76,17 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 with self.subTest(patch=patch):
                     with self.assertRaises(ValueError):
                         store.update(patch)
+
+    def test_gpu_power_preference_is_optional_and_survives_partial_updates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            first = settings_store.IAlocalSettingsStore(temporary)
+            self.assertIsNone(first.read()["settings"]["gpu_power_percent"])
+            first.update({"gpu_power_percent": 75})
+            second = settings_store.IAlocalSettingsStore(temporary)
+            loaded = second.read()
+            self.assertEqual(loaded["settings"]["gpu_power_percent"], 75)
+            second.update({"chat_font_size": 17})
+            self.assertEqual(second.read()["settings"]["gpu_power_percent"], 75)
 
     def test_settings_file_and_directory_have_private_permissions(self):
         with tempfile.TemporaryDirectory() as temporary:

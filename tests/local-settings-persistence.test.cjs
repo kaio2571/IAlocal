@@ -21,6 +21,26 @@ assert.match(app, /saveLocalPreference\("chat_think_enabled",thinkEnabled\)/);
 assert.match(app, /saveLocalPreference\("sidebar_pinned_open",pinnedExpanded\)/);
 assert.match(setup, /id="settingsPersistenceStatus"/,
   "the settings page must show the local persistence path/state");
+assert.match(setup, /id="settingsPersistenceCard"/,
+  "the local configuration state must have a dedicated status panel");
+assert.match(setup, /id="settingsPersistencePath"/,
+  "the actual PC config directory must be shown separately from connection status");
+assert.match(setup, /id="settingsPersistenceCopy"/,
+  "the local config directory must be copyable");
+assert.match(app, /gpu_power_percent/,
+  "the requested GPU limit must be represented in the local settings contract");
+assert.match(app, /const desiredPercent=savedPercent!==null\?savedPercent:/,
+  "the GPU control must hydrate its value from the saved PC preference rather than the driver's transient default");
+assert.match(app, /Salvo · aplicação pendente/,
+  "the UI must distinguish persistence from successful application to the driver");
+assert.match(app, /saved_percent/,
+  "GPU UI must hydrate from the Agent's persisted power target");
+assert.match(app, /restore_pending/,
+  "GPU UI must distinguish a saved target from a driver value that is not yet applied");
+assert.match(agent, /gpu_power_percent/,
+  "the Agent must store the requested GPU power target in preferences.json");
+assert.match(agent, /local_gpu_power_configuration\(\)/,
+  "the Agent must reconcile the saved target against the live driver on read");
 assert.match(installer, /settings_store\.py/);
 assert.match(installer, /Agents\/ialocal-agent\/config/);
 assert.match(installer, /chmod 0700 "\$AGENT_ROOT\/config"/);

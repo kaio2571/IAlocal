@@ -13,6 +13,7 @@ from unittest import mock
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ialocal_agent as agent
+import settings_store
 
 
 class UtilityTests(unittest.TestCase):
@@ -826,6 +827,7 @@ class HttpSecurityTests(unittest.TestCase):
                 initial = json.loads(body)
                 self.assertFalse(initial["exists"])
                 self.assertEqual(initial["settings"]["chat_font_size"], 13)
+                self.assertIsNone(initial["settings"]["gpu_power_percent"])
                 self.assertTrue(initial["settings_file"].endswith("Agents/ialocal-agent/config/preferences.json"))
 
                 status, _, body = self.request("POST", "/v1/settings/preferences", headers, {
@@ -849,6 +851,66 @@ class HttpSecurityTests(unittest.TestCase):
                 )
                 self.assertEqual(invalid_status, 400)
                 self.assertEqual(json.loads(invalid_body)["error"], "invalid_chat_font_size")
+
+    def test_gpu_power_endpoint_persists_and_restores_saved_target_after_driver_reset(self):
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with tempfile.TemporaryDirectory() as temporary:
+            device = Path(temporary) / "device"
+            hwmon = device / "hwmon" / "hwmon1"
+            hwmon.mkdir(parents=True)
+            (device / "vendor").write_text("0x1002", encoding="ascii")
+            (hwmon / "name").write_text("amdgpu", encoding="ascii")
+            cap = hwmon / "power1_cap"
+            cap.write_text("200000000", encoding="ascii")
+            (hwmon / "power1_cap_min").write_text("50000000", encoding="ascii")
+            (hwmon / "power1_cap_max").write_text("200000000", encoding="ascii")
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}), \
+                 mock.patch.object(agent.gpu_power, "_candidate", return_value=cap):
+                status, _, body = self.request("POST", "/v1/settings/gpu", headers, {"percent": 80})
+                self.assertEqual(status, 200)
+                applied = json.loads(body)
+                self.assertTrue(applied["saved"])
+                self.assertTrue(applied["applied"])
+                self.assertEqual(applied["saved_percent"], 80)
+                self.assertEqual(cap.read_text(encoding="ascii"), "160000000")
+
+                # Simulate the driver returning to its hardware default. A new
+                # page load GET must reconcile the live cap with preferences.json.
+                cap.write_text("200000000", encoding="ascii")
+                status, _, body = self.request("GET", "/v1/settings/gpu", headers)
+                self.assertEqual(status, 200)
+                restored = json.loads(body)
+                self.assertEqual(restored["saved_percent"], 80)
+                self.assertTrue(restored["restored"])
+                self.assertFalse(restored["restore_pending"])
+                self.assertEqual(restored["current_percent"], 80)
+                self.assertEqual(cap.read_text(encoding="ascii"), "160000000")
+
+                preferences = settings_store.IAlocalSettingsStore(temporary).read()
+                self.assertEqual(preferences["settings"]["gpu_power_percent"], 80)
+
+    def test_gpu_power_endpoint_keeps_saved_target_when_driver_permission_is_pending(self):
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        status_snapshot = {
+            "supported": True, "writable": False, "current_percent": 100,
+            "current_watts": 200.0, "min_watts": 50.0, "max_watts": 200.0,
+            "min_percent": 25, "permission_setup_command": "sudo configure-gpu",
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}), \
+                 mock.patch.object(agent.gpu_power, "status", return_value=status_snapshot):
+                status, _, body = self.request("POST", "/v1/settings/gpu", headers, {"percent": 70})
+                self.assertEqual(status, 200)
+                result = json.loads(body)
+                self.assertTrue(result["success"])
+                self.assertTrue(result["saved"])
+                self.assertFalse(result["applied"])
+                self.assertTrue(result["restore_pending"])
+                self.assertEqual(result["saved_percent"], 70)
+                stored = settings_store.IAlocalSettingsStore(temporary).read()
+                self.assertEqual(stored["settings"]["gpu_power_percent"], 70)
 
     def test_hardware_endpoint_returns_fresh_cpu_ram_gpu_snapshot_without_full_inventory(self):
         expected = {

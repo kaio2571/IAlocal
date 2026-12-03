@@ -17,6 +17,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "chat_think_enabled": False,
     "chat_auto_speak": False,
     "sidebar_pinned_open": False,
+    # None means no explicit GPU policy has been stored yet. The driver default
+    # remains untouched until the user chooses a percentage in the Hardware panel.
+    "gpu_power_percent": None,
 }
 SETTING_KEYS = frozenset(DEFAULT_SETTINGS)
 MAX_SETTINGS_BYTES = 64 * 1024
@@ -43,6 +46,9 @@ class IAlocalSettingsStore:
             if key == "chat_font_size":
                 if type(value) is not int or not 12 <= value <= 20:
                     raise ValueError("invalid_chat_font_size")
+            elif key == "gpu_power_percent":
+                if value is not None and (type(value) is not int or not 30 <= value <= 100):
+                    raise ValueError("invalid_gpu_power_percent")
             elif type(value) is not bool:
                 raise ValueError("invalid_boolean_setting")
             normalized[key] = value

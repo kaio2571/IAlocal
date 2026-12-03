@@ -47,7 +47,7 @@ import attachment_processor
 import attachment_uploads
 import attachment_intelligence
 
-VERSION = "0.26.0"
+VERSION = "0.26.1"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -217,6 +217,50 @@ def _gpu_info() -> list[dict[str, Any]]:
             gpu["utilization_percent"] = utilization
         gpus.append(gpu)
     return gpus
+
+
+def local_gpu_power_configuration() -> dict[str, Any]:
+    """Load the user's saved GPU power target and reconcile it with the live AMDGPU driver."""
+    ai_root = Path(
+        os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))
+    ).expanduser()
+    preferences = settings_store.IAlocalSettingsStore(ai_root).read()
+    saved_percent = preferences.get("settings", {}).get("gpu_power_percent")
+    result = gpu_power.status()
+    configured = isinstance(saved_percent, int) and not isinstance(saved_percent, bool)
+    restored = False
+    restore_pending = False
+    restore_error = ""
+
+    if configured:
+        if not result.get("supported"):
+            restore_pending = True
+            restore_error = str(result.get("reason") or "amd_power_cap_unavailable")
+        else:
+            effective_percent = max(int(saved_percent), int(result.get("min_percent") or 30))
+            current_percent = int(result.get("current_percent") or 0)
+            if abs(current_percent - effective_percent) > 1:
+                if result.get("writable"):
+                    try:
+                        result = gpu_power.apply(saved_percent)
+                        restored = True
+                    except RuntimeError as exc:
+                        restore_pending = True
+                        restore_error = str(exc)
+                else:
+                    restore_pending = True
+                    restore_error = "gpu_power_cap_permission_denied"
+
+    result.update({
+        "saved_configured": configured,
+        "saved_percent": saved_percent if configured else None,
+        "settings_file": preferences.get("settings_file"),
+        "config_directory": preferences.get("config_directory"),
+        "restored": restored,
+        "restore_pending": restore_pending,
+        "restore_error": restore_error,
+    })
+    return result
 
 
 def collect_hardware_snapshot() -> dict[str, Any]:
@@ -2761,7 +2805,10 @@ class AgentHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._json(503, {"error": "settings_read_failed", "message": type(exc).__name__})
         elif route == "/v1/settings/gpu":
-            self._json(200, gpu_power.status())
+            try:
+                self._json(200, local_gpu_power_configuration())
+            except Exception as exc:
+                self._json(503, {"error": "gpu_power_settings_read_failed", "message": type(exc).__name__})
         elif route == "/v1/runtime/capabilities":
             self._json(200, {"python": bool(shutil.which("systemd-run") and os.environ.get("XDG_RUNTIME_DIR"))})
         else:
@@ -3271,14 +3318,24 @@ class AgentHandler(BaseHTTPRequestHandler):
 
         if route == "/v1/settings/gpu":
             try:
-                result = gpu_power.apply(payload.get("percent"))
-                self._json(200, {"success": True, **result})
-            except ValueError:
-                self._json(400, {"error": "invalid_gpu_power_percent"})
-            except RuntimeError as exc:
-                error = str(exc)
-                allowed = {"amd_power_cap_unavailable", "gpu_power_cap_permission_denied", "gpu_power_cap_apply_failed"}
-                self._json(409, {"error": error if error in allowed else "gpu_power_cap_apply_failed"})
+                ai_root = Path(
+                    os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))
+                ).expanduser()
+                settings_store.IAlocalSettingsStore(ai_root).update({
+                    "gpu_power_percent": payload.get("percent")
+                })
+                result = local_gpu_power_configuration()
+                self._json(200, {
+                    "success": True,
+                    "saved": True,
+                    "applied": not bool(result.get("restore_pending")),
+                    **result,
+                })
+            except ValueError as exc:
+                code = str(exc)
+                self._json(400, {"error": code if code == "invalid_gpu_power_percent" else "invalid_gpu_power_percent"})
+            except Exception as exc:
+                self._json(503, {"error": "gpu_power_settings_write_failed", "message": type(exc).__name__})
             return
 
         if route in {"/v1/chat/stream", "/v1/chat/files/stream"}:
