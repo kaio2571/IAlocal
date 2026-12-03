@@ -32,7 +32,7 @@ let saveQueue = Promise.resolve();
 async function ensureAvatarModules() {
   if (!modulesPromise) {
     modulesPromise = Promise.all([
-      import('./avatar-renderer.mjs?v=0.3.0'),
+      import('./avatar-renderer.mjs?v=0.4.0'),
       import('./avatar-extractor.mjs?v=0.3.2')
     ]).then(([rendererModule, extractorModule]) => {
       AvatarRendererClass = rendererModule.AvatarRenderer;
