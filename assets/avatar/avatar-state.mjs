@@ -81,7 +81,7 @@ export function composeAvatarFacePose(options = {}) {
     : new Set(Array.from(options.availableChannels || [], normalizeMorphChannelName));
   const generation = String(options.generationState || 'idle');
   const speech = String(options.speechState || 'idle');
-  const phase = generation === 'error'
+  const phase = generation === 'error' || speech === 'error'
     ? FACE_STATE_POSES.error
     : generation === 'thinking'
       ? FACE_STATE_POSES.thinking
