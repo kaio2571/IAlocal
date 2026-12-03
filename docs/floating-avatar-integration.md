@@ -26,7 +26,10 @@ Substituir a integração anterior baseada em iframe pelo renderizador WebGL do 
 - O pipeline de fala já recebe amostras PCM float32. A sessão calcula envelopes RMS em janelas de 20 ms e informa o instante de reprodução previsto ao avatar.
 - O renderizador usa esse envelope para modular jawOpen e mouthFunnel. Nenhum microfone é ativado, nenhum áudio é transmitido e não há inferência adicional por quadro.
 - O envelope de amplitude não equivale a sincronização fonética por visemas. Para articulação fonética precisa, o TTS precisaria fornecer alinhamento de fonemas ou visemas com timestamps.
-- O avatar acompanha os estados reais do stream do Agent (thinking, delta, metrics e error). O bridge também aceita eventos estruturados avatar_pose e avatar_emotion, com canais validados contra os Morph Targets existentes. O endpoint atual não emite emoções semânticas por padrão; esse contrato permite integrar essa capacidade no Agent sem heurísticas textuais no renderizador.
+- O avatar acompanha os estados reais do stream do Agent (thinking, delta, metrics e error).
+- Com a opção "Permitir decisões faciais do Agent" ativada, o Chat envia avatar_control=true no pedido local. Depois de concluir a resposta textual, o Agent faz uma única classificação local e estruturada (JSON Schema) do tom comunicativo da própria resposta, considerando também o último pedido como contexto. O Agent emite avatar_emotion com neutral, joy, sadness, surprise ou curiosity. Erros de classificação não afetam a resposta principal e retornam ao estado neutro.
+- A classificação é opcional, limitada a uma chamada local por resposta, com temperatura zero e orçamento pequeno de saída; nunca é executada por quadro. O prompt não tenta inferir estado psicológico, saúde ou emoções do usuário.
+- O bridge também aceita poses explícitas avatar_pose, com canais validados contra os Morph Targets existentes. O renderizador apenas executa as poses recebidas.
 
 ## Segurança e privacidade
 
@@ -34,6 +37,7 @@ Substituir a integração anterior baseada em iframe pelo renderizador WebGL do 
 - Não há iframe, execução dos scripts do laboratório, acesso à câmera ou captura do microfone.
 - O arquivo-fonte não é enviado ao Agent, GitHub ou serviço externo.
 - O GLB e as preferências são armazenados no IndexedDB deste navegador.
+- Se existir um HTML MetaHuman salvo pela versão antiga sob a chave metahuman-v9, o primeiro acesso tenta extrair e gravar GLB + metadados antes de excluir a chave antiga. Se a extração falhar, o Blob original permanece intacto para nova tentativa.
 
 ## Validação
 
