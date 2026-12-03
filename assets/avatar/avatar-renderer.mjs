@@ -1,0 +1,235 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const MORPH_NAME = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+export class AvatarRenderer {
+  constructor(canvas, options = {}) {
+    if (!(canvas instanceof HTMLCanvasElement)) throw new Error('avatar_canvas_required');
+    this.canvas = canvas;
+    this.fpsLimit = this.clamp(Number(options.fpsLimit) || 30, 15, 60);
+    this.visible = true;
+    this.loaded = false;
+    this.raf = 0;
+    this.lastFrame = 0;
+    this.lastTime = 0;
+    this.pose = new Map();
+    this.gazeKeys = [];
+    this.morphMeshes = [];
+    this.root = null;
+    this.zoom = 1;
+    this.scene = new THREE.Scene();
+    this.scene.background = null;
+    this.camera = new THREE.PerspectiveCamera(34, 1, 0.001, 1000);
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      alpha: true,
+      antialias: true,
+      powerPreference: 'low-power',
+      preserveDrawingBuffer: false
+    });
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.1));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
+    this.scene.add(new THREE.HemisphereLight(0xc8dcff, 0x302438, 2.0));
+    const key = new THREE.DirectionalLight(0xffe3cf, 3.0);
+    key.position.set(2, 3, 4);
+    this.scene.add(key);
+    const fill = new THREE.DirectionalLight(0x83baff, 1.4);
+    fill.position.set(-3, 1, -2);
+    this.scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xffffff, 1.8);
+    rim.position.set(0, 2, -4);
+    this.scene.add(rim);
+    this.loader = new GLTFLoader();
+    this.resizeObserver = typeof ResizeObserver === 'function'
+      ? new ResizeObserver(() => this.resize()) : null;
+    if (this.resizeObserver) this.resizeObserver.observe(canvas);
+    else window.addEventListener('resize', this.boundResize = () => this.resize(), { passive: true });
+    canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault();
+      if (this.onStatus) this.onStatus('Contexto WebGL perdido; aguardando restauração.');
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      if (this.onStatus) this.onStatus('Contexto WebGL restaurado.');
+    });
+    this.resize();
+  }
+
+  clamp(value, min, max) {
+    return Math.min(max, Math.max(min, Number.isFinite(value) ? value : 0));
+  }
+
+  async load(blob) {
+    if (!(blob instanceof Blob) || blob.size < 1024) throw new Error('avatar_model_missing');
+    const buffer = await blob.arrayBuffer();
+    const gltf = await new Promise((resolve, reject) => this.loader.parse(buffer, '', resolve, reject));
+    const nextRoot = gltf.scene;
+    if (!nextRoot) throw new Error('avatar_glb_scene_missing');
+    this.disposeObject(this.root);
+    if (this.root) this.scene.remove(this.root);
+    this.root = nextRoot;
+    this.scene.add(this.root);
+    this.morphMeshes = [];
+    this.pose.clear();
+    this.gazeKeys = [];
+    this.root.traverse(node => {
+      if (!node.isMesh) return;
+      node.frustumCulled = true;
+      const dictionary = node.morphTargetDictionary || {};
+      const influences = node.morphTargetInfluences || [];
+      const channels = Object.entries(dictionary)
+        .filter(entry => Number.isInteger(entry[1]) && entry[1] >= 0 && entry[1] < influences.length)
+        .map(entry => ({ name: MORPH_NAME(entry[0]), index: entry[1] }));
+      if (channels.length) this.morphMeshes.push({ node, channels });
+    });
+    if (!this.morphMeshes.length) throw new Error('avatar_glb_has_no_morph_targets');
+    const bounds = new THREE.Box3().setFromObject(this.root);
+    const center = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3());
+    this.center = center;
+    this.baseDistance = Math.max(size.x, size.y, size.z) * 2.8;
+    this.camera.near = Math.max(this.baseDistance / 1000, 0.001);
+    this.camera.far = this.baseDistance * 100;
+    this.updateCameraDistance();
+    this.loaded = true;
+    this.resize();
+    this.start();
+    this.renderOnce();
+    return {
+      morphChannelCount: this.morphMeshes.reduce((sum, item) => sum + item.channels.length, 0),
+      morphMeshCount: this.morphMeshes.length
+    };
+  }
+
+  disposeObject(object) {
+    if (!object) return;
+    object.traverse(node => {
+      if (node.geometry) node.geometry.dispose();
+      if (Array.isArray(node.material)) node.material.forEach(material => material && material.dispose());
+      else if (node.material) node.material.dispose();
+    });
+  }
+
+  setVisible(visible) {
+    this.visible = Boolean(visible);
+    if (this.visible) this.start();
+    else if (this.raf) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    }
+  }
+
+  setFrameRate(value) {
+    this.fpsLimit = this.clamp(Number(value), 15, 60);
+  }
+
+  setZoom(value) {
+    this.zoom = this.clamp(Number(value), 0.65, 1.8);
+    this.updateCameraDistance();
+  }
+
+  updateCameraDistance() {
+    if (!this.center || !this.baseDistance) return;
+    this.camera.position.set(
+      this.center.x,
+      this.center.y + this.baseDistance * 0.015,
+      this.center.z + this.baseDistance / this.zoom
+    );
+    this.camera.lookAt(this.center);
+    this.camera.updateProjectionMatrix();
+  }
+
+  setGaze(x, y, sensitivity = 1) {
+    for (const key of this.gazeKeys) this.pose.delete(key);
+    const horizontal = this.clamp(Number(x) * sensitivity, -1, 1);
+    const vertical = this.clamp(Number(y) * sensitivity, -1, 1);
+    const gaze = {};
+    if (horizontal > 0) {
+      gaze.eyeLookOutLeft = horizontal * 0.65;
+      gaze.eyeLookInRight = horizontal * 0.65;
+    } else {
+      gaze.eyeLookInLeft = -horizontal * 0.65;
+      gaze.eyeLookOutRight = -horizontal * 0.65;
+    }
+    if (vertical > 0) {
+      gaze.eyeLookUpLeft = vertical * 0.55;
+      gaze.eyeLookUpRight = vertical * 0.55;
+    } else {
+      gaze.eyeLookDownLeft = -vertical * 0.55;
+      gaze.eyeLookDownRight = -vertical * 0.55;
+    }
+    this.gazeKeys = Object.keys(gaze).map(MORPH_NAME);
+    for (const [name, value] of Object.entries(gaze)) this.pose.set(MORPH_NAME(name), value);
+  }
+
+  setPose(pose, merge = false) {
+    if (!merge) this.pose.clear();
+    if (!pose || typeof pose !== 'object' || Array.isArray(pose)) return;
+    for (const [name, raw] of Object.entries(pose)) {
+      const value = Number(raw);
+      if (!Number.isFinite(value)) continue;
+      this.pose.set(MORPH_NAME(name), this.clamp(value, 0, 1));
+    }
+  }
+
+  clearPose() {
+    this.pose.clear();
+    this.gazeKeys = [];
+  }
+
+  applyPose(delta) {
+    if (!this.loaded) return;
+    const smoothing = 1 - Math.exp(-Math.min(delta, 0.08) * 14);
+    for (const item of this.morphMeshes) {
+      for (const channel of item.channels) {
+        const target = this.pose.get(channel.name) || 0;
+        const current = item.node.morphTargetInfluences[channel.index] || 0;
+        item.node.morphTargetInfluences[channel.index] = THREE.MathUtils.lerp(current, target, smoothing);
+      }
+    }
+  }
+
+  resize() {
+    const width = Math.max(1, this.canvas.clientWidth || this.canvas.width || 1);
+    const height = Math.max(1, this.canvas.clientHeight || this.canvas.height || 1);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.1));
+    this.renderer.setSize(width, height, false);
+    this.renderOnce();
+  }
+
+  renderOnce() {
+    if (this.loaded && this.visible) this.renderer.render(this.scene, this.camera);
+  }
+
+  start() {
+    if (this.raf || !this.visible || !this.loaded) return;
+    const frame = timestamp => {
+      this.raf = requestAnimationFrame(frame);
+      if (!this.visible || document.hidden || !this.loaded) return;
+      const interval = 1000 / this.fpsLimit;
+      if (timestamp - this.lastFrame < interval) return;
+      const delta = this.lastTime ? (timestamp - this.lastTime) / 1000 : 1 / this.fpsLimit;
+      this.lastFrame = timestamp;
+      this.lastTime = timestamp;
+      this.applyPose(delta);
+      this.renderer.render(this.scene, this.camera);
+    };
+    this.raf = requestAnimationFrame(frame);
+  }
+
+  destroy() {
+    this.setVisible(false);
+    this.resizeObserver && this.resizeObserver.disconnect();
+    if (this.boundResize) window.removeEventListener('resize', this.boundResize);
+    this.disposeObject(this.root);
+    if (this.root) this.scene.remove(this.root);
+    this.root = null;
+    this.renderer.dispose();
+  }
+}
