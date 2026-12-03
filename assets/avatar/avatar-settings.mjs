@@ -112,7 +112,7 @@ async function loadStoredModel() {
   const count = metadata && metadata.morphChannelCount ? metadata.morphChannelCount : result.morphChannelCount;
   $('avatarAssetDetails').textContent =
     'Ativo facial independente · ' + formatBytes(blob.size) + ' · ' +
-    result.meshCount + ' malhas com Morph Targets · ' + count + ' canais faciais. ' +
+    result.morphMeshCount + ' malhas com Morph Targets · ' + count + ' canais faciais. ' +
     'O HTML completo não fica armazenado.';
   setStatus('Rosto pronto · ' + count + ' Morph Targets disponíveis.');
   $('avatarRemoveButton').disabled = false;
@@ -212,7 +212,11 @@ canvas.addEventListener('pointermove', event => {
 (async function initialize() {
   try {
     settings = { ...DEFAULTS, ...(await AvatarStore.getSettings()) };
-    await AvatarStore.removeLegacySource();
+    const migration = await AvatarStore.migrateLegacySource(async (source, onProgress) => {
+      await ensureAvatarModules();
+      return extractFaceFromHtmlFn(source, onProgress);
+    }, message => setStatus(message, 'Migrando'));
+    if (migration.migrated) setStatus('Avatar antigo migrado para o ativo facial compacto.');
     applyControls();
     await loadStoredModel();
   } catch (error) {
