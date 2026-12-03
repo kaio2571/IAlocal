@@ -39,7 +39,7 @@ assert.match(renderer, /clearModel\(\)/);
 assert.match(renderer, /const textures = new Set\(\)/);
 assert.match(renderer, /for \(const texture of textures\) texture\.dispose\(\)/);
 assert.match(store, /face-glb-v1/);
-assert.match(store, /getLegacySource\(\)/);
+assert.match(store, /const LEGACY_KEY = 'metahuman-v9'/);
 assert.match(store, /migrateLegacySource\(/);
 assert.match(store, /await saveModel\(extracted\.blob, extracted\.metadata\);\s*await remove\(\[LEGACY_KEY\]\)/);
 assert.match(store, /legacySource\.text\(\)/);
