@@ -283,7 +283,7 @@ Incluído em `agent/attachment_store.py`:
 
 ### Configuração local — persistência do limite de potência AMDGPU — 2026-12-02
 
-**Agent 0.26.1 — implementação na branch `fix/local-settings-gpu-power-persistence`; validação CI pendente.**
+**Agent 0.26.1 — implementação e CI aprovadas na PR #120; validação física no Zyphon pendente.**
 
 - A causa era uma separação incompleta de estado: `POST /v1/settings/gpu` escrevia diretamente no sysfs (`power1_cap`), mas não persistia o percentual desejado em `preferences.json`. A interface relia apenas o valor instantâneo do driver ao reabrir/recarregar.
 - `settings_store.py` agora mantém `gpu_power_percent` no mesmo arquivo local `Agents/ialocal-agent/config/preferences.json`. O valor inicial é `null`, para não alterar silenciosamente um limite de driver existente quando o usuário nunca definiu uma política.
@@ -296,3 +296,12 @@ Incluído em `agent/attachment_store.py`:
 **Limite explícito:** o driver AMDGPU pode redefinir `power1_cap` durante o boot. Esta entrega reaplica o valor salvo quando a tela de configuração consulta o Agent; não instala um serviço privilegiado de boot nem promete restauração antes da primeira consulta da página.
 
 **Testes adicionados:** leitura opcional de `gpu_power_percent`, persistência entre instâncias do store, atualizações parciais, validação de limites, POST que salva/aplica, simulação de reset do sysfs seguida de GET que restaura, e cenário de preferência salva com permissão pendente. Testes visuais verificam o painel de caminho local, estado de persistência e hidratação do slider.
+
+
+**Auditoria de integração systemd/AMDGPU — 2026-12-03**
+
+- A auditoria encontrou que a unidade de usuário do Agent declarava `ProtectKernelTunables=yes`. Essa opção tornava `/sys` somente leitura no namespace do serviço e anulava a permissão DAC limitada preparada pelo helper udev.
+- A unidade agora declara `ProtectKernelTunables=no` para manter visíveis as permissões DAC normais do kernel. O Agent continua não privilegiado e mantém `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=read-only`, `ProtectKernelModules=yes`, `ProtectControlGroups=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes` e `UMask=0077`. Não foi adicionada capacidade Linux nem exceção ampla de escrita para `/sys`.
+- A regra udev exige `SUBSYSTEM=hwmon`, nome `amdgpu` e vendor AMD `0x1002`, atribuindo `ialocal-gpu:power1_cap` com modo `0660`. Os atributos `power1_cap_min/max` não recebem permissão de escrita.
+- Testes dedicados verificam o contrato efetivo declarado da unidade, a restrição da regra udev e a documentação da fronteira DAC. GitHub Actions #821 passou em Python 3.10 e 3.12; os três novos testes foram executados e aprovados em ambos os ambientes, junto com a suíte geral (`341 tests` por ambiente).
+- **NOT_RUN:** escrita física em `/sys/class/drm/.../power1_cap` pela unidade systemd instalada no Zyphon; reinício real do Agent e conferência da restauração com a RX 5700 XT. CI confirma contrato e lógica automatizada, não substitui esse gate de hardware.
