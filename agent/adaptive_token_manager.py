@@ -45,4 +45,10 @@ def build_generation_options(
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ValueError("invalid_output_budget")
         result["num_predict"] = min(value, MAX_OUTPUT_TOKENS)
+    # Re-apply the context/output relationship after all overrides. A caller
+    # may lower num_ctx while leaving a larger output reservation in place.
+    result["num_predict"] = max(
+        MIN_OUTPUT_TOKENS,
+        min(result["num_predict"], MAX_OUTPUT_TOKENS, result["num_ctx"] // 2),
+    )
     return result
