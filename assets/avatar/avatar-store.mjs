@@ -20,8 +20,15 @@ export async function isValidGlbContainer(blob) {
     const jsonBytes = await blob.slice(20, 20 + jsonLength).arrayBuffer();
     const document = JSON.parse(new TextDecoder().decode(jsonBytes).trim());
     if (!document || document.asset?.version !== '2.0') return false;
-    if (!Array.isArray(document.meshes) || document.meshes.length < 4) return false;
-    if (!document.meshes.every(mesh => Array.isArray(mesh.primitives) && mesh.primitives.length > 0)) return false;
+    const requiredMeshes = new Set([
+      'head_lod0_ORIGINAL', 'eyeLeft_ORIGINAL', 'eyeRight_ORIGINAL', 'teeth_ORIGINAL'
+    ]);
+    if (!Array.isArray(document.meshes) || document.meshes.length !== requiredMeshes.size) return false;
+    if (!document.meshes.every(mesh =>
+      requiredMeshes.has(mesh.name) &&
+      Array.isArray(mesh.primitives) && mesh.primitives.length > 0
+    )) return false;
+    if (new Set(document.meshes.map(mesh => mesh.name)).size !== requiredMeshes.size) return false;
     if (!document.meshes.some(mesh => mesh.primitives.some(primitive =>
       Array.isArray(primitive.targets) && primitive.targets.length > 0
     ))) return false;
