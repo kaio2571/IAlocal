@@ -1365,3 +1365,46 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .media-download-history-row{align-items:flex-start;flex-direction:column;gap:5px}
   .media-download-history-row code{max-width:100%;text-align:left}
 }
+
+
+/* Local configuration persistence: separate connection health from the path itself. */
+.settings-persistence-card{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  min-width:0;margin:0 0 12px;padding:13px 15px;
+  border:1px solid #303030;border-radius:9px;
+  background:linear-gradient(110deg,#141414,#0d0d0d);
+  color:#d8d8d8;
+}
+.settings-persistence-card[data-state="saved"]{border-color:#343b35;background:linear-gradient(110deg,#121713,#0d0f0e)}
+.settings-persistence-card[data-state="fallback"]{border-color:#4a4030;background:linear-gradient(110deg,#18150f,#100f0d)}
+.settings-persistence-main{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.settings-persistence-icon{
+  display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;
+  border:1px solid #393939;border-radius:8px;background:#1b1b1b;color:#cfcfcf
+}
+.settings-persistence-icon svg{width:16px;height:16px}
+.settings-persistence-card[data-state="saved"] .settings-persistence-icon{border-color:#3b5141;background:#172019;color:#a8d1b0}
+.settings-persistence-card[data-state="fallback"] .settings-persistence-icon{border-color:#5a4a2d;background:#211a10;color:#d4b875}
+.settings-persistence-copy{display:grid;gap:4px;min-width:0}
+.settings-persistence-copy strong{font-size:.7rem;font-weight:700;color:#e8e8e8;line-height:1.35}
+.settings-persistence-copy>span{font-size:.64rem;line-height:1.5;color:#999}
+.settings-persistence-storage{display:flex;align-items:center;justify-content:flex-end;gap:9px;min-width:0;max-width:52%}
+.settings-persistence-storage code{
+  display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  padding:7px 9px;border:1px solid #303030;border-radius:6px;background:#090909;
+  color:#bdbdbd;font-size:.6rem
+}
+.settings-persistence-copy-button{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;
+  min-height:31px;padding:0 9px;border:1px solid #393939;border-radius:6px;
+  background:#191919;color:#d4d4d4;font-size:.61rem;cursor:pointer
+}
+.settings-persistence-copy-button:hover{background:#242424;border-color:#555;color:#fff}
+.settings-persistence-copy-button svg{width:13px;height:13px}
+.settings-persistence-copy-button[hidden],.settings-persistence-storage code[hidden]{display:none}
+@media(max-width:780px){
+  .settings-persistence-card{align-items:flex-start;flex-direction:column;gap:10px;padding:12px}
+  .settings-persistence-main{width:100%}
+  .settings-persistence-storage{width:100%;max-width:none;justify-content:space-between}
+  .settings-persistence-storage code{flex:1}
+}
