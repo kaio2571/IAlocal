@@ -12,6 +12,7 @@ on:
       - "pages/chat.html"
       - "pages/setup.html"
       - "docs/floating-avatar-integration.md"
+      - "THIRD_PARTY_NOTICES.md"
       - "tests/avatar-integration.test.cjs"
       - "tests/avatar-storage.test.cjs"
       - "tests/live-speech.test.cjs"
