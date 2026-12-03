@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=download-glass-overlay-0.1.0">
+<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=download-hover-panel-0.1.0">
 </head><body data-page="store">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -18,22 +18,7 @@
 
 <div id="modelStoreNotice" class="page-status" role="status" aria-live="polite">Consultando o Ollama local…</div>
 
-<section id="storeDownloadCenter" class="panel store-download-center" hidden aria-labelledby="storeDownloadHeading">
-  <div class="panel-heading store-download-heading"><div><h2 id="storeDownloadHeading">Downloads em andamento</h2><p class="panel-description">Acompanhe transferências e instalações sem sair do catálogo. O progresso é atualizado pelo IAlocal Agent.</p></div><span class="section-meta">Central de downloads</span></div>
-  <div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">Aguardando downloads.</div>
-  <div id="modelPullProgress" class="model-pull-progress store-ollama-progress" hidden>
-    <div class="model-pull-progress-top"><strong id="modelPullLabel">Preparando instalação…</strong><span id="modelPullPercent">Aguardando dados</span></div>
-    <div id="modelPullTrack" class="model-pull-track" role="progressbar" aria-label="Progresso da camada atual do download Ollama" aria-valuemin="0" aria-valuemax="100">
-      <span id="modelPullBar"></span>
-    </div>
-    <button id="modelPullCancel" class="chat-refresh media-download-cancel" type="button" hidden>Cancelar download</button>
-  </div>
-  <div id="mediaDownloadJobs" class="media-download-jobs store-media-download-jobs" aria-live="polite"></div>
-  <details id="mediaDownloadHistoryDetails" class="media-download-history" hidden>
-    <summary><span id="mediaDownloadHistorySummary">Histórico recente</span></summary>
-    <div id="mediaDownloadHistory" class="media-download-history-list"></div>
-  </details>
-</section>
+
 
 <section class="model-fit-guide" aria-label="Legenda de compatibilidade">
   <div class="model-fit-guide-head"><strong>Compatibilidade com este computador</strong><span>Perfil de hardware local</span></div>
@@ -167,8 +152,31 @@
 </div>
 
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
-</main></div></div>
+</main></div>
+<section id="storeDownloadCenter" class="panel store-download-center" hidden aria-label="Central de downloads">
+  <button id="storeDownloadToggle" class="store-download-toggle" type="button" aria-expanded="false" aria-controls="storeDownloadContent" aria-label="Expandir painel de downloads">
+    <span class="store-download-toggle-icon store-download-toggle-open" data-lucide="download" aria-hidden="true"></span>
+    <span class="store-download-toggle-icon store-download-toggle-close" data-lucide="x" aria-hidden="true"></span>
+  </button>
+  <div id="storeDownloadContent" class="store-download-content">
+    <div class="panel-heading store-download-heading"><div><h2 id="storeDownloadHeading">Downloads em andamento</h2><p class="panel-description">Acompanhe transferências e instalações sem sair do catálogo. O progresso é atualizado pelo IAlocal Agent.</p></div><span class="section-meta">Central de downloads</span></div>
+      <div id="mediaDownloadNotice" class="page-status" role="status" aria-live="polite">Aguardando downloads.</div>
+      <div id="modelPullProgress" class="model-pull-progress store-ollama-progress" hidden>
+        <div class="model-pull-progress-top"><strong id="modelPullLabel">Preparando instalação…</strong><span id="modelPullPercent">Aguardando dados</span></div>
+        <div id="modelPullTrack" class="model-pull-track" role="progressbar" aria-label="Progresso da camada atual do download Ollama" aria-valuemin="0" aria-valuemax="100">
+          <span id="modelPullBar"></span>
+        </div>
+        <button id="modelPullCancel" class="chat-refresh media-download-cancel" type="button" hidden>Cancelar download</button>
+      </div>
+      <div id="mediaDownloadJobs" class="media-download-jobs store-media-download-jobs" aria-live="polite"></div>
+      <details id="mediaDownloadHistoryDetails" class="media-download-history" hidden>
+        <summary><span id="mediaDownloadHistorySummary">Histórico recente</span></summary>
+        <div id="mediaDownloadHistory" class="media-download-history-list"></div>
+      </details>
+  </div>
+</section>
+</div>
 <script src="../assets/media-model-compatibility.js?v=compat-engine-0.1.0"></script>
-<script src="../assets/app.js?v=settings-gpu-persistence-v1" defer></script>
+<script src="../assets/app.js?v=download-hover-panel-0.1.0" defer></script>
 <script src="../assets/model-brand-icons.js?v=roadmap-icons-1.0.0" defer></script>
 </body></html>
