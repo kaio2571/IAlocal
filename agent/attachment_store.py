@@ -105,9 +105,9 @@ def decode_media_base64(encoded: Any, extension: str, max_bytes: int = MAX_BASE6
     if not raw or len(raw) > max_bytes:
         raise AttachmentStoreError("empty_file" if not raw else "file_too_large")
     signatures = {
-        ".pdf": (b"%PDF-",), ".png": (b"\\x89PNG\\r\\n\\x1a\\n",),
-        ".jpg": (b"\\xff\\xd8\\xff",), ".jpeg": (b"\\xff\\xd8\\xff",),
-        ".tif": (b"II*\\x00", b"MM\\x00*"), ".tiff": (b"II*\\x00", b"MM\\x00*"),
+        ".pdf": (b"%PDF-",), ".png": (b"\x89PNG\r\n\x1a\n",),
+        ".jpg": (b"\xff\xd8\xff",), ".jpeg": (b"\xff\xd8\xff",),
+        ".tif": (b"II*\x00", b"MM\x00*"), ".tiff": (b"II*\x00", b"MM\x00*"),
         ".bmp": (b"BM",),
     }
     if not any(raw.startswith(prefix) for prefix in signatures.get(extension, ())):
