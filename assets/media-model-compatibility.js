@@ -149,7 +149,7 @@
         : "A capacidade de RAM atende com margem reduzida; execução em CPU pode ser lenta.";
     } else if (gpuComfort && ramComfort && !backendUnverified) {
       fit = "green";
-      executionMode = gpuPressure && cpuFallback ? "GPU + CPU/offload possível" : "GPU";
+      executionMode = "GPU";
       reason = "A capacidade física de RAM e VRAM comporta a estimativa. A disponibilidade instantânea de memória é acompanhada separadamente.";
     } else if (gpuMinimum && !backendUnverified) {
       fit = "yellow";
@@ -191,7 +191,7 @@
       availableRamNowGb: Number(availableRamNow.toFixed(2)),
       usableVramGb: Number(gpuCapacity.toFixed(2)),
       availableVramNowGb: Number(gpuAvailableNow.toFixed(2)),
-      selectedGpu: bestCapacityGpu ? bestCapacityGpu.name : (bestAvailableGpu ? bestAvailableGpu.name : ""),
+      selectedGpu: bestAvailableGpu ? bestAvailableGpu.name : (bestCapacityGpu ? bestCapacityGpu.name : ""),
       capacityGpu: bestCapacityGpu ? bestCapacityGpu.name : "",
       resourcePressure: { ram: ramPressure, vram: gpuPressure }
     };
