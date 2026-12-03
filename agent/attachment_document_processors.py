@@ -107,7 +107,7 @@ def _member(archive: zipfile.ZipFile, name: str, *, required: bool = True) -> by
 
 
 def _xml(raw: bytes) -> ET.Element:
-    if not raw or b"\\x00" in raw or re.search(rb"<!\s*(DOCTYPE|ENTITY)\b", raw, re.IGNORECASE):
+    if not raw or b"\x00" in raw or re.search(rb"<!\s*(DOCTYPE|ENTITY)\b", raw, re.IGNORECASE):
         raise DocumentExtractionError("attachment_unsafe_office_xml")
     try:
         root = ET.fromstring(raw)
