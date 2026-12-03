@@ -4,8 +4,17 @@ if(typeof module==="object"&&module.exports)module.exports=api;else root.IAlocal
 })(typeof globalThis!=="undefined"?globalThis:this,function(root){
 "use strict";
 function now(){return root.performance&&typeof root.performance.now==="function"?root.performance.now():Date.now();}
-const EMOJI_CLUSTER_RE = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}\p{Regional_Indicator}]/u;
+const EMOJI_PRESENTATION_RE = /\p{Emoji_Presentation}/u;
+const EXTENDED_PICTOGRAPHIC_RE = /\p{Extended_Pictographic}/u;
+const REGIONAL_INDICATOR_RE = /\p{Regional_Indicator}/u;
+const EMOJI_MODIFIER_RE = /\p{Emoji_Modifier}/u;
 const KEYCAP_RE = /^[#*0-9]\uFE0F?\u20E3$/u;
+function isEmojiCluster(cluster){
+if(KEYCAP_RE.test(cluster)||EMOJI_PRESENTATION_RE.test(cluster)||
+REGIONAL_INDICATOR_RE.test(cluster)||EMOJI_MODIFIER_RE.test(cluster))return true;
+return EXTENDED_PICTOGRAPHIC_RE.test(cluster)&&
+(cluster.includes("\uFE0F")||cluster.includes("\u200D"));
+}
 function stripEmojiClusters(value){
 const text=String(value||"");
 try{
@@ -14,13 +23,13 @@ const segmenter=new root.Intl.Segmenter(undefined,{granularity:"grapheme"});
 const parts=[];
 for(const item of segmenter.segment(text)){
 const cluster=item.segment;
-parts.push(EMOJI_CLUSTER_RE.test(cluster)||KEYCAP_RE.test(cluster)?" ":cluster);
+parts.push(isEmojiCluster(cluster)?" ":cluster);
 }
 return parts.join("");
 }
 }catch(_error){}
 return text
-.replace(/(?:[#*0-9]\uFE0F?\u20E3)|(?:\p{Regional_Indicator}{2})|(?:\p{Extended_Pictographic}(?:\uFE0F)?(?:\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F)?(?:\p{Emoji_Modifier})?)*)/gu," ")
+.replace(/(?:[#*0-9]\uFE0F?\u20E3)|(?:\p{Regional_Indicator}{2})|(?:\p{Emoji_Presentation}(?:\uFE0F)?(?:\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F)?(?:\p{Emoji_Modifier})?)*)|(?:\p{Extended_Pictographic}\uFE0F)|(?:\p{Emoji_Modifier})/gu," ")
 .replace(/[\u{E0020}-\u{E007F}]/gu," ");
 }
 function cleanSpeechText(value){
