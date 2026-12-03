@@ -54,16 +54,94 @@ assert.match(css, /\.store-download-center\s*\{[^}]*position:\s*fixed/s,
   "download center must remain anchored to the viewport while the store scrolls");
 assert.match(css, /\.store-download-center\s*\{[^}]*inset-inline-start:\s*50%/s,
   "desktop download center must be horizontally centered");
-assert.match(css, /\.store-download-center\s*\{[^}]*width:\s*50vw/s,
-  "desktop download center must occupy half of the viewport width");
+assert.match(css, /\.store-download-center\s*\{[^}]*width:\s*20vw/s,
+  "collapsed download dock must occupy 20% of the viewport width");
+assert.match(css, /\.store-download-center\.is-expanded\s*\{[^}]*width:\s*50vw/s,
+  "expanded download panel must occupy half of the desktop viewport");
+assert.match(css, /body\.download-center-expanded \.workspace\s*\{[^}]*filter:\s*blur\(/s,
+  "opening the download panel must blur the complete workspace");
+assert.doesNotMatch(css, /body\.download-center-expanded \.sidebar/,
+  "the navigation sidebar must remain crisp");
+assert.match(css, /\.store-download-toggle-open[^}]*|\.store-download-toggle-icon/s,
+  "collapsed dock must expose a dedicated centered download icon");
+assert.match(store, /id="storeDownloadToggle"[^>]*aria-expanded="false"[^>]*aria-controls="storeDownloadContent"/,
+  "download dock must expose an accessible expansion control");
+assert.doesNotMatch(store, /<section id="storeDownloadCenter"[^>]*\shidden\b/,
+  "the compact download dock must remain available when there are no active jobs");
+assert.match(store, /<\/main><\/div>\s*<section id="storeDownloadCenter"/,
+  "download overlay must sit outside the blurred workspace");
+assert.match(app, /function setupStoreDownloadOverlay\(\)/,
+  "download overlay interaction controller must be initialized");
+assert.match(app, /setupStoreDownloadOverlay\(\);/,
+  "download overlay controller must be wired to the Store page");
 assert.match(css, /\.store-download-center\s*\{[^}]*inset-block-end:/s,
   "download center must stay at the bottom edge, respecting safe-area insets");
-assert.match(css, /backdrop-filter:\s*blur\(20px\)/,
+assert.match(css, /backdrop-filter:\s*blur\(22px\)/,
   "download center must use glassmorphism blur");
+assert.match(css, /@media\(prefers-reduced-transparency:reduce\)[\s\S]*?backdrop-filter:none/,
+  "glass panel must become opaque when reduced transparency is requested");
+assert.match(css, /prefers-reduced-motion:reduce/,
+  "download dock transitions must honor reduced-motion preferences");
 assert.match(css, /\.store-download-center\[hidden\]\s*\{display:none!important\}/,
   "inactive download center must remain hidden");
-assert.match(css, /@media\(max-width:780px\)[\s\S]*?\.store-download-center\s*\{[\s\S]*?width:calc\(100vw - 24px\)/,
+assert.match(css, /@media\(max-width:780px\)[\s\S]*?\.store-download-center\s*\{[\s\S]*?width:calc\(100vw - 28px\)/,
   "overlay must expand to a usable width on narrow viewports");
-assert.match(store, /app\.css\?v=download-glass-overlay-0\.1\.0/,
+assert.match(store, /app\.css\?v=download-hover-panel-v1/,
   "Store must request the updated stylesheet instead of a cached version");
+assert.match(store, /app\.js\?v=download-hover-panel-v1/,
+  "Store must request the updated interaction script instead of a cached version");
+
+class FakeClassList {
+  constructor(){this.values=new Set();}
+  toggle(name,force){if(force===undefined)force=!this.values.has(name);if(force)this.values.add(name);else this.values.delete(name);return force;}
+  contains(name){return this.values.has(name);}
+}
+class FakeElement {
+  constructor(){this.handlers={};this.classList=new FakeClassList();this.dataset={};this.attributes={};this.blurCount=0;}
+  addEventListener(name,handler){(this.handlers[name]??=[]).push(handler);}
+  emit(name,event={}){for(const handler of this.handlers[name]||[])handler(event);}
+  setAttribute(name,value){this.attributes[name]=value;}
+  blur(){this.blurCount++;}
+  contains(target){return target===this||target===toggle;}
+}
+const center=new FakeElement(),toggle=new FakeElement(),body={classList:new FakeClassList()};
+const documentMock={body};
+const elements={storeDownloadCenter:center,storeDownloadToggle:toggle};
+const setupOverlay=new Function("$","document",app.slice(
+  app.indexOf("function setupStoreDownloadOverlay(){"),
+  app.indexOf("\nfunction setupModelStore(){",app.indexOf("function setupStoreDownloadOverlay(){"))
+)+"; return setupStoreDownloadOverlay;") (id=>elements[id]||null,documentMock);
+setupOverlay();
+assert.equal(toggle.attributes["aria-expanded"],"false");
+center.emit("pointerenter",{pointerType:"mouse"});
+assert.equal(center.classList.contains("is-expanded"),true,"mouse hover expands the dock");
+assert.equal(body.classList.contains("download-center-expanded"),true,"expanded dock activates workspace blur");
+assert.equal(toggle.attributes["aria-expanded"],"true");
+toggle.emit("click");
+assert.equal(center.classList.contains("is-expanded"),false,"the X control closes a panel opened only by hover");
+center.emit("pointerleave");
+center.emit("pointerenter",{pointerType:"mouse"});
+assert.equal(center.classList.contains("is-expanded"),true,"hover can reopen the dock after manual close");
+center.emit("pointerleave");
+assert.equal(center.classList.contains("is-expanded"),false,"leaving the dock closes it");
+center.emit("pointerenter",{pointerType:"touch"});
+assert.equal(center.classList.contains("is-expanded"),false,"touch pointer hover is ignored; tapping the handle controls expansion");
+toggle.emit("click");
+assert.equal(center.classList.contains("is-expanded"),true,"tap/click pins the panel open");
+center.emit("pointerleave");
+assert.equal(center.classList.contains("is-expanded"),true,"pinned panel stays open after pointer leaves");
+toggle.emit("click");
+assert.equal(center.classList.contains("is-expanded"),false,"second click closes a pinned panel");
+assert.equal(toggle.blurCount,2,"both hover-close and pinned-close release focus from the toggle");
+center.emit("pointerleave");
+center.emit("pointerenter",{pointerType:"mouse"});
+assert.equal(center.classList.contains("is-expanded"),true);
+center.emit("keydown",{key:"Escape",preventDefault(){}});
+assert.equal(center.classList.contains("is-expanded"),false,"Escape closes the panel");
+center.emit("pointerleave");
+center.emit("focusin");
+assert.equal(center.classList.contains("is-expanded"),true,"keyboard focus reveals the panel");
+center.emit("focusout",{relatedTarget:null});
+assert.equal(center.classList.contains("is-expanded"),false,"leaving the panel focus closes it");
+
 console.log("Download lifecycle progress UI tests passed.");
