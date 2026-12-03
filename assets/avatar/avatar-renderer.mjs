@@ -107,11 +107,23 @@ export class AvatarRenderer {
 
   disposeObject(object) {
     if (!object) return;
+    const geometries = new Set();
+    const materials = new Set();
+    const textures = new Set();
     object.traverse(node => {
-      if (node.geometry) node.geometry.dispose();
-      if (Array.isArray(node.material)) node.material.forEach(material => material && material.dispose());
-      else if (node.material) node.material.dispose();
+      if (node.geometry) geometries.add(node.geometry);
+      const list = Array.isArray(node.material) ? node.material : [node.material];
+      for (const material of list) {
+        if (!material || materials.has(material)) continue;
+        materials.add(material);
+        for (const value of Object.values(material)) {
+          if (value && value.isTexture) textures.add(value);
+        }
+      }
     });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) material.dispose();
+    for (const texture of textures) texture.dispose();
   }
 
   setVisible(visible) {
