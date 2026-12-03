@@ -3116,6 +3116,7 @@ function setupChat(){
             attachment_pdf_page_limit:"O PDF excede o limite de páginas suportado pelo processador local.",
             attachment_pdf_no_text:"Não foi possível extrair texto deste PDF. Verifique a qualidade do scan e os idiomas OCR instalados.",
             attachment_ocr_no_text:"O OCR local não identificou texto legível nesta imagem.",
+            attachment_ocr_language_missing:"Instale os dados de idioma português (por) e inglês (eng) do Tesseract para usar o OCR.",
             attachment_invalid_media_signature:"A assinatura do arquivo não corresponde à extensão informada.",
             attachment_processor_not_supported:"O formato do anexo ainda não possui um processador compatível.",
             attachments_not_supported_for_file_generation:"A geração estruturada ainda não aceita anexos como entrada."
