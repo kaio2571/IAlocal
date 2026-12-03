@@ -87,6 +87,7 @@ for (const icon of ["user-round", "scan-face", "file-up", "trash-2", "sliders-ho
 assert.match(chat, /chatAvatarToggle/);
 assert.doesNotMatch(chat, /avatar-integration\.js/);
 assert.doesNotMatch(chat, /ialocalAvatarFrame/);
+assert.equal(fs.existsSync(path.join(root, "assets/avatar/avatar-integration.js")), false, "legacy iframe integration must be removed from the repository");
 assert.match(setup, /avatarPreviewCanvas/);
 assert.match(setup, /avatar-settings\.mjs/);
 assert.match(setup, /avatarFollowCursor/);
