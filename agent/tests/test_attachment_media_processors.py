@@ -45,7 +45,7 @@ class MediaProcessorTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "attachment_unsafe_office_relationship")
 
     def test_pdf_digital_text_uses_page_locators_without_ocr(self):
-        def fake_run(command, *, timeout, stdout=media.subprocess.PIPE):
+        def fake_run(command, *, timeout, stdout=media.subprocess.PIPE, **kwargs):
             if command[0] == "pdfinfo":
                 return b"Pages:          1\nEncrypted:      no\n"
             if command[0] == "pdftotext":
