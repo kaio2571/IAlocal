@@ -23,6 +23,7 @@ MAX_XML_DEPTH = 128
 MAX_DOCX_PARAGRAPHS = 100_000
 MAX_XLSX_CELLS = 200_000
 MAX_SHARED_STRINGS = 200_000
+MAX_EXTRACTED_TEXT_BYTES = 4 * 1024 * 1024
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -73,8 +74,16 @@ def _archive(raw: bytes) -> zipfile.ZipFile:
                 raise DocumentExtractionError("attachment_archive_ratio_limit")
         return archive
     except DocumentExtractionError:
+        try:
+            archive.close()
+        except (UnboundLocalError, OSError):
+            pass
         raise
-    except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile):
+    except (OSError, ValueError, EOFError, RuntimeError, zipfile.BadZipFile, zipfile.LargeZipFile):
+        try:
+            archive.close()
+        except (UnboundLocalError, OSError):
+            pass
         raise DocumentExtractionError("attachment_invalid_office_container") from None
 
 
@@ -157,7 +166,10 @@ def extract_docx(raw: bytes) -> tuple[str, dict[str, Any]]:
                         )
                         cells.append(f"cell[{cell_index}]={cell_text}")
                     output.append(f"[DOCX TABLE #{table_count} ROW {row_index}] " + " | ".join(cells))
-        return "\n\n".join(output), {
+        extracted = "\n\n".join(output)
+        if len(extracted.encode("utf-8")) > MAX_EXTRACTED_TEXT_BYTES:
+            raise DocumentExtractionError("attachment_extracted_text_limit")
+        return extracted, {
             "format": "docx", "paragraphs": paragraph_count, "tables": table_count,
             "coverage": "complete", "excluded": ["headers_footers", "comments", "embedded_objects", "external_relationships"],
         }
@@ -202,7 +214,9 @@ def extract_xlsx(raw: bytes) -> tuple[str, dict[str, Any]]:
             rel_id = rel.get("Id", "")
             if rel.get("TargetMode", "Internal") == "External":
                 raise DocumentExtractionError("attachment_unsafe_office_relationship")
-            relationships[rel_id] = _resolve_workbook_target(rel.get("Target", ""))
+            rel_type = rel.get("Type", "")
+            if rel_type.endswith("/worksheet"):
+                relationships[rel_id] = _resolve_workbook_target(rel.get("Target", ""))
         shared: list[str] = []
         shared_raw = _member(archive, "xl/sharedStrings.xml", required=False)
         if shared_raw:
@@ -246,7 +260,10 @@ def extract_xlsx(raw: bytes) -> tuple[str, dict[str, Any]]:
                     output.append(f"[XLSX ROW {row_ref}] " + " | ".join(row_values))
         if included_sheets == 0:
             raise DocumentExtractionError("attachment_office_structure_invalid")
-        return "\n".join(output), {
+        extracted = "\n".join(output)
+        if len(extracted.encode("utf-8")) > MAX_EXTRACTED_TEXT_BYTES:
+            raise DocumentExtractionError("attachment_extracted_text_limit")
+        return extracted, {
             "format": "xlsx", "sheets": included_sheets, "cells": total_cells,
             "coverage": "complete", "excluded": ["charts", "images", "embedded_objects", "external_links", "styles_and_number_formats", "calculated_formula_execution"],
         }
