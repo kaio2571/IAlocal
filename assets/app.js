@@ -357,7 +357,7 @@ const API_CHECKS = [
 const $ = id => document.getElementById(id);
 const page = document.body.dataset.page || "home";
 const titles = {
-  home:["Início","Seu ambiente de IA","O computador é examinado automaticamente ao entrar. Atualize a leitura quando quiser."],
+  home:["Início","IA local. Sob seu controle.","Descubra o potencial do seu computador, explore modelos e conecte ferramentas de execução em um ambiente pensado para manter o trabalho perto de você."],
   overview:["Visão geral","Resumo do computador","Uma visão rápida dos recursos de IA encontrados nesta máquina."],
   models:["Modelos","Modelos instalados","Consulte e gerencie os modelos reconhecidos nos armazenamentos locais."],
   store:["Loja","Descubra modelos","Explore modelos disponíveis no Ollama e instale-os no runtime local."],
@@ -5268,10 +5268,10 @@ async function initialize(){
   renderNavigationIcons();
   const title=titles[page]||titles.home;
   const heading=$("pageHeading");
-  if(heading)heading.textContent=title[1];
+  if(heading&&page!=="home")heading.textContent=title[1];
   const subtitle=$("pageDescription");
-  if(subtitle)subtitle.textContent=title[2];
-  const eyebrow=$("pageEyebrow");if(eyebrow)eyebrow.textContent=title[0]==="Início"?"Local AI inventory":"INVENTÁRIO / "+title[0].toUpperCase();
+  if(subtitle&&page!=="home")subtitle.textContent=title[2];
+  const eyebrow=$("pageEyebrow");if(eyebrow)eyebrow.textContent=page==="home"?"AMBIENTE DE IA LOCAL":"INVENTÁRIO / "+title[0].toUpperCase();
   const crumb=$("breadcrumbCurrent");if(crumb)crumb.textContent=title[0];
   document.title="IAlocal — "+title[0];
   setupSidebar();setupCopyButton();
