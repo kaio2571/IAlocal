@@ -305,3 +305,19 @@ Incluído em `agent/attachment_store.py`:
 - A regra udev exige `SUBSYSTEM=hwmon`, nome `amdgpu` e vendor AMD `0x1002`, atribuindo `ialocal-gpu:power1_cap` com modo `0660`. Os atributos `power1_cap_min/max` não recebem permissão de escrita.
 - Testes dedicados verificam o contrato efetivo declarado da unidade, a restrição da regra udev e a documentação da fronteira DAC. GitHub Actions #821 passou em Python 3.10 e 3.12; os três novos testes foram executados e aprovados em ambos os ambientes, junto com a suíte geral (`341 tests` por ambiente).
 - **NOT_RUN:** escrita física em `/sys/class/drm/.../power1_cap` pela unidade systemd instalada no Zyphon; reinício real do Agent e conferência da restauração com a RX 5700 XT. CI confirma contrato e lógica automatizada, não substitui esse gate de hardware.
+
+
+## Incremento FI-07/FI-08 — DOCX e XLSX sem dependências externas (2026-12-02)
+
+**Branch:** `feat/chat-document-intelligence-v2` · **Estado:** implementação em revisão; CI pendente.
+
+Este adendo atualiza os itens de formato que ficaram obsoletos nas seções anteriores. O código atual da `main` já contém Deep Inspection lexical resumível e upload binário retomável; as descrições antigas de Deep Inspection como pendente são históricas e não devem ser usadas como fotografia do HEAD atual.
+
+- FI-07: DOCX passou a ser aceito no intake Base64 e no transporte retomável. A extração OOXML usa apenas biblioteca padrão e preserva parágrafos, estilos de título e linhas/células de tabelas com marcadores de localização. Cabeçalhos, rodapés, comentários e objetos incorporados são excluídos explicitamente.
+- FI-08: XLSX passou a ser aceito no intake Base64 e no transporte retomável. A extração preserva nome da aba, número da linha, referência de célula, valor armazenado e fórmula literal. Fórmulas não são calculadas; estilos, formatos de data, gráficos, imagens e objetos incorporados não são interpretados.
+- Segurança ZIP/XML: limite de 2.048 entradas, 64 MiB de expansão total, 16 MiB por membro XML, razão de compressão máxima 200:1, 128 níveis XML, rejeição de traversal, symlink, entrada criptografada, caminhos duplicados, DTD/ENTITY e relações externas de workbook. O extrator nunca executa macros, fórmulas, scripts ou conteúdo incorporado.
+- Context Planner: Office até 16 MiB pode entrar em Full Context após extração. Acima disso a extração falha de forma explícita; não usa indexador lexical UTF-8 sobre ZIP binário nem trunca conteúdo.
+- Dependências: nenhuma dependência Python externa foi adicionada. O parser é marcado GPL-2.0-only para corresponder ao LICENSE atual do repositório; o LICENSE não foi alterado.
+- Testes novos: extração DOCX/XLSX, locators, fórmula sem execução, relação externa, traversal, DTD/ENTITY, razão de compressão, upload binário Base64/retomável e integração DOCX com Full Context.
+
+**Não incluído nesta revisão:** PDF, OCR, imagens, extração de comentários/headers/footers, estilos numéricos de XLSX, embeddings e recuperação híbrida semântica. O teste de CI e a inspeção independente do diff precisam passar antes de considerar a fase integrada. E2E real e validação física no Zyphon permanecem NOT_RUN.
