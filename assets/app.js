@@ -4130,8 +4130,7 @@ openai:"../assets/provider-icons/icons/openai.svg",
 anthropic:"../assets/provider-icons/icons/anthropic.svg",
 ollama:"../assets/provider-icons/icons/ollama.svg",
 huggingface:"../assets/provider-icons/icons/huggingface-color.svg",
-lmstudio:"../assets/provider-icons/icons/lmstudio.svg",
-perplexity:"../assets/provider-icons/icons/perplexity-color.svg",
+
 llamaindex:"../assets/provider-icons/icons/llamaindex-color.svg",
 ai2:"../assets/provider-icons/icons/ai2.svg"
 };
