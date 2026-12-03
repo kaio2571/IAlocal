@@ -90,8 +90,8 @@ assert.match(agent, /sanitize_avatar_pose_channels/);
 assert.match(agent, /AVATAR_POSE_MAX_ACTIVE_CHANNELS = 16/);
 assert.match(agent, /if avatar_control and isinstance\(result, dict\)/);
 assert.match(agent, /options=\{"temperature": 0, "num_predict": 160\}/);
-assert.match(chat, /avatar-chat\\.mjs\\?v=0\\.3\\.1/);
-assert.match(setup, /avatar-settings\\.mjs\\?v=0\\.3\\.1/);
+assert.match(chat, /avatar-chat\.mjs\?v=0\.3\.1/);
+assert.match(setup, /avatar-settings\.mjs\?v=0\.3\.1/);
 assert.match(chat, /assets\/avatar\/avatar-chat\.mjs/);
 for (const icon of ["user-round", "scan-face", "file-up", "trash-2", "sliders-horizontal", "activity", "gauge", "wrench"]) {
   assert.ok(app.includes('"'+icon+'":') || app.includes('  '+icon+':'), "local icon map must render setup icon "+icon);
