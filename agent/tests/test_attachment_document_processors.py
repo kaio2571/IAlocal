@@ -98,7 +98,10 @@ class AttachmentDocumentProcessorTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "attachment_unsafe_office_xml")
 
     def test_compression_ratio_limit_is_enforced(self):
-        payload = make_zip({"word/document.xml": b"x" * 200_000})
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("word/document.xml", b"x" * 200_000)
+        payload = buffer.getvalue()
         with self.assertRaises(processors.DocumentExtractionError) as error:
             processors.extract_docx(payload)
         self.assertEqual(error.exception.code, "attachment_archive_ratio_limit")
