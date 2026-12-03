@@ -1,7 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 import { AvatarStore } from './avatar-store.mjs';
-import { extractFaceFromHtml } from './avatar-extractor.mjs';
-import { AvatarRenderer } from './avatar-renderer.mjs';
 
 const $ = id => document.getElementById(id);
 const canvas = $('avatarPreviewCanvas');
@@ -25,11 +23,31 @@ const EXPRESSIONS = Object.freeze({
 
 let settings = { ...DEFAULTS };
 let renderer = null;
+let AvatarRendererClass = null;
+let extractFaceFromHtmlFn = null;
+let modulesPromise = null;
 let saveQueue = Promise.resolve();
 
-function ensureRenderer() {
+async function ensureAvatarModules() {
+  if (!modulesPromise) {
+    modulesPromise = Promise.all([
+      import('./avatar-renderer.mjs'),
+      import('./avatar-extractor.mjs')
+    ]).then(([rendererModule, extractorModule]) => {
+      AvatarRendererClass = rendererModule.AvatarRenderer;
+      extractFaceFromHtmlFn = extractorModule.extractFaceFromHtml;
+    }).catch(error => {
+      modulesPromise = null;
+      throw error;
+    });
+  }
+  return modulesPromise;
+}
+
+async function ensureRenderer() {
+  await ensureAvatarModules();
   if (!renderer) {
-    renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
+    renderer = new AvatarRendererClass(canvas, { fpsLimit: settings.frameRate });
     renderer.onStatus = message => console.debug('Avatar preview:', message);
   }
   return renderer;
@@ -90,7 +108,7 @@ async function loadStoredModel() {
   $('avatarPreviewPlaceholder').hidden = true;
   $('avatarRemoveButton').disabled = false;
   setStatus('Carregando o rosto facial compacto…', 'Carregando');
-  const result = await ensureRenderer().load(blob);
+  const result = await (await ensureRenderer()).load(blob);
   const count = metadata && metadata.morphChannelCount ? metadata.morphChannelCount : result.morphChannelCount;
   $('avatarAssetDetails').textContent =
     'Ativo facial independente · ' + formatBytes(blob.size) + ' · ' +
@@ -112,9 +130,10 @@ async function importFace(file) {
   try {
     const source = await file.text();
     setStatus('Validando a estrutura e o FBX incorporado…', 'Validando');
-    const extracted = await extractFaceFromHtml(source, message => setStatus(message, 'Extraindo'));
+    await ensureAvatarModules();
+    const extracted = await extractFaceFromHtmlFn(source, message => setStatus(message, 'Extraindo'));
     setStatus('Gravando o ativo facial no armazenamento local…', 'Salvando');
-    const result = await ensureRenderer().load(extracted.blob);
+    const result = await (await ensureRenderer()).load(extracted.blob);
     await AvatarStore.saveModel(extracted.blob, extracted.metadata);
     $('avatarAssetDetails').textContent =
       'Ativo facial independente · ' + formatBytes(extracted.blob.size) + ' · ' +
