@@ -3381,6 +3381,10 @@ function setupChat(){
           if(event.type==="metrics"){
             setNotice("Ollama concluiu a geração · "+Number(event.eval_count||0).toLocaleString("pt-BR")+" tokens.");
           }
+          if(event.type==="complete"&&liveSpeech){
+            void liveSpeech.finish().catch(()=>{});
+            if(liveSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
+          }
         });
         if(liveSpeech){
           void liveSpeech.finish().catch(()=>{});
