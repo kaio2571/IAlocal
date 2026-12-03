@@ -60,7 +60,7 @@ assert.match(chatModule, /await import\(['"]\.\/avatar-renderer\.mjs['"]\)/);
 assert.doesNotMatch(chatModule, /^import .*avatar-renderer\.mjs/m);
 assert.match(chatModule, /watchAgentStream/);
 assert.match(chatModule, /avatar_pose/);
-assert.match(chatModule, /payload\.avatar_control = settings\.aiControl === true/);
+assert.match(chatModule, /payload\.avatar_control = settings\.enabled === true && settings\.aiControl === true && visible === true/);
 assert.match(chatModule, /anger:/);
 assert.match(chatModule, /queueAudioEnvelope/);
 assert.match(chatModule, /setGaze/);
