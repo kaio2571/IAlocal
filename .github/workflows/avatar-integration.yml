@@ -43,7 +43,7 @@ jobs:
         run: node tests/avatar-geometry-optimizer.test.cjs
       - name: Validate compact face extraction and UI contract
         run: node tests/avatar-integration.test.cjs
-      - name: Validate persistent facial GLB storage
+      - name: Validate persistent facial GLB storage and Three.js node references
         run: node tests/avatar-storage.test.cjs
       - name: Validate real PCM envelope bridge
         run: node tests/live-speech.test.cjs
