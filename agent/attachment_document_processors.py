@@ -200,7 +200,7 @@ def extract_xlsx(raw: bytes) -> tuple[str, dict[str, Any]]:
         for rel in rels_root.findall(_PKG_REL + "Relationship"):
             rel_id = rel.get("Id", "")
             if rel.get("TargetMode", "Internal") == "External":
-                continue
+                raise DocumentExtractionError("attachment_unsafe_office_relationship")
             relationships[rel_id] = _resolve_workbook_target(rel.get("Target", ""))
         shared: list[str] = []
         shared_raw = _member(archive, "xl/sharedStrings.xml", required=False)
@@ -221,8 +221,7 @@ def extract_xlsx(raw: bytes) -> tuple[str, dict[str, Any]]:
             rel_id = sheet.get(_R + "id", "")
             target = relationships.get(rel_id)
             if not target:
-                output.append(f"[XLSX SHEET {name!r}] [not included: unsupported or missing relationship]")
-                continue
+                raise DocumentExtractionError("attachment_office_structure_invalid")
             sheet_root = _xml(_member(archive, target))
             output.append(f"[XLSX SHEET {name!r}]")
             included_sheets += 1
