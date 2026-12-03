@@ -135,16 +135,17 @@ class FakeClassList {
   contains(name){return this.values.has(name);}
 }
 class FakeElement {
-  constructor(){this.handlers={};this.classList=new FakeClassList();this.dataset={};this.attributes={};this.blurCount=0;}
+  constructor(){this.handlers={};this.classList=new FakeClassList();this.dataset={};this.attributes={};this.blurCount=0;this.offsetHeight=54;this.clientHeight=52;this.scrollHeight=0;this.style={values:{},setProperty(name,value){this.values[name]=value;},removeProperty(name){delete this.values[name];}};}
   addEventListener(name,handler){(this.handlers[name]??=[]).push(handler);}
   emit(name,event={}){for(const handler of this.handlers[name]||[])handler(event);}
   setAttribute(name,value){this.attributes[name]=value;}
   blur(){this.blurCount++;}
   contains(target){return target===this||target===toggle;}
 }
-const center=new FakeElement(),toggle=new FakeElement(),body={classList:new FakeClassList()};
+const center=new FakeElement(),toggle=new FakeElement(),content=new FakeElement(),body={classList:new FakeClassList()};
+content.scrollHeight=320;
 const documentMock={body};
-const elements={storeDownloadCenter:center,storeDownloadToggle:toggle};
+const elements={storeDownloadCenter:center,storeDownloadToggle:toggle,storeDownloadContent:content};
 const setupOverlay=new Function("$","document",app.slice(
   app.indexOf("function setupStoreDownloadOverlay(){"),
   app.indexOf("\nfunction setupModelStore(){",app.indexOf("function setupStoreDownloadOverlay(){"))
@@ -155,11 +156,20 @@ center.emit("pointerenter",{pointerType:"mouse"});
 assert.equal(center.classList.contains("is-expanded"),true,"mouse hover expands the dock");
 assert.equal(body.classList.contains("download-center-expanded"),true,"expanded dock activates workspace blur");
 assert.equal(toggle.attributes["aria-expanded"],"true");
+assert.equal(center.style.values["--store-download-expanded-height"],"322px",
+  "panel target must use the measured content height plus the 2px border");
+assert.equal(center.style.values.height,undefined,
+  "temporary collapsed height must be cleared after the target is measured");
 toggle.emit("click");
 assert.equal(center.classList.contains("is-expanded"),false,"the X control closes a panel opened only by hover");
 center.emit("pointerleave");
 center.emit("pointerenter",{pointerType:"mouse"});
 assert.equal(center.classList.contains("is-expanded"),true,"hover can reopen the dock after manual close");
+content.scrollHeight=480;
+center.emit("pointerleave");
+center.emit("pointerenter",{pointerType:"mouse"});
+assert.equal(center.style.values["--store-download-expanded-height"],"482px",
+  "reopening must remeasure content after its height changes");
 center.emit("pointerleave");
 assert.equal(center.classList.contains("is-expanded"),false,"leaving the dock closes it");
 center.emit("pointerenter",{pointerType:"touch"});
