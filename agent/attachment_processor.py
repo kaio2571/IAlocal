@@ -272,7 +272,7 @@ def _prepare_deep_inspection_context(
                 conversation_id=conversation_id,
                 query=query,
                 limit=8,
-                max_snippet_chars=128,
+                max_snippet_chars=64,
                 on_progress=report_progress,
             )
         except attachment_intelligence.IntelligenceIndexError as exc:
