@@ -181,9 +181,10 @@ if (document.body.dataset.page === 'chat') {
     let health = 'ok';
     if (!renderCheck.loaded || renderCheck.morphMeshCount < 1 ||
         renderCheck.invalidPoseTargetCount > 0 ||
-        renderCheck.nonFiniteInfluenceCount > 0 || !poseCheck.valid) {
+        renderCheck.nonFiniteInfluenceCount > 0 ||
+        renderCheck.outOfRangeInfluenceCount > 0 || !poseCheck.valid) {
       health = 'degraded';
-    } else if (settings.voiceSync && speechState === 'speaking' &&
+    } else if (settings.voiceSync && ['speaking', 'draining'].includes(speechState) &&
         audioLevel > 0.02 && !hasVoiceMorph) {
       health = 'voice-sync-unavailable';
     }
@@ -191,7 +192,8 @@ if (document.body.dataset.page === 'chat') {
     dock.dataset.faceHealth = health;
     const signature = [
       faceState, health, renderCheck.morphMeshCount,
-      renderCheck.morphChannelCount, renderCheck.activeInfluenceCount
+      renderCheck.morphChannelCount, renderCheck.invalidPoseTargetCount,
+      renderCheck.nonFiniteInfluenceCount, renderCheck.outOfRangeInfluenceCount
     ].join(':');
     if (signature !== lastFaceReport) {
       lastFaceReport = signature;
@@ -206,6 +208,7 @@ if (document.body.dataset.page === 'chat') {
         activeInfluences: renderCheck.activeInfluenceCount,
         invalidTargets: renderCheck.invalidPoseTargetCount,
         nonFiniteInfluences: renderCheck.nonFiniteInfluenceCount,
+        outOfRangeInfluences: renderCheck.outOfRangeInfluenceCount,
         voiceSyncEnabled: settings.voiceSync,
         voiceSyncAvailable: hasVoiceMorph
       };
