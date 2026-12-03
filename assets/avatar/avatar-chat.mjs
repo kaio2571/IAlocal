@@ -33,6 +33,7 @@ if (document.body.dataset.page === 'chat') {
   let renderer = null;
   let metadata = null;
   let knownChannels = new Set();
+  let poseChannels = [];
   let agentPose = {};
   let audioQueue = [];
   let pointer = { x: window.innerWidth * 0.72, y: window.innerHeight * 0.58 };
@@ -204,7 +205,11 @@ if (document.body.dataset.page === 'chat') {
           init && typeof init.body === 'string') {
         try {
           const payload = JSON.parse(init.body);
-          payload.avatar_control = settings.enabled === true && settings.aiControl === true && visible === true;
+          const canControl = settings.enabled === true && settings.aiControl === true &&
+            visible === true && poseChannels.length > 0;
+          payload.avatar_control = canControl;
+          if (canControl) payload.avatar_channels = poseChannels.slice(0, 128);
+          else delete payload.avatar_channels;
           requestInit = { ...init, body: JSON.stringify(payload) };
         } catch (error) {
           console.debug('Avatar control request metadata was not attached:', error);
@@ -302,12 +307,10 @@ if (document.body.dataset.page === 'chat') {
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.onStatus = message => console.debug(message);
       const loaded = await renderer.load(blob);
-      knownChannels = new Set((metadata && metadata.morphChannels || []).map(name =>
-        String(name).toLowerCase().replace(/[^a-z0-9]/g, '')
-      ));
-      if (!knownChannels.size) {
-        renderer.morphMeshes.forEach(item => item.channels.forEach(channel => knownChannels.add(channel.name)));
-      }
+      poseChannels = [...new Set(renderer.morphMeshes.flatMap(item =>
+        item.channels.map(channel => String(channel.name || '').toLowerCase().replace(/[^a-z0-9]/g, ''))
+      ))].filter(name => /^[a-z][a-z0-9]{0,63}$/.test(name)).slice(0, 128);
+      knownChannels = new Set(poseChannels);
       updateSize();
       renderer.setZoom(1);
       integrateLiveSpeech();
