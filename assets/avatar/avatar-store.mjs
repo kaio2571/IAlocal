@@ -91,6 +91,7 @@ async function saveModel(blob, metadata) {
 }
 
 export const AvatarStore = Object.freeze({
+  isValidModel(blob) { return isValidGlbContainer(blob); },
   saveModel,
   getModel() { return read(KEYS.model); },
   getMetadata() { return read(KEYS.meta); },
