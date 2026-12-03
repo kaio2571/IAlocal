@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from functools import lru_cache
 from typing import Any
 
 import attachment_document_processors as office
@@ -108,11 +109,16 @@ def _extract_pptx(raw: bytes) -> tuple[str, dict[str, Any]]:
         raise MediaExtractionError("attachment_media_structure_invalid") from None
 
 
-def _tesseract(image_path: str) -> str:
+@lru_cache(maxsize=1)
+def _require_ocr_languages() -> None:
     languages = _run(["tesseract", "--list-langs"], timeout=10).decode("utf-8", "replace")
     available = set(languages.splitlines()[1:])
     if not {"por", "eng"}.issubset(available):
         raise MediaExtractionError("attachment_ocr_language_missing")
+
+
+def _tesseract(image_path: str) -> str:
+    _require_ocr_languages()
     output = _run(["tesseract", image_path, "stdout", "-l", "por+eng", "--psm", "3", "--dpi", str(OCR_DPI)],
                   timeout=MAX_OCR_SECONDS)
     if len(output) > MAX_PAGE_TEXT_BYTES:
