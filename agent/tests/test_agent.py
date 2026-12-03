@@ -791,8 +791,6 @@ class LocalExecutionTests(unittest.TestCase):
 
 
 class HttpSecurityTests(unittest.TestCase):
-    @classmethod
-
     def test_image_generation_status_route_uses_local_manager(self):
         expected = {"available": True, "backend": "ComfyUI"}
         with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
@@ -826,6 +824,7 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(headers.get("Content-Type"), "image/png")
         self.assertEqual(body, b"png-data")
 
+    @classmethod
     def setUpClass(cls):
         cls.server = ThreadingHTTPServer((agent.HOST, 0), agent.AgentHandler)
         cls.port = cls.server.server_port
