@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Início</title><link rel="stylesheet" href="assets/app.css?v=sidebar-alignment-motion-0.1.0">
+<meta name="theme-color" content="#080808"><meta name="description" content="Descubra o hardware, explore modelos e conecte ferramentas de execução em seu ambiente de IA local.">
+<title>IAlocal — Inteligência local sob seu controle</title><link rel="stylesheet" href="assets/app.css?v=sidebar-alignment-motion-0.1.0"><link rel="stylesheet" href="assets/home.css?v=home-presentation-v1">
 </head><body data-page="home">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -14,33 +14,120 @@
 <div id="mobileBackdrop" class="mobile-backdrop"></div>
 <div class="workspace">
 <header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Início</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
-<main class="content">
-<div class="page-head"><div><div id="pageEyebrow" class="eyebrow">Local AI inventory</div><h1 id="pageHeading">Início</h1><p id="pageDescription" class="page-description">O computador é examinado automaticamente ao entrar. Atualize a leitura quando quiser.</p></div><div class="page-action"><button id="scanButton" class="primary" type="button">Examinar novamente</button></div></div>
+<main class="content home-content">
+<section class="home-hero" aria-labelledby="pageHeading">
+  <div class="home-hero-copy">
+    <div class="home-eyebrow"><span class="home-eyebrow-dot" aria-hidden="true"></span><span id="pageEyebrow">AMBIENTE DE IA LOCAL</span></div>
+    <h1 id="pageHeading"><span>IA local.</span><span class="home-title-line">Sob seu controle.</span></h1>
+    <p id="pageDescription" class="page-description home-lead">Descubra o potencial do seu computador, explore modelos e conecte ferramentas de execução em um ambiente pensado para manter o trabalho perto de você.</p>
+    <div class="home-actions">
+      <a class="home-button home-button-primary" href="pages/store.html">Explorar modelos <span data-lucide="arrow-up" aria-hidden="true"></span></a>
+      <a class="home-button home-button-secondary" href="#home-capabilities">Conhecer o IAlocal <span data-lucide="arrow-up" aria-hidden="true"></span></a>
+    </div>
+    <div class="home-trustline" aria-label="Princípios do IAlocal">
+      <span><i aria-hidden="true"></i> Ambiente local</span>
+      <span><i aria-hidden="true"></i> Sem telemetria</span>
+      <span><i aria-hidden="true"></i> Seu hardware como ponto de partida</span>
+    </div>
+  </div>
+  <div class="home-visual" aria-hidden="true">
+    <div class="home-visual-grid"></div>
+    <div class="home-visual-halo home-visual-halo-one"></div>
+    <div class="home-visual-halo home-visual-halo-two"></div>
+    <div class="home-orbit home-orbit-one"></div>
+    <div class="home-orbit home-orbit-two"></div>
+    <div class="home-orbit home-orbit-three"></div>
+    <div class="home-visual-kicker">LOCAL INTELLIGENCE ENVIRONMENT</div>
+    <div class="home-core">
+      <span class="home-core-icon" data-lucide="cpu"></span>
+      <strong>IAlocal</strong>
+      <small>SEU AMBIENTE LOCAL</small>
+    </div>
+    <div class="home-node home-node-hardware"><span data-lucide="monitor"></span><b>HARDWARE</b><small>Recursos da máquina</small></div>
+    <div class="home-node home-node-models"><span data-lucide="brain"></span><b>MODELOS</b><small>Catálogo e biblioteca</small></div>
+    <div class="home-node home-node-runtime"><span data-lucide="cpu"></span><b>EXECUÇÃO</b><small>Runtimes locais</small></div>
+    <div class="home-visual-foot"><span class="home-live-dot"></span> CONTROLE NO DISPOSITIVO</div>
+  </div>
+</section>
 
-<section class="panel">
-<div class="panel-heading"><h2>Inventário do computador</h2><span class="section-meta">Análise automática · local</span></div>
-<p class="panel-description">Leitura somente leitura de CPU, RAM, GPU, discos, executores, bibliotecas e modelos em caminhos conhecidos. Os resultados ficam nesta sessão do navegador.</p>
-<div id="scanState" class="scan-state" role="status" aria-live="polite">A leitura local começa automaticamente ao entrar no IAlocal.</div>
-<div class="connection-card" id="connectionSection">
-<div class="connection-row"><div class="connection-main"><span class="connection-symbol">A</span><div><div class="agent-name">IAlocal Agent</div><div id="agentVersion" class="agent-version">Aguardando conexão</div></div></div><span id="pageAgentStatus" class="status">Não verificado</span></div>
-<div class="install"><details id="installDetails"><summary>Instalar ou atualizar agente (Linux)</summary><div class="install-body"><p>Necessário para examinar modelos armazenados em disco e componentes do computador.</p><code id="installCommand" class="command">curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash</code><div class="copy-row"><button id="copyInstall" type="button">Copiar comando</button><a href="https://github.com/kaio2571/IAlocal/tree/main/agent" target="_blank" rel="noopener">Código e instruções</a></div></div></details></div>
-</div>
-<div class="actions" style="margin-top:15px"><button id="clearButton" class="text-button" type="button" hidden>Limpar inventário desta sessão</button></div>
+<div class="home-divider" aria-hidden="true"><span>DO HARDWARE À CONVERSA</span><span class="home-divider-line"></span><span>UM FLUXO, SEU AMBIENTE</span></div>
+
+<section id="home-capabilities" class="home-section">
+  <div class="home-section-heading">
+    <div>
+      <div class="home-section-kicker">COMO O IALOCAL ENTRA NO SEU FLUXO</div>
+      <h2>Da máquina ao modelo.<br><span>Sem perder o controle do caminho.</span></h2>
+    </div>
+    <p>Um ponto de partida para entender seus recursos, encontrar modelos compatíveis e trabalhar com as ferramentas que você já usa.</p>
+  </div>
+  <div class="home-process-grid">
+    <article class="home-process-card">
+      <div class="home-process-top"><span class="home-step">01</span><span class="home-process-icon" data-lucide="monitor" aria-hidden="true"></span></div>
+      <h3>Conheça sua máquina</h3>
+      <p>Identifique CPU, memória, GPUs, discos e componentes locais com a leitura do IAlocal Agent.</p>
+      <a href="pages/hardware.html">Explorar hardware <span data-lucide="arrow-up" aria-hidden="true"></span></a>
+    </article>
+    <article class="home-process-card home-process-card-featured">
+      <div class="home-process-top"><span class="home-step">02</span><span class="home-process-icon" data-lucide="brain" aria-hidden="true"></span></div>
+      <h3>Encontre seus modelos</h3>
+      <p>Explore o catálogo, veja requisitos estimados e acompanhe os modelos reconhecidos nos armazenamentos locais.</p>
+      <a href="pages/store.html">Abrir catálogo <span data-lucide="arrow-up" aria-hidden="true"></span></a>
+    </article>
+    <article class="home-process-card">
+      <div class="home-process-top"><span class="home-step">03</span><span class="home-process-icon" data-lucide="message-circle" aria-hidden="true"></span></div>
+      <h3>Coloque em uso</h3>
+      <p>Converse com os modelos servidos pelo Ollama e acompanhe os runtimes disponíveis no seu ambiente.</p>
+      <a href="pages/chat.html">Abrir chat local <span data-lucide="arrow-up" aria-hidden="true"></span></a>
+    </article>
+  </div>
 </section>
-<section class="panel">
-<div class="panel-heading"><h2>Áreas do inventário</h2><span class="section-meta">Páginas independentes</span></div>
-<div class="executor-list">
-<div class="executor-row"><div><div class="executor-name">Visão geral</div><div class="executor-meta">Resumo do computador e quantidades encontradas.</div></div><a class="text-button" href="pages/overview.html">Abrir</a></div>
-<div class="executor-row"><div><div class="executor-name">Modelos</div><div class="executor-meta">Modelos locais e gerenciamento de remoção.</div></div><a class="text-button" href="pages/models.html">Abrir</a></div>
-<div class="executor-row"><div><div class="executor-name">Configuração</div><div class="executor-meta">Prepare os serviços locais e gerencie o runtime Ollama.</div></div><a class="text-button" href="pages/setup.html">Abrir</a></div>
-<div class="executor-row"><div><div class="executor-name">Chat local</div><div class="executor-meta">Converse com os modelos servidos pelo Ollama.</div></div><a class="text-button" href="pages/chat.html">Abrir</a></div>
-<div class="executor-row"><div><div class="executor-name">Executores</div><div class="executor-meta">Ollama, LM Studio e outros runtimes.</div></div><a class="text-button" href="pages/executors.html">Abrir</a></div>
-<div class="executor-row"><div><div class="executor-name">Hardware</div><div class="executor-meta">CPU, memória RAM e GPUs.</div></div><a class="text-button" href="pages/hardware.html">Abrir</a></div>
-<div class="executor-row"><div><div class="executor-name">Armazenamento</div><div class="executor-meta">Discos e localização dos modelos.</div></div><a class="text-button" href="pages/storage.html">Abrir</a></div>
-<div class="executor-row"><div><div class="executor-name">Software</div><div class="executor-meta">Bibliotecas e informações técnicas.</div></div><a class="text-button" href="pages/software.html">Abrir</a></div>
-</div>
+
+<section class="home-reach-section">
+  <div class="home-reach-copy">
+    <div class="home-section-kicker">UM AMBIENTE, VÁRIAS FRENTES</div>
+    <h2>O trabalho continua<br><span>depois da instalação.</span></h2>
+    <p>Organize o que já existe no computador, acompanhe os executores e ajuste o ambiente sem transformar a página inicial em mais um painel de números.</p>
+    <a class="home-text-link" href="pages/overview.html">Ver visão geral do computador <span data-lucide="arrow-up" aria-hidden="true"></span></a>
+  </div>
+  <div class="home-quick-links">
+    <a class="home-quick-link" href="pages/models.html"><span class="home-quick-icon" data-lucide="brain" aria-hidden="true"></span><span><b>Modelos instalados</b><small>Origem, localização e gerenciamento</small></span><span class="home-quick-arrow" data-lucide="arrow-up" aria-hidden="true"></span></a>
+    <a class="home-quick-link" href="pages/executors.html"><span class="home-quick-icon" data-lucide="cpu" aria-hidden="true"></span><span><b>Executores</b><small>Ollama, LM Studio e outros runtimes</small></span><span class="home-quick-arrow" data-lucide="arrow-up" aria-hidden="true"></span></a>
+    <a class="home-quick-link" href="pages/storage.html"><span class="home-quick-icon" data-lucide="hard-drive" aria-hidden="true"></span><span><b>Armazenamento</b><small>Discos e localização dos modelos</small></span><span class="home-quick-arrow" data-lucide="arrow-up" aria-hidden="true"></span></a>
+    <a class="home-quick-link" href="pages/library.html"><span class="home-quick-icon" data-lucide="folder" aria-hidden="true"></span><span><b>Biblioteca</b><small>Arquivos criados nas conversas</small></span><span class="home-quick-arrow" data-lucide="arrow-up" aria-hidden="true"></span></a>
+    <a class="home-quick-link" href="pages/setup.html"><span class="home-quick-icon" data-lucide="settings" aria-hidden="true"></span><span><b>Configuração</b><small>Preferências e serviços locais</small></span><span class="home-quick-arrow" data-lucide="arrow-up" aria-hidden="true"></span></a>
+  </div>
 </section>
-<footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
+
+<section id="home-environment" class="home-environment">
+  <div class="home-environment-copy">
+    <div class="home-section-kicker">SEU PONTO DE PARTIDA</div>
+    <h2>Comece pelo computador<br><span>que você já tem.</span></h2>
+    <p>O IAlocal examina automaticamente o ambiente ao entrar. A leitura é somente de consulta e ajuda a contextualizar hardware, armazenamento, executores e modelos.</p>
+    <div class="home-scan-row">
+      <div class="home-scan-state-wrap"><span class="home-scan-state-dot" aria-hidden="true"></span><span id="scanState" class="scan-state" role="status" aria-live="polite">A leitura local começa automaticamente ao entrar no IAlocal.</span></div>
+      <button id="scanButton" class="home-scan-button" type="button">Examinar computador</button>
+    </div>
+    <button id="clearButton" class="text-button home-clear-button" type="button" hidden>Limpar inventário desta sessão</button>
+  </div>
+  <div id="connectionSection" class="home-agent-card">
+    <div class="home-agent-top">
+      <span class="home-agent-mark">A</span>
+      <div><div class="home-agent-label">CAMADA LOCAL</div><h3>IAlocal Agent</h3></div>
+      <span id="pageAgentStatus" class="status">Não verificado</span>
+    </div>
+    <p>O agente conecta a interface aos recursos do computador e habilita o inventário completo.</p>
+    <details id="installDetails" class="home-install-details">
+      <summary>Instalar ou atualizar agente <span>Linux</span></summary>
+      <div class="home-install-body">
+        <p>Execute o instalador no terminal para preparar o IAlocal Agent neste computador.</p>
+        <code id="installCommand" class="command">curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash</code>
+        <div class="copy-row"><button id="copyInstall" type="button">Copiar comando</button><a href="https://github.com/kaio2571/IAlocal/tree/main/agent" target="_blank" rel="noopener">Instruções do agente</a></div>
+      </div>
+    </details>
+  </div>
+</section>
+
+<footer class="home-footer"><span>IAlocal · Inteligência local sob seu controle.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="assets/app.js?v=download-content-height-v1.3.0" defer></script>
+<script src="assets/app.js?v=home-presentation-v1.0.0" defer></script>
 </body></html>
