@@ -267,7 +267,11 @@ LogsDirectoryMode=0700
 RuntimeDirectory=ialocal-agent
 RuntimeDirectoryMode=0700
 ReadWritePaths="$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Models" "$AI_ROOT/Caches/HuggingFace" "$AI_ROOT/Caches/Pip" "$AI_ROOT/Environments/TTS" "$AI_ROOT/Executors/TTS" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/config" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
-ProtectKernelTunables=yes
+# Keep the Agent unprivileged. ProtectKernelTunables=yes remounts /sys read-only
+# and blocks AMDGPU power-cap writes even when udev grants the narrow group ACL.
+# With this disabled, normal kernel DAC permissions remain authoritative: only
+# the ialocal-gpu group receives write access to the single power1_cap attribute.
+ProtectKernelTunables=no
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

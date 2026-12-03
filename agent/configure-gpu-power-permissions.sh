@@ -20,7 +20,7 @@ usermod -aG "$GROUP" "$TARGET_USER"
 
 install -d -m 0755 /etc/udev/rules.d
 cat > "$RULE" <<'EOF'
-SUBSYSTEM=="hwmon", ATTR{name}=="amdgpu", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/power1_cap", RUN+="/usr/bin/chmod 0660 /sys%p/power1_cap"
+SUBSYSTEM=="hwmon", ATTR{name}=="amdgpu", ATTRS{vendor}=="0x1002", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/power1_cap", RUN+="/usr/bin/chmod 0660 /sys%p/power1_cap"
 EOF
 chmod 0644 "$RULE"
 
