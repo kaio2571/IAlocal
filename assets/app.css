@@ -1325,7 +1325,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   transition:max-height .38s ease,opacity .22s ease .06s,transform .32s cubic-bezier(.2,.75,.2,1),visibility 0s;
 }
 .store-download-heading{margin-bottom:12px;padding-right:42px}
-.store-download-heading .section-meta{white-space:nowrap}
+.store-download-heading .section-meta{display:none}
 .store-ollama-progress{margin:0 0 12px;padding:14px;border-color:rgba(255,255,255,.18);background:rgba(7,7,7,.62)}
 .store-ollama-progress .model-pull-progress-top{align-items:center;font-size:.76rem}
 .store-ollama-progress .model-pull-progress-top span{color:#f0f0f0;font-size:.72rem;font-variant-numeric:tabular-nums}
