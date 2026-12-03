@@ -358,8 +358,19 @@ class AttachmentStore:
                             decoder.decode(b"", final=True)
                         except UnicodeDecodeError:
                             raise AttachmentStoreError("invalid_text_encoding") from None
-                if is_office and bytes(prefix) != b"PK\x03\x04":
-                    raise AttachmentStoreError("invalid_office_container")
+                if is_binary:
+                    signatures = {
+                        ".docx": b"PK\x03\x04", ".xlsx": b"PK\x03\x04", ".pptx": b"PK\x03\x04",
+                        ".pdf": b"%PDF-", ".png": b"\x89PNG\r\n\x1a\n",
+                        ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff",
+                        ".tif": (b"II*\x00", b"MM\x00*"), ".tiff": (b"II*\x00", b"MM\x00*"),
+                        ".bmp": b"BM",
+                    }
+                    expected = signatures[extension]
+                    valid = (bytes(prefix).startswith(expected) if isinstance(expected, bytes)
+                             else any(bytes(prefix).startswith(item) for item in expected))
+                    if not valid:
+                        raise AttachmentStoreError("invalid_media_signature")
                 if measured != size_bytes:
                     raise AttachmentStoreError("attachment_integrity_mismatch")
             except Exception:
