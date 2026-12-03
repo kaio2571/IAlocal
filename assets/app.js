@@ -4249,7 +4249,7 @@ function setupStoreDownloadOverlay(){
     focused=false;sync();
   });
   toggle.addEventListener("click",()=>{
-    if(pinned){
+    if(pinned||hovered){
       pinned=false;hovered=false;focused=false;hoverSuppressed=true;
       toggle.blur();
     }else{
