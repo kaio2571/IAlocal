@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "assets/avatar/**"
+      - "tests/avatar-state.test.cjs"
       - "assets/live-speech.js"
       - "assets/app.js"
       - "agent/ialocal_agent.py"
@@ -32,6 +33,7 @@ jobs:
           node-version: "22"
       - name: Validate avatar module syntax
         run: |
+          node --check assets/avatar/avatar-state.mjs
           node --check assets/avatar/avatar-store.mjs
           node --check assets/avatar/avatar-geometry-optimizer.mjs
           node --check assets/avatar/avatar-extractor.mjs
@@ -39,6 +41,8 @@ jobs:
           node --check assets/avatar/avatar-settings.mjs
           node --check assets/avatar/avatar-chat.mjs
           node --check assets/live-speech.js
+      - name: Validate avatar face-state transitions and speech composition
+        run: node tests/avatar-state.test.cjs
       - name: Validate Morph Target safe vertex indexing
         run: node tests/avatar-geometry-optimizer.test.cjs
       - name: Validate compact face extraction and UI contract
