@@ -204,7 +204,7 @@ if (document.body.dataset.page === 'chat') {
           init && typeof init.body === 'string') {
         try {
           const payload = JSON.parse(init.body);
-          payload.avatar_control = settings.aiControl === true;
+          payload.avatar_control = settings.enabled === true && settings.aiControl === true && visible === true;
           requestInit = { ...init, body: JSON.stringify(payload) };
         } catch (error) {
           console.debug('Avatar control request metadata was not attached:', error);
