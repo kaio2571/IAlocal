@@ -60,3 +60,10 @@ A validação do HTML/FBX original e dos contratos estáticos é coberta pelos t
 ## Licença
 
 Código de integração distribuído sob GPL-2.0-only, conforme a licença raiz do projeto. A licença do projeto não concede licença adicional sobre marcas, modelos, checkpoints ou ativos de terceiros.
+
+
+### glTF mesh identity and persistence
+
+- O validador aceita os dois layouts válidos usados na integração: nome diretamente em `meshes[].name` (GLBs pré-convertidos) ou nome do objeto em `nodes[].name` referenciando `nodes[].mesh` (formato emitido pelo Three.js GLTFExporter).
+- Os quatro nomes faciais devem resolver para quatro índices de mesh distintos, cada um contendo primitivas e Morph Targets. Isso evita rejeitar GLBs corretos por exigir o nome no objeto glTF errado.
+- `tests/avatar-storage.test.cjs` cobre explicitamente o formato do Three.js, nomes ausentes, referências duplicadas e o GLB pré-convertido.
