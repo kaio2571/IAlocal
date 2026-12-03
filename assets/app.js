@@ -1832,6 +1832,7 @@ function setupChat(){
         invalid_base64:"Um arquivo chegou em formato inválido.",
         invalid_text_encoding:"O arquivo precisa usar codificação UTF-8.",
         binary_content_not_supported:"O MVP aceita somente arquivos de texto.",
+        invalid_office_container:"O arquivo DOCX/XLSX não contém um pacote Office ZIP válido.",
         file_type_not_allowed:"Este formato ainda não está habilitado para anexos.",
         file_too_large:"Um arquivo excede o limite legado de 8 MiB.",
         conversation_attachment_limit_reached:"Esta conversa já atingiu o limite de 10 anexos.",
