@@ -918,6 +918,67 @@ def ollama_chat(
     }
 
 
+AVATAR_EMOTIONS = frozenset({"neutral", "joy", "sadness", "surprise", "curiosity"})
+
+
+def ollama_avatar_emotion(
+    model: str,
+    messages: list[dict[str, str]],
+    assistant_content: str,
+) -> str:
+    """Choose one facial delivery expression once per completed assistant response."""
+    if not isinstance(assistant_content, str) or not assistant_content.strip():
+        return "neutral"
+    user_context = ""
+    if isinstance(messages, list):
+        for message in reversed(messages):
+            if isinstance(message, dict) and message.get("role") == "user":
+                value = message.get("content")
+                if isinstance(value, str):
+                    user_context = value[-1200:]
+                break
+    payload = json.dumps({
+        "user_request_context": user_context,
+        "assistant_response": assistant_content[:2400],
+    }, ensure_ascii=False, separators=(",", ":"))
+    schema = {
+        "type": "object",
+        "properties": {
+            "emotion": {"type": "string", "enum": sorted(AVATAR_EMOTIONS)},
+        },
+        "required": ["emotion"],
+        "additionalProperties": False,
+    }
+    result = ollama_chat(
+        model,
+        [
+            {
+                "role": "system",
+                "content": (
+                    "Escolha a expressão facial de entrega mais adequada para a resposta do assistente. "
+                    "Classifique somente o tom comunicativo do texto do assistente; não infira emoções, "
+                    "personalidade, saúde ou estado psicológico do usuário. Use neutral como padrão. "
+                    "joy é celebração/entusiasmo genuíno; sadness é uma resposta explicitamente empática "
+                    "a conteúdo difícil; surprise é uma revelação realmente inesperada; curiosity é uma "
+                    "explicação exploratória. Não transforme respostas técnicas neutras em emoções fortes. "
+                    "Retorne somente o objeto conforme o JSON Schema."
+                ),
+            },
+            {"role": "user", "content": payload},
+        ],
+        format_schema=schema,
+        options={"temperature": 0, "num_predict": 48},
+        timeout=20,
+        think=False,
+    )
+    try:
+        value = json.loads(str(result.get("content") or ""))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return "neutral"
+    emotion = value.get("emotion") if isinstance(value, dict) else None
+    return emotion if isinstance(emotion, str) and emotion in AVATAR_EMOTIONS else "neutral"
+
+
 
 def _apply_targeted_python_patches(source: str, patches: Any) -> str | None:
     """Apply only exact, unique text replacements returned by the local model."""
