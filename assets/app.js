@@ -1966,7 +1966,8 @@ function setupChat(){
         chunk_checksum_mismatch:"A integridade de um fragmento falhou. Tente enviar novamente.",
         upload_chunk_integrity_mismatch:"Um fragmento armazenado não passou na verificação de integridade.",
         invalid_text_encoding:"O arquivo precisa usar codificação UTF-8.",
-        binary_content_not_supported:"Este caminho aceita somente arquivos textuais UTF-8.",
+        invalid_office_container:"O arquivo DOCX/XLSX não contém um pacote Office ZIP válido.",
+        binary_content_not_supported:"Este caminho aceita somente arquivos textuais UTF-8 ou documentos Office suportados.",
         file_type_not_allowed:"Este formato ainda não está habilitado para anexos.",
         upload_expired:"A sessão de upload expirou. Selecione o arquivo novamente.",
         upload_not_found:"A sessão de upload não foi encontrada para esta conversa."
