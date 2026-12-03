@@ -15,7 +15,7 @@
 <div class="workspace">
 <header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Loja</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
 <main class="content">
-
+<div class="page-head"><div><div class="eyebrow" id="pageEyebrow">MODELOS / LOJA LOCAL</div><h1 id="pageHeading">Loja de modelos</h1><p id="pageDescription" class="page-description">Explore modelos para execução local e conecte os recursos disponíveis no computador.</p></div></div>
 <div id="modelStoreNotice" class="page-status" role="status" aria-live="polite">Consultando o Ollama local…</div>
 
 
@@ -31,7 +31,7 @@
 </section>
 <section class="panel">
   <div class="panel-heading"><div><h2>Catálogo rápido</h2><p class="panel-description">Modelos classificados pela capacidade estimada de execução neste computador. A lista não limita os identificadores aceitos pelo Ollama. Downloads já existentes e instalações em andamento são verificados pelo agente antes de iniciar outra transferência.</p></div><button id="modelStoreRefresh" class="chat-refresh" type="button" title="Atualizar modelos instalados" aria-label="Atualizar modelos instalados"><span data-lucide="refresh-cw"></span></button></div>
-  <div class="model-store-search-wrap"><input id="modelStoreSearch" type="search" placeholder="Buscar por nome, família ou finalidade…" autocomplete="off"></div>
+  <div class="model-store-search-wrap"><input id="modelStoreSearch" type="search" aria-label="Buscar modelos por nome, família ou finalidade" placeholder="Buscar por nome, família ou finalidade…" autocomplete="off"></div>
   <div id="modelStoreList" class="model-store-grid"></div>
   <p class="note">Catálogo completo e tags disponíveis: <a href="https://ollama.com/library" target="_blank" rel="noopener">biblioteca oficial do Ollama</a>. Os identificadores precisam corresponder a uma tag publicada.</p>
 </section>
@@ -67,7 +67,7 @@
   <div id="modelStoreCustomAccordionBody" class="universal-catalog-accordion-body">
 <p class="panel-description">Informe o identificador exato de um modelo publicado na biblioteca oficial do Ollama. O download será feito pelo runtime deste computador.</p>
   <form id="modelStoreCustomForm" class="model-store-custom-form">
-    <input id="modelStoreCustomName" type="text" maxlength="192" placeholder="ex.: qwen3:4b ou org/model:tag" autocomplete="off" required>
+    <input id="modelStoreCustomName" type="text" aria-label="Identificador do modelo Ollama" maxlength="192" placeholder="ex.: qwen3:4b ou org/model:tag" autocomplete="off" required>
     <button class="primary" type="submit">Instalar modelo</button>
   </form>
   <div class="model-store-footnote">A instalação ocupa espaço no diretório configurado em OLLAMA_MODELS. Verifique o tamanho e os requisitos do modelo antes de iniciar.</div>
