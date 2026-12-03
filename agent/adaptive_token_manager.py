@@ -25,8 +25,10 @@ def build_generation_options(
     output = DEFAULT_OUTPUT_TOKENS if output_tokens is None else output_tokens
     if isinstance(context, bool) or not isinstance(context, int):
         raise ValueError("invalid_context_budget")
-    if isinstance(output, bool) or not isinstance(output, int):
+    if isinstance(output, bool) or not isinstance(output, int) or output < 1:
         raise ValueError("invalid_output_budget")
+    if context < 1:
+        raise ValueError("invalid_context_budget")
     context = max(MIN_CONTEXT_TOKENS, min(context, MAX_CONTEXT_TOKENS))
     output = max(MIN_OUTPUT_TOKENS, min(output, MAX_OUTPUT_TOKENS, context // 2))
     result = {"num_ctx": context, "num_predict": output}
