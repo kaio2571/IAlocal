@@ -32,7 +32,26 @@ class QuietHandler(SimpleHTTPRequestHandler):
 def assert_no_horizontal_overflow(page: Any, width: int) -> dict[str, int]:
     page.set_viewport_size({"width": width, "height": 900})
     metrics = page.evaluate(
-        "() => ({viewport:innerWidth, document:document.documentElement.scrollWidth, body:document.body.scrollWidth})"
+        """() => {
+          const offenders = [...document.querySelectorAll("body *")].map(node => {
+            const rect = node.getBoundingClientRect();
+            const style = getComputedStyle(node);
+            return {
+              tag: node.tagName.toLowerCase(),
+              id: node.id,
+              className: typeof node.className === "string" ? node.className.slice(0,120) : "",
+              right: Math.round(rect.right * 10) / 10,
+              width: Math.round(rect.width * 10) / 10,
+              scrollWidth: node.scrollWidth,
+              clientWidth: node.clientWidth,
+              overflowX: style.overflowX,
+              text: (node.innerText || "").trim().slice(0,80)
+            };
+          }).filter(item => item.width > 0 && item.right > innerWidth + 1)
+            .sort((a,b) => b.right - a.right).slice(0,12);
+          return {viewport:innerWidth, document:document.documentElement.scrollWidth,
+                  body:document.body.scrollWidth, offenders};
+        }"""
     )
     assert metrics["document"] <= width and metrics["body"] <= width, (
         f"Horizontal overflow at {width}px: {metrics}"
