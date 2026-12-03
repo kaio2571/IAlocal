@@ -1463,7 +1463,7 @@ class HttpSecurityTests(unittest.TestCase):
                 "conversation_id": "conversation-rollback-001",
                 "files": [
                     {"filename": "valid.txt", "content_base64": base64.b64encode(b"valid").decode("ascii")},
-                    {"filename": "blocked.pdf", "content_base64": base64.b64encode(b"not-a-pdf").decode("ascii")},
+                    {"filename": "blocked.exe", "content_base64": base64.b64encode(b"not-an-executable").decode("ascii")},
                 ],
             }
             status, _, response_body = self.request("POST", "/v1/chat/attachments/ingest", headers, payload)
