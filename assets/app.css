@@ -1275,7 +1275,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   border-color:rgba(224,235,237,.27);
   background:
     radial-gradient(120% 115% at 0% 0%,rgba(225,237,239,.12),transparent 52%),
-    linear-gradient(138deg,rgba(34,39,40,.78) 0%,rgba(13,17,18,.76) 52%,rgba(25,30,31,.82) 100%);
+    linear-gradient(138deg,rgba(34,39,40,.68) 0%,rgba(13,17,18,.64) 52%,rgba(25,30,31,.7) 100%);
   -webkit-backdrop-filter:blur(32px) saturate(165%) contrast(1.04);
   backdrop-filter:blur(32px) saturate(165%) contrast(1.04);
   box-shadow:
@@ -1384,7 +1384,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   padding:16px 18px;
   border-color:rgba(221,232,233,.2);
   border-radius:11px;
-  background:linear-gradient(135deg,rgba(37,42,43,.72),rgba(12,15,16,.7));
+  background:linear-gradient(135deg,rgba(37,42,43,.62),rgba(12,15,16,.58));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.075),0 8px 22px rgba(0,0,0,.16);
 }
 .store-ollama-progress .model-pull-progress-top{align-items:center;font-size:.76rem}
@@ -1398,7 +1398,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   padding:16px 17px;
   border-color:rgba(218,230,232,.2);
   border-radius:11px;
-  background:linear-gradient(132deg,rgba(36,40,41,.72),rgba(10,13,14,.74) 72%);
+  background:linear-gradient(132deg,rgba(36,40,41,.62),rgba(10,13,14,.64) 72%);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.075),0 9px 22px rgba(0,0,0,.18);
 }
 .store-download-center .media-download-job-head{align-items:flex-start;gap:14px}
@@ -1459,7 +1459,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   padding:11px 12px;
   border-color:rgba(221,232,233,.14);
   border-radius:8px;
-  background:linear-gradient(120deg,rgba(35,40,41,.62),rgba(12,15,16,.62));
+  background:linear-gradient(120deg,rgba(35,40,41,.54),rgba(12,15,16,.56));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.045);
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
