@@ -6,6 +6,7 @@ on:
     paths:
       - "assets/avatar/**"
       - "assets/live-speech.js"
+      - "assets/app.js"
       - "agent/ialocal_agent.py"
       - "agent/tests/test_agent.py"
       - "pages/chat.html"
