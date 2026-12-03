@@ -58,7 +58,7 @@ class AttachmentStoreTests(unittest.TestCase):
 
     def test_rejects_extension_outside_allowlist(self):
         with self.assertRaises(AttachmentStoreError) as error:
-            self.ingest(filename="payload.pdf")
+            self.ingest(filename="payload.exe")
         self.assertEqual(error.exception.code, "file_type_not_allowed")
 
     def test_rejects_path_traversal_filename(self):
