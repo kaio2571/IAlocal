@@ -216,7 +216,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-think-toggle-icon{display:grid;place-items:center;width:17px;height:17px;color:#858585;flex:0 0 auto;transition:color .14s ease}
 .chat-think-toggle-icon svg{display:block;width:17px;height:17px}
 .chat-think-toggle.is-active{border-color:#29476f;background:#111a28;color:#d8e7ff}
-.chat-think-toggle.is-active .chat-think-toggle-icon{color:#60a5fa}
+.chat-think-toggle.is-active .chat-think-toggle-icon{color:#3b82f6}
 .chat-think-toggle:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}
 .chat-auto-speak-toggle.is-active{border-color:#254b36;background:#101c14;color:#d9fbe8}
 .chat-auto-speak-toggle.is-active .chat-think-toggle-icon{color:#36c979}
