@@ -54,7 +54,7 @@ assert.match(css, /\.store-download-center\s*\{[^}]*position:\s*fixed/s,
   "download center must remain anchored to the viewport while the store scrolls");
 assert.match(css, /\.store-download-center\s*\{[^}]*inset-inline-start:\s*50%/s,
   "desktop download center must be horizontally centered");
-assert.match(css, /\.store-download-center\s*\{[^}]*width:\s*50vw/ s,
+assert.match(css, /\.store-download-center\s*\{[^}]*width:\s*50vw/s,
   "desktop download center must occupy half of the viewport width");
 assert.match(css, /\.store-download-center\s*\{[^}]*inset-block-end:/s,
   "download center must stay at the bottom edge, respecting safe-area insets");
