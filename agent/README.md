@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.26.0 oferece suporte a Linux com systemd e Python 3.10+, incluindo inventário hierárquico de discos, partições e pontos de montagem.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.26.1 oferece suporte a Linux com systemd e Python 3.10+, incluindo inventário hierárquico de discos, partições e pontos de montagem.
 
 
 ### Análise integral de anexos e orçamento de contexto
@@ -124,7 +124,8 @@ No caminho padrão, isso fica dentro do workspace do IAlocal em `/mnt/AILocal/AI
 Preferências persistidas atualmente:
 - tamanho da fonte do Chat (12–20 px);
 - modo Think ativado/desativado;
-- preferência de manter a barra lateral expandida.
+- preferência de manter a barra lateral expandida;
+- limite de potência desejado da AMDGPU (30–100% do máximo informado pelo driver; `null` significa que o usuário ainda não definiu uma política).
 
 Na primeira conexão após a atualização do Agent, os valores antigos dessas preferências no navegador são migrados para o arquivo do computador quando ainda não existe um arquivo de configurações. Depois disso, o arquivo local do Agent é a fonte principal e as preferências acompanham o usuário entre navegadores que se conectem ao mesmo Agent.
 
@@ -320,7 +321,9 @@ The Python runtime keeps its systemd CPU, memory, task, and 120-second wall-cloc
 
 The setup page exposes the AMDGPU hardware power cap when Linux exports the standard hwmon `power1_cap`, `power1_cap_min`, and `power1_cap_max` files. The slider sets a percentage of the driver's maximum supported board-power cap, clamped to the driver's minimum. This is a power-consumption ceiling, not a guaranteed GPU-utilization percentage; a workload can still keep the GPU at 100% utilization under a lower power ceiling.
 
-The control is read-only when the agent lacks sysfs write permission. An optional, explicit privileged helper installs a udev rule limited to the AMDGPU `power1_cap` attribute and adds the current user to a dedicated `ialocal-gpu` group. It does not change clocks, voltage, or overdrive settings. A new login is required for group membership. Unsupported drivers report unavailable rather than simulating a limit.
+The selected percentage is persisted in `preferences.json` as `gpu_power_percent`; it is no longer only a transient sysfs write. `GET /v1/settings/gpu` reports both the saved target and the live driver value. When the page is opened or refreshed, the Agent reconciles the live `power1_cap` with the saved target and reapplies it when the driver is writable. If the setting is saved but cannot be applied, the API returns `restore_pending` and the UI distinguishes the saved target from the current hardware value. A new page load retries after permissions are fixed.
+
+The control is read-only when the agent lacks sysfs write permission. An optional, explicit privileged helper installs a udev rule limited to the AMDGPU `power1_cap` attribute and adds the current user to a dedicated `ialocal-gpu` group. It does not change clocks, voltage, or overdrive settings. A new login is required for group membership. Unsupported drivers report unavailable rather than simulating a limit. The driver may reset its power cap at boot; this implementation restores the saved target when the IAlocal setup page next queries the Agent, not through a privileged boot-time service.
 
 The chat toolbar includes a persistent per-browser Think / Sem Think selector. The agent forwards the boolean `think` field to Ollama's `/api/chat` for both normal chat and structured file generation. Actual reasoning behavior depends on the selected model and its Ollama template support.
 
