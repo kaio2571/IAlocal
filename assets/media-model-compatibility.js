@@ -67,7 +67,8 @@
     const gpu = gpus[0] || null;
 
     return {
-      detected: totalRamGb > 0 && availableRamGb > 0,
+      // Free RAM is pressure telemetry, not hardware identity. A saturated host still has known capacity.
+      detected: totalRamGb > 0,
       cpuName: String(cpu.name || ""),
       logicalThreads: finitePositive(cpu.logical_threads),
       architecture: String(cpu.architecture || ""),
