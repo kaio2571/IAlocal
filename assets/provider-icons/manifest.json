@@ -6,7 +6,7 @@
   "source_collection_file_count": 1001,
   "source_collection_commit": "85264f158a48649f4074a72a726bef119d886e3b",
   "source_archive_sha256": "d5de20a547b91c705ec90a4b5102c55861f6551e516efaa27618543d30fbbb9f",
-  "imported_asset_count": 26,
+  "imported_asset_count": 28,
   "imported_assets": [
     {
       "file": "ai2.svg",
@@ -186,6 +186,17 @@
       ]
     },
     {
+      "file": "lmstudio.svg",
+      "local_path": "icons/lmstudio.svg",
+      "asset_id": "provider-icons:bulk-lmstudio",
+      "source_path": "provider-icons/icons/lmstudio.svg",
+      "git_blob_sha": "ea0816b63fa01ffa3940672ed1d55f35d244533f",
+      "size_bytes": 1253,
+      "brand_keys": [
+        "lmstudio"
+      ]
+    },
+    {
       "file": "luma-color.svg",
       "local_path": "icons/luma-color.svg",
       "asset_id": "provider-icons:bulk-luma-color",
@@ -260,6 +271,17 @@
       "size_bytes": 1687,
       "brand_keys": [
         "openai"
+      ]
+    },
+    {
+      "file": "perplexity-color.svg",
+      "local_path": "icons/perplexity-color.svg",
+      "asset_id": "provider-icons:bulk-perplexity-color",
+      "source_path": "provider-icons/icons/perplexity-color.svg",
+      "git_blob_sha": "5f5a5ab5c1011b896455dab1876c2ee98318e69b",
+      "size_bytes": 603,
+      "brand_keys": [
+        "perplexity"
       ]
     },
     {

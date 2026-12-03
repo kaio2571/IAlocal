@@ -89,6 +89,10 @@ assert.equal(iconMap.llama, "../assets/provider-icons/icons/meta-color.svg",
   "the Meta mark is used only for Llama, never as a generic provider substitute");
 assert.equal(iconMap.allenai, "../assets/provider-icons/icons/ai2.svg",
   "AllenAI cards use the AI2 identity mark");
+assert.equal(iconMap.lmstudio, "../assets/provider-icons/icons/lmstudio.svg");
+assert.equal(iconMap.perplexity, "../assets/provider-icons/icons/perplexity-color.svg");
+assert.ok(fs.statSync(path.join(root, "assets/provider-icons/icons/lmstudio.svg")).size > 0);
+assert.ok(fs.statSync(path.join(root, "assets/provider-icons/icons/perplexity-color.svg")).size > 0);
 assert.equal(iconMap.nomic, "");
 assert.equal(iconMap.salesforce, "");
 assert.equal(iconMap["01ai"], "",

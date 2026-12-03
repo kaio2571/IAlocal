@@ -41,6 +41,8 @@
     anthropic: new URL("./provider-icons/icons/anthropic.svg", scriptUrl).href,
     ollama: new URL("./provider-icons/icons/ollama.svg", scriptUrl).href,
     huggingface: new URL("./provider-icons/icons/huggingface-color.svg", scriptUrl).href,
+    lmstudio: new URL("./provider-icons/icons/lmstudio.svg", scriptUrl).href,
+    perplexity: new URL("./provider-icons/icons/perplexity-color.svg", scriptUrl).href,
     llamaindex: new URL("./provider-icons/icons/llamaindex-color.svg", scriptUrl).href,
     ai2: new URL("./provider-icons/icons/ai2.svg", scriptUrl).href
   };

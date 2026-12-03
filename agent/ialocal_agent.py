@@ -46,6 +46,7 @@ import attachment_store
 import attachment_processor
 import attachment_uploads
 import attachment_intelligence
+import adaptive_token_manager
 
 VERSION = "0.26.1"
 HOST = "127.0.0.1"
@@ -802,10 +803,20 @@ def ollama_chat(
         if not isinstance(format_schema, dict):
             raise ValueError("invalid_format_schema")
         request_body["format"] = format_schema
-    if options is not None:
-        if not isinstance(options, dict):
-            raise ValueError("invalid_options")
-        request_body["options"] = options
+    if options is not None and not isinstance(options, dict):
+        raise ValueError("invalid_options")
+    # Normal chat uses an explicit bounded context/output budget.
+    if options is None:
+        options = adaptive_token_manager.build_generation_options(
+            context_tokens=ollama_attachment_context_window(model),
+        )
+    else:
+        options = adaptive_token_manager.build_generation_options(
+            context_tokens=options.get("num_ctx"),
+            output_tokens=options.get("num_predict"),
+            overrides=options,
+        )
+    request_body["options"] = options
     body = json.dumps(request_body, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         "http://127.0.0.1:11434/api/chat",
@@ -1046,7 +1057,11 @@ def ollama_chat_files(
         model,
         normalized_messages,
         format_schema=FILE_OUTPUT_SCHEMA,
-        options={"temperature": 0.1, "num_ctx": 8192, "num_predict": -1},
+        options=adaptive_token_manager.build_generation_options(
+            context_tokens=ollama_attachment_context_window(model),
+            output_tokens=4096,
+            overrides={"temperature": 0.1},
+        ),
         timeout=90,
         think=think,
         on_chunk=observe_generation if on_progress is not None else None,
@@ -2736,9 +2751,11 @@ class AgentHandler(BaseHTTPRequestHandler):
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                 downloader = media_model_manager.MediaDownloadManager(ai_root, Path(__file__).resolve().parent)
-                downloader.list()  # Reconcile completed downloads and start any eligible preparation job.
+                downloads = downloader.list()  # Reconcile completed downloads and start eligible preparation jobs.
                 installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
-                self._json(200, installer.installed())
+                inventory = installer.installed()
+                inventory["jobs"] = downloads.get("jobs", [])
+                self._json(200, inventory)
             except Exception as exc:
                 self._json(500, {"error": "voice_inventory_failed", "message": type(exc).__name__})
         elif route == "/v1/voice/status":
