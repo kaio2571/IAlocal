@@ -10,7 +10,7 @@ Substituir a integração anterior baseada em iframe pelo renderizador WebGL do 
 - O processo lê apenas o bloco fbx-payload e os mapas faciais incorporados. Não executa scripts do HTML importado.
 - O extrator mantém as malhas head_lod0_ORIGINAL, eyeLeft_ORIGINAL, eyeRight_ORIGINAL e teeth_ORIGINAL, além dos ancestrais estruturais indispensáveis.
 - Os mapas de pele, íris, dentes e tecido oral são convertidos em texturas compatíveis com o GLB.
-- O ativo facial é exportado como GLB e salvo no IndexedDB local. O HTML original não é mantido após a extração; a chave legada metahuman-v9, se existir, é apagada.
+- O ativo facial é exportado como GLB e salvo no IndexedDB local. Antes de descartar a chave legada `metahuman-v9`, o armazenamento valida o cabeçalho GLB 2.0, os chunks JSON/BIN, a presença das quatro malhas faciais e de Morph Targets. Uma migração inválida ou interrompida preserva o HTML original para nova tentativa.
 - O Chat carrega somente o GLB compacto, nunca o laboratório ou os painéis de edição do HTML V9.
 
 ## Renderização e interação
@@ -18,7 +18,7 @@ Substituir a integração anterior baseada em iframe pelo renderizador WebGL do 
 - Canvas WebGL com fundo alfa, iluminação facial e orçamento de renderização ajustável.
 - O avatar flutua sobre a interface e acompanha o cursor; os olhos também acompanham a posição do ponteiro.
 - Configurações persistentes: ativação, acompanhamento do cursor, escala, sensibilidade do olhar, ganho da mandíbula e limite de FPS.
-- O preview 3D maior e os testes de expressão ficam em Configurações.
+- O preview 3D maior e os testes de expressão ficam em Configurações. Ao reabrir a tela, a contagem de malhas e Morph Targets é lida do GLB efetivamente carregado; falhas deixam o ativo preservado e exibem estado de recuperação.
 
 ## Voz e Agent
 
@@ -48,9 +48,10 @@ CI:
 - node --check assets/avatar/avatar-settings.mjs
 - node --check assets/avatar/avatar-chat.mjs
 - node tests/avatar-integration.test.cjs
+- node tests/avatar-storage.test.cjs
 - node tests/live-speech.test.cjs
 
-Ainda exigem validação visual no navegador e no Zyphon: fidelidade final dos materiais exportados, estabilidade do contexto WebGL, enquadramento desktop/mobile, carga de GPU/CPU e sincronismo perceptual do áudio no hardware real.
+A validação do HTML/FBX original e dos contratos estáticos é coberta pelos testes do repositório. Continuam como gate físico no Zyphon: fidelidade visual dos materiais no GLB real, estabilidade de WebGL, enquadramento desktop/mobile, carga de GPU/CPU e sincronismo perceptual durante a reprodução Piper/Kokoro.
 
 ## Licença
 
