@@ -13,6 +13,7 @@ on:
       - "pages/setup.html"
       - "docs/floating-avatar-integration.md"
       - "tests/avatar-integration.test.cjs"
+      - "tests/avatar-storage.test.cjs"
       - "tests/live-speech.test.cjs"
       - ".github/workflows/avatar-integration.yml"
 
@@ -37,5 +38,7 @@ jobs:
           node --check assets/live-speech.js
       - name: Validate compact face extraction and UI contract
         run: node tests/avatar-integration.test.cjs
+      - name: Validate persistent facial GLB storage
+        run: node tests/avatar-storage.test.cjs
       - name: Validate real PCM envelope bridge
         run: node tests/live-speech.test.cjs
