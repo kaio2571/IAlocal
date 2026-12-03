@@ -6,7 +6,7 @@ The card logos in IAlocal use exact local SVG assets selected from the canonical
 - Source commit: `85264f158a48649f4074a72a726bef119d886e3b`
 - Original archive SHA-256: `d5de20a547b91c705ec90a4b5102c55861f6551e516efaa27618543d30fbbb9f`
 - Original collection size: `1001` SVG assets
-- Imported locally for currently represented IAlocal brands: **28** SVG assets
+- Imported locally for currently represented IAlocal brands: **26** SVG assets
 - Local inventory and source blob hashes: [manifest.json](manifest.json)
 
 The SVGs are copied byte-for-byte and remain under `assets/provider-icons/icons/`. The app prefers the exact Roadmap logo when the collection contains a confirmed match. Existing curated IAlocal assets and monograms remain as fallbacks for brands not represented in the 1,001-file collection (for example, Qwen TTS, Piper, Kokoro, PixArt and Playground).
