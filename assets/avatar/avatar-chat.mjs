@@ -195,6 +195,8 @@ if (document.body.dataset.page === 'chat') {
     const faceLabels = {
       thinking: 'Analisando',
       generating: 'Gerando resposta',
+      thinking_and_preparing_speech: 'Analisando e preparando fala',
+      generating_and_preparing_speech: 'Gerando resposta e preparando fala',
       preparing_speech: 'Preparando fala',
       speaking: 'Falando',
       generating_and_speaking: 'Gerando e falando',
