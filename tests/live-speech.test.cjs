@@ -21,13 +21,13 @@ assert.ok(parts.length>=2);assert.ok(parts.every(v=>v.length<=128));
 assert.equal(createSpeechSegmenter({minChars:12}).push("Texto com [link](https://example.invalid) e \u0060código\u0060. ").length,1);
 }
 async function progressiveAudio(){
-const ctx=context(),sent=[],events=[];
-const session=createSession({url:"http://127.0.0.1:47653/v1/speech",contextPromise:Promise.resolve(ctx),fetchImpl:async(_u,r)=>{sent.push(JSON.parse(r.body).text);return response([audioEvent()]);},startedAt:performance.now()-20,maxQueuedSegments:3,maxAudioAheadSeconds:100,segmenterOptions:{minChars:12,maxChars:100},onStatus:e=>events.push(e.type)});
+const ctx=context(),sent=[],events=[],envelopes=[];
+const session=createSession({url:"http://127.0.0.1:47653/v1/speech",contextPromise:Promise.resolve(ctx),fetchImpl:async(_u,r)=>{sent.push(JSON.parse(r.body).text);return response([audioEvent()]);},startedAt:performance.now()-20,maxQueuedSegments:3,maxAudioAheadSeconds:100,segmenterOptions:{minChars:12,maxChars:100},onStatus:e=>events.push(e.type),onAudioEnvelope:e=>envelopes.push(e)});
 await session.pushText("Primeira frase possui conteúdo suficiente. Segunda frase também possui conteúdo.");
 const stats=await session.finish();
 assert.deepEqual(sent,["Primeira frase possui conteúdo suficiente.","Segunda frase também possui conteúdo."]);
 assert.equal(stats.segments_synthesized,2);assert.equal(stats.audio_chunks,2);assert.ok(stats.first_audio_ms>=0);
-assert.equal(stats.state,"speaking");assert.equal(ctx.scheduled.length,2);assert.ok(ctx.scheduled[1]>=ctx.scheduled[0]);assert.ok(events.includes("first_audio"));
+assert.equal(stats.state,"speaking");assert.equal(ctx.scheduled.length,2);assert.ok(ctx.scheduled[1]>=ctx.scheduled[0]);assert.ok(events.includes("first_audio"));assert.equal(envelopes.length,2);assert.ok(envelopes.every(e=>Number.isFinite(e.scheduledAtMs)&&e.frameDurationMs>0&&Array.isArray(e.levels)&&e.levels.length>0));assert.ok(envelopes[0].levels[0]>0&&envelopes[0].levels[0]<=1);
 ctx.completePlayback();assert.ok(events.includes("complete"));
 }
 async function queueBackpressure(){
