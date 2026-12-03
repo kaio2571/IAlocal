@@ -9,6 +9,7 @@
 - `IALOCAL_COMFYUI_URL` aceita somente HTTP em `localhost` ou endereço IP loopback. Endpoints remotos, credenciais embutidas, caminhos, query strings e fragmentos são rejeitados.
 - As requisições do adaptador ignoram variáveis de proxy e não seguem redirecionamentos HTTP. Isso impede que uma alteração do backend local transforme a integração em um cliente para serviços externos.
 - O adaptador usa somente a biblioteca padrão Python; ele não instala PyTorch, Diffusers nem ComfyUI no ambiente do Agent.
+- O fluxo opcional para snapshots Diffusers usa o nó upstream `DiffusersLoader`, marcado como deprecated na implementação atual do ComfyUI; não é a rota de compatibilidade principal. O workflow padrão e recomendado desta fase continua sendo `CheckpointLoaderSimple`.
 - A interface `pages/image-studio.html` permite selecionar checkpoints listados pelo próprio ComfyUI e configurar prompt, dimensões, steps, CFG e seed.
 - Os resultados passam pelo Agent; o navegador não recebe um URL arbitrário do backend.
 - O bridge cria symlinks gerenciados sem copiar pesos e rejeita componentes de caminho simbólicos que escapem ou redirecionem o workspace.

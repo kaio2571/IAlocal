@@ -104,9 +104,9 @@ class ImageModelBridgeTests(unittest.TestCase):
 
 
     def test_yaml_path_is_encoded_as_one_scalar(self):
-        value = str(self.root) + "\\n  injected: true"
+        value = str(self.root) + chr(10) + "  injected: true"
         encoded = image_model_bridge._yaml_quote(value)
-        self.assertNotIn("\\n", encoded)
+        self.assertNotIn(chr(10), encoded)
         self.assertEqual(json.loads(encoded), value)
 
     def test_non_object_receipt_is_ignored(self):
@@ -114,6 +114,66 @@ class ImageModelBridgeTests(unittest.TestCase):
         bridge = image_model_bridge.ImageModelBridge(self.root)
         self.assertEqual(bridge.list_models()["models"], [])
 
+
+    def test_diffusers_symlink_escape_is_not_supported(self):
+        model = self.downloads / "sdxl-link"
+        outside = self.root / "outside"
+        model.mkdir()
+        outside.mkdir()
+        (model / "model_index.json").write_text("{}", encoding="utf-8")
+        for name in ("unet", "vae", "text_encoder"):
+            (outside / name).mkdir()
+        (outside / "unet" / "diffusion_pytorch_model.safetensors").write_bytes(b"x")
+        (outside / "vae" / "diffusion_pytorch_model.safetensors").write_bytes(b"x")
+        (outside / "text_encoder" / "model.safetensors").write_bytes(b"x")
+        (model / "unet").symlink_to(outside / "unet", target_is_directory=True)
+        (model / "vae").mkdir()
+        (model / "vae" / "diffusion_pytorch_model.safetensors").write_bytes(b"x")
+        (model / "text_encoder").mkdir()
+        (model / "text_encoder" / "model.safetensors").write_bytes(b"x")
+        self.receipt("sdxl-link", model)
+        bridge = image_model_bridge.ImageModelBridge(self.root)
+        item = next(item for item in bridge.list_models()["models"] if item["model_id"] == "sdxl-link")
+        self.assertFalse(item["supported"])
+
+    def test_receipt_symlink_is_ignored(self):
+        model = self.downloads / "sd15"
+        model.mkdir()
+        (model / "model.safetensors").write_bytes(b"x")
+        outside = self.root / "outside-receipt.json"
+        outside.write_text(json.dumps({
+            "status": "downloaded", "model_id": "sd15", "path": str(model)
+        }), encoding="utf-8")
+        (self.registry / "sd15.json").symlink_to(outside)
+        bridge = image_model_bridge.ImageModelBridge(self.root)
+        self.assertEqual(bridge.list_models()["models"], [])
+
+    def test_library_response_does_not_disclose_absolute_model_or_config_paths(self):
+        model = self.downloads / "private-model"
+        model.mkdir()
+        (model / "model.safetensors").write_bytes(b"weights")
+        self.receipt("private-model", model)
+        bridge = image_model_bridge.ImageModelBridge(self.root)
+        result = bridge.list_models()
+        serialized = json.dumps(result)
+        self.assertNotIn(str(self.root), serialized)
+        self.assertNotIn("config_path", result)
+        self.assertNotIn("path", result["models"][0])
+
+    def test_existing_unmanaged_config_is_never_overwritten(self):
+        model = self.downloads / "sd15"
+        model.mkdir()
+        (model / "model.safetensors").write_bytes(b"x")
+        self.receipt("sd15", model)
+        bridge = image_model_bridge.ImageModelBridge(self.root)
+        bridge.managed.mkdir(parents=True)
+        original = "other_tool:" + chr(10) + "  base_path: /custom"
+        bridge.config_path.write_text(original, encoding="utf-8")
+        with self.assertRaisesRegex(FileExistsError, "comfyui_config_owned_by_user"):
+            bridge.activate("sd15")
+        target = bridge.managed / "checkpoints" / "sd15.safetensors"
+        self.assertFalse(target.exists())
+        self.assertEqual(bridge.config_path.read_text(encoding="utf-8"), original)
 
 if __name__ == "__main__":
     unittest.main()
