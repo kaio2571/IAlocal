@@ -65,11 +65,15 @@ export function resolveAvatarFaceState(generationState = 'idle', speechState = '
   const generation = String(generationState || 'idle');
   const speech = String(speechState || 'idle');
   if (generation === 'error' || speech === 'error') return 'error';
-  const generating = generation === 'thinking' || generation === 'generating';
   if (speech === 'speaking' || speech === 'draining') {
-    return generating ? 'generating_and_speaking' : 'speaking';
+    return generation === 'thinking' || generation === 'generating'
+      ? 'generating_and_speaking' : 'speaking';
   }
-  if (speech === 'preparing') return generating ? 'generating_and_speaking' : 'preparing_speech';
+  if (speech === 'preparing') {
+    if (generation === 'generating') return 'generating_and_preparing_speech';
+    if (generation === 'thinking') return 'thinking_and_preparing_speech';
+    return 'preparing_speech';
+  }
   if (generation === 'thinking') return 'thinking';
   if (generation === 'generating') return 'generating';
   return 'idle';
