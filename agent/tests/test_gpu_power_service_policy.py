@@ -3,10 +3,10 @@ import unittest
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[2]
-INSTALLER = (ROOT / "install.sh").read_text(encoding="utf-8")
-PERMISSION_SETUP = (ROOT / "configure-gpu-power-permissions.sh").read_text(encoding="utf-8")
-README = (ROOT / "README.md").read_text(encoding="utf-8")
+AGENT_DIR = Path(__file__).resolve().parents[1]
+INSTALLER = (AGENT_DIR / "install.sh").read_text(encoding="utf-8")
+PERMISSION_SETUP = (AGENT_DIR / "configure-gpu-power-permissions.sh").read_text(encoding="utf-8")
+README = (AGENT_DIR / "README.md").read_text(encoding="utf-8")
 
 
 class GpuPowerSystemdPolicyTests(unittest.TestCase):
