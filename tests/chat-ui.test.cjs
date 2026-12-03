@@ -77,10 +77,21 @@ assert.match(app, /Use um modelo com maior capacidade de contexto ou envie os ar
 assert.match(app, /attachment_json_complexity_limit/);
 assert.match(app, /attachment_csv_complexity_limit/);
 assert.match(app, /event\.type==="attachment_context"/);
+assert.match(app, /event\.phase==="deep_inspection"/, "Deep Inspection must have a distinct processing state");
+assert.match(app, /index_coverage/, "attachment context must distinguish full index coverage from model context coverage");
+assert.match(app, /Deep Inspection concluída/, "UI must disclose that the model received only selected segments");
+assert.match(app, /event\.phase==="deep_inspection"/, "Deep Inspection must have a distinct processing state");
+assert.match(app, /const coverage=String\(source\.coverage\|\|"full"\)/, "the UI must render the selected model coverage from source metadata");
+assert.match(app, /const indexCoverage=String\(source\.index_coverage\|\|""\)/, "the UI must distinguish source-index coverage from model coverage");
+assert.match(app, /Array\.isArray\(source\.segments\)\?source\.segments:\[\]/, "the UI must present selected segment locators");
+assert.match(app, /index_coverage/, "attachment context must distinguish index coverage from model context coverage");
+assert.match(app, /Deep Inspection concluída/, "UI must not label selected segments as full-document context");
 assert.match(app, /estimated_total_with_reserve/);
 assert.match(app, /Proveniência dos anexos/);
 assert.match(app, /normalizeChatAttachmentReferences\(item\.attachments\)/);
 assert.match(css, /\.chat-attachment-chip/);
 assert.match(css, /\.chat-attachment-list\[hidden\]/);
 assert.match(css, /\.chat-messages/);
+require("./deep-inspection-ui.test.cjs");
+
 console.log("Chat UI regression checks passed.");
