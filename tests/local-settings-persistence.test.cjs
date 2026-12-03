@@ -31,7 +31,7 @@ assert.match(app, /gpu_power_percent/,
   "the requested GPU limit must be represented in the local settings contract");
 assert.match(app, /const desiredPercent=savedPercent!==null\?savedPercent:/,
   "the GPU control must hydrate its value from the saved PC preference rather than the driver's transient default");
-assert.match(app, /Limite salvo · aplicação pendente/,
+assert.match(app, /Salvo · aplicação pendente/,
   "the UI must distinguish persistence from successful application to the driver");
 assert.match(app, /saved_percent/,
   "GPU UI must hydrate from the Agent's persisted power target");
