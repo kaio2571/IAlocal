@@ -3060,14 +3060,14 @@ function setupChat(){
       setNotice("Ollama ainda não enviou conteúdo. Tempo decorrido: "+clock+". A solicitação continua ativa.");
     },1000);
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    async function readEventStream(response,onEvent){
+    async function readEventStream(response,onEvent,options={}){
       if(!response.ok){
         const result=await readResponse(response);
         return result;
       }
       if(!response.body||!response.body.getReader)throw new Error("Este navegador não oferece suporte ao recebimento progressivo.");
       const reader=response.body.getReader(),decoder=new TextDecoder();
-      let buffer="",finalResult=null;
+      let buffer="",finalResult=null,stopAfterComplete=false;
       async function handleLine(line){
         if(!line.trim())return;
         let event;
@@ -3136,6 +3136,12 @@ function setupChat(){
         }
         if(event.type==="complete")finalResult=event.result||null;
         await onEvent?.(event);
+        if(event.type==="complete"&&options.stopAfterComplete===true){
+          stopAfterComplete=true;
+          // The avatar observer owns the cloned stream branch and continues to
+          // receive the post-completion avatar_emotion event.
+          void reader.cancel().catch(()=>{});
+        }
       }
       try{
         while(true){
@@ -3143,10 +3149,16 @@ function setupChat(){
           if(part.done)break;
           buffer+=decoder.decode(part.value,{stream:true});
           const lines=buffer.split("\n");buffer=lines.pop()||"";
-          for(const line of lines)await handleLine(line);
+          for(const line of lines){
+            await handleLine(line);
+            if(stopAfterComplete)break;
+          }
+          if(stopAfterComplete)break;
         }
-        buffer+=decoder.decode();
-        if(buffer.trim())await handleLine(buffer);
+        if(!stopAfterComplete){
+          buffer+=decoder.decode();
+          if(buffer.trim())await handleLine(buffer);
+        }
       }catch(error){
         try{await reader.cancel();}catch{}
         throw error;
@@ -3385,7 +3397,7 @@ function setupChat(){
             void liveSpeech.finish().catch(()=>{});
             if(liveSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
           }
-        });
+        }, { stopAfterComplete: true });
         if(liveSpeech){
           void liveSpeech.finish().catch(()=>{});
           if(liveSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
