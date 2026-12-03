@@ -52,7 +52,7 @@ import urllib.parse
 import image_generation
 import image_model_bridge
 
-VERSION = "0.26.1"
+VERSION = "0.26.2"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -1014,6 +1014,8 @@ def ollama_avatar_pose(
         timeout=20,
         think=False,
     )
+    if not isinstance(result, dict):
+        return {}
     try:
         value = json.loads(str(result.get("content") or ""))
     except (TypeError, ValueError, json.JSONDecodeError):
