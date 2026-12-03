@@ -1,0 +1,70 @@
+name: Chat composer web quality
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "pages/chat.html"
+      - "assets/app.css"
+      - "assets/app.js"
+      - "tests/chat-ui.test.cjs"
+      - "tests/chat-history.test.cjs"
+      - "tests/chat-composer.browser.py"
+      - ".github/workflows/chat-composer-web-quality.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "pages/chat.html"
+      - "assets/app.css"
+      - "assets/app.js"
+      - "tests/chat-ui.test.cjs"
+      - "tests/chat-history.test.cjs"
+      - "tests/chat-composer.browser.py"
+      - ".github/workflows/chat-composer-web-quality.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  static-and-browser-quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout IAlocal
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned IA Roadmap validator
+        uses: actions/checkout@v4
+        with:
+          repository: kaio2571/IARoadMap-for-Projects
+          ref: 963e40b5ec53897425aa2fbb0cea60c9ef0b1afe
+          path: .ia-roadmap
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run canonical IA Roadmap static gate (V1)
+        run: |
+          mkdir -p artifacts
+          python .ia-roadmap/experiments/prototypes/web_site_validator.py \
+            --root . \
+            --json artifacts/chat-web-static-validation.json \
+            pages/chat.html
+
+      - name: Install pinned Playwright and Chromium
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.57.0
+          python -m playwright install --with-deps chromium
+
+      - name: Run real Chromium composer smoke tests (V2)
+        run: python tests/chat-composer.browser.py
+
+      - name: Upload static and browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-composer-web-quality
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
