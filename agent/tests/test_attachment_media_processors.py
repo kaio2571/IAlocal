@@ -1,12 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import base64
 import io
-import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
-from types import SimpleNamespace
 
 import attachment_media_processors as media
 import attachment_store
