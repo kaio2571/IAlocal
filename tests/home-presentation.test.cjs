@@ -44,9 +44,9 @@ for (const [,icon] of html.matchAll(/data-lucide="([^"]+)"/g)) {
 assert.doesNotMatch(html, /Áreas do inventário/);
 assert.doesNotMatch(html, /class="executor-list"/);
 assert.match(app, /home:\["Início","IA local\. Sob seu controle\."/);
-assert.match(app, /heading&&page!==\"home\"/);
-assert.match(app, /subtitle&&page!==\"home\"/);
-assert.match(app, /page===\"home\"\?\"AMBIENTE DE IA LOCAL\"/);
+assert.match(app, /heading&&page!=="home"/);
+assert.match(app, /subtitle&&page!=="home"/);
+assert.match(app, /page==="home"\?"AMBIENTE DE IA LOCAL"/);
 assert.match(css, /\.home-hero\s*\{/);
 assert.match(css, /\.home-visual\s*\{/);
 assert.match(css, /\.home-process-grid\s*\{/);
@@ -54,6 +54,6 @@ assert.match(css, /\.home-environment\s*\{/);
 assert.match(css, /@media\(max-width:850px\)/);
 assert.match(css, /@media\(max-width:620px\)/);
 assert.match(css, /@media\(prefers-reduced-motion:reduce\)/);
-assert.match(css, /\.home-button:focus-visible|\.home-button-primary/);
+assert.match(css, /\.home-button:focus-visible/);
 
 console.log("Home product presentation tests passed.");
