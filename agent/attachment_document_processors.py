@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Bounded, non-executing OOXML document extraction for local chat attachments.
 
 Only DOCX and XLSX are supported here. ZIP members and XML are treated as hostile
@@ -247,7 +248,7 @@ def extract_xlsx(raw: bytes) -> tuple[str, dict[str, Any]]:
             raise DocumentExtractionError("attachment_office_structure_invalid")
         return "\n".join(output), {
             "format": "xlsx", "sheets": included_sheets, "cells": total_cells,
-            "coverage": "complete", "excluded": ["charts", "images", "embedded_objects", "external_links", "calculated_formula_execution"],
+            "coverage": "complete", "excluded": ["charts", "images", "embedded_objects", "external_links", "styles_and_number_formats", "calculated_formula_execution"],
         }
 
 
