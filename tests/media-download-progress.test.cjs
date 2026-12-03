@@ -8,6 +8,32 @@ const root = path.join(__dirname, "..");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const iconRegistryStart = app.indexOf("const LUCIDE_PATHS = {");
+const iconRegistryEnd = app.indexOf("const NAV_ICONS =", iconRegistryStart);
+assert.ok(iconRegistryStart >= 0 && iconRegistryEnd > iconRegistryStart,
+  "Lucide registry and renderer must be present in the shared application bundle");
+const iconApi = new Function(app.slice(iconRegistryStart, iconRegistryEnd) +
+  "; return {LUCIDE_PATHS,lucideSvg};")();
+assert.ok(iconApi.LUCIDE_PATHS.download, "the Lucide download glyph must be registered");
+const downloadSvg = iconApi.lucideSvg("download", "download-dock-test-icon");
+assert.match(downloadSvg, /^<svg\b/);
+assert.match(downloadSvg, /<path d="M21 15v4/);
+assert.ok((downloadSvg.match(/<path\b/g) || []).length >= 3,
+  "download icon must contain the tray, arrow and vertical stem paths");
+
+const downloadIconNode = {dataset:{lucide:"download"},innerHTML:""};
+const iconDocument = {querySelectorAll(selector) {
+  return selector === "[data-lucide]" ? [downloadIconNode] : [];
+}};
+const renderStart = app.indexOf("function renderNavigationIcons()");
+const renderEnd = app.indexOf("\nfunction setSidebarToggleIcon", renderStart);
+assert.ok(renderStart >= 0 && renderEnd > renderStart, "data-lucide renderer must be available");
+const renderIcons = new Function("document","lucideSvg",
+  app.slice(renderStart, renderEnd) + "; return renderNavigationIcons;") (iconDocument, iconApi.lucideSvg);
+renderIcons();
+assert.match(downloadIconNode.innerHTML, /^<svg[\s\S]*<\/svg>$/,
+  "data-lucide=download must render a complete SVG rather than an empty dock");
+
 
 const start = app.indexOf("function mediaDownloadProgressModel(data={}){");
 const end = app.indexOf("\nfunction setupMediaModelCatalog(){", start);
@@ -88,7 +114,7 @@ assert.match(css, /@media\(max-width:780px\)[\s\S]*?\.store-download-center\s*\{
   "overlay must expand to a usable width on narrow viewports");
 assert.match(store, /app\.css\?v=download-hover-panel-v1/,
   "Store must request the updated stylesheet instead of a cached version");
-assert.match(store, /app\.js\?v=download-hover-panel-v1/,
+assert.match(store, /app\.js\?v=download-dock-icon-v1\.2\.0/,
   "Store must request the updated interaction script instead of a cached version");
 
 class FakeClassList {
