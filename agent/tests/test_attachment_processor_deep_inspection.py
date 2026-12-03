@@ -108,6 +108,17 @@ class AttachmentProcessorDeepInspectionTests(unittest.TestCase):
         self.assertEqual(large_record["coverage"], "selected_segments")
         self.assertIn("Small note with complete source coverage.", messages[-1]["content"])
         self.assertIn("DEPLOY-4412", messages[-1]["content"])
+        self.assertLessEqual(info["estimated_total_with_reserve"], info["context_window_tokens"])
+        self.assertEqual(len(large_record["segments"]), 1)
+        locator = large_record["segments"][0]["locator"]
+        for key in ("start_byte", "end_byte", "chunk_sha256", "snippet_sha256"):
+            self.assertIn(key, locator)
+        # Compact prompt metadata must retain the provenance required to cite/verify
+        # the retrieved excerpt while avoiding duplicated response-only metadata.
+        serialized = messages[-1]["content"]
+        self.assertIn("chunk_sha256", serialized)
+        self.assertIn("snippet_sha256", serialized)
+        self.assertIn("matched_terms", serialized)
 
 
 if __name__ == "__main__":
