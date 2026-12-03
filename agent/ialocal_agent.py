@@ -3615,6 +3615,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                         result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
                     else:
                         result = ollama_chat(model, messages, options=attachment_options, timeout=90, think=think, on_chunk=chunk)
+                    if attachment_context_acquired:
+                        _ATTACHMENT_CONTEXT_SEMAPHORE.release()
+                        attachment_context_acquired = False
                     emit({"type": "complete", "result": result})
                     if avatar_control and isinstance(result, dict):
                         try:
