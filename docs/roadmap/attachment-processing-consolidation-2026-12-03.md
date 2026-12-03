@@ -85,7 +85,7 @@ Limites que permanecem explícitos:
 ## 6. Estado de PRs relacionado ao trabalho
 
 - PR #131 — orçamento adaptativo: aberta, Draft; HEAD corretivo `b263e52e245c361392869725edcc490ac05c1bce`; GitHub Actions #894 passou em Python 3.10 e 3.12 (359 testes por ambiente). A regressão de contexto foi corrigida compactando metadados repetidos no prompt, sem reduzir a reserva de saída; a proveniência completa permanece no retorno do Agent. E2E e Zyphon continuam pendentes.
-- PR #119 — Deep Inspection: duplicata confirmada da PR #118. Ambas apontam para o mesmo HEAD `223863e00ba029a4044fd8a3bd5a1698d91b4f0d`; a #118 está integrada na main. Fechar a #119 como duplicata, sem reimplementar o código.
+- PR #119 — Deep Inspection: fechada como duplicata confirmada da PR #118. Ambas apontavam para o mesmo HEAD `223863e00ba029a4044fd8a3bd5a1698d91b4f0d`; a #118 está integrada na main. Nenhuma reimplementação necessária.
 - PR #118 — Deep Inspection base: integrada anteriormente; não confundir merge histórico com validação E2E.
 - E2E de navegador, ingestão real pelo Ollama e Zyphon permanecem gates separados.
 
