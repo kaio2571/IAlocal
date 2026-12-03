@@ -259,3 +259,24 @@ Incluído em `agent/attachment_store.py`:
 - E2E real no Firefox, transferência real de 100 MiB, interrupção/reinício do Agent, volume com pouco espaço e medição física de RAM/I/O no Zyphon continuam **NOT_RUN** até validação no host.
 
 **Verificações automatizadas adicionadas nesta branch:** cobertura de fragmentos fora de ordem, faltantes, repetição idempotente, conflito, checksum inválido, arquivo parcial/manifesto inconsistente, propriedade por conversa, quota, cancelamento, retomada de finalização, UTF-8/NUL, rota HTTP e preflight de contexto sem materialização. Resultado final depende da CI executada no HEAD exato da PR.
+
+### FI-05 — Deep Inspection e recuperação lexical por segmentos — 2026-12-02
+
+**Implementação na branch `feat/chat-deep-inspection-hybrid-retrieval`; CI e revisão ainda pendentes.**
+
+- Novo `agent/attachment_intelligence.py` indexa o arquivo original por blocos UTF-8 de 16 KiB; mantém sidecar SQLite privado dentro do diretório do anexo.
+- Cada bloco registra `start_byte`, `end_byte`, `start_line`, `end_line`, SHA-256, quantidade de tokens e Bloom filter compacto. A indexação não duplica o corpo integral do documento.
+- Checkpoints são confirmados a cada 32 blocos. O manifesto do índice guarda identidade do arquivo (SHA-256, tamanho, device, inode e mtime), versão do processador e posição confirmada. Após interrupção, os blocos confirmados são revalidados e a leitura continua do offset persistido.
+- A recuperação usa Bloom filter como pré-filtro e re-ranking lexical exato por frequência/IDF aproximado. Retorna no máximo 8 segmentos por arquivo, com até 2.400 caracteres cada, `byte_range`, linhas, hash do bloco, hash do trecho e termos encontrados.
+- O Context Planner chama Deep Inspection quando o Full Context excede o orçamento e existe anexo acima de 1 MiB. Anexos menores no mesmo pedido continuam com cobertura integral; anexos grandes recebem cobertura `selected_segments`. O contexto declara `source_bytes`, `indexed_bytes`, `retrieved_bytes`, número de blocos/segmentos e cobertura parcial, sem afirmar que o modelo leu o restante.
+- O Agent transmite progresso de indexação pelo stream NDJSON; o composer apresenta status separado “Deep Inspection” e resume proveniência/locators.
+- Acesso ao original é em fluxo, com memória limitada por bloco e verificação de SHA-256 antes de usar segmentos.
+
+**Limites intencionais desta fatia:**
+- Esta entrega é recuperação lexical em duas etapas (Bloom + re-ranking), não busca semântica. Embeddings e integração com o modelo de embeddings local ainda não estão ativos.
+- Arquivos JSON/CSV acima de 1 MiB são rejeitados com `attachment_large_structured_file_requires_streaming_validator`, até implementar parser/validador estrutural em fluxo. Os validadores atuais não são ignorados.
+- O fluxo aceita somente formatos textuais allowlisted UTF-8. PDF, DOCX, XLSX, imagens, áudio, vídeo e binários continuam fora desta cadeia.
+- Os trechos retornados são evidência localizada, não cobertura integral do conteúdo. Não se usa truncamento silencioso nem se afirma leitura completa.
+- E2E de browser, arquivo real de 100 MiB, restart do Agent no meio da indexação, pressão de disco e medição de RSS/I/O no Zyphon permanecem **NOT_RUN** até validação física.
+
+**Testes adicionados:** integridade e cobertura contígua de offsets, UTF-8 atravessando fronteira de bloco, locators Unicode com casefold expansion, busca por referência rara, fallback sem correspondência, reutilização do índice pronto, retomada após checkpoint, mutação da origem, isolamento por conversa, Deep Inspection com anexos grandes e cobertura mista, progresso e bloqueio seguro de JSON grande.
