@@ -72,10 +72,11 @@ _EMOJI_RANGES = (
     (0x25AA, 0x25FE),
     (0x2934, 0x2935),
 )
-_EMOJI_SINGLETONS = frozenset({
+_EMOJI_TEXT_PRESENTATION_SINGLETONS = frozenset({
     0x00A9, 0x00AE, 0x203C, 0x2049, 0x2122, 0x2139,
     0x24C2, 0x3030, 0x303D, 0x3297, 0x3299,
 })
+_EMOJI_SINGLETONS = frozenset()
 
 
 def _is_emoji_codepoint(codepoint: int) -> bool:
@@ -103,6 +104,12 @@ def normalize_speech_text(value: str) -> str:
 
     for index, char in enumerate(chars):
         codepoint = ord(char)
+        if codepoint in _EMOJI_TEXT_PRESENTATION_SINGLETONS:
+            if index + 1 < len(chars) and ord(chars[index + 1]) == 0xFE0F:
+                result.append(" ")
+            else:
+                result.append(char)
+            continue
         if _is_emoji_codepoint(codepoint):
             result.append(" ")
             continue
