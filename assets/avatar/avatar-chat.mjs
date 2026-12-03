@@ -14,7 +14,7 @@ if (document.body.dataset.page === 'chat') {
   document.body.appendChild(dock);
 
   const DEFAULTS = Object.freeze({
-    enabled: true, followCursor: true, voiceSync: true,
+    enabled: true, followCursor: true, voiceSync: true, aiControl: true,
     scale: 1, gazeSensitivity: 1, mouthGain: 1.25, frameRate: 30
   });
   const STATE_POSES = Object.freeze({
@@ -25,7 +25,8 @@ if (document.body.dataset.page === 'chat') {
     joy: { mouthSmileLeft: 0.58, mouthSmileRight: 0.58, cheekSquintLeft: 0.18, cheekSquintRight: 0.18 },
     sadness: { browInnerUp: 0.52, mouthFrownLeft: 0.32, mouthFrownRight: 0.32 },
     surprise: { browInnerUp: 0.68, eyeWideLeft: 0.58, eyeWideRight: 0.58, jawOpen: 0.16 },
-    curiosity: { browInnerUp: 0.35, browOuterUpLeft: 0.2, browOuterUpRight: 0.2 }
+    curiosity: { browInnerUp: 0.35, browOuterUpLeft: 0.2, browOuterUpRight: 0.2 },
+    anger: { browDownLeft: 0.28, browDownRight: 0.28, noseSneerLeft: 0.18, noseSneerRight: 0.18, mouthPressLeft: 0.18, mouthPressRight: 0.18 }
   });
 
   let settings = { ...DEFAULTS };
@@ -188,8 +189,6 @@ if (document.body.dataset.page === 'chat') {
         }
       } catch (error) {
         console.debug('Avatar Agent stream observer:', error);
-      } finally {
-        agentPose = STATE_POSES.neutral;
       }
     })();
   }
@@ -199,8 +198,19 @@ if (document.body.dataset.page === 'chat') {
     window.fetch = function(input, init) {
       let url = '';
       try { url = typeof input === 'string' ? input : String(input.url || ''); } catch {}
-      return originalFetch(input, init).then(response => {
-        if (url.includes('/v1/chat/stream')) {
+      let requestInit = init;
+      if (url.includes('/v1/chat/stream') && !url.includes('/v1/chat/files/stream') &&
+          init && typeof init.body === 'string') {
+        try {
+          const payload = JSON.parse(init.body);
+          payload.avatar_control = settings.aiControl === true;
+          requestInit = { ...init, body: JSON.stringify(payload) };
+        } catch (error) {
+          console.debug('Avatar control request metadata was not attached:', error);
+        }
+      }
+      return originalFetch(input, requestInit).then(response => {
+        if (url.includes('/v1/chat/stream') && !url.includes('/v1/chat/files/stream')) {
           try { watchAgentStream(response.clone()); } catch {}
         }
         return response;
