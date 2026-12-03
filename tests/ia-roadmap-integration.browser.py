@@ -29,6 +29,17 @@ class QuietHandler(SimpleHTTPRequestHandler):
         return
 
 
+def fulfill_external_assets(route: Any) -> None:
+    """Keep the local setup smoke test independent of third-party CDN availability."""
+    path = urlsplit(route.request.url).path.lower()
+    content_type = "text/css" if path.endswith(".css") else "application/javascript"
+    route.fulfill(
+        status=200,
+        content_type=content_type,
+        body="/* external dependency omitted in local avatar settings smoke test */",
+    )
+
+
 def assert_no_horizontal_overflow(page: Any, width: int) -> dict[str, int]:
     page.set_viewport_size({"width": width, "height": 900})
     metrics = page.evaluate(
