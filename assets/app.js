@@ -3424,7 +3424,7 @@ function setupChat(){
       const selectedFiles=Array.from(attachmentInput.files||[]);
       attachmentInput.value="";
       if(!selectedFiles.length)return;
-      const allowed=new Set([".txt",".md",".csv",".json",".docx",".xlsx",".py",".js",".mjs",".cjs",".ts",".tsx",".jsx",".html",".htm",".css",".scss",".sh",".bash",".rs",".toml",".yaml",".yml",".xml",".sql",".c",".h",".cc",".cpp",".hpp",".java",".go",".rb",".php",".swift",".kt",".kts"]);
+      const allowed=new Set([".txt",".md",".csv",".json",".docx",".xlsx",".pptx",".pdf",".png",".jpg",".jpeg",".tif",".tiff",".bmp",".py",".js",".mjs",".cjs",".ts",".tsx",".jsx",".html",".htm",".css",".scss",".sh",".bash",".rs",".toml",".yaml",".yml",".xml",".sql",".c",".h",".cc",".cpp",".hpp",".java",".go",".rb",".php",".swift",".kt",".kts"]);
       const currentCount=activeConversation.attachments.length+stagedAttachments.length;
       if(currentCount+selectedFiles.length>10){setNotice("Cada conversa pode conter até 10 anexos.");return;}
       const accepted=[];
