@@ -4261,6 +4261,7 @@ function setupStoreDownloadOverlay(){
     if(event.key!=="Escape")return;
     event.preventDefault();
     pinned=false;hovered=false;focused=false;hoverSuppressed=true;
+    document.activeElement?.blur?.();
     toggle.blur();sync();
   });
 }
