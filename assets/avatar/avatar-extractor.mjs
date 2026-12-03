@@ -154,7 +154,7 @@ function cloneMappedMaterial(original, name, map, roughness, options = {}) {
   material.color.set(0xffffff);
   material.roughness = roughness;
   material.metalness = 0;
-  material.side = options.side || THREE.DoubleSide;
+  material.side = options.side === undefined ? THREE.DoubleSide : options.side;
   material.bumpMap = options.bumpMap || null;
   if (options.bumpScale) material.bumpScale = options.bumpScale;
   material.needsUpdate = true;
@@ -185,12 +185,18 @@ function applyFaceMaterials(meshes, skin, oral) {
       const materials = originals.map(original => {
         const materialName = String(original && original.name || '');
         const isGum = /^(xgum|gumm)(?:[|._ -]|$)/i.test(materialName);
-        return cloneMappedMaterial(
+        const material = cloneMappedMaterial(
           original,
           isGum ? 'IAlocal_Oral_Soft_Tissue' : 'IAlocal_Teeth',
           isGum && oral.mouth ? oral.mouth : oral.teeth,
           isGum ? 0.72 : 0.48
         );
+        if (isGum) {
+          material.alphaTest = 0.01;
+          material.transparent = false;
+          material.depthWrite = true;
+        }
+        return material;
       });
       mesh.material = Array.isArray(mesh.material) ? materials : materials[0];
       dentalMeshes += 1;
