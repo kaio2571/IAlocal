@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-import { AvatarStore } from './avatar-store.mjs?v=0.3.0';
+import { AvatarStore } from './avatar-store.mjs?v=0.3.1';
 
 if (document.body.dataset.page === 'chat') {
   const $ = id => document.getElementById(id);
