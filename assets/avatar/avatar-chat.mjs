@@ -189,6 +189,7 @@ if (document.body.dataset.page === 'chat') {
         }
       } catch (error) {
         console.debug('Avatar Agent stream observer:', error);
+        agentPose = STATE_POSES.neutral;
       }
     })();
   }
