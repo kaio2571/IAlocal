@@ -20,8 +20,8 @@ assert.match(html, /id="chatAutoSpeakToggle"/);
 assert.match(html, /id="chatSendButton"/);
 assert.match(css, /\.chat-composer-primary-tools/);
 assert.match(css, /\.chat-composer-response-tools/);
-assert.match(css, /@media\(max-width:720px\)/,
-  "composer groups must stack cleanly at tablet and phone widths");
+assert.match(css, /@media\(max-width:1150px\)/,
+  "composer groups must stack cleanly when the sidebar reduces available width");
 assert.match(css, /@media\(max-width:380px\)/,
   "composer controls must remain compact on narrow phones");
 assert.match(app, /mic: '<rect x="9" y="2" width="6" height="12" rx="3"/, "the microphone icon must be bundled locally");
@@ -63,6 +63,7 @@ assert.match(app, /generationActive=false;/);
 assert.match(app, /scrollChatToLatest\(\);/);
 assert.match(html, /id="chatAttachmentInput" type="file" multiple/);
 assert.match(html, /id="chatAttachmentButton"/);
+assert.match(html, /id="chatAttachmentInput" type="file" aria-label="Arquivos para anexar"/);
 assert.match(html, /id="chatAttachmentList"/);
 assert.match(app, /CHAT_ATTACHMENTS_INGEST_URL/);
 assert.match(app, /CHAT_ATTACHMENTS_DELETE_URL/);
