@@ -18,6 +18,16 @@ class ImageGenerationTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 image_generation.ImageGenerationManager(value)
 
+    def test_status_exposes_only_connection_state_not_backend_inventory(self):
+        manager = image_generation.ImageGenerationManager()
+        with mock.patch.object(manager, "_json", return_value={
+            "system": {"os": "sensitive-host-os"}, "devices": [{"name": "private-gpu-name"}]
+        }):
+            result = manager.status()
+        self.assertEqual(result, {"available": True, "backend": "ComfyUI"})
+        self.assertNotIn("system", result)
+        self.assertNotIn("url", result)
+
     def test_status_reports_unavailable_without_raising(self):
         manager = image_generation.ImageGenerationManager()
         with mock.patch.object(manager, "_json", side_effect=RuntimeError("comfyui_unavailable")):

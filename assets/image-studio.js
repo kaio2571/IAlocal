@@ -146,7 +146,6 @@
           model_type: modelType,
           ...(modelType === "diffusers" ? { model: modelName } : { checkpoint: modelName }),
           negative_prompt: $("imageNegativePrompt").value,
-          checkpoint: checkpoint.value,
           width: Number($("imageWidth").value),
           height: Number($("imageHeight").value),
           steps: Number($("imageSteps").value),

@@ -22,6 +22,9 @@ assert.equal(installerVersion, agentVersion, "installer and agent versions must 
 assert.ok(installerSource.includes('IALOCAL_AI_ROOT'));
 assert.ok(installerSource.includes('Executors/Ollama/models'));
 assert.ok(installerSource.includes('Providers'));
+for (const module of ["adaptive_token_manager.py", "image_generation.py", "image_model_bridge.py"]) {
+  assert.ok(installerSource.includes(module), "installer must stage imported module: " + module);
+}
 assert.ok(installerSource.includes('model_organization.py'));
 assert.ok(installerSource.includes('--seed-ollama'));
 assert.ok(agentSource.includes('import model_organization'));

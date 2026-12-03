@@ -17,6 +17,7 @@ assert.match(integration, /f\.size>100\*1024\*1024/);
 assert.match(integration, /response\.clone\(\)/);
 assert.match(integration, /\/v1\/chat\/stream/);
 assert.match(integration, /frame\.srcdoc=prepare\(s\)/);
+assert.match(integration, /HTML V9 de origem confiável/);
 assert.match(integration, /ialocal-avatar-jaw/);
 assert.match(stylesheet, /#ialocalAvatarDock/);
 assert.match(chat, /assets\/avatar\/avatar\.css/);

@@ -812,6 +812,9 @@ class HttpSecurityTests(unittest.TestCase):
             }, {"prompt": "a landscape", "checkpoint": "sd15.safetensors"})
         self.assertEqual(status, 202)
         self.assertEqual(json.loads(body), expected)
+        manager_class.return_value.generate.assert_called_once_with({
+            "prompt": "a landscape", "checkpoint": "sd15.safetensors"
+        })
 
     def test_image_view_route_streams_binary_image_with_content_type(self):
         with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:

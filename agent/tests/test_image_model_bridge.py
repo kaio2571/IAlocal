@@ -103,5 +103,17 @@ class ImageModelBridgeTests(unittest.TestCase):
 
 
 
+    def test_yaml_path_is_encoded_as_one_scalar(self):
+        value = str(self.root) + "\\n  injected: true"
+        encoded = image_model_bridge._yaml_quote(value)
+        self.assertNotIn("\\n", encoded)
+        self.assertEqual(json.loads(encoded), value)
+
+    def test_non_object_receipt_is_ignored(self):
+        (self.registry / "malformed.json").write_text("[]", encoding="utf-8")
+        bridge = image_model_bridge.ImageModelBridge(self.root)
+        self.assertEqual(bridge.list_models()["models"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

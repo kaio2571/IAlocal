@@ -29,7 +29,9 @@ def _inside(path: Path, root: Path) -> bool:
 
 
 def _yaml_quote(value: str) -> str:
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    # JSON escaping is compatible with YAML double-quoted scalars and prevents
+    # newline/control characters in a workspace path from changing YAML structure.
+    return json.dumps(value, ensure_ascii=False)
 
 
 def _has_diffusers_component(root: Path, component: str, filenames: set[str]) -> bool:
@@ -83,6 +85,8 @@ class ImageModelBridge:
             try:
                 receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
+                continue
+            if not isinstance(receipt, dict):
                 continue
             model_id = receipt.get("model_id")
             if receipt.get("status") != "downloaded" or not isinstance(model_id, str) or not MODEL_ID_RE.fullmatch(model_id):

@@ -94,10 +94,10 @@ class ImageGenerationManager:
 
     def status(self) -> dict[str, Any]:
         try:
-            result = self._json("/system_stats")
-            return {"available": True, "backend": "ComfyUI", "url": self.base_url, "system": result}
+            self._json("/system_stats")
+            return {"available": True, "backend": "ComfyUI"}
         except RuntimeError as exc:
-            return {"available": False, "backend": "ComfyUI", "url": self.base_url, "error": str(exc)}
+            return {"available": False, "backend": "ComfyUI", "error": str(exc)}
 
     def models(self) -> dict[str, Any]:
         result = self._json("/models/checkpoints")
