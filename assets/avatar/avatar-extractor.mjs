@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { buildMorphSafeIndex } from './avatar-geometry-optimizer.mjs';
 
 const FACE_MESH_NAMES = Object.freeze([
   'head_lod0_ORIGINAL', 'eyeLeft_ORIGINAL', 'eyeRight_ORIGINAL', 'teeth_ORIGINAL'
@@ -149,6 +150,14 @@ async function makeOralMaps(source) {
 function cloneMappedMaterial(original, name, map, roughness, options = {}) {
   const material = new THREE.MeshStandardMaterial();
   if (original) material.copy(original);
+  // Source FBX maps are replaced below by the verified V9 face maps. Do not
+  // carry unused roughness/metalness/normal maps into the GLB exporter.
+  for (const slot of [
+    'alphaMap', 'aoMap', 'displacementMap', 'emissiveMap', 'envMap',
+    'lightMap', 'metalnessMap', 'normalMap', 'roughnessMap', 'specularMap'
+  ]) {
+    if (slot in material) material[slot] = null;
+  }
   material.name = name;
   material.map = map;
   material.color.set(0xffffff);
@@ -239,6 +248,66 @@ function retainFaceMeshes(parsed) {
   parsed.updateMatrixWorld(true);
   return selected;
 }
+function compactedAttribute(source, uniqueSourceIndices) {
+  if (!source || !ArrayBuffer.isView(source.array)) {
+    throw new Error('avatar_geometry_attribute_not_compactable');
+  }
+  const itemSize = source.itemSize;
+  const compactArray = new source.array.constructor(uniqueSourceIndices.length * itemSize);
+  for (let compactIndex = 0; compactIndex < uniqueSourceIndices.length; compactIndex += 1) {
+    const sourceOffset = uniqueSourceIndices[compactIndex] * itemSize;
+    compactArray.set(
+      source.array.subarray(sourceOffset, sourceOffset + itemSize),
+      compactIndex * itemSize
+    );
+  }
+  const result = new source.constructor(compactArray, itemSize, source.normalized);
+  result.name = source.name || '';
+  if (source.usage !== undefined && typeof result.setUsage === 'function') {
+    result.setUsage(source.usage);
+  }
+  if (source.gpuType !== undefined) result.gpuType = source.gpuType;
+  return result;
+}
+
+function compactFaceGeometry(mesh) {
+  const geometry = mesh.geometry;
+  const position = geometry && geometry.getAttribute('position');
+  if (!geometry || !position) throw new Error('avatar_face_geometry_position_missing');
+  if (geometry.index) {
+    return {
+      before: position.count,
+      after: position.count,
+      assignments: Object.values(geometry.morphAttributes || {}).reduce(
+        (sum, targets) => sum + targets.length, 0
+      ),
+      alreadyIndexed: true
+    };
+  }
+
+  const morphAttributes = geometry.morphAttributes || {};
+  const indexed = buildMorphSafeIndex(geometry.attributes, morphAttributes);
+  for (const [name, attribute] of Object.entries(geometry.attributes)) {
+    geometry.setAttribute(name, compactedAttribute(attribute, indexed.uniqueSourceIndices));
+  }
+  for (const [name, targets] of Object.entries(morphAttributes)) {
+    geometry.morphAttributes[name] = targets.map(target =>
+      compactedAttribute(target, indexed.uniqueSourceIndices)
+    );
+  }
+  // Index count is unchanged, so FBXLoader material group ranges remain valid.
+  geometry.setIndex(indexed.indices);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+
+  return {
+    before: indexed.originalVertexCount,
+    after: indexed.compactedVertexCount,
+    assignments: indexed.morphTargetAssignmentCount,
+    alreadyIndexed: false
+  };
+}
+
 function exportGlb(root) {
   const exporter = new GLTFExporter();
   return new Promise((resolve, reject) => {
@@ -249,7 +318,7 @@ function exportGlb(root) {
       }
       const blob = new Blob([result], { type: 'model/gltf-binary' });
       if (blob.size > MAX_GLB_BYTES) {
-        reject(new Error('avatar_extracted_model_too_large'));
+        reject(new Error('avatar_extracted_model_too_large:' + (blob.size / (1024 * 1024)).toFixed(1) + 'MiB'));
         return;
       }
       resolve(blob);
@@ -286,6 +355,20 @@ export async function extractFaceFromHtml(source, onProgress = () => {}) {
     mesh.frustumCulled = true;
   }
   if (channels.size < 20 || morphMeshCount < 1) throw new Error('avatar_facial_morph_contract_failed');
+  report(onProgress, 'Otimizando a topologia sem perder UVs ou deltas faciais…');
+  const geometryStats = meshes.map(mesh => compactFaceGeometry(mesh));
+  const originalVertexCount = geometryStats.reduce((sum, item) => sum + item.before, 0);
+  const compactedVertexCount = geometryStats.reduce((sum, item) => sum + item.after, 0);
+  const morphTargetAssignments = geometryStats.reduce((sum, item) => sum + item.assignments, 0);
+  const reductionPercent = originalVertexCount
+    ? Math.round((1 - compactedVertexCount / originalVertexCount) * 1000) / 10
+    : 0;
+  report(
+    onProgress,
+    'Topologia indexada: ' + originalVertexCount.toLocaleString('pt-BR') +
+      ' → ' + compactedVertexCount.toLocaleString('pt-BR') +
+      ' vértices · ' + morphTargetAssignments + ' atribuições Morph Target preservadas.'
+  );
   report(onProgress, 'Recriando os mapas faciais originais…');
   const skin = await makeSkinMaps(source);
   const oral = await makeOralMaps(source);
@@ -302,6 +385,10 @@ export async function extractFaceFromHtml(source, onProgress = () => {}) {
     morphChannels: [...channels].sort(),
     morphChannelCount: channels.size,
     morphMeshCount,
+    morphTargetAssignments,
+    originalVertexCount,
+    renderableVertexCount: compactedVertexCount,
+    vertexReductionPercent: reductionPercent,
     sizeBytes: blob.size,
     exportedAt: new Date().toISOString()
   };
