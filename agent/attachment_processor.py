@@ -10,6 +10,7 @@ from typing import Any, Callable
 import attachment_store
 import attachment_intelligence
 import attachment_document_processors
+import attachment_media_processors
 
 DEFAULT_CONTEXT_WINDOW_TOKENS = 4096
 MAX_CONTEXT_WINDOW_TOKENS = 16384
@@ -129,6 +130,12 @@ def _extract_text(filename: str, raw: bytes) -> tuple[str, str]:
             return text, processor
         except attachment_document_processors.DocumentExtractionError as exc:
             raise AttachmentProcessingError(exc.code) from None
+    if extension in {"pptx", "pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp"}:
+        try:
+            text, processor, _details = attachment_media_processors.extract_media_document(filename, raw)
+            return text, processor
+        except attachment_media_processors.MediaExtractionError as exc:
+            raise AttachmentProcessingError(exc.code) from None
     if "." + extension not in SUPPORTED_PROCESSOR_EXTENSIONS:
         raise AttachmentProcessingError("attachment_processor_not_supported")
     try:
@@ -211,7 +218,7 @@ def _prepare_deep_inspection_context(
             })
             continue
 
-        if extension in {".docx", ".xlsx"}:
+        if extension in {".docx", ".xlsx", ".pptx"}:
             # OOXML parsing is bounded independently from the general intake ceiling.
             if size_bytes > 16 * 1024 * 1024:
                 raise AttachmentProcessingError("attachment_document_too_large_for_safe_extraction")
