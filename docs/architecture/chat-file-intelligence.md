@@ -207,3 +207,36 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 **Evidência de CI DOCX/XLSX:** GitHub Actions #873 passou nos jobs Python 3.10 e 3.12, com `350 tests` aprovados em cada ambiente, compilação dos módulos do Agent, validação do instalador Linux, `node --check` e testes estáticos de UI. O gate canônico IA Roadmap V1 e o Chromium V2 também passaram; Chromium validou 11 larguras (1440 a 320 px), Think toggle, model picker/teclado, carregamento de assets e ausência de erros de página. Evidências: [Agent tests #873](https://github.com/kaio2571/IAlocal/actions/runs/47020515419) · [Web quality #13](https://github.com/kaio2571/IAlocal/actions/runs/47020515449) · [artefato de evidências](https://github.com/kaio2571/IAlocal/actions/runs/47020515449/artifacts/15679311273).
 
 **Não coberto por esses gates:** envio real de arquivos DOCX/XLSX pelo Firefox/Chromium com Agent local e inferência Ollama, nem validação física no Zyphon. Esses itens continuam NOT_RUN.
+
+
+## Incremento de processamento local — PDF, PPTX e OCR (2026-12-03)
+
+**Branch:** `feat/local-pdf-presentation-ocr-processing` · **Estado:** implementação em validação; não integrada.
+
+### Rotas de processamento
+
+- **PDF digital:** Poppler (`pdfinfo` + `pdftotext -layout`) extrai texto página a página, preservando marcadores `[PDF PAGE N]`. O parser não presume semântica de cabeçalhos, rodapés, tabelas ou figuras.
+- **PDF misto/escaneado:** páginas com menos de 40 caracteres extraídos seguem para renderização local por `pdftoppm` e OCR Tesseract. Renderização usa escala máxima de 2.400 px; OCR limita threads a duas e timeout por página.
+- **Imagens raster:** PNG, JPEG, TIFF e BMP passam por Tesseract local com idiomas `por+eng`. OCR retorna texto reconhecido, não interpretação visual da imagem.
+- **PPTX:** extração OOXML/stdlib respeita a ordem declarada em `presentation.xml`; preserva slide e parágrafo. Relações externas são rejeitadas. Notas do apresentador, imagens, gráficos e objetos incorporados são exclusões explícitas.
+
+### Limites e segurança
+
+- Limite do processador: 16 MiB por fonte, 200 páginas PDF, 500 slides PPTX, 4 MiB de texto extraído e 256 KiB por página OCR.
+- PDF e imagens exigem assinatura compatível com a extensão no intake e no upload retomável. PPTX usa o mesmo validador ZIP/XML limitado dos documentos Office.
+- Processos externos são iniciados sem shell, com stdin fechado, ambiente reduzido, timeout e diretório temporário privado. Nenhum dado é enviado à rede.
+- Poppler e Tesseract são dependências opcionais do sistema; sua ausência retorna erro explícito `attachment_processor_dependency_missing`. O instalador não instala pacotes do sistema automaticamente.
+- Em Arch Linux, instale conforme a disponibilidade da distribuição: `poppler` e `tesseract`, além dos dados de idioma português e inglês. Em Debian/Ubuntu, os pacotes correspondentes são `poppler-utils`, `tesseract-ocr`, `tesseract-ocr-por` e `tesseract-ocr-eng`.
+- Arquivos acima de 16 MiB podem ser recebidos pelo transporte retomável, mas a extração é recusada explicitamente. Não há truncamento silencioso.
+
+### Limitações declaradas
+
+- PDF: não valida assinaturas digitais, não executa JavaScript, não interpreta formulários interativos e não reconstrói tabelas complexas.
+- OCR: reconhecimento pode confundir caracteres, não possui garantia de confiança semântica e não descreve gráficos, fotografias ou layout.
+- PPTX: notas, conteúdo visual de gráficos, imagens e mídia incorporada ainda não são extraídos.
+- Não há sandbox de processo dedicada nem validação física de RSS/CPU no Zyphon nesta revisão. Os limites e timeouts reduzem exposição, mas não equivalem a isolamento de kernel.
+- Docling permanece uma opção futura para layout avançado, não uma dependência do caminho rápido.
+
+### Evidência necessária antes de promoção
+
+Testes positivos e negativos em PDF digital, PDF escaneado/misto, PDF criptografado/corrompido, PPTX com ordem não trivial e relação externa, imagens com assinatura incompatível, dependências ausentes e timeouts. CI deve passar em Python 3.10 e 3.12; upload real no Agent/Ollama e benchmark físico no Zyphon permanecem gates separados.
