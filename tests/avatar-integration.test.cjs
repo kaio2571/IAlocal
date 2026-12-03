@@ -63,7 +63,7 @@ assert.match(chatModule, /payload\.avatar_control = settings\.aiControl === true
 assert.match(chatModule, /anger:/);
 assert.match(chatModule, /queueAudioEnvelope/);
 assert.match(chatModule, /setGaze/);
-assert.match(chatModule, /removeLegacySource/);
+assert.match(chatModule, /migrateLegacySource\(/);
 assert.match(speech, /onAudioEnvelope/);
 assert.match(speech, /emitAudioEnvelope\(samples,rate,start\)/);
 assert.match(agent, /def ollama_avatar_emotion\(/);
