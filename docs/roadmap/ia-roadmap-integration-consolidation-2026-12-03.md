@@ -3,7 +3,7 @@
 **Data:** 2026-12-03  
 **Branch:** `integration/ia-roadmap-nine-workstreams-2026-12-03`  
 **Base:** `main` em `942d7d9e65808971411b707a1f239f6d34b08495`  
-**Estado:** proposta integrada em Draft; ainda não mergeada.
+**Estado:** PR #136 auditada; CI concluída e aguardando promoção/merge.
 
 ## Objetivo e método
 
@@ -81,30 +81,33 @@ As frentes #57 e parte da #79 são reutilização da base já existente, não no
 
 | Gate | Evidência esperada | Estado nesta revisão |
 |---|---|---|
-| V0 — inspeção e snapshot | Base SHA, PRs e sobreposições identificadas | **PASS** |
-| V1 — implementação estática | Branch integrada, arquivos e testes adicionados | **PASS** após inspeção dos diffs; CI desta branch ainda pendente |
-| Python 3.10 | Unit/security tests do Agent e novos módulos | **PASS** — 383 testes |
-| Python 3.12 | Unit/security tests do Agent e novos módulos | **PASS** — 383 testes |
-| Node/browser contracts | Sintaxe JS, contrato do Avatar e testes web | **PASS** |
-| IA Roadmap web validator V1 | Workflow faz checkout do IA Roadmap no commit fixado e executa `web_site_validator.py` para `pages/chat.html` | **PASS** |
-| V2 — browser E2E | Chromium smoke test Playwright do Chat/composer | **PASS** para o Chat; não cobre todo o Estúdio, Loja ou workspace de Agentes |
-| V3 — visual/accessibility | Viewports, teclado, leitores de tela, regressão visual ampla | **NOT_RUN** fora dos checks pontuais existentes |
-| Zyphon — hardware real | Agent, TTS, ComfyUI, CPU/RAM/VRAM, estabilidade | **NOT_RUN** |
-| Direitos dos logos | Proveniência e termos dos titulares | **PARTIAL**; manifesto documenta origem, mas não concede redistribuição |
+| V0 — baseline e sobreposições | PRs de origem, commit base e capacidades já existentes identificados | **PASS** |
+| V1 — IA Roadmap static validator | 14 páginas first-party tocadas, no commit fixado do IA Roadmap | **PASS** — 14 páginas, 0 erros, 6 avisos herdados apenas de recursos externos na página Chat |
+| Python 3.10 | Unit/security tests do Agent e módulos novos | **PASS** — 390 testes |
+| Python 3.12 | Unit/security tests do Agent e módulos novos | **PASS** — 390 testes |
+| Node/browser contracts | Sintaxe JS e contrato de integração do Avatar | **PASS** |
+| V2 — Chat/composer | Smoke test Playwright Chromium real | **PASS** |
+| V2 — Agentes e Estúdio de Imagens | Chromium, navegação, viewport e fluxo UI → Agent mock → preview | **PASS** em 1440, 768, 390 e 320 px; fluxo de geração simulado, sem ComfyUI real |
+| V3 — visual/accessibility amplo | Revisão visual, teclado, leitor de tela e WCAG | **NOT_RUN**; V2 não substitui auditoria WCAG integral |
+| Zyphon — hardware real | Agent, TTS, ComfyUI, CPU/RAM/VRAM e estabilidade | **NOT_RUN** |
+| Direitos de terceiros | Licenças e proveniência de logos, modelos e assets | **PARTIAL**; manifesto documenta origem, mas não concede redistribuição |
 
-**Critério de promoção:** a PR permanece Draft até CI desta branch estar verde, diff ser revisado e gates de navegador/hardware aplicáveis serem executados. CI verde não substitui validação física; nenhuma compatibilidade AMD ou performance é inferida apenas do código.
+**Critério de promoção:** V1 e V2 aplicáveis, Python 3.10/3.12 e contratos do Avatar devem estar verdes no HEAD promovido. A validação Chromium do Estúdio usa um Agent HTTP mockado e prova somente o contrato da interface. CI verde não substitui teste físico no Zyphon, benchmark AMD/ROCm/Vulkan ou V3 de acessibilidade.
 
+### Avisos V1 herdados e justificados
 
-A workflow `.github/workflows/chat-composer-web-quality.yml` fixa o IA Roadmap validator no commit `963e40b5ec53897425aa2fbb0cea60c9ef0b1afe`, gera JSON e roda Chromium/Playwright. Seu escopo é `pages/chat.html` e os smoke tests do composer. Não generalizar esse resultado para as outras páginas ou para conformidade WCAG integral.
-
+Os seis avisos concentram-se em dependências CDN já presentes na main antes desta PR: KaTeX CSS, Markdown-It e Highlight.js, além das verificações de origem externa. As URLs têm versões fixadas; KaTeX já usa SRI. Markdown-It e Highlight.js ainda não declaram SRI. Esses avisos não foram suprimidos nem introduzidos por esta consolidação; ficam registrados como dívida de cadeia de suprimentos para adicionar SRI verificado ou hospedar os arquivos localmente.
 
 ### Evidência CI desta consolidação
 
-- Commit validado: `5c72a7eb083d136492041495e399d0f6f7b70359`.
-- Agent tests: [Python 3.10/3.12 — run 47098806626](https://github.com/kaio2571/IAlocal/actions/runs/47098806626), 383 testes em cada matriz, ambos PASS.
-- IA Roadmap V1 + Chromium V2: [run 47098806717](https://github.com/kaio2571/IAlocal/actions/runs/47098806717), PASS; artefato `chat-composer-web-quality` gerado.
-- Avatar JS + contrato: [run 47098806674](https://github.com/kaio2571/IAlocal/actions/runs/47098806674), PASS.
-- Esses resultados comprovam CI e smoke test do Chat; não substituem V3 completo, nem validação física em Zyphon.
+HEAD de código validado: `a04e5ae7a81898222f3a716ac74156087f2a419b`.
+
+- **Agent tests:** [Python 3.10/3.12 — run 47103802697](https://github.com/kaio2571/IAlocal/actions/runs/47103802697), 390 testes por matriz, ambos PASS.
+- **IA Roadmap V1 + Chromium V2:** [run 47103802614](https://github.com/kaio2571/IAlocal/actions/runs/47103802614), PASS; 14 páginas, zero erros estáticos, Chat + Agentes + Estúdio de Imagens em Chromium.
+- **Avatar JS + contrato:** [run 47103802789](https://github.com/kaio2571/IAlocal/actions/runs/47103802789), PASS.
+- **Artefato de evidências:** [ia-roadmap-web-quality — run 47103802614](https://github.com/kaio2571/IAlocal/actions/runs/47103802614).
+
+O browser test confirma UI e contrato HTTP local simulado; não confirma instalação real do ComfyUI, compatibilidade GPU, desempenho ou estabilidade em hardware. A integração de agentes continua como scaffold organizacional, não runtime autônomo.
 
 ## Licença
 
