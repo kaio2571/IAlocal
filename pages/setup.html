@@ -117,15 +117,15 @@
       </div>
       <div class="avatar-preview-stage">
         <canvas id="avatarPreviewCanvas" aria-label="Prévia 3D do rosto MetaHuman"></canvas>
-        <div id="avatarPreviewPlaceholder" class="avatar-preview-placeholder"><span data-lucide="scan-face"></span><strong>Seu avatar aparecerá aqui</strong><span>Importe o HTML MetaHuman V9 para extrair o rosto.</span></div>
+        <div id="avatarPreviewPlaceholder" class="avatar-preview-placeholder"><span data-lucide="scan-face"></span><strong>Seu avatar aparecerá aqui</strong><span>Importe o HTML V9 ou um GLB facial já convertido.</span></div>
       </div>
       <p id="avatarPreviewStatus" class="settings-voice-status" role="status" aria-live="polite">Aguardando arquivo MetaHuman V9.</p>
       <div class="setup-actions avatar-import-actions">
-        <input id="avatarSourceInput" type="file" accept=".html,.htm,text/html" aria-label="Arquivo HTML MetaHuman V9" hidden>
-        <button id="avatarImportButton" class="primary" type="button"><span data-lucide="file-up"></span> Importar / extrair rosto</button>
+        <input id="avatarSourceInput" type="file" accept=".html,.htm,.glb,text/html,model/gltf-binary" aria-label="HTML MetaHuman V9 ou GLB facial" hidden>
+        <button id="avatarImportButton" class="primary" type="button"><span data-lucide="file-up"></span> Importar HTML / GLB facial</button>
         <button id="avatarRemoveButton" type="button" disabled><span data-lucide="trash-2"></span> Remover ativo</button>
       </div>
-      <p id="avatarAssetDetails" class="settings-footnote">O arquivo completo é processado localmente e descartado após a extração. Somente o GLB facial compacto e seus Morph Targets são mantidos no IndexedDB.</p>
+      <p id="avatarAssetDetails" class="settings-footnote">Importe o HTML original para extração local ou um GLB facial já convertido. O laboratório completo não é enviado; somente o GLB facial e seus Morph Targets ficam no IndexedDB deste navegador.</p>
     </section>
     <section class="panel settings-card avatar-controls-card">
       <div class="settings-card-heading"><div><span class="settings-card-index">AJUSTES PERSISTENTES</span><h3>Comportamento no Chat</h3></div></div>
@@ -253,5 +253,5 @@
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/app.js?v=avatar-agent-pose-0.3.0" defer></script>
-<script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.3.0"></script>
+<script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.3.1"></script>
 </body></html>

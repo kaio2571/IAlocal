@@ -6,11 +6,11 @@ Substituir a integração anterior baseada em iframe pelo renderizador WebGL do 
 
 ## Extração e armazenamento
 
-- O usuário importa o HTML V9 em Configurações → Avatar facial.
+- O usuário importa o HTML V9 ou um GLB facial preconvertido em Configurações → Avatar facial. A importação de GLB evita repetir a extração do FBX de 37 MB.
 - O processo lê apenas o bloco fbx-payload e os mapas faciais incorporados. Não executa scripts do HTML importado.
 - O extrator mantém as malhas head_lod0_ORIGINAL, eyeLeft_ORIGINAL, eyeRight_ORIGINAL e teeth_ORIGINAL, além dos ancestrais estruturais indispensáveis.
 - Os mapas de pele, íris, dentes e tecido oral são convertidos em texturas compatíveis com o GLB.
-- O ativo facial é exportado como GLB e salvo no IndexedDB local. Antes de descartar a chave legada `metahuman-v9`, o armazenamento valida o cabeçalho GLB 2.0, os chunks JSON/BIN, a presença das quatro malhas faciais e de Morph Targets. Uma migração inválida ou interrompida preserva o HTML original para nova tentativa.
+- O ativo facial pode ser extraído do HTML e exportado como GLB ou importado diretamente como GLB preconvertido; em ambos os casos, o armazenamento valida o contêiner e salva o ativo no IndexedDB local. Antes de descartar a chave legada `metahuman-v9`, o armazenamento valida o cabeçalho GLB 2.0, os chunks JSON/BIN, a presença das quatro malhas faciais e de Morph Targets. Uma migração inválida ou interrompida preserva o HTML original para nova tentativa.
 - O Chat carrega somente o GLB compacto, nunca o laboratório ou os painéis de edição do HTML V9.
 
 ## Renderização e interação
@@ -37,7 +37,7 @@ Substituir a integração anterior baseada em iframe pelo renderizador WebGL do 
 - O HTML importado é tratado como dados: somente o FBX Base64 e mapas de imagem declarados são extraídos.
 - Não há iframe, execução dos scripts do laboratório, acesso à câmera ou captura do microfone.
 - O arquivo-fonte não é enviado ao Agent, GitHub ou serviço externo.
-- O GLB e as preferências são armazenados no IndexedDB deste navegador.
+- O GLB e as preferências são armazenados no IndexedDB deste navegador. O GLB preconvertido não precisa ser enviado ao Agent nem ao GitHub.
 - Se existir um HTML MetaHuman salvo pela versão antiga sob a chave metahuman-v9, o primeiro acesso tenta extrair e gravar GLB + metadados antes de excluir a chave antiga. Se a extração falhar, o Blob original permanece intacto para nova tentativa.
 
 ## Validação
