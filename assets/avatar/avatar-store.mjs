@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-2.0-only */
 const DB_NAME = 'ialocal-avatar-v1';
 const STORE_NAME = 'assets';
 const LEGACY_KEY = 'metahuman-v9';
