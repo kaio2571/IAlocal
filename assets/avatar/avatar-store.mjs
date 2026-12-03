@@ -24,14 +24,38 @@ export async function isValidGlbContainer(blob) {
       'head_lod0_ORIGINAL', 'eyeLeft_ORIGINAL', 'eyeRight_ORIGINAL', 'teeth_ORIGINAL'
     ]);
     if (!Array.isArray(document.meshes) || document.meshes.length !== requiredMeshes.size) return false;
-    if (!document.meshes.every(mesh =>
-      requiredMeshes.has(mesh.name) &&
-      Array.isArray(mesh.primitives) && mesh.primitives.length > 0
-    )) return false;
-    if (new Set(document.meshes.map(mesh => mesh.name)).size !== requiredMeshes.size) return false;
-    if (!document.meshes.some(mesh => mesh.primitives.some(primitive =>
-      Array.isArray(primitive.targets) && primitive.targets.length > 0
-    ))) return false;
+
+    // glTF stores object names on nodes. Three.js GLTFExporter deliberately
+    // writes node.name and node.mesh, while mesh.name may be omitted.
+    // Accept the canonical mesh.name form used by preconverted GLBs and the
+    // node-to-mesh reference form emitted by GLTFExporter.
+    const meshIndexByName = new Map();
+    for (let index = 0; index < document.meshes.length; index += 1) {
+      const name = document.meshes[index] && document.meshes[index].name;
+      if (typeof name === 'string' && requiredMeshes.has(name)) {
+        if (meshIndexByName.has(name)) return false;
+        meshIndexByName.set(name, index);
+      }
+    }
+    if (Array.isArray(document.nodes)) {
+      for (const node of document.nodes) {
+        if (!node || typeof node.name !== 'string' || !requiredMeshes.has(node.name)) continue;
+        if (!Number.isInteger(node.mesh) || node.mesh < 0 || node.mesh >= document.meshes.length) return false;
+        if (meshIndexByName.has(node.name) && meshIndexByName.get(node.name) !== node.mesh) return false;
+        meshIndexByName.set(node.name, node.mesh);
+      }
+    }
+    if (meshIndexByName.size !== requiredMeshes.size) return false;
+    const referencedMeshIndices = [...meshIndexByName.values()];
+    if (new Set(referencedMeshIndices).size !== requiredMeshes.size) return false;
+
+    for (const meshIndex of referencedMeshIndices) {
+      const mesh = document.meshes[meshIndex];
+      if (!mesh || !Array.isArray(mesh.primitives) || mesh.primitives.length === 0) return false;
+      if (!mesh.primitives.some(primitive =>
+        Array.isArray(primitive.targets) && primitive.targets.length > 0
+      )) return false;
+    }
     const buffers = document.buffers;
     if (!Array.isArray(buffers) || buffers.length !== 1 || buffers[0].uri) return false;
     const jsonEnd = 20 + jsonLength;
