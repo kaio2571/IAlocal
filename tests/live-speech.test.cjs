@@ -31,7 +31,6 @@ const session=createSession({url:"http://127.0.0.1:47653/v1/speech",contextPromi
 await session.pushText("Primeira frase 👋 possui conteúdo suficiente. Segunda frase 😀 também possui conteúdo.");
 const stats=await session.finish();
 assert.deepEqual(sent,["Primeira frase possui conteúdo suficiente.","Segunda frase também possui conteúdo."]);
-assert.ok(sent.every(text=>!/[\\p{Extended_Pictographic}\\p{Regional_Indicator}]/u.test(text)));
 assert.equal(stats.segments_synthesized,2);assert.equal(stats.audio_chunks,2);assert.ok(stats.first_audio_ms>=0);
 assert.equal(stats.state,"speaking");assert.equal(ctx.scheduled.length,2);assert.ok(ctx.scheduled[1]>=ctx.scheduled[0]);assert.ok(events.includes("first_audio"));assert.equal(envelopes.length,2);assert.ok(envelopes.every(e=>Number.isFinite(e.scheduledAtMs)&&e.frameDurationMs>0&&Array.isArray(e.levels)&&e.levels.length>0));assert.ok(envelopes[0].levels[0]>0&&envelopes[0].levels[0]<=1);
 ctx.completePlayback();assert.ok(events.includes("complete"));
@@ -57,7 +56,11 @@ await segmentation();await progressiveAudio();await queueBackpressure();await ca
 assert.match(app,/await onEvent\?\.\(event\)/);assert.match(app,/await liveSpeech\.pushText\(event\.content\)/);
 assert.match(app,/liveSpeech\.finish\(\)/);assert.match(app,/generationSignal:generationController\.signal/);
 assert.match(app,/liveSpeechFailedBeforeAudio/);assert.match(app,/textGenerationCompleted&&liveSpeechFailedBeforeAudio/);
-assert.match(html,/live-speech\.js\?v=neural-speech-streaming-0\.1\.0/);
+assert.match(app,/cleanSpeechText\(message\.content\)/);
+assert.match(app,/dispatchAvatarSpeechEnvelope\(samples,rate,scheduledAt,context\)/);
+assert.match(app,/dispatchAvatarSpeechState\("first_audio"\)/);
+assert.match(html,/avatar-chat\.mjs\?v=0\.4\.0/);
+assert.match(html,/live-speech\.js\?v=neural-speech-emoji-face-state-0\.2\.0/);
 console.log("Neural Speech Streaming tests passed.");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
