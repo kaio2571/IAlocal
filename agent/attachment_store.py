@@ -38,6 +38,8 @@ ALLOWED_EXTENSIONS = {
     ".swift": "text/plain", ".kt": "text/plain", ".kts": "text/plain",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".tif": "image/tiff", ".tiff": "image/tiff", ".bmp": "image/bmp",
 }
 _STORE_LOCK = threading.RLock()
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
@@ -88,6 +90,28 @@ def decode_binary_base64(encoded: Any, max_bytes: int = MAX_BASE64_FILE_BYTES) -
         raise AttachmentStoreError("file_too_large")
     if not raw.startswith(b"PK\x03\x04"):
         raise AttachmentStoreError("invalid_office_container")
+    return raw
+
+
+def decode_media_base64(encoded: Any, extension: str, max_bytes: int = MAX_BASE64_FILE_BYTES) -> bytes:
+    if not isinstance(encoded, str) or not encoded:
+        raise AttachmentStoreError("invalid_file_content")
+    if len(encoded) > 4 * ((max_bytes + 2) // 3):
+        raise AttachmentStoreError("file_too_large")
+    try:
+        raw = base64.b64decode(encoded.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, binascii.Error, ValueError):
+        raise AttachmentStoreError("invalid_base64") from None
+    if not raw or len(raw) > max_bytes:
+        raise AttachmentStoreError("empty_file" if not raw else "file_too_large")
+    signatures = {
+        ".pdf": (b"%PDF-",), ".png": (b"\\x89PNG\\r\\n\\x1a\\n",),
+        ".jpg": (b"\\xff\\xd8\\xff",), ".jpeg": (b"\\xff\\xd8\\xff",),
+        ".tif": (b"II*\\x00", b"MM\\x00*"), ".tiff": (b"II*\\x00", b"MM\\x00*"),
+        ".bmp": (b"BM",),
+    }
+    if not any(raw.startswith(prefix) for prefix in signatures.get(extension, ())):
+        raise AttachmentStoreError("invalid_media_signature")
     return raw
 
 
@@ -222,7 +246,8 @@ class AttachmentStore:
         name, extension, media_type = validate_filename(filename)
         raw = (
             decode_binary_base64(content_base64, min(self.max_file_bytes, MAX_BASE64_FILE_BYTES))
-            if extension in {".docx", ".xlsx"}
+            if extension in {".docx", ".xlsx", ".pptx"}
+            else decode_media_base64(content_base64, extension, min(self.max_file_bytes, MAX_BASE64_FILE_BYTES)) if extension in {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
             else decode_text_base64(content_base64, min(self.max_file_bytes, MAX_BASE64_FILE_BYTES))
         )
         now = datetime.now(timezone.utc)
@@ -302,8 +327,8 @@ class AttachmentStore:
                 raise AttachmentStoreError("file_too_large")
 
             digest = hashlib.sha256()
-            is_office = extension in {".docx", ".xlsx"}
-            decoder = None if is_office else codecs.getincrementaldecoder("utf-8-sig")("strict")
+            is_binary = extension in {".docx", ".xlsx", ".pptx", ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
+            decoder = None if is_binary else codecs.getincrementaldecoder("utf-8-sig")("strict")
             prefix = bytearray()
             fd = os.open(source, os.O_RDONLY | _NOFOLLOW)
             try:
@@ -316,9 +341,9 @@ class AttachmentStore:
                         block = handle.read(1024 * 1024)
                         if not block:
                             break
-                        if is_office:
-                            if len(prefix) < 4:
-                                prefix.extend(block[:4 - len(prefix)])
+                        if is_binary:
+                            if len(prefix) < 8:
+                                prefix.extend(block[:8 - len(prefix)])
                         else:
                             if b"\x00" in block:
                                 raise AttachmentStoreError("binary_content_not_supported")
