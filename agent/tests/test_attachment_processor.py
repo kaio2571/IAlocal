@@ -192,20 +192,94 @@ class AttachmentProcessorTests(unittest.TestCase):
             )
         self.assertEqual(error.exception.code, "attachment_invalid_csv")
 
-    def test_oversized_manifest_is_rejected_before_source_materialization(self):
-        manifest = self.ingest("large.md", b"A" * (attachment_processor.PRE_READ_CONTEXT_REJECTION_BYTES + 1))
-        with mock.patch.object(self.store, "read_source", side_effect=AssertionError("must not read source")) as read:
-            with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
-                attachment_processor.prepare_full_context(
-                    self.store,
-                    conversation_id=self.conversation_id,
-                    attachment_ids=[manifest["attachment_id"]],
-                    messages=self.messages(),
-                    context_window_tokens=4096,
-                )
-        self.assertEqual(error.exception.code, "attachment_context_budget_exceeded")
-        self.assertEqual(error.exception.details["context_window_tokens"], 4096)
+    def test_oversized_manifest_uses_deep_inspection_without_materializing_source(self):
+        content = (
+            ("manual operacional com procedimentos gerais e registros de execução.\n" * 19000)
+            + "Identificador de auditoria WTR-7391 pertence ao relatório arquivado.\n"
+        ).encode("utf-8")
+        self.assertGreater(len(content), attachment_processor.PRE_READ_CONTEXT_REJECTION_BYTES)
+        manifest = self.ingest("large.md", content)
+        messages = self.messages()
+        messages[-1]["content"] = "Encontre o identificador WTR-7391."
+        progress = []
+        with mock.patch.object(self.store, "read_source", side_effect=AssertionError("must not materialize source")) as read:
+            prepared, info = attachment_processor.prepare_full_context(
+                self.store,
+                conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]],
+                messages=messages,
+                context_window_tokens=16384,
+                on_progress=progress.append,
+            )
+        self.assertEqual(info["mode"], "deep_inspection")
+        self.assertEqual(info["coverage"], "partial")
+        self.assertEqual(info["model_context_coverage"], "selected_segments")
+        self.assertFalse(info["truncated"])
+        self.assertEqual(info["indexed_bytes"], len(content))
+        self.assertGreaterEqual(info["retrieved_segments"], 1)
+        source = info["sources"][0]
+        self.assertEqual(source["coverage"], "selected_segments")
+        self.assertEqual(source["index_coverage"], "full_source_indexed")
+        self.assertIn("WTR-7391", prepared[-1]["content"])
+        locator = source["segments"][0]["locator"]
+        raw = self.store.read_source(
+            attachment_id=manifest["attachment_id"], conversation_id=self.conversation_id
+        )
+        self.assertEqual(
+            raw[locator["start_byte"]:locator["end_byte"]].decode("utf-8"),
+            next(
+                item["content"] for item in attachment_processor.attachment_intelligence.AttachmentIntelligenceIndex(self.store).search(
+                    manifest["attachment_id"], conversation_id=self.conversation_id,
+                    query="Encontre o identificador WTR-7391.", max_snippet_chars=1200
+                )["segments"] if item["locator"] == locator
+            ),
+        )
+        self.assertTrue(progress)
         read.assert_not_called()
+
+    def test_deep_inspection_keeps_small_attachments_full_and_large_attachments_partial(self):
+        small = self.ingest("brief.txt", b"Small attachment remains fully available.")
+        large_content = (
+            ("manual de operacao com detalhes comuns e procedimentos de rotina.\n" * 19000)
+            + "Codigo de rastreamento MIX-2048 aparece no documento extenso.\n"
+        ).encode("utf-8")
+        large = self.ingest("manual.md", large_content)
+        messages = self.messages()
+        messages[-1]["content"] = "Localize o codigo MIX-2048."
+        prepared, info = attachment_processor.prepare_full_context(
+            self.store,
+            conversation_id=self.conversation_id,
+            attachment_ids=[small["attachment_id"], large["attachment_id"]],
+            messages=messages,
+            context_window_tokens=16384,
+        )
+        self.assertEqual(info["mode"], "deep_inspection")
+        self.assertEqual(info["coverage"], "partial")
+        self.assertEqual(info["sources"][0]["coverage"], "full")
+        self.assertEqual(info["sources"][1]["coverage"], "selected_segments")
+        self.assertIn("Small attachment remains fully available.", prepared[-1]["content"])
+        self.assertIn("MIX-2048", prepared[-1]["content"])
+        self.assertEqual(info["source_bytes"], len(b"Small attachment remains fully available.") + len(large_content))
+        self.assertFalse(info["truncated"])
+
+    def test_large_json_and_csv_do_not_bypass_streaming_structural_validators(self):
+        for filename in ("large.json", "large.csv"):
+            manifest = self.ingest(
+                filename, (b"x" * (attachment_processor.PRE_READ_CONTEXT_REJECTION_BYTES + 1))
+            )
+            with self.subTest(filename=filename):
+                with self.assertRaises(attachment_processor.AttachmentProcessingError) as error:
+                    attachment_processor.prepare_full_context(
+                        self.store,
+                        conversation_id=self.conversation_id,
+                        attachment_ids=[manifest["attachment_id"]],
+                        messages=self.messages(),
+                        context_window_tokens=16384,
+                    )
+                self.assertEqual(
+                    error.exception.code,
+                    "attachment_large_structured_file_requires_streaming_validator",
+                )
 
     def test_all_content_must_fit_or_request_is_rejected_without_truncation(self):
         manifest = self.ingest("large.txt", b"A" * 5000)
