@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { buildMorphSafeIndex } from './avatar-geometry-optimizer.mjs';
+import { compactMorphSafeGeometry } from './avatar-geometry-optimizer.mjs';
 
 const FACE_MESH_NAMES = Object.freeze([
   'head_lod0_ORIGINAL', 'eyeLeft_ORIGINAL', 'eyeRight_ORIGINAL', 'teeth_ORIGINAL'
@@ -248,66 +248,6 @@ function retainFaceMeshes(parsed) {
   parsed.updateMatrixWorld(true);
   return selected;
 }
-function compactedAttribute(source, uniqueSourceIndices) {
-  if (!source || !ArrayBuffer.isView(source.array)) {
-    throw new Error('avatar_geometry_attribute_not_compactable');
-  }
-  const itemSize = source.itemSize;
-  const compactArray = new source.array.constructor(uniqueSourceIndices.length * itemSize);
-  for (let compactIndex = 0; compactIndex < uniqueSourceIndices.length; compactIndex += 1) {
-    const sourceOffset = uniqueSourceIndices[compactIndex] * itemSize;
-    compactArray.set(
-      source.array.subarray(sourceOffset, sourceOffset + itemSize),
-      compactIndex * itemSize
-    );
-  }
-  const result = new source.constructor(compactArray, itemSize, source.normalized);
-  result.name = source.name || '';
-  if (source.usage !== undefined && typeof result.setUsage === 'function') {
-    result.setUsage(source.usage);
-  }
-  if (source.gpuType !== undefined) result.gpuType = source.gpuType;
-  return result;
-}
-
-function compactFaceGeometry(mesh) {
-  const geometry = mesh.geometry;
-  const position = geometry && geometry.getAttribute('position');
-  if (!geometry || !position) throw new Error('avatar_face_geometry_position_missing');
-  if (geometry.index) {
-    return {
-      before: position.count,
-      after: position.count,
-      assignments: Object.values(geometry.morphAttributes || {}).reduce(
-        (sum, targets) => sum + targets.length, 0
-      ),
-      alreadyIndexed: true
-    };
-  }
-
-  const morphAttributes = geometry.morphAttributes || {};
-  const indexed = buildMorphSafeIndex(geometry.attributes, morphAttributes);
-  for (const [name, attribute] of Object.entries(geometry.attributes)) {
-    geometry.setAttribute(name, compactedAttribute(attribute, indexed.uniqueSourceIndices));
-  }
-  for (const [name, targets] of Object.entries(morphAttributes)) {
-    geometry.morphAttributes[name] = targets.map(target =>
-      compactedAttribute(target, indexed.uniqueSourceIndices)
-    );
-  }
-  // Index count is unchanged, so FBXLoader material group ranges remain valid.
-  geometry.setIndex(indexed.indices);
-  geometry.computeBoundingBox();
-  geometry.computeBoundingSphere();
-
-  return {
-    before: indexed.originalVertexCount,
-    after: indexed.compactedVertexCount,
-    assignments: indexed.morphTargetAssignmentCount,
-    alreadyIndexed: false
-  };
-}
-
 function exportGlb(root) {
   const exporter = new GLTFExporter();
   return new Promise((resolve, reject) => {
@@ -356,7 +296,7 @@ export async function extractFaceFromHtml(source, onProgress = () => {}) {
   }
   if (channels.size < 20 || morphMeshCount < 1) throw new Error('avatar_facial_morph_contract_failed');
   report(onProgress, 'Otimizando a topologia sem perder UVs ou deltas faciais…');
-  const geometryStats = meshes.map(mesh => compactFaceGeometry(mesh));
+  const geometryStats = meshes.map(mesh => compactMorphSafeGeometry(mesh.geometry));
   const originalVertexCount = geometryStats.reduce((sum, item) => sum + item.before, 0);
   const compactedVertexCount = geometryStats.reduce((sum, item) => sum + item.after, 0);
   const morphTargetAssignments = geometryStats.reduce((sum, item) => sum + item.assignments, 0);
