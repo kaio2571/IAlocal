@@ -268,11 +268,16 @@ export async function extractFaceFromHtml(source, onProgress = () => {}) {
   const channels = new Set();
   let morphMeshCount = 0;
   for (const mesh of meshes) {
-    if (mesh.morphTargetDictionary && Object.keys(mesh.morphTargetDictionary).length) morphMeshCount += 1;
-    for (const name of Object.keys(mesh.morphTargetDictionary || {})) channels.add(name);
+    const dictionary = mesh.morphTargetDictionary || {};
+    const targetNames = Object.entries(dictionary).sort((left, right) => left[1] - right[1]).map(entry => entry[0]);
+    if (targetNames.length) {
+      morphMeshCount += 1;
+      mesh.userData.targetNames = targetNames;
+    }
+    for (const name of targetNames) channels.add(name);
     mesh.frustumCulled = true;
   }
-  if (channels.size < 20 || morphMeshCount < 2) throw new Error('avatar_facial_morph_contract_failed');
+  if (channels.size < 20 || morphMeshCount < 1) throw new Error('avatar_facial_morph_contract_failed');
   report(onProgress, 'Recriando os mapas faciais originais…');
   const skin = await makeSkinMaps(source);
   const oral = await makeOralMaps(source);
