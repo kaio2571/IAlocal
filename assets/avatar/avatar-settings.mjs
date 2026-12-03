@@ -33,7 +33,7 @@ async function ensureAvatarModules() {
   if (!modulesPromise) {
     modulesPromise = Promise.all([
       import('./avatar-renderer.mjs?v=0.3.0'),
-      import('./avatar-extractor.mjs?v=0.3.0')
+      import('./avatar-extractor.mjs?v=0.3.2')
     ]).then(([rendererModule, extractorModule]) => {
       AvatarRendererClass = rendererModule.AvatarRenderer;
       extractFaceFromHtmlFn = extractorModule.extractFaceFromHtml;
@@ -182,6 +182,10 @@ async function importFace(file) {
         morphChannelCount: result.morphChannelCount,
         uniqueMorphChannelCount: extracted.metadata.morphChannelCount,
         morphMeshCount: result.morphMeshCount,
+        morphTargetAssignments: extracted.metadata.morphTargetAssignments,
+        originalVertexCount: extracted.metadata.originalVertexCount,
+        renderableVertexCount: extracted.metadata.renderableVertexCount,
+        vertexReductionPercent: extracted.metadata.vertexReductionPercent,
         importedFile: String(file.name || 'MetaHuman_V9.html').slice(0, 180)
       };
     }
@@ -191,8 +195,11 @@ async function importFace(file) {
       'Ativo facial independente · ' + formatBytes(blob.size) + ' · ' +
       result.morphMeshCount + ' malhas com Morph Targets · ' +
       result.morphChannelCount + ' atribuições faciais. ' +
-      (isGlb ? 'GLB original importado diretamente; ' : 'FBX original extraído localmente; ') +
-      'cabeça, olhos e dentes preservados.';
+      (isGlb ? 'GLB original importado diretamente; ' : 'FBX original extraído e topologia compactada localmente; ') +
+      'cabeça, olhos e dentes preservados.' +
+      (!isGlb && Number.isFinite(metadata.vertexReductionPercent)
+        ? ' Redução de vértices: ' + metadata.vertexReductionPercent + '%.'
+        : '');
     $('avatarRemoveButton').disabled = false;
     setStatus((isGlb ? 'GLB facial importado' : 'Extração concluída') +
       ' · rosto independente pronto para o Chat.');

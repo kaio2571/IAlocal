@@ -298,7 +298,7 @@ if (document.body.dataset.page === 'chat') {
     try {
       settings = { ...DEFAULTS, ...(await AvatarStore.getSettings()) };
       const migration = await AvatarStore.migrateLegacySource(async (source, onProgress) => {
-        const { extractFaceFromHtml } = await import('./avatar-extractor.mjs?v=0.3.0');
+        const { extractFaceFromHtml } = await import('./avatar-extractor.mjs?v=0.3.2');
         return extractFaceFromHtml(source, onProgress);
       }, message => console.info('Avatar migration:', message));
       if (migration.migrated) console.info('Avatar legado convertido para GLB compacto.');

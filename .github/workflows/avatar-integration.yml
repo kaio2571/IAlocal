@@ -14,6 +14,7 @@ on:
       - "docs/floating-avatar-integration.md"
       - "THIRD_PARTY_NOTICES.md"
       - "tests/avatar-integration.test.cjs"
+      - "tests/avatar-geometry-optimizer.test.cjs"
       - "tests/avatar-storage.test.cjs"
       - "tests/live-speech.test.cjs"
       - ".github/workflows/avatar-integration.yml"
@@ -32,11 +33,14 @@ jobs:
       - name: Validate avatar module syntax
         run: |
           node --check assets/avatar/avatar-store.mjs
+          node --check assets/avatar/avatar-geometry-optimizer.mjs
           node --check assets/avatar/avatar-extractor.mjs
           node --check assets/avatar/avatar-renderer.mjs
           node --check assets/avatar/avatar-settings.mjs
           node --check assets/avatar/avatar-chat.mjs
           node --check assets/live-speech.js
+      - name: Validate Morph Target safe vertex indexing
+        run: node tests/avatar-geometry-optimizer.test.cjs
       - name: Validate compact face extraction and UI contract
         run: node tests/avatar-integration.test.cjs
       - name: Validate persistent facial GLB storage

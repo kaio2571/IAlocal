@@ -8,9 +8,10 @@ Substituir a integração anterior baseada em iframe pelo renderizador WebGL do 
 
 - O usuário importa o HTML V9 ou um GLB facial preconvertido em Configurações → Avatar facial. A importação de GLB evita repetir a extração do FBX de 37 MB.
 - O processo lê apenas o bloco fbx-payload e os mapas faciais incorporados. Não executa scripts do HTML importado.
+- Depois do FBXLoader, as malhas expandidas por canto de triângulo são reindexadas comparando posição, normal, UVs e todos os deltas Morph Target. Costuras UV e vértices com deformações diferentes não são fundidos; grupos de materiais permanecem válidos. No FBX V9, a cabeça tem 48.004 triângulos e 51 Morph Targets; a expansão intermediária para 144.012 cantos consumiria cerca de 84,05 MiB somente em deltas de posição float32. A reindexação evita essa expansão no GLB final.
 - O extrator mantém as malhas head_lod0_ORIGINAL, eyeLeft_ORIGINAL, eyeRight_ORIGINAL e teeth_ORIGINAL, além dos ancestrais estruturais indispensáveis.
 - Os mapas de pele, íris, dentes e tecido oral são convertidos em texturas compatíveis com o GLB.
-- O ativo facial pode ser extraído do HTML e exportado como GLB ou importado diretamente como GLB preconvertido; em ambos os casos, o armazenamento valida o contêiner e salva o ativo no IndexedDB local. Antes de descartar a chave legada `metahuman-v9`, o armazenamento valida o cabeçalho GLB 2.0, os chunks JSON/BIN, a presença das quatro malhas faciais e de Morph Targets. Uma migração inválida ou interrompida preserva o HTML original para nova tentativa.
+- O ativo facial pode ser extraído do HTML com topologia indexada (evitando a expansão de Morph Targets sobre cada canto de triângulo) e exportado como GLB ou importado diretamente como GLB preconvertido; em ambos os casos, o armazenamento valida o contêiner e salva o ativo no IndexedDB local. Antes de descartar a chave legada `metahuman-v9`, o armazenamento valida o cabeçalho GLB 2.0, os chunks JSON/BIN, a presença das quatro malhas faciais e de Morph Targets. Uma migração inválida ou interrompida preserva o HTML original para nova tentativa.
 - O Chat carrega somente o GLB compacto, nunca o laboratório ou os painéis de edição do HTML V9.
 
 ## Renderização e interação
@@ -43,6 +44,8 @@ Substituir a integração anterior baseada em iframe pelo renderizador WebGL do 
 ## Validação
 
 CI:
+- node --check assets/avatar/avatar-geometry-optimizer.mjs
+- node tests/avatar-geometry-optimizer.test.cjs
 - node --check assets/avatar/avatar-store.mjs
 - node --check assets/avatar/avatar-extractor.mjs
 - node --check assets/avatar/avatar-renderer.mjs
