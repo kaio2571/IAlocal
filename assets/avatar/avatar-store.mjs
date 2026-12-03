@@ -59,8 +59,6 @@ export const AvatarStore = Object.freeze({
   getMetadata() { return read(KEYS.meta); },
   async getSettings() { return (await read(KEYS.settings)) || {}; },
   saveSettings(settings) { return write(KEYS.settings, settings); },
-  getLegacySource() { return read(LEGACY_KEY); },
-  async removeLegacySource() { await remove([LEGACY_KEY]); },
   async migrateLegacySource(extractFace, onProgress = () => {}) {
     if (typeof extractFace !== 'function') throw new Error('avatar_migration_extractor_required');
     const existingModel = await read(KEYS.model);
