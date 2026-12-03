@@ -226,7 +226,7 @@ Cada resposta mantém uma declaração de cobertura: documentos consultados, pá
 - PDF e imagens exigem assinatura compatível com a extensão no intake e no upload retomável. PPTX usa o mesmo validador ZIP/XML limitado dos documentos Office.
 - Processos externos são iniciados sem shell, com stdin fechado, ambiente reduzido, timeout e diretório temporário privado. Nenhum dado é enviado à rede.
 - Poppler e Tesseract são dependências opcionais do sistema; sua ausência retorna erro explícito `attachment_processor_dependency_missing`. O instalador não instala pacotes do sistema automaticamente.
-- Em Arch Linux, instale conforme a disponibilidade da distribuição: `poppler` e `tesseract`, além dos dados de idioma português e inglês. Em Debian/Ubuntu, os pacotes correspondentes são `poppler-utils`, `tesseract-ocr`, `tesseract-ocr-por` e `tesseract-ocr-eng`.
+- Em Arch Linux, instale: `sudo pacman -S poppler tesseract tesseract-data-por tesseract-data-eng`. Em Debian/Ubuntu, os pacotes correspondentes são `poppler-utils`, `tesseract-ocr`, `tesseract-ocr-por` e `tesseract-ocr-eng`.
 - Arquivos acima de 16 MiB podem ser recebidos pelo transporte retomável, mas a extração é recusada explicitamente. Não há truncamento silencioso.
 
 ### Limitações declaradas
