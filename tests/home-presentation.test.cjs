@@ -33,6 +33,14 @@ assert.match(html, /id="installDetails"/);
 assert.match(html, /id="copyInstall"/);
 assert.match(html, /id="clearButton"/);
 assert.match(html, /assets\/home\.css\?v=home-presentation-v1/);
+const registryStart = app.indexOf("const LUCIDE_PATHS = {");
+const registryEnd = app.indexOf("const NAV_ICONS =", registryStart);
+assert.ok(registryStart >= 0 && registryEnd > registryStart, "shared Lucide registry must exist");
+const registry = new Function(app.slice(registryStart, registryEnd) + "; return LUCIDE_PATHS;")();
+for (const [,icon] of html.matchAll(/data-lucide="([^"]+)"/g)) {
+  assert.ok(registry[icon], "home page icon must exist in the shared Lucide registry: " + icon);
+}
+
 assert.doesNotMatch(html, /Áreas do inventário/);
 assert.doesNotMatch(html, /class="executor-list"/);
 assert.match(app, /home:\["Início","IA local\. Sob seu controle\."/);
