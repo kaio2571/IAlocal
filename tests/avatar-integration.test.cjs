@@ -99,7 +99,7 @@ assert.match(chatModule, /payload\.avatar_control = canControl/);
 assert.match(chatModule, /payload\.avatar_channels = poseChannels\.slice\(0, 128\)/);
 assert.ok(avatarState.includes("RESERVED_AGENT_CHANNELS"));
 assert.doesNotMatch(chatModule, /const RESERVED_AGENT_CHANNELS = new Set/);
-assert.match(chatModule, /Object\.keys\(clean\)\.length >= 16/);
+assert.ok(avatarState.includes("maxActive"));
 assert.match(chatModule, /anger:/);
 assert.match(chatModule, /queueAudioEnvelope/);
 assert.match(chatModule, /setGaze/);
