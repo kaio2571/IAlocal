@@ -61,6 +61,60 @@ _VOICE_RUNTIME_LOCK = threading.Lock()
 _ATTACHMENT_CONTEXT_SEMAPHORE = threading.BoundedSemaphore(value=1)
 _VOICE_RUNTIME_PROCESS: subprocess.Popen[Any] | None = None
 _VOICE_RUNTIME_MODEL_ID = ""
+
+
+_EMOJI_RANGES = (
+    (0x1F000, 0x1FAFF),  # Flags, pictographs, modifiers and supplemental emoji.
+    (0x2600, 0x27BF),    # Miscellaneous symbols and dingbats.
+    (0x2300, 0x23FF),    # Technical symbols with emoji presentation.
+    (0x2B00, 0x2BFF),    # Arrows and geometric emoji.
+    (0x2194, 0x21AA),
+    (0x25AA, 0x25FE),
+    (0x2934, 0x2935),
+)
+_EMOJI_SINGLETONS = frozenset({
+    0x00A9, 0x00AE, 0x203C, 0x2049, 0x2122, 0x2139,
+    0x24C2, 0x3030, 0x303D, 0x3297, 0x3299,
+})
+
+
+def _is_emoji_codepoint(codepoint: int) -> bool:
+    return codepoint in _EMOJI_SINGLETONS or any(
+        start <= codepoint <= end for start, end in _EMOJI_RANGES
+    )
+
+
+def normalize_speech_text(value: str) -> str:
+    """Remove pictographic emoji clusters before text reaches a local TTS engine."""
+    source = str(value or "")
+    source = re.sub(r"[#*0-9]\\ufe0f?\\u20e3", " ", source)
+    chars = list(source)
+    result: list[str] = []
+
+    def adjacent_emoji(index: int, step: int) -> bool:
+        index += step
+        while 0 <= index < len(chars):
+            point = ord(chars[index])
+            if point in {0x200D, 0xFE0E, 0xFE0F, 0x20E3} or 0x1F3FB <= point <= 0x1F3FF:
+                index += step
+                continue
+            return _is_emoji_codepoint(point)
+        return False
+
+    for index, char in enumerate(chars):
+        codepoint = ord(char)
+        if _is_emoji_codepoint(codepoint):
+            result.append(" ")
+            continue
+        if codepoint in {0xFE0F, 0x20E3} or 0xE0020 <= codepoint <= 0xE007F:
+            continue
+        if codepoint == 0x200D and (adjacent_emoji(index, -1) or adjacent_emoji(index, 1)):
+            continue
+        result.append(char)
+
+    cleaned = "".join(result)
+    cleaned = re.sub(r"\\s+([,.;:!?])", r"\\1", cleaned)
+    return re.sub(r"\\s+", " ", cleaned).strip()
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
 CLIENT_HEADER = "X-IAlocal-Client"
 CLIENT_VALUE = "web-v1"
@@ -3379,10 +3433,14 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
 
         if route == "/v1/speech":
-            text = payload.get("text")
+            raw_text = payload.get("text")
             voice_id = payload.get("voice_id", "pf_dora")
-            if not isinstance(text, str) or not text.strip() or len(text) > 6000:
+            if not isinstance(raw_text, str) or not raw_text.strip() or len(raw_text) > 6000:
                 self._json(400, {"error": "invalid_text"})
+                return
+            text = normalize_speech_text(raw_text)
+            if not text:
+                self._json(400, {"error": "invalid_speech_text"})
                 return
             if voice_id not in {"pf_dora", "pm_alex", "pm_santa"}:
                 self._json(400, {"error": "invalid_voice"})
