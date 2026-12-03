@@ -3,7 +3,7 @@
 **Data:** 2026-12-03  
 **Branch:** `integration/ia-roadmap-nine-workstreams-2026-12-03`  
 **Base:** `main` em `942d7d9e65808971411b707a1f239f6d34b08495`  
-**Estado:** PR #136 auditada; CI concluída e aguardando promoção/merge.
+**Estado:** registro técnico da consolidação proposta na PR #136; as evidências e limitações abaixo correspondem ao último HEAD validado.
 
 ## Objetivo e método
 
