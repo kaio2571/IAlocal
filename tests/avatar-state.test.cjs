@@ -28,6 +28,8 @@ async function main() {
 
   assert.equal(resolveAvatarFaceState("thinking", "idle"), "thinking");
   assert.equal(resolveAvatarFaceState("generating", "speaking"), "generating_and_speaking");
+  assert.equal(resolveAvatarFaceState("generating", "preparing"), "generating_and_preparing_speech");
+  assert.equal(resolveAvatarFaceState("thinking", "preparing"), "thinking_and_preparing_speech");
   assert.equal(resolveAvatarFaceState("idle", "speaking"), "speaking");
   assert.equal(resolveAvatarFaceState("generating", "error"), "error");
   assert.equal(resolveAvatarFaceState("idle", "idle"), "idle");
