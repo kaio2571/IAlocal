@@ -3,6 +3,7 @@ const DB_NAME = 'ialocal-avatar-v1';
 const STORE_NAME = 'assets';
 const LEGACY_KEY = 'metahuman-v9';
 const KEYS = Object.freeze({ model: 'face-glb-v1', meta: 'face-meta-v1', settings: 'avatar-settings-v1' });
+const MAX_GLB_BYTES = 80 * 1024 * 1024;
 
 export async function isValidGlbContainer(blob) {
   if (!(blob instanceof Blob) || blob.size < 32 || blob.size > MAX_GLB_BYTES) return false;
