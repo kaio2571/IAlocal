@@ -109,6 +109,55 @@ async function main() {
   assert.equal(fakeGeometry.boundingBoxComputed, true);
   assert.equal(fakeGeometry.boundingSphereComputed, true);
 
+  // Reproduce the FBXLoader head expansion scale: 48,004 triangles create
+  // 144,012 triangle-corner vertices; 51 dense morph arrays alone exceed 80 MiB.
+  const stressUniqueVertices = 24002;
+  const stressVertexCount = stressUniqueVertices * 6;
+  const stressPosition = new Float32Array(stressVertexCount * 3);
+  const stressNormal = new Float32Array(stressVertexCount * 3);
+  const stressUv = new Float32Array(stressVertexCount * 2);
+  for (let i = 0; i < stressVertexCount; i += 1) {
+    const sourceIndex = Math.floor(i / 6);
+    stressPosition.set([sourceIndex, sourceIndex * 0.001, 0], i * 3);
+    stressNormal.set([0, 0, 1], i * 3);
+    stressUv.set([sourceIndex / stressUniqueVertices, 0], i * 2);
+  }
+  const stressMorphs = Array.from({ length: 51 }, (_, targetIndex) => {
+    const array = new Float32Array(stressVertexCount * 3);
+    for (let i = 0; i < stressVertexCount; i += 1) {
+      const sourceIndex = Math.floor(i / 6);
+      array[i * 3] = (sourceIndex % 97) * (targetIndex + 1) * 1e-6;
+    }
+    return new FakeAttribute(array, 3);
+  });
+  const stressGeometry = {
+    attributes: {
+      position: new FakeAttribute(stressPosition, 3),
+      normal: new FakeAttribute(stressNormal, 3),
+      uv: new FakeAttribute(stressUv, 2)
+    },
+    morphAttributes: { position: stressMorphs },
+    groups: [{ start: 0, count: stressVertexCount, materialIndex: 0 }],
+    index: null,
+    getAttribute(name) { return this.attributes[name]; },
+    setAttribute(name, attribute) { this.attributes[name] = attribute; },
+    setIndex(indices) { this.index = indices; },
+    computeBoundingBox() {},
+    computeBoundingSphere() {}
+  };
+  const stressStats = compactMorphSafeGeometry(stressGeometry);
+  const expandedMorphBytes = stressVertexCount * 3 * Float32Array.BYTES_PER_ELEMENT * 51;
+  const compactedMorphBytes = stressUniqueVertices * 3 * Float32Array.BYTES_PER_ELEMENT * 51;
+  assert.equal(stressStats.before, 144012);
+  assert.equal(stressStats.after, stressUniqueVertices);
+  assert.equal(stressStats.assignments, 51);
+  assert.ok(expandedMorphBytes > 80 * 1024 * 1024, "unindexed head morph payload should exceed the previous GLB cap");
+  assert.ok(compactedMorphBytes < 20 * 1024 * 1024, "indexed head morph payload must fit comfortably below the previous cap");
+  assert.equal(stressGeometry.attributes.position.count, stressUniqueVertices);
+  assert.equal(stressGeometry.morphAttributes.position[50].count, stressUniqueVertices);
+  assert.equal(stressGeometry.index.length, stressVertexCount);
+  assert.equal(stressGeometry.groups[0].count, stressVertexCount);
+
   const noMorph = buildMorphSafeIndex({
     position: {
       count: 3,
