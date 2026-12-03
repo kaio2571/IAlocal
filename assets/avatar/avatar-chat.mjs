@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-import { AvatarStore } from './avatar-store.mjs';
+import { AvatarStore } from './avatar-store.mjs?v=0.3.0';
 
 if (document.body.dataset.page === 'chat') {
   const $ = id => document.getElementById(id);
@@ -17,6 +17,12 @@ if (document.body.dataset.page === 'chat') {
     enabled: true, followCursor: true, voiceSync: true, aiControl: true,
     scale: 1, gazeSensitivity: 1, mouthGain: 1.25, frameRate: 30
   });
+  const RESERVED_AGENT_CHANNELS = new Set([
+    'jawopen', 'mouthfunnel',
+    'eyelookoutleft', 'eyelookinright', 'eyelookinleft', 'eyelookoutright',
+    'eyelookupleft', 'eyelookupright', 'eyelookdownleft', 'eyelookdownright'
+  ]);
+
   const STATE_POSES = Object.freeze({
     thinking: { browDownLeft: 0.14, browDownRight: 0.14, eyeLookUpLeft: 0.16, eyeLookUpRight: 0.16 },
     generating: { browInnerUp: 0.12, eyeWideLeft: 0.08, eyeWideRight: 0.08 },
@@ -130,9 +136,11 @@ if (document.body.dataset.page === 'chat') {
     if (!pose || typeof pose !== 'object' || Array.isArray(pose)) return {};
     const clean = {};
     for (const [name, raw] of Object.entries(pose)) {
-      if (!knownChannels.has(name.toLowerCase().replace(/[^a-z0-9]/g, ''))) continue;
-      const value = Number(raw);
-      if (Number.isFinite(value)) clean[name] = clamp(value, 0, 1);
+      const normalized = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (!knownChannels.has(normalized) || RESERVED_AGENT_CHANNELS.has(normalized)) continue;
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
+      clean[normalized] = clamp(raw, 0, 1);
+      if (Object.keys(clean).length >= 16) break;
     }
     return clean;
   }
@@ -290,7 +298,7 @@ if (document.body.dataset.page === 'chat') {
     try {
       settings = { ...DEFAULTS, ...(await AvatarStore.getSettings()) };
       const migration = await AvatarStore.migrateLegacySource(async (source, onProgress) => {
-        const { extractFaceFromHtml } = await import('./avatar-extractor.mjs');
+        const { extractFaceFromHtml } = await import('./avatar-extractor.mjs?v=0.3.0');
         return extractFaceFromHtml(source, onProgress);
       }, message => console.info('Avatar migration:', message));
       if (migration.migrated) console.info('Avatar legado convertido para GLB compacto.');
@@ -303,7 +311,7 @@ if (document.body.dataset.page === 'chat') {
         }
         return;
       }
-      const { AvatarRenderer } = await import('./avatar-renderer.mjs');
+      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.3.0');
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.onStatus = message => console.debug(message);
       const loaded = await renderer.load(blob);
