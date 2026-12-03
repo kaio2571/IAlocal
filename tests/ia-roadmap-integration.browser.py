@@ -33,26 +33,33 @@ def assert_no_horizontal_overflow(page: Any, width: int) -> dict[str, int]:
     page.set_viewport_size({"width": width, "height": 900})
     metrics = page.evaluate(
         """() => {
-          const offenders = [...document.querySelectorAll("body *")].map(node => {
+          const offenders = [...document.querySelectorAll("html, body, body *")].map(node => {
             const rect = node.getBoundingClientRect();
             const style = getComputedStyle(node);
+            const scrollWidth = node.scrollWidth;
+            const clientWidth = node.clientWidth;
             return {
               tag: node.tagName.toLowerCase(),
               id: node.id,
               className: typeof node.className === "string" ? node.className.slice(0,120) : "",
+              left: Math.round(rect.left * 10) / 10,
               right: Math.round(rect.right * 10) / 10,
               width: Math.round(rect.width * 10) / 10,
-              scrollWidth: node.scrollWidth,
-              clientWidth: node.clientWidth,
+              scrollWidth,
+              clientWidth,
+              delta: scrollWidth - clientWidth,
               overflowX: style.overflowX,
               text: (node.innerText || "").trim().slice(0,80)
             };
-          }).filter(item => item.width > 0 && item.right > innerWidth + 1)
-            .sort((a,b) => b.right - a.right).slice(0,12);
+          }).filter(item => item.width > 0 && (
+              item.right > innerWidth + 1 || item.left < -1 || item.delta > 1
+            )).sort((a,b) => b.delta - a.delta || b.right - a.right).slice(0,24);
           return {viewport:innerWidth, document:document.documentElement.scrollWidth,
-                  body:document.body.scrollWidth, offenders};
+                  body:document.body.scrollWidth, rootClient:document.documentElement.clientWidth,
+                  bodyClient:document.body.clientWidth, offenders};
         }"""
     )
+
     assert metrics["document"] <= width and metrics["body"] <= width, (
         f"Horizontal overflow at {width}px: {metrics}"
     )
