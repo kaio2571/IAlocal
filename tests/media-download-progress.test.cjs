@@ -112,6 +112,20 @@ assert.match(app, /setupStoreDownloadOverlay\(\);/,
   "download overlay controller must be wired to the Store page");
 assert.match(css, /\.store-download-center\s*\{[^}]*inset-block-end:/s,
   "download center must stay at the bottom edge, respecting safe-area insets");
+assert.match(css, /rgba\(13,17,18,\.64\)/,
+  "expanded panel surface must remain translucent enough to reveal the defocused catalog");
+assert.match(css, /\.store-download-center\.is-expanded\s*\{[\s\S]*?backdrop-filter:blur\(32px\)/,
+  "expanded download panel must use the refined glass surface");
+assert.match(css, /\.store-download-content\s*\{[\s\S]*?display:grid;[\s\S]*?gap:15px/s,
+  "expanded panel content must use a consistent vertical spacing rhythm");
+assert.match(css, /\.store-download-center\.is-expanded \.store-download-content\s*\{[^}]*padding:22px 24px 22px/s,
+  "expanded panel must provide balanced inner padding");
+assert.match(css, /\.store-download-center\.is-expanded::before/,
+  "glass highlight must be clipped to the panel geometry");
+assert.match(css, /\.store-download-center \.media-download-job\s*\{[\s\S]*?border-radius:11px/,
+  "download job cards must match the panel's layered glass surface");
+assert.match(css, /\.store-download-center \.media-download-history\s*\{[\s\S]*?padding-top:13px/,
+  "history must be visually separated from the active download area");
 assert.match(css, /backdrop-filter:\s*blur\(22px\)/,
   "download center must use glassmorphism blur");
 assert.match(css, /@media\(prefers-reduced-transparency:reduce\)[\s\S]*?backdrop-filter:none/,
@@ -122,7 +136,7 @@ assert.match(css, /\.store-download-center\[hidden\]\s*\{display:none!important\
   "inactive download center must remain hidden");
 assert.match(css, /@media\(max-width:780px\)[\s\S]*?\.store-download-center\s*\{[\s\S]*?width:calc\(100vw - 28px\)/,
   "overlay must expand to a usable width on narrow viewports");
-assert.match(store, /app\.css\?v=download-content-height-v1/,
+assert.match(store, /app\.css\?v=download-panel-glass-v1\.1\.0/,
   "Store must request the updated stylesheet instead of a cached version");
 assert.match(store, /app\.js\?v=download-content-height-v1\.3\.0/,
   "Store must request the updated interaction script instead of a cached version");
