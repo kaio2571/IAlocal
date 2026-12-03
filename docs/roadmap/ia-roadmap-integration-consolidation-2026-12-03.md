@@ -47,9 +47,9 @@ A execução segue os princípios de inspeção antes da edição, snapshot/base
 
 ### 6. Identidade visual dos provedores — #79
 
-- O manifesto curado é preservado e ampliado para 28 ativos locais; os dois mapeamentos adicionais são LM Studio e Perplexity.
-- O loader usa correspondência explícita por chave de marca; aliases não são inferidos por semelhança.
-- O importador genérico de ZIP da branch original **não é portado nesta etapa**: precisa de limites de tamanho compactado/descompactado e por entrada, rejeição de path traversal, symlinks e arquivos duplicados, validação XML/SVG, hashes e revisão de proveniência. A coleção de logos não concede uma licença coletiva de redistribuição. A GPL-3.0 do projeto aplica-se ao código, não às marcas de terceiros.
+- O conjunto de 26 ativos locais que já existia na `main` permanece inalterado; o loader preserva correspondência explícita por chave de marca e aliases não são inferidos por semelhança.
+- LM Studio e Perplexity não são adicionados nesta integração: a coleção de origem não concede autorização coletiva de redistribuição, e não há licença individual dos titulares registrada para esses dois SVGs. A interface conserva o fallback textual/monograma até existir autorização verificável.
+- O importador genérico de ZIP da branch original **não é portado nesta etapa**: precisa de limites de tamanho compactado/descompactado e por entrada, rejeição de path traversal, symlinks e arquivos duplicados, validação XML/SVG, hashes e revisão de proveniência. A GPL-3.0 do projeto aplica-se ao código, não às marcas de terceiros.
 
 ### 7. Avatar de conversa — #135
 
@@ -83,8 +83,8 @@ As frentes #57 e parte da #79 são reutilização da base já existente, não no
 |---|---|---|
 | V0 — baseline e sobreposições | PRs de origem, commit base e capacidades já existentes identificados | **PASS** |
 | V1 — IA Roadmap static validator | 14 páginas first-party tocadas, no commit fixado do IA Roadmap | **PASS** — 14 páginas, 0 erros, 6 avisos herdados apenas de recursos externos na página Chat |
-| Python 3.10 | Unit/security tests do Agent e módulos novos | **PASS** — 390 testes |
-| Python 3.12 | Unit/security tests do Agent e módulos novos | **PASS** — 390 testes |
+| Python 3.10 | Unit/security tests do Agent + Adaptive Token Manager | **PASS** — 390 testes do Agent + 6 testes específicos do Adaptive Token Manager, ambos executados na workflow |
+| Python 3.12 | Unit/security tests do Agent + Adaptive Token Manager | **PASS** — 390 testes do Agent + 6 testes específicos do Adaptive Token Manager, ambos executados na workflow |
 | Node/browser contracts | Sintaxe JS e contrato de integração do Avatar | **PASS** |
 | V2 — Chat/composer | Smoke test Playwright Chromium real | **PASS** |
 | V2 — Agentes e Estúdio de Imagens | Chromium, navegação, viewport e fluxo UI → Agent mock → preview | **PASS** em 1440, 768, 390 e 320 px; fluxo de geração simulado, sem ComfyUI real |
@@ -100,12 +100,7 @@ Os seis avisos concentram-se em dependências CDN já presentes na main antes de
 
 ### Evidência CI desta consolidação
 
-HEAD de código validado: `a04e5ae7a81898222f3a716ac74156087f2a419b`.
-
-- **Agent tests:** [Python 3.10/3.12 — run 47103802697](https://github.com/kaio2571/IAlocal/actions/runs/47103802697), 390 testes por matriz, ambos PASS.
-- **IA Roadmap V1 + Chromium V2:** [run 47103802614](https://github.com/kaio2571/IAlocal/actions/runs/47103802614), PASS; 14 páginas, zero erros estáticos, Chat + Agentes + Estúdio de Imagens em Chromium.
-- **Avatar JS + contrato:** [run 47103802789](https://github.com/kaio2571/IAlocal/actions/runs/47103802789), PASS.
-- **Artefato de evidências:** [ia-roadmap-web-quality — run 47103802614](https://github.com/kaio2571/IAlocal/actions/runs/47103802614).
+A evidência de CI deve ser lida nos checks da [PR #136](https://github.com/kaio2571/IAlocal/pull/136/checks), sempre vinculada ao HEAD atual. A workflow de Agent executa 390 testes em `agent/tests` e, separadamente, 6 testes de `tests/test_adaptive_token_manager.py` para Python 3.10 e 3.12. O workflow web publica o relatório V1 e a evidência Chromium V2; o workflow do Avatar valida sintaxe e contrato. Não reutilizar resultados de commits anteriores como evidência do HEAD promovido.
 
 O browser test confirma UI e contrato HTTP local simulado; não confirma instalação real do ComfyUI, compatibilidade GPU, desempenho ou estabilidade em hardware. A integração de agentes continua como scaffold organizacional, não runtime autônomo.
 

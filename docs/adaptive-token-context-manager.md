@@ -1,6 +1,6 @@
 # Adaptive Token & Context Manager
 
-Status: implementation proposal in review. Local Ollama adapter only.
+Status: implemented na branch de consolidação do IAlocal; adaptador apenas para Ollama local. O workflow executa os testes específicos deste módulo em Python 3.10 e 3.12. Calibração de recursos no Zyphon permanece NOT_RUN.
 
 ## Behavior
 
@@ -17,4 +17,4 @@ The byte-based attachment estimator is not a model tokenizer. The current resour
 
 ## Verification
 
-Run `python -m unittest tests.test_adaptive_token_manager` from the repository root and the full CI suite. Hardware validation remains required on a supported local Ollama host.
+O CI executa `PYTHONPATH=. python -m unittest discover -s tests -p "test_adaptive_token_manager.py" -v` e a suíte completa do Agent em Python 3.10/3.12. Validação física permanece necessária antes de elevar limites de contexto ou declarar compatibilidade específica de hardware.
