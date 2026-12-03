@@ -65,12 +65,14 @@ assert.doesNotMatch(css, /body\.download-center-expanded \.sidebar/,
 assert.match(css, /\.store-download-toggle-open[^}]*|\.store-download-toggle-icon/s,
   "collapsed dock must expose a dedicated centered download icon");
 assert.match(store, /id="storeDownloadToggle"[^>]*aria-expanded="false"[^>]*aria-controls="storeDownloadContent"/,
+assert.doesNotMatch(store, /<section id="storeDownloadCenter"[^>]*\shidden\b/,
+  "the compact download dock must remain available when there are no active jobs");
   "download dock must expose an accessible expansion control");
 assert.match(store, /<\/main><\/div>\s*<section id="storeDownloadCenter"/,
   "download overlay must sit outside the blurred workspace");
 assert.match(app, /function setupStoreDownloadOverlay\(\)/,
   "download overlay interaction controller must be initialized");
-assert.match(app, /setupStoreDownloadOverlay\(\);,
+assert.match(app, /setupStoreDownloadOverlay\(\);/,
   "download overlay controller must be wired to the Store page");
 assert.match(css, /\.store-download-center\s*\{[^}]*inset-block-end:/s,
   "download center must stay at the bottom edge, respecting safe-area insets");
