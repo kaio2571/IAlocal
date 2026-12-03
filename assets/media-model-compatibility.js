@@ -91,7 +91,7 @@
     const host = hardware && typeof hardware === "object" ? hardware : {};
     const ramNeed = finitePositive(need.ramGb);
     const vramNeed = finitePositive(need.vramGb);
-    if (!host.detected || !ramNeed) {
+    if (!host.detected || !ramNeed || !finitePositive(host.totalRamGb)) {
       return {
         fit: "unknown", label: FIT_LABELS.unknown,
         memory: "RAM ~" + (ramNeed || "—") + " GB" + (vramNeed ? " · VRAM alvo ~" + vramNeed + " GB" : ""),
@@ -101,26 +101,43 @@
       };
     }
 
+    // Eligibility is based on installed physical capacity, not a transient free-memory
+    // snapshot. MemAvailable/VRAM-free can drop because the OS, desktop or the model
+    // itself is using memory; treating that as a hard incompatibility caused false reds.
     const ramReserve = Math.max(RAM_RESERVE_MIN_GIB, host.totalRamGb * RAM_RESERVE_RATIO);
-    const usableRam = Math.max(0, host.availableRamGb - ramReserve);
+    const usableRam = Math.max(0, host.totalRamGb - ramReserve);
+    const availableRamNow = Math.max(0, finitePositive(host.availableRamGb) - ramReserve);
     const ramComfort = usableRam >= ramNeed * 1.15;
     const ramMinimum = usableRam >= ramNeed;
+    const ramPressure = availableRamNow < ramNeed;
+
     const gpus = Array.isArray(host.gpus) ? host.gpus : [];
-    const bestGpu = gpus.slice().sort((a, b) => {
-      const av = Number.isFinite(Number(a.usableVramGb)) ? Math.max(0, Number(a.usableVramGb)) : Math.max(0, finitePositive(a.vramGb) * (1 - VRAM_RESERVE_RATIO));
-      const bv = Number.isFinite(Number(b.usableVramGb)) ? Math.max(0, Number(b.usableVramGb)) : Math.max(0, finitePositive(b.vramGb) * (1 - VRAM_RESERVE_RATIO));
-      return bv - av;
-    })[0] || null;
-    const gpuUsable = bestGpu
-      ? (Number.isFinite(Number(bestGpu.usableVramGb)) ? Math.max(0, Number(bestGpu.usableVramGb)) : Math.max(0, finitePositive(bestGpu.vramGb) * (1 - VRAM_RESERVE_RATIO)))
-      : 0;
-    const gpuComfort = vramNeed > 0 && gpuUsable >= vramNeed * 1.15;
-    const gpuMinimum = vramNeed > 0 && gpuUsable >= vramNeed;
+    const gpuCandidates = gpus.map(gpu => {
+      const total = finitePositive(gpu && gpu.vramGb);
+      const current = Number.isFinite(Number(gpu && gpu.usableVramGb))
+        ? Math.max(0, Number(gpu.usableVramGb))
+        : Math.max(0, total * (1 - VRAM_RESERVE_RATIO));
+      return {
+        name: String(gpu && gpu.name || "GPU não identificada"),
+        capacityUsableGb: Math.max(0, total * (1 - VRAM_RESERVE_RATIO)),
+        availableUsableGb: current,
+        availableKnown: Boolean(gpu && gpu.vramFreeKnown)
+      };
+    });
+    const bestCapacityGpu = gpuCandidates.slice().sort((a, b) => b.capacityUsableGb - a.capacityUsableGb)[0] || null;
+    const bestAvailableGpu = gpuCandidates.slice().sort((a, b) => b.availableUsableGb - a.availableUsableGb)[0] || null;
+    const gpuCapacity = bestCapacityGpu ? bestCapacityGpu.capacityUsableGb : 0;
+    const gpuAvailableNow = bestAvailableGpu ? bestAvailableGpu.availableUsableGb : 0;
+    const gpuComfort = vramNeed > 0 && gpuCapacity >= vramNeed * 1.15;
+    const gpuMinimum = vramNeed > 0 && gpuCapacity >= vramNeed;
+    const gpuPressure = Boolean(vramNeed > 0 && bestAvailableGpu && bestAvailableGpu.availableKnown
+      && gpuAvailableNow < vramNeed);
+
     const cpuFallback = need.cpuFallback === true;
     const backendUnverified = need.backendUnverified === true || need.amdBackendUnverified === true;
     let fit = "red";
     let executionMode = "unavailable";
-    let reason = "A RAM disponível não atende ao requisito estimado; execução local não recomendada.";
+    let reason = "A capacidade física de RAM, descontada a reserva do sistema, não atende ao requisito estimado.";
 
     if (!ramMinimum) {
       fit = "red";
@@ -128,27 +145,27 @@
       fit = ramComfort ? "green" : "yellow";
       executionMode = "CPU";
       reason = ramComfort
-        ? "Há margem estimada de RAM para execução em CPU; desempenho depende do processador."
-        : "A RAM atende com margem reduzida; execução em CPU pode ser lenta.";
+        ? "A capacidade física de RAM comporta a estimativa para execução em CPU; desempenho depende do processador."
+        : "A capacidade de RAM atende com margem reduzida; execução em CPU pode ser lenta.";
     } else if (gpuComfort && ramComfort && !backendUnverified) {
       fit = "green";
-      executionMode = "GPU";
-      reason = "RAM e VRAM disponíveis atendem à estimativa; backend ainda precisa ser confirmado pelo executor.";
+      executionMode = gpuPressure && cpuFallback ? "GPU + CPU/offload possível" : "GPU";
+      reason = "A capacidade física de RAM e VRAM comporta a estimativa. A disponibilidade instantânea de memória é acompanhada separadamente.";
     } else if (gpuMinimum && !backendUnverified) {
       fit = "yellow";
-      executionMode = "GPU";
-      reason = "A GPU atende ao mínimo estimado, mas há pouca margem para contexto, concorrência e runtime.";
+      executionMode = gpuPressure && cpuFallback ? "GPU + CPU/offload possível" : "GPU";
+      reason = "A capacidade física atende ao mínimo estimado, mas a margem é reduzida para contexto, concorrência e runtime.";
     } else if (cpuFallback) {
       fit = "yellow";
-      executionMode = bestGpu && gpuUsable > 0 ? "GPU + CPU/offload possível" : "CPU";
+      executionMode = bestCapacityGpu && gpuCapacity > 0 ? "GPU + CPU/offload possível" : "CPU";
       reason = backendUnverified
-        ? "Memória suficiente em estimativa, mas o backend indicado ainda não foi validado; CPU/offload pode ser necessário."
-        : "A RAM permite uma tentativa, mas GPU/VRAM não oferece margem suficiente; espere offload ou menor desempenho.";
+        ? "A capacidade de memória permite uma tentativa, mas o backend indicado ainda não foi validado; CPU/offload pode ser necessário."
+        : "A RAM física comporta a estimativa, mas a capacidade de VRAM é inferior ao alvo; a execução depende de CPU/offload e pode ser mais lenta.";
     } else {
       fit = "red";
       reason = backendUnverified
         ? "O backend necessário não foi validado e não há fallback de CPU declarado."
-        : "A VRAM disponível não atende ao requisito e o modelo não declara fallback de CPU.";
+        : "A capacidade física de VRAM não atende ao requisito e o modelo não declara fallback de CPU.";
     }
 
     if (Number.isFinite(Number(need.minCpuThreads)) && Number(need.minCpuThreads) > 0
@@ -158,14 +175,25 @@
       reason += " O número de threads disponíveis está abaixo da recomendação.";
     }
 
+    const pressureNotes = [];
+    if (ramPressure) pressureNotes.push("RAM livre no snapshot abaixo do alvo");
+    if (gpuPressure) pressureNotes.push("VRAM livre no snapshot abaixo do alvo");
+    if (pressureNotes.length) {
+      reason += " " + pressureNotes.join(" e ") + "; isso indica concorrência momentânea, não incompatibilidade da capacidade física instalada.";
+    }
+
     return {
       fit, label: FIT_LABELS[fit],
       memory: "RAM ~" + ramNeed + " GB" + (vramNeed ? " · VRAM alvo ~" + vramNeed + " GB" : ""),
       reason, confidence: "estimated", executionMode,
-      evidence: "Estimativa por requisitos declarados e snapshot de hardware; carregamento e inferência não testados.",
+      evidence: "Elegibilidade estimada pela capacidade física instalada, com pressão de memória instantânea reportada separadamente; carregamento e inferência não testados pelo catálogo.",
       usableRamGb: Number(usableRam.toFixed(2)),
-      selectedGpu: bestGpu ? bestGpu.name : "",
-      usableVramGb: Number(gpuUsable.toFixed(2))
+      availableRamNowGb: Number(availableRamNow.toFixed(2)),
+      usableVramGb: Number(gpuCapacity.toFixed(2)),
+      availableVramNowGb: Number(gpuAvailableNow.toFixed(2)),
+      selectedGpu: bestCapacityGpu ? bestCapacityGpu.name : (bestAvailableGpu ? bestAvailableGpu.name : ""),
+      capacityGpu: bestCapacityGpu ? bestCapacityGpu.name : "",
+      resourcePressure: { ram: ramPressure, vram: gpuPressure }
     };
   }
 
