@@ -107,6 +107,10 @@ def _extract_pptx(raw: bytes) -> tuple[str, dict[str, Any]]:
 
 
 def _tesseract(image_path: str) -> str:
+    languages = _run(["tesseract", "--list-langs"], timeout=10).decode("utf-8", "replace")
+    available = set(languages.splitlines()[1:])
+    if not {"por", "eng"}.issubset(available):
+        raise MediaExtractionError("attachment_ocr_language_missing")
     output = _run(["tesseract", image_path, "stdout", "-l", "por+eng", "--psm", "3", "--dpi", str(OCR_DPI)],
                   timeout=MAX_OCR_SECONDS)
     if len(output) > MAX_PAGE_TEXT_BYTES:
@@ -169,6 +173,7 @@ def _extract_pdf(raw: bytes) -> tuple[str, dict[str, Any]]:
             pages.pop()
         pages = pages[:page_count]
         rendered, ocr_pages = [], []
+        extracted_bytes = 0
         for page_number in range(1, page_count + 1):
             page_text = pages[page_number - 1] if page_number <= len(pages) else ""
             if len(page_text.strip()) < MIN_PAGE_TEXT_CHARS:
