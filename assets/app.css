@@ -269,7 +269,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-model-option.is-selected .chat-model-option-status{color:#e1e1e1}
 .chat-model-picker-empty{margin:0;padding:14px 8px;color:#8a8a8a;font-size:.68rem;text-align:center}
 .chat-model-picker-empty[hidden]{display:none}
-@media(max-width:720px){
+@media(max-width:1150px){
   .chat-composer-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
   .chat-composer-primary-tools{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}
   .chat-model-picker{min-width:0;width:100%}
