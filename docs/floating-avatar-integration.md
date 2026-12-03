@@ -28,9 +28,9 @@ Substituir a integração anterior baseada em iframe pelo renderizador WebGL do 
 - O renderizador usa esse envelope para modular jawOpen e mouthFunnel. Nenhum microfone é ativado, nenhum áudio é transmitido e não há inferência adicional por quadro.
 - O envelope de amplitude não equivale a sincronização fonética por visemas. Para articulação fonética precisa, o TTS precisaria fornecer alinhamento de fonemas ou visemas com timestamps.
 - O avatar acompanha os estados reais do stream do Agent (thinking, delta, metrics e error).
-- Com a opção "Permitir decisões faciais do Agent" ativada, o Chat envia avatar_control=true no pedido local. Depois de concluir a resposta textual, o Agent faz uma única classificação local e estruturada (JSON Schema) do tom comunicativo da própria resposta, considerando também o último pedido como contexto. O Agent emite avatar_emotion com neutral, joy, sadness, surprise ou curiosity. Erros de classificação não afetam a resposta principal e retornam ao estado neutro.
+- Com a opção "Permitir decisões faciais do Agent" ativada, o Chat envia `avatar_control=true` e a lista limitada de Morph Targets efetivamente lidos do GLB no pedido local. Depois de concluir a resposta textual, o Agent gera uma única pose estruturada (JSON Schema), com no máximo 16 pesos de 0 a 1 e somente para os canais autorizados. O Agent emite `avatar_pose` com os pesos diretos; o Chat e o renderizador validam novamente os nomes e valores antes de aplicar. Canais de mandíbula/funnel e direção do olhar ficam reservados à sincronização de áudio e ao cursor. Erros de geração não afetam a resposta principal e mantêm o avatar neutro.
 - A classificação é opcional, limitada a uma chamada local por resposta, com temperatura zero e orçamento pequeno de saída; nunca é executada por quadro. O prompt não tenta inferir estado psicológico, saúde ou emoções do usuário.
-- O bridge também aceita poses explícitas avatar_pose, com canais validados contra os Morph Targets existentes. O renderizador apenas executa as poses recebidas.
+- O contrato `avatar_pose` agora é produzido pelo próprio Agent a partir dos canais reais do GLB, e é validado em duas fronteiras: lista permitida no Agent e Morph Targets carregados no Chat. O renderizador apenas executa as poses aceitas.
 
 ## Segurança e privacidade
 
