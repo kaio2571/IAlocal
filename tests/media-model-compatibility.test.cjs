@@ -182,7 +182,7 @@ assert.equal(compatibility.evaluateModelFit({vramGb:16,ramGb:22,cpuFallback:fals
 // Regression: DeepSeek-R1 8B fits the user's 15 GiB RAM / 8 GiB RX 5700 XT
 // capacity profile even when the current snapshot reports the model/GPU as occupied.
 const modelCatalogStart = app.indexOf("const MODEL_STORE_CATALOG=[");
-const modelCatalogEnd = app.indexOf("\\n];", modelCatalogStart);
+const modelCatalogEnd = app.indexOf("\n];", modelCatalogStart);
 assert.ok(modelCatalogStart >= 0 && modelCatalogEnd > modelCatalogStart, "Ollama model store catalog must exist");
 const modelCatalog = new Function(
   app.slice(modelCatalogStart, modelCatalogEnd + 3).replace("const MODEL_STORE_CATALOG=", "return ")
