@@ -3092,6 +3092,7 @@ function setupChat(){
             ollama_stream_incomplete:"A conexão terminou antes do Ollama confirmar a conclusão.",
             ollama_response_too_large:"A resposta excedeu o limite de segurança do IAlocal.",
             file_generation_failed:"O agente não conseguiu montar os arquivos.",
+            invalid_avatar_control:"A configuração de controle facial do avatar é inválida.",
             chat_failed:"O Agent encontrou uma falha interna durante o processamento"+(event.detail?" ("+String(event.detail)+")":"")+". O texto foi mantido para nova tentativa. Consulte o log local do IAlocal Agent.",
             attachment_context_budget_exceeded:"Os anexos inteiros excedem o orçamento conservador de contexto. Nenhum conteúdo foi cortado; divida os arquivos ou envie somente os trechos necessários.",
             attachment_processing_busy:"O processamento de anexos já está ocupado por outra conversa. Tente enviar novamente em instantes.",
