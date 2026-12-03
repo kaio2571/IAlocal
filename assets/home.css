@@ -355,3 +355,9 @@ body[data-page="home"]{
   .home-process-card:hover,.home-button:hover,.home-scan-button:hover{transform:none}
   .home-visual-halo{filter:none}
 }
+
+.home-button:focus-visible,.home-process-card>a:focus-visible,.home-quick-link:focus-visible,.home-text-link:focus-visible,.home-scan-button:focus-visible{
+  outline:2px solid #c7e2e8;
+  outline-offset:4px;
+}
+.home-button-secondary span[data-lucide] svg{transform:rotate(180deg)}
