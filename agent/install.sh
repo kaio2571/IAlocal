@@ -205,7 +205,7 @@ python3 -c 'import ast,re,sys; source=open(sys.argv[1],encoding="utf-8").read();
 chmod 0644 "$TMP_AGENT"
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/dependency_manager.py" -o "$STAGING_DIR/dependency_manager.py"
 python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$STAGING_DIR/dependency_manager.py"
-for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py media_model_manager.py voice_install_manager.py voice_runtime_server.py voice_piper_optimizer.py universal_model_catalog.py self_update.py settings_store.py attachment_store.py attachment_processor.py attachment_uploads.py attachment_intelligence.py attachment_document_processors.py attachment_media_processors.py; do
+for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py media_model_manager.py voice_install_manager.py voice_runtime_server.py voice_piper_optimizer.py universal_model_catalog.py self_update.py settings_store.py attachment_store.py attachment_processor.py attachment_uploads.py attachment_intelligence.py attachment_document_processors.py attachment_media_processors.py adaptive_token_manager.py image_generation.py image_model_bridge.py; do
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$module" -o "$STAGING_DIR/$module"
   python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$STAGING_DIR/$module"
 done
@@ -296,6 +296,25 @@ systemctl --user is-active --quiet ialocal-agent.service || {
   journalctl --user -u ialocal-agent.service -n 40 --no-pager || true
   fail "O IAlocal Agent não iniciou."
 }
+
+# Confirm the real HTTP contract after systemd reports the process active.
+# Use the same Origin/client headers as the web UI and bypass configured proxies.
+AGENT_HEALTH_URL="http://127.0.0.1:47653/health"
+AGENT_HEALTH_ORIGIN="https://kaio2571.github.io"
+AGENT_HEALTH_OK=0
+for attempt in 1 2 3 4 5; do
+  if curl --noproxy '*' --fail --silent --show-error --max-time 1 -H "Origin: $AGENT_HEALTH_ORIGIN" -H 'X-IAlocal-Client: web-v1' "$AGENT_HEALTH_URL" >/dev/null 2>&1; then
+    AGENT_HEALTH_OK=1
+    break
+  fi
+  sleep 1
+done
+if [[ "$AGENT_HEALTH_OK" != "1" ]]; then
+  systemctl --user status ialocal-agent.service --no-pager || true
+  journalctl --user -u ialocal-agent.service -n 40 --no-pager || true
+  fail "O IAlocal Agent iniciou, mas o endpoint HTTP de saúde não respondeu."
+fi
+
 
 printf '\n[OK] IAlocal preparado.\n'
 printf 'Ollama: %s\n' "$OLLAMA_BIN"

@@ -496,7 +496,9 @@ class OllamaChatTests(unittest.TestCase):
 
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
-        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat_files("qwen3.5:9b", [
                 {"role": "user", "content": "me gere uma calculadora"}
             ])
@@ -505,7 +507,7 @@ class OllamaChatTests(unittest.TestCase):
         sent = json.loads(request.data.decode("utf-8"))
         self.assertEqual(sent["format"], agent.FILE_OUTPUT_SCHEMA)
         self.assertEqual(sent["options"]["temperature"], 0.1)
-        self.assertEqual(sent["options"]["num_predict"], -1)
+        self.assertEqual(sent["options"]["num_predict"], 4096)
         self.assertEqual(sent["options"]["num_ctx"], 8192)
         self.assertEqual(opener.open.call_args.kwargs["timeout"], 90)
         self.assertEqual(result["file_count"], 2)
@@ -566,6 +568,7 @@ class OllamaChatTests(unittest.TestCase):
         opener.open.return_value = FakeResponse()
         chunks = []
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat("qwen3.5:9b", [
                 {"role": "user", "content": "Olá"},
@@ -788,6 +791,42 @@ class LocalExecutionTests(unittest.TestCase):
 
 
 class HttpSecurityTests(unittest.TestCase):
+    def test_image_generation_status_route_uses_local_manager(self):
+        expected = {"available": True, "backend": "ComfyUI"}
+        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
+            manager_class.return_value.status.return_value = expected
+            status, _, body = self.request("GET", "/v1/images/status", {
+                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+
+    def test_image_generation_route_enqueues_local_job(self):
+        expected = {"backend": "ComfyUI", "prompt_id": "a" * 32, "status": "queued"}
+        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
+            manager_class.return_value.generate.return_value = expected
+            status, _, body = self.request("POST", "/v1/images/generate", {
+                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"prompt": "a landscape", "checkpoint": "sd15.safetensors"})
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body), expected)
+        manager_class.return_value.generate.assert_called_once_with({
+            "prompt": "a landscape", "checkpoint": "sd15.safetensors"
+        })
+
+    def test_image_view_route_streams_binary_image_with_content_type(self):
+        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
+            manager_class.return_value.view_image.return_value = (b"png-data", "image/png")
+            status, headers, body = self.request("GET", "/v1/images/view?filename=IAlocal_00001_.png", {
+                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type"), "image/png")
+        self.assertEqual(body, b"png-data")
+
     @classmethod
     def setUpClass(cls):
         cls.server = ThreadingHTTPServer((agent.HOST, 0), agent.AgentHandler)
@@ -1945,6 +1984,7 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         opener.open.return_value = FakeResponse()
         chunks = []
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat(
                 "qwen3.5:9b", [{"role": "user", "content": "test"}], think=True,
@@ -2085,6 +2125,10 @@ class ModelProvenanceTests(unittest.TestCase):
                 }])
             self.assertTrue(models[0]["managed_by_ialocal"])
             self.assertEqual(models[0]["origin_label"], "Baixado pelo IAlocal")
+
+
+
+
 
 
 if __name__ == "__main__":

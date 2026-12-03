@@ -1,0 +1,26 @@
+name: Floating avatar integration checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "assets/avatar/**"
+      - "pages/chat.html"
+      - "tests/avatar-integration.test.cjs"
+      - ".github/workflows/avatar-integration.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  browser-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate avatar integration JavaScript
+        run: node --check assets/avatar/avatar-integration.js
+      - name: Validate avatar contract
+        run: node tests/avatar-integration.test.cjs

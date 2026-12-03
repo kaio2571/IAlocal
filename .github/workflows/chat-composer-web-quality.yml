@@ -1,10 +1,15 @@
-name: Chat composer web quality
+name: IAlocal web quality · IA Roadmap V1–V2
 
 on:
   push:
     branches: [main]
     paths:
-      - "pages/chat.html"
+      - "index.html"
+      - "pages/**/*.html"
+      - "assets/avatar/**"
+      - "assets/image-studio.js"
+      - "tests/ia-roadmap-integration.browser.py"
+      - "docs/roadmap/ia-roadmap-integration-consolidation-2026-12-03.md"
       - "assets/app.css"
       - "assets/app.js"
       - "tests/chat-ui.test.cjs"
@@ -14,7 +19,12 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "pages/chat.html"
+      - "index.html"
+      - "pages/**/*.html"
+      - "assets/avatar/**"
+      - "assets/image-studio.js"
+      - "tests/ia-roadmap-integration.browser.py"
+      - "docs/roadmap/ia-roadmap-integration-consolidation-2026-12-03.md"
       - "assets/app.css"
       - "assets/app.js"
       - "tests/chat-ui.test.cjs"
@@ -44,13 +54,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run canonical IA Roadmap static gate (V1)
+      - name: Run canonical IA Roadmap static gate (V1) for all changed first-party pages
         run: |
           mkdir -p artifacts
-          python .ia-roadmap/experiments/prototypes/web_site_validator.py \
-            --root . \
-            --json artifacts/chat-web-static-validation.json \
-            pages/chat.html
+          python .ia-roadmap/experiments/prototypes/web_site_validator.py --root . --json artifacts/ia-roadmap-web-static-validation.json index.html pages/chat.html pages/executors.html pages/hardware.html pages/library.html pages/model.html pages/models.html pages/overview.html pages/setup.html pages/software.html pages/storage.html pages/store.html pages/agents.html pages/image-studio.html
 
       - name: Install pinned Playwright and Chromium
         run: |
@@ -59,12 +66,14 @@ jobs:
 
       - name: Run real Chromium composer smoke tests (V2)
         run: python tests/chat-composer.browser.py
+      - name: Run Chromium smoke tests for Agents and Image Studio (V2)
+        run: python tests/ia-roadmap-integration.browser.py
 
       - name: Upload static and browser evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: chat-composer-web-quality
+          name: ia-roadmap-web-quality
           path: artifacts/
           if-no-files-found: warn
           retention-days: 14

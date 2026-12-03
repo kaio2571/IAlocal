@@ -166,6 +166,18 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   footer{display:block}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important}}
+/* IA Roadmap V2: keep long dynamic workspace headings inside narrow viewports. */
+@media(max-width:560px){
+  body[data-page="agents"] .page-head>div{min-width:0;max-width:100%}
+  body[data-page="agents"] #pageHeading{
+    width:100%;
+    max-width:100%;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    font-size:clamp(1.55rem,7vw,2rem);
+    line-height:1.1;
+  }
+}
 
 /* Local chat */
 .chat-panel{display:flex;flex-direction:column;min-height:580px;border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:visible}

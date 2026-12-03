@@ -20,6 +20,13 @@ from pathlib import Path
 from typing import Any
 
 LAYOUT = (
+    "Agents/Registry",
+    "Agents/Profiles",
+    "Agents/Instances",
+    "Agents/Memory",
+    "Agents/Tools",
+    "Agents/Workflows",
+    "Agents/Logs",
     "Backups",
     "Caches/HuggingFace",
     "Caches/PyTorch",
@@ -138,6 +145,12 @@ def create_layout(root: Path) -> list[Path]:
     if not readme.exists():
         readme.write_text(
             "IAlocal AI workspace\n"
+            "Agents/Registry/: indexes and versioned metadata for locally managed specialized agents.\n"
+            "Agents/Profiles/: agent configuration profiles; model weights remain owned by their executor.\n"
+            "Agents/Instances/: runtime instance state and execution metadata.\n"
+            "Agents/Memory/: agent-scoped memory, isolated from shared application data.\n"
+            "Agents/Tools/ and Agents/Workflows/: definitions for reviewed tools and reusable workflows.\n"
+            "Agents/Logs/: local agent execution records; never store credentials or secrets.\n"
             "Providers/: provider/family/model metadata; model weights are not stored here.\n"
             "Models/Installers/: installer definitions and installation tooling; no model weights.\n"
             "Models/Downloads/TTS/ and Models/Downloads/Image/: separate staging areas for media model downloads.\n"

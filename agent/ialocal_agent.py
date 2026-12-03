@@ -46,6 +46,10 @@ import attachment_store
 import attachment_processor
 import attachment_uploads
 import attachment_intelligence
+import adaptive_token_manager
+import urllib.parse
+import image_generation
+import image_model_bridge
 
 VERSION = "0.26.1"
 HOST = "127.0.0.1"
@@ -802,10 +806,20 @@ def ollama_chat(
         if not isinstance(format_schema, dict):
             raise ValueError("invalid_format_schema")
         request_body["format"] = format_schema
-    if options is not None:
-        if not isinstance(options, dict):
-            raise ValueError("invalid_options")
-        request_body["options"] = options
+    if options is not None and not isinstance(options, dict):
+        raise ValueError("invalid_options")
+    # Normal chat uses an explicit bounded context/output budget.
+    if options is None:
+        options = adaptive_token_manager.build_generation_options(
+            context_tokens=ollama_attachment_context_window(model),
+        )
+    else:
+        options = adaptive_token_manager.build_generation_options(
+            context_tokens=options.get("num_ctx"),
+            output_tokens=options.get("num_predict"),
+            overrides=options,
+        )
+    request_body["options"] = options
     body = json.dumps(request_body, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         "http://127.0.0.1:11434/api/chat",
@@ -1046,7 +1060,11 @@ def ollama_chat_files(
         model,
         normalized_messages,
         format_schema=FILE_OUTPUT_SCHEMA,
-        options={"temperature": 0.1, "num_ctx": 8192, "num_predict": -1},
+        options=adaptive_token_manager.build_generation_options(
+            context_tokens=ollama_attachment_context_window(model),
+            output_tokens=4096,
+            overrides={"temperature": 0.1},
+        ),
         timeout=90,
         think=think,
         on_chunk=observe_generation if on_progress is not None else None,
@@ -2593,6 +2611,24 @@ class AgentHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type, X-IAlocal-Chunk-SHA256")
             self.send_header("Access-Control-Max-Age", "600")
 
+    def _binary(self, status: int, body: bytes, content_type: str, cors: bool = True) -> None:
+        if not isinstance(body, bytes) or len(body) > image_generation.MAX_RESPONSE_BYTES:
+            self._json(502, {"error": "invalid_image_response"})
+            return
+        media_type = content_type.split(";", 1)[0].strip().lower()
+        if media_type not in {"image/png", "image/jpeg", "image/webp"}:
+            self._json(502, {"error": "unsupported_image_content_type"})
+            return
+        self.send_response(status)
+        self.send_header("Content-Type", media_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if cors:
+            self._cors_headers()
+        self.end_headers()
+        self.wfile.write(body)
+
     def _json(self, status: int, payload: dict[str, Any], cors: bool = True) -> None:
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         self.send_response(status)
@@ -2675,6 +2711,44 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, collect_hardware_snapshot())
             except Exception as exc:
                 self._json(500, {"error": "hardware_snapshot_failed", "message": type(exc).__name__})
+        elif route == "/v1/images/status":
+            try:
+                self._json(200, image_generation.ImageGenerationManager().status())
+            except ValueError:
+                self._json(503, {"available": False, "error": "invalid_comfyui_url"})
+        elif route == "/v1/images/models":
+            try:
+                self._json(200, image_generation.ImageGenerationManager().models())
+            except ValueError:
+                self._json(503, {"error": "invalid_comfyui_url"})
+            except RuntimeError as exc:
+                self._json(503, {"error": str(exc)})
+        elif route == "/v1/images/library":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, image_model_bridge.ImageModelBridge(ai_root).list_models())
+            except Exception as exc:
+                self._json(500, {"error": "image_model_library_failed", "message": type(exc).__name__})
+        elif route.startswith("/v1/images/history/"):
+            prompt_id = route.rsplit("/", 1)[-1]
+            try:
+                self._json(200, image_generation.ImageGenerationManager().history(prompt_id))
+            except ValueError:
+                self._json(400, {"error": "invalid_image_prompt_id"})
+            except RuntimeError as exc:
+                self._json(503, {"error": str(exc)})
+        elif route == "/v1/images/view":
+            try:
+                query = urllib.parse.parse_qs(urlparse(self.path).query, keep_blank_values=True)
+                filename = query.get("filename", [""])[0]
+                subfolder = query.get("subfolder", [""])[0]
+                image_type = query.get("type", ["output"])[0]
+                body, content_type = image_generation.ImageGenerationManager().view_image(filename, subfolder, image_type)
+                self._binary(200, body, content_type)
+            except ValueError:
+                self._json(400, {"error": "invalid_image_reference"})
+            except RuntimeError as exc:
+                self._json(503, {"error": str(exc)})
         elif route == "/v1/inventory":
             try:
                 self._json(200, collect_inventory())
@@ -2736,9 +2810,11 @@ class AgentHandler(BaseHTTPRequestHandler):
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                 downloader = media_model_manager.MediaDownloadManager(ai_root, Path(__file__).resolve().parent)
-                downloader.list()  # Reconcile completed downloads and start any eligible preparation job.
+                downloads = downloader.list()  # Reconcile completed downloads and start eligible preparation jobs.
                 installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
-                self._json(200, installer.installed())
+                inventory = installer.installed()
+                inventory["jobs"] = downloads.get("jobs", [])
+                self._json(200, inventory)
             except Exception as exc:
                 self._json(500, {"error": "voice_inventory_failed", "message": type(exc).__name__})
         elif route == "/v1/voice/status":
@@ -2825,7 +2901,7 @@ class AgentHandler(BaseHTTPRequestHandler):
         upload_chunk_match = re.fullmatch(r"/v1/chat/uploads/([0-9a-f]{32})/chunks/([0-9]+)", route)
         upload_action_match = re.fullmatch(r"/v1/chat/uploads/([0-9a-f]{32})/(complete|cancel)", route)
         upload_json_route = route == "/v1/chat/uploads/init" or upload_action_match is not None
-        allowed_routes = {"/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/voice/activate", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/chat/attachments/ingest", "/v1/chat/attachments/delete", "/v1/chat/uploads/init", "/v1/speech", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}
+        allowed_routes = {"/v1/images/activate", "/v1/images/generate", "/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/voice/activate", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/chat/attachments/ingest", "/v1/chat/attachments/delete", "/v1/chat/uploads/init", "/v1/speech", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}
         if route not in allowed_routes and upload_chunk_match is None and upload_action_match is None:
             self._json(405, {"error": "method_not_allowed"})
             return
@@ -2865,7 +2941,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route == "/v1/models/uninstall" else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/models/uninstall"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -3030,6 +3106,31 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(409, {"error": str(exc)})
             except Exception as exc:
                 self._json(503, {"error": "update_schedule_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/images/activate":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                result = image_model_bridge.ImageModelBridge(ai_root).activate(payload.get("model_id"))
+                self._json(200, result)
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+            except FileNotFoundError:
+                self._json(404, {"error": "image_model_not_registered"})
+            except FileExistsError:
+                self._json(409, {"error": "image_model_activation_conflict"})
+            except OSError as exc:
+                self._json(500, {"error": "image_model_activation_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/images/generate":
+            try:
+                result = image_generation.ImageGenerationManager().generate(payload)
+                self._json(202, result)
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+            except RuntimeError as exc:
+                self._json(503, {"error": str(exc)})
             return
 
         if route == "/v1/models/media/download":

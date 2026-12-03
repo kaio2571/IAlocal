@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Chromium V2 smoke tests for the new Agents and Image Studio pages.
+
+The Image Studio uses a deterministic mock of the local Agent HTTP boundary.
+This proves browser/UI wiring, not a real ComfyUI installation or GPU backend.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+VIEWPORTS = (1440, 768, 390, 320)
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8S8AAAAASUVORK5CYII="
+)
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, _format: str, *_args: Any) -> None:
+        return
+
+
+def assert_no_horizontal_overflow(page: Any, width: int) -> dict[str, int]:
+    page.set_viewport_size({"width": width, "height": 900})
+    metrics = page.evaluate(
+        """() => {
+          const offenders = [...document.querySelectorAll("html, body, body *")].map(node => {
+            const rect = node.getBoundingClientRect();
+            const style = getComputedStyle(node);
+            const scrollWidth = node.scrollWidth;
+            const clientWidth = node.clientWidth;
+            return {
+              tag: node.tagName.toLowerCase(),
+              id: node.id,
+              className: typeof node.className === "string" ? node.className.slice(0,120) : "",
+              left: Math.round(rect.left * 10) / 10,
+              right: Math.round(rect.right * 10) / 10,
+              width: Math.round(rect.width * 10) / 10,
+              scrollWidth,
+              clientWidth,
+              delta: scrollWidth - clientWidth,
+              overflowX: style.overflowX,
+              text: (node.innerText || "").trim().slice(0,80)
+            };
+          }).filter(item => item.width > 0 && (
+              item.right > innerWidth + 1 || item.left < -1 || item.delta > 1
+            )).sort((a,b) => b.delta - a.delta || b.right - a.right).slice(0,24);
+          return {viewport:innerWidth, document:document.documentElement.scrollWidth,
+                  body:document.body.scrollWidth, rootClient:document.documentElement.clientWidth,
+                  bodyClient:document.body.clientWidth, offenders};
+        }"""
+    )
+
+    assert metrics["document"] <= width and metrics["body"] <= width, (
+        f"Horizontal overflow at {width}px: {metrics}"
+    )
+    return metrics
+
+
+def main() -> int:
+    (ROOT / "artifacts").mkdir(exist_ok=True)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(ROOT)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    origin = f"http://127.0.0.1:{server.server_address[1]}"
+    calls: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    def agent_mock(route: Any) -> None:
+        request = route.request
+        url = urlsplit(request.url)
+        method = request.method.upper()
+        cors = {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, X-IAlocal-Client",
+            "Access-Control-Max-Age": "600",
+        }
+        if method == "OPTIONS":
+            route.fulfill(status=204, headers=cors, body="")
+            return
+        calls.append({"method": method, "path": url.path})
+        payload: Any
+        if method == "GET" and url.path == "/v1/images/status":
+            payload = {"available": True, "backend": "ComfyUI"}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/images/models":
+            payload = {"backend": "ComfyUI", "checkpoints": ["sd15.safetensors"]}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/images/library":
+            payload = {"models": [], "requires_comfyui_restart": True}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "POST" and url.path == "/v1/images/generate":
+            body = request.post_data_json
+            assert body["prompt"] == "A quiet mountain lake"
+            assert body["checkpoint"] == "sd15.safetensors", body
+            assert body["model_type"] == "checkpoint", body
+            payload = {"backend": "ComfyUI", "prompt_id": "a" * 32, "status": "queued", "seed": 42}
+            route.fulfill(status=202, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/images/history/" + "a" * 32:
+            payload = {
+                "prompt_id": "a" * 32,
+                "status": "completed",
+                "images": [{"filename": "IAlocal_00001_.png", "subfolder": "", "type": "output"}],
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/images/view":
+            route.fulfill(status=200, headers={**cors, "Content-Type": "image/png"}, body=PNG)
+        else:
+            route.fulfill(status=404, headers={**cors, "Content-Type": "application/json"}, body='{"error":"not_found"}')
+
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            context = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+            page = context.new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
+
+            response = page.goto(f"{origin}/pages/agents.html", wait_until="networkidle", timeout=30000)
+            assert response and response.status == 200, "Agents page failed to load"
+            assert page.locator("h1#pageHeading").inner_text() == "Agentes especializados"
+            assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
+            assert page.get_by_text("A criação, edição, execução e sincronização de perfis ainda não estão habilitadas", exact=False).count() == 1
+            agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
+
+            page.route("http://127.0.0.1:47653/**", agent_mock)
+            response = page.goto(f"{origin}/pages/image-studio.html", wait_until="networkidle", timeout=30000)
+            assert response and response.status == 200, "Image Studio page failed to load"
+            page.locator("#imageBackendStatus").wait_for(state="visible")
+            assert "ComfyUI conectado" in page.locator("#imageBackendStatus").inner_text()
+            assert not page.locator("#imageGenerate").is_disabled()
+            studio_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            page.locator("#imagePrompt").fill("A quiet mountain lake")
+            page.locator("#imageSeed").fill("42")
+            page.locator("#imageGenerate").click()
+            page.wait_for_function(
+                "() => { const img=document.querySelector('#imagePreview img'); return !!img && img.complete && img.naturalWidth > 0; }",
+                timeout=12000,
+            )
+            assert "Imagem gerada com sucesso" in page.locator("#imageJobStatus").inner_text()
+            assert any(item["path"] == "/v1/images/generate" for item in calls)
+            assert any(item["path"] == "/v1/images/history/" + "a" * 32 for item in calls)
+            assert any(item["path"] == "/v1/images/view" for item in calls)
+            page.screenshot(path=str(ROOT / "artifacts" / "image-studio-completed.png"), full_page=True, animations="disabled")
+            assert not errors, f"Browser runtime errors: {errors}"
+
+            report = {
+                "result": "PASS",
+                "browser": "Chromium",
+                "agents_viewports": VIEWPORTS,
+                "image_studio_viewports": VIEWPORTS,
+                "image_studio_backend": "mocked local Agent HTTP contract",
+                "generation_flow": "PASS",
+                "calls": calls,
+                "page_errors": errors,
+            }
+            (ROOT / "artifacts" / "ia-roadmap-integration-browser.json").write_text(
+                json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -22,6 +22,9 @@ assert.equal(installerVersion, agentVersion, "installer and agent versions must 
 assert.ok(installerSource.includes('IALOCAL_AI_ROOT'));
 assert.ok(installerSource.includes('Executors/Ollama/models'));
 assert.ok(installerSource.includes('Providers'));
+for (const module of ["adaptive_token_manager.py", "image_generation.py", "image_model_bridge.py"]) {
+  assert.ok(installerSource.includes(module), "installer must stage imported module: " + module);
+}
 assert.ok(installerSource.includes('model_organization.py'));
 assert.ok(installerSource.includes('--seed-ollama'));
 assert.ok(agentSource.includes('import model_organization'));
@@ -174,8 +177,9 @@ assert.ok(!appSource.includes("A geração excedeu o limite de dez minutos"));
 assert.ok(appSource.includes("O modelo está elaborando sua resposta…"));
 assert.ok(appSource.includes("Ollama está gerando os arquivos solicitados…"));
 assert.ok(appSource.includes("caracteres recebidos do Ollama"));
-assert.ok(agentSource.includes('"num_predict": -1'))
-assert.ok(agentSource.includes('"num_ctx": 8192'))
+assert.ok(agentSource.includes("adaptive_token_manager.build_generation_options("))
+assert.ok(agentSource.includes("output_tokens=4096"))
+assert.ok(!agentSource.includes('"num_predict": -1'), "file generation must use a bounded output budget")
 assert.ok(agentSource.includes('ollama_output_context_limit'));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
@@ -197,5 +201,10 @@ assert.ok(pageSource.includes('id="runtimeInput"'));
 assert.ok(appSource.includes('"/input"'));
 assert.ok(appSource.includes('"/stop"'));
 assert.ok(pageSource.includes("app.css?v="));
+
+assert.ok(installerSource.includes('AGENT_HEALTH_URL="http://127.0.0.1:47653/health"'));
+assert.ok(installerSource.includes('Origin: $AGENT_HEALTH_ORIGIN'));
+assert.ok(installerSource.includes("curl --noproxy '*'"), "installer health check must bypass configured proxies");
+assert.ok(installerSource.includes("for attempt in 1 2 3 4 5"), "installer health check must retry within a bounded window");
 
 console.log("Structured file generation frontend contract tests passed.");
