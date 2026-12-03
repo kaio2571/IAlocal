@@ -1,26 +1,45 @@
-name: Floating avatar integration checks
+name: Compact facial avatar checks
 
 on:
   pull_request:
     branches: [main]
     paths:
       - "assets/avatar/**"
+      - "assets/live-speech.js"
+      - "assets/app.js"
+      - "agent/ialocal_agent.py"
+      - "agent/tests/test_agent.py"
       - "pages/chat.html"
+      - "pages/setup.html"
+      - "docs/floating-avatar-integration.md"
+      - "THIRD_PARTY_NOTICES.md"
       - "tests/avatar-integration.test.cjs"
+      - "tests/avatar-storage.test.cjs"
+      - "tests/live-speech.test.cjs"
       - ".github/workflows/avatar-integration.yml"
 
 permissions:
   contents: read
 
 jobs:
-  browser-script:
+  facial-avatar:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Validate avatar integration JavaScript
-        run: node --check assets/avatar/avatar-integration.js
-      - name: Validate avatar contract
+      - name: Validate avatar module syntax
+        run: |
+          node --check assets/avatar/avatar-store.mjs
+          node --check assets/avatar/avatar-extractor.mjs
+          node --check assets/avatar/avatar-renderer.mjs
+          node --check assets/avatar/avatar-settings.mjs
+          node --check assets/avatar/avatar-chat.mjs
+          node --check assets/live-speech.js
+      - name: Validate compact face extraction and UI contract
         run: node tests/avatar-integration.test.cjs
+      - name: Validate persistent facial GLB storage
+        run: node tests/avatar-storage.test.cjs
+      - name: Validate real PCM envelope bridge
+        run: node tests/live-speech.test.cjs

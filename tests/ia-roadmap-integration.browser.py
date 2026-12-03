@@ -29,6 +29,17 @@ class QuietHandler(SimpleHTTPRequestHandler):
         return
 
 
+def fulfill_external_assets(route: Any) -> None:
+    """Keep the local setup smoke test independent of third-party CDN availability."""
+    path = urlsplit(route.request.url).path.lower()
+    content_type = "text/css" if path.endswith(".css") else "application/javascript"
+    route.fulfill(
+        status=200,
+        content_type=content_type,
+        body="/* external dependency omitted in local avatar settings smoke test */",
+    )
+
+
 def assert_no_horizontal_overflow(page: Any, width: int) -> dict[str, int]:
     page.set_viewport_size({"width": width, "height": 900})
     metrics = page.evaluate(
@@ -152,6 +163,66 @@ def main() -> int:
             assert any(item["path"] == "/v1/images/history/" + "a" * 32 for item in calls)
             assert any(item["path"] == "/v1/images/view" for item in calls)
             page.screenshot(path=str(ROOT / "artifacts" / "image-studio-completed.png"), full_page=True, animations="disabled")
+
+            # Exercise the avatar's actual Settings page, empty-state recovery and local preference persistence.
+            page.route("https://cdn.jsdelivr.net/**", fulfill_external_assets)
+            response = page.goto(f"{origin}/pages/setup.html", wait_until="domcontentloaded", timeout=30000)
+            assert response and response.status == 200, "Setup page failed to load"
+            page.wait_for_function(
+                "() => document.querySelector('#avatarPreviewStatus')?.textContent.includes('Aguardando arquivo MetaHuman V9.')",
+                timeout=15000,
+            )
+            assert page.locator("#avatarRemoveButton").is_disabled(), "Remove must stay disabled without a stored face"
+            assert page.locator("#avatarPreviewPlaceholder").is_visible(), "Empty avatar preview placeholder must be visible"
+            assert page.locator("#ialocalAvatarFrame").count() == 0, "Legacy iframe must not return"
+
+            icon_result = page.evaluate("""() => {
+              const nodes = [...document.querySelectorAll('[data-lucide]')];
+              return {
+                total: nodes.length,
+                missing: nodes.filter(node => !node.querySelector('svg path, svg circle, svg rect, svg line, svg polygon, svg polyline')).map(node => node.dataset.lucide)
+              };
+            }""")
+            assert icon_result["total"] > 0, "Setup page did not render local icon targets"
+            assert not icon_result["missing"], f"Setup page has unresolved local icons: {icon_result}"
+
+            setup_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            page.screenshot(path=str(ROOT / "artifacts" / "avatar-settings-desktop.png"), full_page=True, animations="disabled")
+            follow_cursor = page.locator("#avatarFollowCursor")
+            assert follow_cursor.is_checked(), "Cursor follow should use its default setting when no preference exists"
+            follow_cursor.uncheck()
+
+            page.wait_for_function(
+                """async () => {
+                  try {
+                    const db = await new Promise((resolve, reject) => {
+                      const request = indexedDB.open('ialocal-avatar-v1', 1);
+                      request.onsuccess = () => resolve(request.result);
+                      request.onerror = () => reject(request.error);
+                    });
+                    return await new Promise(resolve => {
+                      const request = db.transaction('assets', 'readonly')
+                        .objectStore('assets').get('avatar-settings-v1');
+                      request.onsuccess = () => {
+                        const stored = request.result;
+                        db.close();
+                        resolve(!!stored && stored.followCursor === false);
+                      };
+                      request.onerror = () => { db.close(); resolve(false); };
+                    });
+                  } catch (_) { return false; }
+                }""",
+                timeout=10000,
+            )
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_function(
+                "() => document.querySelector('#avatarFollowCursor')?.checked === false",
+                timeout=15000,
+            )
+            assert page.locator("#avatarPreviewPlaceholder").is_visible(), "Empty preview must survive settings reload"
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.screenshot(path=str(ROOT / "artifacts" / "avatar-settings-mobile.png"), full_page=True, animations="disabled")
+
             assert not errors, f"Browser runtime errors: {errors}"
 
             report = {

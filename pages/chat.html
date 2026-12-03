@@ -3,7 +3,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
 <title>IAlocal — Chat</title><link rel="stylesheet" href="../assets/app.css?v=chat-composer-toolbar-0.2.0">
-<link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.1.0">
+<link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.2.0">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
 </head><body data-page="chat">
 <div class="app-shell">
@@ -22,6 +23,7 @@
   <div class="page-action chat-page-actions">
     <button id="chatHistoryButton" class="text-button chat-history-tab" type="button" aria-pressed="false">Histórico <span id="chatHistoryCount" class="chat-history-count">0</span></button>
     <button id="chatNewButton" class="text-button" type="button">Nova conversa</button>
+    <button id="chatAvatarToggle" class="text-button" type="button" aria-pressed="false" title="Mostrar avatar facial">Avatar</button>
   </div>
 </div>
 <div id="chatNotice" class="page-status" role="status" aria-live="polite">Conectando ao agente local…</div>
@@ -122,6 +124,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous" defer></script>
 <script src="../assets/live-speech.js?v=neural-speech-streaming-0.1.0" defer></script>
-<script src="../assets/app.js?v=home-presentation-media-state-v1.0.1" defer></script>
-<script src="../assets/avatar/avatar-integration.js?v=0.1.0" defer></script>
+<script src="../assets/app.js?v=avatar-agent-pose-0.3.0" defer></script>
+<script type="module" src="../assets/avatar/avatar-chat.mjs?v=0.3.0"></script>
 </body></html>

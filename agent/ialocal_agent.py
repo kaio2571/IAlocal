@@ -9,6 +9,7 @@ import datetime as dt
 import glob
 import json
 import logging
+import math
 import os
 import platform
 import importlib.util
@@ -51,7 +52,7 @@ import urllib.parse
 import image_generation
 import image_model_bridge
 
-VERSION = "0.26.1"
+VERSION = "0.26.2"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -917,6 +918,124 @@ def ollama_chat(
         "total_duration_ns": int(result.get("total_duration") or 0),
     }
 
+
+AVATAR_POSE_MAX_CHANNELS = 128
+AVATAR_POSE_MAX_ACTIVE_CHANNELS = 16
+AVATAR_POSE_RESERVED_CHANNELS = frozenset({
+    "jawopen", "mouthfunnel",
+    "eyelookoutleft", "eyelookinright", "eyelookinleft", "eyelookoutright",
+    "eyelookupleft", "eyelookupright", "eyelookdownleft", "eyelookdownright",
+})
+
+
+def sanitize_avatar_pose_channels(raw_channels: Any) -> list[str]:
+    """Accept only normalized Morph Target names supplied by the loaded facial GLB."""
+    if not isinstance(raw_channels, list):
+        return []
+    accepted: list[str] = []
+    seen: set[str] = set()
+    for candidate in raw_channels[:512]:
+        if not isinstance(candidate, str):
+            continue
+        name = candidate.strip()
+        if not re.fullmatch(r"[a-z][a-z0-9]{0,63}", name):
+            continue
+        if name in AVATAR_POSE_RESERVED_CHANNELS or name in seen:
+            continue
+        accepted.append(name)
+        seen.add(name)
+        if len(accepted) >= AVATAR_POSE_MAX_CHANNELS:
+            break
+    return accepted
+
+
+def ollama_avatar_pose(
+    model: str,
+    messages: list[dict[str, str]],
+    assistant_content: str,
+    available_channels: Any,
+) -> dict[str, float]:
+    """Generate one bounded direct Morph Target pose for a completed response."""
+    channels = sanitize_avatar_pose_channels(available_channels)
+    if not channels or not isinstance(assistant_content, str) or not assistant_content.strip():
+        return {}
+
+    user_context = ""
+    if isinstance(messages, list):
+        for message in reversed(messages):
+            if isinstance(message, dict) and message.get("role") == "user":
+                value = message.get("content")
+                if isinstance(value, str):
+                    user_context = value[-600:]
+                break
+
+    payload = json.dumps({
+        "user_request_context": user_context,
+        "assistant_response": assistant_content[:2400],
+        "available_morph_targets": channels,
+    }, ensure_ascii=False, separators=(",", ":"))
+    channel_properties = {
+        channel: {"type": "number", "minimum": 0, "maximum": 1}
+        for channel in channels
+    }
+    schema = {
+        "type": "object",
+        "properties": {
+            "pose": {
+                "type": "object",
+                "properties": channel_properties,
+                "additionalProperties": False,
+                "maxProperties": AVATAR_POSE_MAX_ACTIVE_CHANNELS,
+            },
+        },
+        "required": ["pose"],
+        "additionalProperties": False,
+    }
+    result = ollama_chat(
+        model,
+        [
+            {
+                "role": "system",
+                "content": (
+                    "Você gera pesos diretos de Morph Targets para a expressão facial de um avatar 3D. "
+                    "Escolha uma pose discreta adequada ao tom comunicativo da resposta do assistente, "
+                    "não ao estado emocional do usuário. Use somente os canais presentes no schema. "
+                    "Omita canais desnecessários e use no máximo 16 pesos. Os valores devem ficar entre "
+                    "0 e 1. Não produza mandíbula, funnel ou direção do olhar: esses canais pertencem "
+                    "respectivamente à sincronização de áudio e ao controle de cursor. Respostas técnicas "
+                    "neutras devem produzir uma pose vazia ou muito sutil. Não infira saúde, personalidade "
+                    "ou estado psicológico de ninguém. Retorne somente o objeto conforme o JSON Schema."
+                ),
+            },
+            {"role": "user", "content": payload},
+        ],
+        format_schema=schema,
+        options={"temperature": 0, "num_predict": 160},
+        timeout=20,
+        think=False,
+    )
+    if not isinstance(result, dict):
+        return {}
+    try:
+        value = json.loads(str(result.get("content") or ""))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return {}
+    pose = value.get("pose") if isinstance(value, dict) else None
+    if not isinstance(pose, dict):
+        return {}
+
+    clean: dict[str, float] = {}
+    allowed = set(channels)
+    for name, raw_value in pose.items():
+        if name not in allowed or isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
+            continue
+        number = float(raw_value)
+        if not math.isfinite(number):
+            continue
+        clean[name] = max(0.0, min(1.0, number))
+        if len(clean) >= AVATAR_POSE_MAX_ACTIVE_CHANNELS:
+            break
+    return clean
 
 
 def _apply_targeted_python_patches(source: str, patches: Any) -> str | None:
@@ -3443,8 +3562,15 @@ class AgentHandler(BaseHTTPRequestHandler):
             is_files = route == "/v1/chat/files/stream"
             think = payload.get("think", False)
             emit_invalid = not isinstance(think, bool)
+            avatar_control = payload.get("avatar_control", False) if not is_files else False
+            avatar_channels = payload.get("avatar_channels", []) if not is_files else []
+            emit_invalid_avatar_control = not isinstance(avatar_control, bool)
             if emit_invalid:
                 think = False
+            if emit_invalid_avatar_control:
+                avatar_control = False
+            if not isinstance(avatar_channels, list):
+                avatar_channels = []
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -3461,6 +3587,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             try:
                 if emit_invalid:
                     emit({"type": "error", "error": "invalid_think_mode"})
+                    return
+                if emit_invalid_avatar_control:
+                    emit({"type": "error", "error": "invalid_avatar_control"})
                     return
                 model, messages = payload.get("model"), payload.get("messages")
                 attachment_options = None
@@ -3547,7 +3676,25 @@ class AgentHandler(BaseHTTPRequestHandler):
                         result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
                     else:
                         result = ollama_chat(model, messages, options=attachment_options, timeout=90, think=think, on_chunk=chunk)
+                    if attachment_context_acquired:
+                        _ATTACHMENT_CONTEXT_SEMAPHORE.release()
+                        attachment_context_acquired = False
                     emit({"type": "complete", "result": result})
+                    if avatar_control and isinstance(result, dict):
+                        try:
+                            pose = ollama_avatar_pose(
+                                model,
+                                messages,
+                                str(result.get("content") or ""),
+                                avatar_channels,
+                            )
+                            emit({"type": "avatar_pose", "pose": pose})
+                        except (BrokenPipeError, ConnectionResetError):
+                            return
+                        except Exception as exc:
+                            logging.getLogger("ialocal.chat").warning(
+                                "Avatar pose generation failed: %s", type(exc).__name__
+                            )
             except attachment_processor.AttachmentProcessingError as exc:
                 event = {"type": "error", "error": exc.code}
                 if exc.details:

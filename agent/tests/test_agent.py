@@ -581,6 +581,66 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(result["content"], "Ola mundo")
         self.assertEqual(result["eval_count"], 2)
 
+    def test_avatar_pose_uses_only_available_morph_targets_and_one_bounded_generation(self):
+        messages = [{"role": "user", "content": "Explique o resultado."}]
+        generated = {"pose": {
+            "mouthsmileleft": 0.72,
+            "browinnerup": -0.25,
+            "jawopen": 0.9,
+            "unknownchannel": 0.95,
+            "invalidchannel": True,
+        }}
+        channels = [
+            "mouthsmileleft", "browinnerup", "jawopen", "mouthfunnel",
+            "invalid channel", "mouthsmileleft",
+        ]
+        with mock.patch.object(agent, "ollama_chat", return_value={
+            "content": json.dumps(generated)
+        }) as generate:
+            pose = agent.ollama_avatar_pose(
+                "qwen3.5:9b", messages, "A análise revela uma relação interessante.", channels
+            )
+        self.assertEqual(pose, {"mouthsmileleft": 0.72, "browinnerup": 0.0})
+        call = generate.call_args
+        schema = call.kwargs["format_schema"]
+        properties = schema["properties"]["pose"]["properties"]
+        self.assertEqual(set(properties), {"mouthsmileleft", "browinnerup"})
+        self.assertFalse(schema["properties"]["pose"]["additionalProperties"])
+        self.assertEqual(call.kwargs["options"], {"temperature": 0, "num_predict": 160})
+        self.assertEqual(call.kwargs["timeout"], 20)
+        self.assertFalse(call.kwargs["think"])
+        prompt = call.args[1][-1]["content"]
+        self.assertIn("A análise revela", prompt)
+        self.assertIn("available_morph_targets", prompt)
+
+    def test_avatar_pose_fails_closed_on_invalid_or_unavailable_channels(self):
+        with mock.patch.object(agent, "ollama_chat") as generate:
+            self.assertEqual(
+                agent.ollama_avatar_pose("qwen3.5:9b", [], "Resposta", []), {}
+            )
+        generate.assert_not_called()
+
+        for content in ("not-json", '{"pose":[]}', '{"pose":{"mouthsmileleft":"0.4"}}'):
+            with self.subTest(content=content), mock.patch.object(
+                agent, "ollama_chat", return_value={"content": content}
+            ):
+                self.assertEqual(
+                    agent.ollama_avatar_pose(
+                        "qwen3.5:9b", [], "Resposta", ["mouthsmileleft"]
+                    ),
+                    {},
+                )
+
+    def test_avatar_pose_channel_allowlist_is_bounded_and_rejects_reserved_controls(self):
+        channels = ["jawopen", "mouthfunnel", "eyelookupleft", "mouthsmileleft"]
+        channels.extend("channel" + str(index) for index in range(200))
+        accepted = agent.sanitize_avatar_pose_channels(channels)
+        self.assertNotIn("jawopen", accepted)
+        self.assertNotIn("mouthfunnel", accepted)
+        self.assertNotIn("eyelookupleft", accepted)
+        self.assertEqual(accepted[0], "mouthsmileleft")
+        self.assertLessEqual(len(accepted), agent.AVATAR_POSE_MAX_CHANNELS)
+
     def test_chat_forwards_only_bounded_messages_to_ollama(self):
         class FakeResponse:
             def __enter__(self): return self
@@ -1582,6 +1642,61 @@ class HttpSecurityTests(unittest.TestCase):
                 "num_ctx": 8192,
                 "num_predict": agent.attachment_processor.OUTPUT_RESERVE_TOKENS,
             })
+
+    def test_chat_stream_emits_agent_generated_avatar_pose_after_completion(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        messages = [
+            {"role": "system", "content": "Sistema do chat."},
+            {"role": "user", "content": "Explique uma descoberta."},
+        ]
+        channels = ["mouthsmileleft", "browinnerup", "jawopen"]
+        payload = {
+            "model": "qwen3.5:9b",
+            "messages": messages,
+            "avatar_control": True,
+            "avatar_channels": channels,
+        }
+
+        def fake_chat(model, chat_messages, **kwargs):
+            kwargs["on_chunk"]("Uma descoberta importante foi confirmada.", None)
+            return {"model": model, "content": "Uma descoberta importante foi confirmada."}
+
+        pose = {"mouthsmileleft": 0.62, "browinnerup": 0.18}
+        with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), \
+             mock.patch.object(agent, "ollama_avatar_pose", return_value=pose) as generate:
+            status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
+
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+        self.assertEqual(events[-2]["type"], "complete")
+        self.assertEqual(events[-1], {"type": "avatar_pose", "pose": pose})
+        generate.assert_called_once_with(
+            "qwen3.5:9b", messages, "Uma descoberta importante foi confirmada.", channels
+        )
+
+    def test_chat_stream_does_not_generate_avatar_pose_unless_requested(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        payload = {
+            "model": "qwen3.5:9b",
+            "messages": [
+                {"role": "system", "content": "Sistema do chat."},
+                {"role": "user", "content": "Olá."},
+            ],
+        }
+
+        def fake_chat(model, messages, **kwargs):
+            kwargs["on_chunk"]("Olá.", None)
+            return {"model": model, "content": "Olá."}
+
+        with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), \
+             mock.patch.object(agent, "ollama_avatar_pose") as generate:
+            status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
+
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+        self.assertEqual(events[-1]["type"], "complete")
+        self.assertFalse(any(event.get("type") == "avatar_pose" for event in events))
+        generate.assert_not_called()
 
     def test_chat_stream_reports_internal_failure_type_and_logs_traceback(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
