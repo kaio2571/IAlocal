@@ -100,24 +100,39 @@ function persistSettings() {
 
 async function loadStoredModel() {
   const blob = await AvatarStore.getModel();
-  const metadata = await AvatarStore.getMetadata();
   if (!blob) {
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarRemoveButton').disabled = true;
+    $('avatarAssetDetails').textContent = 'Nenhum ativo facial armazenado neste navegador.';
     setStatus('Aguardando arquivo MetaHuman V9.');
     return;
   }
   $('avatarPreviewPlaceholder').hidden = true;
   $('avatarRemoveButton').disabled = false;
   setStatus('Carregando o rosto facial compacto…', 'Carregando');
-  const result = await (await ensureRenderer()).load(blob);
-  const count = metadata && metadata.morphChannelCount ? metadata.morphChannelCount : result.morphChannelCount;
-  $('avatarAssetDetails').textContent =
-    'Ativo facial independente · ' + formatBytes(blob.size) + ' · ' +
-    result.morphMeshCount + ' malhas com Morph Targets · ' + count + ' canais faciais. ' +
-    'O HTML completo não fica armazenado.';
-  setStatus('Rosto pronto · ' + count + ' Morph Targets disponíveis.');
-  $('avatarRemoveButton').disabled = false;
+  try {
+    const result = await (await ensureRenderer()).load(blob);
+    const meshCount = Number(result && result.morphMeshCount);
+    const count = Number(result && result.morphChannelCount);
+    if (!Number.isInteger(meshCount) || meshCount < 1 || !Number.isInteger(count) || count < 1) {
+      throw new Error('avatar_preview_morph_metadata_invalid');
+    }
+    $('avatarAssetDetails').textContent =
+      'Ativo facial independente · ' + formatBytes(blob.size) + ' · ' +
+      meshCount + ' malhas com Morph Targets · ' + count + ' canais faciais. ' +
+      'Contagem obtida do GLB carregado; o HTML completo não fica armazenado.';
+    setStatus('Rosto pronto · ' + count + ' Morph Targets disponíveis.');
+    $('avatarRemoveButton').disabled = false;
+  } catch (error) {
+    if (renderer) renderer.clearModel();
+    $('avatarPreviewPlaceholder').hidden = false;
+    $('avatarRemoveButton').disabled = false;
+    $('avatarAssetDetails').textContent =
+      'O ativo facial permanece no armazenamento local, mas não pôde ser renderizado. ' +
+      'Importe novamente um HTML MetaHuman válido ou remova o ativo.';
+    setStatus('Não foi possível reabrir a prévia: ' +
+      String(error && error.message || error), 'Falha');
+  }
 }
 
 async function importFace(file) {
