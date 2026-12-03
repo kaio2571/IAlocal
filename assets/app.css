@@ -1344,6 +1344,14 @@ body.download-center-expanded .workspace{
   pointer-events:none;
   user-select:none;
 }
+@media(prefers-reduced-transparency:reduce){
+  .store-download-center{
+    background:#171717;
+    -webkit-backdrop-filter:none;
+    backdrop-filter:none;
+    box-shadow:0 16px 42px rgba(0,0,0,.5);
+  }
+}
 @media(max-width:780px){
   .store-download-center{width:max(20vw,104px);inset-block-end:calc(12px + env(safe-area-inset-bottom,0px))}
   .store-download-center.is-expanded{width:calc(100vw - 28px);max-width:620px;max-height:min(62vh,620px);max-height:min(62dvh,620px)}
