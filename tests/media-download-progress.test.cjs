@@ -112,6 +112,8 @@ assert.match(app, /setupStoreDownloadOverlay\(\);/,
   "download overlay controller must be wired to the Store page");
 assert.match(css, /\.store-download-center\s*\{[^}]*inset-block-end:/s,
   "download center must stay at the bottom edge, respecting safe-area insets");
+assert.match(css, /rgba\(13,17,18,\.64\)/,
+  "expanded panel surface must remain translucent enough to reveal the defocused catalog");
 assert.match(css, /\.store-download-center\.is-expanded\s*\{[\s\S]*?backdrop-filter:blur\(32px\)/,
   "expanded download panel must use the refined glass surface");
 assert.match(css, /\.store-download-content\s*\{[\s\S]*?display:grid;[\s\S]*?gap:15px/s,
