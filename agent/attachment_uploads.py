@@ -622,7 +622,7 @@ class BinaryAttachmentUploadManager:
                 except OSError:
                     pass
                 status = 413 if exc.code in {"file_too_large", "conversation_storage_limit_reached"} else 415 if exc.code in {
-                    "file_type_not_allowed", "invalid_text_encoding", "binary_content_not_supported"
+                    "file_type_not_allowed", "invalid_text_encoding", "binary_content_not_supported", "invalid_media_signature", "invalid_office_container"
                 } else 507 if exc.code in {"storage_unavailable", "storage_write_failed"} else 400
                 raise UploadError(exc.code, status=status) from None
             except OSError:

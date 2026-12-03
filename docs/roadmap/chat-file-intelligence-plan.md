@@ -324,3 +324,23 @@ Este adendo atualiza os itens de formato que ficaram obsoletos nas seções ante
 
 
 **Evidência de validação:** GitHub Actions #873 aprovou 350 testes em Python 3.10 e 3.12. O gate canônico IA Roadmap V1 e o Chromium V2 passaram em 11 larguras; ver [Agent tests #873](https://github.com/kaio2571/IAlocal/actions/runs/47020515419) e [Web quality #13](https://github.com/kaio2571/IAlocal/actions/runs/47020515449). O Chromium smoke é de composer/model picker e não constitui E2E de upload de arquivos Office. Upload real pelo navegador/Agent/Ollama e Zyphon continuam NOT_RUN.
+
+
+## Incremento FI-07/FI-08 — PDF, PPTX e OCR local (2026-12-03)
+
+**Branch:** `feat/local-pdf-presentation-ocr-processing` · **Estado:** implementação aberta para validação.
+
+| Formato | Caminho | Cobertura declarada |
+|---|---|---|
+| PDF digital | Poppler `pdfinfo` + `pdftotext -layout` | Texto por página |
+| PDF escaneado/misto | Detecção de páginas com pouco texto + `pdftoppm` + Tesseract | Texto OCR por página |
+| PNG/JPEG/TIFF/BMP | Tesseract local | Texto reconhecido; sem semântica visual |
+| PPTX | OOXML/stdlib com ordem de slides | Texto de parágrafos por slide |
+
+**Decisão de eficiência:** primeiro usar extração determinística de baixo custo; escalar para OCR somente nas páginas necessárias. OCR usa português + inglês, duas threads, timeout por página e rasterização PDF limitada a 2.400 px. Nenhuma dependência Python pesada ou serviço externo foi introduzido.
+
+**Dependências de sistema opcionais:** Poppler e Tesseract. A ausência é comunicada como dependência indisponível; o instalador não altera o sistema operacional nem instala ferramentas implicitamente.
+
+**Limites:** 16 MiB por arquivo no processador, 200 páginas PDF, 500 slides PPTX, 4 MiB de texto extraído, 256 KiB por página OCR. PDF criptografado é rejeitado. PPTX com relação externa é rejeitado. Imagens, gráficos e notas de apresentação não são descritos nem incluídos como conteúdo visual.
+
+**Verificações adicionadas:** PPTX com locators e relação externa; PDF digital, PDF criptografado e dependência Poppler ausente; OCR de imagem e assinatura incompatível. O gate de CI ainda precisa confirmar a implementação no commit desta branch. Nenhum benchmark físico ou upload completo pelo navegador/Agent/Ollama foi executado nesta fase.
