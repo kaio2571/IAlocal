@@ -99,12 +99,12 @@ async function makeOralMaps(source) {
   eyeCanvas.width = 1024;
   eyeCanvas.height = 512;
   const eyeContext = eyeCanvas.getContext('2d');
-  const sclera = eyeContext.createRadialGradient(512, 246, 12, 512, 246, 399);
+  const sclera = eyeContext.createRadialGradient(eyeCanvas.width * 0.5, eyeCanvas.height * 0.48, 12, eyeCanvas.width * 0.5, eyeCanvas.height * 0.48, eyeCanvas.height * 0.78);
   sclera.addColorStop(0, '#fffdf7');
   sclera.addColorStop(0.72, '#f1eee7');
   sclera.addColorStop(1, '#d7d9df');
   eyeContext.fillStyle = sclera;
-  eyeContext.fillRect(0, 0, 1024, 512);
+  eyeContext.fillRect(0, 0, eyeCanvas.width, eyeCanvas.height);
   const irisCanvas = document.createElement('canvas');
   irisCanvas.width = irisCanvas.height = 512;
   const irisContext = irisCanvas.getContext('2d');
@@ -125,21 +125,23 @@ async function makeOralMaps(source) {
   eyeContext.drawImage(irisCanvas, 512 - irisSize, 256 - irisSize * 0.5, irisSize * 2, irisSize);
   const dentalImage = await loadImage(extractDataUrl(source, 'DENTAL_ALBEDO_DATA'));
   const dentalCanvas = document.createElement('canvas');
-  dentalCanvas.width = 1024;
-  dentalCanvas.height = 1024;
-  dentalCanvas.getContext('2d').drawImage(dentalImage, 0, 0, 1024, 1024);
+  dentalCanvas.width = dentalImage.naturalWidth || dentalImage.width;
+  dentalCanvas.height = dentalImage.naturalHeight || dentalImage.height;
+  dentalCanvas.getContext('2d').drawImage(dentalImage, 0, 0, dentalCanvas.width, dentalCanvas.height);
   const mouthData = extractDataUrl(source, 'ORAL_SOFT_TISSUE_SKIN_DATA', false);
   let mouthTexture = null;
   if (mouthData) {
     const mouthImage = await loadImage(mouthData);
     const mouthCanvas = document.createElement('canvas');
-    mouthCanvas.width = 1024;
-    mouthCanvas.height = 1024;
-    mouthCanvas.getContext('2d').drawImage(mouthImage, 0, 0, 1024, 1024);
+    mouthCanvas.width = mouthImage.naturalWidth || mouthImage.width;
+    mouthCanvas.height = mouthImage.naturalHeight || mouthImage.height;
+    mouthCanvas.getContext('2d').drawImage(mouthImage, 0, 0, mouthCanvas.width, mouthCanvas.height);
     mouthTexture = createTexture(mouthCanvas);
   }
+  const eyeTexture = createTexture(eyeCanvas);
+  eyeTexture.wrapT = THREE.ClampToEdgeWrapping;
   return {
-    eyes: createTexture(eyeCanvas),
+    eyes: eyeTexture,
     teeth: createTexture(dentalCanvas),
     mouth: mouthTexture
   };
@@ -246,7 +248,7 @@ function exportGlb(root) {
       }
       resolve(blob);
     }, reject, {
-      binary: true, onlyVisible: true, maxTextureSize: 1024, trs: false
+      binary: true, onlyVisible: true, maxTextureSize: 2048, trs: false
     });
   });
 }
