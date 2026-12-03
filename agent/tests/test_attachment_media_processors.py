@@ -59,7 +59,7 @@ class MediaProcessorTests(unittest.TestCase):
         self.assertEqual(details["coverage"], "complete")
 
     def test_pdf_rejects_encrypted_document(self):
-        def fake_run(command, *, timeout, stdout=media.subprocess.PIPE):
+        def fake_run(command, *, timeout, stdout=media.subprocess.PIPE, **kwargs):
             return b"Pages: 1\nEncrypted: yes\n"
         with mock.patch.object(media.subprocess, "run", side_effect=fake_run):
             with self.assertRaises(media.MediaExtractionError) as error:
@@ -78,7 +78,7 @@ class MediaProcessorTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "attachment_invalid_media_signature")
 
     def test_scanned_pdf_falls_back_to_local_ocr(self):
-        def fake_run(command, *, timeout, stdout=media.subprocess.PIPE):
+        def fake_run(command, *, timeout, stdout=media.subprocess.PIPE, **kwargs):
             if command[0] == "pdfinfo":
                 return b"Pages: 1\nEncrypted: no\n"
             if command[0] == "pdftotext":
