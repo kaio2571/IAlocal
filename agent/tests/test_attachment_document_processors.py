@@ -35,7 +35,7 @@ def xlsx_bytes(external=False):
     relationship = (
         b'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="https://example.invalid/sheet.xml" TargetMode="External"/>'
         if external else
-        b'<Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/>'
+        b'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
     )
     entries = {
         "xl/workbook.xml": (
