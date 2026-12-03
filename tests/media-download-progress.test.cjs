@@ -68,9 +68,9 @@ assert.match(store, /id="storeDownloadToggle"[^>]*aria-expanded="false"[^>]*aria
   "download dock must expose an accessible expansion control");
 assert.match(store, /<\/main><\/div>\s*<section id="storeDownloadCenter"/,
   "download overlay must sit outside the blurred workspace");
-assert.match(js, /function setupStoreDownloadOverlay\(\)/,
+assert.match(app, /function setupStoreDownloadOverlay\(\)/,
   "download overlay interaction controller must be initialized");
-assert.match(js, /setupStoreDownloadOverlay\(\);/,
+assert.match(app, /setupStoreDownloadOverlay\(\);,
   "download overlay controller must be wired to the Store page");
 assert.match(css, /\.store-download-center\s*\{[^}]*inset-block-end:/s,
   "download center must stay at the bottom edge, respecting safe-area insets");
