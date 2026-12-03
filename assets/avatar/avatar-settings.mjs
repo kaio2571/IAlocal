@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-import { AvatarStore } from './avatar-store.mjs';
+import { AvatarStore } from './avatar-store.mjs?v=0.3.0';
 
 const $ = id => document.getElementById(id);
 const canvas = $('avatarPreviewCanvas');
@@ -32,8 +32,8 @@ let saveQueue = Promise.resolve();
 async function ensureAvatarModules() {
   if (!modulesPromise) {
     modulesPromise = Promise.all([
-      import('./avatar-renderer.mjs'),
-      import('./avatar-extractor.mjs')
+      import('./avatar-renderer.mjs?v=0.3.0'),
+      import('./avatar-extractor.mjs?v=0.3.0')
     ]).then(([rendererModule, extractorModule]) => {
       AvatarRendererClass = rendererModule.AvatarRenderer;
       extractFaceFromHtmlFn = extractorModule.extractFaceFromHtml;
