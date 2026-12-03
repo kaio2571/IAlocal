@@ -34,6 +34,7 @@ class UtilityTests(unittest.TestCase):
         self.assertEqual(agent.normalize_speech_text("Passo 1️⃣: avance 2.5°C."), "Passo: avance 2.5°C.")
         self.assertEqual(agent.normalize_speech_text("Apenas 😀🚀"), "")
         self.assertEqual(agent.normalize_speech_text("Texto sem emoji mantém acentos: ação, coração."), "Texto sem emoji mantém acentos: ação, coração.")
+        self.assertEqual(agent.normalize_speech_text("Copyright © 2026. A marca é ™."), "Copyright © 2026. A marca é ™.")
 
     def test_ollama_manifest_is_discovered_without_server(self):
         with tempfile.TemporaryDirectory() as temp:
