@@ -182,6 +182,7 @@ canvas.addEventListener('pointermove', event => {
 (async function initialize() {
   try {
     settings = { ...DEFAULTS, ...(await AvatarStore.getSettings()) };
+    await AvatarStore.removeLegacySource();
     applyControls();
     await loadStoredModel();
   } catch (error) {
