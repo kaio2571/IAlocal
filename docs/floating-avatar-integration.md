@@ -56,4 +56,4 @@ A validação do HTML/FBX original e dos contratos estáticos é coberta pelos t
 
 ## Licença
 
-Código de integração distribuído sob GPL-3.0-or-later. A licença do projeto não concede licença adicional sobre marcas, modelos, checkpoints ou ativos de terceiros.
+Código de integração distribuído sob GPL-2.0-only, conforme a licença raiz do projeto. A licença do projeto não concede licença adicional sobre marcas, modelos, checkpoints ou ativos de terceiros.
