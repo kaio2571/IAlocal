@@ -360,4 +360,8 @@ body[data-page="home"]{
   outline:2px solid #c7e2e8;
   outline-offset:4px;
 }
+.home-button-primary span[data-lucide] svg,
+.home-process-card>a span[data-lucide] svg,
+.home-text-link span[data-lucide] svg,
+.home-quick-arrow svg{transform:rotate(45deg)}
 .home-button-secondary span[data-lucide] svg{transform:rotate(180deg)}
