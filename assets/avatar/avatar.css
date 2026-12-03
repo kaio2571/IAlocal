@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-2.0-only */
 .avatar-settings-layout{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(300px,.88fr);gap:16px;align-items:start}
 .avatar-preview-card,.avatar-controls-card{min-width:0}
 .avatar-preview-stage{position:relative;min-height:390px;height:clamp(340px,42vw,500px);overflow:hidden;border:1px solid var(--border,#344154);border-radius:14px;background:radial-gradient(ellipse at 50% 43%,rgba(116,143,184,.17),rgba(15,22,34,.18) 48%,rgba(5,9,15,.95) 100%)}
