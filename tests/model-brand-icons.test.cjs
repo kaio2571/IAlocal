@@ -19,6 +19,25 @@ assert.ok(mapStart >= 0 && mapEnd > mapStart, "central brand icon map must exist
 const mapSource = app.slice(mapStart, mapEnd).replace("const MODEL_BRAND_ICONS=", "").trim().replace(/;$/, "");
 const iconMap = new Function("return (" + mapSource + ");")();
 
+const monogramStart = app.indexOf("const MODEL_BRAND_MONOGRAMS=");
+const monogramEnd = app.indexOf("const MODEL_FAMILY_BRANDS=", monogramStart);
+assert.ok(monogramStart >= 0 && monogramEnd > monogramStart, "central brand monogram map must exist");
+const monogramSource = app.slice(monogramStart, monogramEnd).replace("const MODEL_BRAND_MONOGRAMS=", "").trim().replace(/;$/, "");
+const monogramMap = new Function("return (" + monogramSource + ");")();
+
+for (const brand of ["lmstudio", "perplexity"]) {
+  assert.equal(Object.prototype.hasOwnProperty.call(iconMap, brand), false,
+    brand + " must not reference a provider SVG removed from the local asset set");
+  assert.ok(monogramMap[brand], brand + " must retain a text fallback");
+}
+
+for (const [brand, assetPath] of Object.entries(iconMap)) {
+  if (!assetPath) continue;
+  assert.ok(assetPath.startsWith("../assets/"), brand + " asset must remain repository-local");
+  const localPath = path.join(root, assetPath.replace(/^\.\.\//, ""));
+  assert.ok(fs.existsSync(localPath), brand + " must not point to a missing local asset: " + assetPath);
+}
+
 assert.equal(providerManifest.source_collection_file_count, 1001,
   "the local selection must identify the complete 1,001-icon Roadmap source collection");
 assert.equal(providerManifest.imported_asset_count, 26);
