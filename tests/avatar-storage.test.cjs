@@ -28,7 +28,8 @@ function facialDocument() {
     asset: { version: "2.0" },
     buffers: [{ byteLength: 4 }],
     nodes: [{ mesh: 0 }],
-    meshes: Array.from({ length: 4 }, () => ({
+    meshes: ["head_lod0_ORIGINAL", "eyeLeft_ORIGINAL", "eyeRight_ORIGINAL", "teeth_ORIGINAL"].map(name => ({
+      name,
       primitives: [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 1 }] }]
     }))
   };
@@ -40,6 +41,10 @@ async function main() {
   assert.equal(await isValidGlbContainer(valid), true, "valid facial GLB should be accepted");
   assert.equal(await isValidGlbContainer(null), false, "missing model should fail closed");
   assert.equal(await isValidGlbContainer(valid.slice(0, valid.size - 1)), false, "truncated GLB should be rejected");
+
+  const renamedFace = facialDocument();
+  renamedFace.meshes[3].name = "unrelated_mesh";
+  assert.equal(await isValidGlbContainer(makeGlb(renamedFace)), false, "unrelated four-mesh model should be rejected");
 
   const wrongVersion = facialDocument();
   wrongVersion.asset.version = "1.0";
