@@ -76,10 +76,12 @@ assert.match(app, /if\(event\.type==="complete"&&liveSpeech\)[\s\S]{0,180}liveSp
 assert.match(app, /async function readEventStream\(response,onEvent,options=\{\}\)/);
 assert.match(app, /stopAfterComplete=true/);
 assert.ok(app.includes("void reader.cancel().catch(()=>{})"), "main reader must cancel after complete while the cloned avatar observer continues");
-assert.match(agent, /def ollama_avatar_emotion\(/);
-assert.match(agent, /"type": "avatar_emotion"/);
+assert.match(agent, /def ollama_avatar_pose\(/);
+assert.match(agent, /"type": "avatar_pose"/);
+assert.match(agent, /sanitize_avatar_pose_channels/);
+assert.match(agent, /AVATAR_POSE_MAX_ACTIVE_CHANNELS = 16/);
 assert.match(agent, /if avatar_control and isinstance\(result, dict\)/);
-assert.match(agent, /options=\{"temperature": 0, "num_predict": 48\}/);
+assert.match(agent, /options=\{"temperature": 0, "num_predict": 160\}/);
 assert.match(chat, /assets\/avatar\/avatar-chat\.mjs/);
 for (const icon of ["user-round", "scan-face", "file-up", "trash-2", "sliders-horizontal", "activity", "gauge", "wrench"]) {
   assert.ok(app.includes('"'+icon+'":') || app.includes('  '+icon+':'), "local icon map must render setup icon "+icon);
