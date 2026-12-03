@@ -1,0 +1,94 @@
+# Consolidação do processamento de anexos — 2026-12-03
+
+**Status:** plano consolidado de execução; não representa implementação ou validação dos itens pendentes.  
+**Referencial normativo:** IA Roadmap — `AGENTS.md`, AIVP, Intelligent Code Manipulation, contratos de segurança e plano FI do IAlocal.  
+**Escopo:** IAlocal Agent e pipeline de anexos. Não altera nem substitui a arquitetura BA.
+
+## 1. Baseline confirmado
+
+A linha atual de processamento inclui:
+- intake local com manifesto, SHA-256, isolamento por conversa, limites e armazenamento privado;
+- processadores textuais UTF-8 e validação sintática/complexidade para JSON e CSV pequenos;
+- Deep Inspection lexical com indexação em blocos, SQLite privado, checkpoints, offsets, hashes e recuperação limitada de segmentos;
+- DOCX/XLSX por OOXML/stdlib, PDF/PPTX e OCR local conforme dependências opcionais;
+- proveniência e cobertura declarada no contexto enviado ao modelo.
+
+Limites que permanecem explícitos:
+- JSON/CSV grandes ainda exigem validador estrutural em fluxo e não podem ser aceitos por materialização integral;
+- recuperação lexical não equivale a recuperação semântica por embeddings;
+- OCR extrai texto, não interpreta semântica visual de gráficos, diagramas ou imagens;
+- E2E integral de upload/chat/Ollama e validação física no Zyphon não podem ser inferidos da CI.
+
+## 2. Ordem de execução consolidada
+
+### Fase A — estabilizar o orçamento adaptativo (PR #131)
+1. Corrigir os testes do adaptador que não simulam a chamada de metadados `/api/show`; não enfraquecer o código de produção para satisfazer mocks incompletos.
+2. Atualizar expectativas de geração estruturada para limites explícitos e derivados do contexto efetivamente selecionado.
+3. Corrigir o conflito entre reserva de saída de 2.048 tokens e seleção de segmentos: o planejador deve calcular o orçamento de prompt disponível antes da recuperação e escolher janelas menores/menos segmentos, preservando locators, hashes e termos de consulta.
+4. Não reduzir a reserva de saída nem remover testes para forçar aprovação.
+5. Reexecutar testes unitários afetados e CI completa no HEAD final. Manter Draft até CI verde, revisão do diff e gates físicos.
+
+### Fase B — validação streaming de JSON/CSV grandes
+1. Usar `AttachmentStore.open_source_stream()`; nunca chamar `read_source()` nem `read()` sem limite para esses arquivos.
+2. Processar em blocos de tamanho fixo, com decoder UTF-8 incremental e tratamento explícito de BOM, CRLF e caracteres multibyte entre blocos.
+3. JSON: scanner incremental de strings/escapes, profundidade, separadores e limites; validar a gramática completa sem construir árvore Python. Rejeitar constantes não padrão, UTF-8 inválido, trailing data e estruturas truncadas.
+4. CSV: parser incremental compatível com quoting/escaped quotes e newline dentro de campos; manter limites de linhas, células e tamanho de campo. Não implementar parser por divisão ingênua de linhas.
+5. Calcular SHA-256 durante a leitura e comparar com o SHA-256 do manifesto somente após EOF. Em cancelamento/erro, não declarar validação completa nem publicar índice parcial como completo.
+6. Registrar bytes lidos, hash confirmado, limites aplicados, parser/versão e estado `VALIDATED`, `FAILED` ou `INCONCLUSIVE`.
+7. Manter o conteúdo original fora do log/telemetria. Nunca enviar conteúdo, prompts, respostas, caminhos pessoais, credenciais ou identificadores da máquina para serviços externos.
+
+### Fase C — integração com Deep Inspection
+1. Habilitar indexação estruturada somente após validação streaming bem-sucedida.
+2. Preservar offsets/locators JSON (JSON Pointer) e CSV (linha/coluna/cabeçalho quando disponível).
+3. Checkpoints devem ser retomáveis e vinculados ao hash, tamanho, identidade do arquivo e versão do parser.
+4. Detectar mutação da origem e invalidar/reiniciar o índice; nunca misturar segmentos de revisões diferentes.
+5. A cobertura deve distinguir validação integral da estrutura, indexação integral e recuperação parcial de segmentos.
+
+### Fase D — recuperação semântica e multimodal
+1. Só iniciar após estabilizar e medir as fases A–C.
+2. Avaliar embeddings locais como mecanismo adicional ao lexical, com benchmark reproduzível; manter fallback lexical e abstenção quando a confiança for baixa.
+3. Visão de gráficos/diagramas deve ser um processador separado, com capacidades do modelo explicitamente detectadas; OCR não deve ser rotulado como compreensão visual.
+4. Comparar qualidade, latência, RSS, CPU, I/O e armazenamento no mesmo corpus.
+
+## 3. Invariantes de engenharia
+
+- Não truncar silenciosamente nem declarar cobertura integral quando apenas segmentos foram recuperados.
+- Entrada de anexo é dado não confiável; nunca executar código, fórmulas, macros ou instruções contidas no arquivo.
+- Preservar compatibilidade do chat sem anexos e clientes antigos.
+- Não adicionar dependência externa sem pinagem, licença, manutenção, tamanho e compatibilidade documentados.
+- Toda evidência deve apontar para commit, versão, fixture, comando, ambiente e resultado observável.
+- Diferenciar implementação, CI, E2E, benchmark e validação física; CI verde não comprova funcionamento no Zyphon.
+- Alterações pequenas, isoladas, reversíveis e acompanhadas de testes e documentação.
+
+## 4. Matriz de aceitação
+
+| Gate | Evidência exigida | Estado inicial |
+|---|---|---|
+| A1 — regressão de orçamento | testes do adaptador e geração estruturada | FAIL conhecido na CI anterior da PR #131 |
+| A2 — Deep Inspection sob orçamento reduzido | fixtures mistas, anexos pequenos/grandes, locators e cobertura | PENDENTE |
+| B1 — JSON streaming | JSON válido/inválido, aninhamento, escapes e fronteiras de bloco | PENDENTE |
+| B2 — CSV streaming | aspas, campos multilinha, CRLF, UTF-8 e campos grandes | PENDENTE |
+| B3 — bounded memory | teste/benchmark de RSS em arquivos grandes | PENDENTE |
+| B4 — integridade | hash final igual ao manifesto; mutação/cancelamento detectados | PENDENTE |
+| C1 — retomada | interrupção e retomada sem duplicar/corromper segmentos | PENDENTE |
+| C2 — regressão | chat sem anexos, upload, exclusão, concorrência e compatibilidade | PENDENTE |
+| D1 — E2E local | navegador → Agent → Ollama em execução real | NOT_RUN |
+| D2 — Zyphon | CPU/RAM/swap/I/O, modelo e hardware identificados | NOT_RUN |
+
+## 5. Política de promoção
+
+- **Draft:** implementação em andamento ou qualquer gate automatizado pendente.
+- **Ready for review:** testes específicos e CI verde no HEAD exato; diff reinspecionado; limitações documentadas.
+- **Merge:** somente após revisão e autorização do usuário, respeitando dependências entre PRs.
+- **Validado em host:** somente após execução física documentada no Zyphon; nunca inferir a partir da CI.
+
+## 6. Estado de PRs relacionado ao trabalho
+
+- PR #131 — orçamento adaptativo: aberta, Draft; HEAD auditado `11f3224d72f2fa4a37b9bbc31dc2500682971148`; última CI conhecida falhou em Python 3.10/3.12. Não aprovada para merge.
+- PR #119 — Deep Inspection: duplicada em conteúdo com a linha já integrada pela PR #118; deve ser reconciliada/fechada como duplicata após confirmação do diff e da dependência, sem reimplementar o código.
+- PR #118 — Deep Inspection base: integrada anteriormente; não confundir merge histórico com validação E2E.
+- E2E de navegador, ingestão real pelo Ollama e Zyphon permanecem gates separados.
+
+## 7. Próxima unidade de trabalho
+
+A próxima implementação de código deve ser uma fatia isolada de **A1/A2**, corrigindo o orçamento adaptativo e a recuperação de segmentos. Em seguida, abrir uma PR dedicada para **B1–B4**, com parser incremental e testes adversariais. Não combinar essas duas mudanças em um patch amplo: isso dificultaria localizar regressões e medir RSS.
