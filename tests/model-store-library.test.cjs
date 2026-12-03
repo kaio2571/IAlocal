@@ -52,8 +52,10 @@ assert.ok(store.includes('id="modelStoreCustomForm"') && store.includes('id="mod
 const downloadCenterIndex=store.indexOf('id="storeDownloadCenter"');
 const downloadCenterEnd=store.indexOf("</section>",downloadCenterIndex);
 const downloadCenterMarkup=store.slice(downloadCenterIndex,downloadCenterEnd);
-assert.ok(downloadCenterIndex>0&&downloadCenterIndex<bottomAccordionsIndex,
-  "the download center must appear before the model catalogs and collapsed panels");
+const workspaceCloseIndex=store.indexOf("</main></div>");
+const appShellCloseIndex=store.indexOf("</div>\\n<script",downloadCenterEnd);
+assert.ok(downloadCenterIndex>workspaceCloseIndex&&downloadCenterEnd>downloadCenterIndex&&appShellCloseIndex>downloadCenterEnd,
+  "the download center must be a separate app-shell layer outside the blurred workspace");
 assert.ok(downloadCenterMarkup.includes('id="modelPullProgress"')&&downloadCenterMarkup.includes('id="mediaDownloadJobs"'),
   "Ollama and specialized download progress must share the visible download center");
 assert.ok(!store.slice(bottomAccordionsIndex,storeFooterIndex).includes('id="modelPullProgress"'),
