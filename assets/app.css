@@ -1479,7 +1479,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .store-download-center{background:rgba(18,18,18,.96)}
 }
 .workspace{min-width:0;transition:filter .3s ease,opacity .3s ease}
-body.download-center-expanded .workspace{
+.download-center-expanded .workspace{
   filter:blur(3.5px) saturate(.74);
   opacity:.62;
   pointer-events:none;
