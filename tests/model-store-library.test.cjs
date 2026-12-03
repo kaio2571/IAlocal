@@ -153,7 +153,7 @@ assert.match(agent, /\/v1\/models\/media\/cancel/);
 assert.match(store, /ttsModelList/);
 assert.match(store, /imageModelList/);
 assert.match(store, /mediaModelSearch/);
-assert.match(store, /compat-engine-0.1.0/);
+assert.match(store, /compat-engine-0.1.1/);
 assert.match(store, /Os botões Baixar modelo transferem snapshots/);
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
@@ -164,7 +164,7 @@ for (const family of ["Qwen", "Gemma", "Llama", "DeepSeek", "Nomic"]) {
 }
 assert.match(app, /model-brand-logo/);
 assert.doesNotMatch(app, /MODEL_BRAND_LABELS/);
-assert.match(store, /compat-engine-0.1.0/);
+assert.match(store, /compat-engine-0.1.1/);
 assert.match(app, /requirements:\{ramGb:/);
 assert.match(app, /evaluateModelFit\(item\.requirements,hardwareProfile\)/);
 assert.doesNotMatch(app, /fit:"(?:green|yellow|red)"/, "Ollama catalog must not hardcode compatibility badges");
