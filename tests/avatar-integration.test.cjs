@@ -41,10 +41,15 @@ assert.match(renderer, /for \(const texture of textures\) texture\.dispose\(\)/)
 assert.match(store, /face-glb-v1/);
 assert.match(store, /const LEGACY_KEY = 'metahuman-v9'/);
 assert.match(store, /migrateLegacySource\(/);
+assert.ok(store.includes("export async function isValidGlbContainer"));
+assert.ok(store.includes("isValidGlbContainer(existingModel)"));
+assert.ok(store.includes("await isValidGlbContainer(blob)"));
 assert.match(store, /await saveModel\(extracted\.blob, extracted\.metadata\);\s*await remove\(\[LEGACY_KEY\]\)/);
 assert.match(store, /legacySource\.text\(\)/);
 assert.match(settingsModule, /migrateLegacySource\(/);
 assert.match(settingsModule, /result\.morphMeshCount/);
+assert.ok(settingsModule.includes("const count = Number(result && result.morphChannelCount)"));
+assert.ok(settingsModule.includes("Não foi possível reabrir a prévia"));
 assert.doesNotMatch(settingsModule, /result\.meshCount/);
 assert.match(chatModule, /migrateLegacySource\(/);
 assert.match(settingsModule, /extractFaceFromHtml/);
@@ -70,12 +75,15 @@ assert.match(speech, /emitAudioEnvelope\(samples,rate,start\)/);
 assert.match(app, /if\(event\.type==="complete"&&liveSpeech\)[\s\S]{0,180}liveSpeech\.finish\(\)/);
 assert.match(app, /async function readEventStream\(response,onEvent,options=\{\}\)/);
 assert.match(app, /stopAfterComplete=true/);
-assert.match(app, /void reader\.cancel\(\)\.catch\(\)/);
+assert.ok(app.includes("void reader.cancel().catch(()=>{})"), "main reader must cancel after complete while the cloned avatar observer continues");
 assert.match(agent, /def ollama_avatar_emotion\(/);
 assert.match(agent, /"type": "avatar_emotion"/);
 assert.match(agent, /if avatar_control and isinstance\(result, dict\)/);
 assert.match(agent, /options=\{"temperature": 0, "num_predict": 48\}/);
 assert.match(chat, /assets\/avatar\/avatar-chat\.mjs/);
+for (const icon of ["user-round", "scan-face", "file-up", "trash-2", "sliders-horizontal", "activity", "gauge", "wrench"]) {
+  assert.ok(app.includes('"'+icon+'":') || app.includes('  '+icon+':'), "local icon map must render setup icon "+icon);
+}
 assert.match(chat, /chatAvatarToggle/);
 assert.doesNotMatch(chat, /avatar-integration\.js/);
 assert.doesNotMatch(chat, /ialocalAvatarFrame/);
