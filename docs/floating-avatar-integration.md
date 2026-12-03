@@ -16,6 +16,7 @@ Substituir a integração anterior baseada em iframe pelo renderizador WebGL do 
 ## Renderização e interação
 
 - Canvas WebGL com fundo alfa, iluminação facial e orçamento de renderização ajustável.
+- O renderizador usa Three.js 0.180.0 (MIT), com versão fixa no import map do Chat e das Configurações. O navegador baixa apenas os módulos estáticos da biblioteca; o HTML/FBX importado e o GLB permanecem no dispositivo e não são enviados ao CDN. A primeira carga dos módulos requer conectividade com o CDN.
 - O avatar flutua sobre a interface e acompanha o cursor; os olhos também acompanham a posição do ponteiro.
 - Configurações persistentes: ativação, acompanhamento do cursor, escala, sensibilidade do olhar, ganho da mandíbula e limite de FPS.
 - O preview 3D maior e os testes de expressão ficam em Configurações. Ao reabrir a tela, a contagem de malhas e Morph Targets é lida do GLB efetivamente carregado; falhas deixam o ativo preservado e exibem estado de recuperação.
