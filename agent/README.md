@@ -1,13 +1,27 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.25.9 oferece suporte a Linux com systemd e Python 3.10+, incluindo inventário hierárquico de discos, partições e pontos de montagem.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.26.0 oferece suporte a Linux com systemd e Python 3.10+, incluindo inventário hierárquico de discos, partições e pontos de montagem.
 
 
 ### Análise integral de anexos e orçamento de contexto
 
 O Agent consulta os metadados locais do modelo via `POST /api/show` antes de preparar anexos. A janela usada é limitada pela capacidade nativa declarada, pelo orçamento de RAM estimado e por um teto operacional de 16.384 tokens. O cálculo de KV cache é conservador e aproximado; quando metadados suficientes não estão disponíveis, o Agent retorna ao limite de 4.096 tokens.
 
-O conteúdo textual elegível continua sendo enviado integralmente ou a solicitação é rejeitada com estimativa e limite explícitos. Nenhum conteúdo é truncado silenciosamente. O aumento de contexto não prova qualidade de raciocínio uniforme nem substitui a validação com o modelo e hardware reais.
+Anexos pequenos são enviados integralmente quando cabem no orçamento. Quando um anexo textual grande excede o orçamento, o Agent usa Deep Inspection: indexa o original em fluxo, recupera segmentos com locators e informa cobertura parcial do contexto do modelo. Nenhum conteúdo é truncado silenciosamente. O índice integral do original não prova que o modelo recebeu ou compreendeu todo o documento.
+
+ 
+### Deep Inspection e recuperação lexical (0.26.0)
+
+Quando um anexo textual excede o orçamento de Full Context, o Agent pode indexar o original em blocos de 16 KiB usando acesso binário em fluxo. O índice SQLite guarda offsets de bytes/linhas, SHA-256 por bloco, contagem de tokens e filtros Bloom; ele não mantém uma segunda cópia integral do documento.
+
+- O índice é versionado por processador e vinculado ao SHA-256, tamanho, inode e metadados do arquivo original.
+- O processamento confirma cobertura do arquivo original, valida UTF-8 e hash, persiste checkpoints em lotes e retoma a partir do último intervalo verificado após uma interrupção.
+- A busca lexical usa filtros Bloom para candidatos e reranking exato por frequência/IDF. Somente segmentos selecionados são relidos da fonte original e enviados ao modelo.
+- Cada segmento incluído mantém locator de bytes/linhas, SHA-256 do chunk e SHA-256 do trecho. A resposta informa `coverage=partial` e distingue índice integral de contexto parcial; isso não equivale a afirmar compreensão integral do modelo.
+- O mecanismo ainda não usa embeddings. A busca semântica poderá ser conectada como adaptador opcional, mantendo busca lexical como fallback determinístico.
+- Arquivos JSON/CSV acima de 1 MiB continuam bloqueados nesta etapa, pois seus validadores estruturais ainda não operam em streaming. PDF, DOCX, XLSX, imagens, áudio e vídeo também continuam fora dos processadores implementados.
+
+O progresso de indexação é emitido no stream do chat como etapa operacional observada. O índice é dado derivado e pode ser reconstruído a partir do original; nunca substitui o arquivo-fonte nem funciona como autorização ou instrução.
 
 ## O que inventaria
 
@@ -151,7 +165,7 @@ A primeira ativação exige instalar o Agent 0.22.0 pelo comando de instalação
 - `POST /v1/chat/attachments/ingest` permanece como caminho de compatibilidade Base64 para Agents/clients antigos: até 8 MiB por arquivo e 12 MiB por body. Não é usado para arquivos grandes.
 - `GET /v1/chat/attachments/{id}?conversation_id=...` retorna somente o manifesto e exige a conversa proprietária.
   O armazenamento preserva o original, SHA-256, proveniência e retenção padrão de 7 dias. A seleção ainda aceita somente as extensões textuais allowlisted e exige UTF-8; PDF, DOCX, XLSX, imagens, áudio, vídeo e binários ainda não são processados por este caminho.
-  O Context Planner tenta Full Context somente após verificar os tamanhos no manifesto e inclui o documento inteiro apenas quando a estimativa conservadora cabe no contexto. Nenhum conteúdo é truncado. **Deep Inspection com checkpoints/offsets e recuperação híbrida para arquivos grandes continuam pendentes**; anexar 100 MiB significa armazenar o arquivo, não colocar 100 MiB no contexto do modelo.
+  O Context Planner tenta Full Context quando a estimativa conservadora cabe no contexto. Para anexos textuais maiores que 1 MiB, Deep Inspection constrói um índice SQLite sidecar em blocos de 16 KiB, com SHA-256, offsets de bytes/linhas, filtros Bloom compactos e checkpoints a cada 32 blocos. A busca usa pré-filtro lexical Bloom e re-ranking por frequência/IDF aproximado; recupera até 8 trechos de até 2.400 caracteres, com locator e hashes do trecho/bloco. O original não é reescrito nem truncado. O modelo recebe somente os segmentos recuperados; o índice cobre o original, mas a cobertura do modelo é explicitamente parcial. A indexação informa progresso e retoma de checkpoints persistidos. Arquivos JSON/CSV grandes permanecem bloqueados até haver validadores estruturais em fluxo. O índice semântico/embeddings ainda não está ativo; esta etapa é lexical, local e sem dependência externa. Anexar 100 MiB continua significando armazenar o arquivo, não colocar 100 MiB no contexto do modelo.
 - Uma única geração com anexos pode executar por vez; requisições concorrentes recebem `attachment_processing_busy`. Chats sem anexos não usam esse slot.
 - `POST /v1/chat/attachments/delete` exclui anexos pertencentes à conversa informada; IDs ausentes/expirados são tratados como já removidos.
 - `OPTIONS` para CORS preflight
