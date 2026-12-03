@@ -82,23 +82,23 @@ class MediaProcessorTests(unittest.TestCase):
     def test_scanned_pdf_falls_back_to_local_ocr(self):
         def fake_run(command, *, timeout, stdout=media.subprocess.PIPE):
             if command[0] == "pdfinfo":
-                return b"Pages: 1\\nEncrypted: no\\n"
+                return b"Pages: 1\nEncrypted: no\n"
             if command[0] == "pdftotext":
-                stdout.write(b"\\f")
+                stdout.write(b"\f")
                 return b""
             if command[0] == "pdftoppm":
                 Path(command[-1] + ".png").write_bytes(b"fake png")
                 return b""
             raise AssertionError(command)
-        with mock.patch.object(media.subprocess, "run", side_effect=fake_run), \\
+        with mock.patch.object(media.subprocess, "run", side_effect=fake_run), \
              mock.patch.object(media, "_tesseract", return_value="Texto OCR da página"):
-            text, details = media._extract_pdf(b"%PDF-1.7\\nminimal")
+            text, details = media._extract_pdf(b"%PDF-1.7\nminimal")
         self.assertIn("Texto OCR da página", text)
         self.assertEqual(details["ocr_pages"], [1])
 
     def test_media_base64_checks_pdf_signature(self):
-        encoded = base64.b64encode(b"%PDF-1.7\\nminimal").decode("ascii")
-        self.assertEqual(attachment_store.decode_media_base64(encoded, ".pdf"), b"%PDF-1.7\\nminimal")
+        encoded = base64.b64encode(b"%PDF-1.7\nminimal").decode("ascii")
+        self.assertEqual(attachment_store.decode_media_base64(encoded, ".pdf"), b"%PDF-1.7\nminimal")
         bad = base64.b64encode(b"not pdf").decode("ascii")
         with self.assertRaises(attachment_store.AttachmentStoreError) as error:
             attachment_store.decode_media_base64(bad, ".pdf")
