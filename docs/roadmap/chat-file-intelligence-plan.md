@@ -309,7 +309,7 @@ Incluído em `agent/attachment_store.py`:
 
 ## Incremento FI-07/FI-08 — DOCX e XLSX sem dependências externas (2026-12-02)
 
-**Branch:** `feat/chat-document-intelligence-v2` · **Estado:** implementação em revisão; CI pendente.
+**Branch:** `feat/chat-document-intelligence-v2` · **Estado:** implementação e CI aprovados no HEAD `b99bec6d8688e378e4eb9b3c74c0b243806829f8`.
 
 Este adendo atualiza os itens de formato que ficaram obsoletos nas seções anteriores. O código atual da `main` já contém Deep Inspection lexical resumível e upload binário retomável; as descrições antigas de Deep Inspection como pendente são históricas e não devem ser usadas como fotografia do HEAD atual.
 
@@ -321,3 +321,6 @@ Este adendo atualiza os itens de formato que ficaram obsoletos nas seções ante
 - Testes novos: extração DOCX/XLSX, locators, fórmula sem execução, relação externa, traversal, DTD/ENTITY, razão de compressão, upload binário Base64/retomável e integração DOCX com Full Context.
 
 **Não incluído nesta revisão:** PDF, OCR, imagens, extração de comentários/headers/footers, estilos numéricos de XLSX, embeddings e recuperação híbrida semântica. O teste de CI e a inspeção independente do diff precisam passar antes de considerar a fase integrada. E2E real e validação física no Zyphon permanecem NOT_RUN.
+
+
+**Evidência de validação:** GitHub Actions #873 aprovou 350 testes em Python 3.10 e 3.12. O gate canônico IA Roadmap V1 e o Chromium V2 passaram em 11 larguras; ver [Agent tests #873](https://github.com/kaio2571/IAlocal/actions/runs/47020515419) e [Web quality #13](https://github.com/kaio2571/IAlocal/actions/runs/47020515449). O Chromium smoke é de composer/model picker e não constitui E2E de upload de arquivos Office. Upload real pelo navegador/Agent/Ollama e Zyphon continuam NOT_RUN.
