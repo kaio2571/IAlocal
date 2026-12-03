@@ -4264,6 +4264,7 @@ function setupStoreDownloadOverlay(){
     document.activeElement?.blur?.();
     toggle.blur();sync();
   });
+  sync();
 }
 
 function setupModelStore(){
