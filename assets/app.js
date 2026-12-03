@@ -24,6 +24,7 @@ const LUCIDE_PATHS = {
   "shopping-bag": '<path d="M6 7h12l1 14H5L6 7Z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
   library: '<path d="m16 6 4 14"/><path d="m12 6 4 14"/><path d="M4 6h3l4 14H4z"/>',
   menu: '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
 };
 function lucideSvg(name, className = "") {
