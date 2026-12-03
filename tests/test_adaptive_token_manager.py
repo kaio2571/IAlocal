@@ -26,6 +26,14 @@ class AdaptiveTokenManagerTests(unittest.TestCase):
             {"num_ctx": 2048, "num_predict": 1024},
         )
 
+    def test_output_is_reclamped_after_context_override(self):
+        self.assertEqual(
+            adaptive_token_manager.build_generation_options(
+                overrides={"num_ctx": 2048, "num_predict": 4096}
+            ),
+            {"num_ctx": 2048, "num_predict": 1024},
+        )
+
     def test_temperature_override_is_preserved(self):
         self.assertEqual(
             adaptive_token_manager.build_generation_options(
