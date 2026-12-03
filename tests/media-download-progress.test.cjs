@@ -50,4 +50,20 @@ assert.match(store, /id="mediaDownloadHistory"/);
 assert.match(css, /\.media-download-history-row/);
 assert.match(app, /progressBar\.style\.width=bounded===null\?"":bounded\+"%"/,
   "Ollama indeterminate state must not fabricate a 32% width");
+assert.match(css, /\.store-download-center\s*\{[^}]*position:\s*fixed/s,
+  "download center must remain anchored to the viewport while the store scrolls");
+assert.match(css, /\.store-download-center\s*\{[^}]*inset-inline-start:\s*50%/s,
+  "desktop download center must be horizontally centered");
+assert.match(css, /\.store-download-center\s*\{[^}]*width:\s*50vw/ s,
+  "desktop download center must occupy half of the viewport width");
+assert.match(css, /\.store-download-center\s*\{[^}]*inset-block-end:/s,
+  "download center must stay at the bottom edge, respecting safe-area insets");
+assert.match(css, /backdrop-filter:\s*blur\(20px\)/,
+  "download center must use glassmorphism blur");
+assert.match(css, /\.store-download-center\[hidden\]\s*\{display:none!important\}/,
+  "inactive download center must remain hidden");
+assert.match(css, /@media\(max-width:780px\)[\s\S]*?\.store-download-center\s*\{[\s\S]*?width:calc\(100vw - 24px\)/,
+  "overlay must expand to a usable width on narrow viewports");
+assert.match(store, /app\.css\?v=download-glass-overlay-0\.1\.0/,
+  "Store must request the updated stylesheet instead of a cached version");
 console.log("Download lifecycle progress UI tests passed.");
