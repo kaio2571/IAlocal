@@ -174,8 +174,9 @@ assert.ok(!appSource.includes("A geração excedeu o limite de dez minutos"));
 assert.ok(appSource.includes("O modelo está elaborando sua resposta…"));
 assert.ok(appSource.includes("Ollama está gerando os arquivos solicitados…"));
 assert.ok(appSource.includes("caracteres recebidos do Ollama"));
-assert.ok(agentSource.includes('"num_predict": -1'))
-assert.ok(agentSource.includes('"num_ctx": 8192'))
+assert.ok(agentSource.includes("adaptive_token_manager.build_generation_options("))
+assert.ok(agentSource.includes("output_tokens=4096"))
+assert.ok(!agentSource.includes('"num_predict": -1'), "file generation must use a bounded output budget")
 assert.ok(agentSource.includes('ollama_output_context_limit'));
 assert.ok(agentSource.includes('route == "/v1/runtime/execute"'));
 assert.ok(installerSource.includes("RuntimeDirectory=ialocal-agent"));
