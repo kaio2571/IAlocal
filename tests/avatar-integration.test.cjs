@@ -24,7 +24,7 @@ assert.match(extractor, /eyeLeft_ORIGINAL/);
 assert.match(extractor, /eyeRight_ORIGINAL/);
 assert.match(extractor, /teeth_ORIGINAL/);
 assert.match(extractor, /GLTFExporter/);
-assert.match(extractor, /buildMorphSafeIndex/);
+assert.match(extractor, /compactMorphSafeGeometry/);
 assert.match(extractor, /compactMorphSafeGeometry\(mesh\.geometry\)/);
 assert.match(extractor, /for \(const slot of \[/);
 assert.ok(extractor.includes("material[slot] = null"));
