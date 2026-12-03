@@ -162,7 +162,7 @@ if (document.body.dataset.page === 'chat') {
   }
 
   function setSpeechState(eventType) {
-    if (eventType === 'ready') speechState = 'preparing';
+    if (eventType === 'ready' || eventType === 'preparing') speechState = 'preparing';
     else if (eventType === 'first_audio') speechState = 'speaking';
     else if (eventType === 'complete' || eventType === 'cancelled') {
       speechState = 'idle';
