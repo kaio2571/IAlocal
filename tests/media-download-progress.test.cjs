@@ -132,7 +132,7 @@ center.emit("pointerleave");
 assert.equal(center.classList.contains("is-expanded"),true,"pinned panel stays open after pointer leaves");
 toggle.emit("click");
 assert.equal(center.classList.contains("is-expanded"),false,"second click closes a pinned panel");
-assert.equal(toggle.blurCount,1,"closing the panel releases focus from the toggle");
+assert.equal(toggle.blurCount,2,"both hover-close and pinned-close release focus from the toggle");
 center.emit("pointerleave");
 center.emit("pointerenter",{pointerType:"mouse"});
 assert.equal(center.classList.contains("is-expanded"),true);
