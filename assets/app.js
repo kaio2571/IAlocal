@@ -207,10 +207,38 @@ function syncLegacyLocalSettings(settings){
   try{localStorage.setItem(SIDEBAR_PIN_KEY,settings.sidebar_pinned_open?"1":"0");}catch{}
 }
 function setLocalSettingsStatus(message,available=false){
+  const card=$("settingsPersistenceCard");
+  const title=$("settingsPersistenceTitle");
   const target=$("settingsPersistenceStatus");
+  const path=$("settingsPersistencePath");
+  const copy=$("settingsPersistenceCopy");
   if(!target)return;
+  const separator=available?message.indexOf(": "):-1;
+  if(available&&separator>=0){
+    const prefix=message.slice(0,separator);
+    const directory=message.slice(separator+2);
+    const migrated=prefix.startsWith("Preferências migradas");
+    if(title)title.textContent=migrated?"Preferências migradas para este computador":"Configurações lidas do computador";
+    target.textContent="Persistência local ativa · alterações gravadas pelo IAlocal Agent.";
+    if(path){
+      path.textContent=directory;
+      path.title=directory;
+      path.hidden=false;
+    }
+    if(copy)copy.hidden=false;
+    if(card)card.dataset.state="saved";
+    return;
+  }
+  const writePending=message.startsWith("Não foi possível gravar");
+  if(title)title.textContent=writePending?"Gravação local pendente":"Agente local desconectado";
   target.textContent=message;
-  target.dataset.state=available?"saved":"fallback";
+  if(path){
+    path.textContent="As configurações estão temporariamente neste navegador.";
+    path.title="";
+    path.hidden=false;
+  }
+  if(copy)copy.hidden=true;
+  if(card)card.dataset.state="fallback";
 }
 async function requestLocalSettings(method="GET",payload=null){
   const controller=new AbortController();
@@ -3449,6 +3477,8 @@ function setupSetupPage(){
   const gpuRange=$("gpuPowerRange"),gpuDetail=$("gpuPowerDetail"),gpuApply=$("gpuPowerApply");
   const gpuRefresh=$("gpuPowerRefresh"),gpuPermissionCommand=$("gpuPowerPermissionCommand");
   const gpuCopyPermission=$("gpuPowerCopyPermission");
+  const settingsPersistenceCopy=$("settingsPersistenceCopy");
+  const settingsPersistencePath=$("settingsPersistencePath");
   const updateBadge=$("selfUpdateBadge"),updateInfo=$("selfUpdateInfo");
   const updateCheck=$("selfUpdateCheck"),updateApply=$("selfUpdateApply");
   let updateCommit="";
@@ -3952,6 +3982,15 @@ function setupSetupPage(){
   refresh.addEventListener("click",refreshStatus);
   if(updateCheck)updateCheck.addEventListener("click",checkUpdates);
   if(updateApply)updateApply.addEventListener("click",applyUpdate);
+  if(settingsPersistenceCopy&&settingsPersistencePath)settingsPersistenceCopy.addEventListener("click",async()=>{
+    try{
+      await navigator.clipboard.writeText(settingsPersistencePath.textContent||"");
+      settingsPersistenceCopy.textContent="Caminho copiado";
+    }catch{
+      settingsPersistenceCopy.textContent="Não foi possível copiar";
+    }
+    window.setTimeout(()=>{settingsPersistenceCopy.textContent="Copiar caminho";},1800);
+  });
   if(gpuRefresh)gpuRefresh.addEventListener("click",refreshGpuPower);
   if(gpuRange)gpuRange.addEventListener("input",updateGpuRangeLabel);
   if(gpuApply)gpuApply.addEventListener("click",applyGpuPower);
