@@ -36,6 +36,8 @@ ALLOWED_EXTENSIONS = {
     ".h": "text/plain", ".cc": "text/plain", ".cpp": "text/plain", ".hpp": "text/plain",
     ".java": "text/plain", ".go": "text/plain", ".rb": "text/plain", ".php": "text/plain",
     ".swift": "text/plain", ".kt": "text/plain", ".kts": "text/plain",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 _STORE_LOCK = threading.RLock()
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
@@ -68,6 +70,25 @@ def validate_filename(value: Any) -> tuple[str, str, str]:
     if media_type is None:
         raise AttachmentStoreError("file_type_not_allowed")
     return name, extension, media_type
+
+
+def decode_binary_base64(encoded: Any, max_bytes: int = MAX_BASE64_FILE_BYTES) -> bytes:
+    """Decode bounded Office-container bytes without imposing text/UTF-8 rules."""
+    if not isinstance(encoded, str) or not encoded:
+        raise AttachmentStoreError("invalid_file_content")
+    if len(encoded) > 4 * ((max_bytes + 2) // 3):
+        raise AttachmentStoreError("file_too_large")
+    try:
+        raw = base64.b64decode(encoded.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, binascii.Error, ValueError):
+        raise AttachmentStoreError("invalid_base64") from None
+    if not raw:
+        raise AttachmentStoreError("empty_file")
+    if len(raw) > max_bytes:
+        raise AttachmentStoreError("file_too_large")
+    if not raw.startswith(b"PK\\x03\\x04"):
+        raise AttachmentStoreError("invalid_office_container")
+    return raw
 
 
 def decode_text_base64(encoded: Any, max_bytes: int = MAX_BASE64_FILE_BYTES) -> bytes:
@@ -199,7 +220,7 @@ class AttachmentStore:
     def ingest_base64(self, *, conversation_id: str, filename: str, content_base64: str) -> dict[str, Any]:
         conversation_id = validate_conversation_id(conversation_id)
         name, extension, media_type = validate_filename(filename)
-        raw = decode_text_base64(content_base64, min(self.max_file_bytes, MAX_BASE64_FILE_BYTES))
+        raw = (decode_binary_base64(content_base64, min(self.max_file_bytes, MAX_BASE64_FILE_BYTES))\n               if extension in {".docx", ".xlsx"} else\n               decode_text_base64(content_base64, min(self.max_file_bytes, MAX_BASE64_FILE_BYTES)))
         now = datetime.now(timezone.utc)
         timestamp = lambda value: value.isoformat(timespec="seconds").replace("+00:00", "Z")
         manifest = {
@@ -277,7 +298,9 @@ class AttachmentStore:
                 raise AttachmentStoreError("file_too_large")
 
             digest = hashlib.sha256()
-            decoder = codecs.getincrementaldecoder("utf-8-sig")("strict")
+            is_office = extension in {".docx", ".xlsx"}
+            decoder = None if is_office else codecs.getincrementaldecoder("utf-8-sig")("strict")
+            prefix = bytearray()
             fd = os.open(source, os.O_RDONLY | _NOFOLLOW)
             try:
                 opened = os.fstat(fd)
@@ -289,18 +312,25 @@ class AttachmentStore:
                         block = handle.read(1024 * 1024)
                         if not block:
                             break
-                        if b"\x00" in block:
-                            raise AttachmentStoreError("binary_content_not_supported")
-                        try:
-                            decoder.decode(block, final=False)
-                        except UnicodeDecodeError:
-                            raise AttachmentStoreError("invalid_text_encoding") from None
+                        if is_office:
+                            if len(prefix) < 4:
+                                prefix.extend(block[:4 - len(prefix)])
+                        else:
+                            if b"\\x00" in block:
+                                raise AttachmentStoreError("binary_content_not_supported")
+                            try:
+                                decoder.decode(block, final=False)
+                            except UnicodeDecodeError:
+                                raise AttachmentStoreError("invalid_text_encoding") from None
                         digest.update(block)
                         measured += len(block)
-                    try:
-                        decoder.decode(b"", final=True)
-                    except UnicodeDecodeError:
-                        raise AttachmentStoreError("invalid_text_encoding") from None
+                    if decoder is not None:
+                        try:
+                            decoder.decode(b"", final=True)
+                        except UnicodeDecodeError:
+                            raise AttachmentStoreError("invalid_text_encoding") from None
+                if is_office and bytes(prefix) != b"PK\\x03\\x04":
+                    raise AttachmentStoreError("invalid_office_container")
                 if measured != size_bytes:
                     raise AttachmentStoreError("attachment_integrity_mismatch")
             except Exception:
