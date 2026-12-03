@@ -49,6 +49,7 @@ export const AvatarStore = Object.freeze({
     await write(KEYS.meta, metadata || {});
   },
   getModel() { return read(KEYS.model); },
+  async removeLegacySource() { await remove(['metahuman-v9']); },
   getMetadata() { return read(KEYS.meta); },
   async getSettings() { return (await read(KEYS.settings)) || {}; },
   saveSettings(settings) { return write(KEYS.settings, settings); },
