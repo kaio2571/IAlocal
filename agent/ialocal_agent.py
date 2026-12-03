@@ -52,7 +52,7 @@ import urllib.parse
 import image_generation
 import image_model_bridge
 
-VERSION = "0.26.2"
+VERSION = "0.26.3"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
