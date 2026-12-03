@@ -120,9 +120,10 @@ class ImageGenerationTests(unittest.TestCase):
         handlers = manager._opener.handlers
         proxy_handlers = [handler for handler in handlers if isinstance(handler, image_generation.urllib.request.ProxyHandler)]
         redirect_handlers = [handler for handler in handlers if isinstance(handler, image_generation._NoRedirectHandler)]
-        self.assertTrue(proxy_handlers)
-        self.assertEqual(proxy_handlers[0].proxies, {})
+        # build_opener omits an empty ProxyHandler({}) entirely; this is intentional.
+        self.assertFalse(proxy_handlers, "no proxy handler may be installed for the loopback backend")
         self.assertTrue(redirect_handlers)
+        self.assertFalse(hasattr(manager._opener, "proxy_open"))
 
     def test_view_rejects_active_svg_content(self):
         manager = image_generation.ImageGenerationManager()

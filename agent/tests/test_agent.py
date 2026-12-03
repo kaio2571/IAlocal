@@ -792,6 +792,40 @@ class LocalExecutionTests(unittest.TestCase):
 
 class HttpSecurityTests(unittest.TestCase):
     @classmethod
+
+    def test_image_generation_status_route_uses_local_manager(self):
+        expected = {"available": True, "backend": "ComfyUI"}
+        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
+            manager_class.return_value.status.return_value = expected
+            status, _, body = self.request("GET", "/v1/images/status", {
+                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+
+    def test_image_generation_route_enqueues_local_job(self):
+        expected = {"backend": "ComfyUI", "prompt_id": "a" * 32, "status": "queued"}
+        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
+            manager_class.return_value.generate.return_value = expected
+            status, _, body = self.request("POST", "/v1/images/generate", {
+                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"prompt": "a landscape", "checkpoint": "sd15.safetensors"})
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body), expected)
+
+    def test_image_view_route_streams_binary_image_with_content_type(self):
+        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
+            manager_class.return_value.view_image.return_value = (b"png-data", "image/png")
+            status, headers, body = self.request("GET", "/v1/images/view?filename=IAlocal_00001_.png", {
+                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type"), "image/png")
+        self.assertEqual(body, b"png-data")
+
     def setUpClass(cls):
         cls.server = ThreadingHTTPServer((agent.HOST, 0), agent.AgentHandler)
         cls.port = cls.server.server_port
@@ -2091,38 +2125,8 @@ class ModelProvenanceTests(unittest.TestCase):
             self.assertEqual(models[0]["origin_label"], "Baixado pelo IAlocal")
 
 
-    def test_image_generation_status_route_uses_local_manager(self):
-        expected = {"available": True, "backend": "ComfyUI"}
-        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
-            manager_class.return_value.status.return_value = expected
-            status, _, body = self.request("GET", "/v1/images/status", {
-                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
-                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
-            })
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), expected)
 
-    def test_image_generation_route_enqueues_local_job(self):
-        expected = {"backend": "ComfyUI", "prompt_id": "a" * 32, "status": "queued"}
-        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
-            manager_class.return_value.generate.return_value = expected
-            status, _, body = self.request("POST", "/v1/images/generate", {
-                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
-                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
-            }, {"prompt": "a landscape", "checkpoint": "sd15.safetensors"})
-        self.assertEqual(status, 202)
-        self.assertEqual(json.loads(body), expected)
 
-    def test_image_view_route_streams_binary_image_with_content_type(self):
-        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
-            manager_class.return_value.view_image.return_value = (b"png-data", "image/png")
-            status, headers, body = self.request("GET", "/v1/images/view?filename=IAlocal_00001_.png", {
-                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
-                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
-            })
-        self.assertEqual(status, 200)
-        self.assertEqual(headers.get("Content-Type"), "image/png")
-        self.assertEqual(body, b"png-data")
 
 
 if __name__ == "__main__":
