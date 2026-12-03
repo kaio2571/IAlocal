@@ -40,7 +40,7 @@ assert.match(app, /downloadId:"flux-1-dev"/);
 assert.match(store, /mediaDownloadToken/);
 assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
-assert.match(store, /compat-engine-0.1.0/);
+assert.match(store, /compat-engine-0.1.1/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
 assert.match(agent, /\/v1\/models\/media\/cancel/);
