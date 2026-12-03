@@ -17,7 +17,7 @@ import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 MAX_FILE_BYTES = 100 * 1024 * 1024
 MAX_BASE64_FILE_BYTES = 8 * 1024 * 1024
@@ -430,6 +430,23 @@ class AttachmentStore:
                     raise AttachmentStoreError("attachment_delete_failed") from None
             raise AttachmentStoreError("attachment_expired")
         return manifest
+
+    def open_source_stream(self, *, attachment_id: str, conversation_id: str) -> tuple[dict[str, Any], BinaryIO]:
+        """Open a verified-identity source descriptor for bounded streaming reads."""
+        manifest = self.get_manifest(attachment_id=attachment_id, conversation_id=conversation_id)
+        path = self._directory(attachment_id) / "source.bin"
+        try:
+            fd = os.open(path, os.O_RDONLY | _NOFOLLOW)
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_size != int(manifest.get("size_bytes") or -1)):
+                os.close(fd)
+                raise AttachmentStoreError("attachment_source_unavailable")
+            stream = os.fdopen(fd, "rb")
+            return manifest, stream
+        except AttachmentStoreError:
+            raise
+        except OSError:
+            raise AttachmentStoreError("attachment_source_unavailable") from None
 
     def read_source(self, *, attachment_id: str, conversation_id: str) -> bytes:
         manifest = self.get_manifest(attachment_id=attachment_id, conversation_id=conversation_id)
