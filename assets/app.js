@@ -2714,7 +2714,7 @@ function setupChat(){
     autoSpeakToggle.setAttribute("aria-label",autoSpeakEnabled?"Desativar fala automática":"Ativar fala automática");
     autoSpeakToggle.title=autoSpeakEnabled?"Fala automática ligada. As novas respostas serão faladas.":"Fala automática desligada.";
     const label=autoSpeakToggle.querySelector("[data-auto-speak-label]");
-    if(label)label.textContent=autoSpeakEnabled?"Falar respostas · ligada":"Falar respostas · desligada";
+    if(label)label.textContent=autoSpeakEnabled?"Voz ligada":"Voz desligada";
   }
 
   // Called synchronously from a user gesture (toggle or Send) to unlock browser audio playback.
