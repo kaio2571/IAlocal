@@ -87,7 +87,7 @@ def _is_emoji_codepoint(codepoint: int) -> bool:
 def normalize_speech_text(value: str) -> str:
     """Remove pictographic emoji clusters before text reaches a local TTS engine."""
     source = str(value or "")
-    source = re.sub(r"[#*0-9]\\ufe0f?\\u20e3", " ", source)
+    source = re.sub(r"[#*0-9]\ufe0f?\u20e3", " ", source)
     chars = list(source)
     result: list[str] = []
 
@@ -113,8 +113,8 @@ def normalize_speech_text(value: str) -> str:
         result.append(char)
 
     cleaned = "".join(result)
-    cleaned = re.sub(r"\\s+([,.;:!?])", r"\\1", cleaned)
-    return re.sub(r"\\s+", " ", cleaned).strip()
+    cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
 CLIENT_HEADER = "X-IAlocal-Client"
 CLIENT_VALUE = "web-v1"
