@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 import base64
 import io
 import tempfile
@@ -122,6 +123,27 @@ class AttachmentDocumentProcessorTests(unittest.TestCase):
                     content_base64=base64.b64encode(b"\x00binary").decode("ascii"),
                 )
             self.assertEqual(error.exception.code, "binary_content_not_supported")
+
+    def test_streamed_docx_ingest_accepts_binary_container(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "attachments"
+            store = attachment_store.AttachmentStore(root)
+            payload = docx_bytes()
+            upload_id = "d" * 32
+            staging = root / ".uploads" / upload_id
+            staging.mkdir(parents=True)
+            source = staging / "assembled.tmp"
+            source.write_bytes(payload)
+            manifest = store.ingest_uploaded_file(
+                conversation_id="conversation-docx-stream",
+                filename="report.docx", source_path=source,
+                attachment_id="e" * 32, source_upload_id=upload_id,
+            )
+            self.assertEqual(manifest["sha256"], __import__("hashlib").sha256(payload).hexdigest())
+            self.assertEqual(
+                store.read_source(attachment_id=manifest["attachment_id"], conversation_id="conversation-docx-stream"),
+                payload,
+            )
 
     def test_docx_integrates_with_chat_full_context_and_preserves_table_provenance(self):
         with tempfile.TemporaryDirectory() as directory:
