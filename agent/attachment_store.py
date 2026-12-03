@@ -220,7 +220,11 @@ class AttachmentStore:
     def ingest_base64(self, *, conversation_id: str, filename: str, content_base64: str) -> dict[str, Any]:
         conversation_id = validate_conversation_id(conversation_id)
         name, extension, media_type = validate_filename(filename)
-        raw = (decode_binary_base64(content_base64, min(self.max_file_bytes, MAX_BASE64_FILE_BYTES))\n               if extension in {".docx", ".xlsx"} else\n               decode_text_base64(content_base64, min(self.max_file_bytes, MAX_BASE64_FILE_BYTES)))
+        raw = (
+            decode_binary_base64(content_base64, min(self.max_file_bytes, MAX_BASE64_FILE_BYTES))
+            if extension in {".docx", ".xlsx"}
+            else decode_text_base64(content_base64, min(self.max_file_bytes, MAX_BASE64_FILE_BYTES))
+        )
         now = datetime.now(timezone.utc)
         timestamp = lambda value: value.isoformat(timespec="seconds").replace("+00:00", "Z")
         manifest = {
