@@ -85,13 +85,16 @@ As frentes #57 e parte da #79 são reutilização da base já existente, não no
 | V1 — implementação estática | Branch integrada, arquivos e testes adicionados | **PASS** após inspeção dos diffs; CI desta branch ainda pendente |
 | Python 3.10/3.12 | Unit/security tests do Agent e novos módulos | **NOT_RUN** nesta branch integrada |
 | Node/browser contracts | Testes CJS e sintaxe do Estúdio | **NOT_RUN** nesta branch integrada |
-| IA Roadmap web validator | Relatório estático versionado | **NOT_RUN**; o script normativo não foi encontrado no repositório IAlocal inspecionado |
-| V2 — browser E2E | Navegação, foco, fluxos, downloads, avatar e geração | **NOT_RUN** |
-| V3 — visual/accessibility | Viewports, teclado, leitores de tela, regressão visual | **NOT_RUN** |
+| IA Roadmap web validator V1 | Workflow faz checkout do IA Roadmap em commit fixado e executa `web_site_validator.py` para `pages/chat.html` | **EXECUTADO PELA CI**; evidência vinculada ao commit da PR e artefato do workflow |
+| V2 — browser E2E | Chromium smoke test Playwright do Chat/composer | **EXECUTADO PELA CI** para o Chat; não cobre todo o Estúdio, Loja, Agentes ou Avatar |
+| V3 — visual/accessibility | Viewports, teclado, leitores de tela, regressão visual ampla | **NOT_RUN** fora dos checks pontuais existentes |
 | Zyphon — hardware real | Agent, TTS, ComfyUI, CPU/RAM/VRAM, estabilidade | **NOT_RUN** |
 | Direitos dos logos | Proveniência e termos dos titulares | **PARTIAL**; manifesto documenta origem, mas não concede redistribuição |
 
 **Critério de promoção:** a PR permanece Draft até CI desta branch estar verde, diff ser revisado e gates de navegador/hardware aplicáveis serem executados. CI verde não substitui validação física; nenhuma compatibilidade AMD ou performance é inferida apenas do código.
+
+
+A workflow `.github/workflows/chat-composer-web-quality.yml` fixa o IA Roadmap validator no commit `963e40b5ec53897425aa2fbb0cea60c9ef0b1afe`, gera JSON e roda Chromium/Playwright. Seu escopo é `pages/chat.html` e os smoke tests do composer. Não generalizar esse resultado para as outras páginas ou para conformidade WCAG integral.
 
 ## Licença
 
