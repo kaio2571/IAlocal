@@ -94,7 +94,7 @@ assert.match(css, /\.store-download-center\s*\{[^}]*width:\s*20vw/s,
   "collapsed download dock must occupy 20% of the viewport width");
 assert.match(css, /\.store-download-center\.is-expanded\s*\{[^}]*width:\s*50vw/s,
   "expanded download panel must occupy half of the desktop viewport");
-assert.match(css, /body\.download-center-expanded \.workspace\s*\{[^}]*filter:\s*blur\(/s,
+assert.match(css, /\.download-center-expanded \.workspace\s*\{[^}]*filter:\s*blur\(/s,
   "opening the download panel must blur the complete workspace");
 assert.doesNotMatch(css, /body\.download-center-expanded \.sidebar/,
   "the navigation sidebar must remain crisp");

@@ -85,7 +85,7 @@ assert.ok(pageSource.includes('id="chatHistoryView"'));
 assert.ok(pageSource.includes('id="chatHistoryList"'));
 assert.ok(pageSource.includes('id="chatHistorySearch"'));
 assert.ok(pageSource.includes('id="chatAutoSpeakToggle"'), "chat must expose an automatic speech toggle");
-assert.ok(pageSource.includes("Falar respostas · desligada"));
+assert.ok(pageSource.includes("Voz desligada"));
 
 const cssSource = fs.readFileSync(path.join(__dirname, "..", "assets", "app.css"), "utf8");
 assert.ok(cssSource.includes(".chat-history-entry{"));
