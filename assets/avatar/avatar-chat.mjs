@@ -271,9 +271,10 @@ if (document.body.dataset.page === 'chat') {
     setVisible(manualVisibility);
   });
 
-  (async function initialize() {
+  async function initialize() {
     try {
       settings = { ...DEFAULTS, ...(await AvatarStore.getSettings()) };
+      await AvatarStore.removeLegacySource();
       const blob = await AvatarStore.getModel();
       metadata = await AvatarStore.getMetadata();
       if (!blob) {
@@ -307,7 +308,11 @@ if (document.body.dataset.page === 'chat') {
         toggle.title = 'Falha ao carregar o rosto; confira Configurações → Avatar facial';
       }
     }
-  })();
+  }
+
+  const initializeWhenReady = () => { void initialize(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initializeWhenReady, { once: true });
+  else initializeWhenReady();
 
   document.addEventListener('visibilitychange', () => {
     if (!renderer) return;
