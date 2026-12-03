@@ -24,16 +24,24 @@ const EXPRESSIONS = Object.freeze({
 });
 
 let settings = { ...DEFAULTS };
-let renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
+let renderer = null;
 let saveQueue = Promise.resolve();
+
+function ensureRenderer() {
+  if (!renderer) {
+    renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
+    renderer.onStatus = message => console.debug('Avatar preview:', message);
+  }
+  return renderer;
+}
 
 function setStatus(message, state = '') {
   const node = $('avatarPreviewStatus');
   if (node) node.textContent = message;
   const badge = $('avatarPreviewBadge');
   if (badge) {
-    badge.textContent = state || (renderer.loaded ? 'Rosto pronto' : 'Aguardando modelo');
-    badge.classList.toggle('ok', renderer.loaded);
+    badge.textContent = state || (renderer && renderer.loaded ? 'Rosto pronto' : 'Aguardando modelo');
+    badge.classList.toggle('ok', Boolean(renderer && renderer.loaded));
   }
 }
 
@@ -51,8 +59,10 @@ function updateControlOutputs() {
 }
 
 function applyControls() {
-  renderer.setZoom(settings.scale);
-  renderer.setFrameRate(settings.frameRate);
+  if (renderer) {
+    renderer.setZoom(settings.scale);
+    renderer.setFrameRate(settings.frameRate);
+  }
   $('avatarEnabled').checked = Boolean(settings.enabled);
   $('avatarFollowCursor').checked = Boolean(settings.followCursor);
   $('avatarVoiceSync').checked = Boolean(settings.voiceSync);
@@ -80,7 +90,7 @@ async function loadStoredModel() {
   $('avatarPreviewPlaceholder').hidden = true;
   $('avatarRemoveButton').disabled = false;
   setStatus('Carregando o rosto facial compacto…', 'Carregando');
-  const result = await renderer.load(blob);
+  const result = await ensureRenderer().load(blob);
   const count = metadata && metadata.morphChannelCount ? metadata.morphChannelCount : result.morphChannelCount;
   $('avatarAssetDetails').textContent =
     'Ativo facial independente · ' + formatBytes(blob.size) + ' · ' +
@@ -104,7 +114,7 @@ async function importFace(file) {
     setStatus('Validando a estrutura e o FBX incorporado…', 'Validando');
     const extracted = await extractFaceFromHtml(source, message => setStatus(message, 'Extraindo'));
     setStatus('Gravando o ativo facial no armazenamento local…', 'Salvando');
-    const result = await renderer.load(extracted.blob);
+    const result = await ensureRenderer().load(extracted.blob);
     await AvatarStore.saveModel(extracted.blob, extracted.metadata);
     $('avatarAssetDetails').textContent =
       'Ativo facial independente · ' + formatBytes(extracted.blob.size) + ' · ' +
@@ -115,8 +125,8 @@ async function importFace(file) {
     setStatus('Extração concluída · rosto independente pronto para o Chat.');
     renderer.setPose(EXPRESSIONS.neutral);
   } catch (error) {
-    $('avatarPreviewPlaceholder').hidden = Boolean(renderer.loaded);
-    $('avatarRemoveButton').disabled = !renderer.loaded;
+    $('avatarPreviewPlaceholder').hidden = Boolean(renderer && renderer.loaded);
+    $('avatarRemoveButton').disabled = !(renderer && renderer.loaded);
     setStatus('Falha na extração: ' + String(error && error.message || error), 'Falha');
   } finally {
     $('avatarImportButton').disabled = false;
@@ -134,7 +144,7 @@ $('avatarRemoveButton').addEventListener('click', async () => {
   $('avatarRemoveButton').disabled = true;
   try {
     await AvatarStore.removeModel();
-    renderer.clearModel();
+    if (renderer) renderer.clearModel();
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarAssetDetails').textContent = 'Nenhum ativo facial armazenado.';
     setStatus('Ativo facial removido deste navegador.');
@@ -169,7 +179,7 @@ for (const [id, key] of rangeBindings) {
 document.querySelectorAll('[data-avatar-expression]').forEach(button => {
   button.addEventListener('click', () => {
     const expression = button.dataset.avatarExpression;
-    renderer.setPose(EXPRESSIONS[expression] || EXPRESSIONS.neutral);
+    if (renderer) renderer.setPose(EXPRESSIONS[expression] || EXPRESSIONS.neutral);
   });
 });
 
@@ -177,7 +187,7 @@ canvas.addEventListener('pointermove', event => {
   const bounds = canvas.getBoundingClientRect();
   const x = ((event.clientX - bounds.left) / Math.max(1, bounds.width) - 0.5) * 2;
   const y = (0.5 - (event.clientY - bounds.top) / Math.max(1, bounds.height)) * 2;
-  renderer.setGaze(x, y, settings.gazeSensitivity);
+  if (renderer) renderer.setGaze(x, y, settings.gazeSensitivity);
 });
 
 (async function initialize() {
