@@ -189,6 +189,8 @@ if (document.body.dataset.page === 'chat') {
     } else if (settings.voiceSync && ['speaking', 'draining'].includes(speechState) &&
         audioLevel > 0.02 && !hasVoiceMorph) {
       health = 'voice-sync-unavailable';
+    } else if (renderCheck.poseLagCount > 0) {
+      health = 'settling';
     }
     const faceLabels = {
       thinking: 'Analisando',
@@ -214,7 +216,8 @@ if (document.body.dataset.page === 'chat') {
     const signature = [
       faceState, health, renderCheck.morphMeshCount,
       renderCheck.morphChannelCount, renderCheck.invalidPoseTargetCount,
-      renderCheck.nonFiniteInfluenceCount, renderCheck.outOfRangeInfluenceCount
+      renderCheck.nonFiniteInfluenceCount, renderCheck.outOfRangeInfluenceCount,
+      renderCheck.poseLagCount
     ].join(':');
     if (signature !== lastFaceReport) {
       lastFaceReport = signature;
@@ -230,6 +233,7 @@ if (document.body.dataset.page === 'chat') {
         invalidTargets: renderCheck.invalidPoseTargetCount,
         nonFiniteInfluences: renderCheck.nonFiniteInfluenceCount,
         outOfRangeInfluences: renderCheck.outOfRangeInfluenceCount,
+        poseLagCount: renderCheck.poseLagCount,
         voiceSyncEnabled: settings.voiceSync,
         voiceSyncAvailable: hasVoiceMorph
       };
