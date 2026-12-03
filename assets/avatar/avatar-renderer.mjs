@@ -202,15 +202,18 @@ export class AvatarRenderer {
   getPoseDiagnostics() {
     let nonFiniteInfluenceCount = 0;
     let outOfRangeInfluenceCount = 0;
+    let poseLagCount = 0;
     let activeInfluenceCount = 0;
     for (const item of this.morphMeshes) {
       const influences = item.node.morphTargetInfluences || [];
       for (const channel of item.channels) {
         const value = influences[channel.index];
+        const target = Number(this.pose.get(channel.name) || 0);
         if (!Number.isFinite(value)) nonFiniteInfluenceCount += 1;
         else {
           if (value < 0 || value > 1) outOfRangeInfluenceCount += 1;
           if (Math.abs(value) > 0.01) activeInfluenceCount += 1;
+          if (Math.abs(value - target) > 0.18) poseLagCount += 1;
         }
       }
     }
@@ -224,6 +227,7 @@ export class AvatarRenderer {
       invalidPoseTargetCount: invalidPoseTargets.length,
       nonFiniteInfluenceCount,
       outOfRangeInfluenceCount,
+      poseLagCount,
       activeInfluenceCount
     };
   }
