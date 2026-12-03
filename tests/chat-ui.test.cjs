@@ -10,7 +10,20 @@ const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
-assert.match(html, /data-auto-speak-label>Falar respostas · desligada/);
+assert.match(html, /data-auto-speak-label>Voz desligada/);
+assert.match(html, /class="chat-composer-primary-tools" role="group" aria-label="Modelo e anexos"/,
+  "model selection and file attachment must be grouped as primary tools");
+assert.match(html, /class="chat-composer-response-tools" role="group" aria-label="Opções da resposta"/,
+  "response options and send action must be grouped separately");
+assert.match(html, /id="chatThinkToggle"/);
+assert.match(html, /id="chatAutoSpeakToggle"/);
+assert.match(html, /id="chatSendButton"/);
+assert.match(css, /\.chat-composer-primary-tools/);
+assert.match(css, /\.chat-composer-response-tools/);
+assert.match(css, /@media\(max-width:720px\)/,
+  "composer groups must stack cleanly at tablet and phone widths");
+assert.match(css, /@media\(max-width:380px\)/,
+  "composer controls must remain compact on narrow phones");
 assert.match(app, /mic: '<rect x="9" y="2" width="6" height="12" rx="3"/, "the microphone icon must be bundled locally");
 assert.match(app, /paperclip: '<path d=/, "the attachment icon must be bundled locally");
 assert.match(app, /function renderChatAttachments\(\)/);
