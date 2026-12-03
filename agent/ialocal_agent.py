@@ -45,8 +45,9 @@ import settings_store
 import attachment_store
 import attachment_processor
 import attachment_uploads
+import attachment_intelligence
 
-VERSION = "0.25.9"
+VERSION = "0.26.0"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -695,6 +696,7 @@ def ollama_chat_models() -> dict[str, Any]:
             "chat_stream": True,
             "chat_attachments": True,
             "chat_binary_uploads": True,
+            "chat_deep_inspection": True,
         },
     }
 
@@ -3320,9 +3322,30 @@ class AgentHandler(BaseHTTPRequestHandler):
                     ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                     store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
                     context_window_tokens = ollama_attachment_context_window(model)
+                    def attachment_progress(progress_event: dict[str, Any]) -> None:
+                        filename = str(progress_event.get("filename") or "anexo")
+                        indexed_bytes = int(progress_event.get("indexed_bytes") or 0)
+                        source_bytes = int(progress_event.get("source_bytes") or 0)
+                        percentage = float(progress_event.get("progress") or 0.0)
+                        emit({
+                            "type": "status",
+                            "phase": "deep_inspection",
+                            "progress": percentage,
+                            "message": (
+                                "Indexando " + filename + " · "
+                                + format(indexed_bytes, ",").replace(",", ".") + " / "
+                                + format(source_bytes, ",").replace(",", ".") + " bytes · "
+                                + format(percentage, ".1f").replace(".", ",") + "%"
+                            ),
+                            "attachment_id": progress_event.get("attachment_id"),
+                            "indexed_bytes": indexed_bytes,
+                            "source_bytes": source_bytes,
+                            "chunk_count": progress_event.get("chunk_count"),
+                        })
                     messages, attachment_context = attachment_processor.prepare_full_context(
                         store, conversation_id=conversation_id, attachment_ids=attachment_ids, messages=messages,
                         context_window_tokens=context_window_tokens,
+                        on_progress=attachment_progress,
                     )
                     attachment_options = {
                         "num_ctx": context_window_tokens,
@@ -3378,15 +3401,21 @@ class AgentHandler(BaseHTTPRequestHandler):
                 emit({"type": "error", "error": "invalid_file_request" if is_files else "invalid_chat_request"})
             except FileNotFoundError:
                 emit({"type": "error", "error": "ollama_model_not_available"})
+            except (BrokenPipeError, ConnectionResetError):
+                return
             except ConnectionError:
                 emit({"type": "error", "error": "ollama_unavailable"})
+            except attachment_processor.AttachmentProcessingError as exc:
+                emit({"type": "error", "error": exc.code, "details": exc.details})
+            except attachment_intelligence.IntelligenceIndexError as exc:
+                emit({"type": "error", "error": exc.code})
             except RuntimeError as exc:
                 code = str(exc)
                 allowed = {"ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
                            "ollama_invalid_stream", "ollama_stream_error", "ollama_http_error",
                            "ollama_think_unsupported", "ollama_output_context_limit",
                            "ollama_invalid_file_json", "generation_timeout", "generation_idle_timeout",
-                           "generation_output_limit", "generation_loop_detected", "attachment_not_found", "attachment_expired", "attachment_integrity_mismatch", "attachment_context_budget_exceeded", "attachment_invalid_json", "attachment_invalid_csv", "attachment_invalid_encoding", "attachment_binary_content_not_supported", "attachment_processor_not_supported", "attachment_csv_row_limit", "invalid_attachment_references", "invalid_chat_messages", "invalid_conversation_id"}
+                           "generation_output_limit", "generation_loop_detected", "attachment_not_found", "attachment_expired", "attachment_integrity_mismatch", "attachment_context_budget_exceeded", "attachment_invalid_json", "attachment_invalid_csv", "attachment_invalid_encoding", "attachment_binary_content_not_supported", "attachment_processor_not_supported", "attachment_csv_row_limit", "attachment_large_structured_file_requires_streaming_validator", "attachment_index_corrupt", "attachment_index_storage_failed", "attachment_index_build_failed", "attachment_index_not_ready", "attachment_invalid_encoding", "unsafe_attachment_index", "attachment_index_integrity_mismatch", "invalid_attachment_references", "invalid_chat_messages", "invalid_conversation_id"}
                 if code.startswith(("ollama_stream_error:", "ollama_http_error:")):
                     detail = code.split(":", 1)[1].strip()[:240]
                     if think and re.search(r"think|thinking|reason", detail, re.IGNORECASE):
@@ -3397,8 +3426,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                 else:
                     emit({"type": "error", "error": code if code in allowed else
                           ("ollama_file_generation_failed" if is_files else "ollama_generation_failed")})
-            except (BrokenPipeError, ConnectionResetError):
-                return
             except Exception as exc:
                 logging.getLogger("ialocal.chat").exception(
                     "POST %s failed with an unexpected internal error", route
