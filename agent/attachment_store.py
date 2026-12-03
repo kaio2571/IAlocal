@@ -86,7 +86,7 @@ def decode_binary_base64(encoded: Any, max_bytes: int = MAX_BASE64_FILE_BYTES) -
         raise AttachmentStoreError("empty_file")
     if len(raw) > max_bytes:
         raise AttachmentStoreError("file_too_large")
-    if not raw.startswith(b"PK\\x03\\x04"):
+    if not raw.startswith(b"PK\x03\x04"):
         raise AttachmentStoreError("invalid_office_container")
     return raw
 
@@ -316,7 +316,7 @@ class AttachmentStore:
                             if len(prefix) < 4:
                                 prefix.extend(block[:4 - len(prefix)])
                         else:
-                            if b"\\x00" in block:
+                            if b"\x00" in block:
                                 raise AttachmentStoreError("binary_content_not_supported")
                             try:
                                 decoder.decode(block, final=False)
@@ -329,7 +329,7 @@ class AttachmentStore:
                             decoder.decode(b"", final=True)
                         except UnicodeDecodeError:
                             raise AttachmentStoreError("invalid_text_encoding") from None
-                if is_office and bytes(prefix) != b"PK\\x03\\x04":
+                if is_office and bytes(prefix) != b"PK\x03\x04":
                     raise AttachmentStoreError("invalid_office_container")
                 if measured != size_bytes:
                     raise AttachmentStoreError("attachment_integrity_mismatch")
