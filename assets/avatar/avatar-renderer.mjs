@@ -203,6 +203,17 @@ export class AvatarRenderer {
     this.renderOnce();
   }
 
+  clearModel() {
+    this.disposeObject(this.root);
+    if (this.root) this.scene.remove(this.root);
+    this.root = null;
+    this.morphMeshes = [];
+    this.pose.clear();
+    this.gazeKeys = [];
+    this.loaded = false;
+    this.renderer.clear(true, true, true);
+  }
+
   renderOnce() {
     if (this.loaded && this.visible) this.renderer.render(this.scene, this.camera);
   }
