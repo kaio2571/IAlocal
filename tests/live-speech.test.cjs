@@ -13,6 +13,7 @@ assert.equal(cleanSpeechText("Olá 👋🏽, tudo bem? 😀🚀"),"Olá, tudo be
 assert.equal(cleanSpeechText("Família 👨‍👩‍👧‍👦 e bandeira 🇧🇷!"),"Família e bandeira!");
 assert.equal(cleanSpeechText("Passo 1️⃣: avance 2.5°C."),"Passo: avance 2.5°C.");
 assert.equal(cleanSpeechText("Texto com acentos: ação, coração."),"Texto com acentos: ação, coração.");
+assert.equal(cleanSpeechText("Copyright © 2026. A marca é ™."),"Copyright © 2026. A marca é ™.");
 assert.equal(cleanSpeechText("😀🚀👋"),"");
 const s=createSpeechSegmenter({minChars:18,maxChars:72});
 const fast=createSpeechSegmenter();assert.deepEqual(fast.push("A resposta está começando agora. "),["A resposta está começando agora."]);
