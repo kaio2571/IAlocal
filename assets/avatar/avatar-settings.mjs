@@ -104,8 +104,8 @@ async function importFace(file) {
     setStatus('Validando a estrutura e o FBX incorporado…', 'Validando');
     const extracted = await extractFaceFromHtml(source, message => setStatus(message, 'Extraindo'));
     setStatus('Gravando o ativo facial no armazenamento local…', 'Salvando');
-    await AvatarStore.saveModel(extracted.blob, extracted.metadata);
     const result = await renderer.load(extracted.blob);
+    await AvatarStore.saveModel(extracted.blob, extracted.metadata);
     $('avatarAssetDetails').textContent =
       'Ativo facial independente · ' + formatBytes(extracted.blob.size) + ' · ' +
       result.morphMeshCount + ' malhas com Morph Targets · ' +
@@ -115,7 +115,8 @@ async function importFace(file) {
     setStatus('Extração concluída · rosto independente pronto para o Chat.');
     renderer.setPose(EXPRESSIONS.neutral);
   } catch (error) {
-    $('avatarPreviewPlaceholder').hidden = !renderer.loaded;
+    $('avatarPreviewPlaceholder').hidden = Boolean(renderer.loaded);
+    $('avatarRemoveButton').disabled = !renderer.loaded;
     setStatus('Falha na extração: ' + String(error && error.message || error), 'Falha');
   } finally {
     $('avatarImportButton').disabled = false;
