@@ -36,6 +36,7 @@ if (document.body.dataset.page === 'chat') {
   let lastFaceReport = '';
   let pointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
   let hasPointerMoved = false;
+  let pointerOverControls = false;
   let visible = false;
   let tickHandle = 0;
   let messagesPlaceholder = null;
