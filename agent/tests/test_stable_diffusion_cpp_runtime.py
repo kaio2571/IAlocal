@@ -67,6 +67,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         def check_command(name, args, timeout=5.0):
             if name == "vulkaninfo":
                 return True, "deviceName = AMD Radeon RX 5700 XT (RADV NAVI10)"
+            if name == "cmake":
+                return True, "cmake version 3.30.0"
             return True, "ok"
 
         with mock.patch.object(self.manager, "_check_command", side_effect=check_command), \
@@ -79,6 +81,21 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("vulkan-headers", result["arch_package_command"])
         self.assertIn("shaderc", result["arch_package_command"])
         self.assertNotIn("pip install", result["arch_package_command"])
+
+    def test_build_prerequisites_rejects_software_vulkan_fallback(self):
+        def check_command(name, args, timeout=5.0):
+            if name == "vulkaninfo":
+                return True, "deviceName = llvmpipe (LLVM 18.1.8, 256 bits)"
+            if name == "cmake":
+                return True, "cmake version 3.30.0"
+            return True, "ok"
+
+        with mock.patch.object(self.manager, "_check_command", side_effect=check_command), \
+             mock.patch.object(runtime.ctypes.util, "find_library", return_value="libvulkan.so"), \
+             mock.patch.object(Path, "is_file", return_value=True):
+            result = self.manager.build_prerequisites()
+        self.assertFalse(result["ready"])
+        self.assertIn("vulkan-gpu", result["missing"])
 
     def test_model_catalog_only_exposes_curated_single_required_checkpoint_recipes(self):
         manager = self.manager
