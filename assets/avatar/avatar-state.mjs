@@ -37,6 +37,16 @@ export const FACE_STATE_POSES = Object.freeze({
   })
 });
 
+export const AVATAR_EXPRESSION_MODES = Object.freeze([
+  'neutral', 'joy', 'curiosity', 'surprise', 'sadness', 'anger'
+]);
+const AVATAR_EXPRESSION_MODE_SET = new Set(AVATAR_EXPRESSION_MODES);
+
+export function resolveAvatarExpression(value) {
+  const mode = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return AVATAR_EXPRESSION_MODE_SET.has(mode) ? mode : 'neutral';
+}
+
 
 /** Shared preview matrix: Settings and Chat use the same face/speech contract. */
 const previewStage = (id, label, group, generationState, speechState, expression = 'neutral', audioLevel = 0) =>
@@ -64,6 +74,35 @@ export const AVATAR_PREVIEW_STAGES = Object.freeze([
   previewStage('sadness_speaking', 'Tristeza + falando', 'speech', 'idle', 'speaking', 'sadness', 0.42),
   previewStage('anger_speaking', 'Raiva + falando', 'speech', 'idle', 'speaking', 'anger', 0.42)
 ]);
+
+/**
+ * Resolve every live Chat state to one of the exact Settings preview stages.
+ * Runtime state has priority over the selected response expression.
+ */
+export function resolveAvatarPreviewStage(generationState = 'idle', speechState = 'idle', expression = 'neutral') {
+  const generation = String(generationState || 'idle');
+  const speech = String(speechState || 'idle');
+  const mode = resolveAvatarExpression(expression);
+  let stageId = 'idle';
+
+  if (generation === 'error' || speech === 'error') {
+    stageId = 'error';
+  } else if (speech === 'preparing') {
+    stageId = generation === 'thinking' ? 'thinking_preparing'
+      : generation === 'generating' ? 'generating_preparing'
+        : 'preparing_speech';
+  } else if (speech === 'speaking' || speech === 'draining') {
+    stageId = generation === 'thinking' ? 'thinking_speaking'
+      : generation === 'generating' ? 'generating_speaking'
+        : mode === 'neutral' ? 'speaking' : mode + '_speaking';
+  } else {
+    stageId = generation === 'thinking' ? 'thinking'
+      : generation === 'generating' ? 'generating'
+        : mode;
+  }
+
+  return AVATAR_PREVIEW_STAGES.find(stage => stage.id === stageId) || AVATAR_PREVIEW_STAGES[0];
+}
 
 const clamp = (value, min = 0, max = 1) =>
   Math.min(max, Math.max(min, Number.isFinite(value) ? value : 0));
