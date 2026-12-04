@@ -3061,7 +3061,7 @@ function setupChat(){
         article.appendChild(validation);
       }
 
-      const footer=document.createElement("footer");
+      const footer=document.createElement("div");
       footer.className="chat-message-footer";
       let hasFooterContent=false;
       if(item.role==="assistant"&&getChatSpeechText(item)){
