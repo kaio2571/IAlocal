@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
 <title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=settings-persistence-v0.9.0">
-<link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.3.0">
+<link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.4.0">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 </head><body data-page="setup">
 <div class="app-shell">
@@ -118,6 +118,21 @@
       <div class="avatar-preview-stage">
         <canvas id="avatarPreviewCanvas" aria-label="Prévia 3D do rosto MetaHuman"></canvas>
         <div id="avatarPreviewPlaceholder" class="avatar-preview-placeholder"><span data-lucide="scan-face"></span><strong>Seu avatar aparecerá aqui</strong><span>Importe o HTML V9 ou um GLB facial já convertido.</span></div>
+      </div>
+      <div class="avatar-preview-gallery" aria-label="Galeria de estados faciais e fala">
+        <div class="avatar-preview-group">
+          <div class="avatar-preview-group-heading"><span class="settings-card-index">ESTÁGIOS FACIAIS</span><span class="settings-card-index">09 ESTADOS</span></div>
+          <div id="avatarFaceStageButtons" class="avatar-preview-stage-buttons" role="group" aria-label="Previews dos estágios faciais"></div>
+        </div>
+        <div class="avatar-preview-group">
+          <div class="avatar-preview-group-heading"><span class="settings-card-index">EXPRESSÕES COM FALA</span><span class="settings-card-index">11 COMBINAÇÕES</span></div>
+          <div id="avatarSpeechStageButtons" class="avatar-preview-stage-buttons" role="group" aria-label="Previews das expressões com fala"></div>
+        </div>
+        <div class="avatar-preview-tools">
+          <button id="avatarSpeechPreviewToggle" type="button" disabled aria-pressed="false">Simular envelope de fala</button>
+          <span id="avatarPreviewStageStatus" class="avatar-preview-stage-status" role="status" aria-live="polite">Importe um rosto facial para habilitar os previews.</span>
+        </div>
+        <p id="avatarPreviewStageDescription" class="avatar-preview-stage-description">A simulação movimenta a mandíbula usando um envelope visual sintético; não reproduz áudio e não ativa o microfone.</p>
       </div>
       <p id="avatarPreviewStatus" class="settings-voice-status" role="status" aria-live="polite">Aguardando arquivo MetaHuman V9.</p>
       <div class="setup-actions avatar-import-actions">
@@ -253,5 +268,5 @@
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/app.js?v=avatar-agent-pose-0.3.0" defer></script>
-<script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.3.4"></script>
+<script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.4.0"></script>
 </body></html>

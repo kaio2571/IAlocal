@@ -158,7 +158,7 @@ async function pushText(chunk){if(finished||stopped||failed||!chunk)return;await
 function finish(){
 if(finishPromise)return finishPromise;
 finishPromise=(async()=>{if(stopped||failed)return snapshot();await enqueue(segmenter.flush());if(stopped||failed)return snapshot();
-finished=true;metrics.state="draining";startPump();notifyDrain();if(drained())return snapshot();return new Promise(resolve=>drainWaiters.push(resolve));})();
+finished=true;metrics.state="draining";emit({type:"draining"});startPump();notifyDrain();if(drained())return snapshot();return new Promise(resolve=>drainWaiters.push(resolve));})();
 return finishPromise;
 }
 return {pushText,finish,cancel,getMetrics:snapshot,isActive(){return !stopped&&!failed&&!completed;}};

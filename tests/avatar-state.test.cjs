@@ -11,12 +11,18 @@ async function main() {
     inspectAvatarFacePose,
     isAvatarEngaged,
     resolveAvatarGazeTarget,
-    resolveAvatarDockPosition
+    resolveAvatarDockPosition,
+    AVATAR_PREVIEW_STAGES,
+    FACE_STATE_POSES
   } = await import("../assets/avatar/avatar-state.mjs");
 
   const available = new Set([
     "mouthsmileleft", "browinnerup", "jawopen", "mouthfunnel",
-    "eyelookupleft", "eyelookupright", "mouthfrownleft", "mouthfrownright"
+    "eyelookupleft", "eyelookupright", "mouthfrownleft", "mouthfrownright",
+    "mouthsmileright", "cheeksquintleft", "cheeksquintright",
+    "browdownleft", "browdownright", "eyewideleft", "eyewideright",
+    "browouterupleft", "browouterupright", "nosesneerleft", "nosesneerright",
+    "mouthpressleft", "mouthpressright"
   ]);
 
   const clean = sanitizeAgentFacePose({
@@ -31,11 +37,50 @@ async function main() {
 
   assert.equal(resolveAvatarFaceState("thinking", "idle"), "thinking");
   assert.equal(resolveAvatarFaceState("generating", "speaking"), "generating_and_speaking");
+  assert.equal(resolveAvatarFaceState("thinking", "speaking"), "thinking_and_speaking");
+  assert.equal(resolveAvatarFaceState("thinking", "draining"), "thinking_and_speaking");
   assert.equal(resolveAvatarFaceState("generating", "preparing"), "generating_and_preparing_speech");
   assert.equal(resolveAvatarFaceState("thinking", "preparing"), "thinking_and_preparing_speech");
   assert.equal(resolveAvatarFaceState("idle", "speaking"), "speaking");
   assert.equal(resolveAvatarFaceState("generating", "error"), "error");
   assert.equal(resolveAvatarFaceState("idle", "idle"), "idle");
+
+  const previewIds = AVATAR_PREVIEW_STAGES.map(stage => stage.id);
+  assert.equal(previewIds.length, 20, "all face and speech preview stages must be declared");
+  assert.equal(new Set(previewIds).size, previewIds.length, "preview stage IDs must be unique");
+  assert.equal(AVATAR_PREVIEW_STAGES.filter(stage => stage.group === "face").length, 9);
+  assert.equal(AVATAR_PREVIEW_STAGES.filter(stage => stage.group === "speech").length, 11);
+  for (const stage of AVATAR_PREVIEW_STAGES) {
+    assert.ok(FACE_STATE_POSES[stage.expression], "preview stage must use a canonical expression: " + stage.id);
+    const stagePose = composeAvatarFacePose({
+      generationState: stage.generationState,
+      speechState: stage.speechState,
+      agentPose: FACE_STATE_POSES[stage.expression],
+      audioLevel: stage.audioLevel,
+      mouthGain: 1.25,
+      voiceSync: true,
+      availableChannels: available
+    });
+    assert.equal(inspectAvatarFacePose(stagePose, available).valid, true,
+      "every configuration preview must compose into valid Morph Targets: " + stage.id);
+    if (stage.speechState === "speaking") {
+      assert.ok(stagePose.jawopen > 0, "speech preview must animate the jaw: " + stage.id);
+      assert.ok(stagePose.mouthfunnel > 0, "speech preview must animate the funnel: " + stage.id);
+    }
+  }
+  const smilingSpeech = AVATAR_PREVIEW_STAGES.find(stage => stage.id === "joy_speaking");
+  const smilingSpeechPose = composeAvatarFacePose({
+    generationState: smilingSpeech.generationState,
+    speechState: smilingSpeech.speechState,
+    agentPose: FACE_STATE_POSES[smilingSpeech.expression],
+    audioLevel: smilingSpeech.audioLevel,
+    mouthGain: 1,
+    voiceSync: true,
+    availableChannels: available
+  });
+  assert.equal(smilingSpeechPose.mouthsmileleft, 0.58,
+    "the facial emotion must remain present while PCM controls articulation");
+  assert.ok(smilingSpeechPose.jawopen > 0);
 
   assert.equal(isAvatarEngaged("generating", "idle"), true);
   assert.equal(isAvatarEngaged("idle", "speaking"), true);
@@ -108,6 +153,7 @@ async function main() {
     availableChannels: available
   });
   assert.equal("jawopen" in withoutVoiceSync, false);
+  assert.equal("mouthfunnel" in withoutVoiceSync, false);
   console.log("Avatar face-state and speech coordination tests passed.");
 }
 
