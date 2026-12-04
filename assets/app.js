@@ -2870,12 +2870,20 @@ function setupChat(){
   async function ensureChatImageRuntime(){
     let runtime=await imageJsonRequest("/runtime");
     imageRuntimeCanStart=runtime.can_start===true;
-    if(!runtime.available){
-      if(!runtime.can_start)throw new Error(imageRuntimeReason(runtime.reason));
-      setThinking(true,"Iniciando o ComfyUI local supervisionado…");
-      setCognitiveStatus("Inicializando executor visual","systemd --user · 127.0.0.1:8188","active");
-      setNotice("O IAlocal está iniciando o ComfyUI local. A geração começará quando o backend e os modelos estiverem prontos.");
+    if(runtime.can_start){
+      if(!runtime.available){
+        setThinking(true,"Iniciando o ComfyUI local supervisionado…");
+        setCognitiveStatus("Inicializando executor visual","systemd --user · 127.0.0.1:8188","active");
+        setNotice("O IAlocal está iniciando o ComfyUI local. A geração começará quando o backend e os modelos estiverem prontos.");
+      }else if(!runtime.managed||!runtime.autostart_enabled){
+        setThinking(true,"Habilitando a inicialização automática do ComfyUI…");
+        setNotice("O ComfyUI já está ativo. O IAlocal vai registrar o serviço para os próximos logins sem iniciar uma segunda instância.");
+      }
       await imageJsonRequest("/runtime/start",{method:"POST",body:"{}"});
+    }else if(!runtime.available){
+      throw new Error(imageRuntimeReason(runtime.reason));
+    }
+    if(!runtime.available){
       let ready=false;
       for(let attempt=0;attempt<90;attempt+=1){
         await new Promise(resolve=>window.setTimeout(resolve,2000));
@@ -2895,7 +2903,7 @@ function setupChat(){
     }
     await refreshImageModels();
     if(!imageGenerationReady||!imageModelSelection()){
-      throw new Error("ComfyUI iniciou, mas nenhum checkpoint compatível está disponível. Abra o Estúdio, ative um modelo e tente novamente.");
+      throw new Error("ComfyUI está ativo, mas nenhum checkpoint compatível está disponível. Abra o Estúdio, ative um modelo e tente novamente.");
     }
   }
   function updateSendState(){
@@ -3569,7 +3577,7 @@ function setupChat(){
     }
     try{
     if(imageRequested){
-      if(!imageGenerationReady)await ensureChatImageRuntime();
+      await ensureChatImageRuntime();
       const selectedImage=imageModelSelection();
       if(!selectedImage)throw new Error("O modelo visual selecionado não está mais disponível. Atualize a lista de modelos.");
       const imageLabel=selectedImage.label||selectedImage.name;
