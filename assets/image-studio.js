@@ -181,9 +181,12 @@
       sdCppBuild.hidden = !runtime.can_build || runtime.binary_ready || runtime.build_active;
       sdCppBuild.disabled = active || !runtime.can_build || runtime.build_active;
     }
+    const showStart = runtime.can_start &&
+      (!runtime.available || !runtime.managed || !runtime.autostart_enabled);
     if (sdCppStart) {
-      sdCppStart.hidden = !runtime.can_start || runtime.available;
-      sdCppStart.disabled = active || !runtime.can_start || runtime.available;
+      sdCppStart.hidden = !showStart;
+      sdCppStart.textContent = runtime.available ? "Habilitar início automático" : "Iniciar e habilitar";
+      sdCppStart.disabled = active || !showStart;
     }
     if (sdCppStop) {
       sdCppStop.hidden = !runtime.managed || !runtime.service_active;
@@ -298,14 +301,16 @@
     let catalog = { models: [] };
 
     try {
+      catalog = await request("/v1/images/library");
+    } catch (error) {
+      catalog = { models: [] };
+    }
+
+    try {
       comfyRuntime = await request("/v1/images/runtime");
       renderRuntime(comfyRuntime);
       if (comfyRuntime.available) {
-        const [models, libraryResult] = await Promise.all([
-          request("/v1/images/models"),
-          request("/v1/images/library")
-        ]);
-        catalog = libraryResult;
+        const models = await request("/v1/images/models");
         const comfyChoices = window.IAlocalChatImageGeneration.buildAvailableModels(
           models.checkpoints || [], catalog.models || []
         );
