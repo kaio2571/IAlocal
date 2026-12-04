@@ -2993,8 +2993,8 @@ function setupChat(){
     const contentReady=Boolean(input.value.trim()||hasAttachments);
     const imageAttachmentBlocked=imageRequested&&hasAttachments;
     send.disabled=busy||attachmentGateBlocked||!contentReady||
-      (imageRequested?(!(imageGenerationReady||imageRuntimeCanStart)||imageAttachmentBlocked):!chatModelReady);
-    input.disabled=busy||(!chatModelReady&&!imageGenerationReady&&!imageRuntimeCanStart);
+      (imageRequested?(!(imageGenerationReady||imageRuntimeCanStart||imageCppRuntimeCanStart)||imageAttachmentBlocked):!chatModelReady);
+    input.disabled=busy||(!chatModelReady&&!imageGenerationReady&&!imageRuntimeCanStart&&!imageCppRuntimeCanStart);
     if(attachmentGateBlocked)setNotice("Este IAlocal Agent não anunciou suporte a anexos. Atualize o Agent pela página Configuração antes de enviar arquivos.");
     else if(imageAttachmentBlocked)setNotice("A geração de imagens pelo Chat é texto-para-imagem. Remova os anexos ou use o Estúdio para outro fluxo.");
     select.disabled=busy||availableModels.length===0;
@@ -3484,8 +3484,8 @@ function setupChat(){
         setNotice("A geração texto-para-imagem pelo Chat não utiliza anexos. Remova-os ou use o Estúdio para fluxos de edição.");
         return;
       }
-      if(!imageGenerationReady&&!imageRuntimeCanStart){
-        setNotice("O IAlocal não encontrou uma instalação do ComfyUI pronta para iniciar. Abra o Estúdio para ver o diagnóstico do executor.");
+      if(!imageGenerationReady&&!imageRuntimeCanStart&&!imageCppRuntimeCanStart){
+        setNotice("Nenhum backend visual local está pronto. Abra o Estúdio para preparar o ComfyUI ou compilar stable-diffusion.cpp com Vulkan.");
         return;
       }
     }else if(!ollamaOnline||!selected||!selected.ready){
@@ -3655,14 +3655,21 @@ function setupChat(){
     }
     try{
     if(imageRequested){
-      await ensureChatImageRuntime();
-      const selectedImage=imageModelSelection();
-      if(!selectedImage)throw new Error("O modelo visual selecionado não está mais disponível. Atualize a lista de modelos.");
+      const selectedImage=await ensureImageRuntime(imageModelSelection());
       const imageLabel=selectedImage.label||selectedImage.name;
-      setThinking(true,"Enviando prompt ao ComfyUI · "+imageLabel);
-      setCognitiveStatus("Executor visual local","ComfyUI · "+imageLabel,"active");
-      setNotice("Enviando o pedido ao ComfyUI local usando "+imageLabel+"…");
-      const generationPayload={
+      const useVulkan=selectedImage.model_type==="stable-diffusion.cpp";
+      const backendLabel=useVulkan?"stable-diffusion.cpp · Vulkan":"ComfyUI";
+      setThinking(true,"Enviando prompt ao executor visual · "+imageLabel);
+      setCognitiveStatus("Executor visual local",backendLabel+" · "+imageLabel,"active");
+      setNotice("Enviando o pedido ao "+backendLabel+" usando "+imageLabel+"…");
+      const generationPayload=useVulkan?{
+        backend:"stable-diffusion.cpp",
+        model:selectedImage.model,
+        prompt:effectiveContent,
+        negative_prompt:"",
+        width:512,height:512,steps:20,cfg:7,seed:-1
+      }:{
+        backend:"comfyui",
         prompt:effectiveContent,
         model_type:selectedImage.model_type,
         ...(selectedImage.model_type==="diffusers"?{model:selectedImage.model}:{checkpoint:selectedImage.name}),
@@ -3673,32 +3680,33 @@ function setupChat(){
         method:"POST",signal:generationController.signal,body:JSON.stringify(generationPayload)
       });
       if(typeof queued.prompt_id!=="string"||queued.status!=="queued"){
-        throw new Error("O ComfyUI não confirmou o enfileiramento da geração.");
+        throw new Error(backendLabel+" não confirmou o enfileiramento da geração.");
       }
-      setThinking(true,"Imagem na fila do ComfyUI · "+imageLabel);
-      setCognitiveStatus("Geração visual em execução","Prompt aceito pelo ComfyUI · aguardando arquivo de saída.","active");
+      setThinking(true,"Imagem na fila · "+imageLabel);
+      setCognitiveStatus("Geração visual em execução","Prompt aceito por "+backendLabel+" · aguardando saída.","active");
       let completedImage=null;
-      for(let attempt=0;attempt<180;attempt+=1){
+      const maxAttempts=useVulkan?900:180;
+      for(let attempt=0;attempt<maxAttempts;attempt+=1){
         await new Promise(resolve=>window.setTimeout(resolve,2000));
         const history=await imageJsonRequest("/history/"+encodeURIComponent(queued.prompt_id),{
           method:"GET",signal:generationController.signal
         });
         if(history.status==="failed"){
-          throw new Error("O ComfyUI marcou a geração como falha. Verifique os nós e o workflow no executor local.");
+          throw new Error(history.error||"O backend visual marcou a geração como falha. Consulte os logs locais.");
         }
         if(history.status==="completed"&&Array.isArray(history.images)&&history.images.length){
           const reference=window.IAlocalChatImageGeneration.normalizeImageReference(history.images[0]);
-          if(!reference)throw new Error("O ComfyUI retornou uma referência de imagem inválida.");
+          if(!reference)throw new Error("O executor retornou uma referência de imagem inválida.");
           const query=new URLSearchParams({filename:reference.filename,subfolder:reference.subfolder,type:"output"});
           const imageResponse=await fetch(CHAT_IMAGE_BASE_URL+"/view?"+query.toString(),{
             method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
             headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback",
             signal:generationController.signal
           });
-          if(!imageResponse.ok)throw new Error("O ComfyUI concluiu o job, mas o arquivo não pôde ser recuperado pelo Agent.");
+          if(!imageResponse.ok)throw new Error("O backend concluiu o job, mas o arquivo não pôde ser recuperado pelo Agent.");
           const blob=await imageResponse.blob();
           if(!window.IAlocalChatImageGeneration.isSupportedImageMime(blob.type)||!blob.size||blob.size>20*1024*1024){
-            throw new Error("A saída do ComfyUI não passou pela validação de formato ou tamanho (limite de 20 MiB).");
+            throw new Error("A saída do backend não passou pela validação de formato ou tamanho (limite de 20 MiB).");
           }
           const key=imageReferenceKey(reference);
           const previousUrl=chatImageObjectUrls.get(key);
@@ -3709,29 +3717,31 @@ function setupChat(){
         }
         if(attempt%5===0){
           const elapsed=(attempt+1)*2;
-          setThinking(true,"ComfyUI gerando imagem · "+elapsed+" s");
+          setThinking(true,backendLabel+" gerando imagem · "+elapsed+" s");
           setCognitiveStatus("Geração visual em execução",elapsed+" s · "+imageLabel,"active");
-          setNotice("ComfyUI está gerando a imagem · "+elapsed+" s.");
+          setNotice(backendLabel+" está gerando a imagem · "+elapsed+" s.");
         }
       }
-      if(!completedImage)throw new Error("O ComfyUI não concluiu a geração dentro do limite de acompanhamento de 6 minutos.");
+      if(!completedImage){
+        throw new Error(backendLabel+" não concluiu a geração dentro do limite de acompanhamento.");
+      }
       const assistant={
         role:"assistant",
-        content:"Imagem gerada localmente com "+imageLabel+".",
+        content:"Imagem gerada localmente com "+imageLabel+" via "+backendLabel+".",
         generatedAt:Date.now(),
-        model:"ComfyUI · "+imageLabel,
+        model:backendLabel+" · "+imageLabel,
         image:{...completedImage,model:imageLabel,seed:Number(queued.seed)||0},
         activity:[...cognitiveEvents,{
           label:"Geração de imagem concluída",
-          detail:"ComfyUI · "+imageLabel+" · 512×512",
+          detail:backendLabel+" · "+imageLabel+" · 512×512",
           kind:"done"
         }].slice(-12)
       };
       state.messages.push(assistant);
       state.messages=state.messages.slice(-40);
       saveChatState(state);renderMessages();
-      finishCognitivePanel("Imagem gerada","ComfyUI · "+imageLabel+" · 512×512.","done");
-      setNotice("Imagem gerada e adicionada à conversa · "+imageLabel+".");
+      finishCognitivePanel("Imagem gerada",backendLabel+" · "+imageLabel+" · 512×512.","done");
+      setNotice("Imagem gerada e adicionada à conversa · "+backendLabel+" · "+imageLabel+".");
     }else if(fileRequested){
         setThinking(true,"Ollama está gerando os arquivos solicitados…");
         setNotice("O Ollama está trabalhando na geração dos arquivos. Isso pode levar alguns minutos…");
