@@ -335,10 +335,11 @@ def main() -> int:
                 stage: read(stage),
                 checkbox: read(checkbox),
                 range: read(range),
-                columns: getComputedStyle(document.querySelector("#avatarSettings .avatar-settings-layout")).gridTemplateColumns
+                columns: getComputedStyle(document.querySelector("#avatarSettings .avatar-settings-layout")).gridTemplateColumns,
+                accent: getComputedStyle(document.querySelector("#avatarSettings")).getPropertyValue("--avatar-accent").trim()
               };
             }""")
-            assert "blur(12px)" in avatar_visual["preview"]["backdropFilter"], (
+            assert "blur(10px)" in avatar_visual["preview"]["backdropFilter"], (
                 f"Preview panel must use the restrained shared glass surface: {avatar_visual}"
             )
             preview_radius = float(avatar_visual["preview"]["borderRadius"].split()[0].removesuffix("px"))
@@ -346,10 +347,30 @@ def main() -> int:
             assert preview_radius >= 14, f"Preview panel needs a visibly rounded glass edge: {avatar_visual}"
             assert avatar_visual["controls"]["backdropFilter"] == avatar_visual["preview"]["backdropFilter"]
             assert stage_radius >= 12, f"3D canvas stage must stay a defined readable surface: {avatar_visual}"
+            assert avatar_visual["stage"]["height"] <= 310, f"Desktop 3D stage must use the compact height: {avatar_visual}"
+            assert avatar_visual["accent"] == "#f4f4f4", f"Avatar controls must use a white monochrome accent: {avatar_visual}"
             assert "rgba" in avatar_visual["checkbox"]["background"], "Checkbox rows must have a distinct, low-contrast surface"
             assert "rgba" in avatar_visual["range"]["background"], "Range controls must have a distinct, low-contrast surface"
             assert len(avatar_visual["columns"].split()) == 2, (
                 f"Desktop avatar layout must keep preview and controls side by side: {avatar_visual['columns']}"
+            )
+
+            disclosures = page.locator("#avatarSettings details.avatar-preview-disclosure")
+            assert disclosures.count() == 2
+            assert disclosures.evaluate_all("nodes => nodes.every(node => !node.open)"), (
+                "Facial and speech preview groups must start collapsed to keep the panel compact"
+            )
+            assert page.locator("#avatarFaceStageButtons button").count() == 9
+            assert page.locator("#avatarSpeechStageButtons button").count() == 11
+            disclosures.nth(0).locator("summary").click()
+            assert disclosures.nth(0).evaluate("(node) => node.open")
+            disclosures.nth(0).locator("summary").click()
+            disclosures.nth(1).locator("summary").click()
+            assert disclosures.nth(1).evaluate("(node) => node.open")
+            disclosures.nth(1).locator("summary").click()
+            expression_details = page.locator("#avatarSettings details.avatar-expression-tests")
+            assert expression_details.count() == 1 and not expression_details.evaluate("(node) => node.open"), (
+                "Expression test controls must also start collapsed"
             )
 
             page.locator("#avatarEnabled").focus()
