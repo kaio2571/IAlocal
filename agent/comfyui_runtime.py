@@ -390,10 +390,6 @@ class ComfyUIRuntimeManager:
             raise RuntimeError("comfyui_service_unit_conflict")
         # An already-running external process is never duplicated or stopped.
         # We can still register the discovered installation for the next login.
-        if self._unit_owned():
-            active = self._systemctl("is-active", "--quiet", UNIT_NAME)
-            if active.returncode == 0 and backend.get("available"):
-                return self.status()
         self._write_unit(discovery)
         daemon_reload = self._systemctl("daemon-reload")
         if daemon_reload.returncode != 0:
