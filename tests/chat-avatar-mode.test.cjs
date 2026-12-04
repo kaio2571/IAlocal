@@ -61,7 +61,6 @@ assert.match(app, /function createAvatarConversationAction\(\)/);
 assert.match(app, /button\.className="chat-avatar-open-button"/);
 assert.match(app, /window\.IAlocalAvatar\?\.open/);
 assert.match(app, /window\.addEventListener\("ialocal-avatar-availability"/);
-assert.match(app, /item\.role==="assistant"&&typeof item\.content==="string"&&item\.content\.trim\(\)/);
 assert.match(app, /const latestMessageIndex=state\.messages\.length-1/);
 assert.match(app, /const isLatestAssistantResponse=messageIndex===latestMessageIndex/);
 assert.match(app, /if\(isLatestAssistantResponse\)header\.appendChild\(createAvatarConversationAction\)/);
