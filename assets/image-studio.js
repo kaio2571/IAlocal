@@ -74,12 +74,21 @@
         runtimeState.dataset.state = "error";
       }
     }
-    if (runtimeStart) runtimeStart.hidden = !runtime.can_start || runtime.available;
-    if (runtimeStop) runtimeStop.hidden = !runtime.managed || !runtime.service_active;
-    if (runtimeRestart) runtimeRestart.hidden = !runtime.managed || !runtime.service_active;
-    if (runtimeStart) runtimeStart.disabled = active || !runtime.can_start || runtime.available;
-    if (runtimeStop) runtimeStop.disabled = active || !runtime.managed || !runtime.service_active;
-    if (runtimeRestart) runtimeRestart.disabled = active || !runtime.managed || !runtime.service_active;
+    const showStart = runtime.can_start && !runtime.service_active &&
+      (!runtime.available || !runtime.managed || !runtime.autostart_enabled);
+    if (runtimeStart) {
+      runtimeStart.hidden = !showStart;
+      runtimeStart.textContent = runtime.available ? "Habilitar início automático" : "Iniciar e habilitar";
+      runtimeStart.disabled = active || !showStart;
+    }
+    if (runtimeStop) {
+      runtimeStop.hidden = !runtime.managed || !runtime.service_active;
+      runtimeStop.disabled = active || !runtime.managed || !runtime.service_active;
+    }
+    if (runtimeRestart) {
+      runtimeRestart.hidden = !runtime.managed || !runtime.service_active;
+      runtimeRestart.disabled = active || !runtime.managed || !runtime.service_active;
+    }
   }
 
   async function runtimeRequest(action) {
@@ -277,12 +286,17 @@
       if (runtime.managed && runtime.service_active) {
         setStatus("Modelo conectado. Reiniciando o ComfyUI supervisionado para carregar os novos caminhos…", "pending");
         await runtimeRequest("restart");
+        let restartedReady = false;
         for (let attempt = 0; attempt < 90; attempt += 1) {
           await new Promise(resolve => window.setTimeout(resolve, 2000));
           const current = await request("/v1/images/runtime");
           renderRuntime(current);
-          if (current.available) break;
+          if (current.available) {
+            restartedReady = true;
+            break;
+          }
         }
+        if (!restartedReady) throw new Error("O modelo foi conectado, mas o ComfyUI não voltou a responder. Consulte o journal do serviço ialocal-comfyui.");
         setStatus("Modelo conectado. ComfyUI atualizado com os caminhos compartilhados.", "ok");
       } else {
         setStatus("Modelo conectado. Reinicie o ComfyUI externo para carregar a configuração gerada.", "ok");
