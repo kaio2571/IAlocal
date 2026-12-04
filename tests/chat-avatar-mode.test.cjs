@@ -71,7 +71,7 @@ assert.match(app, /const immersive=document\.body\.classList\.contains\("avatar-
 
 assert.match(css, /position:fixed/);
 assert.match(css, /grid-template-rows:auto minmax\(280px,62vh\)/);
-assert.match(css, /#avatarConversationStage/);
+assert.match(css, /\.avatar-conversation-stage/);
 assert.match(css, /#avatarConversationClose/);
 assert.match(css, /#avatarConversationMessagesHost \.chat-messages/);
 assert.match(css, /#avatarConversationComposerHost \.chat-composer/);
