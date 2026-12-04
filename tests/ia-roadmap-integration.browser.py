@@ -326,7 +326,8 @@ def main() -> int:
                   background: style.backgroundColor,
                   backdropFilter: style.backdropFilter || style.webkitBackdropFilter || "",
                   borderRadius: style.borderRadius,
-                  borderColor: style.borderColor
+                  borderColor: style.borderColor,
+                  height: node.getBoundingClientRect().height
                 };
               };
               return {
