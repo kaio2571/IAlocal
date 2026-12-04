@@ -182,5 +182,22 @@ assert.match(stylesheet, /#ialocalAvatarDock\{position:fixed;z-index:45/);
 assert.match(setup, /Acompanhar o cursor/);
 assert.match(setup, /Durante respostas e fala, o avatar mantém o olhar frontal/);
 assert.match(stylesheet, /#avatarPreviewCanvas/);
+assert.match(setup, /assets\/avatar\/avatar\.css\?v=0\.5\.0/,
+  "setup must request the refreshed facial settings stylesheet");
+for (const selector of [
+  /\.avatar-preview-card,\s*#avatarSettings \.avatar-controls-card/,
+  /backdrop-filter:blur\(12px\) saturate\(112%\)/,
+  /\.avatar-preview-stage\{/,
+  /\.avatar-setting-check:focus-within/,
+  /\.avatar-setting-range input\[type="range"\]::-webkit-slider-thumb/,
+  /\.avatar-preview-stage-button:focus-visible/,
+  /@media\(prefers-reduced-transparency:reduce\)/,
+  /@media\(prefers-reduced-motion:reduce\)/,
+  /@media\(max-width:360px\)/
+]) {
+  assert.match(stylesheet, selector, "avatar visual contract must include " + selector);
+}
+assert.doesNotMatch(stylesheet, /transition:\s*all\b/,
+  "avatar visual transitions must target specific properties");
 
 console.log("Compact MetaHuman facial avatar contract tests passed.");
