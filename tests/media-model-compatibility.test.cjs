@@ -74,7 +74,13 @@ assert.match(mediaRenderer, /sourceUrl\.protocol===\"https:\"/,
 assert.match(mediaRenderer, /unavailable\.disabled=true/,
   "unsupported media downloads must remain disabled");
 assert.match(mediaRenderer, /fit-/);
-assert.match(mediaRenderer, /appendModelBrandVisual\(mark,item\.brand\|\|"generic"\)/);
+const sharedCardStart = app.indexOf("function createStoreModelCard(options={})");
+const sharedCardEnd = app.indexOf("function getModelRuntimeGuidance(", sharedCardStart);
+const sharedCardSource = app.slice(sharedCardStart, sharedCardEnd);
+assert.match(sharedCardSource, /appendModelBrandVisual\(mark,brand\)/,
+  "official brand marks must be resolved by the shared card constructor");
+assert.match(mediaRenderer, /brand:item\.brand\|\|"generic"/,
+  "specialized cards must pass their catalog brand to the shared constructor");
 assert.match(mediaRenderer, /evaluateModelFit/);
 assert.match(mediaRenderer, /updateHardwareSummary/);
 assert.match(mediaRenderer, /await ensureMediaAgentVersion\(\)/);
