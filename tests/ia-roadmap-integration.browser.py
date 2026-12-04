@@ -313,6 +313,7 @@ def main() -> int:
             assert not icon_result["missing"], f"Setup page has unresolved local icons: {icon_result}"
 
             # The avatar settings use restrained glass only on their two work panels.
+            page.set_viewport_size({"width": 1440, "height": 900})
             avatar_visual = page.evaluate("""() => {
               const preview = document.querySelector("#avatarSettings .avatar-preview-card");
               const controls = document.querySelector("#avatarSettings .avatar-controls-card");
