@@ -1701,3 +1701,20 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
  .model-store-guidance-meta{gap:7px}
  .model-store-guidance-processing{justify-self:start}
 }
+
+/* A disabled managed download remains visible and distinguishable from an available action. */
+.media-model-download.is-unavailable:disabled{
+ border-color:#8f6d08;
+ background:rgba(224,176,0,.10);
+ color:#f0c54a;
+ opacity:1;
+ cursor:not-allowed;
+}
+.media-model-source-link{
+ color:#d7d7d7;
+ font-size:.61rem;
+ text-decoration:underline;
+ text-underline-offset:3px;
+ white-space:nowrap;
+}
+.media-model-source-link:hover{color:#fff}

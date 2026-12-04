@@ -145,7 +145,12 @@ assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|DreamShaper 8 LCM|Real
 const mediaRendererStart = app.indexOf("function setupMediaModelCatalog(){");
 const mediaRendererEnd = app.indexOf("\nfunction setupLibrary(){", mediaRendererStart);
 assert.ok(mediaRendererStart >= 0 && mediaRendererEnd > mediaRendererStart);
-assert.doesNotMatch(app.slice(mediaRendererStart, mediaRendererEnd), /Ver fonte oficial|media-model-source|target=_blank/);
+assert.match(app.slice(mediaRendererStart, mediaRendererEnd), /Ver fonte oficial/,
+  "media models without a managed download must expose their official source");
+assert.match(app.slice(mediaRendererStart, mediaRendererEnd), /sourceUrl\.protocol===\"https:\"/,
+  "official source actions must be restricted to HTTPS");
+assert.match(app.slice(mediaRendererStart, mediaRendererEnd), /Download não habilitado/,
+  "unsupported media cards must keep a visible disabled action");
 assert.match(store, /mediaHardwareProfile/);
 assert.ok(store.includes("media-model-compatibility.js"));
 assert.match(app, /const downloadUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/download"/);

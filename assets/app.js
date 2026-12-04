@@ -4605,12 +4605,12 @@ tts:[
 {name:"Piper TTS · Cadu pt-BR",brand:"piper",requirements:{"vramGb":0,"ramGb":1.5,"cpuFallback":true},downloadId:"piper-cadu-medium",downloadSizeLabel:"63,2 MB · voz + configuração",family:"Piper",level:"Básico",task:"Voz brasileira leve · Cadu Medium",description:"Pacote selecionado da voz Cadu Medium em português brasileiro (ONNX + JSON). O motor Piper é separado dos pesos.",source:"https://github.com/OHF-Voice/piper1-gpl",license:"Motor GPL-3.0 · voz Cadu MIT",installationNote:"Baixa somente os dois arquivos da voz Cadu pt_BR. O runtime Piper ainda precisa ser preparado separadamente."},
 {name:"eSpeak NG",brand:"espeak",requirements:{"vramGb":0,"ramGb":0.5,"cpuFallback":true},downloadDisabledReason:"É um motor distribuído como software de sistema, não um snapshot de pesos Hugging Face.",family:"eSpeak NG",level:"Básico",task:"Fallback multilíngue",description:"Motor compacto; voz mais robótica, útil como fallback e em sistemas limitados.",source:"https://github.com/espeak-ng/espeak-ng",license:"GPL-3.0 para o motor; conferir componentes"},
 {name:"Kokoro TTS",brand:"kokoro",requirements:{"vramGb":1,"ramGb":2.5,"cpuFallback":true,"amdBackendUnverified":true},downloadId:"kokoro-82m",downloadSizeLabel:"≈ 135 MiB · GGUF Q8 + voz pf_dora",family:"Kokoro · 82M Q8_0",level:"Básico",task:"Voz natural · português brasileiro",description:"Pacote leve pronto para o formato do kokoro.cpp: modelo GGUF Q8_0 e voice pack pf_dora em português brasileiro.",source:"https://github.com/simonfxr/kokoro.cpp",license:"Apache-2.0",installationNote:"Inclui o modelo Q8_0 e uma voz brasileira. O executor kokoro.cpp precisa ser preparado separadamente."},
-{name:"XTTS-v2",brand:"coqui",requirements:{"vramGb":5,"ramGb":9,"cpuFallback":true,"amdBackendUnverified":true},downloadDisabledReason:"Runtime XTTS-v2 ainda não integrado e validado.",family:"Coqui TTS",level:"Intermediário",task:"Clonagem multilíngue",description:"Síntese multilíngue e clonagem por amostra de referência; usar somente vozes com autorização.",source:"https://github.com/idiap/coqui-ai-TTS",license:"Coqui Public Model License para XTTS-v2"},
-{name:"F5-TTS",brand:"f5",requirements:{"vramGb":5,"ramGb":9,"cpuFallback":true,"amdBackendUnverified":true},downloadDisabledReason:"Runtime F5-TTS ainda não integrado e validado.",family:"F5-TTS",level:"Intermediário",task:"Zero-shot e prosódia",description:"Síntese com referência vocal e prosódia expressiva; runtime e dependências próprios.",source:"https://github.com/SWivid/F5-TTS",license:"Revisar termos do código e dos pesos"},
-{name:"GPT-SoVITS",brand:"gpt-sovits",requirements:{"vramGb":6,"ramGb":12,"cpuFallback":true,"amdBackendUnverified":true},downloadDisabledReason:"Runtime GPT-SoVITS ainda não integrado e validado.",family:"GPT-SoVITS",level:"Intermediário",task:"Voz personalizada",description:"Pipeline de síntese e adaptação de identidade vocal com dados de áudio.",source:"https://github.com/RVC-Boss/GPT-SoVITS",license:"Revisar licença do código, pesos e datasets"},
-{name:"Qwen3-TTS 0.6B",brand:"qwen-tts",requirements:{"vramGb":5,"ramGb":9,"cpuFallback":true,"amdBackendUnverified":true},downloadDisabledReason:"Runtime Qwen3-TTS ainda não integrado e validado.",family:"Qwen3-TTS",level:"Avançado",task:"Clonagem e design de voz",description:"Família multilíngue com clonagem e criação de voz guiada por descrição; candidato prioritário para avaliação.",source:"https://github.com/QwenLM/Qwen3-TTS",license:"Revisar licença de cada variante e pesos"},
-{name:"CosyVoice 3",brand:"cosyvoice",requirements:{"vramGb":6,"ramGb":11,"cpuFallback":true,"amdBackendUnverified":true},downloadDisabledReason:"Runtime CosyVoice 3 ainda não integrado e validado.",family:"CosyVoice",level:"Avançado",task:"Streaming e estilo",description:"Síntese expressiva, clonagem e arquitetura voltada à geração em streaming.",source:"https://github.com/FunAudioLLM/CosyVoice",license:"Revisar licença de cada checkpoint"},
-{name:"Fish Speech S2 Pro",brand:"fishaudio",requirements:{"vramGb":10,"ramGb":16,"cpuFallback":false,"amdBackendUnverified":true},downloadDisabledReason:"Runtime Fish Speech ainda não integrado e validado.",family:"Fish Speech",level:"Avançado",task:"Expressividade vocal",description:"Projeto de síntese expressiva e clonagem; conferir especificamente a variante S2 Pro e seus pesos.",source:"https://github.com/fishaudio/fish-speech",license:"Revisar licença comercial e dos pesos"}
+{name:"XTTS-v2",brand:"coqui",requirements:{"vramGb":5,"ramGb":9,"cpuFallback":true,"amdBackendUnverified":true},downloadDisabledReason:"Download gerenciado bloqueado: manifesto de arquivos ainda não validado; runtime XTTS-v2 ainda não integrado e validado.",family:"Coqui TTS",level:"Intermediário",task:"Clonagem multilíngue",description:"Síntese multilíngue e clonagem por amostra de referência; usar somente vozes com autorização.",source:"https://github.com/idiap/coqui-ai-TTS",license:"Coqui Public Model License para XTTS-v2"},
+{name:"F5-TTS",brand:"f5",requirements:{"vramGb":5,"ramGb":9,"cpuFallback":true,"amdBackendUnverified":true},downloadDisabledReason:"Download gerenciado bloqueado: manifesto de arquivos ainda não validado; runtime F5-TTS ainda não integrado e validado.",family:"F5-TTS",level:"Intermediário",task:"Zero-shot e prosódia",description:"Síntese com referência vocal e prosódia expressiva; runtime e dependências próprios.",source:"https://github.com/SWivid/F5-TTS",license:"Revisar termos do código e dos pesos"},
+{name:"GPT-SoVITS",brand:"gpt-sovits",requirements:{"vramGb":6,"ramGb":12,"cpuFallback":true,"amdBackendUnverified":true},downloadDisabledReason:"Download gerenciado bloqueado: manifesto de arquivos ainda não validado; runtime GPT-SoVITS ainda não integrado e validado.",family:"GPT-SoVITS",level:"Intermediário",task:"Voz personalizada",description:"Pipeline de síntese e adaptação de identidade vocal com dados de áudio.",source:"https://github.com/RVC-Boss/GPT-SoVITS",license:"Revisar licença do código, pesos e datasets"},
+{name:"Qwen3-TTS 0.6B",brand:"qwen-tts",requirements:{"vramGb":5,"ramGb":9,"cpuFallback":true,"amdBackendUnverified":true},downloadDisabledReason:"Download gerenciado bloqueado: manifesto de arquivos ainda não validado; runtime Qwen3-TTS ainda não integrado e validado.",family:"Qwen3-TTS",level:"Avançado",task:"Clonagem e design de voz",description:"Família multilíngue com clonagem e criação de voz guiada por descrição; candidato prioritário para avaliação.",source:"https://github.com/QwenLM/Qwen3-TTS",license:"Revisar licença de cada variante e pesos"},
+{name:"CosyVoice 3",brand:"cosyvoice",requirements:{"vramGb":6,"ramGb":11,"cpuFallback":true,"amdBackendUnverified":true},downloadDisabledReason:"Download gerenciado bloqueado: manifesto de arquivos ainda não validado; runtime CosyVoice 3 ainda não integrado e validado.",family:"CosyVoice",level:"Avançado",task:"Streaming e estilo",description:"Síntese expressiva, clonagem e arquitetura voltada à geração em streaming.",source:"https://github.com/FunAudioLLM/CosyVoice",license:"Revisar licença de cada checkpoint"},
+{name:"Fish Speech S2 Pro",brand:"fishaudio",requirements:{"vramGb":10,"ramGb":16,"cpuFallback":false,"amdBackendUnverified":true},downloadDisabledReason:"Download gerenciado bloqueado: manifesto de arquivos ainda não validado; runtime Fish Speech ainda não integrado e validado.",family:"Fish Speech",level:"Avançado",task:"Expressividade vocal",description:"Projeto de síntese expressiva e clonagem; conferir especificamente a variante S2 Pro e seus pesos.",source:"https://github.com/fishaudio/fish-speech",license:"Revisar licença comercial e dos pesos"}
 ],
 image:[
 {name:"Stable Diffusion 1.5",brand:"stability",requirements:{"vramGb":4,"ramGb":8,"cpuFallback":true,"amdBackendUnverified":true},downloadId:"stable-diffusion-1-5",downloadSizeLabel:"4,27 GB · checkpoint EMA-only",family:"Stable Diffusion",level:"Básico",task:"Geração geral e LoRA",description:"Checkpoint EMA-only SafeTensors para geração geral e ampla compatibilidade com o ecossistema SD 1.5.",source:"https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5",license:"CreativeML Open RAIL-M; revisar derivados",installationNote:"Baixa somente v1-5-pruned-emaonly.safetensors. Requer executor de difusão compatível."},
@@ -5366,7 +5366,26 @@ function render(){
     }
     actions.prepend(download);
    }
-   else{const unavailable=document.createElement("span");unavailable.className="media-model-download-note";unavailable.textContent=item.downloadDisabledReason||"Download indisponível";actions.prepend(unavailable);}
+   else{
+    const reason=String(item.downloadDisabledReason||"Este pacote ainda não possui manifesto de download validado no Agent.");
+    const unavailable=document.createElement("button");
+    unavailable.type="button";unavailable.className="model-store-install media-model-download is-unavailable";
+    unavailable.textContent="Download não habilitado";unavailable.disabled=true;
+    unavailable.title=reason;
+    unavailable.setAttribute("aria-label","Download não habilitado para "+item.name+". "+reason);
+    actions.prepend(unavailable);
+    try{
+     const sourceUrl=new URL(item.source||"");
+     if(sourceUrl.protocol==="https:"){
+      const sourceLink=document.createElement("a");
+      sourceLink.className="media-model-source media-model-source-link";
+      sourceLink.href=sourceUrl.href;sourceLink.target="_blank";sourceLink.rel="noopener noreferrer";
+      sourceLink.textContent="Ver fonte oficial";
+      sourceLink.setAttribute("aria-label","Abrir fonte oficial de "+item.name);
+      actions.insertBefore(sourceLink,details);
+     }
+    }catch{/* A fonte externa só é exibida quando o catálogo fornece uma URL HTTPS válida. */}
+   }
    card.append(identity,specs,fitBox,actions);target.appendChild(card);
   }
  }
@@ -5481,7 +5500,24 @@ button.onclick=async()=>{
 };
 info.textContent="Ollama transmite progresso por camada; o modelo só é marcado como concluído após o evento final de sucesso.";
 }
-else if(kind==="media"){button.disabled=!item.downloadId;info.textContent=item.downloadId?"Arquivos: "+(item.downloadSizeLabel||"tamanho verificado antes do início")+". "+(item.installationNote||runtimeMessage):" "+(item.downloadDisabledReason||"Download automático indisponível.");button.onclick=async()=>{button.disabled=true;button.textContent="Verificando Agent…";try{await ensureMediaAgentVersion();button.textContent="Preparando download…";const r=await fetch("http://127.0.0.1:47653/v1/models/media/download",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({category,model_id:item.downloadId,hf_token:String(token?.value||"").trim()})});const data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao iniciar download");button.textContent=data.already_downloaded?"Já baixado":"Download iniciado";info.textContent=data.target||"Acompanhe a transferência na seção Downloads especializados da Loja.";}catch(e){button.disabled=false;button.textContent="Tentar novamente";info.textContent=e.message||"Falha ao iniciar download";}};}
+else if(kind==="media"){
+ if(!item.downloadId){
+  const reason=String(item.downloadDisabledReason||"Este pacote ainda não possui manifesto de download validado no Agent.");
+  button.disabled=true;button.textContent="Download não habilitado";
+  info.replaceChildren(document.createTextNode(reason+" "));
+  try{
+   const sourceUrl=new URL(item.source||"");
+   if(sourceUrl.protocol==="https:"){
+    const sourceLink=document.createElement("a");
+    sourceLink.href=sourceUrl.href;sourceLink.target="_blank";sourceLink.rel="noopener noreferrer";
+    sourceLink.textContent="Ver fonte oficial";info.append(sourceLink);
+   }
+  }catch{/* Never expose an unvalidated non-HTTPS source as an actionable link. */}
+ }else{
+  info.textContent="Arquivos: "+(item.downloadSizeLabel||"tamanho verificado antes do início")+". "+(item.installationNote||runtimeMessage);
+  button.onclick=async()=>{button.disabled=true;button.textContent="Verificando Agent…";try{await ensureMediaAgentVersion();button.textContent="Preparando download…";const r=await fetch("http://127.0.0.1:47653/v1/models/media/download",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({category,model_id:item.downloadId,hf_token:String(token?.value||"").trim()})});const data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao iniciar download");button.textContent=data.already_downloaded?"Já baixado":"Download iniciado";info.textContent=data.target||"Acompanhe a transferência na seção Downloads especializados da Loja.";}catch(e){button.disabled=false;button.textContent="Tentar novamente";info.textContent=e.message||"Falha ao iniciar download";}};
+ }
+}
 }
 async function load(){if(!id){notice.textContent="Identificador do modelo ausente. Volte à Loja e selecione um card.";return;}try{
 if(kind==="ollama"){const item=MODEL_STORE_CATALOG.find(v=>v.name===id);if(!item)throw Error("Modelo não encontrado no catálogo local.");render(item);}

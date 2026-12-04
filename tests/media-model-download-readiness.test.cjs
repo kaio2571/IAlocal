@@ -22,6 +22,16 @@ for (const [name, id] of unsupported) {
 }
 
 assert.ok(app.includes("if(item.downloadId)"), "validated models keep the normal download action");
+assert.ok(app.includes('unavailable.textContent="Download não habilitado"'),
+  "every unsupported media card must still render a visible disabled download button");
+assert.ok(app.includes('sourceLink.textContent="Ver fonte oficial"'),
+  "unsupported packages must keep an actionable link to their official source");
+assert.ok(app.includes('sourceUrl.protocol==="https:"'),
+  "official source links must be HTTPS-only");
+assert.ok(app.includes('button.textContent="Download não habilitado"'),
+  "the model detail page must show the same explicit disabled action");
+assert.ok(app.includes("if(!item.downloadId)"),
+  "model details must not call the managed downloader without a validated package ID");
 assert.ok(app.includes("item.downloadDisabledReason"), "unsupported models display an explicit unavailable reason");
 assert.ok(app.includes("function mediaDownloadProgressModel(data={})"), "download and preparation progress must use the lifecycle progress model");
 assert.ok(app.includes("const stage=number(data.stage_progress)"), "preparation progress must use the stage-specific percentage");

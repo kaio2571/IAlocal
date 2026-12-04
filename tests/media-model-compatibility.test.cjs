@@ -43,10 +43,10 @@ assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
 assert.match(store, /compat-engine-0.2.0/);
 assert.match(modelDetailPage, /compat-engine-0.2.0/);
-assert.match(store, /app\.js\?v=model-guidance-0\.1\.0/);
-assert.match(modelDetailPage, /app\.js\?v=model-guidance-0\.1\.0/);
-assert.match(store, /app\.css\?v=model-guidance-0\.1\.0/);
-assert.match(modelDetailPage, /app\.css\?v=model-guidance-0\.1\.0/);
+assert.match(store, /app\.js\?v=store-download-actions-0\.1\.0/);
+assert.match(modelDetailPage, /app\.js\?v=store-download-actions-0\.1\.0/);
+assert.match(store, /app\.css\?v=store-download-actions-0\.1\.0/);
+assert.match(modelDetailPage, /app\.css\?v=store-download-actions-0\.1\.0/);
 assert.match(store, /11 opções/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
@@ -67,7 +67,12 @@ const mediaStart = app.indexOf("function setupMediaModelCatalog(){");
 const mediaEnd = app.indexOf("\nfunction setupLibrary(){", mediaStart);
 assert.ok(mediaStart >= 0 && mediaEnd > mediaStart, "media store renderer must exist");
 const mediaRenderer = app.slice(mediaStart, mediaEnd);
-assert.doesNotMatch(mediaRenderer, /Ver fonte oficial|media-model-source|target=_blank/);
+assert.match(mediaRenderer, /Ver fonte oficial/,
+  "disabled media models must provide an official source link");
+assert.match(mediaRenderer, /sourceUrl\.protocol===\"https:\"/,
+  "official source links must only use HTTPS");
+assert.match(mediaRenderer, /unavailable\.disabled=true/,
+  "unsupported media downloads must remain disabled");
 assert.match(mediaRenderer, /fit-/);
 assert.match(mediaRenderer, /appendModelBrandVisual\(mark,item\.brand\|\|"generic"\)/);
 assert.match(mediaRenderer, /evaluateModelFit/);
