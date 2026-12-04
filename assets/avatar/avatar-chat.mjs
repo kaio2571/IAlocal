@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.3.1';
-import { FACE_STATE_POSES, sanitizeAgentFacePose, composeAvatarFacePose, resolveAvatarFaceState, inspectAvatarFacePose } from './avatar-state.mjs?v=0.1.0';
+import { FACE_STATE_POSES, sanitizeAgentFacePose, composeAvatarFacePose, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget, resolveAvatarDockPosition } from './avatar-state.mjs?v=0.2.0';
 
 if (document.body.dataset.page === 'chat') {
   const $ = id => document.getElementById(id);
@@ -15,7 +15,7 @@ if (document.body.dataset.page === 'chat') {
   document.body.appendChild(dock);
 
   const DEFAULTS = Object.freeze({
-    enabled: true, followCursor: true, voiceSync: true, aiControl: true,
+    enabled: true, followCursor: false, voiceSync: true, aiControl: true,
     scale: 1, gazeSensitivity: 1, mouthGain: 1.25, frameRate: 30
   });
 
@@ -30,7 +30,9 @@ if (document.body.dataset.page === 'chat') {
   let audioQueue = [];
   let lastFaceVerification = 0;
   let lastFaceReport = '';
-  let pointer = { x: window.innerWidth * 0.72, y: window.innerHeight * 0.58 };
+  let pointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
+  let hasPointerMoved = false;
+  let pointerOverControls = false;
   let manualVisibility = null;
   let visible = false;
   let tickHandle = 0;
@@ -52,8 +54,11 @@ if (document.body.dataset.page === 'chat') {
     visible = Boolean(next && renderer);
     dock.classList.toggle('is-visible', visible);
     if (renderer) renderer.setVisible(visible);
-    if (visible) startTick();
-    else if (tickHandle) {
+    if (visible) {
+      updateSize();
+      updatePosition();
+      startTick();
+    } else if (tickHandle) {
       cancelAnimationFrame(tickHandle);
       tickHandle = 0;
     }
@@ -62,26 +67,61 @@ if (document.body.dataset.page === 'chat') {
 
   function updateSize() {
     const scale = clamp(Number(settings.scale) || 1, 0.65, 1.5);
-    dock.style.width = (190 * scale) + 'px';
-    dock.style.height = (220 * scale) + 'px';
+    const compact = window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
+    const baseWidth = compact ? 138 : 160;
+    const baseHeight = compact ? 160 : 184;
+    dock.style.width = (baseWidth * scale) + 'px';
+    dock.style.height = (baseHeight * scale) + 'px';
+  }
+
+  function isEngaged() {
+    return isAvatarEngaged(generationState, speechState);
+  }
+
+  function collectDockObstacles() {
+    const selectors = [
+      '.topbar', '.page-head', '#chatNotice', '.chat-toolbar',
+      '#chatForm', '.chat-footnote', '#chatInfo', 'footer', '.chat-runtime-dock'
+    ];
+    const obstacles = [];
+    for (const selector of selectors) {
+      for (const element of document.querySelectorAll(selector)) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width < 1 || rect.height < 1) continue;
+        const weight = selector === '#chatForm' ? 12 :
+          selector === '.chat-footnote' || selector === 'footer' ? 8 : 4;
+        obstacles.push({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, weight });
+      }
+    }
+    return obstacles;
   }
 
   function updatePosition() {
-    const width = dock.offsetWidth || 190;
-    const height = dock.offsetHeight || 220;
+    const compact = window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
+    const width = dock.offsetWidth || (compact ? 138 : 160);
+    const height = dock.offsetHeight || (compact ? 160 : 184);
     let x;
     let y;
-    if (settings.followCursor) {
-      x = pointer.x + 22;
-      y = pointer.y + 18;
-      if (x + width > window.innerWidth - 8) x = pointer.x - width - 22;
-      if (y + height > window.innerHeight - 8) y = pointer.y - height - 18;
+    if (settings.followCursor && hasPointerMoved && !pointerOverControls && !isEngaged()) {
+      x = pointer.x + 18;
+      y = pointer.y + 16;
+      if (x + width > window.innerWidth - 8) x = pointer.x - width - 18;
+      if (y + height > window.innerHeight - 8) y = pointer.y - height - 16;
+      x = clamp(x, 8, Math.max(8, window.innerWidth - width - 8));
+      y = clamp(y, 8, Math.max(8, window.innerHeight - height - 8));
     } else {
-      x = window.innerWidth - width - 20;
-      y = window.innerHeight - height - 24;
+      const mainColumn = document.querySelector('.chat-main-column');
+      const bounds = mainColumn ? mainColumn.getBoundingClientRect() : {
+        left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight
+      };
+      const safe = resolveAvatarDockPosition({
+        viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+        width, height, bounds, obstacles: collectDockObstacles(), padding: 10, gap: 10
+      });
+      x = safe.x;
+      y = safe.y;
+      dock.dataset.position = safe.slot;
     }
-    x = clamp(x, 8, Math.max(8, window.innerWidth - width - 8));
-    y = clamp(y, 8, Math.max(8, window.innerHeight - height - 8));
     dock.style.transform = 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0)';
     return { x, y, width, height };
   }
@@ -341,8 +381,13 @@ if (document.body.dataset.page === 'chat') {
       tickHandle = requestAnimationFrame(frame);
       if (!visible || !renderer || document.hidden) return;
       const position = updatePosition();
-      const gazeX = ((pointer.x - (position.x + position.width * 0.5)) / Math.max(1, position.width * 0.5));
-      const gazeY = ((position.y + position.height * 0.5 - pointer.y) / Math.max(1, position.height * 0.5));
+      const gaze = resolveAvatarGazeTarget({
+        generationState, speechState, pointer,
+        avatarRect: { left: position.x, top: position.y, width: position.width, height: position.height },
+        followCursor: settings.followCursor,
+        cursorEnabled: hasPointerMoved && !pointerOverControls,
+        sensitivity: settings.gazeSensitivity
+      });
       const level = settings.voiceSync ? readAudioLevel(timestamp) : 0;
       const pose = composeAvatarFacePose({
         generationState,
@@ -354,19 +399,39 @@ if (document.body.dataset.page === 'chat') {
         availableChannels: knownChannels
       });
       renderer.setPose(pose);
-      renderer.setGaze(gazeX, gazeY, settings.gazeSensitivity);
+      renderer.setGaze(gaze.x, gaze.y, 1);
       verifyFaceRuntime(timestamp, pose, level);
     };
     tickHandle = requestAnimationFrame(frame);
   }
 
+  const protectedPointerSelector =
+    'input, textarea, select, button, a, [contenteditable="true"], #chatForm, .chat-toolbar, .topbar, .page-head, .chat-model-picker-panel';
   window.addEventListener('pointermove', event => {
     pointer = { x: event.clientX, y: event.clientY };
+    hasPointerMoved = true;
+    pointerOverControls = event.target instanceof Element &&
+      Boolean(event.target.closest(protectedPointerSelector));
     if (visible) updatePosition();
   }, { passive: true });
+  document.addEventListener('focusin', event => {
+    if (event.target instanceof Element && event.target.closest(protectedPointerSelector)) {
+      pointerOverControls = true;
+      if (visible) updatePosition();
+    }
+  });
+  document.addEventListener('focusout', event => {
+    if (event.target instanceof Element && event.target.closest(protectedPointerSelector)) {
+      pointerOverControls = false;
+      if (visible) updatePosition();
+    }
+  });
   window.addEventListener('resize', () => {
-    if (visible) updatePosition();
+    if (visible) { updateSize(); updatePosition(); }
   }, { passive: true });
+  window.addEventListener('scroll', () => {
+    if (visible) updatePosition();
+  }, { passive: true, capture: true });
   window.addEventListener('ialocal-avatar-pose', event => {
     if (event.detail && event.detail.pose) setAgentPose(event.detail.pose);
   });

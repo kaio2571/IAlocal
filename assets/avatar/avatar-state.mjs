@@ -8,8 +8,7 @@ export const RESERVED_AGENT_CHANNELS = new Set([
 
 export const FACE_STATE_POSES = Object.freeze({
   thinking: Object.freeze({
-    browDownLeft: 0.14, browDownRight: 0.14,
-    eyeLookUpLeft: 0.16, eyeLookUpRight: 0.16
+    browDownLeft: 0.14, browDownRight: 0.14
   }),
   generating: Object.freeze({
     browInnerUp: 0.12, eyeWideLeft: 0.08, eyeWideRight: 0.08
@@ -40,6 +39,97 @@ export const FACE_STATE_POSES = Object.freeze({
 
 const clamp = (value, min = 0, max = 1) =>
   Math.min(max, Math.max(min, Number.isFinite(value) ? value : 0));
+
+/** A response is an attentive phase: address the viewer rather than the pointer. */
+export function isAvatarEngaged(generationState = 'idle', speechState = 'idle') {
+  const generation = String(generationState || 'idle');
+  const speech = String(speechState || 'idle');
+  return ['thinking', 'generating'].includes(generation) ||
+    ['preparing', 'speaking', 'draining'].includes(speech);
+}
+
+export function resolveAvatarGazeTarget(options = {}) {
+  if (isAvatarEngaged(options.generationState, options.speechState)) {
+    return { x: 0, y: 0, mode: 'attentive' };
+  }
+  if (options.followCursor !== true || options.cursorEnabled !== true) {
+    return { x: 0, y: 0, mode: 'forward' };
+  }
+  const pointer = options.pointer || {};
+  const rect = options.avatarRect || {};
+  const width = Math.max(1, Number(rect.width) || 1);
+  const height = Math.max(1, Number(rect.height) || 1);
+  const left = Number(rect.left ?? rect.x) || 0;
+  const top = Number(rect.top ?? rect.y) || 0;
+  const sensitivity = clamp(Number(options.sensitivity) || 1, 0, 2);
+  const centerX = left + width * 0.5;
+  const centerY = top + height * 0.5;
+  return {
+    x: clamp(((Number(pointer.x) - centerX) / (width * 0.5)) * sensitivity, -1, 1),
+    y: clamp(((centerY - Number(pointer.y)) / (height * 0.5)) * sensitivity, -1, 1),
+    mode: 'cursor'
+  };
+}
+
+/** Pick a chat-column position that minimizes collisions with important controls. */
+export function resolveAvatarDockPosition(options = {}) {
+  const viewportWidth = Math.max(1, Number(options.viewportWidth) || 1);
+  const viewportHeight = Math.max(1, Number(options.viewportHeight) || 1);
+  const width = Math.max(1, Number(options.width) || 1);
+  const height = Math.max(1, Number(options.height) || 1);
+  const padding = Math.max(0, Number(options.padding ?? 8) || 0);
+  const gap = Math.max(0, Number(options.gap ?? 8) || 0);
+  const raw = options.bounds || { left: 0, top: 0, right: viewportWidth, bottom: viewportHeight };
+  let bounds = {
+    left: Math.max(padding, Number(raw.left) || 0),
+    top: Math.max(padding, Number(raw.top) || 0),
+    right: Math.min(viewportWidth - padding, Number(raw.right) || viewportWidth),
+    bottom: Math.min(viewportHeight - padding, Number(raw.bottom) || viewportHeight)
+  };
+  if (bounds.right - bounds.left < width + padding ||
+      bounds.bottom - bounds.top < height + padding) {
+    bounds = { left: padding, top: padding,
+      right: Math.max(padding + width, viewportWidth - padding),
+      bottom: Math.max(padding + height, viewportHeight - padding) };
+  }
+  const minX = Math.min(bounds.right - width, bounds.left + padding);
+  const maxX = Math.max(minX, bounds.right - width - padding);
+  const minY = Math.min(bounds.bottom - height, bounds.top + padding);
+  const maxY = Math.max(minY, bounds.bottom - height - padding);
+  const midY = minY + Math.max(0, maxY - minY) * 0.5;
+  const candidates = [
+    { x: maxX, y: maxY, slot: 'bottom-right' },
+    { x: maxX, y: minY, slot: 'top-right' },
+    { x: minX, y: maxY, slot: 'bottom-left' },
+    { x: minX, y: minY, slot: 'top-left' },
+    { x: maxX, y: midY, slot: 'center-right' },
+    { x: minX, y: midY, slot: 'center-left' }
+  ];
+  const obstacles = (Array.isArray(options.obstacles) ? options.obstacles : [])
+    .filter(item => item && Number.isFinite(Number(item.left)) &&
+      Number.isFinite(Number(item.top)) && Number.isFinite(Number(item.right)) &&
+      Number.isFinite(Number(item.bottom)));
+  const score = candidate => obstacles.reduce((total, obstacle) => {
+    const overlapX = Math.max(0,
+      Math.min(candidate.x + width, Number(obstacle.right) + gap) -
+      Math.max(candidate.x, Number(obstacle.left) - gap));
+    const overlapY = Math.max(0,
+      Math.min(candidate.y + height, Number(obstacle.bottom) + gap) -
+      Math.max(candidate.y, Number(obstacle.top) - gap));
+    return total + overlapX * overlapY * Math.max(1, Number(obstacle.weight) || 1);
+  }, 0);
+  let best = candidates[0];
+  let bestScore = score(best);
+  for (const candidate of candidates.slice(1)) {
+    const candidateScore = score(candidate);
+    if (candidateScore < bestScore) { best = candidate; bestScore = candidateScore; }
+  }
+  return {
+    x: Math.round(clamp(best.x, padding, Math.max(padding, viewportWidth - width - padding))),
+    y: Math.round(clamp(best.y, padding, Math.max(padding, viewportHeight - height - padding))),
+    slot: best.slot, overlapArea: bestScore
+  };
+}
 
 export function normalizeMorphChannelName(value) {
   return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');

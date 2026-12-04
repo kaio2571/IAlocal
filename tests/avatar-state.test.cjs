@@ -8,7 +8,10 @@ async function main() {
     sanitizeAgentFacePose,
     resolveAvatarFaceState,
     composeAvatarFacePose,
-    inspectAvatarFacePose
+    inspectAvatarFacePose,
+    isAvatarEngaged,
+    resolveAvatarGazeTarget,
+    resolveAvatarDockPosition
   } = await import("../assets/avatar/avatar-state.mjs");
 
   const available = new Set([
@@ -33,6 +36,40 @@ async function main() {
   assert.equal(resolveAvatarFaceState("idle", "speaking"), "speaking");
   assert.equal(resolveAvatarFaceState("generating", "error"), "error");
   assert.equal(resolveAvatarFaceState("idle", "idle"), "idle");
+
+  assert.equal(isAvatarEngaged("generating", "idle"), true);
+  assert.equal(isAvatarEngaged("idle", "speaking"), true);
+  assert.equal(isAvatarEngaged("idle", "idle"), false);
+  assert.deepEqual(resolveAvatarGazeTarget({
+    generationState: "generating", speechState: "idle",
+    pointer: { x: 0, y: 0 }, avatarRect: { left: 100, top: 100, width: 160, height: 180 },
+    followCursor: true, cursorEnabled: true
+  }), { x: 0, y: 0, mode: "attentive" },
+  "the avatar must look directly toward the viewer throughout generation");
+  assert.deepEqual(resolveAvatarGazeTarget({
+    generationState: "idle", speechState: "idle",
+    pointer: { x: 180, y: 190 }, avatarRect: { left: 100, top: 100, width: 160, height: 180 },
+    followCursor: true, cursorEnabled: true
+  }), { x: 0, y: 0, mode: "cursor" },
+  "a pointer at the face center should produce a centered gaze");
+  assert.deepEqual(resolveAvatarGazeTarget({
+    generationState: "idle", speechState: "idle",
+    pointer: { x: 260, y: 280 }, avatarRect: { left: 100, top: 100, width: 160, height: 180 },
+    followCursor: true, cursorEnabled: false
+  }), { x: 0, y: 0, mode: "forward" },
+  "controls focus must suppress cursor tracking");
+  const safeDock = resolveAvatarDockPosition({
+    viewportWidth: 800, viewportHeight: 600, width: 160, height: 180,
+    bounds: { left: 200, top: 50, right: 790, bottom: 590 },
+    obstacles: [{ left: 200, top: 400, right: 790, bottom: 500, weight: 12 }],
+    padding: 8, gap: 8
+  });
+  assert.ok(safeDock.x >= 200 && safeDock.x + 160 <= 790);
+  assert.ok(safeDock.y >= 50 && safeDock.y + 180 <= 590);
+  assert.notEqual(safeDock.slot, "bottom-right",
+    "the dock must move away from a blocked chat-composer area");
+  assert.equal(safeDock.overlapArea, 0,
+    "a clear position should be preferred over overlapping controls");
 
   const pose = composeAvatarFacePose({
     generationState: "generating",

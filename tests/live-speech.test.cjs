@@ -60,7 +60,8 @@ assert.match(app,/liveSpeechFailedBeforeAudio/);assert.match(app,/textGeneration
 assert.match(app,/cleanSpeechText\(message\.content\)/);
 assert.match(app,/dispatchAvatarSpeechEnvelope\(samples,rate,scheduledAt,context\)/);
 assert.match(app,/dispatchAvatarSpeechState\("first_audio"\)/);
-assert.match(html,/avatar-chat\.mjs\?v=0\.4\.0/);
+// Keep this pinned import aligned with the Chat's avatar module cache-bust.
+assert.match(html,/avatar-chat\.mjs\?v=0\.5\.0/);
 assert.match(html,/live-speech\.js\?v=neural-speech-emoji-face-state-0\.2\.0/);
 console.log("Neural Speech Streaming tests passed.");
 }
