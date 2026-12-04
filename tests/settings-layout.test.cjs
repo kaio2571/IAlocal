@@ -59,8 +59,8 @@ assert.match(html, /id="avatarInteractionTitle"/);
 assert.match(html, /id="avatarVoiceTitle"/);
 assert.match(html, /id="avatarTuningTitle"/);
 assert.match(html, /id="avatarExpressionTitle"/);
-assert.match(html, /data-lucide="audio-lines"/);
-assert.match(html, /data-lucide="monitor-check"/);
+assert.match(html, /data-lucide="volume-2"/);
+assert.match(html, /data-lucide="monitor"/);
 assert.match(settingsCss, /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/,
   "desktop section navigation must have five clear destinations");
 assert.match(settingsCss, /avatar-setting-check small\{[\s\S]*?white-space:normal/,
