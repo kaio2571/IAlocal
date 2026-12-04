@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#080808">
   <title>IAlocal — Estúdio de imagens</title>
-  <link rel="stylesheet" href="../assets/app.css?v=image-studio-0.1.0">
+  <link rel="stylesheet" href="../assets/app.css?v=image-studio-vulkan-0.2.0">
   <style>
-    .image-studio{max-width:1100px;margin:0 auto;padding:28px 22px 56px}
+    .image-studio{max-width:1160px;margin:0 auto;padding:28px 22px 56px}
     .image-studio-head{display:flex;justify-content:space-between;gap:18px;align-items:flex-start;margin-bottom:22px}
-    .image-studio-grid{display:grid;grid-template-columns:minmax(280px,380px) minmax(0,1fr);gap:18px}
+    .image-studio-grid{display:grid;grid-template-columns:minmax(320px,440px) minmax(0,1fr);gap:18px}
     .image-studio-panel{background:var(--panel, #151515);border:1px solid var(--border, #303030);border-radius:16px;padding:18px}
     .image-studio label{display:block;font-size:.86rem;font-weight:650;margin:14px 0 7px}
     .image-studio input,.image-studio textarea,.image-studio select{width:100%;box-sizing:border-box}
@@ -27,6 +27,13 @@
     .image-runtime-manager-actions{display:flex;gap:7px;flex-wrap:wrap}
     .image-runtime-manager-actions button{font-size:.76rem;min-height:34px}
     .image-runtime-manager-actions button[hidden]{display:none}
+    .image-runtime-check{font-size:.68rem;line-height:1.5;color:var(--muted,#aaa)}
+    .image-runtime-check[data-state="ok"]{color:#72ca98}
+    .image-runtime-check[data-state="missing"]{color:#d7bd7c}
+    .image-runtime-package{white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border:1px solid var(--border,#303030);border-radius:8px;background:#080808;color:#ddd;font-size:.68rem;line-height:1.5}
+    .image-runtime-package[hidden]{display:none}
+    .image-runtime-manager h3{margin:0;font-size:.88rem}
+    .image-runtime-manager p{margin:0;color:var(--muted,#aaa);font-size:.75rem;line-height:1.5}
     .image-studio-preview{min-height:420px;display:grid;place-items:center;background:#0b0b0b;border:1px dashed var(--border, #333);border-radius:12px;overflow:hidden}
     .image-studio-preview img{display:block;max-width:100%;max-height:760px;object-fit:contain}
     .image-studio-empty{color:var(--muted, #999);text-align:center;padding:30px}
@@ -46,8 +53,8 @@
     </header>
     <div class="image-studio-grid">
       <section class="image-studio-panel">
-        <h2>Conexão e modelo</h2>
-        <div id="imageBackendStatus" class="image-studio-status" role="status" aria-live="polite">Verificando ComfyUI…</div>
+        <h2>Executores e modelo</h2>
+        <div id="imageBackendStatus" class="image-studio-status" role="status" aria-live="polite">Verificando executores locais…</div>
         <div class="image-runtime-manager" aria-label="Gerenciamento do ComfyUI">
           <div id="imageRuntimeManagerStatus" class="image-runtime-manager-status" role="status" aria-live="polite">Verificando instalação e serviço…</div>
           <div class="image-runtime-manager-actions">
@@ -56,13 +63,27 @@
             <button id="imageRuntimeStop" type="button" hidden>Parar</button>
           </div>
         </div>
+        <section class="image-runtime-manager" aria-label="Backend Vulkan stable-diffusion.cpp">
+          <h3>stable-diffusion.cpp · Vulkan</h3>
+          <div id="sdCppRuntimeStatus" class="image-runtime-manager-status" role="status" aria-live="polite">Verificando compilador, Vulkan e servidor…</div>
+          <div id="sdCppPrerequisites" aria-live="polite"></div>
+          <pre id="sdCppPackageCommand" class="image-runtime-package" hidden></pre>
+          <div class="image-runtime-manager-actions">
+            <button id="sdCppBuild" type="button" hidden>Compilar backend Vulkan</button>
+            <button id="sdCppStart" type="button" hidden>Iniciar e habilitar</button>
+            <button id="sdCppRestart" type="button" hidden>Reiniciar</button>
+            <button id="sdCppStop" type="button" hidden>Parar</button>
+            <button id="sdCppRefresh" type="button">Atualizar diagnóstico</button>
+          </div>
+          <p>A compilação usa um commit upstream fixado, até dois jobs e limite de 10 GiB de RAM. O IAlocal não instala pacotes do sistema, drivers, PyTorch ou pesos automaticamente.</p>
+        </section>
         <div class="image-studio-actions">
           <button id="imageRefresh" type="button">Atualizar modelos</button>
         </div>
-        <h3>Modelos baixados pelo catálogo</h3>
+        <h3>Modelos compartilhados pelo catálogo</h3>
         <div id="imageModelLibrary" class="image-studio-note" aria-live="polite">Consultando biblioteca local…</div>
-        <p class="image-studio-note">Conecte um modelo e reinicie o ComfyUI com o arquivo de configuração gerado. Os pesos não são duplicados.</p>
-        <label for="imageCheckpoint">Modelo disponível no ComfyUI</label>
+        <p class="image-studio-note">Os executores leem os mesmos pesos do workspace. Modelos ativados pelo catálogo são compartilhados por symlink; não são copiados para uma segunda instalação.</p>
+        <label for="imageCheckpoint">Modelo visual disponível</label>
         <select id="imageCheckpoint"><option value="">Carregando…</option></select>
         <label for="imagePrompt">Prompt</label>
         <textarea id="imagePrompt" maxlength="4000" placeholder="Descreva a imagem que deseja gerar…"></textarea>
@@ -82,8 +103,8 @@
           <button id="imageGenerate" type="button" disabled>Gerar imagem</button>
           <span id="imageJobStatus" class="image-studio-status" aria-live="polite"></span>
         </div>
-        <p class="image-studio-note">O IAlocal procura uma instalação existente do ComfyUI e, após sua autorização, cria uma unidade systemd do usuário em 127.0.0.1:8188. A unidade fica habilitada para iniciar no próximo login. Nenhum PyTorch, driver ou peso é instalado ou substituído automaticamente.</p>
-        <p class="image-studio-note">Sem instalação encontrada? Consulte a <a href="https://docs.comfy.org/installation/manual_install" target="_blank" rel="noopener">instalação oficial do ComfyUI</a>. Escolha manualmente o backend compatível com seu hardware antes de voltar aqui.</p>
+        <p class="image-studio-note">ComfyUI é opcional. Quando instalado e autorizado, o IAlocal o supervisiona em 127.0.0.1:8188. O backend Vulkan usa stable-diffusion.cpp em 127.0.0.1:1234 e pode ser compilado sob demanda após a validação dos pré-requisitos.</p>
+        <p class="image-studio-note">A primeira versão Vulkan expõe somente receitas simples de checkpoint SD 1.x, SD 2.x e SDXL. FLUX, Qwen Image, modelos multi-componente, edição e ControlNet não são anunciados neste fluxo inicial.</p>
       </section>
       <section class="image-studio-panel">
         <h2>Resultado</h2>
@@ -91,6 +112,6 @@
       </section>
     </div>
   </main>
-  <script src="../assets/image-studio.js?v=0.1.0" defer></script>
+  <script src="../assets/image-studio.js?v=0.2.0" defer></script>
 </body>
 </html>
