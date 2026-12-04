@@ -113,3 +113,20 @@ assert.match(css, /\.chat-messages/);
 require("./deep-inspection-ui.test.cjs");
 
 console.log("Chat UI regression checks passed.");
+
+assert.match(app, /const latestMessageIndex=state\.messages\.length-1/,
+  "the Chat must identify the single newest message before rendering the avatar action");
+assert.match(app, /const isLatestAssistantResponse=messageIndex===latestMessageIndex/,
+  "the avatar action must only be eligible on the latest conversation item");
+assert.match(app, /if\(isLatestAssistantResponse\)header\.appendChild\(createAvatarConversationAction\)/,
+  "only the latest assistant response may expose the avatar action in its header");
+assert.match(app, /context\.className="chat-message-context"/,
+  "activity and reasoning must be grouped into one supporting-details region");
+assert.match(app, /article\.appendChild\(bubble\);[\s\S]*?if\(context\.childElementCount\)article\.appendChild\(context\)/,
+  "the response text must appear before activity and reasoning panels");
+assert.match(css, /\.chat-message\.assistant\{[\s\S]*?width:min\(100%,940px\)/,
+  "assistant replies must use a consistent readable column");
+assert.match(css, /\.chat-message-footer/);
+assert.match(css, /\.chat-message\.assistant \.chat-avatar-open-button/);
+assert.match(css, /\.chat-message-context \.chat-cognitive-panel/);
+assert.match(css, /\.chat-message-context \.chat-thinking-details/);
