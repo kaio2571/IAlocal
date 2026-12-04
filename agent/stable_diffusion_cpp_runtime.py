@@ -363,12 +363,14 @@ class StableDiffusionCppRuntimeManager:
         self.shared_model_root.mkdir(parents=True, exist_ok=True)
         self.private_model_root.mkdir(parents=True, exist_ok=True)
         self.output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        (self.output_dir / "engine-output").mkdir(parents=True, exist_ok=True, mode=0o700)
         arguments = [
             str(self.binary_path),
             "--listen-ip", SERVER_HOST,
             "--listen-port", str(SERVER_PORT),
             "--model-dir", str(self.shared_model_root),
             "--model-dir", str(self.private_model_root),
+            "--output-dir", str(self.output_dir / "engine-output"),
             "--backend", "te=cpu,vae=" + device["name"] + ",diffusion=" + device["name"],
             "--params-backend", "cpu",
             "--offload-to-cpu",
@@ -408,7 +410,9 @@ class StableDiffusionCppRuntimeManager:
             "StandardOutput=journal",
             "StandardError=journal",
             "SyslogIdentifier=ialocal-sd-cpp",
-            "ReadWritePaths=" + _systemd_quote(str(self.output_dir)) + " " + _systemd_quote(str(self.ai_root / "Models")),
+            "ReadWritePaths=" + " ".join(_systemd_quote(str(path)) for path in (
+                self.output_dir, self.output_dir / "engine-output", self.ai_root / "Models"
+            )),
             "",
             "[Install]",
             "WantedBy=default.target",
@@ -546,7 +550,9 @@ class StableDiffusionCppRuntimeManager:
             return self.status()
         self._validate_service_dir()
         self.executor_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if self.executor_root.is_symlink():
+        (self.ai_root / "Logs").mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if self.executor_root.is_symlink() or (self.ai_root / "Executors").is_symlink():
             raise RuntimeError("sd_cpp_executor_path_unsafe")
         if not self.marker_path.exists():
             if any(self.executor_root.iterdir()):
