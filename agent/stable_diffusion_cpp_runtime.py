@@ -742,7 +742,7 @@ class StableDiffusionCppRuntimeManager:
             self._run_build_command(
                 ["cmake", "--build", str(self.build_dir), "--target", "sd-server", "--config", "Release",
                  "--parallel", str(BUILD_PARALLELISM)],
-                log_path, "Compiling the server (bounded to three parallel jobs)",
+                log_path, "Compiling the server (bounded to one parallel job)",
             )
             if not self.binary_path.is_file() or not os.access(self.binary_path, os.X_OK):
                 raise RuntimeError("sd_cpp_server_binary_missing_after_build")
