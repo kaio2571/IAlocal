@@ -359,6 +359,7 @@ def main() -> int:
             page.locator("#avatarEnabled").evaluate("(node) => node.blur()")
 
             setup_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            page.set_viewport_size({"width": 1440, "height": 900})
             page.screenshot(path=str(ROOT / "artifacts" / "avatar-settings-desktop.png"), full_page=True, animations="disabled")
             follow_cursor = page.locator("#avatarFollowCursor")
             assert not follow_cursor.is_checked(), "Cursor follow should be disabled by default to keep the avatar clear of chat controls"
