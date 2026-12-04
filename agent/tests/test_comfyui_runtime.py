@@ -168,6 +168,28 @@ class ComfyUIRuntimeTests(unittest.TestCase):
             ("start", comfyui_runtime.UNIT_NAME),
         ])
 
+    def test_running_external_backend_is_registered_for_future_logins_without_duplicate_start(self):
+        commands = []
+
+        def systemctl(*args, **_kwargs):
+            commands.append(args)
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with mock.patch.object(comfyui_runtime.image_generation.ImageGenerationManager, "status",
+                               return_value={"available": True, "backend": "ComfyUI"}),              mock.patch.object(self.manager, "discover", return_value=self.discovery()),              mock.patch.object(self.manager, "_systemd_available", return_value=True),              mock.patch.object(self.manager, "_systemctl", side_effect=systemctl),              mock.patch.object(self.manager, "_write_unit") as write_unit,              mock.patch.object(self.manager, "status", return_value={
+                 "state": "running_external", "available": True, "managed": True,
+                 "autostart_enabled": True,
+             }):
+            result = self.manager.start()
+        self.assertTrue(result["available"])
+        self.assertTrue(result["autostart_enabled"])
+        write_unit.assert_called_once()
+        self.assertEqual(commands, [
+            ("daemon-reload",),
+            ("enable", comfyui_runtime.UNIT_NAME),
+        ])
+        self.assertNotIn(("start", comfyui_runtime.UNIT_NAME), commands)
+
     def test_start_refuses_when_torch_is_missing_without_writing_unit(self):
         discovery = {**self.discovery(), "python_ready": False, "reason": "comfyui_python_torch_missing"}
         with mock.patch.object(comfyui_runtime.image_generation.ImageGenerationManager, "status",
