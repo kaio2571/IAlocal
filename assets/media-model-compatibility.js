@@ -189,7 +189,7 @@
     return {
       fit, label: FIT_LABELS[fit],
       memory: "RAM ~" + ramNeed + " GB" + (vramNeed ? " · VRAM alvo ~" + vramNeed + " GB" : ""),
-      reason, confidence: "estimated", executionMode,
+      reason, confidence: "estimated", executionMode, backendUnverified,
       evidence: "Elegibilidade estimada pela capacidade física instalada, com pressão de memória instantânea reportada separadamente; carregamento e inferência não testados pelo catálogo.",
       usableRamGb: Number(usableRam.toFixed(2)),
       availableRamNowGb: Number(availableRamNow.toFixed(2)),
@@ -209,8 +209,8 @@
     const ramNeed = finitePositive(need.ramGb ?? need.ram_gb);
     const vramNeed = finitePositive(need.vramGb ?? need.vram_gb ?? need.gpu_min_vram_gb);
     const cpuFallback = need.cpuFallback === true || need.cpu_fallback === true;
-    const backendUnverified = need.backendUnverified === true || need.backend_unverified === true
-      || need.amdBackendUnverified === true || need.amd_backend_unverified === true;
+    const backendUnverified = result && result.backendUnverified === true
+      || need.backendUnverified === true || need.backend_unverified === true;
     const mode = String(result && result.executionMode || "unknown").toLowerCase();
     let processingLabel = "Processamento não determinado";
     if (backendUnverified && vramNeed > 0) {
