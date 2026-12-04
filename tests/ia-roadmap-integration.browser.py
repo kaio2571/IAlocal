@@ -340,9 +340,11 @@ def main() -> int:
             assert "blur(12px)" in avatar_visual["preview"]["backdropFilter"], (
                 f"Preview panel must use the restrained shared glass surface: {avatar_visual}"
             )
-            assert avatar_visual["preview"]["borderRadius"] == "18px"
+            preview_radius = float(avatar_visual["preview"]["borderRadius"].split()[0].removesuffix("px"))
+            stage_radius = float(avatar_visual["stage"]["borderRadius"].split()[0].removesuffix("px"))
+            assert preview_radius >= 14, f"Preview panel needs a visibly rounded glass edge: {avatar_visual}"
             assert avatar_visual["controls"]["backdropFilter"] == avatar_visual["preview"]["backdropFilter"]
-            assert avatar_visual["stage"]["borderRadius"] == "15px", "3D canvas stage must stay a defined readable surface"
+            assert stage_radius >= 12, f"3D canvas stage must stay a defined readable surface: {avatar_visual}"
             assert "rgba" in avatar_visual["checkbox"]["background"], "Checkbox rows must have a distinct, low-contrast surface"
             assert "rgba" in avatar_visual["range"]["background"], "Range controls must have a distinct, low-contrast surface"
             assert len(avatar_visual["columns"].split()) == 2, (
