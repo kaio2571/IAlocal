@@ -40,24 +40,34 @@
     <textarea id="chatInput" rows="1" maxlength="131072" placeholder="Escreva sua mensagem…" aria-label="Sua mensagem" disabled></textarea>
     <div class="chat-composer-actions">
       <div class="chat-composer-primary-tools" role="group" aria-label="Modelo e anexos">
-        <div id="chatModelPicker" class="chat-model-picker">
-          <button id="chatModelPickerButton" class="chat-model-picker-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="chatModelPickerPanel" disabled>
-            <span class="chat-model-picker-icon" data-lucide="cpu"></span>
-            <span class="chat-model-picker-label"><small>Modelo</small><strong id="chatModelPickerCurrent">Carregando modelos…</strong></span>
-            <span class="chat-model-picker-chevron" data-lucide="chevron-up"></span>
-          </button>
-          <section id="chatModelPickerPanel" class="chat-model-picker-panel" role="dialog" aria-label="Selecionar modelo" hidden>
-            <header class="chat-model-picker-header">
-              <div><strong>Selecionar modelo</strong><span id="chatModelPickerCount">Modelos locais</span></div>
-              <button id="chatRefreshButton" class="chat-refresh" type="button" aria-label="Atualizar modelos" title="Atualizar modelos"><span data-lucide="refresh-cw"></span></button>
-            </header>
-            <label class="chat-model-search-wrap" for="chatModelSearch">
-              <span data-lucide="search"></span>
-              <input id="chatModelSearch" type="search" placeholder="Buscar modelo…" autocomplete="off">
+        <div class="chat-model-selection-tools">
+          <div id="chatModelPicker" class="chat-model-picker">
+            <button id="chatModelPickerButton" class="chat-model-picker-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="chatModelPickerPanel" disabled>
+              <span class="chat-model-picker-icon" data-lucide="cpu"></span>
+              <span class="chat-model-picker-label"><small>Modelo de conversa</small><strong id="chatModelPickerCurrent">Carregando modelos…</strong></span>
+              <span class="chat-model-picker-chevron" data-lucide="chevron-up"></span>
+            </button>
+            <section id="chatModelPickerPanel" class="chat-model-picker-panel" role="dialog" aria-label="Selecionar modelo de conversa" hidden>
+              <header class="chat-model-picker-header">
+                <div><strong>Selecionar modelo</strong><span id="chatModelPickerCount">Modelos locais</span></div>
+                <button id="chatRefreshButton" class="chat-refresh" type="button" aria-label="Atualizar modelos" title="Atualizar modelos"><span data-lucide="refresh-cw"></span></button>
+              </header>
+              <label class="chat-model-search-wrap" for="chatModelSearch">
+                <span data-lucide="search"></span>
+                <input id="chatModelSearch" type="search" placeholder="Buscar modelo…" autocomplete="off">
+              </label>
+              <div id="chatModelPickerList" class="chat-model-picker-list" role="listbox" aria-label="Modelos instalados"></div>
+              <p id="chatModelPickerEmpty" class="chat-model-picker-empty" hidden>Nenhum modelo corresponde à busca.</p>
+            </section>
+          </div>
+          <div class="chat-image-model-tools">
+            <label class="chat-image-model-picker" for="chatImageModelSelect" title="Modelo de imagem independente do modelo de conversa">
+              <span class="chat-image-model-icon" data-lucide="image"></span>
+              <span class="chat-image-model-label"><small>Modelo de imagem</small><select id="chatImageModelSelect" aria-label="Modelo de geração de imagens" disabled><option value="auto">Automático</option></select></span>
             </label>
-            <div id="chatModelPickerList" class="chat-model-picker-list" role="listbox" aria-label="Modelos instalados"></div>
-            <p id="chatModelPickerEmpty" class="chat-model-picker-empty" hidden>Nenhum modelo corresponde à busca.</p>
-          </section>
+            <a class="chat-image-studio-link" href="image-studio.html" title="Abrir o Estúdio de imagens">Estúdio</a>
+            <span id="chatImageModelStatus" class="chat-image-model-status" role="status" aria-live="polite" title="Estado do executor de imagens">Verificando…</span>
+          </div>
         </div>
         <button id="chatAttachmentButton" class="chat-think-toggle chat-attachment-button" type="button" aria-label="Anexar arquivos" title="Anexar arquivos locais" disabled><span class="chat-think-toggle-icon" data-lucide="paperclip"></span><span>Anexar</span></button>
       </div>
@@ -146,6 +156,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous" defer></script>
 <script src="../assets/live-speech.js?v=neural-speech-emoji-face-state-0.2.0" defer></script>
-<script src="../assets/app.js?v=chat-message-layout-0.2.0" defer></script>
+<script src="../assets/chat-image-generation.js?v=0.1.0" defer></script>
+<script src="../assets/app.js?v=chat-image-generation-0.1.0" defer></script>
 <script type="module" src="../assets/avatar/avatar-chat.mjs?v=0.9.0"></script>
 </body></html>
