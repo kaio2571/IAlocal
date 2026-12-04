@@ -1802,6 +1802,10 @@ function setupChat(){
   let imageGenerationReady=false;
   let imageRuntimeCanStart=false;
   let imageRuntimeState="unknown";
+  let imageCppBackendAvailable=false;
+  let imageCppRuntimeCanStart=false;
+  let imageCppRuntimeCanBuild=false;
+  let imageCppRuntimeState="unknown";
   let availableImageModels=[];
   const chatImageObjectUrls=new Map();
   const chatImagePendingLoads=new Map();
@@ -2795,99 +2799,162 @@ function setupChat(){
   async function refreshImageModels(){
     if(!imageModelSelect)return;
     imageModelSelect.disabled=true;
+    const choices=[];
+    const diagnostics=[];
+    imageBackendAvailable=false;
+    imageCppBackendAvailable=false;
+    imageRuntimeCanStart=false;
+    imageCppRuntimeCanStart=false;
+    imageCppRuntimeCanBuild=false;
     try{
       const runtime=await imageJsonRequest("/runtime");
       imageRuntimeCanStart=runtime.can_start===true;
       imageRuntimeState=runtime.state||"unknown";
       imageBackendAvailable=runtime.available===true;
-      if(!imageBackendAvailable){
-        imageGenerationReady=false;
-        availableImageModels=[];
-        imageModelSelect.replaceChildren(new Option(
-          imageRuntimeCanStart?"ComfyUI inicia automaticamente":"ComfyUI indisponível","auto"
+      if(imageBackendAvailable){
+        const [backend,library]=await Promise.all([
+          imageJsonRequest("/models"),
+          imageJsonRequest("/library")
+        ]);
+        choices.push(...window.IAlocalChatImageGeneration.buildAvailableModels(
+          backend.checkpoints||[],library.models||[]
         ));
-        imageModelSelect.disabled=true;
-        if(imageModelStatus){
-          imageModelStatus.textContent=imageRuntimeCanStart?"Pronto para iniciar":"Offline";
-          imageModelStatus.title=imageRuntimeCanStart
-            ?"ComfyUI encontrado. Ao enviar um pedido de imagem, o IAlocal iniciará o serviço local e aguardará sua prontidão."
-            :imageRuntimeReason(runtime.reason);
-        }
-        return;
-      }
-      const [backend,library]=await Promise.all([
-        imageJsonRequest("/models"),
-        imageJsonRequest("/library")
-      ]);
-      availableImageModels=window.IAlocalChatImageGeneration.buildAvailableModels(
-        backend.checkpoints||[],library.models||[]
-      );
-      imageModelSelect.replaceChildren(new Option("Automático","auto"));
-      for(const item of availableImageModels){
-        const option=document.createElement("option");
-        option.value=item.value;
-        option.textContent=item.experimental?item.label:item.name;
-        imageModelSelect.appendChild(option);
-      }
-      const saved=safeGet(CHAT_IMAGE_MODEL_KEY)||"auto";
-      imageModelSelect.value=availableImageModels.some(item=>item.value===saved)?saved:"auto";
-      imageGenerationReady=availableImageModels.length>0;
-      imageModelSelect.disabled=!imageGenerationReady||busy;
-      if(imageModelStatus){
-        imageModelStatus.textContent=imageGenerationReady?"Local · "+availableImageModels.length:"Sem modelos";
-        imageModelStatus.title=imageGenerationReady
-          ?"ComfyUI conectado. O modelo visual é independente do modelo de conversa."
-          :"ComfyUI está ativo, mas não há checkpoint compatível. Ative um modelo pelo Estúdio.";
+      }else{
+        diagnostics.push(imageRuntimeCanStart
+          ?"ComfyUI encontrado e pronto para iniciar."
+          :imageRuntimeReason(runtime.reason));
       }
     }catch(error){
-      imageBackendAvailable=false;
-      imageGenerationReady=false;
-      imageRuntimeCanStart=false;
-      imageRuntimeState="error";
-      availableImageModels=[];
-      imageModelSelect.replaceChildren(new Option("ComfyUI indisponível","auto"));
-      imageModelSelect.disabled=true;
-      if(imageModelStatus){
-        imageModelStatus.textContent="Offline";
-        imageModelStatus.title=(error.message||"Executor visual indisponível")+". Abra o Estúdio para configurar o backend local.";
-      }
-    }finally{
-      updateSendState();
+      diagnostics.push(error.message||"ComfyUI indisponível.");
     }
+    try{
+      const runtime=await imageJsonRequest("/sd-cpp/runtime");
+      imageCppBackendAvailable=runtime.available===true;
+      imageCppRuntimeCanStart=runtime.can_start===true;
+      imageCppRuntimeCanBuild=runtime.can_build===true;
+      imageCppRuntimeState=runtime.state||"unknown";
+      if(imageCppBackendAvailable){
+        const catalog=await imageJsonRequest("/sd-cpp/models");
+        choices.push(...window.IAlocalChatImageGeneration.buildStableDiffusionCppModels(catalog));
+      }else if(runtime.can_build){
+        diagnostics.push("stable-diffusion.cpp: requisitos Vulkan encontrados; compilação disponível no Estúdio.");
+      }else{
+        diagnostics.push(stableDiffusionCppRuntimeReason(runtime));
+      }
+    }catch(error){
+      diagnostics.push(error.message||"Backend Vulkan indisponível.");
+    }
+
+    availableImageModels=choices;
+    imageModelSelect.replaceChildren(new Option("Automático","auto"));
+    for(const item of availableImageModels){
+      const option=document.createElement("option");
+      option.value=item.value;
+      option.textContent=item.experimental?item.label:item.label||item.name;
+      imageModelSelect.appendChild(option);
+    }
+    const saved=safeGet(CHAT_IMAGE_MODEL_KEY)||"auto";
+    imageModelSelect.value=availableImageModels.some(item=>item.value===saved)?saved:"auto";
+    imageGenerationReady=availableImageModels.length>0;
+    imageModelSelect.disabled=!imageGenerationReady||busy;
+    if(imageModelStatus){
+      const backends=[...new Set(availableImageModels.map(item=>
+        item.model_type==="stable-diffusion.cpp"?"Vulkan":"ComfyUI"
+      ))];
+      imageModelStatus.textContent=imageGenerationReady
+        ? "Local · "+availableImageModels.length+" modelo(s) · "+backends.join(" + ")
+        : imageCppRuntimeCanBuild?"Vulkan pronto para compilar"
+          :imageCppRuntimeCanStart?"Vulkan pronto para iniciar"
+            :imageRuntimeCanStart?"ComfyUI pronto para iniciar":"Offline";
+      imageModelStatus.title=imageGenerationReady
+        ?"Modelos visuais locais disponíveis via "+backends.join(" e ")+". O backend é selecionado independentemente do modelo conversacional."
+        :diagnostics.join(" ");
+    }
+    updateSendState();
   }
   function imageRuntimeReason(reason){
     const messages={
-      comfyui_installation_not_found:"Instalação do ComfyUI não encontrada. O IAlocal não baixa PyTorch nem executores sem configuração.",
+      comfyui_installation_not_found:"Instalação do ComfyUI não encontrada.",
       comfyui_configured_path_invalid:"O caminho configurado não contém uma instalação válida do ComfyUI.",
-      comfyui_python_torch_missing:"PyTorch não está funcional no Python encontrado. Preserve e configure o ambiente de acordo com seu hardware.",
+      comfyui_python_torch_missing:"PyTorch não está funcional no Python do ComfyUI; o IAlocal não altera esse ambiente automaticamente.",
       comfyui_python_not_found:"Python do ComfyUI não encontrado.",
-      comfyui_required_cli_flags_missing:"Esta versão do ComfyUI não suporta os argumentos seguros de inicialização.",
+      comfyui_required_cli_flags_missing:"Esta versão do ComfyUI não suporta os argumentos de inicialização necessários.",
       systemd_user_unavailable:"O systemd do usuário não está disponível.",
-      comfyui_service_unit_conflict:"Existe uma unidade systemd com o mesmo nome que não pertence ao IAlocal."
+      comfyui_service_unit_conflict:"Existe uma unidade ComfyUI que não pertence ao IAlocal."
     };
-    return messages[reason]||"O executor visual local ainda não está pronto. Abra o Estúdio para diagnóstico.";
+    return messages[reason]||"ComfyUI ainda não está pronto.";
   }
-  async function ensureChatImageRuntime(){
-    let runtime=await imageJsonRequest("/runtime");
-    imageRuntimeCanStart=runtime.can_start===true;
-    if(runtime.available){
-      if(runtime.can_start&&(!runtime.managed||!runtime.autostart_enabled)){
+  function stableDiffusionCppRuntimeReason(runtime={}){
+    const messages={
+      sd_cpp_build_prerequisites_missing:"Faltam dependências de compilação Vulkan. Abra o Estúdio para ver o diagnóstico e os pacotes necessários.",
+      sd_cpp_not_built:"stable-diffusion.cpp ainda não foi compilado. Abra o Estúdio para preparar o backend Vulkan.",
+      sd_cpp_vulkan_device_not_found:"O executável foi compilado, mas não detectou um dispositivo Vulkan.",
+      sd_cpp_service_unit_conflict:"Existe uma unidade stable-diffusion.cpp que não pertence ao IAlocal.",
+      sd_cpp_build_unit_conflict:"Existe uma unidade de build que não pertence ao IAlocal.",
+      systemd_user_unavailable:"O systemd do usuário não está disponível."
+    };
+    if(runtime.reason&&messages[runtime.reason])return messages[runtime.reason];
+    if(runtime.state==="building")return "stable-diffusion.cpp está sendo compilado.";
+    if(runtime.state==="vulkan_unavailable")return "Nenhum dispositivo Vulkan foi encontrado pelo executor.";
+    return "Backend stable-diffusion.cpp indisponível. Consulte o Estúdio para diagnóstico.";
+  }
+  async function ensureImageRuntime(selectedImage){
+    const preferStable=selectedImage?.model_type==="stable-diffusion.cpp"||
+      (!selectedImage&&imageCppRuntimeCanStart&&!imageGenerationReady);
+    if(preferStable){
+      let runtime=await imageJsonRequest("/sd-cpp/runtime");
+      if(!runtime.available){
+        if(!runtime.binary_ready){
+          throw new Error(stableDiffusionCppRuntimeReason(runtime));
+        }
+        if(!runtime.can_start)throw new Error(stableDiffusionCppRuntimeReason(runtime));
+        setThinking(true,"Iniciando stable-diffusion.cpp com Vulkan…");
+        setCognitiveStatus("Inicializando executor visual","stable-diffusion.cpp · Vulkan · systemd --user","active");
+        setNotice("O IAlocal está iniciando o servidor Vulkan local. A geração começará após a API e os modelos ficarem prontos.");
+        await imageJsonRequest("/sd-cpp/start",{method:"POST",body:"{}"});
+        let ready=false;
+        for(let attempt=0;attempt<90;attempt+=1){
+          await new Promise(resolve=>window.setTimeout(resolve,2000));
+          if(generationController?.signal.aborted)throw new DOMException("Geração cancelada.","AbortError");
+          runtime=await imageJsonRequest("/sd-cpp/runtime");
+          imageCppBackendAvailable=runtime.available===true;
+          imageCppRuntimeCanStart=runtime.can_start===true;
+          imageCppRuntimeState=runtime.state||"unknown";
+          if(runtime.available){ready=true;break;}
+          if(attempt%5===0){
+            setThinking(true,"Aguardando a API Vulkan · "+((attempt+1)*2)+" s");
+            setNotice("stable-diffusion.cpp está iniciando e carregando o runtime Vulkan.");
+          }
+        }
+        if(!ready)throw new Error("stable-diffusion.cpp não respondeu em até 3 minutos. Consulte journalctl --user -u ialocal-sd-cpp.service.");
+      }else if(runtime.can_start&&(!runtime.managed||!runtime.autostart_enabled)){
         try{
-          setThinking(true,"Habilitando a inicialização automática do ComfyUI…");
-          setNotice("O ComfyUI já está ativo. O IAlocal vai registrar o serviço para os próximos logins sem iniciar uma segunda instância.");
-          await imageJsonRequest("/runtime/start",{method:"POST",body:"{}"});
+          setThinking(true,"Habilitando a inicialização automática do backend Vulkan…");
+          await imageJsonRequest("/sd-cpp/start",{method:"POST",body:"{}"});
         }catch(error){
-          setNotice("O ComfyUI já está ativo e continuará sendo usado nesta sessão. Não foi possível habilitar o início automático: "+(error.message||"verifique o systemd do usuário")+".");
+          setNotice("O backend Vulkan já está ativo. Não foi possível registrar o autostart: "+(error.message||"verifique o systemd")+".");
         }
       }
-    }else{
+      await refreshImageModels();
+      let selected=selectedImage
+        ?availableImageModels.find(item=>item.value===selectedImage.value)
+        :null;
+      if(!selected){
+        selected=availableImageModels.find(item=>item.model_type==="stable-diffusion.cpp")||null;
+        if(selected)imageModelSelect.value=selected.value;
+      }
+      if(!selected)throw new Error("Vulkan está ativo, mas nenhum checkpoint compatível foi encontrado. Conecte um modelo no Estúdio.");
+      return selected;
+    }
+
+    let runtime=await imageJsonRequest("/runtime");
+    imageRuntimeCanStart=runtime.can_start===true;
+    if(!runtime.available){
       if(!runtime.can_start)throw new Error(imageRuntimeReason(runtime.reason));
       setThinking(true,"Iniciando o ComfyUI local supervisionado…");
-      setCognitiveStatus("Inicializando executor visual","systemd --user · 127.0.0.1:8188","active");
+      setCognitiveStatus("Inicializando executor visual","ComfyUI · systemd --user · 127.0.0.1:8188","active");
       setNotice("O IAlocal está iniciando o ComfyUI local. A geração começará quando o backend e os modelos estiverem prontos.");
       await imageJsonRequest("/runtime/start",{method:"POST",body:"{}"});
-    }
-    if(!runtime.available){
       let ready=false;
       for(let attempt=0;attempt<90;attempt+=1){
         await new Promise(resolve=>window.setTimeout(resolve,2000));
@@ -2898,17 +2965,24 @@ function setupChat(){
         imageRuntimeState=runtime.state||"unknown";
         if(runtime.available){ready=true;break;}
         if(runtime.state==="blocked"||runtime.state==="not_found")throw new Error(imageRuntimeReason(runtime.reason));
-        if(attempt%5===0){
-          setThinking(true,"Aguardando o ComfyUI · "+((attempt+1)*2)+" s");
-          setNotice("O serviço está iniciando e preparando o runtime visual local.");
-        }
       }
-      if(!ready)throw new Error("O ComfyUI não ficou pronto dentro do limite de 3 minutos. Consulte os logs do serviço ialocal-comfyui.");
+      if(!ready)throw new Error("O ComfyUI não respondeu em até 3 minutos. Consulte o journal ialocal-comfyui.service.");
+    }else if(runtime.can_start&&(!runtime.managed||!runtime.autostart_enabled)){
+      try{
+        await imageJsonRequest("/runtime/start",{method:"POST",body:"{}"});
+      }catch(error){
+        setNotice("O ComfyUI já está ativo, mas o autostart não pôde ser habilitado: "+(error.message||"verifique o systemd")+".");
+      }
     }
     await refreshImageModels();
-    if(!imageGenerationReady||!imageModelSelection()){
-      throw new Error("ComfyUI está ativo, mas nenhum checkpoint compatível está disponível. Abra o Estúdio, ative um modelo e tente novamente.");
-    }
+    const selected=selectedImage
+      ?availableImageModels.find(item=>item.value===selectedImage.value)
+      :null;
+    const finalSelection=selected||window.IAlocalChatImageGeneration.resolveModelSelection(
+      imageModelSelect?.value||"auto",availableImageModels
+    );
+    if(!finalSelection)throw new Error("ComfyUI está ativo, mas nenhum checkpoint compatível está disponível. Abra o Estúdio e conecte um modelo.");
+    return finalSelection;
   }
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
