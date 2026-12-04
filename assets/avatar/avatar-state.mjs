@@ -37,8 +37,6 @@ export const FACE_STATE_POSES = Object.freeze({
   })
 });
 
-const clamp = (value, min = 0, max = 1) =>
-});
 
 /** Shared preview matrix: Settings and Chat use the same face/speech contract. */
 const previewStage = (id, label, group, generationState, speechState, expression = 'neutral', audioLevel = 0) =>
