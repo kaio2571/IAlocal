@@ -91,6 +91,8 @@ const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
 const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
 const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files";
 const CHAT_STREAM_URL = "http://127.0.0.1:47653/v1/chat/stream";
+const CHAT_IMAGE_BASE_URL = "http://127.0.0.1:47653/v1/images";
+const CHAT_IMAGE_MODEL_KEY = "ialocal.chat.image-model.v1";
 const CHAT_FILES_STREAM_URL = "http://127.0.0.1:47653/v1/chat/files/stream";
 const CHAT_SPEECH_URL = "http://127.0.0.1:47653/v1/speech";
 const CHAT_ATTACHMENTS_INGEST_URL = "http://127.0.0.1:47653/v1/chat/attachments/ingest";
@@ -1136,6 +1138,14 @@ function normalizeChatMessages(items){
         if(files.length&&total<=1200000)normalized.files=files;
       }
       if(typeof item.summary==="string")normalized.summary=item.summary;
+      if(item.role==="assistant"&&item.image&&window.IAlocalChatImageGeneration){
+        const reference=window.IAlocalChatImageGeneration.normalizeImageReference(item.image);
+        if(reference)normalized.image={
+          ...reference,
+          model:typeof item.image.model==="string"?item.image.model.slice(0,160):"ComfyUI",
+          seed:Number.isFinite(Number(item.image.seed))?Number(item.image.seed):0
+        };
+      }
       if(typeof item.thinking==="string")normalized.thinking=item.thinking;
       if(item.validation&&typeof item.validation==="object")normalized.validation=item.validation;
       return normalized;
@@ -1767,7 +1777,7 @@ function renderChatMessageContent(target,content,parser,allowDownloads){
   }
 }
 function getChatSpeechText(message){
-  if(!message||message.role!=="assistant")return "";
+  if(!message||message.role!=="assistant"||message.image)return "";
   const isGeneratedBundle=Array.isArray(message.files)&&message.files.length>0;
   const text=isGeneratedBundle?(message.summary||message.content):message.content;
   return typeof text==="string"?text.trim():"";
@@ -1779,13 +1789,20 @@ function canAutoSpeakChatMessage(message,enabled){
 function setupChat(){
   const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel"),autoSpeakToggle=$("chatAutoSpeakToggle");
   const attachmentInput=$("chatAttachmentInput"),attachmentButton=$("chatAttachmentButton"),attachmentList=$("chatAttachmentList");
+  const imageModelSelect=$("chatImageModelSelect"),imageModelStatus=$("chatImageModelStatus");
   if(!select||!form||!input||!send||!messagesNode)return;
+  if(!imageModelSelect||!window.IAlocalChatImageGeneration)console.warn("IAlocal: controle de geração de imagens não foi carregado.");
   const chatHistory=loadChatHistory();
   let activeConversation=chatHistory.conversations.find(item=>item.id===chatHistory.activeId)||chatHistory.conversations[0]||createChatConversation(chatHistory.model||"");
   const state={model:activeConversation.model||chatHistory.model||"",messages:activeConversation.messages.slice(-40)};
   let stagedAttachments=[];
   let generationActive=false;
   let followLatestDuringGeneration=true;
+  let imageBackendAvailable=false;
+  let imageGenerationReady=false;
+  let availableImageModels=[];
+  const chatImageObjectUrls=new Map();
+  const chatImagePendingLoads=new Map();
   function scrollChatToLatest(force=false){
     const immersive=document.body.classList.contains("avatar-conversation-open");
     if(!force&&(!generationActive||(!immersive&&!followLatestDuringGeneration)))return;
@@ -2677,17 +2694,158 @@ function setupChat(){
     if(cognitivePanel){const details=cognitivePanel.querySelector("details");if(details)details.open=false;}
   }
   function setNotice(message){notice.textContent=message||"";}
+  function isImageGenerationRequest(value){
+    return window.IAlocalChatImageGeneration?.isGenerationRequest(value)===true;
+  }
+  function imageModelSelection(){
+    return window.IAlocalChatImageGeneration?.resolveModelSelection(imageModelSelect?.value||"auto",availableImageModels)||null;
+  }
+  function imageReferenceKey(image){
+    return [image.filename,image.subfolder||"",image.type||"output"].join("|");
+  }
+  async function imageJsonRequest(path,options={}){
+    const response=await fetch(CHAT_IMAGE_BASE_URL+path,{
+      ...options,mode:"cors",credentials:"omit",cache:"no-store",targetAddressSpace:"loopback",
+      headers:{"X-IAlocal-Client":"web-v1",...(options.body?{"Content-Type":"application/json"}:{}),...(options.headers||{})}
+    });
+    let payload={};
+    try{payload=await response.json();}catch{}
+    if(!response.ok){
+      const errors={
+        comfyui_unavailable:"O ComfyUI local não está respondendo. Inicie o executor em 127.0.0.1:8188.",
+        comfyui_invalid_url:"O endereço configurado para o ComfyUI não passou pela validação local.",
+        checkpoint_not_available:"O modelo escolhido não está carregado no ComfyUI. Atualize a lista ou conecte o modelo pelo Estúdio.",
+        invalid_checkpoint:"O checkpoint selecionado não é válido.",
+        invalid_image_model_type:"O tipo de modelo de imagem não é compatível com este fluxo.",
+        comfyui_generation_failed:"O ComfyUI não conseguiu concluir a geração. Verifique o workflow e os logs locais.",
+        comfyui_invalid_response:"O ComfyUI retornou uma resposta inválida.",
+        comfyui_invalid_image_response:"O arquivo retornado não é uma imagem PNG, JPEG ou WebP válida."
+      };
+      throw new Error(errors[payload.error]||payload.error||("Falha no executor de imagens (HTTP "+response.status+")."));
+    }
+    return payload;
+  }
+  async function loadChatImageUrl(image){
+    const reference=window.IAlocalChatImageGeneration?.normalizeImageReference(image);
+    if(!reference)throw new Error("A referência da imagem gerada não passou pela validação.");
+    const key=imageReferenceKey(reference);
+    if(chatImageObjectUrls.has(key))return chatImageObjectUrls.get(key);
+    if(chatImagePendingLoads.has(key))return chatImagePendingLoads.get(key);
+    const pending=(async()=>{
+      const query=new URLSearchParams({filename:reference.filename,subfolder:reference.subfolder,type:"output"});
+      const response=await fetch(CHAT_IMAGE_BASE_URL+"/view?"+query.toString(),{
+        method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"
+      });
+      if(!response.ok)throw new Error("O arquivo não está mais disponível no ComfyUI.");
+      const blob=await response.blob();
+      if(!window.IAlocalChatImageGeneration.isSupportedImageMime(blob.type)||!blob.size||blob.size>20*1024*1024){
+        throw new Error("A resposta do executor não é uma imagem permitida ou excede 20 MiB.");
+      }
+      const url=URL.createObjectURL(blob);
+      chatImageObjectUrls.set(key,url);
+      return url;
+    })();
+    chatImagePendingLoads.set(key,pending);
+    try{return await pending;}finally{chatImagePendingLoads.delete(key);}
+  }
+  function renderGeneratedChatImage(target,image){
+    const figure=document.createElement("figure");
+    figure.className="chat-generated-image";
+    const preview=document.createElement("img");
+    preview.alt="Imagem gerada localmente pelo ComfyUI";
+    preview.loading="lazy";
+    preview.decoding="async";
+    const status=document.createElement("span");
+    status.className="chat-generated-image-status";
+    status.textContent="Carregando imagem salva no executor local…";
+    const actions=document.createElement("div");
+    actions.className="chat-generated-image-actions";
+    const download=document.createElement("a");
+    download.className="chat-image-download";
+    download.textContent="Baixar imagem";
+    download.download=String(image.filename||"imagem-gerada.png").replace(/[^A-Za-z0-9._-]/g,"_");
+    download.hidden=true;
+    const studio=document.createElement("a");
+    studio.className="chat-image-studio-action";
+    studio.href="image-studio.html";
+    studio.textContent="Abrir Estúdio";
+    actions.append(download,studio);
+    figure.append(preview,status,actions);
+    target.appendChild(figure);
+    loadChatImageUrl(image).then(url=>{
+      preview.src=url;
+      download.href=url;
+      download.hidden=false;
+      status.remove();
+    }).catch(error=>{
+      status.textContent=(error.message||"Imagem indisponível.")+" Verifique se a saída ainda existe no ComfyUI.";
+      status.dataset.state="error";
+    });
+  }
+  async function refreshImageModels(){
+    if(!imageModelSelect)return;
+    imageModelSelect.disabled=true;
+    try{
+      const health=await imageJsonRequest("/status");
+      imageBackendAvailable=health.available===true;
+      if(!imageBackendAvailable)throw new Error(health.error||"ComfyUI indisponível");
+      const [backend,library]=await Promise.all([
+        imageJsonRequest("/models"),
+        imageJsonRequest("/library")
+      ]);
+      availableImageModels=window.IAlocalChatImageGeneration.buildAvailableModels(
+        backend.checkpoints||[],library.models||[]
+      );
+      imageModelSelect.replaceChildren(new Option("Automático","auto"));
+      for(const item of availableImageModels){
+        const option=document.createElement("option");
+        option.value=item.value;
+        option.textContent=item.experimental?item.label:item.name;
+        imageModelSelect.appendChild(option);
+      }
+      const saved=safeGet(CHAT_IMAGE_MODEL_KEY)||"auto";
+      imageModelSelect.value=availableImageModels.some(item=>item.value===saved)?saved:"auto";
+      imageGenerationReady=availableImageModels.length>0;
+      imageModelSelect.disabled=!imageGenerationReady||busy;
+      if(imageModelStatus){
+        imageModelStatus.textContent=imageGenerationReady?"Local · "+availableImageModels.length:"Sem modelos";
+        imageModelStatus.title=imageGenerationReady
+          ?"ComfyUI conectado. O modelo visual é independente do modelo de conversa."
+          :"ComfyUI conectado, mas nenhum modelo compatível está disponível. Ative um checkpoint pelo Estúdio.";
+      }
+    }catch(error){
+      imageBackendAvailable=false;
+      imageGenerationReady=false;
+      availableImageModels=[];
+      imageModelSelect.replaceChildren(new Option("ComfyUI indisponível","auto"));
+      imageModelSelect.disabled=true;
+      if(imageModelStatus){
+        imageModelStatus.textContent="Offline";
+        imageModelStatus.title=(error.message||"Executor visual indisponível")+". Abra o Estúdio para configurar o backend local.";
+      }
+    }finally{
+      updateSendState();
+    }
+  }
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
+    const chatModelReady=Boolean(ollamaOnline&&agentStreamingReady&&selected&&selected.ready);
     const hasAttachments=stagedAttachments.length>0||normalizeChatAttachmentReferences(activeConversation.attachments).length>0;
     const attachmentGateBlocked=hasAttachments&&!attachmentSupportReady;
-    send.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready||attachmentGateBlocked||(!input.value.trim()&&!hasAttachments);
-    input.disabled=busy||!ollamaOnline||!agentStreamingReady||!selected||!selected.ready;
+    const imageRequested=isImageGenerationRequest(input.value);
+    const contentReady=Boolean(input.value.trim()||hasAttachments);
+    const imageAttachmentBlocked=imageRequested&&hasAttachments;
+    send.disabled=busy||attachmentGateBlocked||!contentReady||
+      (imageRequested?(!imageGenerationReady||imageAttachmentBlocked):!chatModelReady);
+    input.disabled=busy||(!chatModelReady&&!imageGenerationReady);
     if(attachmentGateBlocked)setNotice("Este IAlocal Agent não anunciou suporte a anexos. Atualize o Agent pela página Configuração antes de enviar arquivos.");
+    else if(imageAttachmentBlocked)setNotice("A geração de imagens pelo Chat é texto-para-imagem. Remova os anexos ou use o Estúdio para outro fluxo.");
     select.disabled=busy||availableModels.length===0;
+    if(imageModelSelect)imageModelSelect.disabled=busy||!imageGenerationReady;
     if(modelPickerButton)modelPickerButton.disabled=busy;
     if(modelPickerPanel&&!modelPickerPanel.hidden)renderModelPicker();
-    else if(modelPickerCurrent){const selected=availableModels.find(item=>item.name===select.value);modelPickerCurrent.textContent=selected?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");}
+    else if(modelPickerCurrent){const current=availableModels.find(item=>item.name===select.value);modelPickerCurrent.textContent=current?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");}
   }
   function setThinking(visible,message){
     if(!visible){
@@ -2983,6 +3141,7 @@ function setupChat(){
       const article=document.createElement("article");
       article.className="chat-message "+item.role;
       if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length)article.classList.add("chat-message-generated-files");
+      if(item.role==="assistant"&&item.image)article.classList.add("chat-message-generated-image");
 
       const header=document.createElement("header");
       header.className="chat-message-header";
@@ -2992,7 +3151,7 @@ function setupChat(){
       header.appendChild(meta);
 
       const isLatestAssistantResponse=messageIndex===latestMessageIndex&&
-        item.role==="assistant"&&typeof item.content==="string"&&item.content.trim().length>0;
+        item.role==="assistant"&&!item.image&&typeof item.content==="string"&&item.content.trim().length>0;
       if(isLatestAssistantResponse)header.appendChild(createAvatarConversationAction());
       article.appendChild(header);
 
@@ -3002,6 +3161,7 @@ function setupChat(){
         renderGeneratedFiles(bubble,item.files,item.summary||item.content);
       }else{
         renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
+        if(item.role==="assistant"&&item.image)renderGeneratedChatImage(bubble,item.image);
       }
       article.appendChild(bubble);
 
@@ -3160,16 +3320,26 @@ function setupChat(){
       setNotice("O Agent local não confirmou suporte a anexos. Atualize o IAlocal Agent na página Configuração e tente novamente.");
       return;
     }
-    const selected=availableModels.find(item=>item.name===select.value);
-    if(!ollamaOnline||!selected||!selected.ready){
-      setNotice("Selecione um modelo disponível e verifique se o Ollama está em execução.");return;
-    }
-    state.model=selected.name;
     const effectiveContent=content||(pendingFiles.length||existingAttachments.length?"Analise os arquivos anexados a esta conversa.":"");
-    const fileRequested=isChatFileCreationRequest(effectiveContent,[...state.messages,{role:"user",content:effectiveContent}]);
+    const imageRequested=isImageGenerationRequest(effectiveContent);
+    const selected=availableModels.find(item=>item.name===select.value);
+    if(imageRequested){
+      if(pendingFiles.length||existingAttachments.length){
+        setNotice("A geração texto-para-imagem pelo Chat não utiliza anexos. Remova-os ou use o Estúdio para fluxos de edição.");
+        return;
+      }
+      if(!imageGenerationReady||!imageModelSelection()){
+        setNotice("Nenhum modelo visual compatível está disponível. Inicie o ComfyUI e ative um checkpoint no Estúdio de imagens.");
+        return;
+      }
+    }else if(!ollamaOnline||!selected||!selected.ready){
+      setNotice("Selecione um modelo de conversa disponível e verifique se o Ollama está em execução.");return;
+    }
+    if(!imageRequested)state.model=selected.name;
+    const fileRequested=!imageRequested&&isChatFileCreationRequest(effectiveContent,[...state.messages,{role:"user",content:effectiveContent}]);
     if(fileRequested&&(pendingFiles.length||existingAttachments.length)){setNotice("A geração estruturada de arquivos ainda não aceita anexos como entrada. Faça primeiro a análise em uma mensagem comum.");return;}
     // Unlock the persistent browser audio context during the Send gesture.
-    const speechContextPromise=autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
+    const speechContextPromise=!imageRequested&&autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
     let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false,pendingUserMessage=null;
     messagesNode.querySelectorAll(".chat-message-error").forEach(node=>node.remove());
     pendingUserMessage={role:"user",content:effectiveContent};
@@ -3180,18 +3350,25 @@ function setupChat(){
     generationController=new AbortController();cancelGenerationButton.hidden=false;
     updateSendState();sendLabel.textContent="Gerando…";
     beginCognitivePanel();
-    setThinking(true,fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
-    setNotice(fileRequested
-      ?"Preparando uma geração estruturada de arquivos no Ollama local…"
-      :"Preparando sua solicitação para o modelo local…");
+    setThinking(true,imageRequested?"Preparando a geração visual local…":fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
+    setNotice(imageRequested
+      ?"Preparando o envio do prompt ao ComfyUI local…"
+      :fileRequested
+        ?"Preparando uma geração estruturada de arquivos no Ollama local…"
+        :"Preparando sua solicitação para o modelo local…");
     const generationStartedAt=Date.now();
     let streamedChars=0;
     const progressTimer=window.setInterval(()=>{
       if(streamedChars>0)return;
       const elapsed=Math.floor((Date.now()-generationStartedAt)/1000);
       const clock=String(Math.floor(elapsed/60)).padStart(2,"0")+":"+String(elapsed%60).padStart(2,"0");
-      setThinking(true,"Aguardando o primeiro fragmento do Ollama · "+clock);
-      setNotice("Ollama ainda não enviou conteúdo. Tempo decorrido: "+clock+". A solicitação continua ativa.");
+      if(imageRequested){
+        setThinking(true,"Aguardando o resultado do ComfyUI · "+clock);
+        setNotice("O executor visual local continua processando a imagem. Tempo decorrido: "+clock+".");
+      }else{
+        setThinking(true,"Aguardando o primeiro fragmento do Ollama · "+clock);
+        setNotice("Ollama ainda não enviou conteúdo. Tempo decorrido: "+clock+". A solicitação continua ativa.");
+      }
     },1000);
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     async function readEventStream(response,onEvent,options={}){
@@ -3321,7 +3498,84 @@ function setupChat(){
       return result;
     }
     try{
-      if(fileRequested){
+    if(imageRequested){
+      const selectedImage=imageModelSelection();
+      if(!selectedImage)throw new Error("O modelo visual selecionado não está mais disponível. Atualize a lista de modelos.");
+      const imageLabel=selectedImage.label||selectedImage.name;
+      setThinking(true,"Enviando prompt ao ComfyUI · "+imageLabel);
+      setCognitiveStatus("Executor visual local","ComfyUI · "+imageLabel,"active");
+      setNotice("Enviando o pedido ao ComfyUI local usando "+imageLabel+"…");
+      const generationPayload={
+        prompt:effectiveContent,
+        model_type:selectedImage.model_type,
+        ...(selectedImage.model_type==="diffusers"?{model:selectedImage.model}:{checkpoint:selectedImage.name}),
+        negative_prompt:"",
+        width:512,height:512,steps:20,cfg:7,seed:0
+      };
+      const queued=await imageJsonRequest("/generate",{
+        method:"POST",signal:generationController.signal,body:JSON.stringify(generationPayload)
+      });
+      if(typeof queued.prompt_id!=="string"||queued.status!=="queued"){
+        throw new Error("O ComfyUI não confirmou o enfileiramento da geração.");
+      }
+      setThinking(true,"Imagem na fila do ComfyUI · "+imageLabel);
+      setCognitiveStatus("Geração visual em execução","Prompt aceito pelo ComfyUI · aguardando arquivo de saída.","active");
+      let completedImage=null;
+      for(let attempt=0;attempt<180;attempt+=1){
+        await new Promise(resolve=>window.setTimeout(resolve,2000));
+        const history=await imageJsonRequest("/history/"+encodeURIComponent(queued.prompt_id),{
+          method:"GET",signal:generationController.signal
+        });
+        if(history.status==="failed"){
+          throw new Error("O ComfyUI marcou a geração como falha. Verifique os nós e o workflow no executor local.");
+        }
+        if(history.status==="completed"&&Array.isArray(history.images)&&history.images.length){
+          const reference=window.IAlocalChatImageGeneration.normalizeImageReference(history.images[0]);
+          if(!reference)throw new Error("O ComfyUI retornou uma referência de imagem inválida.");
+          const query=new URLSearchParams({filename:reference.filename,subfolder:reference.subfolder,type:"output"});
+          const imageResponse=await fetch(CHAT_IMAGE_BASE_URL+"/view?"+query.toString(),{
+            method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+            headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback",
+            signal:generationController.signal
+          });
+          if(!imageResponse.ok)throw new Error("O ComfyUI concluiu o job, mas o arquivo não pôde ser recuperado pelo Agent.");
+          const blob=await imageResponse.blob();
+          if(!window.IAlocalChatImageGeneration.isSupportedImageMime(blob.type)||!blob.size||blob.size>20*1024*1024){
+            throw new Error("A saída do ComfyUI não passou pela validação de formato ou tamanho (limite de 20 MiB).");
+          }
+          const key=imageReferenceKey(reference);
+          const previousUrl=chatImageObjectUrls.get(key);
+          if(previousUrl)URL.revokeObjectURL(previousUrl);
+          chatImageObjectUrls.set(key,URL.createObjectURL(blob));
+          completedImage=reference;
+          break;
+        }
+        if(attempt%5===0){
+          const elapsed=(attempt+1)*2;
+          setThinking(true,"ComfyUI gerando imagem · "+elapsed+" s");
+          setCognitiveStatus("Geração visual em execução",elapsed+" s · "+imageLabel,"active");
+          setNotice("ComfyUI está gerando a imagem · "+elapsed+" s.");
+        }
+      }
+      if(!completedImage)throw new Error("O ComfyUI não concluiu a geração dentro do limite de acompanhamento de 6 minutos.");
+      const assistant={
+        role:"assistant",
+        content:"Imagem gerada localmente com "+imageLabel+".",
+        generatedAt:Date.now(),
+        model:"ComfyUI · "+imageLabel,
+        image:{...completedImage,model:imageLabel,seed:Number(queued.seed)||0},
+        activity:[...cognitiveEvents,{
+          label:"Geração de imagem concluída",
+          detail:"ComfyUI · "+imageLabel+" · 512×512",
+          kind:"done"
+        }].slice(-12)
+      };
+      state.messages.push(assistant);
+      state.messages=state.messages.slice(-40);
+      saveChatState(state);renderMessages();
+      finishCognitivePanel("Imagem gerada","ComfyUI · "+imageLabel+" · 512×512.","done");
+      setNotice("Imagem gerada e adicionada à conversa · "+imageLabel+".");
+    }else if(fileRequested){
         setThinking(true,"Ollama está gerando os arquivos solicitados…");
         setNotice("O Ollama está trabalhando na geração dos arquivos. Isso pode levar alguns minutos…");
         const response=await fetch(CHAT_FILES_STREAM_URL,{
@@ -3614,7 +3868,17 @@ function setupChat(){
   renderChatAttachments();
   input.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();if(!send.disabled)sendMessage();}});
   select.addEventListener("change",()=>{state.model=select.value;saveChatState(state);updateSendState();renderModelPicker();});
-  refresh.addEventListener("click",loadModels);
+  refresh.addEventListener("click",()=>{void loadModels();void refreshImageModels();});
+  if(imageModelSelect){
+    imageModelSelect.addEventListener("change",()=>{
+      safeSet(CHAT_IMAGE_MODEL_KEY,imageModelSelect.value||"auto");
+      updateSendState();
+    });
+  }
+  window.addEventListener("pagehide",()=>{
+    for(const url of chatImageObjectUrls.values())URL.revokeObjectURL(url);
+    chatImageObjectUrls.clear();
+  },{once:true});
   newButton.addEventListener("click",()=>{
     if(busy)return;
     stopSpeech();
@@ -3630,7 +3894,7 @@ function setupChat(){
   });
   renderChatHistory();
   showConversationView();
-  renderMessages();loadModels();
+  renderMessages();loadModels();void refreshImageModels();
 }
 
 function setupSetupPage(){
