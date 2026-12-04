@@ -120,11 +120,81 @@ def main() -> int:
                 device_scale_factor=1,
                 reduced_motion="reduce",
             )
-            context.add_init_script(
-                "try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}"
-            )
+            context.add_init_script("""() => {
+              try {
+                localStorage.clear();
+                sessionStorage.clear();
+                const now = Date.now();
+                localStorage.setItem("ialocal.chat.history.v1", JSON.stringify({
+                  version: 1,
+                  activeId: "immersive-fixture",
+                  model: "qwen3:4b",
+                  conversations: [{
+                    id: "immersive-fixture",
+                    title: "Teste do modo facial",
+                    createdAt: now,
+                    updatedAt: now,
+                    model: "qwen3:4b",
+                    messages: [
+                      {role: "user", content: "Quero conversar com o rosto."},
+                      {role: "assistant", content: "Esta resposta pertence ao histórico normal do Chat.", model: "qwen3:4b"}
+                    ],
+                    attachments: []
+                  }]
+                }));
+              } catch (_) {}
+            }""")
             page = context.new_page()
             page.route("https://cdn.jsdelivr.net/**", fulfill_external_assets)
+
+            avatar_store_module = """
+            export const AvatarStore = {
+              async getSettings() {
+                return {enabled:true,followCursor:true,voiceSync:true,aiControl:true,scale:1,gazeSensitivity:1,mouthGain:1.25,frameRate:30};
+              },
+              async migrateLegacySource() { return {migrated:false}; },
+              async getModel() { return new Blob([new Uint8Array(2048)]); },
+              async getMetadata() { return {name:"chromium-avatar-fixture"}; }
+            };
+            """
+            avatar_renderer_module = """
+            export class AvatarRenderer {
+              constructor(canvas, options={}) {
+                this.canvas=canvas;this.fpsLimit=options.fpsLimit||30;this.loaded=false;this.visible=false;
+                this.availableMorphChannels=new Set(["jawopen","eyelookupleft"]);
+              }
+              async load() { this.loaded=true;this.resize();return {morphChannelCount:2,morphMeshCount:1}; }
+              setVisible(value) { this.visible=Boolean(value); }
+              resize() {
+                const rect=this.canvas.getBoundingClientRect();
+                this.canvas.width=Math.max(1,Math.round(rect.width));
+                this.canvas.height=Math.max(1,Math.round(rect.height));
+              }
+              setZoom(value) { this.zoom=value; }
+              setPose(value) { this.pose=value; }
+              setGaze(x,y) { this.gaze={x,y}; }
+              getPoseDiagnostics() {
+                return {loaded:this.loaded,morphMeshCount:1,morphChannelCount:2,invalidPoseTargetCount:0,
+                  nonFiniteInfluenceCount:0,outOfRangeInfluenceCount:0,poseLagCount:0,activeInfluenceCount:0};
+              }
+            }
+            """
+            page.route("**/assets/avatar/avatar-store.mjs*", lambda route: route.fulfill(
+                status=200,content_type="application/javascript",body=avatar_store_module
+            ))
+            page.route("**/assets/avatar/avatar-renderer.mjs*", lambda route: route.fulfill(
+                status=200,content_type="application/javascript",body=avatar_renderer_module
+            ))
+
+            avatar_stream_requests: list[dict[str, Any]] = []
+            def capture_avatar_control_request(route: Any) -> None:
+                try:
+                    payload = json.loads(route.request.post_data or "{}")
+                    avatar_stream_requests.append(payload)
+                except Exception:
+                    avatar_stream_requests.append({})
+                route.fulfill(status=204, body="")
+            page.route("http://127.0.0.1:47653/v1/chat/stream", capture_avatar_control_request)
             page.on("pageerror", lambda error: page_errors.append(str(error)))
             page.on(
                 "response",
@@ -172,6 +242,94 @@ def main() -> int:
 
             assert "Voz desligada" in page.locator("#chatAutoSpeakToggle").inner_text()
             assert page.locator("#chatAutoSpeakToggle").get_attribute("aria-pressed") == "false"
+
+            # The avatar is now opened from an assistant reply, not from a persistent floating dock.
+            page.wait_for_function("() => window.IAlocalAvatar?.available === true", timeout=15000)
+            avatar_action = page.locator(".chat-message.assistant .chat-avatar-open-button").first
+            avatar_action.wait_for(state="visible", timeout=10000)
+            assert "Conversar com avatar" in avatar_action.inner_text()
+            assert page.locator("#ialocalAvatarDock").count() == 0
+
+            page.evaluate("""() => {
+              window.__avatarMessagesNode = document.querySelector("#chatMessages");
+              window.__avatarComposerNode = document.querySelector("#chatForm");
+            }""")
+            before_history = page.evaluate("""() => JSON.parse(localStorage.getItem("ialocal.chat.history.v1"))""")
+            assert before_history["activeId"] == "immersive-fixture"
+            assert len(before_history["conversations"][0]["messages"]) == 2
+
+            # A hidden avatar must not receive agent expression control.
+            await_probe = page.evaluate("""async () => {
+              await fetch("http://127.0.0.1:47653/v1/chat/stream", {
+                method:"POST", mode:"no-cors", headers:{"Content-Type":"text/plain"}, body:JSON.stringify({probe:"hidden"})
+              });
+            }""")
+            assert avatar_stream_requests and avatar_stream_requests[-1].get("avatar_control") is False, (
+                f"Agent avatar control must stay disabled while immersive mode is closed: {avatar_stream_requests}"
+            )
+
+            avatar_action.click()
+            page.locator("#avatarConversationMode").wait_for(state="visible", timeout=5000)
+            assert page.locator("#avatarConversationMode").get_attribute("aria-hidden") == "false"
+            assert page.locator("#chatPanel").is_hidden()
+            assert page.locator("#chatMessages").evaluate("(node) => node.parentElement.id") == "avatarConversationMessagesHost"
+            assert page.locator("#chatForm").evaluate("(node) => node.parentElement.id") == "avatarConversationComposerHost"
+            assert page.locator("#ialocalAvatarCanvas").evaluate("(node) => node.parentElement.id") == "avatarConversationStage"
+            assert page.locator(".app-shell").evaluate("(node) => node.inert"), "background app shell must be inert while dialog is open"
+            assert page.locator("#avatarConversationClose").evaluate("(node) => document.activeElement === node"), (
+                "immersive mode must move keyboard focus to its close control"
+            )
+            stage_metrics = page.locator("#avatarConversationStage").evaluate("""node => {
+              const rect=node.getBoundingClientRect();
+              return {width:rect.width,height:rect.height,documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth};
+            }""")
+            assert stage_metrics["width"] > 0 and stage_metrics["height"] >= 280, f"immersive face stage must be prominent: {stage_metrics}"
+            assert stage_metrics["documentWidth"] <= stage_metrics["viewportWidth"], f"immersive mode overflows horizontally: {stage_metrics}"
+
+            # The exact same form and message list are active, and Agent control is enabled only in this mode.
+            await_probe = page.evaluate("""async () => {
+              await fetch("http://127.0.0.1:47653/v1/chat/stream", {
+                method:"POST", mode:"no-cors", headers:{"Content-Type":"text/plain"}, body:JSON.stringify({probe:"visible"})
+              });
+            }""")
+            assert avatar_stream_requests[-1].get("avatar_control") is True, (
+                f"Agent avatar control must be active in immersive mode: {avatar_stream_requests}"
+            )
+
+            # Escape closes the presentation and restores the original Chat nodes and focus.
+            page.keyboard.press("Escape")
+            assert page.locator("#avatarConversationMode").is_hidden()
+            assert page.locator("#chatMessages").evaluate("(node) => node === window.__avatarMessagesNode")
+            assert page.locator("#chatForm").evaluate("(node) => node === window.__avatarComposerNode")
+            assert page.locator("#chatMessages").evaluate("(node) => node.parentElement.id") == "chatPanel"
+            assert page.locator("#chatForm").evaluate("(node) => node.parentElement.id") == "chatPanel"
+            assert not page.locator(".app-shell").evaluate("(node) => node.inert")
+            assert page.locator(".chat-avatar-open-button").first.evaluate("(node) => document.activeElement === node"), (
+                "closing immersive mode must restore focus to the assistant reply action"
+            )
+
+            # The normal History store is unchanged; no duplicate conversation database is introduced.
+            after_history = page.evaluate("""() => JSON.parse(localStorage.getItem("ialocal.chat.history.v1"))""")
+            assert after_history["activeId"] == before_history["activeId"]
+            assert after_history["conversations"][0]["messages"] == before_history["conversations"][0]["messages"]
+
+            # Check the responsive dialog on a narrow phone and close with the visible button.
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.locator(".chat-avatar-open-button").first.click()
+            page.locator("#avatarConversationMode").wait_for(state="visible", timeout=5000)
+            mobile_metrics = page.locator("#avatarConversationStage").evaluate("""node => {
+              const rect=node.getBoundingClientRect();
+              return {width:rect.width,height:rect.height,documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth};
+            }""")
+            assert mobile_metrics["width"] > 0 and mobile_metrics["height"] >= 190, f"mobile avatar stage is not usable: {mobile_metrics}"
+            assert mobile_metrics["documentWidth"] <= mobile_metrics["viewportWidth"], f"mobile immersive mode overflows: {mobile_metrics}"
+            page.screenshot(path=str(artifacts / "avatar-conversation-mobile.png"),full_page=True,animations="disabled")
+            page.locator("#avatarConversationClose").click()
+            assert page.locator("#avatarConversationMode").is_hidden()
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.locator(".chat-avatar-open-button").first.click()
+            page.screenshot(path=str(artifacts / "avatar-conversation-desktop.png"),full_page=True,animations="disabled")
+            page.locator("#avatarConversationClose").click()
 
             assert local_asset_status.get("app.css") == 200, f"Chat stylesheet did not load: {local_asset_status}"
             assert local_asset_status.get("app.js") == 200, f"Chat application script did not load: {local_asset_status}"
