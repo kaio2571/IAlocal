@@ -106,7 +106,7 @@ function updatePreviewStageReadout(stage) {
             : 'Prévia do estado facial com os Morph Targets do GLB realmente carregado.';
   }
 }
-function renderPreviewStage(audioLevelOverride = null, fromSpeechAnimation = false) {function applyPreviewGaze(stage = getPreviewStage(), speechState = previewSpeechActive ? 'speaking' : stage.speechState) {
+function applyPreviewGaze(stage = getPreviewStage(), speechState = previewSpeechActive ? 'speaking' : stage.speechState) {
   if (!renderer || !renderer.loaded) return;
   const rect = canvas.getBoundingClientRect();
   const gaze = resolveAvatarGazeTarget({
@@ -121,7 +121,7 @@ function renderPreviewStage(audioLevelOverride = null, fromSpeechAnimation = fal
   renderer.setGaze(gaze.x, gaze.y, 1);
 }
 
-
+function renderPreviewStage(audioLevelOverride = null, fromSpeechAnimation = false) {
   if (!renderer || !renderer.loaded) return;
   const stage = getPreviewStage();
   const speechState = previewSpeechActive ? 'speaking' : stage.speechState;
