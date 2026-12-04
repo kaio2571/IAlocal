@@ -178,9 +178,34 @@ assert.match(setup, /09 ESTADOS/);
 assert.match(setup, /11 COMBINAÇÕES/);
 assert.match(setup, /avatarAiControl/);
 assert.match(stylesheet, /#ialocalAvatarCanvas/);
-assert.match(stylesheet, /#ialocalAvatarDock\{position:fixed;z-index:45/);
+assert.match(stylesheet, /#ialocalAvatarDock\{\s*position:fixed;\s*z-index:45/);
 assert.match(setup, /Acompanhar o cursor/);
 assert.match(setup, /Durante respostas e fala, o avatar mantém o olhar frontal/);
 assert.match(stylesheet, /#avatarPreviewCanvas/);
+assert.match(setup, /assets\/avatar\/avatar\.css\?v=0\.6\.0/,
+  "setup must request the refreshed facial settings stylesheet");
+assert.match(stylesheet, /--avatar-accent:#f4f4f4/, "avatar accent must be neutral white");
+assert.match(stylesheet, /background:#111/, "fallback panels must remain neutral and legible");
+assert.match(setup, /<details class="avatar-preview-group avatar-preview-disclosure">/);
+assert.match(setup, /<details class="avatar-expression-tests">/);
+assert.match(setup, /avatar-range-grid/);
+assert.doesNotMatch(stylesheet, /#(?:8dbaff|74a9f0|7899ca|c8e0ff)/i, "blue accents must not remain in the avatar settings");
+for (const selector of [
+  /#avatarSettings \.avatar-preview-card,\s*#avatarSettings \.avatar-controls-card/,
+  /backdrop-filter:blur\(10px\) saturate\(100%\)/,
+  /\.avatar-preview-stage\{/,
+  /\.avatar-setting-check:focus-within/,
+  /\.avatar-setting-range input\[type="range"\]::-webkit-slider-thumb/,
+  /\.avatar-preview-stage-button:focus-visible/,
+  /\.avatar-preview-disclosure/,
+  /\.avatar-range-grid/,
+  /@media\(prefers-reduced-transparency:reduce\)/,
+  /@media\(prefers-reduced-motion:reduce\)/,
+  /@media\(max-width:360px\)/
+]) {
+  assert.match(stylesheet, selector, "avatar visual contract must include " + selector);
+}
+assert.doesNotMatch(stylesheet, /transition:\s*all\b/,
+  "avatar visual transitions must target specific properties");
 
 console.log("Compact MetaHuman facial avatar contract tests passed.");

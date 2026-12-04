@@ -312,7 +312,76 @@ def main() -> int:
             assert icon_result["total"] > 0, "Setup page did not render local icon targets"
             assert not icon_result["missing"], f"Setup page has unresolved local icons: {icon_result}"
 
+            # The avatar settings use restrained glass only on their two work panels.
+            page.set_viewport_size({"width": 1440, "height": 900})
+            avatar_visual = page.evaluate("""() => {
+              const preview = document.querySelector("#avatarSettings .avatar-preview-card");
+              const controls = document.querySelector("#avatarSettings .avatar-controls-card");
+              const stage = document.querySelector("#avatarSettings .avatar-preview-stage");
+              const checkbox = document.querySelector("#avatarSettings .avatar-setting-check");
+              const range = document.querySelector("#avatarSettings .avatar-setting-range");
+              const read = node => {
+                const style = getComputedStyle(node);
+                return {
+                  background: style.backgroundColor,
+                  backdropFilter: style.backdropFilter || style.webkitBackdropFilter || "",
+                  borderRadius: style.borderRadius,
+                  borderColor: style.borderColor,
+                  height: node.getBoundingClientRect().height
+                };
+              };
+              return {
+                preview: read(preview),
+                controls: read(controls),
+                stage: read(stage),
+                checkbox: read(checkbox),
+                range: read(range),
+                columns: getComputedStyle(document.querySelector("#avatarSettings .avatar-settings-layout")).gridTemplateColumns,
+                accent: getComputedStyle(document.querySelector("#avatarSettings")).getPropertyValue("--avatar-accent").trim()
+              };
+            }""")
+            assert "blur(10px)" in avatar_visual["preview"]["backdropFilter"], (
+                f"Preview panel must use the restrained shared glass surface: {avatar_visual}"
+            )
+            preview_radius = float(avatar_visual["preview"]["borderRadius"].split()[0].removesuffix("px"))
+            stage_radius = float(avatar_visual["stage"]["borderRadius"].split()[0].removesuffix("px"))
+            assert preview_radius >= 12, f"Preview panel needs a visibly rounded glass edge: {avatar_visual}"
+            assert avatar_visual["controls"]["backdropFilter"] == avatar_visual["preview"]["backdropFilter"]
+            assert stage_radius >= 12, f"3D canvas stage must stay a defined readable surface: {avatar_visual}"
+            assert avatar_visual["stage"]["height"] <= 310, f"Desktop 3D stage must use the compact height: {avatar_visual}"
+            assert avatar_visual["accent"] == "#f4f4f4", f"Avatar controls must use a white monochrome accent: {avatar_visual}"
+            assert "rgba" in avatar_visual["checkbox"]["background"], "Checkbox rows must have a distinct, low-contrast surface"
+            assert "rgba" in avatar_visual["range"]["background"], "Range controls must have a distinct, low-contrast surface"
+            assert len(avatar_visual["columns"].split()) == 2, (
+                f"Desktop avatar layout must keep preview and controls side by side: {avatar_visual['columns']}"
+            )
+
+            disclosures = page.locator("#avatarSettings details.avatar-preview-disclosure")
+            assert disclosures.count() == 2
+            assert disclosures.evaluate_all("nodes => nodes.every(node => !node.open)"), (
+                "Facial and speech preview groups must start collapsed to keep the panel compact"
+            )
+            assert page.locator("#avatarFaceStageButtons button").count() == 9
+            assert page.locator("#avatarSpeechStageButtons button").count() == 11
+            disclosures.nth(0).locator("summary").click()
+            assert disclosures.nth(0).evaluate("(node) => node.open")
+            disclosures.nth(0).locator("summary").click()
+            disclosures.nth(1).locator("summary").click()
+            assert disclosures.nth(1).evaluate("(node) => node.open")
+            disclosures.nth(1).locator("summary").click()
+            expression_details = page.locator("#avatarSettings details.avatar-expression-tests")
+            assert expression_details.count() == 1 and not expression_details.evaluate("(node) => node.open"), (
+                "Expression test controls must also start collapsed"
+            )
+
+            page.locator("#avatarEnabled").focus()
+            assert page.locator("#avatarEnabled").evaluate("(node) => node.closest('.avatar-setting-check').matches(':focus-within')"), (
+                "Keyboard focus must remain visibly associated with the complete setting row"
+            )
+            page.locator("#avatarEnabled").evaluate("(node) => node.blur()")
+
             setup_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            page.set_viewport_size({"width": 1440, "height": 900})
             page.screenshot(path=str(ROOT / "artifacts" / "avatar-settings-desktop.png"), full_page=True, animations="disabled")
             follow_cursor = page.locator("#avatarFollowCursor")
             assert not follow_cursor.is_checked(), "Cursor follow should be disabled by default to keep the avatar clear of chat controls"
