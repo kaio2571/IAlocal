@@ -33,6 +33,8 @@ assert.doesNotMatch(html, /ialocalAvatarDock/,
 assert.match(html, /role="dialog" aria-modal="true"/);
 assert.match(html, /avatar-conversation\.css\?v=0\.1\.0/);
 assert.match(html, /avatar-chat\.mjs\?v=0\.9\.0/);
+assert.ok(html.indexOf('id="avatarConversationMode"') > html.indexOf("</main></div></div>"),
+  "immersive dialog must be outside the app shell so the shell can become inert");
 
 assert.match(avatar, /const messagesNode = \$\('chatMessages'\)/);
 assert.match(avatar, /const composerNode = \$\('chatForm'\)/);
@@ -63,6 +65,8 @@ assert.match(app, /article\.appendChild\(avatarAction\)/);
 assert.match(app, /saveChatState\(state\);renderMessages\(\)/);
 assert.match(app, /activeConversation\.messages=currentState\.messages\.slice\(-40\)/);
 assert.match(app, /saveChatHistory\(chatHistory,activeConversation\.id\)/);
+assert.match(app, /if\(!document\.body\.classList\.contains\("avatar-conversation-open"\)\)/,
+  "stream auto-follow must keep scrolling within the moved message list while immersive mode is open");
 
 assert.match(css, /position:fixed/);
 assert.match(css, /grid-template-rows:auto minmax\(280px,62vh\)/);
