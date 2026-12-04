@@ -77,6 +77,7 @@
 
     for (const recipe of recipes) {
       if (!recipe || typeof recipe.id !== "string" || !SD_CPP_RECIPES.has(recipe.id)) continue;
+      if (Array.isArray(recipe.required_any) && recipe.required_any.length) continue;
       const slots = Array.isArray(recipe.slots) ? recipe.slots : [];
       const required = slots.filter(slot => slot && slot.required === true);
       if (required.length !== 1 || required[0].id !== "model") continue;
