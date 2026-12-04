@@ -66,8 +66,8 @@ assert.match(app, /article\.appendChild\(avatarAction\)/);
 assert.match(app, /saveChatState\(state\);renderMessages\(\)/);
 assert.match(app, /activeConversation\.messages=currentState\.messages\.slice\(-40\)/);
 assert.match(app, /saveChatHistory\(chatHistory,activeConversation\.id\)/);
-assert.match(app, /if\(!document\.body\.classList\.contains\("avatar-conversation-open"\)\)/,
 assert.match(app, /const immersive=document\.body\.classList\.contains\("avatar-conversation-open"\)/,
+  "stream auto-follow must keep scrolling within the moved message list while immersive mode is open");
 
 assert.match(css, /position:fixed/);
 assert.match(css, /grid-template-rows:auto minmax\(280px,62vh\)/);
