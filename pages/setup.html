@@ -152,12 +152,12 @@
     </section>
     <section class="panel settings-card avatar-controls-card">
       <div class="settings-card-heading"><div><span class="settings-card-index">AJUSTES PERSISTENTES</span><h3>Comportamento no Chat</h3></div></div>
-      <label class="avatar-setting-check"><input id="avatarEnabled" type="checkbox" checked><span><strong>Ativar avatar flutuante</strong><small>Exibir o rosto compacto sobre o Chat.</small></span></label>
-      <label class="avatar-setting-check"><input id="avatarFollowCursor" type="checkbox"><span><strong>Acompanhar o cursor</strong><small>Opcional quando o cursor está fora dos controles. Durante respostas e fala, o avatar mantém o olhar frontal e não cobre o compositor.</small></span></label>
+      <label class="avatar-setting-check"><input id="avatarEnabled" type="checkbox" checked><span><strong>Ativar modo de conversa facial</strong><small>Permitir abrir o rosto em tela imersiva a partir das respostas do Chat.</small></span></label>
+      <label class="avatar-setting-check"><input id="avatarFollowCursor" type="checkbox"><span><strong>Acompanhar o cursor</strong><small>Quando ativado, o olhar acompanha o cursor dentro do palco 3D; durante análise e fala, mantém o olhar frontal.</small></span></label>
       <label class="avatar-setting-check"><input id="avatarVoiceSync" type="checkbox" checked><span><strong>Sincronizar mandíbula com a voz</strong><small>Usar a amplitude dos blocos de áudio reais do Piper/Kokoro.</small></span></label>
       <label class="avatar-setting-check"><input id="avatarAiControl" type="checkbox" checked><span><strong>Permitir seleção de expressões pelo Agent</strong><small>O Agent escolhe somente entre os modos aprovados do preview; não gera Morph Targets nem feições livres.</small></span></label>
       <div class="avatar-range-grid">
-        <div class="avatar-setting-range"><div><label for="avatarScale">Escala no Chat</label><output id="avatarScaleValue">1,00×</output></div><input id="avatarScale" type="range" min="0.65" max="1.50" step="0.05" value="1"></div>
+        <div class="avatar-setting-range"><div><label for="avatarScale">Escala do rosto no palco</label><output id="avatarScaleValue">1,00×</output></div><input id="avatarScale" type="range" min="0.65" max="1.50" step="0.05" value="1"></div>
         <div class="avatar-setting-range"><div><label for="avatarGazeSensitivity">Sensibilidade do olhar</label><output id="avatarGazeSensitivityValue">1,00×</output></div><input id="avatarGazeSensitivity" type="range" min="0.50" max="2.00" step="0.05" value="1"></div>
         <div class="avatar-setting-range"><div><label for="avatarMouthGain">Intensidade da mandíbula</label><output id="avatarMouthGainValue">1,25×</output></div><input id="avatarMouthGain" type="range" min="0.50" max="2.00" step="0.05" value="1.25"></div>
         <div class="avatar-setting-range"><div><label for="avatarFrameRate">Limite de renderização</label><output id="avatarFrameRateValue">30 FPS</output></div><input id="avatarFrameRate" type="range" min="15" max="60" step="5" value="30"></div>
