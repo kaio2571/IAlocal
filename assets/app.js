@@ -4272,17 +4272,6 @@ function appendModelGuidanceMeta(container,guidance,runtimeMessage=""){
   container.append(meta);
   return meta;
 }
-function createModelGuidanceBox(result,requirements={},confidence="catalog_reference",runtimeMessage=""){
-  const guidance=getModelCompatibilityGuidance(result,requirements,confidence);
-  const box=document.createElement("div");box.className="model-store-card-compatibility";
-  const badge=document.createElement("span");badge.className="model-store-card-status";
-  badge.textContent=guidance.statusLabel;
-  const reason=document.createElement("p");reason.className="model-store-card-guidance-reason";
-  reason.textContent=guidance.reason;
-  box.append(badge,reason);
-  appendModelGuidanceMeta(box,guidance,runtimeMessage);
-  return box;
-}
 
 function formatStoreCardMemory(value,estimated=false){
  const number=Number(value);
@@ -4292,6 +4281,7 @@ function formatStoreCardMemory(value,estimated=false){
 function storeCardStatusTitle(guidance,runtimeMessage=""){
  return [
   guidance&&guidance.reason,
+  guidance&&guidance.pressure,
   guidance&&guidance.processingLabel?"Processamento: "+guidance.processingLabel:"",
   guidance&&guidance.confidenceLabel,
   runtimeMessage
