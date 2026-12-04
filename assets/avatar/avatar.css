@@ -163,6 +163,7 @@
   border-top:1px solid var(--avatar-glass-line);
 }
 #avatarSettings .avatar-preview-group,
+#avatarSettings .avatar-preview-disclosure,
 #avatarSettings .avatar-expression-tests{
   min-width:0;
   margin:0;
