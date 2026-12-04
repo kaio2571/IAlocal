@@ -1,0 +1,104 @@
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+INSTALLER = ROOT / "install.sh"
+SHA = "a" * 40
+
+
+class InstallerSourceResolutionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        source = INSTALLER.read_text(encoding="utf-8")
+        match = re.search(r"(?ms)^resolve_source_sha\(\) \{\n.*?^\}", source)
+        if not match:
+            raise AssertionError("resolve_source_sha() was not found in agent/install.sh")
+        cls.function = match.group(0)
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.function_file = self.root / "source-resolution.sh"
+        self.function_file.write_text(self.function + "\n", encoding="utf-8")
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def executable(self, name, content):
+        path = self.bin / name
+        path.write_text("#!/bin/sh\n" + content, encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def run_resolver(self, source_ref="main", **extra_env):
+        command = (
+            'source "$1"; REPO_API="https://api.github.com/repos/kaio2571/IAlocal"; '
+            'if resolve_source_sha "$2"; then printf "%s\\n" "$SOURCE_SHA"; '
+            'else exit 19; fi'
+        )
+        env = os.environ.copy()
+        env["PATH"] = str(self.bin) + os.pathsep + env.get("PATH", "/usr/bin:/bin")
+        env.update({key: str(value) for key, value in extra_env.items()})
+        return subprocess.run(
+            [shutil.which("bash") or "/bin/bash", "-c", command, "test", str(self.function_file), source_ref],
+            env=env, capture_output=True, text=True, timeout=15, check=False,
+        )
+
+    def test_git_transport_resolves_branch_without_calling_rest_api(self):
+        self.executable("git", 'printf "%s\\trefs/heads/main\\n" "$TEST_SHA"\n')
+        result = self.run_resolver(TEST_SHA=SHA)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), SHA)
+        self.assertFalse((self.bin / "curl").exists())
+
+    def test_rest_api_is_fallback_when_git_transport_is_unavailable(self):
+        self.executable("git", "exit 2\n")
+        self.executable("curl", (
+            'while [ "$#" -gt 0 ]; do '
+            'if [ "$1" = "--output" ]; then output="$2"; shift 2; else shift; fi; '
+            'done\n'
+            'printf "%s" "$TEST_CURL_BODY" > "$output"\n'
+            'printf "%s" "$TEST_CURL_STATUS"\n'
+        ))
+        result = self.run_resolver(
+            TEST_CURL_BODY='[{"sha":"' + SHA + '"}]',
+            TEST_CURL_STATUS="200",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), SHA)
+
+    def test_403_reports_api_message_and_fails_without_unpinned_download(self):
+        self.executable("git", "exit 2\n")
+        self.executable("curl", (
+            'while [ "$#" -gt 0 ]; do '
+            'if [ "$1" = "--output" ]; then output="$2"; shift 2; else shift; fi; '
+            'done\n'
+            'printf "%s" "$TEST_CURL_BODY" > "$output"\n'
+            'printf "%s"\n'  # status is printed on the next line below
+            'printf "%s" "$TEST_CURL_STATUS"\n'
+        ))
+        result = self.run_resolver(
+            TEST_CURL_BODY='{"message":"API rate limit exceeded"}',
+            TEST_CURL_STATUS="403",
+        )
+        self.assertEqual(result.returncode, 19)
+        self.assertIn("HTTP 403", result.stderr)
+        self.assertIn("API rate limit exceeded", result.stderr)
+        self.assertEqual(result.stdout.strip(), "")
+
+    def test_full_commit_sha_is_accepted_without_network_lookup(self):
+        result = self.run_resolver(SHA)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), SHA)
+
+
+if __name__ == "__main__":
+    unittest.main()
