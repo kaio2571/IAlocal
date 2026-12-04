@@ -5366,7 +5366,26 @@ function render(){
     }
     actions.prepend(download);
    }
-   else{const unavailable=document.createElement("span");unavailable.className="media-model-download-note";unavailable.textContent=item.downloadDisabledReason||"Download indisponível";actions.prepend(unavailable);}
+   else{
+    const reason=String(item.downloadDisabledReason||"Este pacote ainda não possui manifesto de download validado no Agent.");
+    const unavailable=document.createElement("button");
+    unavailable.type="button";unavailable.className="model-store-install media-model-download is-unavailable";
+    unavailable.textContent="Download não habilitado";unavailable.disabled=true;
+    unavailable.title=reason;
+    unavailable.setAttribute("aria-label","Download não habilitado para "+item.name+". "+reason);
+    actions.prepend(unavailable);
+    try{
+     const sourceUrl=new URL(item.source||"");
+     if(sourceUrl.protocol==="https:"){
+      const sourceLink=document.createElement("a");
+      sourceLink.className="media-model-source media-model-source-link";
+      sourceLink.href=sourceUrl.href;sourceLink.target="_blank";sourceLink.rel="noopener noreferrer";
+      sourceLink.textContent="Ver fonte oficial";
+      sourceLink.setAttribute("aria-label","Abrir fonte oficial de "+item.name);
+      actions.insertBefore(sourceLink,details);
+     }
+    }catch{/* A fonte externa só é exibida quando o catálogo fornece uma URL HTTPS válida. */}
+   }
    card.append(identity,specs,fitBox,actions);target.appendChild(card);
   }
  }
@@ -5481,7 +5500,24 @@ button.onclick=async()=>{
 };
 info.textContent="Ollama transmite progresso por camada; o modelo só é marcado como concluído após o evento final de sucesso.";
 }
-else if(kind==="media"){button.disabled=!item.downloadId;info.textContent=item.downloadId?"Arquivos: "+(item.downloadSizeLabel||"tamanho verificado antes do início")+". "+(item.installationNote||runtimeMessage):" "+(item.downloadDisabledReason||"Download automático indisponível.");button.onclick=async()=>{button.disabled=true;button.textContent="Verificando Agent…";try{await ensureMediaAgentVersion();button.textContent="Preparando download…";const r=await fetch("http://127.0.0.1:47653/v1/models/media/download",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({category,model_id:item.downloadId,hf_token:String(token?.value||"").trim()})});const data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao iniciar download");button.textContent=data.already_downloaded?"Já baixado":"Download iniciado";info.textContent=data.target||"Acompanhe a transferência na seção Downloads especializados da Loja.";}catch(e){button.disabled=false;button.textContent="Tentar novamente";info.textContent=e.message||"Falha ao iniciar download";}};}
+else if(kind==="media"){
+ if(!item.downloadId){
+  const reason=String(item.downloadDisabledReason||"Este pacote ainda não possui manifesto de download validado no Agent.");
+  button.disabled=true;button.textContent="Download não habilitado";
+  info.replaceChildren(document.createTextNode(reason+" "));
+  try{
+   const sourceUrl=new URL(item.source||"");
+   if(sourceUrl.protocol==="https:"){
+    const sourceLink=document.createElement("a");
+    sourceLink.href=sourceUrl.href;sourceLink.target="_blank";sourceLink.rel="noopener noreferrer";
+    sourceLink.textContent="Ver fonte oficial";info.append(sourceLink);
+   }
+  }catch{/* Never expose an unvalidated non-HTTPS source as an actionable link. */}
+ }else{
+  info.textContent="Arquivos: "+(item.downloadSizeLabel||"tamanho verificado antes do início")+". "+(item.installationNote||runtimeMessage);
+  button.onclick=async()=>{button.disabled=true;button.textContent="Verificando Agent…";try{await ensureMediaAgentVersion();button.textContent="Preparando download…";const r=await fetch("http://127.0.0.1:47653/v1/models/media/download",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({category,model_id:item.downloadId,hf_token:String(token?.value||"").trim()})});const data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao iniciar download");button.textContent=data.already_downloaded?"Já baixado":"Download iniciado";info.textContent=data.target||"Acompanhe a transferência na seção Downloads especializados da Loja.";}catch(e){button.disabled=false;button.textContent="Tentar novamente";info.textContent=e.message||"Falha ao iniciar download";}};
+ }
+}
 }
 async function load(){if(!id){notice.textContent="Identificador do modelo ausente. Volte à Loja e selecione um card.";return;}try{
 if(kind==="ollama"){const item=MODEL_STORE_CATALOG.find(v=>v.name===id);if(!item)throw Error("Modelo não encontrado no catálogo local.");render(item);}
