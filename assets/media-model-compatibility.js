@@ -134,8 +134,11 @@
     const gpuPressure = Boolean(vramNeed > 0 && bestAvailableGpu && bestAvailableGpu.availableKnown
       && gpuAvailableNow < vramNeed);
 
-    const cpuFallback = need.cpuFallback === true;
-    const backendUnverified = need.backendUnverified === true || need.amdBackendUnverified === true;
+    const cpuFallback = need.cpuFallback === true || need.cpu_fallback === true;
+    const gpuIdentity = String(host.gpuVendor || "") + " " + String(host.gpuName || "");
+    const isAmdHardware = /amd|advanced micro devices|radeon/i.test(gpuIdentity);
+    const backendUnverified = need.backendUnverified === true || need.backend_unverified === true
+      || (need.amdBackendUnverified === true || need.amd_backend_unverified === true) && isAmdHardware;
     let fit = "red";
     let executionMode = "unavailable";
     let reason = "A capacidade física de RAM, descontada a reserva do sistema, não atende ao requisito estimado.";
@@ -195,6 +198,64 @@
       selectedGpu: bestAvailableGpu ? bestAvailableGpu.name : (bestCapacityGpu ? bestCapacityGpu.name : ""),
       capacityGpu: bestCapacityGpu ? bestCapacityGpu.name : "",
       resourcePressure: { ram: ramPressure, vram: gpuPressure }
+    };
+  }
+
+  function formatCompatibilityGuidance(result, requirements, confidence) {
+    const fit = result && ["green", "yellow", "red", "unknown"].includes(result.fit)
+      ? result.fit : "unknown";
+    const need = requirements && typeof requirements === "object" ? requirements : {};
+    const sourceConfidence = String(confidence || result && result.confidence || "unknown");
+    const ramNeed = finitePositive(need.ramGb ?? need.ram_gb);
+    const vramNeed = finitePositive(need.vramGb ?? need.vram_gb ?? need.gpu_min_vram_gb);
+    const cpuFallback = need.cpuFallback === true || need.cpu_fallback === true;
+    const backendUnverified = need.backendUnverified === true || need.backend_unverified === true
+      || need.amdBackendUnverified === true || need.amd_backend_unverified === true;
+    const mode = String(result && result.executionMode || "unknown").toLowerCase();
+    let processingLabel = "Processamento não determinado";
+    if (backendUnverified && vramNeed > 0) {
+      processingLabel = cpuFallback
+        ? "GPU / Vulkan não validado · CPU possível"
+        : "GPU / Vulkan não validado · sem fallback de CPU confirmado";
+    } else if (mode === "cpu") {
+      processingLabel = "Processamento em CPU · estimativa";
+    } else if (mode.includes("gpu") && cpuFallback) {
+      processingLabel = "GPU · CPU/offload possível";
+    } else if (mode.includes("gpu")) {
+      processingLabel = "GPU · backend ainda precisa ser validado";
+    } else if (cpuFallback && vramNeed <= 0) {
+      processingLabel = "Processamento em CPU · estimativa";
+    } else if (cpuFallback) {
+      processingLabel = "CPU / GPU possível · distribuição não validada";
+    }
+
+    const confidenceLabels = {
+      source_metadata: "Requisitos publicados pela fonte",
+      explicit_source: "Requisitos declarados pelo fornecedor",
+      estimated: "Estimativa calculada a partir de metadados",
+      catalog_reference: "Estimativa de referência do catálogo · não oficial",
+      unknown: "Evidência insuficiente para confirmar os requisitos"
+    };
+    const confidenceLabel = confidenceLabels[sourceConfidence] || confidenceLabels.unknown;
+    const statusLabels = {
+      green: "Compatível · estimativa",
+      yellow: "Limitado · estimativa",
+      red: "Incompatível · estimativa",
+      unknown: "Não verificado"
+    };
+    const reason = String(result && result.reason || "Não há evidência suficiente para avaliar este modelo.");
+    const pressure = result && result.resourcePressure && (result.resourcePressure.ram || result.resourcePressure.vram)
+      ? "Há pressão de memória no snapshot atual; isso não altera a capacidade física instalada."
+      : "";
+    return {
+      fit,
+      statusLabel: statusLabels[fit],
+      reason,
+      processingLabel,
+      confidenceLabel,
+      pressure,
+      ramGb: ramNeed,
+      vramGb: vramNeed
     };
   }
 
@@ -297,7 +358,7 @@
   }
 
   return {
-    FIT_LABELS, normalizeHardware, evaluateModelFit, describeHardware,
+    FIT_LABELS, normalizeHardware, evaluateModelFit, formatCompatibilityGuidance, describeHardware,
     startHardwareMonitor, subscribeHardware,
     getHardwareState: () => Object.assign({}, hardwareState)
   };
