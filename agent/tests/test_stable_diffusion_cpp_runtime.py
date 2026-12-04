@@ -64,11 +64,17 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
             runtime._systemd_quote("bad\nvalue")
 
     def test_build_prerequisites_produces_arch_package_hint_without_installing(self):
-        with mock.patch.object(self.manager, "_check_command", return_value=(True, "ok")), \
+        def check_command(name, args, timeout=5.0):
+            if name == "vulkaninfo":
+                return True, "deviceName = AMD Radeon RX 5700 XT (RADV NAVI10)"
+            return True, "ok"
+
+        with mock.patch.object(self.manager, "_check_command", side_effect=check_command), \
              mock.patch.object(runtime.ctypes.util, "find_library", return_value="libvulkan.so"), \
              mock.patch.object(Path, "is_file", return_value=True):
             result = self.manager.build_prerequisites()
         self.assertTrue(result["ready"])
+        self.assertEqual(result["vulkan_devices"], ["AMD Radeon RX 5700 XT (RADV NAVI10)"])
         self.assertIn("sudo pacman -S --needed", result["arch_package_command"])
         self.assertIn("vulkan-headers", result["arch_package_command"])
         self.assertIn("shaderc", result["arch_package_command"])
@@ -249,7 +255,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("te=cpu", content)
         self.assertIn("--offload-to-cpu", content)
         self.assertIn("--max-vram", content)
-        self.assertIn("MemoryMax=12G", content)
+        self.assertIn("MemoryHigh=6G", content)
+        self.assertIn("MemoryMax=8G", content)
         self.assertNotIn("0.0.0.0", content)
 
     def test_start_build_is_on_demand_not_enabled_at_login(self):
@@ -270,7 +277,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         unit = self.manager.build_unit_path.read_text(encoding="utf-8")
         self.assertIn("TimeoutStartSec=infinity", unit)
         self.assertIn("CPUQuota=200%", unit)
-        self.assertIn("MemoryMax=10G", unit)
+        self.assertIn("MemoryHigh=6G", unit)
+        self.assertIn("MemoryMax=8G", unit)
         self.assertIn(str(self.manager.state_path.parent), unit)
         self.assertIn(str(self.ai_root / "Logs"), unit)
         self.assertFalse(any(args[:1] == ("enable",) for args in commands))
