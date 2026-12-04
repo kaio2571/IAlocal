@@ -53,7 +53,7 @@ assert.match(html, /id="gpuPowerPanel"/);
 assert.match(html, /assets\/settings\.css\?v=settings-visual-hierarchy-0\.1\.0/);
 assert.match(html, /settings-jump-index">01/);
 assert.match(html, /settings-jump-index">05/);
-assert.equal((html.match(/class="avatar-control-group"/g)||[]).length, 4,
+assert.equal((html.match(/class="avatar-control-group(?:\\s|")/g)||[]).length, 4,
   "avatar settings must separate interaction, voice, calibration and preview controls");
 assert.match(html, /id="avatarInteractionTitle"/);
 assert.match(html, /id="avatarVoiceTitle"/);
