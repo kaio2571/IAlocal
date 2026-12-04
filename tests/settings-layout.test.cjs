@@ -7,6 +7,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const settingsCss = fs.readFileSync(path.join(root, "assets", "settings.css"), "utf8");
 
 const requiredIds = [
   "setupNotice", "settingsPersistenceCard", "settingsPersistenceTitle",
@@ -49,6 +50,24 @@ assert.match(html, /id="maintenanceSettings"/);
 assert.match(html, /id="setupRuntimePanel"/);
 assert.match(html, /id="chatAppearancePanel"/);
 assert.match(html, /id="gpuPowerPanel"/);
+assert.match(html, /assets\/settings\.css\?v=settings-visual-hierarchy-0\.1\.0/);
+assert.match(html, /settings-jump-index">01/);
+assert.match(html, /settings-jump-index">05/);
+assert.equal((html.match(/class="avatar-control-group(?: |")/g)||[]).length, 4,
+  "avatar settings must separate interaction, voice, calibration and preview controls");
+assert.match(html, /id="avatarInteractionTitle"/);
+assert.match(html, /id="avatarVoiceTitle"/);
+assert.match(html, /id="avatarTuningTitle"/);
+assert.match(html, /id="avatarExpressionTitle"/);
+assert.match(html, /data-lucide="volume-2"/);
+assert.match(html, /data-lucide="monitor"/);
+assert.match(settingsCss, /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/,
+  "desktop section navigation must have five clear destinations");
+assert.match(settingsCss, /avatar-setting-check small\{[\s\S]*?white-space:normal/,
+  "avatar explanations must wrap instead of clipping");
+assert.match(settingsCss, /filter:none!important/);
+assert.match(settingsCss, /grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
+  "small screens must keep a two-column section index");
 assert.match(css, /\.settings-persistence-card/);
 assert.match(css, /\.settings-persistence-storage code/);
 assert.match(css, /\.settings-persistence-copy-button/);

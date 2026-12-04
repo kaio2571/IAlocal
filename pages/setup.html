@@ -4,6 +4,7 @@
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
 <title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=settings-persistence-v0.9.0">
 <link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.6.1">
+<link rel="stylesheet" href="../assets/settings.css?v=settings-visual-hierarchy-0.1.0">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 </head><body data-page="setup">
 <div class="app-shell">
@@ -44,11 +45,11 @@
 </section>
 
 <nav class="settings-jump-nav" aria-label="Seções de configuração">
-  <a href="#personalizationSettings"><span data-lucide="sliders-horizontal"></span> Básicas</a>
-  <a href="#avatarSettings"><span data-lucide="user-round"></span> Avatar facial</a>
-  <a href="#environmentSettings"><span data-lucide="activity"></span> Ambiente</a>
-  <a href="#performanceSettings"><span data-lucide="gauge"></span> Hardware</a>
-  <a href="#maintenanceSettings"><span data-lucide="wrench"></span> Avançadas</a>
+  <a href="#personalizationSettings"><span class="settings-jump-index">01</span><span data-lucide="sliders-horizontal" aria-hidden="true"></span><span>Básicas</span></a>
+  <a href="#avatarSettings"><span class="settings-jump-index">02</span><span data-lucide="scan-face" aria-hidden="true"></span><span>Avatar facial</span></a>
+  <a href="#environmentSettings"><span class="settings-jump-index">03</span><span data-lucide="activity" aria-hidden="true"></span><span>Ambiente</span></a>
+  <a href="#performanceSettings"><span class="settings-jump-index">04</span><span data-lucide="gauge" aria-hidden="true"></span><span>Hardware</span></a>
+  <a href="#maintenanceSettings"><span class="settings-jump-index">05</span><span data-lucide="wrench" aria-hidden="true"></span><span>Avançadas</span></a>
 </nav>
 
 <section class="settings-section" id="personalizationSettings" aria-labelledby="personalizationSettingsTitle">
@@ -59,8 +60,10 @@
   <div class="settings-card-grid">
     <section class="panel settings-card" id="chatAppearancePanel">
       <div class="settings-card-heading">
-        <div><span class="settings-card-index">LEITURA E ACESSIBILIDADE</span><h3>Aparência do Chat</h3></div>
-        <span class="settings-card-symbol" data-lucide="type" aria-hidden="true"></span>
+        <div class="settings-card-heading-main">
+          <span class="settings-card-symbol" data-lucide="type" aria-hidden="true"></span>
+          <div><span class="settings-card-index">LEITURA E ACESSIBILIDADE</span><h3>Aparência do Chat</h3></div>
+        </div>
       </div>
       <p class="panel-description">Ajuste o tamanho das letras das mensagens. A mudança é aplicada imediatamente e vale também para as próximas conversas.</p>
       <div class="chat-font-settings">
@@ -78,7 +81,10 @@
     </section>
     <section class="panel settings-card" id="voiceSettingsPanel">
   <div class="settings-card-heading">
-    <div><span class="settings-card-index">ÁUDIO E ACESSIBILIDADE</span><h3>Modelo de voz</h3></div>
+    <div class="settings-card-heading-main">
+      <span class="settings-card-symbol" data-lucide="volume-2" aria-hidden="true"></span>
+      <div><span class="settings-card-index">ÁUDIO E ACESSIBILIDADE</span><h3>Modelo de voz</h3></div>
+    </div>
     <span id="voiceActiveStatus" class="status warn">Verificando</span>
   </div>
   <p class="panel-description">Escolha qual modelo local narrará as respostas. A troca só é permitida entre vozes que concluíram instalação, preparação e benchmark.</p>
@@ -107,12 +113,15 @@
 <section class="settings-section" id="avatarSettings" aria-labelledby="avatarSettingsTitle">
   <div class="settings-section-heading">
     <span class="settings-section-icon" data-lucide="user-round" aria-hidden="true"></span>
-    <div><span class="settings-section-kicker">ROSTO 3D / CONTROLE LOCAL</span><h2 id="avatarSettingsTitle">Avatar facial</h2><p>Extraia somente a cabeça, os olhos, a boca e os Morph Targets do MetaHuman V9. O laboratório original não é carregado no Chat.</p></div>
+    <div><span class="settings-section-kicker">02 / ROSTO 3D E CONTROLE LOCAL</span><h2 id="avatarSettingsTitle">Avatar facial</h2><p>Extraia somente a cabeça, os olhos, a boca e os Morph Targets do MetaHuman V9. O laboratório original não é carregado no Chat.</p></div>
   </div>
   <div class="avatar-settings-layout">
     <section class="panel settings-card avatar-preview-card">
       <div class="settings-card-heading">
-        <div><span class="settings-card-index">PRÉVIA FACIAL</span><h3>Visualização 3D</h3></div>
+        <div class="settings-card-heading-main">
+          <span class="settings-card-symbol" data-lucide="scan-face" aria-hidden="true"></span>
+          <div><span class="settings-card-index">PRÉVIA FACIAL</span><h3>Visualização 3D</h3></div>
+        </div>
         <span class="status" id="avatarPreviewBadge">Modelo não importado</span>
       </div>
       <div class="avatar-preview-stage">
@@ -151,26 +160,61 @@
       <p id="avatarAssetDetails" class="settings-footnote">Importe o HTML original para extração local ou um GLB facial já convertido. O laboratório completo não é enviado; somente o GLB facial e seus Morph Targets ficam no IndexedDB deste navegador.</p>
     </section>
     <section class="panel settings-card avatar-controls-card">
-      <div class="settings-card-heading"><div><span class="settings-card-index">AJUSTES PERSISTENTES</span><h3>Comportamento no Chat</h3></div></div>
-      <label class="avatar-setting-check"><input id="avatarEnabled" type="checkbox" checked><span><strong>Ativar modo de conversa facial</strong><small>Permitir abrir o rosto em tela imersiva a partir das respostas do Chat.</small></span></label>
-      <label class="avatar-setting-check"><input id="avatarFollowCursor" type="checkbox"><span><strong>Acompanhar o cursor</strong><small>Quando ativado, o olhar acompanha o cursor dentro do palco 3D; durante análise e fala, mantém o olhar frontal.</small></span></label>
-      <label class="avatar-setting-check"><input id="avatarVoiceSync" type="checkbox" checked><span><strong>Sincronizar mandíbula com a voz</strong><small>Usar a amplitude dos blocos de áudio reais do Piper/Kokoro.</small></span></label>
-      <label class="avatar-setting-check"><input id="avatarAiControl" type="checkbox" checked><span><strong>Permitir seleção de expressões pelo Agent</strong><small>O Agent escolhe somente entre os modos aprovados do preview; não gera Morph Targets nem feições livres.</small></span></label>
-      <div class="avatar-range-grid">
-        <div class="avatar-setting-range"><div><label for="avatarScale">Escala do rosto no palco</label><output id="avatarScaleValue">1,00×</output></div><input id="avatarScale" type="range" min="0.65" max="1.50" step="0.05" value="1"></div>
-        <div class="avatar-setting-range"><div><label for="avatarGazeSensitivity">Sensibilidade do olhar</label><output id="avatarGazeSensitivityValue">1,00×</output></div><input id="avatarGazeSensitivity" type="range" min="0.50" max="2.00" step="0.05" value="1"></div>
-        <div class="avatar-setting-range"><div><label for="avatarMouthGain">Intensidade da mandíbula</label><output id="avatarMouthGainValue">1,25×</output></div><input id="avatarMouthGain" type="range" min="0.50" max="2.00" step="0.05" value="1.25"></div>
-        <div class="avatar-setting-range"><div><label for="avatarFrameRate">Limite de renderização</label><output id="avatarFrameRateValue">30 FPS</output></div><input id="avatarFrameRate" type="range" min="15" max="60" step="5" value="30"></div>
-      </div>
-      <details class="avatar-expression-tests">
-        <summary class="avatar-expression-summary"><span class="settings-card-index">TESTE DE EXPRESSÕES</span><span class="avatar-disclosure-indicator" aria-hidden="true"></span></summary>
-        <div class="avatar-expression-buttons">
-          <button type="button" data-avatar-expression="neutral">Neutro</button>
-          <button type="button" data-avatar-expression="joy">Alegria</button>
-          <button type="button" data-avatar-expression="curious">Curiosidade</button>
-          <button type="button" data-avatar-expression="surprise">Surpresa</button>
+      <div class="settings-card-heading">
+        <div class="settings-card-heading-main">
+          <span class="settings-card-symbol" data-lucide="sliders-horizontal" aria-hidden="true"></span>
+          <div><span class="settings-card-index">AJUSTES PERSISTENTES</span><h3>Comportamento no Chat</h3></div>
         </div>
-      </details>
+      </div>
+
+      <div class="avatar-control-groups">
+        <section class="avatar-control-group" aria-labelledby="avatarInteractionTitle">
+          <div class="avatar-control-group-heading">
+            <span data-lucide="activity" aria-hidden="true"></span>
+            <div><h4 id="avatarInteractionTitle">Ativação e interação</h4><p>Defina quando o rosto aparece e como acompanha o usuário.</p></div>
+          </div>
+          <label class="avatar-setting-check"><input id="avatarEnabled" type="checkbox" checked><span><strong>Ativar modo de conversa facial</strong><small>Permitir abrir o rosto em tela imersiva a partir das respostas do Chat.</small></span></label>
+          <label class="avatar-setting-check"><input id="avatarFollowCursor" type="checkbox"><span><strong>Acompanhar o cursor</strong><small>Quando ativado, o olhar acompanha o cursor dentro do palco 3D; durante análise e fala, mantém o olhar frontal.</small></span></label>
+        </section>
+
+        <section class="avatar-control-group" aria-labelledby="avatarVoiceTitle">
+          <div class="avatar-control-group-heading">
+            <span data-lucide="volume-2" aria-hidden="true"></span>
+            <div><h4 id="avatarVoiceTitle">Voz e expressões</h4><p>Sincronização facial a partir da saída de áudio e controle do Agent.</p></div>
+          </div>
+          <label class="avatar-setting-check"><input id="avatarVoiceSync" type="checkbox" checked><span><strong>Sincronizar mandíbula com a voz</strong><small>Usa a amplitude dos blocos de áudio reais do Piper/Kokoro.</small></span></label>
+          <label class="avatar-setting-check"><input id="avatarAiControl" type="checkbox" checked><span><strong>Permitir seleção de expressões pelo Agent</strong><small>O Agent escolhe somente entre os modos aprovados do preview; não gera Morph Targets nem feições livres.</small></span></label>
+        </section>
+
+        <section class="avatar-control-group" aria-labelledby="avatarTuningTitle">
+          <div class="avatar-control-group-heading">
+            <span data-lucide="gauge" aria-hidden="true"></span>
+            <div><h4 id="avatarTuningTitle">Calibração e desempenho</h4><p>Escala, resposta do olhar, movimento da mandíbula e limite de quadros.</p></div>
+          </div>
+          <div class="avatar-range-grid">
+            <div class="avatar-setting-range"><div><label for="avatarScale"><span data-lucide="monitor" aria-hidden="true"></span>Escala do rosto no palco</label><output id="avatarScaleValue">1,00×</output></div><input id="avatarScale" type="range" min="0.65" max="1.50" step="0.05" value="1"></div>
+            <div class="avatar-setting-range"><div><label for="avatarGazeSensitivity"><span data-lucide="scan-face" aria-hidden="true"></span>Sensibilidade do olhar</label><output id="avatarGazeSensitivityValue">1,00×</output></div><input id="avatarGazeSensitivity" type="range" min="0.50" max="2.00" step="0.05" value="1"></div>
+            <div class="avatar-setting-range"><div><label for="avatarMouthGain"><span data-lucide="volume-2" aria-hidden="true"></span>Intensidade da mandíbula</label><output id="avatarMouthGainValue">1,25×</output></div><input id="avatarMouthGain" type="range" min="0.50" max="2.00" step="0.05" value="1.25"></div>
+            <div class="avatar-setting-range"><div><label for="avatarFrameRate"><span data-lucide="gauge" aria-hidden="true"></span>Limite de renderização</label><output id="avatarFrameRateValue">30 FPS</output></div><input id="avatarFrameRate" type="range" min="15" max="60" step="5" value="30"></div>
+          </div>
+        </section>
+
+        <section class="avatar-control-group avatar-control-group-compact" aria-labelledby="avatarExpressionTitle">
+          <div class="avatar-control-group-heading">
+            <span data-lucide="user-round" aria-hidden="true"></span>
+            <div><h4 id="avatarExpressionTitle">Prévia rápida</h4><p>Experimente estados faciais sem alterar o modelo importado.</p></div>
+          </div>
+          <details class="avatar-expression-tests">
+            <summary class="avatar-expression-summary"><span class="settings-card-index">TESTE DE EXPRESSÕES</span><span class="avatar-disclosure-indicator" aria-hidden="true"></span></summary>
+            <div class="avatar-expression-buttons">
+              <button type="button" data-avatar-expression="neutral">Neutro</button>
+              <button type="button" data-avatar-expression="joy">Alegria</button>
+              <button type="button" data-avatar-expression="curious">Curiosidade</button>
+              <button type="button" data-avatar-expression="surprise">Surpresa</button>
+            </div>
+          </details>
+        </section>
+      </div>
       <p class="settings-footnote">As configurações ficam neste navegador. O controle de voz usa o envelope do áudio já produzido; não ativa microfone, não envia áudio e não executa inferências adicionais por quadro.</p>
     </section>
   </div>
@@ -179,12 +223,15 @@
 <section class="settings-section" id="environmentSettings" aria-labelledby="environmentSettingsTitle">
   <div class="settings-section-heading">
     <span class="settings-section-icon" data-lucide="activity" aria-hidden="true"></span>
-    <div><span class="settings-section-kicker">02 / AMBIENTE</span><h2 id="environmentSettingsTitle">Ambiente e serviços</h2><p>Confira o estado do Agent e gerencie o serviço local de modelos.</p></div>
+    <div><span class="settings-section-kicker">03 / AMBIENTE</span><h2 id="environmentSettingsTitle">Ambiente e serviços</h2><p>Confira o estado do Agent e gerencie o serviço local de modelos.</p></div>
   </div>
   <div class="settings-card-grid">
     <section class="panel settings-card" id="setupEnvironmentPanel">
       <div class="settings-card-heading">
-        <div><span class="settings-card-index">DIAGNÓSTICO LOCAL</span><h3>Estado do ambiente</h3></div>
+        <div class="settings-card-heading-main">
+          <span class="settings-card-symbol" data-lucide="monitor" aria-hidden="true"></span>
+          <div><span class="settings-card-index">DIAGNÓSTICO LOCAL</span><h3>Estado do ambiente</h3></div>
+        </div>
         <button id="setupRefreshButton" class="settings-icon-button" type="button" aria-label="Verificar novamente" title="Verificar novamente"><span data-lucide="refresh-cw" aria-hidden="true"></span></button>
       </div>
       <p class="panel-description">O IAlocal consulta o agente e os serviços instalados neste computador. Os dados permanecem no dispositivo.</p>
@@ -193,7 +240,10 @@
 
     <section class="panel settings-card" id="setupRuntimePanel">
       <div class="settings-card-heading">
-        <div><span class="settings-card-index">EXECUÇÃO DE MODELOS</span><h3>Runtime Ollama</h3></div>
+        <div class="settings-card-heading-main">
+          <span class="settings-card-symbol" data-lucide="cpu" aria-hidden="true"></span>
+          <div><span class="settings-card-index">EXECUÇÃO DE MODELOS</span><h3>Runtime Ollama</h3></div>
+        </div>
         <span id="setupRuntimeStatus" class="status">Não verificado</span>
       </div>
       <p class="panel-description">Gerencie o serviço que carrega e executa os modelos locais.</p>
@@ -213,11 +263,14 @@
 <section class="settings-section" id="performanceSettings" aria-labelledby="performanceSettingsTitle">
   <div class="settings-section-heading">
     <span class="settings-section-icon" data-lucide="gauge" aria-hidden="true"></span>
-    <div><span class="settings-section-kicker">03 / HARDWARE</span><h2 id="performanceSettingsTitle">Hardware e desempenho</h2><p>Ajustes de baixo nível que alteram limites físicos e comportamento do driver.</p></div>
+    <div><span class="settings-section-kicker">04 / HARDWARE</span><h2 id="performanceSettingsTitle">Hardware e desempenho</h2><p>Ajustes de baixo nível que alteram limites físicos e comportamento do driver.</p></div>
   </div>
   <div class="settings-card-grid"><section class="panel settings-card" id="gpuPowerPanel">
       <div class="settings-card-heading">
-        <div><span class="settings-card-index">HARDWARE AMDGPU</span><h3>Limite de potência da GPU</h3></div>
+        <div class="settings-card-heading-main">
+          <span class="settings-card-symbol" data-lucide="gauge" aria-hidden="true"></span>
+          <div><span class="settings-card-index">HARDWARE AMDGPU</span><h3>Limite de potência da GPU</h3></div>
+        </div>
         <span id="gpuPowerStatus" class="status">Verificando driver</span>
       </div>
       <p class="panel-description">Defina o teto de potência elétrica permitido pelo driver. Reduzir esse limite pode diminuir o consumo e a temperatura.</p>
@@ -241,13 +294,15 @@
 <section class="settings-section" id="maintenanceSettings" aria-labelledby="maintenanceSettingsTitle">
   <div class="settings-section-heading">
     <span class="settings-section-icon" data-lucide="wrench" aria-hidden="true"></span>
-    <div><span class="settings-section-kicker">04 / AVANÇADO</span><h2 id="maintenanceSettingsTitle">Instalação e manutenção</h2><p>Ações técnicas de instalação, atualização e recuperação do ambiente.</p></div>
+    <div><span class="settings-section-kicker">05 / AVANÇADO</span><h2 id="maintenanceSettingsTitle">Instalação e manutenção</h2><p>Ações técnicas de instalação, atualização e recuperação do ambiente.</p></div>
   </div>
   <div class="settings-card-grid">
     <section class="panel settings-card" id="setupInstallPanel">
       <div class="settings-card-heading">
-        <div><span class="settings-card-index">PRIMEIRA CONFIGURAÇÃO</span><h3>Instalação inicial</h3></div>
-        <span class="settings-card-symbol" data-lucide="download" aria-hidden="true"></span>
+        <div class="settings-card-heading-main">
+          <span class="settings-card-symbol" data-lucide="download" aria-hidden="true"></span>
+          <div><span class="settings-card-index">PRIMEIRA CONFIGURAÇÃO</span><h3>Instalação inicial</h3></div>
+        </div>
       </div>
       <p class="panel-description">No Linux com systemd, execute o instalador uma vez para preparar o IAlocal Agent e o runtime Ollama. O navegador não instala serviços sem autorização do sistema operacional.</p>
       <code id="setupInstallCommand" class="setup-command">curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash</code>
@@ -261,7 +316,10 @@
 
     <section class="panel settings-card" id="selfUpdatePanel">
       <div class="settings-card-heading">
-        <div><span class="settings-card-index">MANUTENÇÃO DO AGENTE</span><h3>Atualizações do IAlocal</h3></div>
+        <div class="settings-card-heading-main">
+          <span class="settings-card-symbol" data-lucide="refresh-cw" aria-hidden="true"></span>
+          <div><span class="settings-card-index">MANUTENÇÃO DO AGENTE</span><h3>Atualizações do IAlocal</h3></div>
+        </div>
         <span id="selfUpdateBadge" class="status">Não verificado</span>
       </div>
       <p class="panel-description">Consulte a versão mais recente e atualize o IAlocal Agent com segurança. A atualização cria backup e reinicia somente o serviço do agente; os modelos Ollama são preservados.</p>

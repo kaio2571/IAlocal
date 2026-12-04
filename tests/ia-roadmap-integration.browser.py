@@ -286,6 +286,7 @@ def main() -> int:
             page.screenshot(path=str(ROOT / "artifacts" / "image-studio-completed.png"), full_page=True, animations="disabled")
 
             # Exercise the avatar's actual Settings page, empty-state recovery and local preference persistence.
+            page.set_viewport_size({"width": 1440, "height": 900})
             page.route("https://cdn.jsdelivr.net/**", fulfill_external_assets)
             response = page.goto(f"{origin}/pages/setup.html", wait_until="domcontentloaded", timeout=30000)
             assert response and response.status == 200, "Setup page failed to load"
@@ -309,8 +310,77 @@ def main() -> int:
                 missing: nodes.filter(node => !node.querySelector('svg path, svg circle, svg rect, svg line, svg polygon, svg polyline')).map(node => node.dataset.lucide)
               };
             }""")
-            assert icon_result["total"] > 0, "Setup page did not render local icon targets"
+            assert icon_result["total"] >= 25, f"Settings must use a consistent icon system across the controls: {icon_result}"
             assert not icon_result["missing"], f"Setup page has unresolved local icons: {icon_result}"
+
+            # The settings navigation and cards form one consistent visual hierarchy.
+            settings_layout = page.evaluate("""() => {
+              const nav = document.querySelector('.settings-jump-nav');
+              const cards = [...document.querySelectorAll('.settings-card-grid > .settings-card')];
+              const avatar = document.querySelector('#avatarSettings .avatar-settings-layout');
+              const controls = document.querySelector('#avatarSettings .avatar-controls-card');
+              const groups = [...document.querySelectorAll('#avatarSettings .avatar-control-group')];
+              const checks = [...document.querySelectorAll('#avatarSettings .avatar-setting-check small')];
+              const rect = node => {
+                const box = node.getBoundingClientRect();
+                return {x:Math.round(box.x),y:Math.round(box.y),width:Math.round(box.width),height:Math.round(box.height)};
+              };
+              return {
+                nav: {
+                  links: nav.querySelectorAll('a').length,
+                  columns: getComputedStyle(nav).gridTemplateColumns.split(' ').length,
+                  rect: rect(nav),
+                  numbered: [...nav.querySelectorAll('.settings-jump-index')].map(node => node.textContent.trim())
+                },
+                cardHeadings: document.querySelectorAll('.settings-card-heading-main .settings-card-symbol').length,
+                avatarColumns: getComputedStyle(avatar).gridTemplateColumns.split(' ').length,
+                preview: rect(avatar.querySelector('.avatar-preview-card')),
+                controls: rect(controls),
+                groups: groups.map(group => ({
+                  title: group.querySelector('h4')?.textContent.trim(),
+                  icon: !!group.querySelector('.avatar-control-group-heading svg')
+                })),
+                descriptions: checks.map(node => ({
+                  text: node.textContent.trim(),
+                  whiteSpace: getComputedStyle(node).whiteSpace,
+                  lineClamp: getComputedStyle(node).webkitLineClamp,
+                  height: Math.round(node.getBoundingClientRect().height),
+                  scrollHeight: node.scrollHeight
+                }))
+              };
+            }""")
+            assert settings_layout["nav"]["links"] == 5, f"All settings destinations must remain available: {settings_layout}"
+            assert settings_layout["nav"]["numbered"] == ["01","02","03","04","05"], (
+                f"Settings sections must have sequential destinations: {settings_layout}"
+            )
+            assert settings_layout["nav"]["columns"] == 5, (
+                f"Desktop settings navigation must form a five-column index: {settings_layout}"
+            )
+            assert settings_layout["cardHeadings"] >= 7, (
+                f"Each operational settings card must expose a contextual icon: {settings_layout}"
+            )
+            assert settings_layout["avatarColumns"] == 2, (
+                f"Desktop avatar preview and settings controls must remain side by side: {settings_layout}"
+            )
+            assert settings_layout["controls"]["width"] >= 390, (
+                f"Avatar settings need enough width for complete explanatory copy: {settings_layout}"
+            )
+            assert len(settings_layout["groups"]) == 4 and all(group["icon"] for group in settings_layout["groups"]), (
+                f"Avatar controls must be divided into four icon-led groups: {settings_layout}"
+            )
+            assert all(item["whiteSpace"] == "normal" and item["lineClamp"] in ("none", "initial", "unset") for item in settings_layout["descriptions"]), (
+                f"Control explanations must wrap instead of being ellipsized: {settings_layout}"
+            )
+
+            # Hovering one card must never blur or fade the rest of the settings page.
+            page.locator("#avatarSettings .avatar-controls-card").hover()
+            hover_state = page.locator(".settings-card-grid .settings-card").evaluate_all(
+                "nodes => nodes.filter(node => !node.matches(':hover')).map(node => ({filter:getComputedStyle(node).filter,opacity:getComputedStyle(node).opacity}))"
+            )
+            assert all(item["filter"] == "none" and item["opacity"] == "1" for item in hover_state), (
+                f"Hover must not obscure unrelated settings: {hover_state}"
+            )
+            page.locator("#pageHeading").hover()
 
             # The avatar settings use restrained glass only on their two work panels.
             page.set_viewport_size({"width": 1440, "height": 900})
@@ -380,8 +450,18 @@ def main() -> int:
             )
             page.locator("#avatarEnabled").evaluate("(node) => node.blur()")
 
-            setup_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            setup_metrics = []
+            setup_navigation_metrics = []
+            for width in VIEWPORTS:
+                setup_metrics.append(assert_no_horizontal_overflow(page, width))
+                setup_navigation_metrics.append(page.locator(".settings-jump-nav").evaluate(
+                    "node => ({width:Math.round(node.getBoundingClientRect().width),columns:getComputedStyle(node).gridTemplateColumns.split(' ').length,links:node.querySelectorAll('a').length})"
+                ))
+                assert setup_navigation_metrics[-1]["columns"] == (2 if width <= 560 else 3 if width <= 1050 else 5), (
+                    f"Settings index must adapt as a grid at {width}px: {setup_navigation_metrics[-1]}"
+                )
             page.set_viewport_size({"width": 1440, "height": 900})
+            page.locator("#pageHeading").hover()
             page.screenshot(path=str(ROOT / "artifacts" / "avatar-settings-desktop.png"), full_page=True, animations="disabled")
             follow_cursor = page.locator("#avatarFollowCursor")
             assert not follow_cursor.is_checked(), "Cursor follow should be disabled by default to keep the avatar clear of chat controls"
@@ -449,6 +529,8 @@ def main() -> int:
                 "agents_viewports": VIEWPORTS,
                 "image_studio_viewports": VIEWPORTS,
                 "image_studio_backend": "mocked local Agent HTTP contract",
+                "settings_layout": settings_layout,
+                "settings_navigation_viewports": setup_navigation_metrics,
                 "generation_flow": "PASS",
                 "calls": calls,
                 "page_errors": errors,
