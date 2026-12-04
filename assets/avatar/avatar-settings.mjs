@@ -34,7 +34,7 @@ let previewPointerMoved = false;
 let previewPointerOverControls = false;
 const PREVIEW_AUDIO_FRAME_DURATION_MS = 20;
 const PREVIEW_PROTECTED_POINTER_SELECTOR =
-  'input, textarea, select, button, a, [contenteditable="true"], .topbar, .page-head, .settings-section, .avatar-preview-gallery';
+  'input, textarea, select, button, a, [contenteditable="true"], .topbar, .page-head';
 const PREVIEW_AUDIO_LEVELS = Object.freeze([0.02, 0.12, 0.44, 0.72, 0.3, 0.08, 0.58, 0.9, 0.36, 0.04, 0.22, 0.66, 0.14, 0.02]);
 
 async function ensureAvatarModules() {
