@@ -286,6 +286,7 @@ def main() -> int:
             page.screenshot(path=str(ROOT / "artifacts" / "image-studio-completed.png"), full_page=True, animations="disabled")
 
             # Exercise the avatar's actual Settings page, empty-state recovery and local preference persistence.
+            page.set_viewport_size({"width": 1440, "height": 900})
             page.route("https://cdn.jsdelivr.net/**", fulfill_external_assets)
             response = page.goto(f"{origin}/pages/setup.html", wait_until="domcontentloaded", timeout=30000)
             assert response and response.status == 200, "Setup page failed to load"
