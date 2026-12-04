@@ -135,6 +135,13 @@ class ComfyUIRuntimeTests(unittest.TestCase):
             self.manager._write_unit(self.discovery())
         self.assertEqual(outside.read_text(encoding="utf-8"), "custom")
 
+    def test_broken_symlink_unit_is_treated_as_conflict(self):
+        self.manager.service_dir.mkdir(parents=True)
+        self.manager.unit_path.symlink_to(self.home / "missing-target.service")
+        self.assertTrue(self.manager._unit_conflict())
+        with self.assertRaisesRegex(RuntimeError, "comfyui_service_unit_conflict"):
+            self.manager._write_unit(self.discovery())
+
     def test_service_directory_outside_home_is_rejected(self):
         manager = comfyui_runtime.ComfyUIRuntimeManager(
             environ={
