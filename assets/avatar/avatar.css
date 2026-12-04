@@ -26,9 +26,14 @@
 #avatarPreviewStatus{min-height:18px}
 #avatarAssetDetails{overflow-wrap:anywhere}
 #chatAvatarToggle[aria-pressed="true"]{border-color:var(--accent,#7dafff);color:var(--accent,#7dafff)}
-#ialocalAvatarDock{position:fixed;z-index:75;left:0;top:0;width:190px;height:220px;display:none;pointer-events:none;will-change:transform;filter:drop-shadow(0 12px 25px rgba(0,0,0,.46));transition:opacity .12s ease}
+#ialocalAvatarDock{position:fixed;z-index:45;left:0;top:0;width:160px;height:184px;display:none;pointer-events:none;will-change:transform;transform-origin:top left;filter:drop-shadow(0 10px 20px rgba(0,0,0,.38));transition:opacity .12s ease}
 #ialocalAvatarDock.is-visible{display:block}
 #ialocalAvatarCanvas{display:block;width:100%;height:100%;background:transparent;pointer-events:none}
+#ialocalAvatarDock[data-face-state="thinking"],
+#ialocalAvatarDock[data-face-state="generating"],
+#ialocalAvatarDock[data-face-state="speaking"],
+#ialocalAvatarDock[data-face-state="generating_and_speaking"]{filter:drop-shadow(0 8px 18px rgba(0,0,0,.34))}
+@media(max-width:600px){#ialocalAvatarDock{width:138px;height:160px}}
 @media(max-width:900px){.avatar-settings-layout{grid-template-columns:minmax(0,1fr)}.avatar-preview-stage{height:390px}}
-@media(max-width:600px){.avatar-preview-stage{height:330px;min-height:300px}#avatarPreviewCanvas{min-height:300px}#ialocalAvatarDock{width:145px;height:170px}}
+@media(max-width:600px){.avatar-preview-stage{height:330px;min-height:300px}#avatarPreviewCanvas{min-height:300px}}
 @media(prefers-reduced-motion:reduce){#ialocalAvatarDock{transition:none}}

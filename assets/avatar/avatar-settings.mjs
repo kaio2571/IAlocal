@@ -7,7 +7,7 @@ if (!canvas) throw new Error('avatar_settings_canvas_missing');
 
 const DEFAULTS = Object.freeze({
   enabled: true,
-  followCursor: true,
+  followCursor: false,
   voiceSync: true,
   aiControl: true,
   scale: 1,
