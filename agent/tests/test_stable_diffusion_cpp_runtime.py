@@ -65,7 +65,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
 
     def test_build_prerequisites_produces_arch_package_hint_without_installing(self):
         with mock.patch.object(self.manager, "_check_command", return_value=(True, "ok")), \
-             mock.patch.object(runtime.ctypes.util, "find_library", return_value="libvulkan.so"):
+             mock.patch.object(runtime.ctypes.util, "find_library", return_value="libvulkan.so"), \
+             mock.patch.object(Path, "is_file", return_value=True):
             result = self.manager.build_prerequisites()
         self.assertTrue(result["ready"])
         self.assertIn("sudo pacman -S --needed", result["arch_package_command"])
