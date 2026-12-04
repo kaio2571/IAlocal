@@ -227,6 +227,8 @@
       processingLabel = "GPU · estimativa";
     } else if (cpuFallback && vramNeed <= 0) {
       processingLabel = "Processamento em CPU · estimativa";
+    } else if (cpuFallback && mode === "unknown") {
+      processingLabel = "CPU possível; GPU ainda não verificada";
     } else if (cpuFallback) {
       processingLabel = "CPU / GPU possível · distribuição não validada";
     }
