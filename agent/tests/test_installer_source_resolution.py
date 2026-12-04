@@ -82,7 +82,6 @@ class InstallerSourceResolutionTests(unittest.TestCase):
             'if [ "$1" = "--output" ]; then output="$2"; shift 2; else shift; fi; '
             'done\n'
             'printf "%s" "$TEST_CURL_BODY" > "$output"\n'
-            'printf "%s"\n'  # status is printed on the next line below
             'printf "%s" "$TEST_CURL_STATUS"\n'
         ))
         result = self.run_resolver(
