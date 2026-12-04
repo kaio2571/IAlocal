@@ -3,7 +3,7 @@ import { AvatarStore } from './avatar-store.mjs?v=0.3.1';
 import {
   AVATAR_PREVIEW_STAGES, FACE_STATE_POSES, composeAvatarFacePose,
   inspectAvatarFacePose, resolveAvatarFaceState, resolveAvatarGazeTarget
-} from './avatar-state.mjs?v=0.3.0';
+} from './avatar-state.mjs?v=0.4.0';
 
 const $ = id => document.getElementById(id);
 const canvas = $('avatarPreviewCanvas');
