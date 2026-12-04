@@ -2766,7 +2766,7 @@ function setupChat(){
     const figure=document.createElement("figure");
     figure.className="chat-generated-image";
     const preview=document.createElement("img");
-    preview.alt="Imagem gerada localmente pelo ComfyUI";
+    preview.alt="Imagem gerada localmente pelo IAlocal";
     preview.loading="lazy";
     preview.decoding="async";
     const status=document.createElement("span");
@@ -2792,7 +2792,7 @@ function setupChat(){
       download.hidden=false;
       status.remove();
     }).catch(error=>{
-      status.textContent=(error.message||"Imagem indisponível.")+" Verifique se a saída ainda existe no ComfyUI.";
+      status.textContent=(error.message||"Imagem indisponível.")+" Verifique se a saída ainda existe no executor local.";
       status.dataset.state="error";
     });
   }
