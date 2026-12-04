@@ -5319,8 +5319,13 @@ function render(){
    const spec=(label,value)=>{const box=document.createElement("div");box.className="model-store-card-spec";const l=document.createElement("span"),v=document.createElement("strong");l.textContent=label;v.textContent=value;box.append(l,v);return box;};
    const req=item.requirements||{},ram=Number(req.ramGb)||0,vram=Number(req.vramGb)||0;
    specs.append(spec("RAM necessária",ram>0?"~"+ram.toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informada"),spec("GPU / VRAM necessária",vram>0?"~"+vram.toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informada"),spec("Download estimado",item.downloadSizeLabel||"Consultar fonte"));
-   const mode=document.createElement("span");mode.className="model-store-card-mode";mode.textContent="Processamento: "+(vram>0?(req.amdBackendUnverified?"GPU/Vulkan (não validado) · CPU possível":"GPU"):req.cpuFallback?"CPU / GPU":"Não determinado");specs.append(mode);
-   const fitBox=document.createElement("div");fitBox.className="model-store-card-compatibility";const badge=document.createElement("span");badge.className="model-store-card-status";badge.textContent=result.fit==="green"?"✓ Compatível":result.fit==="yellow"?"⚠ Limitado":result.fit==="red"?"× Incompatível":"● Não verificado";const why=document.createElement("p");why.textContent=result.reason;fitBox.append(badge,why);
+   const modelState=kind==="tts"
+    ?installedMediaModels.get(item.downloadId)
+    :latestJobStates.get("image::"+item.downloadId);
+   const guidance=getModelCompatibilityGuidance(result,req,"catalog_reference");
+   const mode=document.createElement("span");mode.className="model-store-card-mode";mode.textContent="Processamento: "+guidance.processingLabel;specs.append(mode);
+   const runtimeMessage=getModelRuntimeGuidance(kind,item,modelState||{});
+   const fitBox=createModelGuidanceBox(result,req,"catalog_reference",runtimeMessage);
    const actions=document.createElement("div");actions.className="model-store-card-actions";
    const details=document.createElement("a");details.className="model-store-card-details";details.href="model.html?kind=media&category="+encodeURIComponent(kind)+"&id="+encodeURIComponent(item.downloadId||item.name);details.textContent="›";details.setAttribute("aria-label","Ver detalhes do modelo");makeModelCardNavigable(card,details.href,item.name);actions.append(details);
    if(item.downloadId){
