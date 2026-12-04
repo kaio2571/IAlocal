@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.3.1';
-import { FACE_STATE_POSES, sanitizeAgentFacePose, composeAvatarFacePose, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget, resolveAvatarDockPosition } from './avatar-state.mjs?v=0.3.0';
+import { FACE_STATE_POSES, composeAvatarFacePose, resolveAvatarExpression, resolveAvatarPreviewStage, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget, resolveAvatarDockPosition } from './avatar-state.mjs?v=0.4.0';
 
 if (document.body.dataset.page === 'chat') {
   const $ = id => document.getElementById(id);
@@ -23,8 +23,7 @@ if (document.body.dataset.page === 'chat') {
   let renderer = null;
   let metadata = null;
   let knownChannels = new Set();
-  let poseChannels = [];
-  let agentPose = {};
+  let agentExpression = 'neutral';
   let generationState = 'idle';
   let speechState = 'idle';
   let audioQueue = [];
@@ -160,44 +159,29 @@ if (document.body.dataset.page === 'chat') {
     if (audioQueue.length > 40) audioQueue.splice(0, audioQueue.length - 40);
   }
 
-  function sanitizePose(pose) {
-    return sanitizeAgentFacePose(pose, knownChannels);
-  }
-
-  function setAgentPose(pose) {
-    agentPose = sanitizePose(pose);
-  }
-
   function applyAgentEvent(event) {
     if (!event || typeof event !== 'object') return;
-    if (event.type === 'avatar_pose' && event.pose) {
-      generationState = 'idle';
-      setAgentPose(event.pose);
-      return;
-    }
-    if (event.type === 'avatar_emotion' && typeof event.emotion === 'string') {
-      generationState = 'idle';
-      const emotion = event.emotion.toLowerCase();
-      setAgentPose(FACE_STATE_POSES[emotion] || FACE_STATE_POSES.neutral);
+    if (event.type === 'avatar_expression') {
+      agentExpression = resolveAvatarExpression(event.mode);
       return;
     }
     if (event.type === 'status') {
-      if (generationState === 'idle' || generationState === 'error') agentPose = {};
+      if (generationState === 'idle' || generationState === 'error') agentExpression = 'neutral';
       if (event.phase === 'generating') generationState = 'generating';
       else if (['preparing', 'deep_inspection'].includes(event.phase)) generationState = 'thinking';
       return;
     }
     if (event.type === 'thinking') {
       generationState = 'thinking';
-      agentPose = {};
+      agentExpression = 'neutral';
     } else if (event.type === 'delta') {
-      if (generationState === 'idle' || generationState === 'error') agentPose = {};
+      if (generationState === 'idle' || generationState === 'error') agentExpression = 'neutral';
       generationState = 'generating';
     } else if (event.type === 'complete') {
       generationState = 'idle';
     } else if (event.type === 'error') {
       generationState = 'error';
-      agentPose = {};
+      agentExpression = 'neutral';
     }
   }
 
@@ -218,6 +202,7 @@ if (document.body.dataset.page === 'chat') {
     if (!renderer || timestamp - lastFaceVerification < 500) return;
     lastFaceVerification = timestamp;
     const faceState = resolveAvatarFaceState(generationState, speechState);
+    const previewStage = resolveAvatarPreviewStage(generationState, speechState, agentExpression);
     const poseCheck = inspectAvatarFacePose(pose, knownChannels);
     const renderCheck = renderer.getPoseDiagnostics();
     const hasVoiceMorph = knownChannels.has('jawopen') || knownChannels.has('mouthfunnel');
@@ -253,12 +238,14 @@ if (document.body.dataset.page === 'chat') {
     };
     dock.dataset.faceState = faceState;
     dock.dataset.faceHealth = health;
+    dock.dataset.expressionMode = agentExpression;
+    dock.dataset.previewMode = previewStage.id;
     dock.setAttribute('aria-label', 'Avatar facial · ' + (faceLabels[faceState] || faceState) +
       ' · ' + (healthLabels[health] || health));
     dock.title = 'Estado facial: ' + (faceLabels[faceState] || faceState) +
       ' · ' + (healthLabels[health] || health);
     const signature = [
-      faceState, health, renderCheck.morphMeshCount,
+      faceState, agentExpression, previewStage.id, health, renderCheck.morphMeshCount,
       renderCheck.morphChannelCount, renderCheck.invalidPoseTargetCount,
       renderCheck.nonFiniteInfluenceCount, renderCheck.outOfRangeInfluenceCount,
       renderCheck.poseLagCount
@@ -269,6 +256,8 @@ if (document.body.dataset.page === 'chat') {
         state: faceState,
         generation: generationState,
         speech: speechState,
+        expression: agentExpression,
+        previewMode: previewStage.id,
         health,
         loaded: renderCheck.loaded,
         morphMeshes: renderCheck.morphMeshCount,
@@ -334,10 +323,8 @@ if (document.body.dataset.page === 'chat') {
         try {
           const payload = JSON.parse(init.body);
           const canControl = settings.enabled === true && settings.aiControl === true &&
-            visible === true && poseChannels.length > 0;
+            visible === true;
           payload.avatar_control = canControl;
-          if (canControl) payload.avatar_channels = poseChannels.slice(0, 128);
-          else delete payload.avatar_channels;
           requestInit = { ...init, body: JSON.stringify(payload) };
         } catch (error) {
           console.debug('Avatar control request metadata was not attached:', error);
@@ -390,11 +377,16 @@ if (document.body.dataset.page === 'chat') {
         cursorEnabled: hasPointerMoved && !pointerOverControls,
         sensitivity: settings.gazeSensitivity
       });
-      const level = settings.voiceSync ? readAudioLevel(timestamp) : 0;
+      const previewStage = resolveAvatarPreviewStage(generationState, speechState, agentExpression);
+      const composedSpeechState = speechState === 'draining' && previewStage.speechState === 'speaking'
+        ? 'draining'
+        : previewStage.speechState;
+      const level = settings.voiceSync && ['speaking', 'draining'].includes(composedSpeechState)
+        ? readAudioLevel(timestamp) : 0;
       const pose = composeAvatarFacePose({
-        generationState,
-        speechState,
-        agentPose,
+        generationState: previewStage.generationState,
+        speechState: composedSpeechState,
+        agentPose: FACE_STATE_POSES[previewStage.expression] || FACE_STATE_POSES.neutral,
         audioLevel: level,
         voiceSync: settings.voiceSync,
         mouthGain: settings.mouthGain,
@@ -472,7 +464,6 @@ if (document.body.dataset.page === 'chat') {
       renderer.onStatus = message => console.debug(message);
       const loaded = await renderer.load(blob);
       knownChannels = new Set(renderer.availableMorphChannels);
-      poseChannels = [...knownChannels].filter(name => /^[a-z][a-z0-9]{0,63}$/.test(name));
       updateSize();
       renderer.setZoom(settings.scale);
       integrateLiveSpeech();

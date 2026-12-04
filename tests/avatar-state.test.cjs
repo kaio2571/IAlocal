@@ -13,6 +13,9 @@ async function main() {
     resolveAvatarGazeTarget,
     resolveAvatarDockPosition,
     AVATAR_PREVIEW_STAGES,
+    AVATAR_EXPRESSION_MODES,
+    resolveAvatarExpression,
+    resolveAvatarPreviewStage,
     FACE_STATE_POSES
   } = await import("../assets/avatar/avatar-state.mjs");
 
@@ -44,6 +47,24 @@ async function main() {
   assert.equal(resolveAvatarFaceState("idle", "speaking"), "speaking");
   assert.equal(resolveAvatarFaceState("generating", "error"), "error");
   assert.equal(resolveAvatarFaceState("idle", "idle"), "idle");
+
+  assert.deepEqual(AVATAR_EXPRESSION_MODES, ["neutral", "joy", "curiosity", "surprise", "sadness", "anger"]);
+  for (const mode of AVATAR_EXPRESSION_MODES) {
+    assert.ok(FACE_STATE_POSES[mode], "every Agent expression must resolve to an existing preset: " + mode);
+  }
+  assert.equal(resolveAvatarExpression("JOY"), "joy");
+  assert.equal(resolveAvatarExpression("curiosity"), "curiosity");
+  for (const invalid of ["mouthSmileLeft", "thinking", "generating", "joy_speaking", null, {}]) {
+    assert.equal(resolveAvatarExpression(invalid), "neutral", "unapproved expression must fail closed");
+  }
+
+  assert.equal(resolveAvatarPreviewStage("idle", "idle", "joy").id, "joy");
+  assert.equal(resolveAvatarPreviewStage("idle", "speaking", "joy").id, "joy_speaking");
+  assert.equal(resolveAvatarPreviewStage("idle", "draining", "surprise").id, "surprise_speaking");
+  assert.equal(resolveAvatarPreviewStage("thinking", "preparing", "sadness").id, "thinking_preparing");
+  assert.equal(resolveAvatarPreviewStage("generating", "speaking", "anger").id, "generating_speaking");
+  assert.equal(resolveAvatarPreviewStage("error", "idle", "joy").id, "error");
+  assert.equal(resolveAvatarPreviewStage("idle", "error", "joy").id, "error");
 
   const previewIds = AVATAR_PREVIEW_STAGES.map(stage => stage.id);
   assert.equal(previewIds.length, 20, "all face and speech preview stages must be declared");
