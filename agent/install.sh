@@ -16,7 +16,8 @@ case "$SERVICE_DIR" in
   *) printf '[ERRO] O diretório de unidades systemd precisa ser absoluto.\n' >&2; exit 1 ;;
 esac
 case "$SERVICE_DIR" in
-  *'"'*|*\\*|*
+  *'"'*|*\\*) printf '[ERRO] O diretório de unidades systemd contém caracteres não suportados.\n' >&2; exit 1 ;;
+esac
 OLLAMA_USER_SERVICE="$SERVICE_DIR/ollama.service"
 AGENT_FILE="$APP_DIR/ialocal_agent.py"
 
