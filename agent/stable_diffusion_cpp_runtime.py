@@ -219,9 +219,13 @@ class StableDiffusionCppRuntimeManager:
             "vulkaninfo", ["--summary"], timeout=8.0
         )
         device_names = [
-            name.strip()[:240]
-            for name in re.findall(r"deviceName\\s*=\\s*(.+)", vulkaninfo_summary)
-            if not re.search(r"llvmpipe|lavapipe|swiftshader|software rasterizer", name, re.I)
+            line.split("=", 1)[1].strip()[:240]
+            for line in vulkaninfo_summary.splitlines()
+            if line.strip().startswith("deviceName") and "=" in line
+            and not re.search(
+                r"llvmpipe|lavapipe|swiftshader|software rasterizer",
+                line.split("=", 1)[1], re.I,
+            )
         ]
         checks.append((
             "vulkan-gpu",
@@ -346,7 +350,10 @@ class StableDiffusionCppRuntimeManager:
                 continue
             recipe_id = recipe.get("id")
             slots = recipe.get("slots")
-            if not isinstance(recipe_id, str) or recipe_id not in allowed_recipes or not isinstance(slots, list):
+            if (
+                not isinstance(recipe_id, str) or recipe_id not in allowed_recipes
+                or not isinstance(slots, list) or recipe.get("required_any")
+            ):
                 continue
             required = [slot for slot in slots if isinstance(slot, dict) and slot.get("required") is True]
             model_slot = next((slot for slot in required if slot.get("id") == "model"), None)
