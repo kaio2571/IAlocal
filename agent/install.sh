@@ -17,6 +17,50 @@ AGENT_FILE="$APP_DIR/ialocal_agent.py"
 
 log() { printf '\n[IAlocal] %s\n' "$*"; }
 fail() { printf '\n[ERRO] %s\n' "$*" >&2; exit 1; }
+
+# Resolve a branch without depending on the unauthenticated GitHub REST API.
+# Git transport is attempted first; REST API is retained as a fallback for tags
+# or systems where git is unavailable. A commit SHA can be pinned directly.
+resolve_source_sha() {
+  local source_ref="$1"
+  local expected_ref git_output api_file api_status api_message
+
+  SOURCE_SHA=""
+  if [[ "$source_ref" =~ ^[0-9a-f]{40}$ ]]; then
+    SOURCE_SHA="$source_ref"
+    return 0
+  fi
+
+  expected_ref="refs/heads/$source_ref"
+  if command -v git >/dev/null 2>&1; then
+    git_output="$(GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.version=HTTP/1.1 \
+      ls-remote --exit-code "https://github.com/kaio2571/IAlocal.git" "$expected_ref" 2>/dev/null || true)"
+    SOURCE_SHA="$(printf '%s\n' "$git_output" | awk -v expected="$expected_ref" \
+      '$2 == expected && $1 ~ /^[0-9a-f]{40}$/ { print $1; exit }')"
+    if [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+      return 0
+    fi
+  fi
+
+  api_file="$(mktemp)" || return 1
+  api_status="$(curl --silent --show-error --location --proto '=https' --tlsv1.2 --get \
+    --data-urlencode "sha=$source_ref" --data-urlencode "per_page=1" \
+    -H 'Accept: application/vnd.github+json' \
+    -H 'X-GitHub-Api-Version: 2022-11-28' \
+    -H 'User-Agent: IAlocal-Installer/0.27.0' \
+    --output "$api_file" --write-out '%{http_code}' "$REPO_API/commits" 2>/dev/null || true)"
+  if [[ "$api_status" == "200" ]]; then
+    SOURCE_SHA="$(python3 -c 'import json,re,sys; data=json.load(open(sys.argv[1],encoding="utf-8")); sha=data[0].get("sha","") if isinstance(data,list) and data else ""; print(sha) if re.fullmatch(r"[0-9a-f]{40}",sha) else sys.exit(1)' "$api_file" 2>/dev/null || true)"
+  elif [[ "$api_status" == "403" ]]; then
+    api_message="$(python3 -c 'import json,sys; data=json.load(open(sys.argv[1],encoding="utf-8")); print(str(data.get("message",""))[:180] if isinstance(data,dict) else "")' "$api_file" 2>/dev/null || true)"
+    printf '[IAlocal] GitHub REST API respondeu HTTP 403: %s\n' "$api_message" >&2
+  else
+    printf '[IAlocal] Não foi possível consultar a API GitHub (HTTP %s).\n' "$api_status" >&2
+  fi
+  rm -f "$api_file"
+
+  [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+}
 EXPECTED_AGENT_VERSION="0.27.0"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
@@ -63,9 +107,7 @@ command -v curl >/dev/null 2>&1 || fail "curl não foi encontrado."
 command -v systemctl >/dev/null 2>&1 || fail "systemd não foi encontrado."
 systemctl --user show-environment >/dev/null 2>&1 || fail "O gerenciador systemd do usuário não está disponível nesta sessão."
 [[ "$AGENT_SOURCE_REF" =~ ^[A-Za-z0-9._/-]+$ && "$AGENT_SOURCE_REF" != *..* && "$AGENT_SOURCE_REF" != /* ]] || fail "IALOCAL_AGENT_SOURCE_REF inválida."
-SOURCE_COMMITS="$(curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --get \
-  --data-urlencode "sha=$AGENT_SOURCE_REF" --data-urlencode "per_page=1" "$REPO_API/commits")" || fail "Não foi possível fixar a revisão do repositório."
-SOURCE_SHA="$(printf '%s' "$SOURCE_COMMITS" | python3 -c 'import json,re,sys; data=json.load(sys.stdin); sha=data[0].get("sha","") if isinstance(data,list) and data else ""; print(sha) if re.fullmatch(r"[0-9a-f]{40}",sha) else sys.exit(1)')" || fail "O GitHub não retornou um commit SHA válido."
+resolve_source_sha "$AGENT_SOURCE_REF" || fail "Não foi possível fixar a revisão do repositório. Verifique o acesso HTTPS a github.com ou aguarde a liberação do limite da API GitHub."
 REPO_RAW="https://raw.githubusercontent.com/kaio2571/IAlocal/$SOURCE_SHA/agent"
 log "Revisão do Agent fixada: $SOURCE_SHA"
 
