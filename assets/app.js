@@ -4714,7 +4714,9 @@ if(!items.length&&!append){const empty=document.createElement("div");empty.class
 for(const item of items){
 const brand=String(item.provider_brand||"").toLowerCase(),req=item.requirements||{};
 const ram=Number(item.ram_min_gb)||0,vram=Number(item.vram_min_gb)||Number(item.gpu_min_vram_gb)||0;
-const fit=compatibility&&hardwareProfile&&hardwareProfile.detected&&ram>0?compatibility.evaluateModelFit({ramGb:ram,vramGb:vram,cpuFallback:req.cpu_fallback===true,minCpuThreads:Number(item.cpu_min_cores)||undefined,backendUnverified:req.backend_unverified===true},hardwareProfile):{fit:"unknown",label:"Não verificado",reason:ram>0?"Requisitos estimados disponíveis; conecte o IAlocal Agent para comparar com o hardware deste computador.":"O catálogo ainda não conseguiu estimar os requisitos de memória deste registro."};
+const fitRequirements={ramGb:ram,vramGb:vram,cpuFallback:req.cpu_fallback===true,minCpuThreads:Number(item.cpu_min_cores)||undefined,backendUnverified:req.backend_unverified===true,amdBackendUnverified:req.amd_backend_unverified===true};
+const fit=compatibility&&hardwareProfile&&hardwareProfile.detected&&ram>0?compatibility.evaluateModelFit(fitRequirements,hardwareProfile):{fit:"unknown",label:"Não verificado",reason:ram>0?"Requisitos estimados disponíveis; conecte o IAlocal Agent para comparar com o hardware deste computador.":"O catálogo ainda não conseguiu estimar os requisitos de memória deste registro.",executionMode:"unknown"};
+const guidance=getModelCompatibilityGuidance(fit,fitRequirements,item.requirement_confidence||"unknown");
 const card=document.createElement("article");card.className="model-store-card model-store-card-horizontal fit-"+fit.fit+(brand&&/^[a-z0-9-]+$/.test(brand)?" brand-"+brand:"");
 const top=document.createElement("div");top.className="model-store-card-top";
 const identity=document.createElement("div");identity.className="model-store-horizontal-identity";
@@ -4725,13 +4727,13 @@ const family=document.createElement("span");family.className="model-store-family
 const tags=document.createElement("div");tags.className="model-store-card-tags";[item.task,item.source_name||item.source_id].filter(Boolean).forEach(v=>{const t=document.createElement("span");t.textContent=v;tags.append(t);});
 wrap.append(title,family,tags);identity.append(mark,wrap);
 const source=document.createElement("span");source.className="model-store-source-chip";source.textContent=item.source_name||item.source_id||"";
-const fitBadge=document.createElement("span");fitBadge.className="model-store-fit";fitBadge.textContent=fit.label;fitBadge.title=fit.reason||"";
+const fitBadge=document.createElement("span");fitBadge.className="model-store-fit";fitBadge.textContent=guidance.statusLabel;fitBadge.title=guidance.reason||"";
 top.append(identity,source,fitBadge);
 const specs=document.createElement("div");specs.className="model-store-card-specs";
 const spec=(label,value)=>{const box=document.createElement("div");box.className="model-store-card-spec";const l=document.createElement("span"),v=document.createElement("strong");l.textContent=label;v.textContent=value;box.append(l,v);return box;};
 specs.append(spec("RAM necessária",formatGb(ram,item.requirement_confidence==="estimated")),spec("GPU / VRAM necessária",formatGb(vram,item.requirement_confidence==="estimated")));
-const mode=document.createElement("span");mode.className="model-store-card-mode";mode.textContent="Processamento: "+(req.cpu_fallback===true?"CPU / GPU possível":vram>0?"GPU estimada":"Não determinado");specs.append(mode);
-const fitBox=document.createElement("div");fitBox.className="model-store-card-compatibility";const badge=document.createElement("span");badge.className="model-store-card-status";badge.textContent=fit.fit==="green"?"✓ Compatível":fit.fit==="yellow"?"⚠ Limitado":fit.fit==="red"?"× Incompatível":"● Não verificado";const why=document.createElement("p");why.textContent=fit.reason;fitBox.append(badge,why);
+const mode=document.createElement("span");mode.className="model-store-card-mode";mode.textContent="Processamento: "+guidance.processingLabel;specs.append(mode);
+const fitBox=document.createElement("div");fitBox.className="model-store-card-compatibility";const why=document.createElement("p");why.className="model-store-card-guidance-reason";why.textContent=guidance.reason;fitBox.append(why);appendModelGuidanceMeta(fitBox,guidance,getModelRuntimeGuidance("universal",item));
 const actions=document.createElement("div");actions.className="model-store-card-actions";
 const download=document.createElement("a");download.className="model-store-install";download.textContent="Baixar modelo";download.target="_blank";download.rel="noopener noreferrer";
 try{const url=new URL(item.direct_download_url||"");if(url.protocol==="https:"&&url.hostname==="huggingface.co"&&url.pathname.includes("/resolve/"))download.href=url.href;else throw Error();}catch{download.removeAttribute("href");download.setAttribute("aria-disabled","true");download.title="Download direto indisponível para este registro.";}
