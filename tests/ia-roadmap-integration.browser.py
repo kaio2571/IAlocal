@@ -140,14 +140,32 @@ def main() -> int:
                 "state": "running", "reason": ""
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "GET" and url.path == "/v1/images/runtime":
+        elif method == "GET" and url.path == "/v1/images/sd-cpp/runtime":
             payload = {
-                "backend": "ComfyUI", "available": True, "managed": True,
-                "service_active": True, "autostart_enabled": True,
-                "installation_found": True, "installation_name": "ComfyUI",
-                "python_ready": True, "torch_version": "fixture",
-                "supports_extra_model_paths": True, "can_start": True,
-                "state": "running", "reason": ""
+                "backend": "stable-diffusion.cpp", "available": True,
+                "managed": True, "service_active": True, "autostart_enabled": True,
+                "build_active": False, "build_status": "built", "build_error": "",
+                "binary_ready": True, "vulkan_devices": [{"name": "Vulkan0", "description": "AMD RADV NAVI10"}],
+                "vulkan_device": {"name": "Vulkan0", "description": "AMD RADV NAVI10"},
+                "model_ready": True, "can_build": False, "can_start": True,
+                "missing_dependencies": [], "prerequisite_checks": [],
+                "arch_package_command": "", "state": "running", "reason": "",
+                "version": "fixture"
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/images/sd-cpp/models":
+            payload = {
+                "backend": "stable-diffusion.cpp",
+                "recipes": [{
+                    "id": "sd1-checkpoint", "name": "Stable Diffusion 1.x",
+                    "slots": [{"id": "model", "required": True}, {"id": "vae", "required": False}]
+                }],
+                "files": [{
+                    "id": "checkpoints/sd15.safetensors",
+                    "name": "sd15.safetensors",
+                    "category": "checkpoints"
+                }],
+                "choices": []
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/images/status":
@@ -161,11 +179,25 @@ def main() -> int:
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "POST" and url.path == "/v1/images/generate":
             body = request.post_data_json
-            assert body["prompt"] == "A quiet mountain lake"
-            assert body["checkpoint"] == "sd15.safetensors", body
-            assert body["model_type"] == "checkpoint", body
-            payload = {"backend": "ComfyUI", "prompt_id": "a" * 32, "status": "queued", "seed": 42}
+            if body.get("backend") == "stable-diffusion.cpp":
+                assert body["prompt"] == "A quiet mountain lake via Vulkan"
+                assert body["model"]["recipe"] == "sd1-checkpoint"
+                assert body["model"]["models"]["model"] == "checkpoints/sd15.safetensors"
+                assert body["width"] == 512 and body["height"] == 512
+                payload = {"backend": "stable-diffusion.cpp", "prompt_id": "sdcpp_job_19ab_00000001", "status": "queued", "seed": 0}
+            else:
+                assert body["prompt"] == "A quiet mountain lake"
+                assert body["checkpoint"] == "sd15.safetensors", body
+                assert body["model_type"] == "checkpoint", body
+                payload = {"backend": "ComfyUI", "prompt_id": "a" * 32, "status": "queued", "seed": 42}
             route.fulfill(status=202, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/images/history/sdcpp_job_19ab_00000001":
+            payload = {
+                "prompt_id": "sdcpp_job_19ab_00000001",
+                "status": "completed",
+                "images": [{"filename": "sdcpp_job_19ab_00000001_0.png", "subfolder": "sdcpp", "type": "output"}],
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/images/history/" + "a" * 32:
             payload = {
                 "prompt_id": "a" * 32,
@@ -289,12 +321,18 @@ def main() -> int:
             response = page.goto(f"{origin}/pages/image-studio.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Image Studio page failed to load"
             page.locator("#imageBackendStatus").wait_for(state="visible")
-            assert "ComfyUI conectado" in page.locator("#imageBackendStatus").inner_text()
+            assert "Modelos locais disponíveis" in page.locator("#imageBackendStatus").inner_text()
             runtime_panel = page.locator("#imageRuntimeManagerStatus")
             assert runtime_panel.is_visible()
             assert "inicialização no login habilitada" in runtime_panel.inner_text()
             assert page.locator("#imageRuntimeRestart").is_visible()
             assert page.locator("#imageRuntimeStop").is_visible()
+            sd_cpp_panel = page.locator("#sdCppRuntimeStatus")
+            assert sd_cpp_panel.is_visible()
+            assert "stable-diffusion.cpp ativo" in sd_cpp_panel.inner_text()
+            assert page.locator("#sdCppRestart").is_visible()
+            assert page.locator("#sdCppStop").is_visible()
+            assert page.locator("#imageCheckpoint option[value^='sdcpp|']").count() == 1
             assert not page.locator("#imageGenerate").is_disabled()
             studio_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.locator("#imagePrompt").fill("A quiet mountain lake")
@@ -308,6 +346,18 @@ def main() -> int:
             assert any(item["path"] == "/v1/images/generate" for item in calls)
             assert any(item["path"] == "/v1/images/history/" + "a" * 32 for item in calls)
             assert any(item["path"] == "/v1/images/view" for item in calls)
+
+            stable_choice = page.locator("#imageCheckpoint option[value^='sdcpp|']").first.get_attribute("value")
+            assert stable_choice
+            page.locator("#imageCheckpoint").select_option(stable_choice)
+            page.locator("#imagePrompt").fill("A quiet mountain lake via Vulkan")
+            page.locator("#imageGenerate").click()
+            page.wait_for_function(
+                "() => document.querySelector('#imageJobStatus')?.textContent.includes('stable-diffusion.cpp · Vulkan')",
+                timeout=12000,
+            )
+            assert any(item["path"] == "/v1/images/history/sdcpp_job_19ab_00000001" for item in calls)
+            assert any(item["path"] == "/v1/images/sd-cpp/runtime" for item in calls)
             page.screenshot(path=str(ROOT / "artifacts" / "image-studio-completed.png"), full_page=True, animations="disabled")
 
             # Exercise the avatar's actual Settings page, empty-state recovery and local preference persistence.
@@ -473,8 +523,9 @@ def main() -> int:
                 "browser": "Chromium",
                 "agents_viewports": VIEWPORTS,
                 "image_studio_viewports": VIEWPORTS,
-                "image_studio_backend": "mocked local Agent HTTP contract",
+                "image_studio_backend": "mocked ComfyUI and stable-diffusion.cpp Vulkan Agent contracts",
                 "generation_flow": "PASS",
+                "generation_backends": ["ComfyUI", "stable-diffusion.cpp/Vulkan"],
                 "calls": calls,
                 "page_errors": errors,
             }
