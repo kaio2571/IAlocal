@@ -166,7 +166,7 @@ if (document.body.dataset.page === 'chat') {
   }
 
   function closeImmersive(options = {}) {
-    if (!visible && overlay?.hidden !== false) return false;
+    if (!visible && overlay?.hidden !== false && !messagesPlaceholder && !composerPlaceholder) return false;
     visible = false;
     if (renderer) renderer.setVisible(false);
     if (tickHandle) {
@@ -508,12 +508,6 @@ if (document.body.dataset.page === 'chat') {
   window.addEventListener('resize', () => {
     if (visible) renderer?.resize();
   }, { passive: true });
-  window.addEventListener('scroll', () => {
-    
-  }, { passive: true, capture: true });
-  window.addEventListener('ialocal-avatar-pose', event => {
-    if (event.detail && event.detail.pose) setAgentPose(event.detail.pose);
-  });
   window.addEventListener('ialocal-speech-state', event => {
     if (event.detail && typeof event.detail.type === 'string') setSpeechState(event.detail.type);
   });
