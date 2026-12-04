@@ -37,9 +37,9 @@ FILE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/ -]{0,240}$")
 FILENAME_RE = re.compile(r"^sdcpp_job_[A-Fa-f0-9]+_[A-Fa-f0-9]{8}_[0-9]{1,2}\.png$")
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_JSON_BYTES = 32 * 1024 * 1024
-BUILD_PARALLELISM = 3
-BUILD_MEMORY_HIGH = "9G"
-BUILD_MEMORY_MAX = "11G"
+BUILD_PARALLELISM = 2
+BUILD_MEMORY_HIGH = "8G"
+BUILD_MEMORY_MAX = "10G"
 
 
 def _systemd_quote(value: str) -> str:
@@ -204,14 +204,10 @@ class StableDiffusionCppRuntimeManager:
         checks.append(("vulkan-headers", vulkan_header, "vulkan/vulkan.h"))
         checks.append(("vulkan-loader", vulkan_loader, "libvulkan"))
         missing = [name for name, ok, _ in checks if not ok]
-        vulkaninfo_ok, vulkaninfo_summary = self._check_command("vulkaninfo", ["--summary"], timeout=8.0)
-        device_names = re.findall(r"deviceName\s*=\s*(.+)", vulkaninfo_summary)
         return {
             "ready": not missing,
             "checks": [{"name": name, "ok": ok, "detail": detail} for name, ok, detail in checks],
             "missing": missing,
-            "vulkaninfo_available": vulkaninfo_ok,
-            "vulkan_devices": [name.strip() for name in device_names[:8]],
             "arch_package_command": (
                 "sudo pacman -S --needed base-devel git cmake pkgconf "
                 "vulkan-headers vulkan-icd-loader shaderc spirv-headers spirv-tools vulkan-tools"
@@ -393,6 +389,7 @@ class StableDiffusionCppRuntimeManager:
             "ExecStart=" + exec_start,
             "Restart=on-failure",
             "RestartSec=8",
+            "TimeoutStartSec=infinity",
             "TimeoutStopSec=30",
             "KillSignal=SIGINT",
             "SuccessExitStatus=SIGINT",
@@ -420,6 +417,9 @@ class StableDiffusionCppRuntimeManager:
         self._write_unit_file(self.unit_path, content)
 
     def _write_unit_file(self, path: Path, content: str) -> None:
+        self._validate_service_dir()
+        if path.parent != self.service_dir or path.is_symlink():
+            raise RuntimeError("sd_cpp_service_unit_path_unsafe")
         fd, temporary = tempfile.mkstemp(prefix=".ialocal-sd-cpp-", dir=str(self.service_dir), text=True)
         try:
             os.fchmod(fd, 0o600)
@@ -462,15 +462,15 @@ class StableDiffusionCppRuntimeManager:
         unit_conflict = self._unit_conflict(self.unit_path, UNIT_MARKER)
         build_unit_owned = self._unit_owned(self.build_unit_path, BUILD_UNIT_MARKER)
         build_unit_conflict = self._unit_conflict(self.build_unit_path, BUILD_UNIT_MARKER)
-        build_active = False
+        build_active = state.get("status") == "building"
         build_result = ""
         service_active = False
         service_enabled = False
         if systemd:
             if build_unit_owned:
-                active = self._systemctl("is-active", "--quiet", BUILD_UNIT_NAME)
+                active_state = self._systemctl("show", BUILD_UNIT_NAME, "--property=ActiveState", "--value")
                 show = self._systemctl("show", BUILD_UNIT_NAME, "--property=Result", "--value")
-                build_active = active.returncode == 0
+                build_active = build_active or (active_state.stdout or "").strip() in {"activating", "active", "reloading"}
                 build_result = (show.stdout or "").strip()
             if unit_owned:
                 service_active = self._systemctl("is-active", "--quiet", UNIT_NAME).returncode == 0
@@ -478,7 +478,7 @@ class StableDiffusionCppRuntimeManager:
         binary_ready = self.binary_path.is_file() and os.access(self.binary_path, os.X_OK)
         devices = self._list_devices() if binary_ready else []
         vulkan_device = next((item for item in devices if item["name"].lower().startswith("vulkan")), None)
-        can_build = prerequisites["ready"] and not build_unit_conflict and not (build_active)
+        can_build = prerequisites["ready"] and systemd and not build_unit_conflict and not build_active
         can_start = binary_ready and vulkan_device is not None and systemd and not unit_conflict
         if server:
             runtime_state = "running" if service_active else "running_external"
@@ -566,6 +566,7 @@ class StableDiffusionCppRuntimeManager:
             "",
             "[Service]",
             "Type=oneshot",
+            "TimeoutStartSec=infinity",
             "WorkingDirectory=" + _systemd_quote(str(self.executor_root)),
             "ExecStart=" + " ".join(_systemd_quote(value) for value in arguments),
             "Environment=HOME=" + _systemd_quote(str(self.home)),
@@ -585,7 +586,9 @@ class StableDiffusionCppRuntimeManager:
             "StandardOutput=journal",
             "StandardError=journal",
             "SyslogIdentifier=ialocal-sd-cpp-build",
-            "ReadWritePaths=" + _systemd_quote(str(self.executor_root)),
+            "ReadWritePaths=" + " ".join(_systemd_quote(str(path)) for path in (
+                self.executor_root, self.ai_root / "Logs", self.state_path.parent
+            )),
             "",
         ])
         self._write_unit_file(self.build_unit_path, content)
@@ -595,7 +598,7 @@ class StableDiffusionCppRuntimeManager:
         enable = self._systemctl("enable", BUILD_UNIT_NAME)
         if enable.returncode != 0:
             raise RuntimeError("sd_cpp_build_enable_failed")
-        start = self._systemctl("start", BUILD_UNIT_NAME, timeout=12.0)
+        start = self._systemctl("--no-block", "start", BUILD_UNIT_NAME, timeout=8.0)
         if start.returncode != 0:
             raise RuntimeError("sd_cpp_build_start_failed")
         return self.status()
