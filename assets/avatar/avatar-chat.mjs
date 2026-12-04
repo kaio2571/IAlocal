@@ -202,6 +202,7 @@ if (document.body.dataset.page === 'chat') {
     if (!renderer || timestamp - lastFaceVerification < 500) return;
     lastFaceVerification = timestamp;
     const faceState = resolveAvatarFaceState(generationState, speechState);
+    const previewStage = resolveAvatarPreviewStage(generationState, speechState, agentExpression);
     const poseCheck = inspectAvatarFacePose(pose, knownChannels);
     const renderCheck = renderer.getPoseDiagnostics();
     const hasVoiceMorph = knownChannels.has('jawopen') || knownChannels.has('mouthfunnel');
@@ -237,12 +238,14 @@ if (document.body.dataset.page === 'chat') {
     };
     dock.dataset.faceState = faceState;
     dock.dataset.faceHealth = health;
+    dock.dataset.expressionMode = agentExpression;
+    dock.dataset.previewMode = previewStage.id;
     dock.setAttribute('aria-label', 'Avatar facial · ' + (faceLabels[faceState] || faceState) +
       ' · ' + (healthLabels[health] || health));
     dock.title = 'Estado facial: ' + (faceLabels[faceState] || faceState) +
       ' · ' + (healthLabels[health] || health);
     const signature = [
-      faceState, health, renderCheck.morphMeshCount,
+      faceState, agentExpression, previewStage.id, health, renderCheck.morphMeshCount,
       renderCheck.morphChannelCount, renderCheck.invalidPoseTargetCount,
       renderCheck.nonFiniteInfluenceCount, renderCheck.outOfRangeInfluenceCount,
       renderCheck.poseLagCount
@@ -253,6 +256,8 @@ if (document.body.dataset.page === 'chat') {
         state: faceState,
         generation: generationState,
         speech: speechState,
+        expression: agentExpression,
+        previewMode: previewStage.id,
         health,
         loaded: renderCheck.loaded,
         morphMeshes: renderCheck.morphMeshCount,
@@ -320,7 +325,6 @@ if (document.body.dataset.page === 'chat') {
           const canControl = settings.enabled === true && settings.aiControl === true &&
             visible === true;
           payload.avatar_control = canControl;
-          delete payload.avatar_channels;
           requestInit = { ...init, body: JSON.stringify(payload) };
         } catch (error) {
           console.debug('Avatar control request metadata was not attached:', error);
