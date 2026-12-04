@@ -63,7 +63,7 @@ assert.match(app, /window\.IAlocalAvatar\?\.open/);
 assert.match(app, /window\.addEventListener\("ialocal-avatar-availability"/);
 assert.match(app, /const latestMessageIndex=state\.messages\.length-1/);
 assert.match(app, /const isLatestAssistantResponse=messageIndex===latestMessageIndex/);
-assert.match(app, /if\(isLatestAssistantResponse\)header\.appendChild\(createAvatarConversationAction\)/);
+assert.match(app, /if\s*\(isLatestAssistantResponse\)\s*header\.appendChild\(createAvatarConversationAction\)/);
 assert.doesNotMatch(app, /article\.appendChild\(avatarAction\)/, "avatar actions must not be added to every assistant message");
 assert.match(app, /saveChatState\(state\);renderMessages\(\)/);
 assert.match(app, /activeConversation\.messages=currentState\.messages\.slice\(-40\)/);
