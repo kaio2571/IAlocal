@@ -2,7 +2,7 @@
 import { AvatarStore } from './avatar-store.mjs?v=0.3.1';
 import {
   AVATAR_PREVIEW_STAGES, FACE_STATE_POSES, composeAvatarFacePose,
-  inspectAvatarFacePose, resolveAvatarFaceState
+  inspectAvatarFacePose, resolveAvatarFaceState, resolveAvatarGazeTarget
 } from './avatar-state.mjs?v=0.3.0';
 
 const $ = id => document.getElementById(id);
@@ -29,7 +29,12 @@ let activePreviewStageId = 'idle';
 let previewSpeechActive = false;
 let previewAnimationFrame = 0;
 let previewStartedAt = 0;
-let previewGaze = { x: 0, y: 0 };
+let previewPointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
+let previewPointerMoved = false;
+let previewPointerOverControls = false;
+const PREVIEW_AUDIO_FRAME_DURATION_MS = 20;
+const PREVIEW_PROTECTED_POINTER_SELECTOR =
+  'input, textarea, select, button, a, [contenteditable="true"], .topbar, .page-head';
 const PREVIEW_AUDIO_LEVELS = Object.freeze([0.02, 0.12, 0.44, 0.72, 0.3, 0.08, 0.58, 0.9, 0.36, 0.04, 0.22, 0.66, 0.14, 0.02]);
 
 async function ensureAvatarModules() {
@@ -52,6 +57,7 @@ async function ensureRenderer() {
   await ensureAvatarModules();
   if (!renderer) {
     renderer = new AvatarRendererClass(canvas, { fpsLimit: settings.frameRate });
+    renderer.setZoom(settings.scale);
     renderer.onStatus = message => console.debug('Avatar preview:', message);
   }
   return renderer;
@@ -100,6 +106,21 @@ function updatePreviewStageReadout(stage) {
             : 'Prévia do estado facial com os Morph Targets do GLB realmente carregado.';
   }
 }
+function applyPreviewGaze(stage = getPreviewStage(), speechState = previewSpeechActive ? 'speaking' : stage.speechState) {
+  if (!renderer || !renderer.loaded) return;
+  const rect = canvas.getBoundingClientRect();
+  const gaze = resolveAvatarGazeTarget({
+    generationState: stage.generationState,
+    speechState,
+    pointer: previewPointer,
+    avatarRect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+    followCursor: settings.followCursor,
+    cursorEnabled: previewPointerMoved && !previewPointerOverControls,
+    sensitivity: settings.gazeSensitivity
+  });
+  renderer.setGaze(gaze.x, gaze.y, 1);
+}
+
 function renderPreviewStage(audioLevelOverride = null, fromSpeechAnimation = false) {
   if (!renderer || !renderer.loaded) return;
   const stage = getPreviewStage();
@@ -118,7 +139,7 @@ function renderPreviewStage(audioLevelOverride = null, fromSpeechAnimation = fal
     return;
   }
   renderer.setPose(pose);
-  renderer.setGaze(previewGaze.x, previewGaze.y, settings.gazeSensitivity);
+  applyPreviewGaze(stage, speechState);
   if (!fromSpeechAnimation) updatePreviewStageReadout(stage);
   const speechButton = $('avatarSpeechPreviewToggle');
   if (speechButton) {
@@ -143,7 +164,7 @@ function stopSpeechPreview(restoreStage = true) {
 function speechPreviewFrame(timestamp) {
   if (!previewSpeechActive || !renderer || !renderer.loaded) { previewAnimationFrame = 0; return; }
   const elapsed = Math.max(0, timestamp - previewStartedAt);
-  const index = Math.floor(elapsed / 85) % PREVIEW_AUDIO_LEVELS.length;
+  const index = Math.floor(elapsed / PREVIEW_AUDIO_FRAME_DURATION_MS) % PREVIEW_AUDIO_LEVELS.length;
   renderPreviewStage(PREVIEW_AUDIO_LEVELS[index], true);
   previewAnimationFrame = requestAnimationFrame(speechPreviewFrame);
 }
@@ -384,12 +405,24 @@ for (const [id, key] of rangeBindings) {
 
 buildPreviewButtons();
 
-canvas.addEventListener('pointermove', event => {
-  const bounds = canvas.getBoundingClientRect();
-  const x = ((event.clientX - bounds.left) / Math.max(1, bounds.width) - 0.5) * 2;
-  const y = (0.5 - (event.clientY - bounds.top) / Math.max(1, bounds.height)) * 2;
-  previewGaze = { x, y };
-  if (renderer) renderer.setGaze(x, y, settings.gazeSensitivity);
+window.addEventListener('pointermove', event => {
+  previewPointer = { x: event.clientX, y: event.clientY };
+  previewPointerMoved = true;
+  previewPointerOverControls = event.target instanceof Element &&
+    Boolean(event.target.closest(PREVIEW_PROTECTED_POINTER_SELECTOR));
+  if (renderer && renderer.loaded) applyPreviewGaze();
+}, { passive: true });
+document.addEventListener('focusin', event => {
+  if (event.target instanceof Element && event.target.closest(PREVIEW_PROTECTED_POINTER_SELECTOR)) {
+    previewPointerOverControls = true;
+    if (renderer && renderer.loaded) applyPreviewGaze();
+  }
+});
+document.addEventListener('focusout', event => {
+  if (event.target instanceof Element && event.target.closest(PREVIEW_PROTECTED_POINTER_SELECTOR)) {
+    previewPointerOverControls = false;
+    if (renderer && renderer.loaded) applyPreviewGaze();
+  }
 });
 
 (async function initialize() {
