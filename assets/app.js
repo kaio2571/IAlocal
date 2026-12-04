@@ -4299,6 +4299,9 @@ function getModelRuntimeGuidance(kind,item,state={},environment={}){
   if(item&&item.downloadDisabledReason)return item.downloadDisabledReason;
   if(status==="running")return "Download em andamento. Os pesos ainda não estão disponíveis para uso.";
   if(status==="preparing")return "Os pesos foram baixados; o runtime está sendo preparado e ainda não está pronto.";
+  if(status==="cancelled"||status==="interrupted")return "Download interrompido. Os arquivos parciais foram preservados; uma nova tentativa pode retomar os blocos pendentes.";
+  if(status==="failed")return "A última tentativa falhou. Os arquivos parciais permanecem separados e ainda não estão prontos para uso.";
+  if(status==="uninstalled")return "Modelo desinstalado; nenhuma cópia ativa foi confirmada.";
   if(status==="ready"||state&&state.ready)return "Runtime preparado, validado e ativo neste computador.";
   if(status==="downloaded_unprepared"||status==="downloaded"||status==="completed"){
     return kind==="tts"
