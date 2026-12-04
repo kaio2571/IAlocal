@@ -420,7 +420,7 @@
   }
 
   async function poll(promptId, backend) {
-    const maxAttempts = backend === "stable-diffusion.cpp" ? 900 : 180;
+    const maxAttempts = backend.startsWith("stable-diffusion.cpp") ? 900 : 180;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       await new Promise((resolve) => window.setTimeout(resolve, 2000));
       const result = await request("/v1/images/history/" + encodeURIComponent(promptId));
