@@ -400,7 +400,9 @@ if (document.body.dataset.page === 'chat') {
         mouthGain: settings.mouthGain,
         availableChannels: knownChannels
       });
-      renderer.setPose(pose);
+      const poseCheck = inspectAvatarFacePose(pose, knownChannels);
+      if (poseCheck.valid) renderer.setPose(pose);
+      else console.warn('Avatar pose rejected before render:', poseCheck);
       renderer.setGaze(gaze.x, gaze.y, 1);
       verifyFaceRuntime(timestamp, pose, level);
     };
@@ -469,12 +471,10 @@ if (document.body.dataset.page === 'chat') {
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.onStatus = message => console.debug(message);
       const loaded = await renderer.load(blob);
-      poseChannels = [...new Set(renderer.morphMeshes.flatMap(item =>
-        item.channels.map(channel => String(channel.name || '').toLowerCase().replace(/[^a-z0-9]/g, ''))
-      ))].filter(name => /^[a-z][a-z0-9]{0,63}$/.test(name)).slice(0, 128);
-      knownChannels = new Set(poseChannels);
+      knownChannels = new Set(renderer.availableMorphChannels);
+      poseChannels = [...knownChannels].filter(name => /^[a-z][a-z0-9]{0,63}$/.test(name));
       updateSize();
-      renderer.setZoom(1);
+      renderer.setZoom(settings.scale);
       integrateLiveSpeech();
       observeChatStream();
       const initiallyVisible = settings.enabled && manualVisibility !== false;

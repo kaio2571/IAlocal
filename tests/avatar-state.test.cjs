@@ -103,6 +103,13 @@ async function main() {
     followCursor: true, cursorEnabled: false
   }), { x: 0, y: 0, mode: "forward" },
   "controls focus must suppress cursor tracking");
+
+  assert.deepEqual(resolveAvatarGazeTarget({
+    generationState: "idle", speechState: "speaking",
+    pointer: { x: 500, y: 20 }, avatarRect: { left: 100, top: 100, width: 160, height: 180 },
+    followCursor: true, cursorEnabled: true
+  }), { x: 0, y: 0, mode: "attentive" },
+  "speech must keep the viewer gaze frontal even when the cursor moves");
   const safeDock = resolveAvatarDockPosition({
     viewportWidth: 800, viewportHeight: 600, width: 160, height: 180,
     bounds: { left: 200, top: 50, right: 790, bottom: 590 },
