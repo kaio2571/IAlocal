@@ -319,7 +319,7 @@ assert.equal(compatibility.evaluateModelFit(deepseekR1.requirements,insufficient
 assert.match(app, /function getModelCompatibilityGuidance\(/);
 assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-meta/);
 assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-runtime/);
-assert.match(app, /function createModelGuidanceBox\(/);
+assert.doesNotMatch(app, /function createModelGuidanceBox\(/, "model lists must not use the obsolete verbose guidance box");
 assert.doesNotMatch(app, /model-store-guidance-processing/,
   "processing mode must be shown once per model card, not duplicated in guidance metadata");
 const detailStart=app.indexOf("function setupModelDetail()");
