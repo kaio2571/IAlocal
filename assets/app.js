@@ -4242,6 +4242,78 @@ function makeModelCardNavigable(card,href,label){
   });
 }
 
+function getModelCompatibilityGuidance(result,requirements={},confidence="catalog_reference"){
+  const engine=window.IAlocalMediaCompatibility;
+  if(engine&&typeof engine.formatCompatibilityGuidance==="function"){
+    return engine.formatCompatibilityGuidance(result,requirements,confidence);
+  }
+  const fit=result&&result.fit||"unknown";
+  const labels={green:"Compatível · estimativa",yellow:"Limitado · estimativa",red:"Incompatível · estimativa",unknown:"Não verificado"};
+  return {
+    fit,statusLabel:labels[fit]||labels.unknown,
+    reason:String(result&&result.reason||"Não há evidência suficiente para avaliar este modelo."),
+    processingLabel:"Processamento não determinado",
+    confidenceLabel:"Evidência insuficiente para confirmar os requisitos",
+    pressure:""
+  };
+}
+function appendModelGuidanceMeta(container,guidance,runtimeMessage=""){
+  const meta=document.createElement("div");meta.className="model-store-guidance-meta";
+  const evidence=document.createElement("p");evidence.className="model-store-guidance-evidence";
+  evidence.textContent=guidance.confidenceLabel;
+  meta.append(evidence);
+  if(guidance.pressure){
+    const pressure=document.createElement("p");pressure.className="model-store-guidance-pressure";pressure.textContent=guidance.pressure;meta.append(pressure);
+  }
+  if(runtimeMessage){
+    const runtime=document.createElement("p");runtime.className="model-store-guidance-runtime";
+    runtime.textContent=runtimeMessage;meta.append(runtime);
+  }
+  container.append(meta);
+  return meta;
+}
+function createModelGuidanceBox(result,requirements={},confidence="catalog_reference",runtimeMessage=""){
+  const guidance=getModelCompatibilityGuidance(result,requirements,confidence);
+  const box=document.createElement("div");box.className="model-store-card-compatibility";
+  const badge=document.createElement("span");badge.className="model-store-card-status";
+  badge.textContent=guidance.statusLabel;
+  const reason=document.createElement("p");reason.className="model-store-card-guidance-reason";
+  reason.textContent=guidance.reason;
+  box.append(badge,reason);
+  appendModelGuidanceMeta(box,guidance,runtimeMessage);
+  return box;
+}
+function getModelRuntimeGuidance(kind,item,state={},environment={}){
+  const status=String(state&&state.status||"").toLowerCase();
+  if(kind==="ollama"){
+    if(!environment.checked)return "Verificando o Agent local e a disponibilidade do Ollama.";
+    if(!environment.agentAvailable)return "Não foi possível consultar o Agent local. A instalação permanece bloqueada até a conexão ser verificada.";
+    if(environment.installed)return "Instalado no Ollama e disponível para seleção no Chat.";
+    if(!environment.pullSupported)return "Agent desatualizado: atualize-o para habilitar instalações gerenciadas.";
+    if(!environment.ollamaOnline)return "O Ollama está offline. Inicie o runtime antes de baixar este modelo.";
+    return "Executor Ollama integrado. A instalação só é confirmada após o evento final de sucesso do runtime.";
+  }
+  if(kind==="universal"){
+    return "Download direto de um arquivo individual. Não garante o snapshot completo, a instalação ou a ativação de um executor.";
+  }
+  if(item&&item.downloadDisabledReason)return item.downloadDisabledReason;
+  if(status==="running")return "Download em andamento. Os pesos ainda não estão disponíveis para uso.";
+  if(status==="preparing")return "Os pesos foram baixados; o runtime está sendo preparado e ainda não está pronto.";
+  if(status==="cancelled"||status==="interrupted")return "Download interrompido. Os arquivos parciais foram preservados; uma nova tentativa pode retomar os blocos pendentes.";
+  if(status==="failed")return "A última tentativa falhou. Os arquivos parciais permanecem separados e ainda não estão prontos para uso.";
+  if(status==="uninstalled")return "Modelo desinstalado; nenhuma cópia ativa foi confirmada.";
+  if(status==="ready"||state&&state.ready)return "Runtime preparado, validado e ativo neste computador.";
+  if(status==="downloaded_unprepared"||status==="downloaded"||status==="completed"){
+    return kind==="tts"
+      ? "Pesos baixados, mas ainda não ativados. A preparação do runtime é uma etapa separada."
+      : "Arquivos baixados para staging; o executor de imagem ainda não foi integrado e validado. Download não significa geração disponível.";
+  }
+  if(kind==="tts"){
+    return "O pacote baixa os pesos. O runtime só será considerado pronto após preparação, benchmark e ativação.";
+  }
+  return "O pacote baixa arquivos para staging. O executor de imagem ainda não foi integrado e validado; os arquivos não ativam geração.";
+}
+
 async function consumeOllamaPullStream(response,onEvent){
   if(!response.ok){
     let payload={};
@@ -4385,7 +4457,7 @@ function setupModelStore(){
   const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),progressPercent=$("modelPullPercent"),progressTrack=$("modelPullTrack"),downloadCenter=$("storeDownloadCenter"),refresh=$("modelStoreRefresh"),cancelPull=$("modelPullCancel");
   if(!list||!customForm)return;
   setupStoreDownloadOverlay();
-  let installed=new Set(),pulling=false,controller=null,pullSupported=false,ollamaOnline=false;
+  let installed=new Set(),pulling=false,controller=null,pullSupported=false,ollamaOnline=false,modelRuntimeChecked=false,agentAvailable=false;
   function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
   function updateProgress(label,percent=null){
     if(downloadCenter)downloadCenter.hidden=false;
@@ -4421,7 +4493,8 @@ function setupModelStore(){
   function render(){
     const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
     const filtered=MODEL_STORE_CATALOG.filter(item=>{
-      const result=compatibility&&hardwareProfile?compatibility.evaluateModelFit(item.requirements,hardwareProfile):{fit:"unknown",label:"Não verificado",memory:"—",reason:"Motor de compatibilidade indisponível."};
+      const searchRequirements={...(item.requirements||{}),amdBackendUnverified:Number(item.requirements&&item.requirements.vramGb)>0};
+      const result=compatibility&&hardwareProfile?compatibility.evaluateModelFit(searchRequirements,hardwareProfile):{fit:"unknown",label:"Não verificado",memory:"—",reason:"Motor de compatibilidade indisponível."};
       return (item.name+" "+item.familyLabel+" "+item.task+" "+item.description+" "+result.label+" "+result.memory).toLocaleLowerCase("pt-BR").includes(query);
     });
     list.replaceChildren();
@@ -4431,7 +4504,8 @@ function setupModelStore(){
       const card=document.createElement("article");const brand=item.brand||MODEL_FAMILY_BRANDS[item.family]||"qwen";
       const req=item.requirements||{};
       const ram=Number(req.ramGb)||0,vram=Number(req.vramGb)||0;
-      const fit=compatibility&&hardwareProfile&&hardwareProfile.detected?compatibility.evaluateModelFit(req,hardwareProfile):{fit:"unknown",label:"Não verificado",reason:"Conecte o IAlocal Agent para comparar os requisitos estimados com o hardware detectado.",executionMode:"unknown"};
+      const fitRequirements={...req,amdBackendUnverified:vram>0};
+      const fit=compatibility&&hardwareProfile&&hardwareProfile.detected?compatibility.evaluateModelFit(fitRequirements,hardwareProfile):{fit:"unknown",label:"Não verificado",reason:"Conecte o IAlocal Agent para comparar os requisitos estimados com o hardware detectado.",executionMode:"unknown"};
       card.className="model-store-card model-store-card-horizontal fit-"+fit.fit+" brand-"+brand;
       const identity=document.createElement("div");identity.className="model-store-horizontal-identity";
       const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");appendModelBrandVisual(mark,brand);
@@ -4450,16 +4524,15 @@ function setupModelStore(){
       const gpuLabel=document.createElement("span");gpuLabel.textContent="GPU / VRAM necessária";
       const gpuValue=document.createElement("strong");gpuValue.textContent=vram>0?"~"+vram.toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informada";
       gpuSpec.append(gpuLabel,gpuValue);
+      const guidance=getModelCompatibilityGuidance(fit,fitRequirements,"catalog_reference");
       const mode=document.createElement("span");mode.className="model-store-card-mode";
-      const gpuMode=fit.executionMode==="gpu"||fit.executionMode==="GPU";
-      mode.textContent="Processamento: "+(gpuMode?"GPU":req.cpuFallback?"CPU / GPU":"Não determinado");
+      mode.textContent="Processamento: "+guidance.processingLabel;
       mode.title="Quantização: "+(req.quantization||"não informada")+" · contexto-base "+(req.contextTokens||"não informado")+" tokens";
       specs.append(ramSpec,gpuSpec,mode);
-      const compatibilityBox=document.createElement("div");compatibilityBox.className="model-store-card-compatibility";
-      const badge=document.createElement("span");badge.className="model-store-card-status";
-      badge.textContent=fit.fit==="green"?"✓ Compatível":fit.fit==="yellow"?"⚠ Limitado":fit.fit==="red"?"× Incompatível":"● Não verificado";
-      const explanation=document.createElement("p");explanation.textContent=fit.reason;
-      compatibilityBox.append(badge,explanation);
+      const runtimeMessage=getModelRuntimeGuidance("ollama",item,null,{
+        installed:installed.has(item.name),pullSupported,ollamaOnline,checked:modelRuntimeChecked,agentAvailable
+      });
+      const compatibilityBox=createModelGuidanceBox(fit,fitRequirements,"catalog_reference",runtimeMessage);
       const actions=document.createElement("div");actions.className="model-store-card-actions";
       const install=document.createElement("button");install.type="button";install.className="model-store-install";install.textContent=installed.has(item.name)?"Já instalado":"Baixar modelo";
       install.disabled=installed.has(item.name)||pulling||!pullSupported||!ollamaOnline;install.addEventListener("click",()=>pullModel(item.name));
@@ -4474,13 +4547,13 @@ function setupModelStore(){
       const response=await fetch(CHAT_MODELS_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
       const data=await response.json();if(!response.ok)throw new Error(data.error||"Agente indisponível");
       installed=new Set((data.models||[]).filter(model=>model.ready!==false).map(model=>model.name));
-      ollamaOnline=Boolean(data.online);
+      ollamaOnline=Boolean(data.online);agentAvailable=true;modelRuntimeChecked=true;
       const version=String(data.agent?.version||"0").split(".").map(part=>Number(part)||0);
       pullSupported=version[0]>0||version[1]>15||(version[1]===15&&version[2]>=0);
       render();
       if(!pullSupported)setNotice("Atualize o IAlocal Agent para a versão 0.15.0 ou superior na página Configuração para habilitar instalações.","warn");
       else if(!ollamaOnline)setNotice("O agente respondeu, mas o Ollama está offline. Inicie o runtime na página Configuração.","warn");
-    }catch{setNotice("Não foi possível consultar o Ollama. Verifique se o IAlocal Agent e o runtime estão ativos.","warn");}
+    }catch{agentAvailable=false;modelRuntimeChecked=true;render();setNotice("Não foi possível consultar o Ollama. Verifique se o IAlocal Agent e o runtime estão ativos.","warn");}
   }
   async function pullModel(rawName){
     const name=String(rawName||"").trim();
@@ -4645,7 +4718,9 @@ if(!items.length&&!append){const empty=document.createElement("div");empty.class
 for(const item of items){
 const brand=String(item.provider_brand||"").toLowerCase(),req=item.requirements||{};
 const ram=Number(item.ram_min_gb)||0,vram=Number(item.vram_min_gb)||Number(item.gpu_min_vram_gb)||0;
-const fit=compatibility&&hardwareProfile&&hardwareProfile.detected&&ram>0?compatibility.evaluateModelFit({ramGb:ram,vramGb:vram,cpuFallback:req.cpu_fallback===true,minCpuThreads:Number(item.cpu_min_cores)||undefined,backendUnverified:req.backend_unverified===true},hardwareProfile):{fit:"unknown",label:"Não verificado",reason:ram>0?"Requisitos estimados disponíveis; conecte o IAlocal Agent para comparar com o hardware deste computador.":"O catálogo ainda não conseguiu estimar os requisitos de memória deste registro."};
+const fitRequirements={ramGb:ram,vramGb:vram,cpuFallback:req.cpu_fallback===true,minCpuThreads:Number(item.cpu_min_cores)||undefined,backendUnverified:req.backend_unverified===true,amdBackendUnverified:req.amd_backend_unverified===true};
+const fit=compatibility&&hardwareProfile&&hardwareProfile.detected&&ram>0?compatibility.evaluateModelFit(fitRequirements,hardwareProfile):{fit:"unknown",label:"Não verificado",reason:ram>0?"Requisitos estimados disponíveis; conecte o IAlocal Agent para comparar com o hardware deste computador.":"O catálogo ainda não conseguiu estimar os requisitos de memória deste registro.",executionMode:"unknown"};
+const guidance=getModelCompatibilityGuidance(fit,fitRequirements,item.requirement_confidence||"unknown");
 const card=document.createElement("article");card.className="model-store-card model-store-card-horizontal fit-"+fit.fit+(brand&&/^[a-z0-9-]+$/.test(brand)?" brand-"+brand:"");
 const top=document.createElement("div");top.className="model-store-card-top";
 const identity=document.createElement("div");identity.className="model-store-horizontal-identity";
@@ -4656,13 +4731,13 @@ const family=document.createElement("span");family.className="model-store-family
 const tags=document.createElement("div");tags.className="model-store-card-tags";[item.task,item.source_name||item.source_id].filter(Boolean).forEach(v=>{const t=document.createElement("span");t.textContent=v;tags.append(t);});
 wrap.append(title,family,tags);identity.append(mark,wrap);
 const source=document.createElement("span");source.className="model-store-source-chip";source.textContent=item.source_name||item.source_id||"";
-const fitBadge=document.createElement("span");fitBadge.className="model-store-fit";fitBadge.textContent=fit.label;fitBadge.title=fit.reason||"";
+const fitBadge=document.createElement("span");fitBadge.className="model-store-fit";fitBadge.textContent=guidance.statusLabel;fitBadge.title=guidance.reason||"";
 top.append(identity,source,fitBadge);
 const specs=document.createElement("div");specs.className="model-store-card-specs";
 const spec=(label,value)=>{const box=document.createElement("div");box.className="model-store-card-spec";const l=document.createElement("span"),v=document.createElement("strong");l.textContent=label;v.textContent=value;box.append(l,v);return box;};
 specs.append(spec("RAM necessária",formatGb(ram,item.requirement_confidence==="estimated")),spec("GPU / VRAM necessária",formatGb(vram,item.requirement_confidence==="estimated")));
-const mode=document.createElement("span");mode.className="model-store-card-mode";mode.textContent="Processamento: "+(req.cpu_fallback===true?"CPU / GPU possível":vram>0?"GPU estimada":"Não determinado");specs.append(mode);
-const fitBox=document.createElement("div");fitBox.className="model-store-card-compatibility";const badge=document.createElement("span");badge.className="model-store-card-status";badge.textContent=fit.fit==="green"?"✓ Compatível":fit.fit==="yellow"?"⚠ Limitado":fit.fit==="red"?"× Incompatível":"● Não verificado";const why=document.createElement("p");why.textContent=fit.reason;fitBox.append(badge,why);
+const mode=document.createElement("span");mode.className="model-store-card-mode";mode.textContent="Processamento: "+guidance.processingLabel;specs.append(mode);
+const fitBox=document.createElement("div");fitBox.className="model-store-card-compatibility";const why=document.createElement("p");why.className="model-store-card-guidance-reason";why.textContent=guidance.reason;fitBox.append(why);appendModelGuidanceMeta(fitBox,guidance,getModelRuntimeGuidance("universal",item));
 const actions=document.createElement("div");actions.className="model-store-card-actions";
 const download=document.createElement("a");download.className="model-store-install";download.textContent="Baixar modelo";download.target="_blank";download.rel="noopener noreferrer";
 try{const url=new URL(item.direct_download_url||"");if(url.protocol==="https:"&&url.hostname==="huggingface.co"&&url.pathname.includes("/resolve/"))download.href=url.href;else throw Error();}catch{download.removeAttribute("href");download.setAttribute("aria-disabled","true");download.title="Download direto indisponível para este registro.";}
@@ -5250,8 +5325,13 @@ function render(){
    const spec=(label,value)=>{const box=document.createElement("div");box.className="model-store-card-spec";const l=document.createElement("span"),v=document.createElement("strong");l.textContent=label;v.textContent=value;box.append(l,v);return box;};
    const req=item.requirements||{},ram=Number(req.ramGb)||0,vram=Number(req.vramGb)||0;
    specs.append(spec("RAM necessária",ram>0?"~"+ram.toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informada"),spec("GPU / VRAM necessária",vram>0?"~"+vram.toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informada"),spec("Download estimado",item.downloadSizeLabel||"Consultar fonte"));
-   const mode=document.createElement("span");mode.className="model-store-card-mode";mode.textContent="Processamento: "+(vram>0?(req.amdBackendUnverified?"GPU/Vulkan (não validado) · CPU possível":"GPU"):req.cpuFallback?"CPU / GPU":"Não determinado");specs.append(mode);
-   const fitBox=document.createElement("div");fitBox.className="model-store-card-compatibility";const badge=document.createElement("span");badge.className="model-store-card-status";badge.textContent=result.fit==="green"?"✓ Compatível":result.fit==="yellow"?"⚠ Limitado":result.fit==="red"?"× Incompatível":"● Não verificado";const why=document.createElement("p");why.textContent=result.reason;fitBox.append(badge,why);
+   const modelState=kind==="tts"
+    ?installedMediaModels.get(item.downloadId)
+    :latestJobStates.get("image::"+item.downloadId);
+   const guidance=getModelCompatibilityGuidance(result,req,"catalog_reference");
+   const mode=document.createElement("span");mode.className="model-store-card-mode";mode.textContent="Processamento: "+guidance.processingLabel;specs.append(mode);
+   const runtimeMessage=getModelRuntimeGuidance(kind,item,modelState||{});
+   const fitBox=createModelGuidanceBox(result,req,"catalog_reference",runtimeMessage);
    const actions=document.createElement("div");actions.className="model-store-card-actions";
    const details=document.createElement("a");details.className="model-store-card-details";details.href="model.html?kind=media&category="+encodeURIComponent(kind)+"&id="+encodeURIComponent(item.downloadId||item.name);details.textContent="›";details.setAttribute("aria-label","Ver detalhes do modelo");makeModelCardNavigable(card,details.href,item.name);actions.append(details);
    if(item.downloadId){
@@ -5305,11 +5385,30 @@ function formatModelParameterCount(value){const count=Number(value);if(!Number.i
 function setupModelDetail(){
 const root=$("modelDetailRoot"),notice=$("modelDetailNotice");if(!root||!notice)return;
 const p=new URLSearchParams(location.search),kind=p.get("kind")||"universal",id=p.get("id")||"",source=p.get("source")||"",category=p.get("category")||"";
-const compat=window.IAlocalMediaCompatibility;let hardware=compat?compat.normalizeHardware(null):null,current=null,detailPullController=null;
+const compat=window.IAlocalMediaCompatibility;let hardware=compat?compat.normalizeHardware(null):null,current=null,currentGuidance=null,detailPullController=null;
 const el=id=>document.getElementById(id),put=(id,value)=>{const n=el(id);if(n)n.textContent=value==null||value===""?"Não informado":String(value);};
 const gb=v=>Number(v)>0?Number(v).toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informado";
 const kv=(k,v)=>{const d=document.createElement("div");d.className="model-detail-kv-row";const a=document.createElement("span"),b=document.createElement("strong");a.textContent=k;b.textContent=v||"Não informado";d.append(a,b);return d;};
-function evaluate(item,req){const known=Number(req.ramGb)>0||Number(req.vramGb)>0;const r=!known?{fit:"unknown",label:"Não verificado",reason:"O catálogo ainda não possui requisitos de memória validados para este modelo."}:compat&&hardware&&hardware.detected?compat.evaluateModelFit(req,hardware):{fit:"unknown",label:"Não verificado",reason:"Hardware local não detectado; conecte o IAlocal Agent."};const box=el("modelDetailCompatibility");box.className="model-detail-compatibility fit-"+r.fit;put("modelDetailFitLabel","Compatibilidade: "+r.label);put("modelDetailFitReason",r.reason);put("modelDetailHardware",compat&&hardware&&hardware.detected?compat.describeHardware(hardware):"Hardware não verificado · conecte o IAlocal Agent");put("modelDetailRequired","RAM "+gb(req.ramGb)+" · VRAM "+gb(req.vramGb));}
+function evaluate(item,req,confidence="unknown",runtimeMessage=""){
+ const known=Number(req.ramGb)>0||Number(req.vramGb)>0;
+ const result=!known
+  ?{fit:"unknown",label:"Não verificado",reason:"O catálogo ainda não possui requisitos de memória validados para este modelo.",executionMode:"unknown"}
+  :compat&&hardware&&hardware.detected
+   ?compat.evaluateModelFit(req,hardware)
+   :{fit:"unknown",label:"Não verificado",reason:"Hardware local não detectado; conecte o IAlocal Agent.",executionMode:"unknown"};
+ const guidance=getModelCompatibilityGuidance(result,req,confidence);
+ const box=el("modelDetailCompatibility");
+ box.className="model-detail-compatibility fit-"+guidance.fit;
+ put("modelDetailFitLabel","Compatibilidade: "+guidance.statusLabel);
+ put("modelDetailFitReason",guidance.reason);
+ put("modelDetailHardware",compat&&hardware&&hardware.detected?compat.describeHardware(hardware):"Hardware não verificado · conecte o IAlocal Agent");
+ put("modelDetailRequired","RAM "+gb(req.ramGb)+" · VRAM "+gb(req.vramGb));
+ box.querySelectorAll(".model-store-guidance-meta").forEach(node=>node.remove());
+ const meta=appendModelGuidanceMeta(box,guidance,runtimeMessage);
+ const hardwareBlock=box.querySelector(".model-detail-hardware");
+ if(hardwareBlock)box.insertBefore(meta,hardwareBlock);
+ return {result,guidance};
+}
 function render(item){
 current=item;root.hidden=false;notice.hidden=true;
 const brand=item.brand||item.provider_brand||"",mark=el("modelDetailBrandMark");mark.replaceChildren();if(brand)appendModelBrandVisual(mark,brand);else appendModelBrandFallback(mark,(item.developer||item.namespace||"modelo").slice(0,3));
@@ -5318,15 +5417,31 @@ const badges=el("modelDetailBadges");badges.replaceChildren();[item.category,ite
 const features=el("modelDetailFeatures");features.replaceChildren();[item.task,item.family,item.downloadSizeLabel?"Download: "+item.downloadSizeLabel:"",item.installationNote||"",item.formats?.length?"Formatos: "+item.formats.join(", "):"",item.variants_count?item.variants_count+" variante(s) publicadas":""].filter(Boolean).forEach(v=>{const li=document.createElement("li");li.textContent=v;features.append(li);});if(!features.children.length){const li=document.createElement("li");li.textContent="A fonte ainda não publicou recursos detalhados.";features.append(li);}
 const variants=el("modelDetailVariants");variants.replaceChildren();const variant=document.createElement("div");variant.className="model-detail-variant";variant.textContent=item.variant||item.source_model_id||item.name;variants.append(variant);
 const req=item.requirements||{},ram=Number(item.ram_min_gb||req.ramGb||req.ram_gb)||0,vram=Number(item.vram_min_gb||item.gpu_min_vram_gb||req.vramGb||req.vram_gb)||0;
-const table=el("modelDetailRequirements");table.replaceChildren();[["RAM (sistema)",gb(ram),gb(item.ram_recommended_gb)],["GPU (VRAM)",gb(vram),gb(item.vram_recommended_gb||item.gpu_recommended_vram_gb)],["CPU",item.cpu_min_cores?item.cpu_min_cores+" cores/threads":"Não especificada","Não publicada"],["Processamento",req.cpu_fallback===true?"CPU ou GPU":vram>0?"GPU":"Não determinado","Conforme backend"]].forEach(values=>{const tr=document.createElement("tr");values.forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td);});table.append(tr);});
-put("modelDetailConfidence",item.requirement_confidence==="source_metadata"?"Requisitos publicados pela fonte.":item.requirement_confidence==="estimated"?"Requisitos estimados pelo IAlocal; não equivalem a dados oficiais.":"Requisitos sem evidência suficiente; compatibilidade não verificada.");
-const fitReq={ramGb:ram,vramGb:vram,cpuFallback:req.cpu_fallback===true,minCpuThreads:Number(item.cpu_min_cores)||undefined,backendUnverified:req.backend_unverified===true};evaluate(item,fitReq);
-const execution=el("modelDetailExecution");execution.replaceChildren();[["Modo de processamento",req.cpu_fallback===true?"CPU/GPU":vram>0?"GPU":"Não determinado"],["Quantização",req.quantization||item.quantization],["Contexto-base",req.contextTokens?Number(req.contextTokens).toLocaleString("pt-BR")+" tokens":""],["Dependências",item.dependencies||item.requirement_notes]].forEach(([k,v])=>execution.append(kv(k,v)));
+const fitRequirements={
+ ramGb:ram,vramGb:vram,
+ cpuFallback:req.cpuFallback===true||req.cpu_fallback===true,
+ backendUnverified:req.backendUnverified===true||req.backend_unverified===true,
+ amdBackendUnverified:req.amdBackendUnverified===true||req.amd_backend_unverified===true||(kind==="ollama"&&vram>0),
+ minCpuThreads:Number(item.cpu_min_cores)||undefined,
+ quantization:req.quantization||item.quantization,
+ contextTokens:req.contextTokens||req.context_tokens
+};
+const confidence=item.requirement_confidence||((kind==="ollama"||kind==="media")?"catalog_reference":"unknown");
+const runtimeMessage=kind==="universal"
+ ?getModelRuntimeGuidance("universal",item)
+ :kind==="media"
+  ?getModelRuntimeGuidance(category==="tts"?"tts":"image",item,{})
+  :"Ollama é o executor integrado para este catálogo. O estado de compatibilidade é uma estimativa; carregamento e inferência não são comprovados nesta ficha.";
+currentGuidance={requirements:fitRequirements,confidence,runtimeMessage};
+const evaluation=evaluate(item,fitRequirements,confidence,runtimeMessage);
+const table=el("modelDetailRequirements");table.replaceChildren();[["RAM (sistema)",gb(ram),gb(item.ram_recommended_gb)],["GPU (VRAM)",gb(vram),gb(item.vram_recommended_gb||item.gpu_recommended_vram_gb)],["CPU",item.cpu_min_cores?item.cpu_min_cores+" cores/threads":"Não especificada","Não publicada"],["Processamento",evaluation.guidance.processingLabel,"Conforme backend"]].forEach(values=>{const tr=document.createElement("tr");values.forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td);});table.append(tr);});
+put("modelDetailConfidence",evaluation.guidance.confidenceLabel+" Compatibilidade estimada; não comprova carregamento nem inferência.");
+const execution=el("modelDetailExecution");execution.replaceChildren();[["Quantização",fitRequirements.quantization],["Contexto-base",fitRequirements.contextTokens?Number(fitRequirements.contextTokens).toLocaleString("pt-BR")+" tokens":""],["Dependências",item.dependencies||item.requirement_notes]].forEach(([k,v])=>execution.append(kv(k,v)));
 put("modelDetailLicense",item.license||"Licença não informada pela fonte. Verifique os termos no repositório oficial antes de utilizar.");
 const evidence=el("modelDetailEvidence");evidence.replaceChildren();[["Origem",item.source_name||item.source_id||item.source],["Identificador",item.source_model_id||item.name],["Confiança",item.requirement_confidence],["Método",item.requirement_calculation_method||item.requirement_notes],["Evidência",item.requirement_evidence_url||item.source_url]].forEach(([k,v])=>evidence.append(kv(k,v)));
 const meta=el("modelDetailMetadata");meta.replaceChildren();[["Desenvolvedor",item.developer||item.namespace],["Parâmetros",item.parameter_count?formatModelParameterCount(item.parameter_count):item.parameters],["Tarefa",item.task||item.category],["Variantes",item.variants_count?String(item.variants_count):""],["Tamanho publicado",item.disk_gb?gb(item.disk_gb):""],["GPU",item.gpu_vendor]].forEach(([k,v])=>meta.append(kv(k,v)));
 const button=el("modelDetailDownload"),info=el("modelDetailDownloadInfo"),token=el("modelDetailToken");button.disabled=false;button.onclick=null;button.textContent=kind==="ollama"?"Instalar no Ollama":kind==="media"?"Baixar modelo":"Baixar arquivo oficial";
-if(kind==="universal"){try{const u=new URL(item.direct_download_url||"");if(u.protocol==="https:"&&u.hostname==="huggingface.co"&&u.pathname.includes("/resolve/")){button.onclick=()=>window.open(u.href,"_blank","noopener");info.textContent="Arquivo individual: "+(item.direct_download_filename||"nome não informado")+". Modelos fragmentados podem exigir arquivos adicionais.";}else throw Error();}catch{button.disabled=true;info.textContent="Download direto não disponível para este registro.";}}
+if(kind==="universal"){try{const u=new URL(item.direct_download_url||"");if(u.protocol==="https:"&&u.hostname==="huggingface.co"&&u.pathname.includes("/resolve/")){button.onclick=()=>window.open(u.href,"_blank","noopener");info.textContent="Arquivo individual: "+(item.direct_download_filename||"nome não informado")+". Isto não instala o snapshot completo nem ativa o executor; modelos fragmentados podem exigir outros arquivos.";}else throw Error();}catch{button.disabled=true;info.textContent="Download direto não disponível para este registro.";}}
 else if(kind==="ollama"){
 const detailProgress=el("modelDetailPullProgress"),detailTrack=el("modelDetailPullTrack"),detailBar=el("modelDetailPullBar"),detailStatus=el("modelDetailPullStatus"),detailCancel=el("modelDetailPullCancel");
 detailCancel?.addEventListener("click",()=>{
@@ -5366,14 +5481,22 @@ button.onclick=async()=>{
 };
 info.textContent="Ollama transmite progresso por camada; o modelo só é marcado como concluído após o evento final de sucesso.";
 }
-else if(kind==="media"){button.disabled=!item.downloadId;info.textContent=item.downloadId?"Arquivos: "+(item.downloadSizeLabel||"tamanho verificado antes do início")+". "+(item.installationNote||"O download registra os pesos no workspace, mas não ativa o executor."):" "+(item.downloadDisabledReason||"Download automático indisponível.");button.onclick=async()=>{button.disabled=true;button.textContent="Verificando Agent…";try{await ensureMediaAgentVersion();button.textContent="Preparando download…";const r=await fetch("http://127.0.0.1:47653/v1/models/media/download",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({category,model_id:item.downloadId,hf_token:String(token?.value||"").trim()})});const data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao iniciar download");button.textContent=data.already_downloaded?"Já baixado":"Download iniciado";info.textContent=data.target||"Acompanhe a transferência na seção Downloads especializados da Loja.";}catch(e){button.disabled=false;button.textContent="Tentar novamente";info.textContent=e.message||"Falha ao iniciar download";}};}
+else if(kind==="media"){button.disabled=!item.downloadId;info.textContent=item.downloadId?"Arquivos: "+(item.downloadSizeLabel||"tamanho verificado antes do início")+". "+(item.installationNote||runtimeMessage):" "+(item.downloadDisabledReason||"Download automático indisponível.");button.onclick=async()=>{button.disabled=true;button.textContent="Verificando Agent…";try{await ensureMediaAgentVersion();button.textContent="Preparando download…";const r=await fetch("http://127.0.0.1:47653/v1/models/media/download",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",body:JSON.stringify({category,model_id:item.downloadId,hf_token:String(token?.value||"").trim()})});const data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao iniciar download");button.textContent=data.already_downloaded?"Já baixado":"Download iniciado";info.textContent=data.target||"Acompanhe a transferência na seção Downloads especializados da Loja.";}catch(e){button.disabled=false;button.textContent="Tentar novamente";info.textContent=e.message||"Falha ao iniciar download";}};}
 }
 async function load(){if(!id){notice.textContent="Identificador do modelo ausente. Volte à Loja e selecione um card.";return;}try{
 if(kind==="ollama"){const item=MODEL_STORE_CATALOG.find(v=>v.name===id);if(!item)throw Error("Modelo não encontrado no catálogo local.");render(item);}
 else if(kind==="media"){const item=(MEDIA_MODEL_CATALOG[category]||[]).find(v=>(v.downloadId||v.name)===id);if(!item)throw Error("Modelo especializado não encontrado.");render(item);}
 else{const url="http://127.0.0.1:47653/v1/catalog/models?limit=100&q="+encodeURIComponent(id),r=await fetch(url,{mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"}),data=await r.json();if(!r.ok)throw Error(data.error||("HTTP "+r.status));const item=(data.items||[]).find(v=>v.source_model_id===id&&(!source||v.source_id===source));if(!item)throw Error("Modelo não encontrado no catálogo local. Verifique a conexão do Agent e a coleta do catálogo.");render(item);}
 }catch(e){notice.textContent=e.message||"Não foi possível carregar os detalhes do modelo.";notice.className="page-status warn";}}
-if(compat){compat.subscribeHardware(state=>{hardware=state&&state.profile?state.profile:compat.normalizeHardware(null);if(current){const r=current.requirements||{};evaluate(current,{ramGb:Number(current.ram_min_gb||r.ramGb||r.ram_gb)||0,vramGb:Number(current.vram_min_gb||current.gpu_min_vram_gb||r.vramGb||r.vram_gb)||0,cpuFallback:r.cpu_fallback===true,minCpuThreads:Number(current.cpu_min_cores)||undefined,backendUnverified:r.backend_unverified===true});}});compat.startHardwareMonitor();}
+if(compat){compat.subscribeHardware(state=>{
+ hardware=state&&state.profile?state.profile:compat.normalizeHardware(null);
+ if(current&&currentGuidance){
+  const evaluation=evaluate(current,currentGuidance.requirements,currentGuidance.confidence,currentGuidance.runtimeMessage);
+  const processCell=el("modelDetailRequirements")?.querySelector("tr:nth-child(4) td:nth-child(2)");
+  if(processCell)processCell.textContent=evaluation.guidance.processingLabel;
+  put("modelDetailConfidence",evaluation.guidance.confidenceLabel+" Compatibilidade estimada; não comprova carregamento nem inferência.");
+ }
+});compat.startHardwareMonitor();}
 load();
 }
 

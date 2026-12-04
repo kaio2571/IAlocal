@@ -13,6 +13,10 @@ const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
+assert.match(app, /function createModelGuidanceBox\(/);
+assert.match(app, /function appendModelGuidanceMeta\(/);
+assert.match(app, /getModelRuntimeGuidance\("ollama"/);
+assert.match(app, /getModelRuntimeGuidance\("universal",item\)/);
 for (const name of ["qwen2.5-coder:3b", "starcoder2:3b", "deepseek-coder:1.3b"]) {
   assert.ok(app.includes('name:"' + name + '"'), name + " must be installable from the local Ollama catalog");
 }
@@ -110,7 +114,10 @@ assert.match(app, /modelDetailDescription/);
 assert.match(app, /model-store-card-details/);
 assert.ok(app.includes("function formatModelParameterCount("));
 assert.ok(app.includes('formatGb(ram,item.requirement_confidence==="estimated")'));
-assert.ok(app.includes('req.cpu_fallback===true?"CPU / GPU possível"'));
+assert.ok(app.includes("function getModelCompatibilityGuidance("));
+assert.ok(app.includes("formatCompatibilityGuidance(result,requirements,confidence)"));
+assert.ok(app.includes('mode.textContent="Processamento: "+guidance.processingLabel'));
+assert.ok(app.includes('cpuFallback:req.cpu_fallback===true'));
 assert.match(app, /O catálogo ainda não conseguiu estimar os requisitos de memória deste registro/);
 assert.match(app, /appendModelBrandVisual\(mark,brand\)/);
 assert.match(store, /organizações oficiais reconhecidas/);
@@ -153,7 +160,7 @@ assert.match(agent, /\/v1\/models\/media\/cancel/);
 assert.match(store, /ttsModelList/);
 assert.match(store, /imageModelList/);
 assert.match(store, /mediaModelSearch/);
-assert.match(store, /compat-engine-0.1.1/);
+assert.match(store, /compat-engine-0.2.0/);
 assert.match(store, /Os botões Baixar modelo transferem snapshots/);
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
@@ -164,7 +171,7 @@ for (const family of ["Qwen", "Gemma", "Llama", "DeepSeek", "Nomic"]) {
 }
 assert.match(app, /model-brand-logo/);
 assert.doesNotMatch(app, /MODEL_BRAND_LABELS/);
-assert.match(store, /compat-engine-0.1.1/);
+assert.match(store, /compat-engine-0.2.0/);
 assert.match(app, /requirements:\{ramGb:/);
 assert.match(app, /evaluateModelFit\(item\.requirements,hardwareProfile\)/);
 assert.doesNotMatch(app, /fit:"(?:green|yellow|red)"/, "Ollama catalog must not hardcode compatibility badges");

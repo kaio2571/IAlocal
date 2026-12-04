@@ -77,6 +77,28 @@ O detalhe de catálogo só abre diretamente um arquivo quando a URL é HTTPS, pe
 | Download real Ollama com múltiplos digests e cancelamento/retomada | **NOT_RUN** |
 | Validação física, I/O, espaço livre e recuperação no Zyphon | **NOT_RUN** |
 
-## 6. Critério de conclusão
+## 6. Contrato de mensagens de compatibilidade e instalação da Loja
+
+A Loja e a página de detalhes usam o contrato compartilhado `IAlocalMediaCompatibility.formatCompatibilityGuidance` e os auxiliares de apresentação do catálogo. O objetivo é manter semântica idêntica para Ollama, TTS, modelos de imagem e registros do catálogo universal.
+
+Cada cartão comunica, quando houver evidência:
+- classificação estimada (compatível, limitado, incompatível ou não verificado);
+- motivo técnico calculado pela capacidade física instalada, separando pressão momentânea de memória;
+- modo de processamento e estado de validação do backend, sem assumir que RAM/VRAM suficiente comprova execução;
+- origem/confiança dos requisitos (metadados publicados, estimativa calculada, referência do catálogo ou desconhecida);
+- estado do ciclo de instalação/runtime (não verificado, offline, baixando, interrompido, falhou, baixado ainda não preparado ou pronto).
+
+Regras específicas:
+- A indicação de Vulkan não validado só é aplicada ao hardware AMD quando o cadastro do modelo marca essa incerteza. Outros fornecedores recebem uma mensagem genérica de backend não validado ou a estimativa adequada ao seu caminho de execução.
+- Para Ollama, a interface distingue Agent não consultado/indisponível, Ollama offline e modelo instalado. “Instalado” não é apresentado como prova de inferência.
+- Para TTS, “baixado” e “runtime pronto” são estados diferentes. A preparação e validação do executor são explícitas.
+- Para modelos de imagem, o download de pesos em staging não significa que o executor esteja integrado, preparado ou apto a gerar.
+- Para catálogo universal, o link direto representa um arquivo individual; não equivale a snapshot completo ou instalação de runtime.
+- A página de detalhes recalcula a avaliação com o mesmo objeto de requisitos normalizado do cartão a cada novo snapshot de hardware.
+- Mensagens são criadas com `textContent`; dados externos do catálogo não são interpretados como HTML.
+
+A estimativa de hardware continua sendo uma referência de elegibilidade, não uma garantia de carregamento, qualidade, velocidade ou inferência. A validação física por backend e modelo permanece um gate separado.
+
+## 7. Critério de conclusão
 
 CI verde valida apenas os testes executados no commit. Não comprova uma transferência real, a interação de cancelamento no navegador ou o comportamento físico do armazenamento do host. Esses gates permanecem explícitos para a próxima validação operacional.

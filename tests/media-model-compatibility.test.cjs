@@ -10,6 +10,7 @@ const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const mediaManager = fs.readFileSync(path.join(root, "agent", "media_model_manager.py"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
+const modelDetailPage = fs.readFileSync(path.join(root, "pages", "model.html"), "utf8");
 const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8");
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
@@ -40,7 +41,13 @@ assert.match(app, /downloadId:"flux-1-dev"/);
 assert.match(store, /mediaDownloadToken/);
 assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
-assert.match(store, /compat-engine-0.1.1/);
+assert.match(store, /compat-engine-0.2.0/);
+assert.match(modelDetailPage, /compat-engine-0.2.0/);
+assert.match(store, /app\.js\?v=model-guidance-0\.1\.0/);
+assert.match(modelDetailPage, /app\.js\?v=model-guidance-0\.1\.0/);
+assert.match(store, /app\.css\?v=model-guidance-0\.1\.0/);
+assert.match(modelDetailPage, /app\.css\?v=model-guidance-0\.1\.0/);
+assert.match(store, /11 opções/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
 assert.match(agent, /\/v1\/models\/media\/cancel/);
@@ -152,6 +159,41 @@ assert.equal(compatibility.evaluateModelFit({ vramGb: 4, ramGb: 8, cpuFallback: 
   "unverified AMD backend must not be labeled as a comfortable confirmed run");
 assert.equal(compatibility.evaluateModelFit({ vramGb: 16, ramGb: 22, cpuFallback: false }, amdHost).fit, "red");
 
+const amdBackendFit=compatibility.evaluateModelFit({
+  vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true
+},amdHost);
+assert.equal(amdBackendFit.backendUnverified,true,
+  "AMD backend uncertainty must be attached to the AMD hardware result");
+const amdGuidance=compatibility.formatCompatibilityGuidance(
+  amdBackendFit,{vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true},"catalog_reference"
+);
+assert.equal(amdGuidance.statusLabel,"Limitado · estimativa");
+assert.equal(amdGuidance.processingLabel,"GPU / Vulkan não validado · CPU possível");
+assert.equal(amdGuidance.confidenceLabel,"Estimativa de referência do catálogo · não oficial");
+
+const nvidiaHost=compatibility.normalizeHardware({
+  memory:{total_bytes:32*gib,available_bytes:24*gib},
+  gpus:[{name:"GeForce RTX",vendor:"NVIDIA",vram_bytes:16*gib}]
+});
+const nvidiaBackendFit=compatibility.evaluateModelFit({
+  vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true
+},nvidiaHost);
+assert.equal(nvidiaBackendFit.fit,"green",
+  "AMD-specific uncertainty must not downgrade a non-AMD hardware path");
+assert.equal(nvidiaBackendFit.backendUnverified,false);
+const nvidiaGuidance=compatibility.formatCompatibilityGuidance(
+  nvidiaBackendFit,{vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true},"catalog_reference"
+);
+assert.doesNotMatch(nvidiaGuidance.processingLabel,/Vulkan não validado/);
+
+const legacyRequirementGuidance=compatibility.formatCompatibilityGuidance(
+  {fit:"unknown",reason:"Hardware não detectado.",executionMode:"unknown"},
+  {ram_gb:8,gpu_min_vram_gb:4,cpu_fallback:true,backend_unverified:true},
+  "source_metadata"
+);
+assert.equal(legacyRequirementGuidance.confidenceLabel,"Requisitos publicados pela fonte");
+assert.match(legacyRequirementGuidance.processingLabel,/Backend GPU não validado/);
+
 assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).fit, "unknown");
 assert.match(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).evidence, /nenhuma execução foi comprovada/);
 
@@ -262,6 +304,44 @@ assert.equal(compatibility.evaluateModelFit(deepseekR1.requirements,insufficient
   "insufficient installed RAM capacity must remain incompatible");
 
 
+assert.match(app, /function getModelCompatibilityGuidance\(/);
+assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-meta/);
+assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-runtime/);
+assert.match(app, /function createModelGuidanceBox\(/);
+assert.doesNotMatch(app, /model-store-guidance-processing/,
+  "processing mode must be shown once per model card, not duplicated in guidance metadata");
+const detailStart=app.indexOf("function setupModelDetail()");
+const detailEnd=app.indexOf("\nfunction setupLibrary",detailStart);
+assert.ok(detailStart>=0&&detailEnd>detailStart,"model detail renderer must exist");
+const detailRenderer=app.slice(detailStart,detailEnd);
+assert.match(detailRenderer,/currentGuidance=\{requirements:fitRequirements,confidence,runtimeMessage\}/,
+  "detail page must preserve the same requirements contract used by the model card");
+assert.match(detailRenderer,/evaluate\(current,currentGuidance\.requirements,currentGuidance\.confidence,currentGuidance\.runtimeMessage\)/,
+  "detail page must recalculate using canonical requirements after live hardware updates");
+assert.match(detailRenderer,/modelDetailRequirements/);
+assert.match(detailRenderer,/modelDetailExecution/);
+assert.match(app, /function getModelRuntimeGuidance\(/);
+const runtimeGuidanceStart=app.indexOf("function getModelRuntimeGuidance(");
+const runtimeGuidanceEnd=app.indexOf("\nfunction setupStoreDownloadOverlay",runtimeGuidanceStart);
+assert.ok(runtimeGuidanceStart>=0&&runtimeGuidanceEnd>runtimeGuidanceStart,"shared runtime guidance helper must exist");
+const getRuntimeGuidance=new Function(app.slice(runtimeGuidanceStart,runtimeGuidanceEnd)+"\nreturn getModelRuntimeGuidance;")();
+assert.match(getRuntimeGuidance("ollama",{}, {}, {checked:false}),/Verificando o Agent/);
+assert.match(getRuntimeGuidance("ollama",{}, {}, {checked:true,agentAvailable:false}),/instalação permanece bloqueada/);
+assert.match(getRuntimeGuidance("ollama",{}, {}, {checked:true,agentAvailable:true,pullSupported:true,ollamaOnline:false}),/Ollama está offline/);
+assert.match(getRuntimeGuidance("ollama",{}, {}, {checked:true,agentAvailable:true,installed:true}),/disponível para seleção no Chat/);
+assert.match(getRuntimeGuidance("universal",{}),/arquivo individual/);
+assert.match(getRuntimeGuidance("tts",{}, {status:"downloaded_unprepared"}),/ainda não ativados/);
+assert.match(getRuntimeGuidance("tts",{}, {status:"ready",ready:true}),/Runtime preparado, validado e ativo/);
+assert.match(getRuntimeGuidance("image",{}, {status:"downloaded"}),/executor de imagem ainda não foi integrado/);
+assert.match(getRuntimeGuidance("image",{}, {status:"failed"}),/última tentativa falhou/);
+assert.match(getRuntimeGuidance("tts",{}, {status:"interrupted"}),/Download interrompido/);
+
+assert.match(app, /getModelRuntimeGuidance\("ollama"/);
+assert.match(app, /getModelRuntimeGuidance\(kind,item/);
+assert.match(app, /getModelRuntimeGuidance\("universal",item\)/);
+assert.match(app, /appendModelGuidanceMeta\(fitBox,guidance/);
+assert.match(app, /const confidence=item\.requirement_confidence/);
+assert.match(app, /req\.cpuFallback===true\|\|req\.cpu_fallback===true/);
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
 assert.match(app, /MODEL_BRAND_MONOGRAMS/);
