@@ -209,20 +209,22 @@
     const ramNeed = finitePositive(need.ramGb ?? need.ram_gb);
     const vramNeed = finitePositive(need.vramGb ?? need.vram_gb ?? need.gpu_min_vram_gb);
     const cpuFallback = need.cpuFallback === true || need.cpu_fallback === true;
-    const backendUnverified = result && result.backendUnverified === true
+    const backendUnverified = Boolean(result && result.backendUnverified === true)
       || need.backendUnverified === true || need.backend_unverified === true;
+    const amdBackendUnverified = backendUnverified && result && result.backendUnverified === true
+      && (need.amdBackendUnverified === true || need.amd_backend_unverified === true);
     const mode = String(result && result.executionMode || "unknown").toLowerCase();
     let processingLabel = "Processamento não determinado";
     if (backendUnverified && vramNeed > 0) {
-      processingLabel = cpuFallback
-        ? "GPU / Vulkan não validado · CPU possível"
-        : "GPU / Vulkan não validado · sem fallback de CPU confirmado";
+      processingLabel = amdBackendUnverified
+        ? (cpuFallback ? "GPU / Vulkan não validado · CPU possível" : "GPU / Vulkan não validado · sem fallback de CPU confirmado")
+        : (cpuFallback ? "Backend GPU não validado · CPU possível" : "Backend GPU não validado · sem fallback de CPU confirmado");
     } else if (mode === "cpu") {
       processingLabel = "Processamento em CPU · estimativa";
-    } else if (mode.includes("gpu") && cpuFallback) {
+    } else if (mode.includes("gpu") && mode.includes("cpu")) {
       processingLabel = "GPU · CPU/offload possível";
     } else if (mode.includes("gpu")) {
-      processingLabel = "GPU · backend ainda precisa ser validado";
+      processingLabel = "GPU · estimativa";
     } else if (cpuFallback && vramNeed <= 0) {
       processingLabel = "Processamento em CPU · estimativa";
     } else if (cpuFallback) {
