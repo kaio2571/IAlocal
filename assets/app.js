@@ -4493,7 +4493,8 @@ function setupModelStore(){
   function render(){
     const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
     const filtered=MODEL_STORE_CATALOG.filter(item=>{
-      const result=compatibility&&hardwareProfile?compatibility.evaluateModelFit(item.requirements,hardwareProfile):{fit:"unknown",label:"Não verificado",memory:"—",reason:"Motor de compatibilidade indisponível."};
+      const searchRequirements={...(item.requirements||{}),amdBackendUnverified:Number(item.requirements&&item.requirements.vramGb)>0};
+      const result=compatibility&&hardwareProfile?compatibility.evaluateModelFit(searchRequirements,hardwareProfile):{fit:"unknown",label:"Não verificado",memory:"—",reason:"Motor de compatibilidade indisponível."};
       return (item.name+" "+item.familyLabel+" "+item.task+" "+item.description+" "+result.label+" "+result.memory).toLocaleLowerCase("pt-BR").includes(query);
     });
     list.replaceChildren();
@@ -5420,7 +5421,7 @@ const fitRequirements={
  ramGb:ram,vramGb:vram,
  cpuFallback:req.cpuFallback===true||req.cpu_fallback===true,
  backendUnverified:req.backendUnverified===true||req.backend_unverified===true,
- amdBackendUnverified:req.amdBackendUnverified===true||req.amd_backend_unverified===true,
+ amdBackendUnverified:req.amdBackendUnverified===true||req.amd_backend_unverified===true||(kind==="ollama"&&vram>0),
  minCpuThreads:Number(item.cpu_min_cores)||undefined,
  quantization:req.quantization||item.quantization,
  contextTokens:req.contextTokens||req.context_tokens
@@ -5431,8 +5432,8 @@ const runtimeMessage=kind==="universal"
  :kind==="media"
   ?getModelRuntimeGuidance(category==="tts"?"tts":"image",item,{})
   :"Ollama é o executor integrado para este catálogo. O estado de compatibilidade é uma estimativa; carregamento e inferência não são comprovados nesta ficha.";
-const table=el("modelDetailRequirements");table.replaceChildren();[["RAM (sistema)",gb(ram),gb(item.ram_recommended_gb)],["GPU (VRAM)",gb(vram),gb(item.vram_recommended_gb||item.gpu_recommended_vram_gb)],["CPU",item.cpu_min_cores?item.cpu_min_cores+" cores/threads":"Não especificada","Não publicada"],["Processamento",req.cpu_fallback===true?"CPU ou GPU":vram>0?"GPU":"Não determinado","Conforme backend"]].forEach(values=>{const tr=document.createElement("tr");values.forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td);});table.append(tr);});
 const evaluation=evaluate(item,fitRequirements,confidence,runtimeMessage);
+const table=el("modelDetailRequirements");table.replaceChildren();[["RAM (sistema)",gb(ram),gb(item.ram_recommended_gb)],["GPU (VRAM)",gb(vram),gb(item.vram_recommended_gb||item.gpu_recommended_vram_gb)],["CPU",item.cpu_min_cores?item.cpu_min_cores+" cores/threads":"Não especificada","Não publicada"],["Processamento",evaluation.guidance.processingLabel,"Conforme backend"]].forEach(values=>{const tr=document.createElement("tr");values.forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td);});table.append(tr);});
 put("modelDetailConfidence",evaluation.guidance.confidenceLabel+" Compatibilidade estimada; não comprova carregamento nem inferência.");
 const execution=el("modelDetailExecution");execution.replaceChildren();[["Modo de processamento",evaluation.guidance.processingLabel],["Quantização",fitRequirements.quantization],["Contexto-base",fitRequirements.contextTokens?Number(fitRequirements.contextTokens).toLocaleString("pt-BR")+" tokens":""],["Dependências",item.dependencies||item.requirement_notes]].forEach(([k,v])=>execution.append(kv(k,v)));
 put("modelDetailLicense",item.license||"Licença não informada pela fonte. Verifique os termos no repositório oficial antes de utilizar.");
