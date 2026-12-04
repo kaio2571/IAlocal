@@ -662,6 +662,20 @@ class StableDiffusionCppRuntimeManager:
                 ["git", "-C", str(self.source_dir), "submodule", "update", "--init", "--recursive", "--depth", "1"],
                 log_path, "Fetching pinned submodules",
             )
+            head = subprocess.run(
+                ["git", "-C", str(self.source_dir), "rev-parse", "HEAD"],
+                capture_output=True, text=True, timeout=8, check=False,
+            )
+            if head.returncode != 0 or head.stdout.strip() != UPSTREAM_COMMIT:
+                raise RuntimeError("sd_cpp_pinned_commit_verification_failed")
+            worktree = subprocess.run(
+                ["git", "-C", str(self.source_dir), "status", "--porcelain", "--untracked-files=normal"],
+                capture_output=True, text=True, timeout=8, check=False,
+            )
+            if worktree.returncode != 0 or (worktree.stdout or "").strip():
+                raise RuntimeError("sd_cpp_source_tree_dirty")
+            if self.build_dir.is_symlink():
+                raise RuntimeError("sd_cpp_build_path_unsafe")
             self.build_dir.mkdir(parents=True, exist_ok=True)
             configure = [
                 "cmake", "-S", str(self.source_dir), "-B", str(self.build_dir),
