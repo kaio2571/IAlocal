@@ -111,7 +111,7 @@ assert.ok(chatModule.includes("speechState"));
 assert.match(chatModule, /eventType === 'draining'/);
 assert.ok(chatModule.includes("verifyFaceRuntime"));
 assert.ok(chatModule.includes("resolveAvatarGazeTarget"));
-assert.ok(chatModule.includes("resolveAvatarDockPosition"));
+assert.ok(chatModule.includes("getAvatarBounds"));
 assert.ok(chatModule.includes("pointerOverControls"));
 assert.ok(chatModule.includes("protectedPointerSelector"));
 assert.ok(chatModule.includes("followCursor: false"));
@@ -188,7 +188,7 @@ assert.match(setup, /avatarAiControl/);
 assert.match(stylesheet, /#ialocalAvatarCanvas/);
 assert.match(stylesheet, /#ialocalAvatarDock\{\s*position:fixed;\s*z-index:45/);
 assert.match(setup, /Acompanhar o cursor/);
-assert.match(setup, /Durante respostas e fala, o avatar mantém o olhar frontal/);
+assert.match(setup, /durante análise e fala, mantém o olhar frontal/);
 assert.match(stylesheet, /#avatarPreviewCanvas/);
 assert.match(setup, /assets\/avatar\/avatar\.css\?v=0\.6\.0/,
   "setup must request the refreshed facial settings stylesheet");
