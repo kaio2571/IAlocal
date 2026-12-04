@@ -13,7 +13,7 @@ const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
-assert.match(app, /function createModelGuidanceBox\(/);
+assert.doesNotMatch(app, /function createModelGuidanceBox\(/, "legacy verbose card builder must stay removed");
 assert.match(app, /function appendModelGuidanceMeta\(/);
 assert.match(app, /getModelRuntimeGuidance\("ollama"/);
 assert.match(app, /getModelRuntimeGuidance\("universal",item\)/);
