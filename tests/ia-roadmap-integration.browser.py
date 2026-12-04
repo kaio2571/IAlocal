@@ -140,6 +140,16 @@ def main() -> int:
                 "state": "running", "reason": ""
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/images/runtime":
+            payload = {
+                "backend": "ComfyUI", "available": True, "managed": True,
+                "service_active": True, "autostart_enabled": True,
+                "installation_found": True, "installation_name": "ComfyUI",
+                "python_ready": True, "torch_version": "fixture",
+                "supports_extra_model_paths": True, "can_start": True,
+                "state": "running", "reason": ""
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/images/status":
             payload = {"available": True, "backend": "ComfyUI"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
