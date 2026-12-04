@@ -403,8 +403,8 @@ class StableDiffusionCppRuntimeManager:
             "ProtectControlGroups=yes",
             "RestrictSUIDSGID=yes",
             "UMask=0077",
-            "MemoryHigh=12G",
-            "MemoryMax=13G",
+            "MemoryHigh=10G",
+            "MemoryMax=12G",
             "StandardOutput=journal",
             "StandardError=journal",
             "SyslogIdentifier=ialocal-sd-cpp",
@@ -579,6 +579,7 @@ class StableDiffusionCppRuntimeManager:
             "ProtectControlGroups=yes",
             "RestrictSUIDSGID=yes",
             "CPUWeight=20",
+            "CPUQuota=200%",
             "MemoryHigh=" + BUILD_MEMORY_HIGH,
             "MemoryMax=" + BUILD_MEMORY_MAX,
             "TasksMax=256",
@@ -595,9 +596,6 @@ class StableDiffusionCppRuntimeManager:
         daemon_reload = self._systemctl("daemon-reload")
         if daemon_reload.returncode != 0:
             raise RuntimeError("sd_cpp_systemd_reload_failed")
-        enable = self._systemctl("enable", BUILD_UNIT_NAME)
-        if enable.returncode != 0:
-            raise RuntimeError("sd_cpp_build_enable_failed")
         log_path = self.ai_root / "Logs" / "stable-diffusion-cpp-vulkan-build.log"
         self._write_state("queued", log_file=str(log_path), message="Build enfileirado no systemd do usuário")
         reset = self._systemctl("reset-failed", BUILD_UNIT_NAME)
