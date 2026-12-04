@@ -1,0 +1,341 @@
+import base64
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import stable_diffusion_cpp_runtime as runtime
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"fixture-image-data"
+JOB_ID = "job_19ab_00000001"
+
+
+class StableDiffusionCppRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.home = Path(self.temporary.name)
+        self.ai_root = self.home / "AI"
+        self.ai_root.mkdir()
+        self.environ = {
+            "HOME": str(self.home),
+            "XDG_CONFIG_HOME": str(self.home / ".config"),
+            "XDG_DATA_HOME": str(self.home / ".local" / "share"),
+            "IALOCAL_AI_ROOT": str(self.ai_root),
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        }
+        self.manager = runtime.StableDiffusionCppRuntimeManager(
+            ai_root=self.ai_root, environ=self.environ
+        )
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def discovery_prerequisites(self):
+        return {
+            "ready": True,
+            "checks": [{"name": "vulkan-loader", "ok": True, "detail": "libvulkan"}],
+            "missing": [],
+            "arch_package_command": "sudo pacman -S --needed vulkan-headers vulkan-icd-loader shaderc spirv-headers spirv-tools",
+        }
+
+    def fake_systemctl(self, *args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def create_binary(self, devices=("Vulkan0",)):
+        self.manager.binary_path.parent.mkdir(parents=True, exist_ok=True)
+        self.manager.binary_path.write_text("#!/bin/sh\n", encoding="utf-8")
+        self.manager.binary_path.chmod(0o755)
+        self.manager.build_dir.mkdir(parents=True, exist_ok=True)
+        return devices
+
+    def test_systemd_quote_escapes_user_paths_and_rejects_controls(self):
+        value = 'path with space/"value"%/model'
+        quoted = runtime._systemd_quote(value)
+        self.assertTrue(quoted.startswith('"') and quoted.endswith('"'))
+        self.assertIn("%%", quoted)
+        self.assertIn('\\"', quoted)
+        with self.assertRaisesRegex(ValueError, "sd_cpp_invalid_service_argument"):
+            runtime._systemd_quote("bad\nvalue")
+
+    def test_build_prerequisites_produces_arch_package_hint_without_installing(self):
+        def check_command(name, args, timeout=5.0):
+            if name == "vulkaninfo":
+                return True, "deviceName = AMD Radeon RX 5700 XT (RADV NAVI10)"
+            if name == "cmake":
+                return True, "cmake version 3.30.0"
+            return True, "ok"
+
+        with mock.patch.object(self.manager, "_check_command", side_effect=check_command), \
+             mock.patch.object(runtime.ctypes.util, "find_library", return_value="libvulkan.so"), \
+             mock.patch.object(Path, "is_file", return_value=True):
+            result = self.manager.build_prerequisites()
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["vulkan_devices"], ["AMD Radeon RX 5700 XT (RADV NAVI10)"])
+        self.assertIn("sudo pacman -S --needed", result["arch_package_command"])
+        self.assertIn("vulkan-headers", result["arch_package_command"])
+        self.assertIn("shaderc", result["arch_package_command"])
+        self.assertNotIn("pip install", result["arch_package_command"])
+
+    def test_build_prerequisites_rejects_software_vulkan_fallback(self):
+        def check_command(name, args, timeout=5.0):
+            if name == "vulkaninfo":
+                return True, "deviceName = llvmpipe (LLVM 18.1.8, 256 bits)"
+            if name == "cmake":
+                return True, "cmake version 3.30.0"
+            return True, "ok"
+
+        with mock.patch.object(self.manager, "_check_command", side_effect=check_command), \
+             mock.patch.object(runtime.ctypes.util, "find_library", return_value="libvulkan.so"), \
+             mock.patch.object(Path, "is_file", return_value=True):
+            result = self.manager.build_prerequisites()
+        self.assertFalse(result["ready"])
+        self.assertIn("vulkan-gpu", result["missing"])
+
+    def test_model_catalog_only_exposes_curated_single_required_checkpoint_recipes(self):
+        manager = self.manager
+        recipes = {
+            "recipes": [
+                {"id": "sd1-checkpoint", "name": "SD 1.x", "slots": [
+                    {"id": "model", "required": True}, {"id": "vae", "required": False},
+                ]},
+                {"id": "sdxl-checkpoint", "name": "SDXL", "slots": [
+                    {"id": "model", "required": True}, {"id": "tae", "required": False},
+                ]},
+                {"id": "flux1-dev", "name": "FLUX", "slots": [
+                    {"id": "diffusion_model", "required": True}, {"id": "clip_l", "required": True},
+                ]},
+                {"id": "sd-turbo", "name": "SD Turbo", "slots": [
+                    {"id": "model", "required": True}, {"id": "clip", "required": True},
+                ]},
+            ],
+            "errors": [],
+        }
+        files = {"files": [
+            {"id": "checkpoints/sd15.safetensors", "name": "sd15.safetensors", "category": "checkpoints"},
+            {"id": "@root-2/checkpoints/sdxl.gguf", "name": "sdxl.gguf", "category": "checkpoints"},
+            {"id": "../escape.safetensors", "name": "escape.safetensors", "category": "checkpoints"},
+            {"id": "vae/vae.safetensors", "name": "vae.safetensors", "category": "vae"},
+            {"id": "checkpoints/readme.txt", "name": "readme.txt", "category": "checkpoints"},
+        ]}
+        with mock.patch.object(manager, "_json", side_effect=[recipes, files, {"status": "empty"}]):
+            result = manager.models()
+        self.assertEqual(
+            [(item["recipe"], item["model"]["models"]["model"]) for item in result["choices"]],
+            [
+                ("sd1-checkpoint", "checkpoints/sd15.safetensors"),
+                ("sdxl-checkpoint", "checkpoints/sd15.safetensors"),
+                ("sd1-checkpoint", "@root-2/checkpoints/sdxl.gguf"),
+                ("sdxl-checkpoint", "@root-2/checkpoints/sdxl.gguf"),
+            ],
+        )
+        self.assertNotIn("flux1-dev", [item["recipe"] for item in result["choices"]])
+        self.assertNotIn("sd-turbo", [item["recipe"] for item in result["choices"]])
+
+    def test_generation_submits_native_async_request_with_curated_model(self):
+        model = {
+            "recipe": "sd1-checkpoint",
+            "models": {"model": "checkpoints/sd15.safetensors"},
+        }
+        choice = {
+            "recipe": "sd1-checkpoint",
+            "model": model,
+        }
+        with mock.patch.object(self.manager, "models", return_value={"choices": [choice]}), \
+             mock.patch.object(self.manager, "_json", return_value={"id": JOB_ID}) as post:
+            result = self.manager.generate({
+                "backend": "stable-diffusion.cpp",
+                "model": model,
+                "prompt": "a mountain lake",
+                "width": 512,
+                "height": 512,
+                "steps": 18,
+                "cfg": 6.5,
+                "seed": 0,
+            })
+        self.assertEqual(result["backend"], "stable-diffusion.cpp")
+        self.assertEqual(result["prompt_id"], "sdcpp_" + JOB_ID)
+        self.assertEqual(result["status"], "queued")
+        request = post.call_args.args[1]
+        self.assertEqual(post.call_args.args[0], "/sdcpp/v1/img_gen")
+        self.assertEqual(request["model"], model)
+        self.assertEqual(request["seed"], -1)
+        self.assertEqual(request["sample_params"]["sample_steps"], 18)
+        self.assertEqual(request["sample_params"]["guidance"]["txt_cfg"], 6.5)
+        self.assertEqual(request["output_format"], "png")
+
+    def test_generation_rejects_model_not_in_live_catalog(self):
+        with mock.patch.object(self.manager, "models", return_value={"choices": []}), \
+             mock.patch.object(self.manager, "_json") as request:
+            with self.assertRaisesRegex(ValueError, "sd_cpp_model_selection_unavailable"):
+                self.manager.generate({
+                    "model": {"recipe": "sd1-checkpoint", "models": {"model": "missing.safetensors"}},
+                    "prompt": "test",
+                })
+        request.assert_not_called()
+
+    def test_generation_rejects_unbounded_or_invalid_parameters(self):
+        model = {"recipe": "sd1-checkpoint", "models": {"model": "checkpoints/sd15.safetensors"}}
+        choice = {"recipe": "sd1-checkpoint", "model": model}
+        with mock.patch.object(self.manager, "models", return_value={"choices": [choice]}):
+            for values in (
+                {"width": 513},
+                {"height": 2048},
+                {"steps": 51},
+                {"cfg": 0},
+                {"seed": 2**32},
+                {"prompt": " "},
+            ):
+                payload = {"prompt": "test", "model": model, **values}
+                with self.subTest(values=values), self.assertRaises(ValueError):
+                    self.manager.generate(payload)
+
+    def test_history_reports_running_without_output_and_persists_completed_png(self):
+        self.manager.output_dir.mkdir(parents=True)
+        running = {"id": JOB_ID, "status": "generating", "result": None}
+        with mock.patch.object(self.manager, "_json", return_value=running):
+            result = self.manager.history("sdcpp_" + JOB_ID)
+        self.assertEqual(result["status"], "running")
+        completed = {
+            "id": JOB_ID,
+            "status": "completed",
+            "result": {"images": [{"b64_json": base64.b64encode(PNG).decode("ascii")}]},
+        }
+        with mock.patch.object(self.manager, "_json", return_value=completed):
+            result = self.manager.history("sdcpp_" + JOB_ID)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["images"], [{
+            "filename": "sdcpp_" + JOB_ID + "_0.png",
+            "subfolder": "sdcpp",
+            "type": "output",
+        }])
+        target = self.manager.output_dir / result["images"][0]["filename"]
+        self.assertEqual(target.read_bytes(), PNG)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+
+    def test_history_rejects_non_png_and_invalid_base64(self):
+        for encoded in (
+            base64.b64encode(b"<svg/>").decode("ascii"),
+            "not-base64!",
+        ):
+            payload = {"id": JOB_ID, "status": "completed", "result": {
+                "images": [{"b64_json": encoded}]
+            }}
+            with mock.patch.object(self.manager, "_json", return_value=payload):
+                with self.subTest(encoded=encoded), self.assertRaises(RuntimeError):
+                    self.manager.history("sdcpp_" + JOB_ID)
+
+    def test_view_image_only_serves_owned_png_under_sdcpp_subfolder(self):
+        self.manager.output_dir.mkdir(parents=True)
+        filename = "sdcpp_" + JOB_ID + "_0.png"
+        (self.manager.output_dir / filename).write_bytes(PNG)
+        self.assertEqual(self.manager.view_image(filename, "sdcpp", "output"), (PNG, "image/png"))
+        for bad in (
+            ("../secret.png", "sdcpp", "output"),
+            (filename, "../private", "output"),
+            (filename, "", "output"),
+            (filename, "sdcpp", "input"),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.manager.view_image(*bad)
+
+    def test_list_devices_parses_only_device_name_and_description(self):
+        self.create_binary()
+        completed = subprocess.CompletedProcess(
+            [str(self.manager.binary_path), "--list-devices"],
+            0,
+            "CPU\tSystem CPU\nVulkan0\tAMD RADV NAVI10\n",
+            "",
+        )
+        with mock.patch.object(runtime.subprocess, "run", return_value=completed):
+            devices = self.manager._list_devices()
+        self.assertEqual(devices, [
+            {"name": "CPU", "description": "System CPU"},
+            {"name": "Vulkan0", "description": "AMD RADV NAVI10"},
+        ])
+
+    def test_runtime_unit_uses_loopback_shared_models_and_memory_budget(self):
+        self.create_binary()
+        self.manager._write_unit([{"name": "Vulkan0", "description": "RADV"}])
+        self.assertTrue(self.manager._unit_owned(self.manager.unit_path, runtime.UNIT_MARKER))
+        content = self.manager.unit_path.read_text(encoding="utf-8")
+        self.assertIn("--listen-ip", content)
+        self.assertIn("127.0.0.1", content)
+        self.assertIn("--model-dir", content)
+        self.assertIn(str(self.manager.shared_model_root), content)
+        self.assertIn("diffusion=Vulkan0", content)
+        self.assertIn("te=cpu", content)
+        self.assertIn("--offload-to-cpu", content)
+        self.assertIn("--max-vram", content)
+        self.assertIn("MemoryHigh=6G", content)
+        self.assertIn("MemoryMax=8G", content)
+        self.assertNotIn("0.0.0.0", content)
+
+    def test_start_build_is_on_demand_not_enabled_at_login(self):
+        commands = []
+        def systemctl(*args, **kwargs):
+            commands.append(args)
+            if args[:2] == ("is-active", "--quiet"):
+                return subprocess.CompletedProcess(args, 1, "", "inactive")
+            return self.fake_systemctl(*args, **kwargs)
+
+        with mock.patch.object(self.manager, "build_prerequisites", return_value=self.discovery_prerequisites()), \
+             mock.patch.object(self.manager, "_systemd_available", return_value=True), \
+             mock.patch.object(self.manager, "_systemctl", side_effect=systemctl), \
+             mock.patch.object(self.manager, "status", return_value={"build_status": "queued", "build_active": True}):
+            result = self.manager.start_build()
+        self.assertEqual(result["build_status"], "queued")
+        self.assertTrue(self.manager._unit_owned(self.manager.build_unit_path, runtime.BUILD_UNIT_MARKER))
+        unit = self.manager.build_unit_path.read_text(encoding="utf-8")
+        self.assertIn("TimeoutStartSec=infinity", unit)
+        self.assertIn("CPUQuota=200%", unit)
+        self.assertIn("MemoryHigh=6G", unit)
+        self.assertIn("MemoryMax=8G", unit)
+        self.assertIn(str(self.manager.state_path.parent), unit)
+        self.assertIn(str(self.ai_root / "Logs"), unit)
+        self.assertFalse(any(args[:1] == ("enable",) for args in commands))
+        self.assertIn(("--no-block", "start", runtime.BUILD_UNIT_NAME), commands)
+
+    def test_start_build_refuses_missing_dependencies_without_creating_unit(self):
+        missing = {**self.discovery_prerequisites(), "ready": False, "missing": ["glslc"]}
+        with mock.patch.object(self.manager, "build_prerequisites", return_value=missing), \
+             mock.patch.object(self.manager, "_systemctl") as systemctl:
+            with self.assertRaisesRegex(RuntimeError, "sd_cpp_build_prerequisites_missing"):
+                self.manager.start_build()
+        systemctl.assert_not_called()
+        self.assertFalse(self.manager.build_unit_path.exists())
+
+    def test_third_party_service_unit_is_never_overwritten(self):
+        self.manager.service_dir.mkdir(parents=True)
+        original = "[Service]\nExecStart=/usr/bin/custom\n"
+        self.manager.unit_path.write_text(original, encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "sd_cpp_service_unit_conflict"):
+            self.manager._write_unit([{"name": "Vulkan0", "description": "RADV"}])
+        self.assertEqual(self.manager.unit_path.read_text(encoding="utf-8"), original)
+
+    def test_broken_unit_symlink_is_a_conflict(self):
+        self.manager.service_dir.mkdir(parents=True)
+        self.manager.unit_path.symlink_to(self.home / "not-there.service")
+        self.assertTrue(self.manager._unit_conflict(self.manager.unit_path, runtime.UNIT_MARKER))
+        with self.assertRaisesRegex(RuntimeError, "sd_cpp_service_unit_conflict"):
+            self.manager._write_unit([{"name": "Vulkan0", "description": "RADV"}])
+
+    def test_service_directory_outside_home_is_rejected(self):
+        manager = runtime.StableDiffusionCppRuntimeManager(
+            ai_root=self.ai_root,
+            environ={
+                **self.environ,
+                "IALOCAL_SYSTEMD_USER_DIR": str(self.home.parent / "external" / "systemd" / "user"),
+            },
+        )
+        with self.assertRaisesRegex(RuntimeError, "sd_cpp_systemd_user_dir_invalid"):
+            manager._validate_service_dir()
+
+
+if __name__ == "__main__":
+    unittest.main()

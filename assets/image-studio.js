@@ -14,8 +14,17 @@
   const runtimeStart = $("imageRuntimeStart");
   const runtimeStop = $("imageRuntimeStop");
   const runtimeRestart = $("imageRuntimeRestart");
+  const sdCppState = $("sdCppRuntimeStatus");
+  const sdCppPrerequisites = $("sdCppPrerequisites");
+  const sdCppPackageCommand = $("sdCppPackageCommand");
+  const sdCppBuild = $("sdCppBuild");
+  const sdCppStart = $("sdCppStart");
+  const sdCppStop = $("sdCppStop");
+  const sdCppRestart = $("sdCppRestart");
+  const sdCppRefresh = $("sdCppRefresh");
   let active = false;
   let currentObjectUrl = "";
+  let availableChoices = [];
 
   async function request(path, options = {}) {
     const response = await fetch(AGENT + path, {
@@ -31,7 +40,15 @@
       let detail = "Falha na comunicação com o IAlocal Agent.";
       if (contentType.includes("application/json")) {
         const payload = await response.json().catch(() => ({}));
-        detail = payload.error || detail;
+        const errors = {
+          sd_cpp_build_prerequisites_missing: "Dependências de compilação Vulkan ausentes. Consulte os requisitos exibidos no Estúdio.",
+          sd_cpp_vulkan_device_not_found: "O executor foi compilado, mas não detectou um dispositivo Vulkan.",
+          sd_cpp_not_built: "stable-diffusion.cpp ainda não foi compilado.",
+          sd_cpp_service_unit_conflict: "A unidade systemd já existe e não pertence ao IAlocal.",
+          sd_cpp_model_selection_unavailable: "O modelo selecionado não está mais disponível no catálogo do executor.",
+          sd_cpp_unavailable: "O backend stable-diffusion.cpp não está respondendo."
+        };
+        detail = errors[payload.error] || payload.error || detail;
       }
       throw new Error(detail);
     }
@@ -91,6 +108,149 @@
     }
   }
 
+  function sdCppReason(runtime = {}) {
+    const reasons = {
+      sd_cpp_build_prerequisites_missing: "Faltam dependências para compilar o backend Vulkan.",
+      sd_cpp_not_built: "stable-diffusion.cpp ainda não foi compilado neste computador.",
+      sd_cpp_vulkan_device_not_found: "O executável existe, mas não identificou um dispositivo Vulkan.",
+      sd_cpp_service_unit_conflict: "A unidade stable-diffusion.cpp já existe e não pertence ao IAlocal.",
+      sd_cpp_build_unit_conflict: "A unidade de build já existe e não pertence ao IAlocal.",
+      systemd_user_unavailable: "O systemd do usuário não está disponível nesta sessão."
+    };
+    return reasons[runtime.reason] || "Runtime Vulkan aguardando configuração.";
+  }
+
+  function renderSdCppRuntime(runtime = {}) {
+    if (sdCppState) {
+      let message = "";
+      let state = "";
+      if (runtime.available) {
+        message = runtime.managed
+          ? (runtime.autostart_enabled
+            ? "stable-diffusion.cpp ativo · autostart habilitado."
+            : "stable-diffusion.cpp ativo · serviço administrado pelo IAlocal.")
+          : "stable-diffusion.cpp ativo externamente · não será duplicado.";
+        if (runtime.vulkan_device?.description) message += " · " + runtime.vulkan_device.description;
+        state = "ok";
+      } else if (runtime.build_active || runtime.build_status === "queued" || runtime.build_status === "building") {
+        message = "Compilação Vulkan em execução. Acompanhe em Atualizar diagnóstico ou pelo journal do build.";
+        state = "pending";
+      } else if (runtime.binary_ready && runtime.can_start) {
+        message = "Executável compilado · dispositivo Vulkan detectado · pronto para iniciar.";
+        state = "ready";
+      } else if (runtime.can_build) {
+        message = "Pré-requisitos encontrados. Compile o executor Vulkan para ativar este backend.";
+        state = "ready";
+      } else if (runtime.missing_dependencies?.includes("vulkan-gpu")) {
+        message = "vulkaninfo não identificou uma GPU Vulkan de hardware. Confira o driver/Mesa RADV e o dispositivo, não apenas os headers do SDK.";
+        state = "error";
+      } else if (runtime.missing_dependencies?.length) {
+        message = "Dependências ausentes: " + runtime.missing_dependencies.join(", ") + ".";
+        state = "error";
+      } else {
+        message = sdCppReason(runtime);
+        state = "error";
+      }
+      if (runtime.build_status === "failed" && runtime.build_error) {
+        message += " Última compilação: " + runtime.build_error;
+        state = "error";
+      }
+      sdCppState.textContent = message;
+      sdCppState.dataset.state = state;
+    }
+
+    if (sdCppPrerequisites) {
+      const checks = Array.isArray(runtime.prerequisite_checks) ? runtime.prerequisite_checks : [];
+      sdCppPrerequisites.replaceChildren();
+      for (const check of checks) {
+        const line = document.createElement("div");
+        line.className = "image-runtime-check";
+        line.textContent = (check.ok ? "✓ " : "• ") + check.name + (check.ok ? "" : " · ausente");
+        line.dataset.state = check.ok ? "ok" : "missing";
+        sdCppPrerequisites.append(line);
+      }
+      if (!checks.length) sdCppPrerequisites.textContent = runtime.available ? "Backend em execução." : "Verificando dependências…";
+    }
+
+    if (sdCppPackageCommand) {
+      const show = Array.isArray(runtime.missing_dependencies) &&
+        runtime.missing_dependencies.some(name => name !== "vulkan-gpu");
+      sdCppPackageCommand.hidden = !show;
+      sdCppPackageCommand.textContent = show
+        ? "Comando sugerido para Arch Linux (execução manual):\n" + String(runtime.arch_package_command || "")
+        : "";
+    }
+
+    if (sdCppBuild) {
+      sdCppBuild.hidden = !runtime.can_build || runtime.binary_ready || runtime.build_active;
+      sdCppBuild.disabled = active || !runtime.can_build || runtime.build_active;
+    }
+    const showStart = runtime.can_start &&
+      (!runtime.available || !runtime.managed || !runtime.autostart_enabled);
+    if (sdCppStart) {
+      sdCppStart.hidden = !showStart;
+      sdCppStart.textContent = runtime.available ? "Habilitar início automático" : "Iniciar e habilitar";
+      sdCppStart.disabled = active || !showStart;
+    }
+    if (sdCppStop) {
+      sdCppStop.hidden = !runtime.managed || !runtime.service_active;
+      sdCppStop.disabled = active || !runtime.managed || !runtime.service_active;
+    }
+    if (sdCppRestart) {
+      sdCppRestart.hidden = !runtime.managed || !runtime.service_active;
+      sdCppRestart.disabled = active || !runtime.managed || !runtime.service_active;
+    }
+  }
+
+  async function sdCppRequest(action) {
+    return request("/v1/images/sd-cpp/" + action, {
+      method: "POST",
+      body: JSON.stringify({})
+    });
+  }
+
+  async function runSdCppAction(action) {
+    if (active) return;
+    active = true;
+    generate.disabled = true;
+    jobStatus.textContent = action === "build" ? "Iniciando compilação Vulkan…" :
+      action === "start" ? "Iniciando servidor Vulkan…" :
+      action === "stop" ? "Parando servidor Vulkan…" : "Reiniciando servidor Vulkan…";
+    try {
+      await sdCppRequest(action);
+      if (action === "build") {
+        jobStatus.textContent = "Build iniciado em segundo plano. A compilação usa até dois jobs e limite de 10 GiB de RAM. Consulte o estado no Estúdio ou journalctl --user -u ialocal-sd-cpp-build.service.";
+      } else if (action === "start" || action === "restart") {
+        let ready = false;
+        for (let attempt = 0; attempt < 90; attempt += 1) {
+          await new Promise(resolve => window.setTimeout(resolve, 2000));
+          const runtime = await request("/v1/images/sd-cpp/runtime");
+          renderSdCppRuntime(runtime);
+          if (runtime.available) {
+            ready = true;
+            break;
+          }
+          if (!runtime.service_active && !runtime.can_start) {
+            throw new Error(sdCppReason(runtime));
+          }
+          jobStatus.textContent = "Aguardando o servidor Vulkan… (" + ((attempt + 1) * 2) + " s)";
+        }
+        if (!ready) throw new Error("stable-diffusion.cpp não respondeu em até 3 minutos. Consulte journalctl --user -u ialocal-sd-cpp.service.");
+        jobStatus.textContent = "Backend Vulkan pronto.";
+      } else {
+        jobStatus.textContent = "Servidor Vulkan parado.";
+      }
+      await refresh();
+    } catch (error) {
+      jobStatus.textContent = error.message || "Falha ao controlar stable-diffusion.cpp.";
+      jobStatus.dataset.state = "error";
+      await refresh();
+    } finally {
+      active = false;
+      await refresh();
+    }
+  }
+
   async function runtimeRequest(action) {
     return request("/v1/images/runtime/" + action, {
       method: "POST",
@@ -138,65 +298,113 @@
 
   async function refresh() {
     generate.disabled = true;
+    const selectedValue = checkpoint.value;
+    const choices = [];
+    let comfyRuntime = null;
+    let sdCppRuntime = null;
+    let catalog = { models: [] };
+
     try {
-      const runtime = await request("/v1/images/runtime");
-      renderRuntime(runtime);
-      if (!runtime.available) {
-        setStatus(
-          runtime.can_start
-            ? "ComfyUI parado. O IAlocal encontrou uma instalação compatível e pode iniciá-la automaticamente."
-            : runtimeReason(runtime.reason),
-          runtime.can_start ? "pending" : "error"
+      catalog = await request("/v1/images/library");
+    } catch (error) {
+      catalog = { models: [] };
+    }
+
+    try {
+      comfyRuntime = await request("/v1/images/runtime");
+      renderRuntime(comfyRuntime);
+      if (comfyRuntime.available) {
+        const models = await request("/v1/images/models");
+        const comfyChoices = window.IAlocalChatImageGeneration.buildAvailableModels(
+          models.checkpoints || [], catalog.models || []
         );
-        checkpoint.replaceChildren(new Option(
-          runtime.can_start ? "Aguardando inicialização" : "Backend indisponível", ""
-        ));
-        return;
-      }
-      const models = await request("/v1/images/models");
-      const catalog = await request("/v1/images/library");
-      checkpoint.replaceChildren();
-      for (const name of models.checkpoints || []) {
-        const option = document.createElement("option");
-        option.value = "checkpoint|" + name;
-        option.textContent = "Checkpoint · " + name;
-        checkpoint.append(option);
-      }
-      for (const item of catalog.models || []) {
-        if (item.format === "diffusers" && item.activated) {
-          const option = document.createElement("option");
-          option.value = "diffusers|" + item.model_id;
-          option.textContent = "Diffusers · " + item.name;
-          checkpoint.append(option);
-        }
-      }
-      library.replaceChildren();
-      for (const item of catalog.models || []) {
-        const row = document.createElement("div");
-        row.className = "image-model-row";
-        const description = document.createElement("span");
-        description.textContent = item.name + " · " + item.format + (item.activated ? " · ativado" : item.supported ? " · pronto para ativar" : " · formato ainda não suportado");
-        row.append(description);
-        if (item.supported && !item.activated) {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.textContent = "Conectar ao ComfyUI";
-          button.dataset.modelId = item.model_id;
-          row.append(button);
-        }
-        library.append(row);
-      }
-      if (!checkpoint.options.length) {
-        checkpoint.add(new Option("Nenhum checkpoint encontrado", ""));
-        setStatus("ComfyUI conectado, mas nenhum checkpoint foi encontrado.", "error");
-      } else {
-        setStatus("ComfyUI conectado · " + checkpoint.options.length + " checkpoint(s) disponível(is).", "ok");
-        generate.disabled = false;
+        choices.push(...comfyChoices);
       }
     } catch (error) {
       renderRuntime({ reason: "systemd_user_unavailable", state: "error" });
-      setStatus(error.message + " Verifique se o IAlocal Agent está ativo.", "error");
-      checkpoint.replaceChildren(new Option("Não foi possível carregar modelos", ""));
+    }
+
+    try {
+      sdCppRuntime = await request("/v1/images/sd-cpp/runtime");
+      renderSdCppRuntime(sdCppRuntime);
+      if (sdCppRuntime.available) {
+        const modelCatalog = await request("/v1/images/sd-cpp/models");
+        choices.push(...window.IAlocalChatImageGeneration.buildStableDiffusionCppModels(modelCatalog));
+      }
+    } catch (error) {
+      renderSdCppRuntime({ reason: "systemd_user_unavailable", state: "error" });
+    }
+
+    availableChoices = choices;
+    checkpoint.replaceChildren();
+    if (choices.length) {
+      const comfyChoices = choices.filter(item => item.model_type !== "stable-diffusion.cpp");
+      const stableChoices = choices.filter(item => item.model_type === "stable-diffusion.cpp");
+      if (comfyChoices.length) {
+        const group = document.createElement("optgroup");
+        group.label = "ComfyUI";
+        for (const item of comfyChoices) {
+          const option = document.createElement("option");
+          option.value = item.value;
+          option.textContent = item.label || item.name;
+          group.append(option);
+        }
+        checkpoint.append(group);
+      }
+      if (stableChoices.length) {
+        const group = document.createElement("optgroup");
+        group.label = "stable-diffusion.cpp · Vulkan";
+        for (const item of stableChoices) {
+          const option = document.createElement("option");
+          option.value = item.value;
+          option.textContent = item.label || item.name;
+          group.append(option);
+        }
+        checkpoint.append(group);
+      }
+      checkpoint.value = choices.some(item => item.value === selectedValue)
+        ? selectedValue
+        : choices[0].value;
+      setStatus(
+        "Modelos locais disponíveis · " + comfyChoices.length + " ComfyUI · " +
+        stableChoices.length + " Vulkan.",
+        "ok"
+      );
+      generate.disabled = false;
+    } else {
+      checkpoint.add(new Option("Nenhum modelo visual pronto", ""));
+      if (sdCppRuntime?.can_build) {
+        setStatus("O backend Vulkan pode ser compilado. Use o painel stable-diffusion.cpp.", "pending");
+      } else if (sdCppRuntime?.can_start) {
+        setStatus("O backend Vulkan está pronto para iniciar. Inicie-o para carregar os modelos.", "pending");
+      } else if (comfyRuntime?.can_start) {
+        setStatus("ComfyUI encontrado e pronto para iniciar. Inicie-o para carregar os modelos.", "pending");
+      } else {
+        setStatus("Nenhum executor visual pronto. Consulte os diagnósticos acima.", "error");
+      }
+    }
+
+    library.replaceChildren();
+    for (const item of catalog.models || []) {
+      const row = document.createElement("div");
+      row.className = "image-model-row";
+      const description = document.createElement("span");
+      description.textContent = item.name + " · " + item.format +
+        (item.activated ? " · compartilhado" : item.supported ? " · pronto para conectar" : " · formato não suportado");
+      row.append(description);
+      if (item.supported && !item.activated) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "Compartilhar com os executores";
+        button.dataset.modelId = item.model_id;
+        row.append(button);
+      }
+      library.append(row);
+    }
+    if (!library.childElementCount) {
+      const empty = document.createElement("p");
+      empty.textContent = "Os modelos do catálogo aparecem aqui quando estão disponíveis para compartilhar com os executores.";
+      library.append(empty);
     }
   }
 
@@ -210,25 +418,26 @@
     if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
     currentObjectUrl = URL.createObjectURL(blob);
     const element = document.createElement("img");
-    element.alt = "Imagem gerada localmente pelo ComfyUI";
+    element.alt = "Imagem gerada localmente pelo IAlocal";
     element.src = currentObjectUrl;
     preview.replaceChildren(element);
   }
 
-  async function poll(promptId) {
-    for (let attempt = 0; attempt < 180; attempt += 1) {
+  async function poll(promptId, backend) {
+    const maxAttempts = backend.startsWith("stable-diffusion.cpp") ? 900 : 180;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       await new Promise((resolve) => window.setTimeout(resolve, 2000));
       const result = await request("/v1/images/history/" + encodeURIComponent(promptId));
       if (result.status === "completed" && result.images && result.images.length) {
         await showImage(result.images[0]);
-        jobStatus.textContent = "Imagem gerada com sucesso.";
+        jobStatus.textContent = "Imagem gerada com sucesso · " + backend + ".";
         jobStatus.dataset.state = "ok";
         return;
       }
       if (result.status === "failed") throw new Error(result.error || "Falha na geração.");
-      jobStatus.textContent = "Gerando… (" + (attempt + 1) + ")";
+      if (attempt % 5 === 0) jobStatus.textContent = "Gerando via " + backend + "… (" + ((attempt + 1) * 2) + " s)";
     }
-    throw new Error("Tempo limite de acompanhamento atingido. Verifique a fila no ComfyUI.");
+    throw new Error("Tempo limite de acompanhamento atingido. Consulte o log do backend local.");
   }
 
   generate.addEventListener("click", async () => {
@@ -244,22 +453,32 @@
     jobStatus.textContent = "Enviando para o ComfyUI…";
     jobStatus.dataset.state = "";
     try {
-      const [modelType, modelName] = checkpoint.value.split("|", 2);
+      const selected = availableChoices.find(item => item.value === checkpoint.value);
+      if (!selected) throw new Error("Selecione um modelo visual disponível.");
+      const parameters = {
+        prompt,
+        negative_prompt: $("imageNegativePrompt").value,
+        width: Number($("imageWidth").value),
+        height: Number($("imageHeight").value),
+        steps: Number($("imageSteps").value),
+        cfg: Number($("imageCfg").value),
+        seed: Number($("imageSeed").value)
+      };
+      const useVulkan = selected.model_type === "stable-diffusion.cpp";
+      const payload = useVulkan
+        ? { ...parameters, backend: "stable-diffusion.cpp", model: selected.model }
+        : {
+            ...parameters,
+            backend: "comfyui",
+            model_type: selected.model_type,
+            ...(selected.model_type === "diffusers" ? { model: selected.model } : { checkpoint: selected.name })
+          };
+      const backend = useVulkan ? "stable-diffusion.cpp · Vulkan" : "ComfyUI";
       const result = await request("/v1/images/generate", {
         method: "POST",
-        body: JSON.stringify({
-          prompt,
-          model_type: modelType,
-          ...(modelType === "diffusers" ? { model: modelName } : { checkpoint: modelName }),
-          negative_prompt: $("imageNegativePrompt").value,
-          width: Number($("imageWidth").value),
-          height: Number($("imageHeight").value),
-          steps: Number($("imageSteps").value),
-          cfg: Number($("imageCfg").value),
-          seed: Number($("imageSeed").value)
-        })
+        body: JSON.stringify(payload)
       });
-      await poll(result.prompt_id);
+      await poll(result.prompt_id, backend);
     } catch (error) {
       jobStatus.textContent = error.message;
       jobStatus.dataset.state = "error";
@@ -273,6 +492,11 @@
   runtimeStart?.addEventListener("click", () => runRuntimeAction("start"));
   runtimeStop?.addEventListener("click", () => runRuntimeAction("stop"));
   runtimeRestart?.addEventListener("click", () => runRuntimeAction("restart"));
+  sdCppBuild?.addEventListener("click", () => runSdCppAction("build"));
+  sdCppStart?.addEventListener("click", () => runSdCppAction("start"));
+  sdCppStop?.addEventListener("click", () => runSdCppAction("stop"));
+  sdCppRestart?.addEventListener("click", () => runSdCppAction("restart"));
+  sdCppRefresh?.addEventListener("click", refresh);
   library.addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-model-id]");
     if (!button) return;
@@ -282,25 +506,17 @@
         method: "POST",
         body: JSON.stringify({ model_id: button.dataset.modelId })
       });
-      const runtime = await request("/v1/images/runtime");
-      if (runtime.managed && runtime.service_active) {
-        setStatus("Modelo conectado. Reiniciando o ComfyUI supervisionado para carregar os novos caminhos…", "pending");
+      const [comfyRuntime, sdCppRuntime] = await Promise.all([
+        request("/v1/images/runtime").catch(() => null),
+        request("/v1/images/sd-cpp/runtime").catch(() => null)
+      ]);
+      if (comfyRuntime?.managed && comfyRuntime.service_active) {
         await runtimeRequest("restart");
-        let restartedReady = false;
-        for (let attempt = 0; attempt < 90; attempt += 1) {
-          await new Promise(resolve => window.setTimeout(resolve, 2000));
-          const current = await request("/v1/images/runtime");
-          renderRuntime(current);
-          if (current.available) {
-            restartedReady = true;
-            break;
-          }
-        }
-        if (!restartedReady) throw new Error("O modelo foi conectado, mas o ComfyUI não voltou a responder. Consulte o journal do serviço ialocal-comfyui.");
-        setStatus("Modelo conectado. ComfyUI atualizado com os caminhos compartilhados.", "ok");
-      } else {
-        setStatus("Modelo conectado. Reinicie o ComfyUI externo para carregar a configuração gerada.", "ok");
       }
+      if (sdCppRuntime?.managed && sdCppRuntime.service_active) {
+        await sdCppRequest("restart");
+      }
+      setStatus("Modelo compartilhado por symlink, sem duplicar os pesos. Atualizando catálogos dos executores…", "ok");
       await refresh();
     } catch (error) {
       setStatus(error.message, "error");

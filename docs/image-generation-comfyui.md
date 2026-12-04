@@ -1,5 +1,7 @@
 # Geração local de imagens via ComfyUI
 
+> Este documento descreve especificamente o adaptador ComfyUI. O IAlocal também oferece o executor alternativo `stable-diffusion.cpp` com Vulkan; consulte [a documentação do backend Vulkan](image-generation-stable-diffusion-cpp.md).
+
 **Estado da integração:** o adaptador, o Estúdio de imagens e o encaminhamento de pedidos do Chat usam o mesmo backend local. A validação funcional contra uma instância real do ComfyUI e a compatibilidade de GPU permanecem dependentes da máquina-alvo.
 
 ## Arquitetura

@@ -40,6 +40,38 @@ assert.equal(image.resolveModelSelection("diffusers|sdxl-base", available).model
 assert.equal(image.resolveModelSelection("checkpoint|missing.safetensors", available), null);
 assert.equal(image.resolveModelSelection("auto", []), null);
 
+const stable = image.buildStableDiffusionCppModels({
+  recipes: [
+    { id: "sd1-checkpoint", name: "SD 1.x", slots: [{ id: "model", required: true }, { id: "vae", required: false }] },
+    { id: "sdxl-checkpoint", name: "SDXL", slots: [{ id: "model", required: true }, { id: "tae", required: false }] },
+    { id: "flux1-dev", name: "FLUX.1 dev", slots: [{ id: "diffusion_model", required: true }, { id: "clip_l", required: true }] },
+    { id: "sd1-checkpoint-malformed", name: "Unsafe", slots: [{ id: "model", required: true }, { id: "clip", required: true }] }
+  ],
+  files: [
+    { id: "checkpoints/sd15.safetensors", name: "sd15.safetensors", category: "checkpoints" },
+    { id: "checkpoints/nested/sdxl.gguf", name: "sdxl.gguf", category: "checkpoints" },
+    { id: "@root-2/checkpoints/duplicate.safetensors", name: "duplicate.safetensors", category: "checkpoints" },
+    { id: "../escape.safetensors", name: "escape.safetensors", category: "checkpoints" },
+    { id: "vae/vae.safetensors", name: "vae.safetensors", category: "vae" },
+    { id: "checkpoints/readme.txt", name: "readme.txt", category: "checkpoints" }
+  ]
+});
+assert.deepEqual(stable.map(item => item.recipe), [
+  "sd1-checkpoint", "sdxl-checkpoint",
+  "sd1-checkpoint", "sdxl-checkpoint",
+  "sd1-checkpoint", "sdxl-checkpoint"
+]);
+assert.deepEqual(stable.slice(0, 2).map(item => item.model.models.model), [
+  "checkpoints/sd15.safetensors",
+  "checkpoints/sd15.safetensors"
+]);
+assert.equal(stable[4].model.models.model, "@root-2/checkpoints/duplicate.safetensors");
+assert.equal(stable.some(item => item.name === "escape.safetensors"), false);
+assert.equal(stable.some(item => item.name === "readme.txt"), false);
+assert.equal(stable.some(item => item.recipe === "flux1-dev"), false);
+assert.equal(image.resolveModelSelection(stable[0].value, stable).model_type, "stable-diffusion.cpp");
+assert.equal(image.resolveModelSelection(stable[0].value, stable).model.recipe, "sd1-checkpoint");
+
 assert.deepEqual(
   image.normalizeImageReference({ filename: "IAlocal_00001_.png", subfolder: "", type: "output" }),
   { filename: "IAlocal_00001_.png", subfolder: "", type: "output" }
