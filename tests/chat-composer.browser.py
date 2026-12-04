@@ -120,7 +120,7 @@ def main() -> int:
                 device_scale_factor=1,
                 reduced_motion="reduce",
             )
-            context.add_init_script("""() => {
+            context.add_init_script("""(() => {
               try {
                 localStorage.clear();
                 sessionStorage.clear();
@@ -143,7 +143,7 @@ def main() -> int:
                   }]
                 }));
               } catch (_) {}
-            }""")
+            })();""")
             page = context.new_page()
             page.route("https://cdn.jsdelivr.net/**", fulfill_external_assets)
 
