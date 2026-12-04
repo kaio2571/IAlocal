@@ -251,14 +251,20 @@ destination="";
 card.listeners.keydown({target:new FakeElement("button"),key:"Enter",preventDefault(){}});
 assert.equal(destination,"","keyboard activation of the download button must not navigate the card");
 
-const cardNavQuickRenderer=app.slice(app.indexOf("function setupModelStore(){"),app.indexOf("const MEDIA_MODEL_CATALOG"));
-assert.match(cardNavQuickRenderer,/makeModelCardNavigable\(card,details\.href,item\.name\)/);
-const cardNavUniversalStart=app.indexOf("function setupUniversalCatalog(){");
-const cardNavUniversalEnd=app.indexOf("\nfunction setupMediaModelCatalog(){",cardNavUniversalStart);
-assert.match(app.slice(cardNavUniversalStart,cardNavUniversalEnd),/makeModelCardNavigable\(card,details\.href,item\.name/);
-const cardNavMediaStart=app.indexOf("function setupMediaModelCatalog(){");
-const cardNavMediaEnd=app.indexOf("\nfunction setupLibrary(){",cardNavMediaStart);
-assert.match(app.slice(cardNavMediaStart,cardNavMediaEnd),/makeModelCardNavigable\(card,details\.href,item\.name\)/);
+const sharedCardStart=app.indexOf("function createStoreModelCard(options={})");
+const sharedCardEnd=app.indexOf("function getModelRuntimeGuidance(",sharedCardStart);
+const sharedCardSource=app.slice(sharedCardStart,sharedCardEnd);
+assert.match(sharedCardSource,/if\(options\.detailsHref\)makeModelCardNavigable\(card,details\.href,options\.name\|\|"modelo"\)/,
+  "card details navigation must be centralized in the shared card constructor");
+for (const [start,end,kind] of [
+  ["function setupModelStore(){","const MEDIA_MODEL_CATALOG","ollama"],
+  ["function setupUniversalCatalog(){","function setupMediaModelCatalog(){","universal"],
+  ["function setupMediaModelCatalog(){","function setupLibrary(){","media"]
+]) {
+  const from=app.indexOf(start),to=app.indexOf(end,from),region=app.slice(from,to);
+  assert.ok(from>=0&&to>from,kind+" renderer must exist");
+  assert.ok(region.includes('detailsHref:"model.html?kind='+kind),kind+" cards must provide their details destination");
+}
 assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-card-navigable:focus-visible/);
 
 console.log("Model store and generated-file library tests passed.");
