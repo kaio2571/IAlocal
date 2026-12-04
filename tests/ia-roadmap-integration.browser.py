@@ -225,7 +225,7 @@ def main() -> int:
                       ".model-store-card-guidance-reason,.model-store-guidance-meta,.model-store-card-tags,.model-store-card-mode"
                     )
                   };
-                }""")
+                })""")
                 assert all(item["direct"] == ["identity", "requirements", "compatibility", "actions"] for item in contracts), (
                     f"{label} must use the same four-region card structure: {contracts}"
                 )
