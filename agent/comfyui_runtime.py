@@ -247,15 +247,11 @@ class ComfyUIRuntimeManager:
     def _validate_service_dir(self) -> None:
         try:
             resolved_home = self.home.resolve(strict=True)
-            service_dir = self.service_dir
-            if not service_dir.is_absolute():
-                raise ValueError
-            resolved_parent = service_dir.resolve(strict=False)
-            resolved_parent.relative_to(resolved_home)
+            service_dir = Path(os.path.abspath(self.service_dir))
+            relative = service_dir.relative_to(resolved_home)
         except (OSError, ValueError, RuntimeError):
             raise RuntimeError("comfyui_systemd_user_dir_invalid") from None
         current = resolved_home
-        relative = resolved_parent.relative_to(resolved_home)
         for part in relative.parts:
             current = current / part
             if current.is_symlink():
@@ -322,7 +318,7 @@ class ComfyUIRuntimeManager:
             raise
 
     def status(self) -> dict[str, Any]:
-        backend = image_generation.ImageGenerationManager().status()
+        backend = image_generation.ImageGenerationManager(timeout=1.2).status()
         discovery = self.discover()
         systemd_available = self._systemd_available()
         unit_owned = self._unit_owned()
@@ -370,35 +366,46 @@ class ComfyUIRuntimeManager:
         }
 
     def start(self) -> dict[str, Any]:
-        backend = image_generation.ImageGenerationManager().status()
-        if backend.get("available"):
-            return self.status()
+        backend = image_generation.ImageGenerationManager(timeout=1.2).status()
         discovery = self.discover()
         if not discovery.get("found"):
+            if backend.get("available"):
+                return self.status()
             raise RuntimeError(discovery.get("reason") or "comfyui_installation_not_found")
         if not discovery.get("python_ready"):
+            if backend.get("available"):
+                return self.status()
             raise RuntimeError(discovery.get("reason") or "comfyui_python_torch_missing")
         if not (discovery.get("supports_listen") and discovery.get("supports_port")):
+            if backend.get("available"):
+                return self.status()
             raise RuntimeError("comfyui_required_cli_flags_missing")
         if not self._systemd_available():
+            if backend.get("available"):
+                return self.status()
             raise RuntimeError("systemd_user_unavailable")
         if self._unit_conflict():
+            if backend.get("available"):
+                return self.status()
             raise RuntimeError("comfyui_service_unit_conflict")
+        # An already-running external process is never duplicated or stopped.
+        # We can still register the discovered installation for the next login.
         if self._unit_owned():
-            # Keep an existing IAlocal unit in sync with a newly connected model bridge.
-            self._write_unit(discovery)
-        else:
-            self._write_unit(discovery)
+            active = self._systemctl("is-active", "--quiet", UNIT_NAME)
+            if active.returncode == 0 and backend.get("available"):
+                return self.status()
+        self._write_unit(discovery)
         daemon_reload = self._systemctl("daemon-reload")
         if daemon_reload.returncode != 0:
             raise RuntimeError("comfyui_systemd_reload_failed")
         enable = self._systemctl("enable", UNIT_NAME)
         if enable.returncode != 0:
             raise RuntimeError("comfyui_systemd_enable_failed")
-        start = self._systemctl("start", UNIT_NAME, timeout=15.0)
-        if start.returncode != 0:
-            detail = (start.stderr or start.stdout or "").strip()
-            raise RuntimeError("comfyui_systemd_start_failed" + (":" + detail[:MAX_COMMAND_OUTPUT] if detail else ""))
+        if not backend.get("available"):
+            start = self._systemctl("start", UNIT_NAME, timeout=15.0)
+            if start.returncode != 0:
+                detail = (start.stderr or start.stdout or "").strip()
+                raise RuntimeError("comfyui_systemd_start_failed" + (":" + detail[:MAX_COMMAND_OUTPUT] if detail else ""))
         return self.status()
 
     def stop(self) -> dict[str, Any]:
