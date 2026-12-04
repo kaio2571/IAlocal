@@ -50,7 +50,7 @@ let sharedAppVersion = null;
 for (const file of pages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
   assert.match(html, /id="sidebar"/, file + " must expose the shared sidebar");
-  const scriptMatch = html.match(/(?:\.\.\/)?assets\/app\.js\?v=([a-z0-9-]+)/);
+  const scriptMatch = html.match(/(?:\.\.\/)?assets\/app\.js\?v=([a-z0-9.-]+)/);
   assert.ok(scriptMatch, file + " must load the versioned shared application script");
   if (sharedAppVersion === null) sharedAppVersion = scriptMatch[1];
   assert.equal(scriptMatch[1], sharedAppVersion, file + " must use the same application asset version");

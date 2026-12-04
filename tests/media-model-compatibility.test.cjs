@@ -43,10 +43,10 @@ assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
 assert.match(store, /compat-engine-0.2.0/);
 assert.match(modelDetailPage, /compat-engine-0.2.0/);
-assert.match(store, /app\.js\?v=store-download-actions-0\.1\.0/);
-assert.match(modelDetailPage, /app\.js\?v=store-download-actions-0\.1\.0/);
-assert.match(store, /app\.css\?v=store-download-actions-0\.1\.0/);
-assert.match(modelDetailPage, /app\.css\?v=store-download-actions-0\.1\.0/);
+assert.match(store, /app\.js\?v=store-unified-cards-0\.2\.0/);
+assert.match(modelDetailPage, /app\.js\?v=store-unified-cards-0\.2\.0/);
+assert.match(store, /app\.css\?v=store-unified-cards-0\.2\.0/);
+assert.match(modelDetailPage, /app\.css\?v=store-unified-cards-0\.2\.0/);
 assert.match(store, /11 opções/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
@@ -74,7 +74,13 @@ assert.match(mediaRenderer, /sourceUrl\.protocol===\"https:\"/,
 assert.match(mediaRenderer, /unavailable\.disabled=true/,
   "unsupported media downloads must remain disabled");
 assert.match(mediaRenderer, /fit-/);
-assert.match(mediaRenderer, /appendModelBrandVisual\(mark,item\.brand\|\|"generic"\)/);
+const sharedCardStart = app.indexOf("function createStoreModelCard(options={})");
+const sharedCardEnd = app.indexOf("function getModelRuntimeGuidance(", sharedCardStart);
+const sharedCardSource = app.slice(sharedCardStart, sharedCardEnd);
+assert.match(sharedCardSource, /appendModelBrandVisual\(mark,brand\)/,
+  "official brand marks must be resolved by the shared card constructor");
+assert.match(mediaRenderer, /brand:item\.brand\|\|"generic"/,
+  "specialized cards must pass their catalog brand to the shared constructor");
 assert.match(mediaRenderer, /evaluateModelFit/);
 assert.match(mediaRenderer, /updateHardwareSummary/);
 assert.match(mediaRenderer, /await ensureMediaAgentVersion\(\)/);
@@ -131,7 +137,8 @@ assert.equal(catalog.tts.find(item => item.downloadId === "kokoro-82m").download
   "≈ 135 MiB · GGUF Q8 + voz pf_dora");
 assert.equal(catalog.image.find(item => item.downloadId === "realistic-vision-v6").downloadSizeLabel,
   "≈ 2,46 GB · fp16 + VAE");
-assert.ok(mediaRenderer.includes('spec("Download estimado"'));
+assert.doesNotMatch(mediaRenderer, /spec\("Download estimado"/,
+  "download-size metadata must stay in the catalog without adding a third card metric");
 // Only verified user-supplied local brand assets are required to exist locally.
 // Projects without a verified official mark intentionally use the neutral monogram fallback.
 assert.ok(fs.existsSync(path.join(root, "assets", "model-brands", "black-forest-labs.svg")),
@@ -312,7 +319,7 @@ assert.equal(compatibility.evaluateModelFit(deepseekR1.requirements,insufficient
 assert.match(app, /function getModelCompatibilityGuidance\(/);
 assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-meta/);
 assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-runtime/);
-assert.match(app, /function createModelGuidanceBox\(/);
+assert.doesNotMatch(app, /function createModelGuidanceBox\(/, "model lists must not use the obsolete verbose guidance box");
 assert.doesNotMatch(app, /model-store-guidance-processing/,
   "processing mode must be shown once per model card, not duplicated in guidance metadata");
 const detailStart=app.indexOf("function setupModelDetail()");
@@ -344,7 +351,7 @@ assert.match(getRuntimeGuidance("tts",{}, {status:"interrupted"}),/Download inte
 assert.match(app, /getModelRuntimeGuidance\("ollama"/);
 assert.match(app, /getModelRuntimeGuidance\(kind,item/);
 assert.match(app, /getModelRuntimeGuidance\("universal",item\)/);
-assert.match(app, /appendModelGuidanceMeta\(fitBox,guidance/);
+assert.match(detailRenderer, /appendModelGuidanceMeta\(box,guidance,runtimeMessage\)/, "full compatibility explanation remains on the model detail page");
 assert.match(app, /const confidence=item\.requirement_confidence/);
 assert.match(app, /req\.cpuFallback===true\|\|req\.cpu_fallback===true/);
 assert.match(app, /MODEL_FIT_LABELS/);

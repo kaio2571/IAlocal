@@ -13,7 +13,7 @@ const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
-assert.match(app, /function createModelGuidanceBox\(/);
+assert.doesNotMatch(app, /function createModelGuidanceBox\(/, "legacy verbose card builder must stay removed");
 assert.match(app, /function appendModelGuidanceMeta\(/);
 assert.match(app, /getModelRuntimeGuidance\("ollama"/);
 assert.match(app, /getModelRuntimeGuidance\("universal",item\)/);
@@ -25,12 +25,14 @@ assert.match(app, /category:"Programação",task:"Completar código · Fill-in-t
 assert.match(app, /downloadId:"piper-cadu-medium"/);
 assert.match(app, /downloadId:"dreamshaper-8-lcm"/);
 assert.match(app, /downloadId:"realistic-vision-v6"/);
-assert.match(app, /Download estimado/);
+assert.match(app, /addSpec\("RAM necessária",options\.ramValue\)/);
+assert.match(app, /addSpec\("GPU \/ VRAM",options\.vramValue\)/);
+assert.doesNotMatch(app, /Download estimado/, "download-size details stay out of the compact shared card");
 assert.match(app, /function setupUniversalCatalog\(/);
 const universalRendererStart = app.indexOf("function setupUniversalCatalog(){");
 const universalRendererEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", universalRendererStart);
 const universalRenderer = app.slice(universalRendererStart, universalRendererEnd);
-assert.ok(universalRenderer.indexOf("const fitBadge=document.createElement") < universalRenderer.indexOf("top.append(identity,source,fitBadge)"), "fitBadge must be initialized before rendering the card header");
+assert.ok(universalRenderer.includes("createStoreModelCard({"), "universal cards must use the shared card constructor");
 assert.ok(app.includes('const base="http://127.0.0.1:47653/v1/catalog"'));
 assert.ok(app.includes('request("/scan"'));
 assert.ok(app.includes('request("/models?"'));
@@ -113,10 +115,10 @@ assert.match(app, /model-store-card-horizontal/);
 assert.match(app, /modelDetailDescription/);
 assert.match(app, /model-store-card-details/);
 assert.ok(app.includes("function formatModelParameterCount("));
-assert.ok(app.includes('formatGb(ram,item.requirement_confidence==="estimated")'));
+assert.ok(app.includes('formatStoreCardMemory(ram,item.requirement_confidence==="estimated")'));
 assert.ok(app.includes("function getModelCompatibilityGuidance("));
 assert.ok(app.includes("formatCompatibilityGuidance(result,requirements,confidence)"));
-assert.ok(app.includes('mode.textContent="Processamento: "+guidance.processingLabel'));
+assert.ok(app.includes('guidance&&guidance.processingLabel?"Processamento: "+guidance.processingLabel:""'), "processing details remain available in accessible status text");
 assert.ok(app.includes('cpuFallback:req.cpu_fallback===true'));
 assert.match(app, /O catálogo ainda não conseguiu estimar os requisitos de memória deste registro/);
 assert.match(app, /appendModelBrandVisual\(mark,brand\)/);
@@ -178,11 +180,11 @@ assert.match(app, /model-brand-logo/);
 assert.doesNotMatch(app, /MODEL_BRAND_LABELS/);
 assert.match(store, /compat-engine-0.2.0/);
 assert.match(app, /requirements:\{ramGb:/);
-assert.match(app, /evaluateModelFit\(item\.requirements,hardwareProfile\)/);
+assert.match(app, /evaluateModelFit\(fitRequirements,hardwareProfile\)/);
 assert.doesNotMatch(app, /fit:"(?:green|yellow|red)"/, "Ollama catalog must not hardcode compatibility badges");
 assert.match(app, /Compatível · estimativa/);
-assert.match(app, /Quantização:/);
-assert.match(app, /contexto-base/);
+assert.match(app, /\["Quantização",fitRequirements\.quantization\]/, "quantization remains available in model details");
+assert.match(app, /\["Contexto-base",fitRequirements\.contextTokens/, "base context remains available in model details");
 assert.match(app, /hardwareProfile=compatibility\.normalizeHardware\(null\)/);
 assert.match(app, /subscribeHardware\(updateStoreHardware\)/);
 assert.match(store, /model-fit-guide/);
@@ -249,14 +251,20 @@ destination="";
 card.listeners.keydown({target:new FakeElement("button"),key:"Enter",preventDefault(){}});
 assert.equal(destination,"","keyboard activation of the download button must not navigate the card");
 
-const cardNavQuickRenderer=app.slice(app.indexOf("function setupModelStore(){"),app.indexOf("const MEDIA_MODEL_CATALOG"));
-assert.match(cardNavQuickRenderer,/makeModelCardNavigable\(card,details\.href,item\.name\)/);
-const cardNavUniversalStart=app.indexOf("function setupUniversalCatalog(){");
-const cardNavUniversalEnd=app.indexOf("\nfunction setupMediaModelCatalog(){",cardNavUniversalStart);
-assert.match(app.slice(cardNavUniversalStart,cardNavUniversalEnd),/makeModelCardNavigable\(card,details\.href,item\.name/);
-const cardNavMediaStart=app.indexOf("function setupMediaModelCatalog(){");
-const cardNavMediaEnd=app.indexOf("\nfunction setupLibrary(){",cardNavMediaStart);
-assert.match(app.slice(cardNavMediaStart,cardNavMediaEnd),/makeModelCardNavigable\(card,details\.href,item\.name\)/);
+const sharedCardStart=app.indexOf("function createStoreModelCard(options={})");
+const sharedCardEnd=app.indexOf("function getModelRuntimeGuidance(",sharedCardStart);
+const sharedCardSource=app.slice(sharedCardStart,sharedCardEnd);
+assert.match(sharedCardSource,/if\(options\.detailsHref\)makeModelCardNavigable\(card,details\.href,options\.name\|\|"modelo"\)/,
+  "card details navigation must be centralized in the shared card constructor");
+for (const [start,end,kind] of [
+  ["function setupModelStore(){","const MEDIA_MODEL_CATALOG","ollama"],
+  ["function setupUniversalCatalog(){","function setupMediaModelCatalog(){","universal"],
+  ["function setupMediaModelCatalog(){","function setupLibrary(){","media"]
+]) {
+  const from=app.indexOf(start),to=app.indexOf(end,from),region=app.slice(from,to);
+  assert.ok(from>=0&&to>from,kind+" renderer must exist");
+  assert.ok(region.includes('detailsHref:"model.html?kind='+kind),kind+" cards must provide their details destination");
+}
 assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-card-navigable:focus-visible/);
 
 console.log("Model store and generated-file library tests passed.");
