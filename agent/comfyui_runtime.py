@@ -237,7 +237,7 @@ class ComfyUIRuntimeManager:
             return False
 
     def _unit_conflict(self) -> bool:
-        return self.unit_path.exists() and not self._unit_owned()
+        return self.unit_path.is_symlink() or (self.unit_path.exists() and not self._unit_owned())
 
     def _unit_values(self, discovery: dict[str, Any]) -> list[str]:
         root = discovery["root"]
