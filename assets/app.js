@@ -4242,6 +4242,75 @@ function makeModelCardNavigable(card,href,label){
   });
 }
 
+function getModelCompatibilityGuidance(result,requirements={},confidence="catalog_reference"){
+  const engine=window.IAlocalMediaCompatibility;
+  if(engine&&typeof engine.formatCompatibilityGuidance==="function"){
+    return engine.formatCompatibilityGuidance(result,requirements,confidence);
+  }
+  const fit=result&&result.fit||"unknown";
+  const labels={green:"Compatível · estimativa",yellow:"Limitado · estimativa",red:"Incompatível · estimativa",unknown:"Não verificado"};
+  return {
+    fit,statusLabel:labels[fit]||labels.unknown,
+    reason:String(result&&result.reason||"Não há evidência suficiente para avaliar este modelo."),
+    processingLabel:"Processamento não determinado",
+    confidenceLabel:"Evidência insuficiente para confirmar os requisitos",
+    pressure:""
+  };
+}
+function appendModelGuidanceMeta(container,guidance,runtimeMessage=""){
+  const meta=document.createElement("div");meta.className="model-store-guidance-meta";
+  const processing=document.createElement("span");processing.className="model-store-card-mode model-store-guidance-processing";
+  processing.textContent="Processamento: "+guidance.processingLabel;
+  const evidence=document.createElement("p");evidence.className="model-store-guidance-evidence";
+  evidence.textContent=guidance.confidenceLabel;
+  meta.append(processing,evidence);
+  if(guidance.pressure){
+    const pressure=document.createElement("p");pressure.className="model-store-guidance-pressure";pressure.textContent=guidance.pressure;meta.append(pressure);
+  }
+  if(runtimeMessage){
+    const runtime=document.createElement("p");runtime.className="model-store-guidance-runtime";
+    runtime.textContent=runtimeMessage;meta.append(runtime);
+  }
+  container.append(meta);
+  return meta;
+}
+function createModelGuidanceBox(result,requirements={},confidence="catalog_reference",runtimeMessage=""){
+  const guidance=getModelCompatibilityGuidance(result,requirements,confidence);
+  const box=document.createElement("div");box.className="model-store-card-compatibility";
+  const badge=document.createElement("span");badge.className="model-store-card-status";
+  badge.textContent=guidance.statusLabel;
+  const reason=document.createElement("p");reason.className="model-store-card-guidance-reason";
+  reason.textContent=guidance.reason;
+  box.append(badge,reason);
+  appendModelGuidanceMeta(box,guidance,runtimeMessage);
+  return box;
+}
+function getModelRuntimeGuidance(kind,item,state={},environment={}){
+  const status=String(state&&state.status||"").toLowerCase();
+  if(kind==="ollama"){
+    if(environment.installed)return "Instalado no Ollama e disponível para seleção no Chat.";
+    if(!environment.pullSupported)return "Agent desatualizado: atualize-o para habilitar instalações gerenciadas.";
+    if(!environment.ollamaOnline)return "O Ollama está offline. Inicie o runtime antes de baixar este modelo.";
+    return "Executor Ollama integrado. A instalação só é confirmada após o evento final de sucesso do runtime.";
+  }
+  if(kind==="universal"){
+    return "Download direto de um arquivo individual. Não garante o snapshot completo, a instalação ou a ativação de um executor.";
+  }
+  if(item&&item.downloadDisabledReason)return item.downloadDisabledReason;
+  if(status==="running")return "Download em andamento. Os pesos ainda não estão disponíveis para uso.";
+  if(status==="preparing")return "Os pesos foram baixados; o runtime está sendo preparado e ainda não está pronto.";
+  if(status==="ready"||state&&state.ready)return "Runtime preparado, validado e ativo neste computador.";
+  if(status==="downloaded_unprepared"||status==="downloaded"||status==="completed"){
+    return kind==="tts"
+      ? "Pesos baixados, mas ainda não ativados. A preparação do runtime é uma etapa separada."
+      : "Arquivos baixados para staging; o executor de imagem ainda não foi integrado e validado. Download não significa geração disponível.";
+  }
+  if(kind==="tts"){
+    return "O pacote baixa os pesos. O runtime só será considerado pronto após preparação, benchmark e ativação.";
+  }
+  return "O pacote baixa arquivos para staging. O executor de imagem ainda não foi integrado e validado; os arquivos não ativam geração.";
+}
+
 async function consumeOllamaPullStream(response,onEvent){
   if(!response.ok){
     let payload={};
