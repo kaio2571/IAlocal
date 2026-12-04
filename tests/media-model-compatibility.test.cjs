@@ -67,7 +67,12 @@ const mediaStart = app.indexOf("function setupMediaModelCatalog(){");
 const mediaEnd = app.indexOf("\nfunction setupLibrary(){", mediaStart);
 assert.ok(mediaStart >= 0 && mediaEnd > mediaStart, "media store renderer must exist");
 const mediaRenderer = app.slice(mediaStart, mediaEnd);
-assert.doesNotMatch(mediaRenderer, /Ver fonte oficial|media-model-source|target=_blank/);
+assert.match(mediaRenderer, /Ver fonte oficial/,
+  "disabled media models must provide an official source link");
+assert.match(mediaRenderer, /sourceUrl\.protocol===\"https:\"/,
+  "official source links must only use HTTPS");
+assert.match(mediaRenderer, /unavailable\.disabled=true/,
+  "unsupported media downloads must remain disabled");
 assert.match(mediaRenderer, /fit-/);
 assert.match(mediaRenderer, /appendModelBrandVisual\(mark,item\.brand\|\|"generic"\)/);
 assert.match(mediaRenderer, /evaluateModelFit/);
