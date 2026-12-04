@@ -101,7 +101,36 @@ def main() -> int:
             return
         calls.append({"method": method, "path": url.path})
         payload: Any
-        if method == "GET" and url.path == "/v1/images/status":
+        if method == "GET" and url.path == "/v1/catalog/status":
+            payload = {
+                "models": 1,
+                "sources": [{"name": "Hugging Face", "scan_complete": True}],
+                "active_job": None,
+                "last_job": {"status": "completed", "max_records": 1, "progress": {"seen": 1}},
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/catalog/models":
+            payload = {
+                "total": 1,
+                "items": [{
+                    "name": "Qwen Fixture 0.5B",
+                    "source_model_id": "Qwen/qwen-fixture-0.5b",
+                    "source_id": "huggingface",
+                    "source_name": "Hugging Face",
+                    "provider_brand": "qwen",
+                    "developer": "Qwen",
+                    "namespace": "Qwen",
+                    "category": "text-generation",
+                    "task": "Geração de texto",
+                    "ram_min_gb": 8,
+                    "vram_min_gb": 4,
+                    "requirement_confidence": "estimated",
+                    "requirements": {"cpu_fallback": True},
+                    "direct_download_url": "https://huggingface.co/Qwen/qwen-fixture-0.5b/resolve/main/model.safetensors",
+                }],
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/images/status":
             payload = {"available": True, "backend": "ComfyUI"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/images/models":
@@ -144,30 +173,78 @@ def main() -> int:
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 
-            # Exercise the exact Store flow changed by PR #148 in real Chromium.
+            # Exercise the shared card contract across all four Store catalog lists.
+            page.route("http://127.0.0.1:47653/**", agent_mock)
             response = page.goto(f"{origin}/pages/store.html", wait_until="domcontentloaded", timeout=30000)
             assert response and response.status == 200, "Store page failed to load"
+
             unsupported_card = page.locator("#ttsModelList .media-model-card").filter(has_text="XTTS-v2")
             unsupported_card.wait_for(state="visible", timeout=15000)
             unsupported_download = unsupported_card.locator("button.media-model-download")
-            assert unsupported_download.count() == 1, "Unsupported TTS card must render one download control"
-            assert unsupported_download.is_visible(), "Unsupported TTS download state must remain visible"
-            assert unsupported_download.is_disabled(), "TTS without a validated package ID must not start a managed download"
+            assert unsupported_download.count() == 1 and unsupported_download.is_visible()
+            assert unsupported_download.is_disabled(), "TTS without a validated package ID must stay blocked"
             assert unsupported_download.inner_text().strip() == "Download não habilitado"
             source_link = unsupported_card.locator("a.media-model-source-link")
-            assert source_link.count() == 1 and source_link.is_visible(), "Unsupported TTS card must expose its official source"
+            assert source_link.count() == 1 and source_link.is_visible()
             source_href = source_link.get_attribute("href") or ""
             assert source_href.startswith("https://"), f"Store source link must be HTTPS: {source_href}"
-            assert "noopener" in (source_link.get_attribute("rel") or ""), "External source must use noopener"
+            assert "noopener" in (source_link.get_attribute("rel") or "")
 
             image_card = page.locator("#imageModelList .media-model-card").filter(has_text="Stable Diffusion 1.5")
             image_card.wait_for(state="visible", timeout=15000)
             supported_download = image_card.locator("button.media-model-download")
             assert supported_download.count() == 1 and supported_download.is_visible()
-            assert not supported_download.is_disabled(), "A model with a validated package ID must keep its active download action"
+            assert not supported_download.is_disabled(), "A validated media package must keep its active download action"
             assert supported_download.inner_text().strip() == "Baixar modelo"
-            page.screenshot(path=str(ROOT / "artifacts" / "store-download-actions.png"), full_page=True, animations="disabled")
 
+            universal_card = page.locator("#universalCatalogList .store-model-card").filter(has_text="Qwen Fixture 0.5B")
+            universal_card.wait_for(state="visible", timeout=15000)
+            ollama_card = page.locator("#modelStoreList .store-model-card").first
+            ollama_card.wait_for(state="visible", timeout=15000)
+
+            def assert_shared_card_contract(selector: str, label: str) -> None:
+                cards = page.locator(selector)
+                assert cards.count() > 0, f"{label} must render at least one model card"
+                contracts = cards.evaluate_all("""nodes => nodes.map(card => {
+                  const direct = [...card.children].map(child => {
+                    if (child.classList.contains("model-store-horizontal-identity")) return "identity";
+                    if (child.classList.contains("model-store-card-specs")) return "requirements";
+                    if (child.classList.contains("model-store-card-compatibility")) return "compatibility";
+                    if (child.classList.contains("model-store-card-actions")) return "actions";
+                    return "unexpected";
+                  });
+                  const status = card.querySelector(".model-store-card-compatibility");
+                  return {
+                    direct,
+                    statusOnly: !!status && status.children.length === 1 &&
+                      status.firstElementChild.classList.contains("model-store-card-status"),
+                    hasLongInlineCopy: !!card.querySelector(
+                      ".model-store-card-guidance-reason,.model-store-guidance-meta,.model-store-card-tags,.model-store-card-mode"
+                    )
+                  };
+                }""")
+                assert all(item["direct"] == ["identity", "requirements", "compatibility", "actions"] for item in contracts), (
+                    f"{label} must use the same four-region card structure: {contracts}"
+                )
+                assert all(item["statusOnly"] for item in contracts), f"{label} must show one compact compatibility indicator"
+                assert not any(item["hasLongInlineCopy"] for item in contracts), f"{label} must not repeat diagnostic paragraphs inside cards"
+
+            assert_shared_card_contract("#modelStoreList .store-model-card", "Ollama catalog")
+            assert_shared_card_contract("#ttsModelList .store-model-card", "TTS catalog")
+            assert_shared_card_contract("#imageModelList .store-model-card", "Image catalog")
+            assert_shared_card_contract("#universalCatalogList .store-model-card", "Universal catalog")
+
+            page.screenshot(path=str(ROOT / "artifacts" / "store-unified-cards.png"), full_page=True, animations="disabled")
+            for width in VIEWPORTS:
+                page.set_viewport_size({"width": width, "height": 900})
+                overflow = page.locator(".store-model-card").evaluate_all("""cards => cards.filter(card => {
+                  const rect = card.getBoundingClientRect();
+                  return rect.left < -1 || rect.right > innerWidth + 1 || card.scrollWidth > card.clientWidth + 1;
+                }).map(card => ({name: card.querySelector(".model-store-title-wrap strong")?.textContent, width: card.clientWidth, scrollWidth: card.scrollWidth, right: card.getBoundingClientRect().right}))""")
+                assert not overflow, f"Store cards must remain contained at {width}px: {overflow}"
+            page.set_viewport_size({"width": 1440, "height": 900})
+
+            # The model details page still exposes the full reason behind a blocked download.
             response = page.goto(
                 f"{origin}/pages/model.html?kind=media&category=tts&id=XTTS-v2",
                 wait_until="domcontentloaded",
@@ -188,7 +265,6 @@ def main() -> int:
             assert (detail_source.get_attribute("href") or "").startswith("https://")
             page.screenshot(path=str(ROOT / "artifacts" / "model-detail-download-unavailable.png"), full_page=True, animations="disabled")
 
-            page.route("http://127.0.0.1:47653/**", agent_mock)
             response = page.goto(f"{origin}/pages/image-studio.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Image Studio page failed to load"
             page.locator("#imageBackendStatus").wait_for(state="visible")
