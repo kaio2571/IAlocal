@@ -88,29 +88,6 @@
 </section>
 <footer><span>Inferência executada no computador.</span><span>Sem telemetria · Sem upload de conversas</span></footer>
 </div>
-<section id="avatarConversationMode" class="avatar-conversation-mode" role="dialog" aria-modal="true" aria-labelledby="avatarConversationTitle" aria-hidden="true" hidden>
-  <header class="avatar-conversation-header">
-    <div class="avatar-conversation-heading">
-      <span class="avatar-conversation-kicker">MODO IMERSIVO</span>
-      <h2 id="avatarConversationTitle">Conversa com avatar</h2>
-      <span id="avatarConversationStatus" class="avatar-conversation-status" role="status" aria-live="polite">Rosto pronto</span>
-    </div>
-    <button id="avatarConversationClose" class="avatar-conversation-close" type="button" aria-label="Fechar modo conversa facial" title="Fechar">×</button>
-  </header>
-  <div class="avatar-conversation-stage-wrap">
-    <div id="avatarConversationStage" class="avatar-conversation-stage" aria-label="Prévia facial em tempo real">
-      <canvas id="ialocalAvatarCanvas" class="avatar-conversation-canvas" aria-label="Rosto MetaHuman em tempo real"></canvas>
-    </div>
-  </div>
-  <section class="avatar-conversation-chat" aria-label="Conversa compartilhada com o Chat">
-    <div class="avatar-conversation-chat-heading">
-      <strong>Conversa atual</strong>
-      <span>Mensagens salvas no histórico do Chat</span>
-    </div>
-    <div id="avatarConversationMessagesHost" class="avatar-conversation-messages-host"></div>
-    <div id="avatarConversationComposerHost" class="avatar-conversation-composer-host"></div>
-  </section>
-</section>
 <aside id="chatRuntimeDock" class="chat-runtime-dock" aria-label="Ambiente de execução" hidden>
   <header class="chat-runtime-dock-header">
     <div><span class="runtime-kicker">AMBIENTE LOCAL</span><h2>Execução em tempo real</h2></div>
@@ -142,6 +119,29 @@
   <footer class="chat-runtime-footer"><span id="runtimeFooterText">Execução local e isolada.</span><span>Sem API externa</span></footer>
 </aside>
 </main></div></div>
+<section id="avatarConversationMode" class="avatar-conversation-mode" role="dialog" aria-modal="true" aria-labelledby="avatarConversationTitle" aria-hidden="true" hidden>
+  <header class="avatar-conversation-header">
+    <div class="avatar-conversation-heading">
+      <span class="avatar-conversation-kicker">MODO IMERSIVO</span>
+      <h2 id="avatarConversationTitle">Conversa com avatar</h2>
+      <span id="avatarConversationStatus" class="avatar-conversation-status" role="status" aria-live="polite">Rosto pronto</span>
+    </div>
+    <button id="avatarConversationClose" class="avatar-conversation-close" type="button" aria-label="Fechar modo conversa facial" title="Fechar">×</button>
+  </header>
+  <div class="avatar-conversation-stage-wrap">
+    <div id="avatarConversationStage" class="avatar-conversation-stage" aria-label="Prévia facial em tempo real">
+      <canvas id="ialocalAvatarCanvas" class="avatar-conversation-canvas" aria-label="Rosto MetaHuman em tempo real"></canvas>
+    </div>
+  </div>
+  <section class="avatar-conversation-chat" aria-label="Conversa compartilhada com o Chat">
+    <div class="avatar-conversation-chat-heading">
+      <strong>Conversa atual</strong>
+      <span>Mensagens salvas no histórico do Chat</span>
+    </div>
+    <div id="avatarConversationMessagesHost" class="avatar-conversation-messages-host"></div>
+    <div id="avatarConversationComposerHost" class="avatar-conversation-composer-host"></div>
+  </section>
+</section>
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous" defer></script>
