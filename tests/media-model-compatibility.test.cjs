@@ -40,7 +40,7 @@ assert.match(app, /downloadId:"flux-1-dev"/);
 assert.match(store, /mediaDownloadToken/);
 assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
-assert.match(store, /compat-engine-0.1.1/);
+assert.match(store, /compat-engine-0.2.0/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
 assert.match(agent, /\/v1\/models\/media\/cancel/);
@@ -152,6 +152,41 @@ assert.equal(compatibility.evaluateModelFit({ vramGb: 4, ramGb: 8, cpuFallback: 
   "unverified AMD backend must not be labeled as a comfortable confirmed run");
 assert.equal(compatibility.evaluateModelFit({ vramGb: 16, ramGb: 22, cpuFallback: false }, amdHost).fit, "red");
 
+const amdBackendFit=compatibility.evaluateModelFit({
+  vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true
+},amdHost);
+assert.equal(amdBackendFit.backendUnverified,true,
+  "AMD backend uncertainty must be attached to the AMD hardware result");
+const amdGuidance=compatibility.formatCompatibilityGuidance(
+  amdBackendFit,{vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true},"catalog_reference"
+);
+assert.equal(amdGuidance.statusLabel,"Limitado · estimativa");
+assert.equal(amdGuidance.processingLabel,"GPU / Vulkan não validado · CPU possível");
+assert.equal(amdGuidance.confidenceLabel,"Estimativa de referência do catálogo · não oficial");
+
+const nvidiaHost=compatibility.normalizeHardware({
+  memory:{total_bytes:32*gib,available_bytes:24*gib},
+  gpus:[{name:"GeForce RTX",vendor:"NVIDIA",vram_bytes:16*gib}]
+});
+const nvidiaBackendFit=compatibility.evaluateModelFit({
+  vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true
+},nvidiaHost);
+assert.equal(nvidiaBackendFit.fit,"green",
+  "AMD-specific uncertainty must not downgrade a non-AMD hardware path");
+assert.equal(nvidiaBackendFit.backendUnverified,false);
+const nvidiaGuidance=compatibility.formatCompatibilityGuidance(
+  nvidiaBackendFit,{vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true},"catalog_reference"
+);
+assert.doesNotMatch(nvidiaGuidance.processingLabel,/Vulkan não validado/);
+
+const legacyRequirementGuidance=compatibility.formatCompatibilityGuidance(
+  {fit:"unknown",reason:"Hardware não detectado.",executionMode:"unknown"},
+  {ram_gb:8,gpu_min_vram_gb:4,cpu_fallback:true,backend_unverified:true},
+  "source_metadata"
+);
+assert.equal(legacyRequirementGuidance.confidenceLabel,"Requisitos publicados pela fonte");
+assert.match(legacyRequirementGuidance.processingLabel,/GPU \/ Vulkan não validado/);
+
 assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).fit, "unknown");
 assert.match(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).evidence, /nenhuma execução foi comprovada/);
 
@@ -262,6 +297,15 @@ assert.equal(compatibility.evaluateModelFit(deepseekR1.requirements,insufficient
   "insufficient installed RAM capacity must remain incompatible");
 
 
+assert.match(app, /function getModelCompatibilityGuidance\(/);
+assert.match(app, /function createModelGuidanceBox\(/);
+assert.match(app, /function getModelRuntimeGuidance\(/);
+assert.match(app, /getModelRuntimeGuidance\("ollama"/);
+assert.match(app, /getModelRuntimeGuidance\(kind,item/);
+assert.match(app, /getModelRuntimeGuidance\("universal",item\)/);
+assert.match(app, /appendModelGuidanceMeta\(fitBox,guidance/);
+assert.match(app, /const confidence=item\.requirement_confidence/);
+assert.match(app, /req\.cpuFallback===true\|\|req\.cpu_fallback===true/);
 assert.match(app, /MODEL_FIT_LABELS/);
 assert.match(app, /MODEL_BRAND_ICONS/);
 assert.match(app, /MODEL_BRAND_MONOGRAMS/);
