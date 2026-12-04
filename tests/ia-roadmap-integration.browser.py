@@ -197,6 +197,9 @@ def main() -> int:
             assert not supported_download.is_disabled(), "A validated media package must keep its active download action"
             assert supported_download.inner_text().strip() == "Baixar modelo"
 
+            universal_accordion = page.locator("#universalCatalogAccordion")
+            if not universal_accordion.evaluate("(node) => node.open"):
+                universal_accordion.locator("summary").click()
             universal_card = page.locator("#universalCatalogList .store-model-card").filter(has_text="Qwen Fixture 0.5B")
             universal_card.wait_for(state="visible", timeout=15000)
             ollama_card = page.locator("#modelStoreList .store-model-card").first
