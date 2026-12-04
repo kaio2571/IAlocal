@@ -73,7 +73,6 @@ function formatBytes(value) {
   return (bytes / (1024 * 1024)).toFixed(2).replace('.', ',') + ' MB';
 }
 
-function updateControlOutputs() {
 function getPreviewStage() {
   return AVATAR_PREVIEW_STAGES.find(stage => stage.id === activePreviewStageId) || AVATAR_PREVIEW_STAGES[0];
 }
