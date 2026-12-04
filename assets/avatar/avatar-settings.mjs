@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.3.1';
+import {
+  AVATAR_PREVIEW_STAGES, FACE_STATE_POSES, composeAvatarFacePose,
+  inspectAvatarFacePose, resolveAvatarFaceState
+} from './avatar-state.mjs?v=0.3.0';
 
 const $ = id => document.getElementById(id);
 const canvas = $('avatarPreviewCanvas');
@@ -15,19 +19,18 @@ const DEFAULTS = Object.freeze({
   mouthGain: 1.25,
   frameRate: 30
 });
-const EXPRESSIONS = Object.freeze({
-  neutral: {},
-  joy: { mouthSmileLeft: 0.62, mouthSmileRight: 0.62, cheekSquintLeft: 0.22, cheekSquintRight: 0.22, eyeSquintLeft: 0.1, eyeSquintRight: 0.1 },
-  curious: { browInnerUp: 0.38, browOuterUpLeft: 0.24, browOuterUpRight: 0.24, eyeWideLeft: 0.22, eyeWideRight: 0.22 },
-  surprise: { browInnerUp: 0.68, browOuterUpLeft: 0.42, browOuterUpRight: 0.42, eyeWideLeft: 0.62, eyeWideRight: 0.62, jawOpen: 0.18 }
-});
-
 let settings = { ...DEFAULTS };
 let renderer = null;
 let AvatarRendererClass = null;
 let extractFaceFromHtmlFn = null;
 let modulesPromise = null;
 let saveQueue = Promise.resolve();
+let activePreviewStageId = 'idle';
+let previewSpeechActive = false;
+let previewAnimationFrame = 0;
+let previewStartedAt = 0;
+let previewGaze = { x: 0, y: 0 };
+const PREVIEW_AUDIO_LEVELS = Object.freeze([0.02, 0.12, 0.44, 0.72, 0.3, 0.08, 0.58, 0.9, 0.36, 0.04, 0.22, 0.66, 0.14, 0.02]);
 
 async function ensureAvatarModules() {
   if (!modulesPromise) {
@@ -71,6 +74,117 @@ function formatBytes(value) {
 }
 
 function updateControlOutputs() {
+function getPreviewStage() {
+  return AVATAR_PREVIEW_STAGES.find(stage => stage.id === activePreviewStageId) || AVATAR_PREVIEW_STAGES[0];
+}
+function setPreviewControlsEnabled(enabled) {
+  const active = Boolean(enabled && renderer && renderer.loaded);
+  document.querySelectorAll('[data-avatar-preview-stage]').forEach(button => { button.disabled = !active; });
+  const speechButton = $('avatarSpeechPreviewToggle');
+  if (speechButton) speechButton.disabled = !active;
+  if (!active && $('avatarPreviewStageStatus')) $('avatarPreviewStageStatus').textContent = 'Importe um rosto facial para habilitar os previews.';
+}
+function updatePreviewStageReadout(stage) {
+  const faceState = resolveAvatarFaceState(stage.generationState, stage.speechState);
+  const status = $('avatarPreviewStageStatus');
+  const description = $('avatarPreviewStageDescription');
+  if (status) status.textContent = stage.label + ' · estado composto: ' + faceState.replaceAll('_', ' ');
+  if (description) {
+    description.textContent = stage.speechState === 'speaking'
+      ? 'Expressão facial e movimento oral coexistem. A mandíbula e o funil vêm do envelope PCM, não da pose do Agent.'
+      : stage.speechState === 'preparing'
+        ? 'A fala está sendo preparada; a mandíbula permanece em repouso até existir áudio agendado.'
+        : stage.generationState === 'thinking'
+          ? 'Estado de análise com olhar frontal e expressão de atenção.'
+          : stage.generationState === 'generating'
+            ? 'Estado de geração; expressão, mandíbula e olhar são camadas independentes.'
+            : 'Prévia do estado facial com os Morph Targets do GLB realmente carregado.';
+  }
+}
+function renderPreviewStage(audioLevelOverride = null, fromSpeechAnimation = false) {
+  if (!renderer || !renderer.loaded) return;
+  const stage = getPreviewStage();
+  const speechState = previewSpeechActive ? 'speaking' : stage.speechState;
+  const audioLevel = previewSpeechActive ? Math.max(0, Math.min(1, Number(audioLevelOverride) || 0)) : stage.audioLevel;
+  const agentPose = stage.expression ? (FACE_STATE_POSES[stage.expression] || {}) : {};
+  const pose = composeAvatarFacePose({
+    generationState: stage.generationState, speechState, agentPose, audioLevel,
+    voiceSync: settings.voiceSync, mouthGain: settings.mouthGain,
+    availableChannels: renderer.availableMorphChannels
+  });
+  const check = inspectAvatarFacePose(pose, renderer.availableMorphChannels);
+  if (!check.valid) {
+    const status = $('avatarPreviewStageStatus');
+    if (status) status.textContent = 'Prévia bloqueada: Morph Targets inválidos (' + check.unknownChannels.concat(check.invalidValues).join(', ') + ').';
+    return;
+  }
+  renderer.setPose(pose);
+  renderer.setGaze(previewGaze.x, previewGaze.y, settings.gazeSensitivity);
+  if (!fromSpeechAnimation) updatePreviewStageReadout(stage);
+  const speechButton = $('avatarSpeechPreviewToggle');
+  if (speechButton) {
+    speechButton.setAttribute('aria-pressed', String(previewSpeechActive));
+    speechButton.textContent = previewSpeechActive ? 'Parar simulação de fala' : 'Simular envelope de fala';
+  }
+  if (previewSpeechActive && !settings.voiceSync && $('avatarPreviewStageDescription')) {
+    $('avatarPreviewStageDescription').textContent = 'Sincronização oral desativada: o envelope é executado, mas a mandíbula permanece neutra.';
+  }
+}
+function stopSpeechPreview(restoreStage = true) {
+  previewSpeechActive = false;
+  if (previewAnimationFrame) cancelAnimationFrame(previewAnimationFrame);
+  previewAnimationFrame = 0;
+  const button = $('avatarSpeechPreviewToggle');
+  if (button) {
+    button.setAttribute('aria-pressed', 'false');
+    button.textContent = 'Simular envelope de fala';
+  }
+  if (restoreStage && renderer && renderer.loaded) renderPreviewStage();
+}
+function speechPreviewFrame(timestamp) {
+  if (!previewSpeechActive || !renderer || !renderer.loaded) { previewAnimationFrame = 0; return; }
+  const elapsed = Math.max(0, timestamp - previewStartedAt);
+  const index = Math.floor(elapsed / 85) % PREVIEW_AUDIO_LEVELS.length;
+  renderPreviewStage(PREVIEW_AUDIO_LEVELS[index], true);
+  previewAnimationFrame = requestAnimationFrame(speechPreviewFrame);
+}
+function selectPreviewStage(stageId) {
+  const stage = AVATAR_PREVIEW_STAGES.find(item => item.id === stageId);
+  if (!stage || !renderer || !renderer.loaded) return;
+  activePreviewStageId = stage.id;
+  document.querySelectorAll('[data-avatar-preview-stage]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.avatarPreviewStage === stage.id));
+  });
+  if (!previewSpeechActive) renderPreviewStage();
+  else updatePreviewStageReadout(stage);
+}
+function toggleSpeechPreview() {
+  if (!renderer || !renderer.loaded) return;
+  if (previewSpeechActive) { stopSpeechPreview(); return; }
+  previewSpeechActive = true;
+  previewStartedAt = performance.now();
+  updatePreviewStageReadout(getPreviewStage());
+  previewAnimationFrame = requestAnimationFrame(speechPreviewFrame);
+  renderPreviewStage(0, true);
+}
+function buildPreviewButtons() {
+  const faceRoot = $('avatarFaceStageButtons');
+  const speechRoot = $('avatarSpeechStageButtons');
+  for (const stage of AVATAR_PREVIEW_STAGES) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'avatar-preview-stage-button';
+    button.textContent = stage.label;
+    button.dataset.avatarPreviewStage = stage.id;
+    button.disabled = true;
+    button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', () => selectPreviewStage(stage.id));
+    (stage.group === 'face' ? faceRoot : speechRoot).appendChild(button);
+  }
+  $('avatarSpeechPreviewToggle').addEventListener('click', toggleSpeechPreview);
+}
+
+function updateControlOutputs() {
   $('avatarScaleValue').textContent = Number(settings.scale).toFixed(2).replace('.', ',') + '×';
   $('avatarGazeSensitivityValue').textContent = Number(settings.gazeSensitivity).toFixed(2).replace('.', ',') + '×';
   $('avatarMouthGainValue').textContent = Number(settings.mouthGain).toFixed(2).replace('.', ',') + '×';
@@ -91,6 +205,7 @@ function applyControls() {
   $('avatarMouthGain').value = String(settings.mouthGain);
   $('avatarFrameRate').value = String(settings.frameRate);
   updateControlOutputs();
+  if (renderer && renderer.loaded) renderPreviewStage();
 }
 
 function persistSettings() {
@@ -101,6 +216,8 @@ function persistSettings() {
 async function loadStoredModel() {
   const blob = await AvatarStore.getModel();
   if (!blob) {
+    stopSpeechPreview(false);
+    setPreviewControlsEnabled(false);
     if (renderer) renderer.clearModel();
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarRemoveButton').disabled = true;
@@ -124,7 +241,11 @@ async function loadStoredModel() {
       'Contagem obtida do GLB carregado; o HTML completo não fica armazenado.';
     setStatus('Rosto pronto · ' + count + ' Morph Targets disponíveis.');
     $('avatarRemoveButton').disabled = false;
+    setPreviewControlsEnabled(true);
+    selectPreviewStage('idle');
   } catch (error) {
+    stopSpeechPreview(false);
+    setPreviewControlsEnabled(false);
     if (renderer) renderer.clearModel();
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarRemoveButton').disabled = false;
@@ -203,7 +324,8 @@ async function importFace(file) {
     $('avatarRemoveButton').disabled = false;
     setStatus((isGlb ? 'GLB facial importado' : 'Extração concluída') +
       ' · rosto independente pronto para o Chat.');
-    renderer.setPose(EXPRESSIONS.neutral);
+    setPreviewControlsEnabled(true);
+    selectPreviewStage('idle');
   } catch (error) {
     try { await loadStoredModel(); } catch {}
     $('avatarPreviewPlaceholder').hidden = Boolean(renderer && renderer.loaded);
@@ -225,6 +347,8 @@ $('avatarRemoveButton').addEventListener('click', async () => {
   $('avatarRemoveButton').disabled = true;
   try {
     await AvatarStore.removeModel();
+    stopSpeechPreview(false);
+    setPreviewControlsEnabled(false);
     if (renderer) renderer.clearModel();
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarAssetDetails').textContent = 'Nenhum ativo facial armazenado.';
@@ -241,6 +365,7 @@ for (const id of ['avatarEnabled', 'avatarFollowCursor', 'avatarVoiceSync', 'ava
     settings.followCursor = $('avatarFollowCursor').checked;
     settings.voiceSync = $('avatarVoiceSync').checked;
     settings.aiControl = $('avatarAiControl').checked;
+    if (renderer && renderer.loaded) renderPreviewStage();
     void persistSettings();
   });
 }
@@ -258,17 +383,13 @@ for (const [id, key] of rangeBindings) {
   });
 }
 
-document.querySelectorAll('[data-avatar-expression]').forEach(button => {
-  button.addEventListener('click', () => {
-    const expression = button.dataset.avatarExpression;
-    if (renderer) renderer.setPose(EXPRESSIONS[expression] || EXPRESSIONS.neutral);
-  });
-});
+buildPreviewButtons();
 
 canvas.addEventListener('pointermove', event => {
   const bounds = canvas.getBoundingClientRect();
   const x = ((event.clientX - bounds.left) / Math.max(1, bounds.width) - 0.5) * 2;
   const y = (0.5 - (event.clientY - bounds.top) / Math.max(1, bounds.height)) * 2;
+  previewGaze = { x, y };
   if (renderer) renderer.setGaze(x, y, settings.gazeSensitivity);
 });
 

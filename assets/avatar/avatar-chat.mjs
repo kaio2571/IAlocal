@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.3.1';
-import { FACE_STATE_POSES, sanitizeAgentFacePose, composeAvatarFacePose, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget, resolveAvatarDockPosition } from './avatar-state.mjs?v=0.2.0';
+import { FACE_STATE_POSES, sanitizeAgentFacePose, composeAvatarFacePose, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget, resolveAvatarDockPosition } from './avatar-state.mjs?v=0.3.0';
 
 if (document.body.dataset.page === 'chat') {
   const $ = id => document.getElementById(id);
@@ -204,6 +204,7 @@ if (document.body.dataset.page === 'chat') {
   function setSpeechState(eventType) {
     if (eventType === 'ready' || eventType === 'preparing') speechState = 'preparing';
     else if (eventType === 'first_audio') speechState = 'speaking';
+    else if (eventType === 'draining') speechState = 'draining';
     else if (eventType === 'complete' || eventType === 'cancelled') {
       speechState = 'idle';
       audioQueue = [];
@@ -236,6 +237,7 @@ if (document.body.dataset.page === 'chat') {
       thinking: 'Analisando',
       generating: 'Gerando resposta',
       thinking_and_preparing_speech: 'Analisando e preparando fala',
+      thinking_and_speaking: 'Analisando e falando',
       generating_and_preparing_speech: 'Gerando resposta e preparando fala',
       preparing_speech: 'Preparando fala',
       speaking: 'Falando',

@@ -38,6 +38,36 @@ export const FACE_STATE_POSES = Object.freeze({
 });
 
 const clamp = (value, min = 0, max = 1) =>
+});
+
+/** Shared preview matrix: Settings and Chat use the same face/speech contract. */
+const previewStage = (id, label, group, generationState, speechState, expression = 'neutral', audioLevel = 0) =>
+  Object.freeze({ id, label, group, generationState, speechState, expression, audioLevel });
+
+export const AVATAR_PREVIEW_STAGES = Object.freeze([
+  previewStage('idle', 'Neutro', 'face', 'idle', 'idle'),
+  previewStage('thinking', 'Analisando', 'face', 'thinking', 'idle'),
+  previewStage('generating', 'Gerando', 'face', 'generating', 'idle'),
+  previewStage('joy', 'Alegria', 'face', 'idle', 'idle', 'joy'),
+  previewStage('curiosity', 'Curiosidade', 'face', 'idle', 'idle', 'curiosity'),
+  previewStage('surprise', 'Surpresa', 'face', 'idle', 'idle', 'surprise'),
+  previewStage('sadness', 'Tristeza', 'face', 'idle', 'idle', 'sadness'),
+  previewStage('anger', 'Raiva', 'face', 'idle', 'idle', 'anger'),
+  previewStage('error', 'Erro', 'face', 'error', 'idle'),
+  previewStage('preparing_speech', 'Preparando fala', 'speech', 'idle', 'preparing'),
+  previewStage('speaking', 'Falando', 'speech', 'idle', 'speaking', 'neutral', 0.42),
+  previewStage('thinking_preparing', 'Analisando + preparando', 'speech', 'thinking', 'preparing'),
+  previewStage('thinking_speaking', 'Analisando + falando', 'speech', 'thinking', 'speaking', 'neutral', 0.42),
+  previewStage('generating_preparing', 'Gerando + preparando', 'speech', 'generating', 'preparing'),
+  previewStage('generating_speaking', 'Gerando + falando', 'speech', 'generating', 'speaking', 'neutral', 0.42),
+  previewStage('joy_speaking', 'Alegria + falando', 'speech', 'idle', 'speaking', 'joy', 0.42),
+  previewStage('curiosity_speaking', 'Curiosidade + falando', 'speech', 'idle', 'speaking', 'curiosity', 0.42),
+  previewStage('surprise_speaking', 'Surpresa + falando', 'speech', 'idle', 'speaking', 'surprise', 0.42),
+  previewStage('sadness_speaking', 'Tristeza + falando', 'speech', 'idle', 'speaking', 'sadness', 0.42),
+  previewStage('anger_speaking', 'Raiva + falando', 'speech', 'idle', 'speaking', 'anger', 0.42)
+]);
+
+const clamp = (value, min = 0, max = 1) =>
   Math.min(max, Math.max(min, Number.isFinite(value) ? value : 0));
 
 /** A response is an attentive phase: address the viewer rather than the pointer. */
@@ -156,8 +186,9 @@ export function resolveAvatarFaceState(generationState = 'idle', speechState = '
   const speech = String(speechState || 'idle');
   if (generation === 'error' || speech === 'error') return 'error';
   if (speech === 'speaking' || speech === 'draining') {
-    return generation === 'thinking' || generation === 'generating'
-      ? 'generating_and_speaking' : 'speaking';
+    if (generation === 'thinking') return 'thinking_and_speaking';
+    if (generation === 'generating') return 'generating_and_speaking';
+    return 'speaking';
   }
   if (speech === 'preparing') {
     if (generation === 'generating') return 'generating_and_preparing_speech';

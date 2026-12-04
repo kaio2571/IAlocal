@@ -174,6 +174,11 @@ def main() -> int:
             )
             assert page.locator("#avatarRemoveButton").is_disabled(), "Remove must stay disabled without a stored face"
             assert page.locator("#avatarPreviewPlaceholder").is_visible(), "Empty avatar preview placeholder must be visible"
+
+            assert page.locator("#avatarFaceStageButtons button").count() == 9, "All nine facial stages must be available"
+            assert page.locator("#avatarSpeechStageButtons button").count() == 11, "All eleven speech combinations must be available"
+            assert page.locator("#avatarSpeechPreviewToggle").is_disabled(), "Speech preview must stay disabled until a valid face GLB is loaded"
+            assert page.locator("[data-avatar-preview-stage]:not([disabled])").count() == 0, "Preview buttons must not apply Morph Targets without a loaded model"
             assert page.locator("#ialocalAvatarFrame").count() == 0, "Legacy iframe must not return"
 
             icon_result = page.evaluate("""() => {
