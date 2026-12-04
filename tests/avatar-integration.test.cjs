@@ -182,7 +182,7 @@ assert.match(stylesheet, /#ialocalAvatarDock\{\s*position:fixed;\s*z-index:45/);
 assert.match(setup, /Acompanhar o cursor/);
 assert.match(setup, /Durante respostas e fala, o avatar mantém o olhar frontal/);
 assert.match(stylesheet, /#avatarPreviewCanvas/);
-assert.match(setup, /assets\/avatar\/avatar\.css\?v=0\.5\.0/,
+assert.match(setup, /assets\/avatar\/avatar\.css\?v=0\.6\.0/,
   "setup must request the refreshed facial settings stylesheet");
 assert.match(stylesheet, /--avatar-accent:#f4f4f4/, "avatar accent must be neutral white");
 assert.match(stylesheet, /background:#111/, "fallback panels must remain neutral and legible");
