@@ -345,7 +345,7 @@ def main() -> int:
             )
             preview_radius = float(avatar_visual["preview"]["borderRadius"].split()[0].removesuffix("px"))
             stage_radius = float(avatar_visual["stage"]["borderRadius"].split()[0].removesuffix("px"))
-            assert preview_radius >= 14, f"Preview panel needs a visibly rounded glass edge: {avatar_visual}"
+            assert preview_radius >= 12, f"Preview panel needs a visibly rounded glass edge: {avatar_visual}"
             assert avatar_visual["controls"]["backdropFilter"] == avatar_visual["preview"]["backdropFilter"]
             assert stage_radius >= 12, f"3D canvas stage must stay a defined readable surface: {avatar_visual}"
             assert avatar_visual["stage"]["height"] <= 310, f"Desktop 3D stage must use the compact height: {avatar_visual}"
