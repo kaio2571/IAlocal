@@ -69,7 +69,7 @@ assert.equal(stable[4].model.models.model, "@root-2/checkpoints/duplicate.safete
 assert.equal(stable.some(item => item.name === "escape.safetensors"), false);
 assert.equal(stable.some(item => item.name === "readme.txt"), false);
 assert.equal(stable.some(item => item.recipe === "flux1-dev"), false);
-assert.equal(image.resolveModelSelection(stable[0].value, stable).model.backend, undefined);
+assert.equal(image.resolveModelSelection(stable[0].value, stable).model_type, "stable-diffusion.cpp");
 assert.equal(image.resolveModelSelection(stable[0].value, stable).model.recipe, "sd1-checkpoint");
 
 assert.deepEqual(
