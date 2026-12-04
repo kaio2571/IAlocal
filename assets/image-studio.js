@@ -141,6 +141,9 @@
       } else if (runtime.can_build) {
         message = "Pré-requisitos encontrados. Compile o executor Vulkan para ativar este backend.";
         state = "ready";
+      } else if (runtime.missing_dependencies?.includes("vulkan-gpu")) {
+        message = "vulkaninfo não identificou uma GPU Vulkan de hardware. Confira o driver/Mesa RADV e o dispositivo, não apenas os headers do SDK.";
+        state = "error";
       } else if (runtime.missing_dependencies?.length) {
         message = "Dependências ausentes: " + runtime.missing_dependencies.join(", ") + ".";
         state = "error";
@@ -170,7 +173,8 @@
     }
 
     if (sdCppPackageCommand) {
-      const show = Array.isArray(runtime.missing_dependencies) && runtime.missing_dependencies.length > 0;
+      const show = Array.isArray(runtime.missing_dependencies) &&
+        runtime.missing_dependencies.some(name => name !== "vulkan-gpu");
       sdCppPackageCommand.hidden = !show;
       sdCppPackageCommand.textContent = show
         ? "Comando sugerido para Arch Linux (execução manual):\n" + String(runtime.arch_package_command || "")
