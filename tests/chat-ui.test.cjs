@@ -112,7 +112,6 @@ assert.match(css, /\.chat-attachment-list\[hidden\]/);
 assert.match(css, /\.chat-messages/);
 require("./deep-inspection-ui.test.cjs");
 
-console.log("Chat UI regression checks passed.");
 
 assert.match(app, /const latestMessageIndex=state\.messages\.length-1/,
   "the Chat must identify the single newest message before rendering the avatar action");
@@ -130,3 +129,5 @@ assert.match(css, /\.chat-message-footer/);
 assert.match(css, /\.chat-message\.assistant \.chat-avatar-open-button/);
 assert.match(css, /\.chat-message-context \.chat-cognitive-panel/);
 assert.match(css, /\.chat-message-context \.chat-thinking-details/);
+
+console.log("Chat UI regression checks passed.");
