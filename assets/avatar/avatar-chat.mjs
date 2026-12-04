@@ -1,18 +1,23 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.3.1';
-import { FACE_STATE_POSES, composeAvatarFacePose, resolveAvatarExpression, resolveAvatarPreviewStage, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget, resolveAvatarDockPosition } from './avatar-state.mjs?v=0.4.0';
+import { FACE_STATE_POSES, composeAvatarFacePose, resolveAvatarExpression, resolveAvatarPreviewStage, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget } from './avatar-state.mjs?v=0.4.0';
 
 if (document.body.dataset.page === 'chat') {
   const $ = id => document.getElementById(id);
-  const toggle = $('chatAvatarToggle');
-  const dock = document.createElement('section');
-  dock.id = 'ialocalAvatarDock';
-  dock.setAttribute('aria-label', 'Avatar facial');
-  const canvas = document.createElement('canvas');
-  canvas.id = 'ialocalAvatarCanvas';
-  canvas.setAttribute('aria-label', 'Rosto MetaHuman em tempo real');
-  dock.appendChild(canvas);
-  document.body.appendChild(dock);
+  const overlay = $('avatarConversationMode');
+  const stage = $('avatarConversationStage');
+  const statusNode = $('avatarConversationStatus');
+  const closeButton = $('avatarConversationClose');
+  const canvas = $('ialocalAvatarCanvas');
+  const messagesNode = $('chatMessages');
+  const composerNode = $('chatForm');
+  const messagesHost = $('avatarConversationMessagesHost');
+  const composerHost = $('avatarConversationComposerHost');
+  const chatPanel = $('chatPanel');
+  const appShell = document.querySelector('.app-shell');
+  const runtimeDock = $('chatRuntimeDock');
+  const api = { available: false, open: null, close: null, get isOpen(){ return visible; } };
+  window.IAlocalAvatar = api;
 
   const DEFAULTS = Object.freeze({
     enabled: true, followCursor: false, voiceSync: true, aiControl: true,
@@ -32,17 +37,29 @@ if (document.body.dataset.page === 'chat') {
   let pointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
   let hasPointerMoved = false;
   let pointerOverControls = false;
-  let manualVisibility = null;
   let visible = false;
   let tickHandle = 0;
+  let messagesPlaceholder = null;
+  let composerPlaceholder = null;
+  let previousFocus = null;
+  let previousChatPanelHidden = false;
+  let previousAppShellInert = false;
+  let previousRuntimeDockInert = false;
 
-  function setToggleState() {
-    if (!toggle) return;
-    toggle.disabled = !renderer;
-    toggle.setAttribute('aria-pressed', String(visible));
-    toggle.title = renderer ? (visible ? 'Ocultar avatar facial' : 'Mostrar avatar facial') :
-      'Importe o rosto em Configurações → Avatar facial';
-    toggle.textContent = visible ? 'Avatar ativo' : 'Avatar';
+  function publishAvailability(reason = '') {
+    const available = Boolean(settings.enabled === true && renderer && renderer.loaded && overlay &&
+      stage && canvas && messagesNode && composerNode && messagesHost && composerHost);
+    api.available = available;
+    api.open = openImmersive;
+    api.close = closeImmersive;
+    window.dispatchEvent(new CustomEvent('ialocal-avatar-availability', {
+      detail: { available, reason: available ? '' : reason || 'Importe um rosto facial em Configurações para habilitar o modo.' }
+    }));
+    return available;
+  }
+
+  function setStatus(message) {
+    if (statusNode && message) statusNode.textContent = String(message);
   }
 
   function clamp(value, min, max) {
@@ -50,79 +67,145 @@ if (document.body.dataset.page === 'chat') {
   }
 
   function setVisible(next) {
-    visible = Boolean(next && renderer);
-    dock.classList.toggle('is-visible', visible);
+    visible = Boolean(next && renderer && renderer.loaded);
     if (renderer) renderer.setVisible(visible);
     if (visible) {
-      updateSize();
-      updatePosition();
+      renderer.resize();
       startTick();
     } else if (tickHandle) {
       cancelAnimationFrame(tickHandle);
       tickHandle = 0;
     }
-    setToggleState();
   }
 
-  function updateSize() {
-    const scale = clamp(Number(settings.scale) || 1, 0.65, 1.5);
-    const compact = window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
-    const baseWidth = compact ? 138 : 160;
-    const baseHeight = compact ? 160 : 184;
-    dock.style.width = (baseWidth * scale) + 'px';
-    dock.style.height = (baseHeight * scale) + 'px';
+  function moveNodeToHost(node, host, label) {
+    if (!node || !host || !node.parentNode) throw new Error('avatar_conversation_dom_unavailable');
+    const placeholder = document.createComment(label);
+    node.parentNode.insertBefore(placeholder, node);
+    host.appendChild(node);
+    return placeholder;
+  }
+
+  function restoreNode(node, placeholder, fallbackParent) {
+    if (!node) return;
+    if (placeholder && placeholder.parentNode) placeholder.replaceWith(node);
+    else if (fallbackParent) fallbackParent.appendChild(node);
+  }
+
+  function focusableElements() {
+    if (!overlay) return [];
+    return [...overlay.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href],[tabindex]:not([tabindex="-1"])')]
+      .filter(node => !node.hidden && node.getClientRects().length);
+  }
+
+  function handleOverlayKeydown(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeImmersive();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = focusableElements();
+    if (!focusable.length) {
+      event.preventDefault();
+      closeButton?.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  function openImmersive() {
+    if (visible) return true;
+    if (!publishAvailability()) {
+      setStatus('Rosto indisponível · importe ou habilite o avatar em Configurações.');
+      return false;
+    }
+    try {
+      previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      previousChatPanelHidden = Boolean(chatPanel?.hidden);
+      previousAppShellInert = Boolean(appShell?.inert);
+      previousRuntimeDockInert = Boolean(runtimeDock?.inert);
+
+      messagesPlaceholder = moveNodeToHost(messagesNode, messagesHost, 'chat-messages-return-point');
+      composerPlaceholder = moveNodeToHost(composerNode, composerHost, 'chat-composer-return-point');
+      if (chatPanel) chatPanel.hidden = true;
+
+      if (overlay) {
+        overlay.hidden = false;
+        overlay.setAttribute('aria-hidden', 'false');
+      }
+      document.documentElement.classList.add('avatar-conversation-open');
+      document.body.classList.add('avatar-conversation-open');
+      if (appShell) appShell.inert = true;
+      if (runtimeDock) runtimeDock.inert = true;
+
+      setVisible(true);
+      setStatus('Conversa conectada ao histórico do Chat.');
+      requestAnimationFrame(() => {
+        if (!visible) return;
+        renderer?.resize();
+        messagesNode.scrollTop = messagesNode.scrollHeight;
+        closeButton?.focus();
+        startTick();
+      });
+      window.dispatchEvent(new CustomEvent('ialocal-avatar-visibility', { detail: { visible: true } }));
+      return true;
+    } catch (error) {
+      console.warn('Não foi possível abrir o modo de conversa facial:', error);
+      closeImmersive({ restoreFocus: false });
+      setStatus('Não foi possível abrir o modo facial. O Chat permanece disponível.');
+      return false;
+    }
+  }
+
+  function closeImmersive(options = {}) {
+    if (!visible && overlay?.hidden !== false && !messagesPlaceholder && !composerPlaceholder) return false;
+    visible = false;
+    if (renderer) renderer.setVisible(false);
+    if (tickHandle) {
+      cancelAnimationFrame(tickHandle);
+      tickHandle = 0;
+    }
+
+    restoreNode(messagesNode, messagesPlaceholder, chatPanel);
+    restoreNode(composerNode, composerPlaceholder, chatPanel);
+    messagesPlaceholder = null;
+    composerPlaceholder = null;
+    if (chatPanel) chatPanel.hidden = previousChatPanelHidden;
+    if (overlay) {
+      overlay.hidden = true;
+      overlay.setAttribute('aria-hidden', 'true');
+    }
+    document.documentElement.classList.remove('avatar-conversation-open');
+    document.body.classList.remove('avatar-conversation-open');
+    if (appShell) appShell.inert = previousAppShellInert;
+    if (runtimeDock) runtimeDock.inert = previousRuntimeDockInert;
+
+    if (options.restoreFocus !== false && previousFocus?.isConnected) previousFocus.focus();
+    previousFocus = null;
+    window.dispatchEvent(new CustomEvent('ialocal-avatar-visibility', { detail: { visible: false } }));
+    return true;
   }
 
   function isEngaged() {
     return isAvatarEngaged(generationState, speechState);
   }
 
-  function collectDockObstacles() {
-    const selectors = [
-      '.topbar', '.page-head', '#chatNotice', '.chat-toolbar',
-      '#chatForm', '.chat-footnote', '#chatInfo', 'footer', '.chat-runtime-dock'
-    ];
-    const obstacles = [];
-    for (const selector of selectors) {
-      for (const element of document.querySelectorAll(selector)) {
-        const rect = element.getBoundingClientRect();
-        if (rect.width < 1 || rect.height < 1) continue;
-        const weight = selector === '#chatForm' ? 12 :
-          selector === '.chat-footnote' || selector === 'footer' ? 8 : 4;
-        obstacles.push({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, weight });
-      }
+  function getAvatarBounds() {
+    const rect = stage?.getBoundingClientRect();
+    if (!rect || rect.width < 1 || rect.height < 1) {
+      return { left: window.innerWidth * .15, top: window.innerHeight * .08,
+        width: window.innerWidth * .7, height: window.innerHeight * .6 };
     }
-    return obstacles;
-  }
-
-  function updatePosition() {
-    const compact = window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
-    const width = dock.offsetWidth || (compact ? 138 : 160);
-    const height = dock.offsetHeight || (compact ? 160 : 184);
-    let x;
-    let y;
-    if (settings.followCursor && hasPointerMoved && !pointerOverControls && !isEngaged()) {
-      x = pointer.x + 18;
-      y = pointer.y + 16;
-      if (x + width > window.innerWidth - 8) x = pointer.x - width - 18;
-      if (y + height > window.innerHeight - 8) y = pointer.y - height - 16;
-      x = clamp(x, 8, Math.max(8, window.innerWidth - width - 8));
-      y = clamp(y, 8, Math.max(8, window.innerHeight - height - 8));
-    } else {
-      const mainColumn = document.querySelector('.chat-main-column');
-      const bounds = mainColumn ? mainColumn.getBoundingClientRect() : {
-        left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight
-      };
-      const safe = resolveAvatarDockPosition({
-        viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
-        width, height, bounds, obstacles: collectDockObstacles(), padding: 10, gap: 10
-      });
-      x = safe.x;
-      y = safe.y;
-      dock.dataset.position = safe.slot;
-    }
-    dock.style.transform = 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0)';
-    return { x, y, width, height };
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
   }
 
   function readAudioLevel(timestamp) {
@@ -236,14 +319,15 @@ if (document.body.dataset.page === 'chat') {
       degraded: 'Verificar renderização facial',
       'voice-sync-unavailable': 'Sincronização oral indisponível'
     };
-    dock.dataset.faceState = faceState;
-    dock.dataset.faceHealth = health;
-    dock.dataset.expressionMode = agentExpression;
-    dock.dataset.previewMode = previewStage.id;
-    dock.setAttribute('aria-label', 'Avatar facial · ' + (faceLabels[faceState] || faceState) +
-      ' · ' + (healthLabels[health] || health));
-    dock.title = 'Estado facial: ' + (faceLabels[faceState] || faceState) +
-      ' · ' + (healthLabels[health] || health);
+    if (stage) {
+      stage.dataset.faceState = faceState;
+      stage.dataset.faceHealth = health;
+      stage.dataset.expressionMode = agentExpression;
+      stage.dataset.previewMode = previewStage.id;
+      stage.setAttribute('aria-label', 'Avatar facial · ' + (faceLabels[faceState] || faceState) +
+        ' · ' + (healthLabels[health] || health));
+    }
+    setStatus((faceLabels[faceState] || faceState) + ' · ' + (healthLabels[health] || health));
     const signature = [
       faceState, agentExpression, previewStage.id, health, renderCheck.morphMeshCount,
       renderCheck.morphChannelCount, renderCheck.invalidPoseTargetCount,
@@ -307,7 +391,7 @@ if (document.body.dataset.page === 'chat') {
       } catch (error) {
         console.debug('Avatar Agent stream observer:', error);
         generationState = 'error';
-        agentPose = {};
+        agentExpression = 'neutral';
       }
     })();
   }
@@ -369,10 +453,10 @@ if (document.body.dataset.page === 'chat') {
     const frame = timestamp => {
       tickHandle = requestAnimationFrame(frame);
       if (!visible || !renderer || document.hidden) return;
-      const position = updatePosition();
+      const bounds = getAvatarBounds();
       const gaze = resolveAvatarGazeTarget({
         generationState, speechState, pointer,
-        avatarRect: { left: position.x, top: position.y, width: position.width, height: position.height },
+        avatarRect: bounds,
         followCursor: settings.followCursor,
         cursorEnabled: hasPointerMoved && !pointerOverControls,
         sensitivity: settings.gazeSensitivity
@@ -408,39 +492,33 @@ if (document.body.dataset.page === 'chat') {
     hasPointerMoved = true;
     pointerOverControls = event.target instanceof Element &&
       Boolean(event.target.closest(protectedPointerSelector));
-    if (visible) updatePosition();
+    
   }, { passive: true });
   document.addEventListener('focusin', event => {
     if (event.target instanceof Element && event.target.closest(protectedPointerSelector)) {
       pointerOverControls = true;
-      if (visible) updatePosition();
+      
     }
   });
   document.addEventListener('focusout', event => {
     if (event.target instanceof Element && event.target.closest(protectedPointerSelector)) {
       pointerOverControls = false;
-      if (visible) updatePosition();
+      
     }
   });
   window.addEventListener('resize', () => {
-    if (visible) { updateSize(); updatePosition(); }
+    if (visible) renderer?.resize();
   }, { passive: true });
-  window.addEventListener('scroll', () => {
-    if (visible) updatePosition();
-  }, { passive: true, capture: true });
-  window.addEventListener('ialocal-avatar-pose', event => {
-    if (event.detail && event.detail.pose) setAgentPose(event.detail.pose);
-  });
   window.addEventListener('ialocal-speech-state', event => {
     if (event.detail && typeof event.detail.type === 'string') setSpeechState(event.detail.type);
   });
   window.addEventListener('ialocal-speech-envelope', event => {
     if (event.detail) queueAudioEnvelope(event.detail);
   });
-  if (toggle) toggle.addEventListener('click', () => {
-    manualVisibility = !visible;
-    setVisible(manualVisibility);
-  });
+  closeButton?.addEventListener('click', () => closeImmersive());
+  overlay?.addEventListener('keydown', handleOverlayKeydown);
+  window.addEventListener('ialocal-avatar-open', () => openImmersive());
+  window.addEventListener('ialocal-avatar-close', () => closeImmersive());
 
   async function initialize() {
     try {
@@ -452,32 +530,34 @@ if (document.body.dataset.page === 'chat') {
       if (migration.migrated) console.info('Avatar legado convertido para GLB compacto.');
       const blob = await AvatarStore.getModel();
       metadata = await AvatarStore.getMetadata();
+      if (settings.enabled !== true) {
+        publishAvailability('O modo de conversa facial está desativado nas Configurações.');
+        return;
+      }
       if (!blob) {
-        if (toggle) {
-          toggle.disabled = true;
-          toggle.title = 'Importe o rosto em Configurações → Avatar facial';
-        }
+        publishAvailability('Importe um rosto facial em Configurações para habilitar o modo.');
+        return;
+      }
+      if (!overlay || !stage || !canvas || !messagesNode || !composerNode || !messagesHost || !composerHost) {
+        publishAvailability('A estrutura do modo de conversa facial não está disponível nesta página.');
         return;
       }
       const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.4.0');
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
-      renderer.onStatus = message => console.debug(message);
+      renderer.setVisible(false);
+      renderer.onStatus = message => setStatus(message);
       const loaded = await renderer.load(blob);
       knownChannels = new Set(renderer.availableMorphChannels);
-      updateSize();
+      renderer.setVisible(false);
       renderer.setZoom(settings.scale);
       integrateLiveSpeech();
       observeChatStream();
-      const initiallyVisible = settings.enabled && manualVisibility !== false;
-      setVisible(initiallyVisible);
-      if (toggle) toggle.textContent = initiallyVisible ? 'Avatar ativo' : 'Avatar';
+      setStatus('Rosto pronto · abra o modo a partir de uma resposta do Chat.');
+      publishAvailability();
       console.debug('Avatar facial carregado:', loaded.morphChannelCount, 'Morph Targets');
     } catch (error) {
       console.warn('Avatar facial indisponível:', error);
-      if (toggle) {
-        toggle.disabled = true;
-        toggle.title = 'Falha ao carregar o rosto; confira Configurações → Avatar facial';
-      }
+      publishAvailability('Falha ao carregar o rosto. Confira Configurações → Avatar facial.');
     }
   }
 
@@ -488,6 +568,9 @@ if (document.body.dataset.page === 'chat') {
   document.addEventListener('visibilitychange', () => {
     if (!renderer) return;
     renderer.setVisible(visible && !document.hidden);
-    if (!document.hidden && visible) startTick();
+    if (!document.hidden && visible) {
+      renderer.resize();
+      startTick();
+    }
   });
 }

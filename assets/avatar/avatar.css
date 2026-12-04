@@ -505,3 +505,24 @@
   #avatarSettings .avatar-import-actions button,
   #ialocalAvatarDock{transition:none}
 }
+
+@media(max-width:360px){
+  body[data-page="setup"] .settings-card-heading{
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    justify-content:stretch;
+    align-items:start;
+    gap:8px;
+    min-width:0;
+  }
+  body[data-page="setup"] .settings-card-heading>div{
+    min-width:0;
+    max-width:100%;
+  }
+  body[data-page="setup"] .settings-card-heading .status{
+    justify-self:start;
+    max-width:100%;
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
+}

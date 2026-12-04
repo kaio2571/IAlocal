@@ -1787,9 +1787,12 @@ function setupChat(){
   let generationActive=false;
   let followLatestDuringGeneration=true;
   function scrollChatToLatest(force=false){
-    if(!force&&(!generationActive||!followLatestDuringGeneration))return;
-    const documentHeight=Math.max(document.documentElement.scrollHeight,document.body?.scrollHeight||0);
-    window.scrollTo({top:documentHeight,behavior:"auto"});
+    const immersive=document.body.classList.contains("avatar-conversation-open");
+    if(!force&&(!generationActive||(!immersive&&!followLatestDuringGeneration)))return;
+    if(!immersive){
+      const documentHeight=Math.max(document.documentElement.scrollHeight,document.body?.scrollHeight||0);
+      window.scrollTo({top:documentHeight,behavior:"auto"});
+    }
     messagesNode.scrollTop=messagesNode.scrollHeight;
   }
   window.addEventListener("scroll",()=>{
@@ -2940,6 +2943,29 @@ function setupChat(){
     void playSpeech({...message,content:getChatSpeechText(message)},button,{automatic:true,contextPromise});
     return true;
   }
+  function createAvatarConversationAction(){
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="chat-avatar-open-button";
+    button.hidden=window.IAlocalAvatar?.available!==true;
+    button.disabled=button.hidden;
+    button.setAttribute("aria-label","Abrir modo de conversa com avatar facial");
+    button.innerHTML='<span class="chat-avatar-open-icon">'+lucideSvg("scan-face")+'</span><span>Conversar com avatar</span>';
+    button.addEventListener("click",()=>{
+      if(window.IAlocalAvatar?.open)window.IAlocalAvatar.open();
+      else window.dispatchEvent(new CustomEvent("ialocal-avatar-open"));
+    });
+    return button;
+  }
+  function updateAvatarConversationActions(available){
+    for(const button of messagesNode.querySelectorAll(".chat-avatar-open-button")){
+      button.hidden=!available;
+      button.disabled=!available;
+    }
+  }
+  window.addEventListener("ialocal-avatar-availability",event=>{
+    updateAvatarConversationActions(event.detail?.available===true);
+  });
   function renderMessages(){
     messagesNode.replaceChildren();
     if(!state.messages.length){
@@ -2965,6 +2991,10 @@ function setupChat(){
         renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
       }
       article.appendChild(meta);
+      if(item.role==="assistant"&&typeof item.content==="string"&&item.content.trim()){
+        const avatarAction=createAvatarConversationAction();
+        article.appendChild(avatarAction);
+      }
       if(item.role==="assistant"&&Array.isArray(item.activity)&&item.activity.length){
         const activity=document.createElement("section");activity.className="chat-cognitive-panel chat-cognitive-history";
         const details=document.createElement("details"),summary=document.createElement("summary");
