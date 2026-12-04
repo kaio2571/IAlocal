@@ -227,9 +227,10 @@ class StableDiffusionCppRuntimeManager:
                 line.split("=", 1)[1], re.I,
             )
         ]
+        checks.append(("vulkaninfo", vulkaninfo_ok, "vulkaninfo --summary"))
         checks.append((
             "vulkan-gpu",
-            vulkaninfo_ok and bool(device_names),
+            (not vulkaninfo_ok) or bool(device_names),
             ", ".join(device_names[:4]) if device_names else "GPU Vulkan não detectada",
         ))
         missing = [name for name, ok, _ in checks if not ok]
@@ -660,12 +661,12 @@ class StableDiffusionCppRuntimeManager:
 
     def build_worker(self) -> int:
         log_dir = self.ai_root / "Logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
+        for path in (self.ai_root, self.executor_root, self.source_dir, self.build_dir, log_dir, self.state_path.parent):
+            _reject_symlink_components(path, "sd_cpp_executor_path_unsafe")
+        log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         log_path = log_dir / "stable-diffusion-cpp-vulkan-build.log"
         self._write_state("building", log_file=str(log_path), message="Cloning pinned source and initializing submodules")
         try:
-            for path in (self.ai_root, self.executor_root, self.source_dir, self.build_dir, log_dir, self.state_path.parent):
-                _reject_symlink_components(path, "sd_cpp_executor_path_unsafe")
             if not self.marker_path.is_file() or self.marker_path.is_symlink():
                 raise RuntimeError("sd_cpp_executor_marker_unsafe")
             if self.marker_path.read_text(encoding="ascii").strip() != UPSTREAM_COMMIT:
