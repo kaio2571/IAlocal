@@ -10,6 +10,11 @@
   const FILENAME = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,180}$/;
   const PATH_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,100}$/;
   const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+  const SD_CPP_RECIPES = new Set([
+    "sd1-checkpoint", "sd2-512-checkpoint", "sd2-768-checkpoint",
+    "sd-turbo", "sdxl-checkpoint", "sdxl-turbo"
+  ]);
+  const SD_CPP_FILE_ID = /^(?:@[A-Za-z0-9_-]{1,80}\/)?[A-Za-z0-9][A-Za-z0-9._/ -]{0,240}$/;
 
   function normalizeText(value) {
     return String(value || "")
@@ -63,6 +68,47 @@
     return models;
   }
 
+  function buildStableDiffusionCppModels(catalog) {
+    const recipes = Array.isArray(catalog?.recipes) ? catalog.recipes : [];
+    const files = Array.isArray(catalog?.files) ? catalog.files : [];
+    const models = [];
+    const seen = new Set();
+    const recipeMap = new Map();
+
+    for (const recipe of recipes) {
+      if (!recipe || typeof recipe.id !== "string" || !SD_CPP_RECIPES.has(recipe.id)) continue;
+      const slots = Array.isArray(recipe.slots) ? recipe.slots : [];
+      const required = slots.filter(slot => slot && slot.required === true);
+      if (required.length !== 1 || required[0].id !== "model") continue;
+      recipeMap.set(recipe.id, recipe);
+    }
+
+    for (const file of files) {
+      if (!file || file.category !== "checkpoints") continue;
+      if (typeof file.id !== "string" || !SD_CPP_FILE_ID.test(file.id)) continue;
+      const pathParts = file.id.replace(/^@[A-Za-z0-9_-]{1,80}\//, "").split("/");
+      if (pathParts.some(part => !part || part === "." || part === "..")) continue;
+      const name = String(file.name || file.relative_path || file.id);
+      if (!/\.(?:safetensors|ckpt|pt|pth|gguf)$/i.test(name)) continue;
+      for (const recipe of recipeMap.values()) {
+        const value = "sdcpp|" + recipe.id + "|" + encodeURIComponent(file.id);
+        if (seen.has(value)) continue;
+        seen.add(value);
+        models.push({
+          value,
+          backend: "stable-diffusion.cpp",
+          model_type: "stable-diffusion.cpp",
+          recipe: recipe.id,
+          model: { recipe: recipe.id, models: { model: file.id } },
+          name: name.slice(0, 180),
+          label: String(recipe.name || recipe.id) + " · " + name.slice(0, 180),
+          experimental: false
+        });
+      }
+    }
+    return models;
+  }
+
   function resolveModelSelection(value, models) {
     const available = Array.isArray(models) ? models : [];
     if (value === "auto" || !value) {
@@ -91,6 +137,6 @@
 
   return {
     normalizeText, isGenerationRequest, safeCheckpointName, buildAvailableModels,
-    resolveModelSelection, normalizeImageReference, isSupportedImageMime
+    buildStableDiffusionCppModels, resolveModelSelection, normalizeImageReference, isSupportedImageMime
   };
 });
