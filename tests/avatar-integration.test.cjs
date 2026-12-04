@@ -186,7 +186,7 @@ assert.match(setup, /09 ESTADOS/);
 assert.match(setup, /11 COMBINAÇÕES/);
 assert.match(setup, /avatarAiControl/);
 assert.match(stylesheet, /#ialocalAvatarCanvas/);
-assert.match(chatStylesheet, /#avatarConversationStage/);
+assert.ok(chatStylesheet.includes(".avatar-conversation-stage"));
 assert.match(chatStylesheet, /#avatarConversationClose/);
 assert.ok(chatStylesheet.includes("grid-template-rows:auto minmax(280px,62vh)"));
 assert.ok(chatStylesheet.includes("#avatarConversationMessagesHost .chat-messages"));
