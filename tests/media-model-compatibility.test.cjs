@@ -311,16 +311,31 @@ assert.match(app, /function createModelGuidanceBox\(/);
 assert.doesNotMatch(app, /model-store-guidance-processing/,
   "processing mode must be shown once per model card, not duplicated in guidance metadata");
 const detailStart=app.indexOf("function setupModelDetail()");
-const detailEnd=app.indexOf("\\nfunction setupLibrary",detailStart);
+const detailEnd=app.indexOf("\nfunction setupLibrary",detailStart);
 assert.ok(detailStart>=0&&detailEnd>detailStart,"model detail renderer must exist");
 const detailRenderer=app.slice(detailStart,detailEnd);
-assert.match(detailRenderer,/currentGuidance=\\{requirements:fitRequirements,confidence,runtimeMessage\\}/,
+assert.match(detailRenderer,/currentGuidance=\{requirements:fitRequirements,confidence,runtimeMessage\}/,
   "detail page must preserve the same requirements contract used by the model card");
-assert.match(detailRenderer,/evaluate\\(current,currentGuidance\\.requirements,currentGuidance\\.confidence,currentGuidance\\.runtimeMessage\\)/,
+assert.match(detailRenderer,/evaluate\(current,currentGuidance\.requirements,currentGuidance\.confidence,currentGuidance\.runtimeMessage\)/,
   "detail page must recalculate using canonical requirements after live hardware updates");
 assert.match(detailRenderer,/modelDetailRequirements/);
 assert.match(detailRenderer,/modelDetailExecution/);
 assert.match(app, /function getModelRuntimeGuidance\(/);
+const runtimeGuidanceStart=app.indexOf("function getModelRuntimeGuidance(");
+const runtimeGuidanceEnd=app.indexOf("\\nfunction setupStoreDownloadOverlay",runtimeGuidanceStart);
+assert.ok(runtimeGuidanceStart>=0&&runtimeGuidanceEnd>runtimeGuidanceStart,"shared runtime guidance helper must exist");
+const getRuntimeGuidance=new Function(app.slice(runtimeGuidanceStart,runtimeGuidanceEnd)+"\\nreturn getModelRuntimeGuidance;")();
+assert.match(getRuntimeGuidance("ollama",{}, {checked:false}),/Verificando o Agent/);
+assert.match(getRuntimeGuidance("ollama",{}, {checked:true,agentAvailable:false}),/instalação permanece bloqueada/);
+assert.match(getRuntimeGuidance("ollama",{}, {checked:true,agentAvailable:true,pullSupported:true,ollamaOnline:false}),/Ollama está offline/);
+assert.match(getRuntimeGuidance("ollama",{}, {checked:true,agentAvailable:true,installed:true}),/disponível para seleção no Chat/);
+assert.match(getRuntimeGuidance("universal",{}),/arquivo individual/);
+assert.match(getRuntimeGuidance("tts",{}, {status:"downloaded_unprepared"}),/ainda não ativados/);
+assert.match(getRuntimeGuidance("tts",{}, {status:"ready",ready:true}),/Runtime preparado, validado e ativo/);
+assert.match(getRuntimeGuidance("image",{}, {status:"downloaded"}),/executor de imagem ainda não foi integrado/);
+assert.match(getRuntimeGuidance("image",{}, {status:"failed"}),/última tentativa falhou/);
+assert.match(getRuntimeGuidance("tts",{}, {status:"interrupted"}),/Download interrompido/);
+
 assert.match(app, /getModelRuntimeGuidance\("ollama"/);
 assert.match(app, /getModelRuntimeGuidance\(kind,item/);
 assert.match(app, /getModelRuntimeGuidance\("universal",item\)/);
