@@ -603,10 +603,10 @@ class StableDiffusionCppRuntimeManager:
         if daemon_reload.returncode != 0:
             raise RuntimeError("sd_cpp_systemd_reload_failed")
         log_path = self.ai_root / "Logs" / "stable-diffusion-cpp-vulkan-build.log"
-        self._write_state("queued", log_file=str(log_path), message="Build enfileirado no systemd do usuário")
         reset = self._systemctl("reset-failed", BUILD_UNIT_NAME)
         if reset.returncode != 0 and "not loaded" not in (reset.stderr or "").lower():
             raise RuntimeError("sd_cpp_build_reset_failed")
+        self._write_state("queued", log_file=str(log_path), message="Build enfileirado no systemd do usuário")
         start = self._systemctl("--no-block", "start", BUILD_UNIT_NAME, timeout=8.0)
         if start.returncode != 0:
             self._write_state("failed", log_file=str(log_path), error="sd_cpp_build_start_failed")
