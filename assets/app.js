@@ -4500,7 +4500,8 @@ function setupModelStore(){
       const card=document.createElement("article");const brand=item.brand||MODEL_FAMILY_BRANDS[item.family]||"qwen";
       const req=item.requirements||{};
       const ram=Number(req.ramGb)||0,vram=Number(req.vramGb)||0;
-      const fit=compatibility&&hardwareProfile&&hardwareProfile.detected?compatibility.evaluateModelFit(req,hardwareProfile):{fit:"unknown",label:"Não verificado",reason:"Conecte o IAlocal Agent para comparar os requisitos estimados com o hardware detectado.",executionMode:"unknown"};
+      const fitRequirements={...req,amdBackendUnverified:vram>0};
+      const fit=compatibility&&hardwareProfile&&hardwareProfile.detected?compatibility.evaluateModelFit(fitRequirements,hardwareProfile):{fit:"unknown",label:"Não verificado",reason:"Conecte o IAlocal Agent para comparar os requisitos estimados com o hardware detectado.",executionMode:"unknown"};
       card.className="model-store-card model-store-card-horizontal fit-"+fit.fit+" brand-"+brand;
       const identity=document.createElement("div");identity.className="model-store-horizontal-identity";
       const mark=document.createElement("span");mark.className="model-brand-mark";mark.setAttribute("aria-hidden","true");appendModelBrandVisual(mark,brand);
@@ -4519,16 +4520,15 @@ function setupModelStore(){
       const gpuLabel=document.createElement("span");gpuLabel.textContent="GPU / VRAM necessária";
       const gpuValue=document.createElement("strong");gpuValue.textContent=vram>0?"~"+vram.toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informada";
       gpuSpec.append(gpuLabel,gpuValue);
+      const guidance=getModelCompatibilityGuidance(fit,fitRequirements,"catalog_reference");
       const mode=document.createElement("span");mode.className="model-store-card-mode";
-      const gpuMode=fit.executionMode==="gpu"||fit.executionMode==="GPU";
-      mode.textContent="Processamento: "+(gpuMode?"GPU":req.cpuFallback?"CPU / GPU":"Não determinado");
+      mode.textContent="Processamento: "+guidance.processingLabel;
       mode.title="Quantização: "+(req.quantization||"não informada")+" · contexto-base "+(req.contextTokens||"não informado")+" tokens";
       specs.append(ramSpec,gpuSpec,mode);
-      const compatibilityBox=document.createElement("div");compatibilityBox.className="model-store-card-compatibility";
-      const badge=document.createElement("span");badge.className="model-store-card-status";
-      badge.textContent=fit.fit==="green"?"✓ Compatível":fit.fit==="yellow"?"⚠ Limitado":fit.fit==="red"?"× Incompatível":"● Não verificado";
-      const explanation=document.createElement("p");explanation.textContent=fit.reason;
-      compatibilityBox.append(badge,explanation);
+      const runtimeMessage=getModelRuntimeGuidance("ollama",item,null,{
+        installed:installed.has(item.name),pullSupported,ollamaOnline
+      });
+      const compatibilityBox=createModelGuidanceBox(fit,fitRequirements,"catalog_reference",runtimeMessage);
       const actions=document.createElement("div");actions.className="model-store-card-actions";
       const install=document.createElement("button");install.type="button";install.className="model-store-install";install.textContent=installed.has(item.name)?"Já instalado":"Baixar modelo";
       install.disabled=installed.has(item.name)||pulling||!pullSupported||!ollamaOnline;install.addEventListener("click",()=>pullModel(item.name));
