@@ -64,9 +64,15 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
             runtime._systemd_quote("bad\nvalue")
 
     def test_build_prerequisites_produces_arch_package_hint_without_installing(self):
-        def check_command(name, args, timeout=5.0):
+        vulkan_summary = ("Vulkan summary metadata\\n" * 24) + (
+            "        deviceName         = AMD Radeon RX 5700 XT (RADV NAVI10)\\n"
+        )
+        requested_output_limits = []
+
+        def check_command(name, args, timeout=5.0, max_output_chars=240):
             if name == "vulkaninfo":
-                return True, "deviceName = AMD Radeon RX 5700 XT (RADV NAVI10)"
+                requested_output_limits.append(max_output_chars)
+                return True, vulkan_summary
             if name == "cmake":
                 return True, "cmake version 3.30.0"
             return True, "ok"
@@ -77,13 +83,48 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
             result = self.manager.build_prerequisites()
         self.assertTrue(result["ready"])
         self.assertEqual(result["vulkan_devices"], ["AMD Radeon RX 5700 XT (RADV NAVI10)"])
+        self.assertEqual(requested_output_limits, [64 * 1024])
         self.assertIn("sudo pacman -S --needed", result["arch_package_command"])
         self.assertIn("vulkan-headers", result["arch_package_command"])
         self.assertIn("shaderc", result["arch_package_command"])
         self.assertNotIn("pip install", result["arch_package_command"])
 
+    def test_check_command_can_retain_vulkan_summary_beyond_default_limit(self):
+        summary = ("Vulkan instance metadata\\n" * 24) + (
+            "        deviceName         = AMD Radeon RX 5700 XT (RADV NAVI10)\\n"
+        )
+        completed = subprocess.CompletedProcess(
+            ["/usr/bin/vulkaninfo", "--summary"], 0, summary, ""
+        )
+        with mock.patch.object(runtime.shutil, "which", return_value="/usr/bin/vulkaninfo"), \\
+             mock.patch.object(runtime.subprocess, "run", return_value=completed):
+            ok, output = self.manager._check_command(
+                "vulkaninfo", ["--summary"], max_output_chars=64 * 1024
+            )
+        self.assertTrue(ok)
+        self.assertGreater(len(output), 240)
+        self.assertIn("AMD Radeon RX 5700 XT (RADV NAVI10)", output)
+
+    def test_build_prerequisites_does_not_pass_gpu_when_vulkaninfo_fails(self):
+        def check_command(name, args, timeout=5.0, max_output_chars=240):
+            if name == "vulkaninfo":
+                return False, "Vulkan loader could not enumerate a physical device"
+            if name == "cmake":
+                return True, "cmake version 3.30.0"
+            return True, "ok"
+
+        with mock.patch.object(self.manager, "_check_command", side_effect=check_command), \\
+             mock.patch.object(runtime.ctypes.util, "find_library", return_value="libvulkan.so"), \\
+             mock.patch.object(Path, "is_file", return_value=True):
+            result = self.manager.build_prerequisites()
+        checks = {item["name"]: item["ok"] for item in result["checks"]}
+        self.assertFalse(checks["vulkaninfo"])
+        self.assertFalse(checks["vulkan-gpu"])
+        self.assertIn("vulkaninfo", result["missing"])
+        self.assertIn("vulkan-gpu", result["missing"])
+
     def test_build_prerequisites_rejects_software_vulkan_fallback(self):
-        def check_command(name, args, timeout=5.0):
+        def check_command(name, args, timeout=5.0, max_output_chars=240):
             if name == "vulkaninfo":
                 return True, "deviceName = llvmpipe (LLVM 18.1.8, 256 bits)"
             if name == "cmake":
