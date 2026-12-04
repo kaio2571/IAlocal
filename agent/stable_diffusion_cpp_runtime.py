@@ -33,7 +33,7 @@ UNIT_MARKER = "# Managed by IAlocal stable-diffusion.cpp Runtime. Do not edit di
 BUILD_UNIT_MARKER = "# Managed by IAlocal stable-diffusion.cpp Builder. Do not edit directly."
 JOB_ID_RE = re.compile(r"^job_[A-Fa-f0-9]+_[A-Fa-f0-9]{8}$")
 RECIPE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}$")
-FILE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/ -]{0,240}$")
+FILE_ID_RE = re.compile(r"^(?:@[A-Za-z0-9_-]{1,80}/)?[A-Za-z0-9][A-Za-z0-9._/ -]{0,240}$")
 FILENAME_RE = re.compile(r"^sdcpp_job_[A-Fa-f0-9]+_[A-Fa-f0-9]{8}_[0-9]{1,2}\.png$")
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_JSON_BYTES = 32 * 1024 * 1024
@@ -332,6 +332,9 @@ class StableDiffusionCppRuntimeManager:
                 file_id = file.get("id")
                 name = file.get("name") or file.get("relative_path")
                 if not isinstance(file_id, str) or not FILE_ID_RE.fullmatch(file_id):
+                    continue
+                normalized_id = re.sub(r"^@[A-Za-z0-9_-]{1,80}/", "", file_id)
+                if any(part in {"", ".", ".."} for part in normalized_id.split("/")):
                     continue
                 if not isinstance(name, str) or not name.lower().endswith((".safetensors", ".ckpt", ".pt", ".pth", ".gguf")):
                     continue
@@ -829,7 +832,7 @@ class StableDiffusionCppRuntimeManager:
             "backend": "stable-diffusion.cpp",
             "prompt_id": "sdcpp_" + job_id,
             "status": "queued",
-            "seed": seed,
+            "seed": 0 if seed == -1 else seed,
         }
 
     def history(self, prompt_id: str) -> dict[str, Any]:
