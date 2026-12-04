@@ -1685,3 +1685,19 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   .settings-persistence-storage{width:100%;max-width:none;justify-content:space-between}
   .settings-persistence-storage code{flex:1}
 }
+
+/* Unified model guidance: compatibility evidence and runtime readiness are explicit for every catalog family. */
+.model-store-guidance-meta{display:grid;gap:6px;min-width:0;margin-top:2px}
+.model-store-guidance-processing{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.model-store-guidance-evidence,.model-store-guidance-pressure,.model-store-guidance-runtime{
+ margin:0!important;color:#b8bec6!important;font-size:.62rem!important;line-height:1.5!important;overflow-wrap:anywhere
+}
+.model-store-guidance-pressure{color:#d5c58a!important}
+.model-store-guidance-runtime{color:#d0d4da!important}
+.model-store-card-guidance-reason{margin:0;color:#e0e4e9;font-size:.69rem;line-height:1.5;overflow-wrap:anywhere}
+.model-detail-compatibility .model-store-guidance-meta{margin:10px 0 13px}
+.model-detail-compatibility .model-store-guidance-processing{align-self:start}
+@media(max-width:650px){
+ .model-store-guidance-meta{gap:7px}
+ .model-store-guidance-processing{justify-self:start}
+}
