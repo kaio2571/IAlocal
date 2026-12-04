@@ -178,7 +178,7 @@ assert.match(setup, /09 ESTADOS/);
 assert.match(setup, /11 COMBINAÇÕES/);
 assert.match(setup, /avatarAiControl/);
 assert.match(stylesheet, /#ialocalAvatarCanvas/);
-assert.match(stylesheet, /#ialocalAvatarDock\{position:fixed;z-index:45/);
+assert.match(stylesheet, /#ialocalAvatarDock\{\s*position:fixed;\s*z-index:45/);
 assert.match(setup, /Acompanhar o cursor/);
 assert.match(setup, /Durante respostas e fala, o avatar mantém o olhar frontal/);
 assert.match(stylesheet, /#avatarPreviewCanvas/);
