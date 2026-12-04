@@ -1,0 +1,138 @@
+# Geração local de imagens com stable-diffusion.cpp e Vulkan
+
+**Estado:** integração de código em validação de CI. A compilação do executor e a geração real na GPU permanecem pendentes de validação física no computador-alvo.
+
+## Objetivo e arquitetura
+
+O IAlocal passa a oferecer dois executores independentes para geração local de imagens:
+
+- **ComfyUI:** mantido como alternativa compatível com workflows e modelos já configurados.
+- **stable-diffusion.cpp:** executor nativo C/C++ com backend Vulkan, sem PyTorch/ROCm no caminho de inferência.
+
+O Agent continua escutando em \`127.0.0.1:47653\`. O servidor \`sd-server\` é supervisionado por uma unidade do usuário e escuta somente em \`127.0.0.1:1234\`. O ComfyUI permanece em \`127.0.0.1:8188\`.
+
+O código do backend não é incorporado ao repositório do IAlocal. Após o usuário solicitar a compilação no Estúdio, o build worker baixa o repositório upstream e faz checkout do commit fixo:
+
+\`leejet/stable-diffusion.cpp@af441531e81534272184c2bc0a984f3b66fe563e\`
+
+Antes do CMake, o worker confirma o SHA do checkout, exige uma árvore Git limpa e inicializa os submódulos. A compilação usa \`SD_VULKAN=ON\`, \`SD_BUILD_EXAMPLES=ON\` e \`SD_SERVER_BUILD_FRONTEND=OFF\`, produzindo \`sd-server\` em \`Executors/stable-diffusion.cpp/source/build/bin/\`.
+
+O IAlocal não executa \`sudo\`, \`pacman\`, \`pip install\`, não instala drivers, não instala PyTorch e não baixa modelos de pesos durante esse processo.
+
+## Pré-requisitos
+
+O Estúdio verifica:
+
+- Git, CMake (3.16 ou superior) e compilador C++;
+- \`glslc\` e \`spirv-as\`;
+- headers Vulkan, loader \`libvulkan\` e \`vulkaninfo\`;
+- presença de pelo menos um dispositivo Vulkan de hardware.
+
+Dispositivos de software como llvmpipe, lavapipe e SwiftShader não são aceitos como prova de aceleração GPU.
+
+Em Arch Linux, quando o diagnóstico indicar pacotes ausentes, ele apresenta este comando para execução manual pelo usuário:
+
+\`\`\`bash
+sudo pacman -S --needed base-devel git cmake pkgconf vulkan-headers vulkan-icd-loader shaderc spirv-headers spirv-tools vulkan-tools
+\`\`\`
+
+A instalação de pacotes não é iniciada pelo Agent. Uma instalação de driver/Mesa que não exponha a RX 5700 XT pelo Vulkan não será contornada com uma compilação CPU-only.
+
+## Política de recursos
+
+As unidades são separadas:
+
+| Processo | CPU | RAM |
+| --- | --- | --- |
+| Build | até 200% de CPU; um job CMake | MemoryHigh 6 GiB; MemoryMax 8 GiB |
+| Inferência | executada sob demanda | MemoryHigh 6 GiB; MemoryMax 8 GiB |
+
+O servidor usa \`te=cpu\`, VAE e diffusion em Vulkan, \`--offload-to-cpu\`, \`--params-backend cpu\` e um teto inicial de 6 GiB de VRAM. O TTL de residência dos pesos é de 60 segundos. Esses limites são conservadores para deixar espaço ao sistema, à interface e a outros serviços locais; não são uma promessa de desempenho ou compatibilidade para todo modelo.
+
+A compilação não é habilitada no login. Depois que o usuário inicia o build, o estado e o log ficam no workspace:
+
+- \`AI/Agents/ialocal-agent/state/sd-cpp-runtime.json\`
+- \`AI/Logs/stable-diffusion-cpp-vulkan-build.log\`
+
+O servidor de inferência pode ser habilitado para o próximo login depois que o executável e um dispositivo Vulkan forem detectados.
+
+## Modelos e compartilhamento
+
+O servidor recebe duas raízes de modelos:
+
+- \`AI/Models/ComfyUI\` — modelos ativados pelo bridge existente do catálogo;
+- \`AI/Models/StableDiffusionCpp\` — espaço local opcional para modelos adicionados diretamente.
+
+Os pesos ativados pelo catálogo são compartilhados por symlink; não são duplicados para uma segunda pasta do executor. O endpoint \`/sdcpp/v1/model-files\` fornece os IDs reais de arquivo ao Agent.
+
+Na primeira integração, o catálogo expõe somente receitas que exigem um único checkpoint no slot \`model\`:
+
+- Stable Diffusion 1.x;
+- Stable Diffusion 2.x (512 e 768);
+- SD Turbo, quando a receita upstream corresponder ao formato simples;
+- SDXL e SDXL Turbo, quando a receita upstream corresponder ao formato simples.
+
+Receitas que precisam de múltiplos componentes obrigatórios ou grupos \`required_any\` não são anunciadas. FLUX, Qwen Image, edição, ControlNet, IP-Adapter, LoRA avançada e vídeo ficam fora desse primeiro fluxo; não se deve inferir compatibilidade apenas porque um peso está presente no disco.
+
+## API local e fluxo de geração
+
+O Chat e o Estúdio reutilizam as rotas de saída já existentes:
+
+- \`GET /v1/images/sd-cpp/runtime\` — pré-requisitos, GPU, build e unidade;
+- \`GET /v1/images/sd-cpp/models\` — receitas e checkpoints elegíveis;
+- \`POST /v1/images/sd-cpp/build\` — compila a revisão upstream fixada sob demanda;
+- \`POST /v1/images/sd-cpp/start|stop|restart\` — controla somente a unidade gerenciada;
+- \`POST /v1/images/generate\` com \`backend: "stable-diffusion.cpp"\` — envia geração nativa assíncrona;
+- \`GET /v1/images/history/{prompt_id}\` — acompanha o job;
+- \`GET /v1/images/view\` — entrega o PNG salvo no workspace.
+
+O adaptador envia \`POST /sdcpp/v1/img_gen\`, selecionando receita e IDs de componentes na requisição. Jobs usam IDs validados e a API nativa assíncrona de \`stable-diffusion.cpp\`. As imagens base64 são validadas como PNG, limitadas a 20 MiB e persistidas com permissões privadas antes da entrega ao navegador.
+
+O identificador de job do executor é prefixado com \`sdcpp_\` para não conflitar com IDs do ComfyUI. O histórico de conversas usa a mesma estrutura de referência de imagem e o mesmo endpoint local de visualização.
+
+## Segurança e ciclo de vida
+
+- Os dois servidores ficam restritos ao loopback.
+- O adaptador não usa proxy HTTP nem segue redirecionamentos.
+- O build valida commit, origem Git e árvore limpa antes de compilar.
+- Build e inferência usam unidades systemd separadas.
+- Unidades com o mesmo nome que não tenham o marcador do IAlocal nunca são sobrescritas ou removidas.
+- Diretórios de executores, estado, saída e unidades são verificados contra symlinks nos seus componentes de caminho.
+- \`uninstall.sh\` para e remove somente unidades identificadas pelos marcadores do IAlocal; não apaga modelos, pesos, cache ou o checkout do executor.
+
+A UI apresenta os dois backends em grupos separados. A escolha de modelo visual é independente do modelo conversacional do Ollama.
+
+## Licenças
+
+- O código do IAlocal permanece sob GPL-3.0, conforme a licença do repositório.
+- O upstream \`stable-diffusion.cpp\` no commit fixado declara licença MIT; seu aviso de copyright e licença devem ser mantidos junto ao checkout.
+- A licença do runtime não concede direitos sobre checkpoints, LoRAs, VAE, datasets ou outros pesos. Verifique as condições de cada modelo separadamente.
+
+## Validação
+
+### Automatizada
+
+A suíte específica cobre descoberta de dependências e dispositivo Vulkan, rejeição de Vulkan por software, catálogo de receitas, validação de parâmetros, payload nativo, polling de jobs, validação/persistência PNG, permissões de arquivos, limites de recursos, unidades de terceiros e caminhos com symlinks.
+
+O teste Chromium simula os contratos HTTP do ComfyUI e do backend Vulkan, confirma a seleção dos dois e percorre a entrega de imagem pelo Agent. Isso valida a integração do navegador com contratos simulados; não substitui a execução do binário real.
+
+### Pendente no equipamento
+
+Até a validação física, estes itens permanecem **NOT_RUN**:
+
+- instalar manualmente eventuais dependências do sistema;
+- compilar o commit upstream fixado no Arch Linux;
+- confirmar que \`sd-server --list-devices\` anuncia a RX 5700 XT/RADV;
+- iniciar a unidade do usuário e confirmar que o servidor só escuta em loopback;
+- gerar uma imagem de teste com um checkpoint real;
+- medir VRAM, RAM, temperatura, energia e tempo de geração;
+- verificar estabilidade com o Ollama e outros processos locais ativos.
+
+Não declarar suporte efetivo da RX 5700 XT, desempenho ou qualidade de imagem antes desses testes.
+
+## Referências upstream fixadas
+
+- [stable-diffusion.cpp — commit af441531](https://github.com/leejet/stable-diffusion.cpp/tree/af441531e81534272184c2bc0a984f3b66fe563e)
+- [Server API — commit af441531](https://github.com/leejet/stable-diffusion.cpp/blob/af441531e81534272184c2bc0a984f3b66fe563e/examples/server/api.md)
+- [Server CMake — commit af441531](https://github.com/leejet/stable-diffusion.cpp/blob/af441531e81534272184c2bc0a984f3b66fe563e/examples/server/CMakeLists.txt)
+- [Upstream LICENSE — MIT](https://github.com/leejet/stable-diffusion.cpp/blob/af441531e81534272184c2bc0a984f3b66fe563e/LICENSE)
