@@ -1800,6 +1800,8 @@ function setupChat(){
   let followLatestDuringGeneration=true;
   let imageBackendAvailable=false;
   let imageGenerationReady=false;
+  let imageRuntimeCanStart=false;
+  let imageRuntimeState="unknown";
   let availableImageModels=[];
   const chatImageObjectUrls=new Map();
   const chatImagePendingLoads=new Map();
@@ -2719,7 +2721,14 @@ function setupChat(){
         invalid_image_model_type:"O tipo de modelo de imagem não é compatível com este fluxo.",
         comfyui_generation_failed:"O ComfyUI não conseguiu concluir a geração. Verifique o workflow e os logs locais.",
         comfyui_invalid_response:"O ComfyUI retornou uma resposta inválida.",
-        comfyui_invalid_image_response:"O arquivo retornado não é uma imagem PNG, JPEG ou WebP válida."
+        comfyui_invalid_image_response:"O arquivo retornado não é uma imagem PNG, JPEG ou WebP válida.",
+        comfyui_installation_not_found:"Não encontramos uma instalação local do ComfyUI. Instale o executor e abra o Estúdio para configurá-lo.",
+        comfyui_configured_path_invalid:"O caminho configurado para o ComfyUI não existe ou não contém main.py.",
+        comfyui_python_torch_missing:"O ambiente Python encontrado não possui PyTorch funcional. O IAlocal não vai alterar esse ambiente automaticamente.",
+        comfyui_python_not_found:"A instalação do ComfyUI foi encontrada, mas seu interpretador Python não foi localizado.",
+        comfyui_required_cli_flags_missing:"Esta versão do ComfyUI não oferece as opções de inicialização necessárias para manter o serviço em loopback.",
+        systemd_user_unavailable:"O systemd do usuário não está disponível nesta sessão.",
+        comfyui_service_unit_conflict:"Já existe uma unidade ialocal-comfyui.service que não foi criada pelo IAlocal. Ela não será sobrescrita."
       };
       throw new Error(errors[payload.error]||payload.error||("Falha no executor de imagens (HTTP "+response.status+")."));
     }
@@ -2787,9 +2796,25 @@ function setupChat(){
     if(!imageModelSelect)return;
     imageModelSelect.disabled=true;
     try{
-      const health=await imageJsonRequest("/status");
-      imageBackendAvailable=health.available===true;
-      if(!imageBackendAvailable)throw new Error(health.error||"ComfyUI indisponível");
+      const runtime=await imageJsonRequest("/runtime");
+      imageRuntimeCanStart=runtime.can_start===true;
+      imageRuntimeState=runtime.state||"unknown";
+      imageBackendAvailable=runtime.available===true;
+      if(!imageBackendAvailable){
+        imageGenerationReady=false;
+        availableImageModels=[];
+        imageModelSelect.replaceChildren(new Option(
+          imageRuntimeCanStart?"ComfyUI inicia automaticamente":"ComfyUI indisponível","auto"
+        ));
+        imageModelSelect.disabled=true;
+        if(imageModelStatus){
+          imageModelStatus.textContent=imageRuntimeCanStart?"Pronto para iniciar":"Offline";
+          imageModelStatus.title=imageRuntimeCanStart
+            ?"ComfyUI encontrado. Ao enviar um pedido de imagem, o IAlocal iniciará o serviço local e aguardará sua prontidão."
+            :imageRuntimeReason(runtime.reason);
+        }
+        return;
+      }
       const [backend,library]=await Promise.all([
         imageJsonRequest("/models"),
         imageJsonRequest("/library")
@@ -2812,11 +2837,13 @@ function setupChat(){
         imageModelStatus.textContent=imageGenerationReady?"Local · "+availableImageModels.length:"Sem modelos";
         imageModelStatus.title=imageGenerationReady
           ?"ComfyUI conectado. O modelo visual é independente do modelo de conversa."
-          :"ComfyUI conectado, mas nenhum modelo compatível está disponível. Ative um checkpoint pelo Estúdio.";
+          :"ComfyUI está ativo, mas não há checkpoint compatível. Ative um modelo pelo Estúdio.";
       }
     }catch(error){
       imageBackendAvailable=false;
       imageGenerationReady=false;
+      imageRuntimeCanStart=false;
+      imageRuntimeState="error";
       availableImageModels=[];
       imageModelSelect.replaceChildren(new Option("ComfyUI indisponível","auto"));
       imageModelSelect.disabled=true;
@@ -2828,6 +2855,49 @@ function setupChat(){
       updateSendState();
     }
   }
+  function imageRuntimeReason(reason){
+    const messages={
+      comfyui_installation_not_found:"Instalação do ComfyUI não encontrada. O IAlocal não baixa PyTorch nem executores sem configuração.",
+      comfyui_configured_path_invalid:"O caminho configurado não contém uma instalação válida do ComfyUI.",
+      comfyui_python_torch_missing:"PyTorch não está funcional no Python encontrado. Preserve e configure o ambiente de acordo com seu hardware.",
+      comfyui_python_not_found:"Python do ComfyUI não encontrado.",
+      comfyui_required_cli_flags_missing:"Esta versão do ComfyUI não suporta os argumentos seguros de inicialização.",
+      systemd_user_unavailable:"O systemd do usuário não está disponível.",
+      comfyui_service_unit_conflict:"Existe uma unidade systemd com o mesmo nome que não pertence ao IAlocal."
+    };
+    return messages[reason]||"O executor visual local ainda não está pronto. Abra o Estúdio para diagnóstico.";
+  }
+  async function ensureChatImageRuntime(){
+    let runtime=await imageJsonRequest("/runtime");
+    imageRuntimeCanStart=runtime.can_start===true;
+    if(!runtime.available){
+      if(!runtime.can_start)throw new Error(imageRuntimeReason(runtime.reason));
+      setThinking(true,"Iniciando o ComfyUI local supervisionado…");
+      setCognitiveStatus("Inicializando executor visual","systemd --user · 127.0.0.1:8188","active");
+      setNotice("O IAlocal está iniciando o ComfyUI local. A geração começará quando o backend e os modelos estiverem prontos.");
+      await imageJsonRequest("/runtime/start",{method:"POST",body:"{}"});
+      let ready=false;
+      for(let attempt=0;attempt<90;attempt+=1){
+        await new Promise(resolve=>window.setTimeout(resolve,2000));
+        if(generationController?.signal.aborted)throw new DOMException("Geração cancelada.","AbortError");
+        runtime=await imageJsonRequest("/runtime");
+        imageBackendAvailable=runtime.available===true;
+        imageRuntimeCanStart=runtime.can_start===true;
+        imageRuntimeState=runtime.state||"unknown";
+        if(runtime.available){ready=true;break;}
+        if(runtime.state==="blocked"||runtime.state==="not_found")throw new Error(imageRuntimeReason(runtime.reason));
+        if(attempt%5===0){
+          setThinking(true,"Aguardando o ComfyUI · "+((attempt+1)*2)+" s");
+          setNotice("O serviço está iniciando e preparando o runtime visual local.");
+        }
+      }
+      if(!ready)throw new Error("O ComfyUI não ficou pronto dentro do limite de 3 minutos. Consulte os logs do serviço ialocal-comfyui.");
+    }
+    await refreshImageModels();
+    if(!imageGenerationReady||!imageModelSelection()){
+      throw new Error("ComfyUI iniciou, mas nenhum checkpoint compatível está disponível. Abra o Estúdio, ative um modelo e tente novamente.");
+    }
+  }
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
     const chatModelReady=Boolean(ollamaOnline&&agentStreamingReady&&selected&&selected.ready);
@@ -2837,8 +2907,8 @@ function setupChat(){
     const contentReady=Boolean(input.value.trim()||hasAttachments);
     const imageAttachmentBlocked=imageRequested&&hasAttachments;
     send.disabled=busy||attachmentGateBlocked||!contentReady||
-      (imageRequested?(!imageGenerationReady||imageAttachmentBlocked):!chatModelReady);
-    input.disabled=busy||(!chatModelReady&&!imageGenerationReady);
+      (imageRequested?(!(imageGenerationReady||imageRuntimeCanStart)||imageAttachmentBlocked):!chatModelReady);
+    input.disabled=busy||(!chatModelReady&&!imageGenerationReady&&!imageRuntimeCanStart);
     if(attachmentGateBlocked)setNotice("Este IAlocal Agent não anunciou suporte a anexos. Atualize o Agent pela página Configuração antes de enviar arquivos.");
     else if(imageAttachmentBlocked)setNotice("A geração de imagens pelo Chat é texto-para-imagem. Remova os anexos ou use o Estúdio para outro fluxo.");
     select.disabled=busy||availableModels.length===0;
@@ -3328,8 +3398,8 @@ function setupChat(){
         setNotice("A geração texto-para-imagem pelo Chat não utiliza anexos. Remova-os ou use o Estúdio para fluxos de edição.");
         return;
       }
-      if(!imageGenerationReady||!imageModelSelection()){
-        setNotice("Nenhum modelo visual compatível está disponível. Inicie o ComfyUI e ative um checkpoint no Estúdio de imagens.");
+      if(!imageGenerationReady&&!imageRuntimeCanStart){
+        setNotice("O IAlocal não encontrou uma instalação do ComfyUI pronta para iniciar. Abra o Estúdio para ver o diagnóstico do executor.");
         return;
       }
     }else if(!ollamaOnline||!selected||!selected.ready){
@@ -3499,6 +3569,7 @@ function setupChat(){
     }
     try{
     if(imageRequested){
+      if(!imageGenerationReady)await ensureChatImageRuntime();
       const selectedImage=imageModelSelection();
       if(!selectedImage)throw new Error("O modelo visual selecionado não está mais disponível. Atualize a lista de modelos.");
       const imageLabel=selectedImage.label||selectedImage.name;
