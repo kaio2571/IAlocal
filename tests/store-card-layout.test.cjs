@@ -53,7 +53,7 @@ for (const className of [
 assert.ok(css.includes("container-type:inline-size"), "card grids must use available container width");
 assert.ok(css.includes("prefers-reduced-motion:reduce"), "shared cards must respect reduced motion");
 
-assert.equal((app.match(/createModelGuidanceBox\(/g) || []).length, 1,
+assert.equal((app.match(/createModelGuidanceBox\(/g) || []).length, 0,
   "long compatibility explanations must not be reinserted into every card");
 
 console.log("Unified Store card layout: OK");
