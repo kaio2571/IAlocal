@@ -29,6 +29,10 @@ jobs:
         run: node --check assets/app.js
       - name: Validate image studio JavaScript
         run: node --check assets/image-studio.js
+      - name: Validate chat image generation helper
+        run: node --check assets/chat-image-generation.js
+      - name: Test chat image intent and model selection
+        run: node tests/chat-image-generation.test.cjs
       - name: Test sidebar hover and responsive navigation
         run: node tests/sidebar-hover.test.cjs
       - name: Test friendly settings layout
