@@ -2870,18 +2870,22 @@ function setupChat(){
   async function ensureChatImageRuntime(){
     let runtime=await imageJsonRequest("/runtime");
     imageRuntimeCanStart=runtime.can_start===true;
-    if(runtime.can_start){
-      if(!runtime.available){
-        setThinking(true,"Iniciando o ComfyUI local supervisionado…");
-        setCognitiveStatus("Inicializando executor visual","systemd --user · 127.0.0.1:8188","active");
-        setNotice("O IAlocal está iniciando o ComfyUI local. A geração começará quando o backend e os modelos estiverem prontos.");
-      }else if(!runtime.managed||!runtime.autostart_enabled){
-        setThinking(true,"Habilitando a inicialização automática do ComfyUI…");
-        setNotice("O ComfyUI já está ativo. O IAlocal vai registrar o serviço para os próximos logins sem iniciar uma segunda instância.");
+    if(runtime.available){
+      if(runtime.can_start&&(!runtime.managed||!runtime.autostart_enabled)){
+        try{
+          setThinking(true,"Habilitando a inicialização automática do ComfyUI…");
+          setNotice("O ComfyUI já está ativo. O IAlocal vai registrar o serviço para os próximos logins sem iniciar uma segunda instância.");
+          await imageJsonRequest("/runtime/start",{method:"POST",body:"{}"});
+        }catch(error){
+          setNotice("O ComfyUI já está ativo e continuará sendo usado nesta sessão. Não foi possível habilitar o início automático: "+(error.message||"verifique o systemd do usuário")+".");
+        }
       }
+    }else{
+      if(!runtime.can_start)throw new Error(imageRuntimeReason(runtime.reason));
+      setThinking(true,"Iniciando o ComfyUI local supervisionado…");
+      setCognitiveStatus("Inicializando executor visual","systemd --user · 127.0.0.1:8188","active");
+      setNotice("O IAlocal está iniciando o ComfyUI local. A geração começará quando o backend e os modelos estiverem prontos.");
       await imageJsonRequest("/runtime/start",{method:"POST",body:"{}"});
-    }else if(!runtime.available){
-      throw new Error(imageRuntimeReason(runtime.reason));
     }
     if(!runtime.available){
       let ready=false;
