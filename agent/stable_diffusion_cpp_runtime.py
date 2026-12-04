@@ -341,11 +341,11 @@ class StableDiffusionCppRuntimeManager:
         files = files_result.get("files", []) if isinstance(files_result, dict) else []
         if not isinstance(recipes, list) or not isinstance(files, list):
             raise RuntimeError("sd_cpp_invalid_model_catalog")
-        choices: list[dict[str, Any]] = []
         allowed_recipes = {
             "sd1-checkpoint", "sd2-512-checkpoint", "sd2-768-checkpoint",
             "sd-turbo", "sdxl-checkpoint", "sdxl-turbo",
         }
+        eligible_recipes: list[dict[str, Any]] = []
         for recipe in recipes:
             if not isinstance(recipe, dict):
                 continue
@@ -358,20 +358,25 @@ class StableDiffusionCppRuntimeManager:
                 continue
             required = [slot for slot in slots if isinstance(slot, dict) and slot.get("required") is True]
             model_slot = next((slot for slot in required if slot.get("id") == "model"), None)
-            if len(required) != 1 or model_slot is None:
+            if len(required) == 1 and model_slot is not None:
+                eligible_recipes.append(recipe)
+
+        # Keep the same stable order as the browser catalog: file first, then recipe.
+        choices: list[dict[str, Any]] = []
+        for file in files:
+            if not isinstance(file, dict) or file.get("category") != "checkpoints":
                 continue
-            for file in files:
-                if not isinstance(file, dict) or file.get("category") != "checkpoints":
-                    continue
-                file_id = file.get("id")
-                name = file.get("name") or file.get("relative_path")
-                if not isinstance(file_id, str) or not FILE_ID_RE.fullmatch(file_id):
-                    continue
-                normalized_id = re.sub(r"^@[A-Za-z0-9_-]{1,80}/", "", file_id)
-                if any(part in {"", ".", ".."} for part in normalized_id.split("/")):
-                    continue
-                if not isinstance(name, str) or not name.lower().endswith((".safetensors", ".ckpt", ".pt", ".pth", ".gguf")):
-                    continue
+            file_id = file.get("id")
+            name = file.get("name") or file.get("relative_path")
+            if not isinstance(file_id, str) or not FILE_ID_RE.fullmatch(file_id):
+                continue
+            normalized_id = re.sub(r"^@[A-Za-z0-9_-]{1,80}/", "", file_id)
+            if any(part in {"", ".", ".."} for part in normalized_id.split("/")):
+                continue
+            if not isinstance(name, str) or not name.lower().endswith((".safetensors", ".ckpt", ".pt", ".pth", ".gguf")):
+                continue
+            for recipe in eligible_recipes:
+                recipe_id = recipe["id"]
                 choices.append({
                     "value": "sdcpp|" + recipe_id + "|" + urllib.parse.quote(file_id, safe=""),
                     "backend": "stable-diffusion.cpp",
