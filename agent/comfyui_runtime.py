@@ -124,6 +124,7 @@ class ComfyUIRuntimeManager:
             root / "python_env" / "bin" / "python",
             root / "python" / "bin" / "python",
             root / "env" / "bin" / "python",
+            self.ai_root / "Environments" / "ComfyUI" / "bin" / "python",
         ])
         on_path = shutil.which("python3")
         if on_path:
@@ -148,7 +149,13 @@ class ComfyUIRuntimeManager:
 
     def discover(self) -> dict[str, Any]:
         root: Path | None = None
-        configured = bool(self.environ.get("IALOCAL_COMFYUI_ROOT"))
+        configured_value = self.environ.get("IALOCAL_COMFYUI_ROOT")
+        configured = bool(configured_value)
+        if configured_value and not Path(configured_value).expanduser().is_absolute():
+            return {
+                "found": False, "python_ready": False, "torch_version": "",
+                "supports_extra_model_paths": False, "reason": "comfyui_configured_path_invalid",
+            }
         invalid_config = False
         for candidate in self._candidates():
             try:
@@ -273,6 +280,7 @@ class ComfyUIRuntimeManager:
             "[Unit]",
             "Description=ComfyUI local image generation runtime (IAlocal)",
             "After=default.target",
+            "RequiresMountsFor=" + _systemd_quote(str(discovery["root"])),
             "",
             "[Service]",
             "Type=simple",
