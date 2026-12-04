@@ -253,11 +253,15 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
 
     def test_start_build_is_on_demand_not_enabled_at_login(self):
         commands = []
+        def systemctl(*args, **kwargs):
+            commands.append(args)
+            if args[:2] == ("is-active", "--quiet"):
+                return subprocess.CompletedProcess(args, 1, "", "inactive")
+            return self.fake_systemctl(*args, **kwargs)
+
         with mock.patch.object(self.manager, "build_prerequisites", return_value=self.discovery_prerequisites()), \
              mock.patch.object(self.manager, "_systemd_available", return_value=True), \
-             mock.patch.object(self.manager, "_systemctl", side_effect=lambda *args, **kwargs: (
-                 commands.append(args) or self.fake_systemctl(*args, **kwargs)
-             )), \
+             mock.patch.object(self.manager, "_systemctl", side_effect=systemctl), \
              mock.patch.object(self.manager, "status", return_value={"build_status": "queued", "build_active": True}):
             result = self.manager.start_build()
         self.assertEqual(result["build_status"], "queued")
