@@ -37,9 +37,11 @@ FILE_ID_RE = re.compile(r"^(?:@[A-Za-z0-9_-]{1,80}/)?[A-Za-z0-9][A-Za-z0-9._/ -]
 FILENAME_RE = re.compile(r"^sdcpp_job_[A-Fa-f0-9]+_[A-Fa-f0-9]{8}_[0-9]{1,2}\.png$")
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_JSON_BYTES = 32 * 1024 * 1024
-BUILD_PARALLELISM = 2
-BUILD_MEMORY_HIGH = "8G"
-BUILD_MEMORY_MAX = "10G"
+BUILD_PARALLELISM = 1
+BUILD_MEMORY_HIGH = "6G"
+BUILD_MEMORY_MAX = "8G"
+RUNTIME_MEMORY_HIGH = "6G"
+RUNTIME_MEMORY_MAX = "8G"
 
 
 def _systemd_quote(value: str) -> str:
@@ -48,7 +50,17 @@ def _systemd_quote(value: str) -> str:
     return '"' + value.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _reject_symlink_components(path: Path, reason: str) -> None:
+    candidate = Path(os.path.abspath(path))
+    current = Path(candidate.anchor)
+    for part in candidate.parts[1:]:
+        current = current / part
+        if current.is_symlink():
+            raise RuntimeError(reason)
+
+
 def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
+    _reject_symlink_components(path.parent, "sd_cpp_state_path_unsafe")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if path.parent.is_symlink():
         raise RuntimeError("sd_cpp_state_path_unsafe")
@@ -203,11 +215,25 @@ class StableDiffusionCppRuntimeManager:
         vulkan_loader = bool(ctypes.util.find_library("vulkan"))
         checks.append(("vulkan-headers", vulkan_header, "vulkan/vulkan.h"))
         checks.append(("vulkan-loader", vulkan_loader, "libvulkan"))
+        vulkaninfo_ok, vulkaninfo_summary = self._check_command(
+            "vulkaninfo", ["--summary"], timeout=8.0
+        )
+        device_names = [
+            name.strip()[:240]
+            for name in re.findall(r"deviceName\\s*=\\s*(.+)", vulkaninfo_summary)
+            if not re.search(r"llvmpipe|lavapipe|swiftshader|software rasterizer", name, re.I)
+        ]
+        checks.append((
+            "vulkan-gpu",
+            vulkaninfo_ok and bool(device_names),
+            ", ".join(device_names[:4]) if device_names else "GPU Vulkan não detectada",
+        ))
         missing = [name for name, ok, _ in checks if not ok]
         return {
             "ready": not missing,
             "checks": [{"name": name, "ok": ok, "detail": detail} for name, ok, detail in checks],
             "missing": missing,
+            "vulkan_devices": device_names,
             "arch_package_command": (
                 "sudo pacman -S --needed base-devel git cmake pkgconf "
                 "vulkan-headers vulkan-icd-loader shaderc spirv-headers spirv-tools vulkan-tools"
@@ -363,6 +389,11 @@ class StableDiffusionCppRuntimeManager:
         if not device:
             raise RuntimeError("sd_cpp_vulkan_device_not_found")
         self._validate_service_dir()
+        for path in (
+            self.ai_root, self.ai_root / "Models", self.shared_model_root,
+            self.private_model_root, self.output_dir, self.output_dir / "engine-output"
+        ):
+            _reject_symlink_components(path, "sd_cpp_runtime_path_unsafe")
         self.shared_model_root.mkdir(parents=True, exist_ok=True)
         self.private_model_root.mkdir(parents=True, exist_ok=True)
         self.output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -408,8 +439,8 @@ class StableDiffusionCppRuntimeManager:
             "ProtectControlGroups=yes",
             "RestrictSUIDSGID=yes",
             "UMask=0077",
-            "MemoryHigh=10G",
-            "MemoryMax=12G",
+            "MemoryHigh=" + RUNTIME_MEMORY_HIGH,
+            "MemoryMax=" + RUNTIME_MEMORY_MAX,
             "StandardOutput=journal",
             "StandardError=journal",
             "SyslogIdentifier=ialocal-sd-cpp",
@@ -552,11 +583,15 @@ class StableDiffusionCppRuntimeManager:
         if self._systemctl("is-active", "--quiet", BUILD_UNIT_NAME).returncode == 0:
             return self.status()
         self._validate_service_dir()
+        for path in (
+            self.ai_root, self.ai_root / "Executors", self.executor_root,
+            self.source_dir, self.build_dir, self.ai_root / "Logs",
+            self.state_path.parent
+        ):
+            _reject_symlink_components(path, "sd_cpp_executor_path_unsafe")
         self.executor_root.mkdir(parents=True, exist_ok=True, mode=0o700)
         (self.ai_root / "Logs").mkdir(parents=True, exist_ok=True, mode=0o700)
         self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if self.executor_root.is_symlink() or (self.ai_root / "Executors").is_symlink():
-            raise RuntimeError("sd_cpp_executor_path_unsafe")
         if not self.marker_path.exists():
             if any(self.executor_root.iterdir()):
                 raise RuntimeError("sd_cpp_executor_directory_not_empty")
@@ -622,7 +657,9 @@ class StableDiffusionCppRuntimeManager:
         log_path = log_dir / "stable-diffusion-cpp-vulkan-build.log"
         self._write_state("building", log_file=str(log_path), message="Cloning pinned source and initializing submodules")
         try:
-            if self.executor_root.is_symlink() or not self.marker_path.is_file() or self.marker_path.is_symlink():
+            for path in (self.ai_root, self.executor_root, self.source_dir, self.build_dir, log_dir, self.state_path.parent):
+                _reject_symlink_components(path, "sd_cpp_executor_path_unsafe")
+            if not self.marker_path.is_file() or self.marker_path.is_symlink():
                 raise RuntimeError("sd_cpp_executor_marker_unsafe")
             if self.marker_path.read_text(encoding="ascii").strip() != UPSTREAM_COMMIT:
                 raise RuntimeError("sd_cpp_executor_marker_mismatch")
@@ -888,9 +925,8 @@ class StableDiffusionCppRuntimeManager:
     def _save_output(self, filename: str, raw: bytes) -> None:
         if not FILENAME_RE.fullmatch(filename):
             raise ValueError("invalid_image_reference")
+        _reject_symlink_components(self.output_dir, "sd_cpp_output_path_unsafe")
         self.output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if self.output_dir.is_symlink():
-            raise RuntimeError("sd_cpp_output_path_unsafe")
         target = self.output_dir / filename
         if target.is_symlink():
             raise RuntimeError("sd_cpp_output_path_unsafe")
@@ -917,8 +953,10 @@ class StableDiffusionCppRuntimeManager:
     def view_image(self, filename: str, subfolder: str = "", image_type: str = "output") -> tuple[bytes, str]:
         if not FILENAME_RE.fullmatch(filename) or subfolder != "sdcpp" or image_type != "output":
             raise ValueError("invalid_image_reference")
-        if self.output_dir.is_symlink():
-            raise ValueError("invalid_image_reference")
+        try:
+            _reject_symlink_components(self.output_dir, "invalid_image_reference")
+        except RuntimeError:
+            raise ValueError("invalid_image_reference") from None
         target = self.output_dir / filename
         if target.is_symlink():
             raise ValueError("invalid_image_reference")
