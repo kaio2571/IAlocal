@@ -178,7 +178,13 @@ class StableDiffusionCppRuntimeManager:
         except OSError:
             raise RuntimeError("sd_cpp_systemd_user_dir_not_writable") from None
 
-    def _check_command(self, name: str, args: list[str], timeout: float = 5.0) -> tuple[bool, str]:
+    def _check_command(
+        self,
+        name: str,
+        args: list[str],
+        timeout: float = 5.0,
+        max_output_chars: int = 240,
+    ) -> tuple[bool, str]:
         executable = shutil.which(name)
         if not executable:
             return False, ""
@@ -190,7 +196,7 @@ class StableDiffusionCppRuntimeManager:
         except (OSError, subprocess.TimeoutExpired):
             return False, ""
         value = (result.stdout or result.stderr or "").strip()
-        return result.returncode == 0, value[:240]
+        return result.returncode == 0, value[:max_output_chars]
 
     def build_prerequisites(self) -> dict[str, Any]:
         checks: list[tuple[str, bool, str]] = []
@@ -215,8 +221,10 @@ class StableDiffusionCppRuntimeManager:
         vulkan_loader = bool(ctypes.util.find_library("vulkan"))
         checks.append(("vulkan-headers", vulkan_header, "vulkan/vulkan.h"))
         checks.append(("vulkan-loader", vulkan_loader, "libvulkan"))
+        # The deviceName field appears well after the initial Vulkan instance
+        # and extension metadata. Preserve enough of the summary to inspect it.
         vulkaninfo_ok, vulkaninfo_summary = self._check_command(
-            "vulkaninfo", ["--summary"], timeout=8.0
+            "vulkaninfo", ["--summary"], timeout=8.0, max_output_chars=64 * 1024
         )
         device_names = [
             line.split("=", 1)[1].strip()[:240]
@@ -230,7 +238,7 @@ class StableDiffusionCppRuntimeManager:
         checks.append(("vulkaninfo", vulkaninfo_ok, "vulkaninfo --summary"))
         checks.append((
             "vulkan-gpu",
-            (not vulkaninfo_ok) or bool(device_names),
+            vulkaninfo_ok and bool(device_names),
             ", ".join(device_names[:4]) if device_names else "GPU Vulkan não detectada",
         ))
         missing = [name for name, ok, _ in checks if not ok]
