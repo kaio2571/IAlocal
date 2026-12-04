@@ -64,8 +64,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
             runtime._systemd_quote("bad\nvalue")
 
     def test_build_prerequisites_produces_arch_package_hint_without_installing(self):
-        vulkan_summary = ("Vulkan summary metadata\\n" * 24) + (
-            "        deviceName         = AMD Radeon RX 5700 XT (RADV NAVI10)\\n"
+        vulkan_summary = ("Vulkan summary metadata\n" * 24) + (
+            "        deviceName         = AMD Radeon RX 5700 XT (RADV NAVI10)\n"
         )
         requested_output_limits = []
 
@@ -96,11 +96,11 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         completed = subprocess.CompletedProcess(
             ["/usr/bin/vulkaninfo", "--summary"], 0, summary, ""
         )
-        with mock.patch.object(runtime.shutil, "which", return_value="/usr/bin/vulkaninfo"), \\
-             mock.patch.object(runtime.subprocess, "run", return_value=completed):
-            ok, output = self.manager._check_command(
-                "vulkaninfo", ["--summary"], max_output_chars=64 * 1024
-            )
+        with mock.patch.object(runtime.shutil, "which", return_value="/usr/bin/vulkaninfo"):
+            with mock.patch.object(runtime.subprocess, "run", return_value=completed):
+                ok, output = self.manager._check_command(
+                    "vulkaninfo", ["--summary"], max_output_chars=64 * 1024
+                )
         self.assertTrue(ok)
         self.assertGreater(len(output), 240)
         self.assertIn("AMD Radeon RX 5700 XT (RADV NAVI10)", output)
@@ -113,10 +113,10 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
                 return True, "cmake version 3.30.0"
             return True, "ok"
 
-        with mock.patch.object(self.manager, "_check_command", side_effect=check_command), \\
-             mock.patch.object(runtime.ctypes.util, "find_library", return_value="libvulkan.so"), \\
-             mock.patch.object(Path, "is_file", return_value=True):
-            result = self.manager.build_prerequisites()
+        with mock.patch.object(self.manager, "_check_command", side_effect=check_command):
+            with mock.patch.object(runtime.ctypes.util, "find_library", return_value="libvulkan.so"):
+                with mock.patch.object(Path, "is_file", return_value=True):
+                    result = self.manager.build_prerequisites()
         checks = {item["name"]: item["ok"] for item in result["checks"]}
         self.assertFalse(checks["vulkaninfo"])
         self.assertFalse(checks["vulkan-gpu"])
