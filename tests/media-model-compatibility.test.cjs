@@ -137,7 +137,8 @@ assert.equal(catalog.tts.find(item => item.downloadId === "kokoro-82m").download
   "≈ 135 MiB · GGUF Q8 + voz pf_dora");
 assert.equal(catalog.image.find(item => item.downloadId === "realistic-vision-v6").downloadSizeLabel,
   "≈ 2,46 GB · fp16 + VAE");
-assert.ok(mediaRenderer.includes('spec("Download estimado"'));
+assert.doesNotMatch(mediaRenderer, /spec\("Download estimado"/,
+  "download-size metadata must stay in the catalog without adding a third card metric");
 // Only verified user-supplied local brand assets are required to exist locally.
 // Projects without a verified official mark intentionally use the neutral monogram fallback.
 assert.ok(fs.existsSync(path.join(root, "assets", "model-brands", "black-forest-labs.svg")),
