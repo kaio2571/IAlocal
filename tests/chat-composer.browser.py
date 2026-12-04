@@ -137,7 +137,15 @@ def main() -> int:
                     model: "qwen3:4b",
                     messages: [
                       {role: "user", content: "Quero conversar com o rosto."},
-                      {role: "assistant", content: "Esta resposta pertence ao histórico normal do Chat.", model: "qwen3:4b"}
+                      {role: "assistant", content: "Esta resposta anterior não deve exibir o botão do avatar.", model: "qwen3:4b"},
+                      {role: "user", content: "Mostre a nova resposta."},
+                      {
+                        role: "assistant",
+                        content: "Esta resposta pertence ao histórico normal do Chat.",
+                        model: "qwen3:4b",
+                        activity: [{label:"Consulta concluída",detail:"Modelo local respondeu",kind:"done"}],
+                        thinking: "Resumo de raciocínio de teste."
+                      }
                     ],
                     attachments: []
                   }]
@@ -245,9 +253,31 @@ def main() -> int:
 
             # The avatar is now opened from an assistant reply, not from a persistent floating dock.
             page.wait_for_function("() => window.IAlocalAvatar?.available === true", timeout=15000)
-            avatar_action = page.locator(".chat-message.assistant .chat-avatar-open-button").first
+            assistant_messages = page.locator(".chat-message.assistant")
+            assert assistant_messages.count() == 2, "fixture must include an older and a latest assistant response"
+            avatar_actions = page.locator(".chat-message.assistant .chat-avatar-open-button")
+            assert avatar_actions.count() == 1, "only one avatar action may exist in the entire conversation"
+            avatar_action = avatar_actions.first
             avatar_action.wait_for(state="visible", timeout=10000)
             assert "Conversar com avatar" in avatar_action.inner_text()
+            assert avatar_action.evaluate("(node) => node.closest('.chat-message') === document.querySelectorAll('.chat-message.assistant')[1]"), (
+                "the avatar action must belong only to the newest assistant response"
+            )
+            assert assistant_messages.nth(0).locator(".chat-avatar-open-button").count() == 0, (
+                "older assistant replies must not expose an avatar action"
+            )
+            message_order = assistant_messages.nth(1).evaluate("""article => {
+              const selectors = [".chat-message-header",".chat-bubble",".chat-message-context",".chat-message-footer"];
+              return selectors.map(selector => {
+                const node = article.querySelector(selector);
+                return node ? [...article.children].indexOf(node) : -1;
+              });
+            }""")
+            assert message_order[0] < message_order[1] < message_order[2], (
+                f"assistant response must precede its activity/reasoning details: {message_order}"
+            )
+            assert assistant_messages.nth(1).locator(".chat-message-context .chat-cognitive-panel").count() == 1
+            assert assistant_messages.nth(1).locator(".chat-message-context .chat-thinking-details").count() == 1
             assert page.locator("#ialocalAvatarDock").count() == 0
 
             page.evaluate("""() => {
@@ -256,7 +286,7 @@ def main() -> int:
             }""")
             before_history = page.evaluate("""() => JSON.parse(localStorage.getItem("ialocal.chat.history.v1"))""")
             assert before_history["activeId"] == "immersive-fixture"
-            assert len(before_history["conversations"][0]["messages"]) == 2
+            assert len(before_history["conversations"][0]["messages"]) == 4
 
             # A hidden avatar must not receive agent expression control.
             await_probe = page.evaluate("""async () => {
