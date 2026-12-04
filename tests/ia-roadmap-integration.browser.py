@@ -208,24 +208,22 @@ def main() -> int:
             def assert_shared_card_contract(selector: str, label: str) -> None:
                 cards = page.locator(selector)
                 assert cards.count() > 0, f"{label} must render at least one model card"
-                contracts = cards.evaluate_all("""nodes => nodes.map(card => {
-                  const direct = [...card.children].map(child => {
-                    if (child.classList.contains("model-store-horizontal-identity")) return "identity";
-                    if (child.classList.contains("model-store-card-specs")) return "requirements";
-                    if (child.classList.contains("model-store-card-compatibility")) return "compatibility";
-                    if (child.classList.contains("model-store-card-actions")) return "actions";
-                    return "unexpected";
-                  });
-                  const status = card.querySelector(".model-store-card-compatibility");
-                  return {
-                    direct,
-                    statusOnly: !!status && status.children.length === 1 &&
-                      status.firstElementChild.classList.contains("model-store-card-status"),
-                    hasLongInlineCopy: !!card.querySelector(
-                      ".model-store-card-guidance-reason,.model-store-guidance-meta,.model-store-card-tags,.model-store-card-mode"
-                    )
-                  };
-                })""")
+                contracts = cards.evaluate_all("""nodes => nodes.map(card => ({
+                  direct: [...card.children].map(child =>
+                    child.classList.contains("model-store-horizontal-identity") ? "identity" :
+                    child.classList.contains("model-store-card-specs") ? "requirements" :
+                    child.classList.contains("model-store-card-compatibility") ? "compatibility" :
+                    child.classList.contains("model-store-card-actions") ? "actions" : "unexpected"
+                  ),
+                  statusOnly: (() => {
+                    const status = card.querySelector(".model-store-card-compatibility");
+                    return !!status && status.children.length === 1 &&
+                      status.firstElementChild.classList.contains("model-store-card-status");
+                  })(),
+                  hasLongInlineCopy: !!card.querySelector(
+                    ".model-store-card-guidance-reason,.model-store-guidance-meta,.model-store-card-tags,.model-store-card-mode"
+                  )
+                }))""")
                 assert all(item["direct"] == ["identity", "requirements", "compatibility", "actions"] for item in contracts), (
                     f"{label} must use the same four-region card structure: {contracts}"
                 )
