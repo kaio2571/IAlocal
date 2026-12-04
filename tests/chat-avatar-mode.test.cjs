@@ -1,0 +1,78 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.join(__dirname, "..");
+const read = name => fs.readFileSync(path.join(root, name), "utf8");
+const html = read("pages/chat.html");
+const app = read("assets/app.js");
+const avatar = read("assets/avatar/avatar-chat.mjs");
+const css = read("assets/avatar/avatar-conversation.css");
+
+for (const id of [
+  "avatarConversationMode",
+  "avatarConversationTitle",
+  "avatarConversationClose",
+  "avatarConversationStage",
+  "ialocalAvatarCanvas",
+  "avatarConversationStatus",
+  "avatarConversationMessagesHost",
+  "avatarConversationComposerHost",
+  "chatMessages",
+  "chatForm"
+]) {
+  assert.ok(html.includes('id="' + id + '"'), "Chat must include " + id);
+}
+
+assert.doesNotMatch(html, /id="chatAvatarToggle"/,
+  "the permanent floating-avatar toggle must be removed from the Chat header");
+assert.doesNotMatch(html, /ialocalAvatarDock/,
+  "the old floating avatar dock must not be mounted in the Chat page");
+assert.match(html, /role="dialog" aria-modal="true"/);
+assert.match(html, /avatar-conversation\.css\?v=0\.1\.0/);
+assert.match(html, /avatar-chat\.mjs\?v=0\.9\.0/);
+
+assert.match(avatar, /const messagesNode = \$\('chatMessages'\)/);
+assert.match(avatar, /const composerNode = \$\('chatForm'\)/);
+assert.match(avatar, /moveNodeToHost\(messagesNode, messagesHost/);
+assert.match(avatar, /moveNodeToHost\(composerNode, composerHost/);
+assert.match(avatar, /restoreNode\(messagesNode, messagesPlaceholder, chatPanel\)/);
+assert.match(avatar, /restoreNode\(composerNode, composerPlaceholder, chatPanel\)/);
+assert.match(avatar, /overlay\.setAttribute\('aria-hidden', 'false'\)/);
+assert.match(avatar, /overlay\.setAttribute\('aria-hidden', 'true'\)/);
+assert.match(avatar, /handleOverlayKeydown/);
+assert.match(avatar, /event\.key === 'Escape'/);
+assert.match(avatar, /previousFocus\?\.focus\(\)/);
+assert.match(avatar, /if \(appShell\) appShell\.inert = true/);
+assert.match(avatar, /if \(appShell\) appShell\.inert = previousAppShellInert/);
+assert.match(avatar, /const canControl = settings\.enabled === true && settings\.aiControl === true &&\s*visible === true/);
+assert.match(avatar, /payload\.avatar_control = canControl/);
+assert.doesNotMatch(avatar, /ialocalAvatarDock|chatAvatarToggle|resolveAvatarDockPosition/,
+  "avatar module must not position or mount a floating dock");
+assert.doesNotMatch(avatar, /localStorage|sessionStorage|CHAT_HISTORY_KEY/,
+  "immersive mode must not introduce a second conversation store");
+
+assert.match(app, /function createAvatarConversationAction\(\)/);
+assert.match(app, /button\.className="chat-avatar-open-button"/);
+assert.match(app, /window\.IAlocalAvatar\?\.open/);
+assert.match(app, /window\.addEventListener\("ialocal-avatar-availability"/);
+assert.match(app, /item\.role==="assistant"&&typeof item\.content==="string"&&item\.content\.trim\(\)/);
+assert.match(app, /article\.appendChild\(avatarAction\)/);
+assert.match(app, /saveChatState\(state\);renderMessages\(\)/);
+assert.match(app, /activeConversation\.messages=currentState\.messages\.slice\(-40\)/);
+assert.match(app, /saveChatHistory\(chatHistory,activeConversation\.id\)/);
+
+assert.match(css, /position:fixed/);
+assert.match(css, /grid-template-rows:auto minmax\(280px,62vh\)/);
+assert.match(css, /#avatarConversationStage/);
+assert.match(css, /#avatarConversationClose/);
+assert.match(css, /#avatarConversationMessagesHost \.chat-messages/);
+assert.match(css, /#avatarConversationComposerHost \.chat-composer/);
+assert.match(css, /@media\(max-width:560px\)/);
+assert.match(css, /prefers-reduced-motion:reduce/);
+assert.match(css, /prefers-reduced-transparency:reduce/);
+assert.doesNotMatch(css, /transition:\s*all\b/);
+
+console.log("Immersive facial chat mode contracts passed.");
