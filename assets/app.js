@@ -5495,8 +5495,6 @@ if(compat){compat.subscribeHardware(state=>{
   const processCell=el("modelDetailRequirements")?.querySelector("tr:nth-child(4) td:nth-child(2)");
   if(processCell)processCell.textContent=evaluation.guidance.processingLabel;
   put("modelDetailConfidence",evaluation.guidance.confidenceLabel+" Compatibilidade estimada; não comprova carregamento nem inferência.");
-  const executionMode=el("modelDetailExecution")?.querySelector(".model-detail-kv-row strong");
-  if(executionMode)executionMode.textContent=evaluation.guidance.processingLabel;
  }
 });compat.startHardwareMonitor();}
 load();
