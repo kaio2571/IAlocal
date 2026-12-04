@@ -1787,8 +1787,9 @@ function setupChat(){
   let generationActive=false;
   let followLatestDuringGeneration=true;
   function scrollChatToLatest(force=false){
-    if(!force&&(!generationActive||!followLatestDuringGeneration))return;
-    if(!document.body.classList.contains("avatar-conversation-open")){
+    const immersive=document.body.classList.contains("avatar-conversation-open");
+    if(!force&&(!generationActive||(!immersive&&!followLatestDuringGeneration)))return;
+    if(!immersive){
       const documentHeight=Math.max(document.documentElement.scrollHeight,document.body?.scrollHeight||0);
       window.scrollTo({top:documentHeight,behavior:"auto"});
     }
