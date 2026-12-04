@@ -192,7 +192,7 @@ const legacyRequirementGuidance=compatibility.formatCompatibilityGuidance(
   "source_metadata"
 );
 assert.equal(legacyRequirementGuidance.confidenceLabel,"Requisitos publicados pela fonte");
-assert.match(legacyRequirementGuidance.processingLabel,/GPU \/ Vulkan não validado/);
+assert.match(legacyRequirementGuidance.processingLabel,/Backend GPU não validado/);
 
 assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).fit, "unknown");
 assert.match(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, compatibility.normalizeHardware(null)).evidence, /nenhuma execução foi comprovada/);
@@ -308,6 +308,18 @@ assert.match(app, /function getModelCompatibilityGuidance\(/);
 assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-meta/);
 assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-runtime/);
 assert.match(app, /function createModelGuidanceBox\(/);
+assert.doesNotMatch(app, /model-store-guidance-processing/,
+  "processing mode must be shown once per model card, not duplicated in guidance metadata");
+const detailStart=app.indexOf("function setupModelDetail()");
+const detailEnd=app.indexOf("\\nfunction setupLibrary",detailStart);
+assert.ok(detailStart>=0&&detailEnd>detailStart,"model detail renderer must exist");
+const detailRenderer=app.slice(detailStart,detailEnd);
+assert.match(detailRenderer,/currentGuidance=\\{requirements:fitRequirements,confidence,runtimeMessage\\}/,
+  "detail page must preserve the same requirements contract used by the model card");
+assert.match(detailRenderer,/evaluate\\(current,currentGuidance\\.requirements,currentGuidance\\.confidence,currentGuidance\\.runtimeMessage\\)/,
+  "detail page must recalculate using canonical requirements after live hardware updates");
+assert.match(detailRenderer,/modelDetailRequirements/);
+assert.match(detailRenderer,/modelDetailExecution/);
 assert.match(app, /function getModelRuntimeGuidance\(/);
 assert.match(app, /getModelRuntimeGuidance\("ollama"/);
 assert.match(app, /getModelRuntimeGuidance\(kind,item/);
