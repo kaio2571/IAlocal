@@ -10,6 +10,7 @@ const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const mediaManager = fs.readFileSync(path.join(root, "agent", "media_model_manager.py"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
+const modelDetailPage = fs.readFileSync(path.join(root, "pages", "model.html"), "utf8");
 const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8");
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
@@ -41,6 +42,12 @@ assert.match(store, /mediaDownloadToken/);
 assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
 assert.match(store, /compat-engine-0.2.0/);
+assert.match(modelDetailPage, /compat-engine-0.2.0/);
+assert.match(store, /app\.js\?v=model-guidance-0\.1\.0/);
+assert.match(modelDetailPage, /app\.js\?v=model-guidance-0\.1\.0/);
+assert.match(store, /app\.css\?v=model-guidance-0\.1\.0/);
+assert.match(modelDetailPage, /app\.css\?v=model-guidance-0\.1\.0/);
+assert.match(store, /11 opções/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
 assert.match(agent, /\/v1\/models\/media\/cancel/);
@@ -298,6 +305,8 @@ assert.equal(compatibility.evaluateModelFit(deepseekR1.requirements,insufficient
 
 
 assert.match(app, /function getModelCompatibilityGuidance\(/);
+assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-meta/);
+assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-store-guidance-runtime/);
 assert.match(app, /function createModelGuidanceBox\(/);
 assert.match(app, /function getModelRuntimeGuidance\(/);
 assert.match(app, /getModelRuntimeGuidance\("ollama"/);
