@@ -52,8 +52,9 @@ import urllib.parse
 import image_generation
 import image_model_bridge
 import comfyui_runtime
+import stable_diffusion_cpp_runtime
 
-VERSION = "0.27.0"
+VERSION = "0.28.0"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -2841,6 +2842,20 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, comfyui_runtime.ComfyUIRuntimeManager(ai_root).status())
             except Exception as exc:
                 self._json(503, {"state": "error", "available": False, "can_start": False, "reason": str(exc)[:160]})
+        elif route == "/v1/images/sd-cpp/runtime":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).status())
+            except Exception as exc:
+                self._json(503, {"backend": "stable-diffusion.cpp", "available": False, "state": "error", "reason": str(exc)[:160]})
+        elif route == "/v1/images/sd-cpp/models":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).models())
+            except RuntimeError as exc:
+                self._json(503, {"error": str(exc)[:160]})
+            except Exception:
+                self._json(500, {"error": "sd_cpp_model_catalog_failed"})
         elif route == "/v1/images/status":
             try:
                 self._json(200, image_generation.ImageGenerationManager().status())
@@ -2862,7 +2877,12 @@ class AgentHandler(BaseHTTPRequestHandler):
         elif route.startswith("/v1/images/history/"):
             prompt_id = route.rsplit("/", 1)[-1]
             try:
-                self._json(200, image_generation.ImageGenerationManager().history(prompt_id))
+                if prompt_id.startswith("sdcpp_"):
+                    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                    result = stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).history(prompt_id)
+                else:
+                    result = image_generation.ImageGenerationManager().history(prompt_id)
+                self._json(200, result)
             except ValueError:
                 self._json(400, {"error": "invalid_image_prompt_id"})
             except RuntimeError as exc:
@@ -2873,7 +2893,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                 filename = query.get("filename", [""])[0]
                 subfolder = query.get("subfolder", [""])[0]
                 image_type = query.get("type", ["output"])[0]
-                body, content_type = image_generation.ImageGenerationManager().view_image(filename, subfolder, image_type)
+                if subfolder == "sdcpp":
+                    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                    body, content_type = stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).view_image(filename, subfolder, image_type)
+                else:
+                    body, content_type = image_generation.ImageGenerationManager().view_image(filename, subfolder, image_type)
                 self._binary(200, body, content_type)
             except ValueError:
                 self._json(400, {"error": "invalid_image_reference"})
@@ -3071,7 +3095,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/models/uninstall"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -3238,6 +3262,33 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(503, {"error": "update_schedule_failed", "message": type(exc).__name__})
             return
 
+        if route.startswith("/v1/images/sd-cpp/"):
+            action = route.rsplit("/", 1)[-1]
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            manager = stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root)
+            try:
+                if action == "build":
+                    result = manager.start_build()
+                    self._json(202, result)
+                elif action == "start":
+                    result = manager.start()
+                    self._json(202, result)
+                elif action == "stop":
+                    result = manager.stop()
+                    self._json(200, result)
+                elif action == "restart":
+                    result = manager.restart()
+                    self._json(202, result)
+                else:
+                    self._json(404, {"error": "sd_cpp_runtime_route_not_found"})
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)[:160]})
+            except RuntimeError as exc:
+                self._json(409 if "conflict" in str(exc) or "not_managed" in str(exc) else 503, {"error": str(exc)[:180]})
+            except Exception:
+                self._json(500, {"error": "sd_cpp_runtime_action_failed"})
+            return
+
         if route == "/v1/images/runtime/start":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -3286,7 +3337,14 @@ class AgentHandler(BaseHTTPRequestHandler):
 
         if route == "/v1/images/generate":
             try:
-                result = image_generation.ImageGenerationManager().generate(payload)
+                backend = payload.get("backend", "comfyui")
+                if backend == "stable-diffusion.cpp":
+                    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                    result = stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).generate(payload)
+                elif backend in ("comfyui", None):
+                    result = image_generation.ImageGenerationManager().generate(payload)
+                else:
+                    raise ValueError("invalid_image_backend")
                 self._json(202, result)
             except ValueError as exc:
                 self._json(400, {"error": str(exc)})
