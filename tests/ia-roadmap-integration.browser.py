@@ -312,6 +312,49 @@ def main() -> int:
             assert icon_result["total"] > 0, "Setup page did not render local icon targets"
             assert not icon_result["missing"], f"Setup page has unresolved local icons: {icon_result}"
 
+            # The avatar settings use restrained glass only on their two work panels.
+            avatar_visual = page.evaluate("""() => {
+              const preview = document.querySelector("#avatarSettings .avatar-preview-card");
+              const controls = document.querySelector("#avatarSettings .avatar-controls-card");
+              const stage = document.querySelector("#avatarSettings .avatar-preview-stage");
+              const checkbox = document.querySelector("#avatarSettings .avatar-setting-check");
+              const range = document.querySelector("#avatarSettings .avatar-setting-range");
+              const read = node => {
+                const style = getComputedStyle(node);
+                return {
+                  background: style.backgroundColor,
+                  backdropFilter: style.backdropFilter || style.webkitBackdropFilter || "",
+                  borderRadius: style.borderRadius,
+                  borderColor: style.borderColor
+                };
+              };
+              return {
+                preview: read(preview),
+                controls: read(controls),
+                stage: read(stage),
+                checkbox: read(checkbox),
+                range: read(range),
+                columns: getComputedStyle(document.querySelector("#avatarSettings .avatar-settings-layout")).gridTemplateColumns
+              };
+            }""")
+            assert "blur(12px)" in avatar_visual["preview"]["backdropFilter"], (
+                f"Preview panel must use the restrained shared glass surface: {avatar_visual}"
+            )
+            assert avatar_visual["preview"]["borderRadius"] == "18px"
+            assert avatar_visual["controls"]["backdropFilter"] == avatar_visual["preview"]["backdropFilter"]
+            assert avatar_visual["stage"]["borderRadius"] == "15px", "3D canvas stage must stay a defined readable surface"
+            assert "rgba" in avatar_visual["checkbox"]["background"], "Checkbox rows must have a distinct, low-contrast surface"
+            assert "rgba" in avatar_visual["range"]["background"], "Range controls must have a distinct, low-contrast surface"
+            assert len(avatar_visual["columns"].split()) == 2, (
+                f"Desktop avatar layout must keep preview and controls side by side: {avatar_visual['columns']}"
+            )
+
+            page.locator("#avatarEnabled").focus()
+            assert page.locator("#avatarEnabled").evaluate("(node) => node.closest('.avatar-setting-check').matches(':focus-within')"), (
+                "Keyboard focus must remain visibly associated with the complete setting row"
+            )
+            page.locator("#avatarEnabled").evaluate("(node) => node.blur()")
+
             setup_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.screenshot(path=str(ROOT / "artifacts" / "avatar-settings-desktop.png"), full_page=True, animations="disabled")
             follow_cursor = page.locator("#avatarFollowCursor")
