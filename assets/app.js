@@ -4259,11 +4259,9 @@ function getModelCompatibilityGuidance(result,requirements={},confidence="catalo
 }
 function appendModelGuidanceMeta(container,guidance,runtimeMessage=""){
   const meta=document.createElement("div");meta.className="model-store-guidance-meta";
-  const processing=document.createElement("span");processing.className="model-store-card-mode model-store-guidance-processing";
-  processing.textContent="Processamento: "+guidance.processingLabel;
   const evidence=document.createElement("p");evidence.className="model-store-guidance-evidence";
   evidence.textContent=guidance.confidenceLabel;
-  meta.append(processing,evidence);
+  meta.append(evidence);
   if(guidance.pressure){
     const pressure=document.createElement("p");pressure.className="model-store-guidance-pressure";pressure.textContent=guidance.pressure;meta.append(pressure);
   }
@@ -5387,7 +5385,7 @@ function formatModelParameterCount(value){const count=Number(value);if(!Number.i
 function setupModelDetail(){
 const root=$("modelDetailRoot"),notice=$("modelDetailNotice");if(!root||!notice)return;
 const p=new URLSearchParams(location.search),kind=p.get("kind")||"universal",id=p.get("id")||"",source=p.get("source")||"",category=p.get("category")||"";
-const compat=window.IAlocalMediaCompatibility;let hardware=compat?compat.normalizeHardware(null):null,current=null,detailPullController=null;
+const compat=window.IAlocalMediaCompatibility;let hardware=compat?compat.normalizeHardware(null):null,current=null,currentGuidance=null,detailPullController=null;
 const el=id=>document.getElementById(id),put=(id,value)=>{const n=el(id);if(n)n.textContent=value==null||value===""?"Não informado":String(value);};
 const gb=v=>Number(v)>0?Number(v).toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informado";
 const kv=(k,v)=>{const d=document.createElement("div");d.className="model-detail-kv-row";const a=document.createElement("span"),b=document.createElement("strong");a.textContent=k;b.textContent=v||"Não informado";d.append(a,b);return d;};
@@ -5434,6 +5432,7 @@ const runtimeMessage=kind==="universal"
  :kind==="media"
   ?getModelRuntimeGuidance(category==="tts"?"tts":"image",item,{})
   :"Ollama é o executor integrado para este catálogo. O estado de compatibilidade é uma estimativa; carregamento e inferência não são comprovados nesta ficha.";
+currentGuidance={requirements:fitRequirements,confidence,runtimeMessage};
 const evaluation=evaluate(item,fitRequirements,confidence,runtimeMessage);
 const table=el("modelDetailRequirements");table.replaceChildren();[["RAM (sistema)",gb(ram),gb(item.ram_recommended_gb)],["GPU (VRAM)",gb(vram),gb(item.vram_recommended_gb||item.gpu_recommended_vram_gb)],["CPU",item.cpu_min_cores?item.cpu_min_cores+" cores/threads":"Não especificada","Não publicada"],["Processamento",evaluation.guidance.processingLabel,"Conforme backend"]].forEach(values=>{const tr=document.createElement("tr");values.forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td);});table.append(tr);});
 put("modelDetailConfidence",evaluation.guidance.confidenceLabel+" Compatibilidade estimada; não comprova carregamento nem inferência.");
@@ -5489,7 +5488,17 @@ if(kind==="ollama"){const item=MODEL_STORE_CATALOG.find(v=>v.name===id);if(!item
 else if(kind==="media"){const item=(MEDIA_MODEL_CATALOG[category]||[]).find(v=>(v.downloadId||v.name)===id);if(!item)throw Error("Modelo especializado não encontrado.");render(item);}
 else{const url="http://127.0.0.1:47653/v1/catalog/models?limit=100&q="+encodeURIComponent(id),r=await fetch(url,{mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"}),data=await r.json();if(!r.ok)throw Error(data.error||("HTTP "+r.status));const item=(data.items||[]).find(v=>v.source_model_id===id&&(!source||v.source_id===source));if(!item)throw Error("Modelo não encontrado no catálogo local. Verifique a conexão do Agent e a coleta do catálogo.");render(item);}
 }catch(e){notice.textContent=e.message||"Não foi possível carregar os detalhes do modelo.";notice.className="page-status warn";}}
-if(compat){compat.subscribeHardware(state=>{hardware=state&&state.profile?state.profile:compat.normalizeHardware(null);if(current){const r=current.requirements||{};evaluate(current,{ramGb:Number(current.ram_min_gb||r.ramGb||r.ram_gb)||0,vramGb:Number(current.vram_min_gb||current.gpu_min_vram_gb||r.vramGb||r.vram_gb)||0,cpuFallback:r.cpu_fallback===true,minCpuThreads:Number(current.cpu_min_cores)||undefined,backendUnverified:r.backend_unverified===true});}});compat.startHardwareMonitor();}
+if(compat){compat.subscribeHardware(state=>{
+ hardware=state&&state.profile?state.profile:compat.normalizeHardware(null);
+ if(current&&currentGuidance){
+  const evaluation=evaluate(current,currentGuidance.requirements,currentGuidance.confidence,currentGuidance.runtimeMessage);
+  const processCell=el("modelDetailRequirements")?.querySelector("tr:nth-child(4) td:nth-child(2)");
+  if(processCell)processCell.textContent=evaluation.guidance.processingLabel;
+  put("modelDetailConfidence",evaluation.guidance.confidenceLabel+" Compatibilidade estimada; não comprova carregamento nem inferência.");
+  const executionMode=el("modelDetailExecution")?.querySelector(".model-detail-kv-row strong");
+  if(executionMode)executionMode.textContent=evaluation.guidance.processingLabel;
+ }
+});compat.startHardwareMonitor();}
 load();
 }
 
