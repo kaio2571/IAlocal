@@ -82,7 +82,7 @@
     <section class="panel settings-card" id="voiceSettingsPanel">
   <div class="settings-card-heading">
     <div class="settings-card-heading-main">
-      <span class="settings-card-symbol" data-lucide="audio-lines" aria-hidden="true"></span>
+      <span class="settings-card-symbol" data-lucide="volume-2" aria-hidden="true"></span>
       <div><span class="settings-card-index">ÁUDIO E ACESSIBILIDADE</span><h3>Modelo de voz</h3></div>
     </div>
     <span id="voiceActiveStatus" class="status warn">Verificando</span>
@@ -170,7 +170,7 @@
       <div class="avatar-control-groups">
         <section class="avatar-control-group" aria-labelledby="avatarInteractionTitle">
           <div class="avatar-control-group-heading">
-            <span data-lucide="mouse-pointer-2" aria-hidden="true"></span>
+            <span data-lucide="activity" aria-hidden="true"></span>
             <div><h4 id="avatarInteractionTitle">Ativação e interação</h4><p>Defina quando o rosto aparece e como acompanha o usuário.</p></div>
           </div>
           <label class="avatar-setting-check"><input id="avatarEnabled" type="checkbox" checked><span><strong>Ativar modo de conversa facial</strong><small>Permitir abrir o rosto em tela imersiva a partir das respostas do Chat.</small></span></label>
@@ -179,7 +179,7 @@
 
         <section class="avatar-control-group" aria-labelledby="avatarVoiceTitle">
           <div class="avatar-control-group-heading">
-            <span data-lucide="audio-lines" aria-hidden="true"></span>
+            <span data-lucide="volume-2" aria-hidden="true"></span>
             <div><h4 id="avatarVoiceTitle">Voz e expressões</h4><p>Sincronização facial a partir da saída de áudio e controle do Agent.</p></div>
           </div>
           <label class="avatar-setting-check"><input id="avatarVoiceSync" type="checkbox" checked><span><strong>Sincronizar mandíbula com a voz</strong><small>Usa a amplitude dos blocos de áudio reais do Piper/Kokoro.</small></span></label>
@@ -192,16 +192,16 @@
             <div><h4 id="avatarTuningTitle">Calibração e desempenho</h4><p>Escala, resposta do olhar, movimento da mandíbula e limite de quadros.</p></div>
           </div>
           <div class="avatar-range-grid">
-            <div class="avatar-setting-range"><div><label for="avatarScale"><span data-lucide="maximize-2" aria-hidden="true"></span>Escala do rosto no palco</label><output id="avatarScaleValue">1,00×</output></div><input id="avatarScale" type="range" min="0.65" max="1.50" step="0.05" value="1"></div>
-            <div class="avatar-setting-range"><div><label for="avatarGazeSensitivity"><span data-lucide="eye" aria-hidden="true"></span>Sensibilidade do olhar</label><output id="avatarGazeSensitivityValue">1,00×</output></div><input id="avatarGazeSensitivity" type="range" min="0.50" max="2.00" step="0.05" value="1"></div>
-            <div class="avatar-setting-range"><div><label for="avatarMouthGain"><span data-lucide="audio-waveform" aria-hidden="true"></span>Intensidade da mandíbula</label><output id="avatarMouthGainValue">1,25×</output></div><input id="avatarMouthGain" type="range" min="0.50" max="2.00" step="0.05" value="1.25"></div>
+            <div class="avatar-setting-range"><div><label for="avatarScale"><span data-lucide="monitor" aria-hidden="true"></span>Escala do rosto no palco</label><output id="avatarScaleValue">1,00×</output></div><input id="avatarScale" type="range" min="0.65" max="1.50" step="0.05" value="1"></div>
+            <div class="avatar-setting-range"><div><label for="avatarGazeSensitivity"><span data-lucide="scan-face" aria-hidden="true"></span>Sensibilidade do olhar</label><output id="avatarGazeSensitivityValue">1,00×</output></div><input id="avatarGazeSensitivity" type="range" min="0.50" max="2.00" step="0.05" value="1"></div>
+            <div class="avatar-setting-range"><div><label for="avatarMouthGain"><span data-lucide="volume-2" aria-hidden="true"></span>Intensidade da mandíbula</label><output id="avatarMouthGainValue">1,25×</output></div><input id="avatarMouthGain" type="range" min="0.50" max="2.00" step="0.05" value="1.25"></div>
             <div class="avatar-setting-range"><div><label for="avatarFrameRate"><span data-lucide="gauge" aria-hidden="true"></span>Limite de renderização</label><output id="avatarFrameRateValue">30 FPS</output></div><input id="avatarFrameRate" type="range" min="15" max="60" step="5" value="30"></div>
           </div>
         </section>
 
         <section class="avatar-control-group avatar-control-group-compact" aria-labelledby="avatarExpressionTitle">
           <div class="avatar-control-group-heading">
-            <span data-lucide="smile" aria-hidden="true"></span>
+            <span data-lucide="user-round" aria-hidden="true"></span>
             <div><h4 id="avatarExpressionTitle">Prévia rápida</h4><p>Experimente estados faciais sem alterar o modelo importado.</p></div>
           </div>
           <details class="avatar-expression-tests">
@@ -229,7 +229,7 @@
     <section class="panel settings-card" id="setupEnvironmentPanel">
       <div class="settings-card-heading">
         <div class="settings-card-heading-main">
-          <span class="settings-card-symbol" data-lucide="monitor-check" aria-hidden="true"></span>
+          <span class="settings-card-symbol" data-lucide="monitor" aria-hidden="true"></span>
           <div><span class="settings-card-index">DIAGNÓSTICO LOCAL</span><h3>Estado do ambiente</h3></div>
         </div>
         <button id="setupRefreshButton" class="settings-icon-button" type="button" aria-label="Verificar novamente" title="Verificar novamente"><span data-lucide="refresh-cw" aria-hidden="true"></span></button>
@@ -241,7 +241,7 @@
     <section class="panel settings-card" id="setupRuntimePanel">
       <div class="settings-card-heading">
         <div class="settings-card-heading-main">
-          <span class="settings-card-symbol" data-lucide="server" aria-hidden="true"></span>
+          <span class="settings-card-symbol" data-lucide="cpu" aria-hidden="true"></span>
           <div><span class="settings-card-index">EXECUÇÃO DE MODELOS</span><h3>Runtime Ollama</h3></div>
         </div>
         <span id="setupRuntimeStatus" class="status">Não verificado</span>
