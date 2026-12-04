@@ -130,6 +130,26 @@ def main() -> int:
                 }],
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/images/runtime":
+            payload = {
+                "backend": "ComfyUI", "available": True, "managed": True,
+                "service_active": True, "autostart_enabled": True,
+                "installation_found": True, "installation_name": "ComfyUI",
+                "python_ready": True, "torch_version": "fixture",
+                "supports_extra_model_paths": True, "can_start": True,
+                "state": "running", "reason": ""
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/images/runtime":
+            payload = {
+                "backend": "ComfyUI", "available": True, "managed": True,
+                "service_active": True, "autostart_enabled": True,
+                "installation_found": True, "installation_name": "ComfyUI",
+                "python_ready": True, "torch_version": "fixture",
+                "supports_extra_model_paths": True, "can_start": True,
+                "state": "running", "reason": ""
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/images/status":
             payload = {"available": True, "backend": "ComfyUI"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
@@ -270,6 +290,11 @@ def main() -> int:
             assert response and response.status == 200, "Image Studio page failed to load"
             page.locator("#imageBackendStatus").wait_for(state="visible")
             assert "ComfyUI conectado" in page.locator("#imageBackendStatus").inner_text()
+            runtime_panel = page.locator("#imageRuntimeManagerStatus")
+            assert runtime_panel.is_visible()
+            assert "inicialização no login habilitada" in runtime_panel.inner_text()
+            assert page.locator("#imageRuntimeRestart").is_visible()
+            assert page.locator("#imageRuntimeStop").is_visible()
             assert not page.locator("#imageGenerate").is_disabled()
             studio_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.locator("#imagePrompt").fill("A quiet mountain lake")

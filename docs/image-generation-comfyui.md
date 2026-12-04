@@ -9,6 +9,12 @@
 - \`IALOCAL_COMFYUI_URL\` aceita somente HTTP em \`localhost\` ou endereço IP loopback. Endpoints remotos, credenciais embutidas, caminhos, query strings e fragmentos são rejeitados.
 - As requisições do adaptador ignoram variáveis de proxy e não seguem redirecionamentos HTTP.
 - O adaptador usa somente a biblioteca padrão Python; ele não instala PyTorch, Diffusers nem ComfyUI no ambiente do Agent.
+- O ComfyUI Runtime Manager descobre instalações locais existentes em caminhos conhecidos do workspace e do usuário. A inicialização é autorizada por ação explícita no Chat ou no Estúdio.
+- Na primeira inicialização, o Agent valida o interpretador e a importação de PyTorch, cria uma unidade exclusiva `ialocal-comfyui.service` em `systemd --user`, limita o servidor a `127.0.0.1:8188`, habilita o serviço para os próximos logins e supervisiona reinicializações após falha.
+- A unidade só é criada se o nome ainda não estiver ocupado por um serviço de terceiros. O IAlocal nunca substitui uma unidade não gerenciada.
+- O serviço ComfyUI não recebe sandbox de GPU restritivo: PyTorch precisa acessar os dispositivos do host. O processo permanece sem privilégios elevados e escuta somente em loopback.
+- O Agent não executa `pip install`, não clona o ComfyUI, não baixa PyTorch e não escolhe automaticamente uma wheel ROCm/CUDA. Se a instalação ou o PyTorch não forem encontrados, o diagnóstico informa o bloqueio sem alterar o ambiente.
+- Quando modelos do catálogo são ativados, a unidade gerenciada carrega o `extra_model_paths.yaml` do IAlocal, compartilhando os pesos por symlink em vez de copiá-los.
 - O Chat identifica pedidos explícitos de criação visual e os encaminha ao mesmo adaptador. Perguntas sobre a capacidade de gerar imagens e perguntas explicativas continuam no modelo conversacional.
 - O seletor de modelo de conversa (Ollama) e o seletor de modelo visual (ComfyUI) são independentes. O modelo visual pode ser escolhido manualmente ou deixado em Automático.
 - O modo Automático prioriza checkpoints que o ComfyUI anuncia como disponíveis. Snapshots Diffusers ativados são exibidos como experimentais porque a implementação upstream \`DiffusersLoader\` está deprecated.
@@ -44,6 +50,19 @@ Todas as rotas usam as verificações de Host, Origin e \`X-IAlocal-Client\` do 
 O adaptador valida prompt, checkpoint, dimensões múltiplas de 64 (256–1536), steps (1–50), CFG (1–20), seed e nomes de arquivo. Só aceita checkpoints anunciados por \`/models/checkpoints\`. O adaptador ainda oferece a rota Diffusers legada/experimental, sujeita à presença do nó upstream correspondente.
 
 O catálogo também contém modelos com arquiteturas e componentes que exigem workflows próprios. O fato de um modelo estar baixado não significa que o executor atual consegue carregá-lo.
+
+## Instalação e operação do runtime
+
+O gerenciador procura `main.py` em `$IALOCAL_AI_ROOT/Executors/ComfyUI`, `$HOME/ComfyUI`, `$HOME/comfyui`, `$XDG_DATA_HOME/ComfyUI` e `/opt/ComfyUI`. Para cada checkout, procura o Python em `.venv/bin/python`, `venv/bin/python`, `python_env/bin/python`, `python/bin/python` ou no Python disponível no PATH. A instalação precisa expor `--listen` e `--port` em `comfy/cli_args.py`; o argumento `--extra-model-paths-config` é usado quando suportado.
+
+Depois de iniciar, o serviço fica habilitado no `default.target` da sessão systemd do usuário, portanto volta a iniciar no próximo login. Para inspecionar o serviço e seus logs:
+
+```bash
+systemctl --user status ialocal-comfyui.service
+journalctl --user -u ialocal-comfyui.service -f
+```
+
+Se não houver instalação em um dos caminhos reconhecidos, instale primeiro o ComfyUI pelo procedimento oficial e mantenha o Python/PyTorch específico do backend escolhido. O gerenciador não tenta corrigir uma instalação de GPU automaticamente. Se o serviço não responder, consulte também o estado em Configuração/Estúdio de imagens.
 
 ## Segurança, privacidade e licenças
 

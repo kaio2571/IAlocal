@@ -51,8 +51,9 @@ import adaptive_token_manager
 import urllib.parse
 import image_generation
 import image_model_bridge
+import comfyui_runtime
 
-VERSION = "0.26.3"
+VERSION = "0.27.0"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -2834,6 +2835,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, collect_hardware_snapshot())
             except Exception as exc:
                 self._json(500, {"error": "hardware_snapshot_failed", "message": type(exc).__name__})
+        elif route == "/v1/images/runtime":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, comfyui_runtime.ComfyUIRuntimeManager(ai_root).status())
+            except Exception as exc:
+                self._json(503, {"state": "error", "available": False, "can_start": False, "reason": str(exc)[:160]})
         elif route == "/v1/images/status":
             try:
                 self._json(200, image_generation.ImageGenerationManager().status())
@@ -3064,7 +3071,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/models/uninstall"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/models/uninstall"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -3229,6 +3236,37 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(409, {"error": str(exc)})
             except Exception as exc:
                 self._json(503, {"error": "update_schedule_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/images/runtime/start":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                result = comfyui_runtime.ComfyUIRuntimeManager(ai_root).start()
+                self._json(202, result)
+            except RuntimeError as exc:
+                self._json(503, {"error": str(exc)[:160]})
+            except Exception:
+                self._json(500, {"error": "comfyui_runtime_start_failed"})
+            return
+
+        if route == "/v1/images/runtime/stop":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, comfyui_runtime.ComfyUIRuntimeManager(ai_root).stop())
+            except RuntimeError as exc:
+                self._json(409, {"error": str(exc)[:160]})
+            except Exception:
+                self._json(500, {"error": "comfyui_runtime_stop_failed"})
+            return
+
+        if route == "/v1/images/runtime/restart":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(202, comfyui_runtime.ComfyUIRuntimeManager(ai_root).restart())
+            except RuntimeError as exc:
+                self._json(409, {"error": str(exc)[:160]})
+            except Exception:
+                self._json(500, {"error": "comfyui_runtime_restart_failed"})
             return
 
         if route == "/v1/images/activate":
@@ -3985,7 +4023,7 @@ def serve() -> None:
     server = ThreadingHTTPServer((HOST, PORT), AgentHandler)
     server.daemon_threads = True
     print(f"IAlocal Agent {VERSION} listening on http://{HOST}:{PORT}", flush=True)
-    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/chat/files, /v1/setup/status, /v1/update/check, /v1/update/apply, /v1/runtime, /v1/models/uninstall", flush=True)
+    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/chat/files, /v1/setup/status, /v1/images/runtime, /v1/images/runtime/start, /v1/images/runtime/stop, /v1/images/runtime/restart, /v1/update/check, /v1/update/apply, /v1/runtime, /v1/models/uninstall", flush=True)
     server.serve_forever(poll_interval=0.5)
 
 
