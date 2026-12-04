@@ -144,6 +144,50 @@ def main() -> int:
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 
+            # Exercise the exact Store flow changed by PR #148 in real Chromium.
+            response = page.goto(f"{origin}/pages/store.html", wait_until="domcontentloaded", timeout=30000)
+            assert response and response.status == 200, "Store page failed to load"
+            unsupported_card = page.locator("#ttsModelList .media-model-card").filter(has_text="XTTS-v2")
+            unsupported_card.wait_for(state="visible", timeout=15000)
+            unsupported_download = unsupported_card.locator("button.media-model-download")
+            assert unsupported_download.count() == 1, "Unsupported TTS card must render one download control"
+            assert unsupported_download.is_visible(), "Unsupported TTS download state must remain visible"
+            assert unsupported_download.is_disabled(), "TTS without a validated package ID must not start a managed download"
+            assert unsupported_download.inner_text().strip() == "Download não habilitado"
+            source_link = unsupported_card.locator("a.media-model-source-link")
+            assert source_link.count() == 1 and source_link.is_visible(), "Unsupported TTS card must expose its official source"
+            source_href = source_link.get_attribute("href") or ""
+            assert source_href.startswith("https://"), f"Store source link must be HTTPS: {source_href}"
+            assert "noopener" in (source_link.get_attribute("rel") or ""), "External source must use noopener"
+
+            image_card = page.locator("#imageModelList .media-model-card").filter(has_text="Stable Diffusion 1.5")
+            image_card.wait_for(state="visible", timeout=15000)
+            supported_download = image_card.locator("button.media-model-download")
+            assert supported_download.count() == 1 and supported_download.is_visible()
+            assert not supported_download.is_disabled(), "A model with a validated package ID must keep its active download action"
+            assert supported_download.inner_text().strip() == "Baixar modelo"
+            page.screenshot(path=str(ROOT / "artifacts" / "store-download-actions.png"), full_page=True, animations="disabled")
+
+            response = page.goto(
+                f"{origin}/pages/model.html?kind=media&category=tts&id=XTTS-v2",
+                wait_until="domcontentloaded",
+                timeout=30000,
+            )
+            assert response and response.status == 200, "Media model detail page failed to load"
+            page.wait_for_function(
+                "() => document.querySelector('#modelDetailName')?.textContent.trim() === 'XTTS-v2'",
+                timeout=15000,
+            )
+            detail_download = page.locator("#modelDetailDownload")
+            assert detail_download.is_visible() and detail_download.is_disabled()
+            assert detail_download.inner_text().strip() == "Download não habilitado"
+            detail_info = page.locator("#modelDetailDownloadInfo")
+            assert "manifesto de arquivos ainda não validado" in detail_info.inner_text().lower()
+            detail_source = detail_info.locator("a")
+            assert detail_source.count() == 1
+            assert (detail_source.get_attribute("href") or "").startswith("https://")
+            page.screenshot(path=str(ROOT / "artifacts" / "model-detail-download-unavailable.png"), full_page=True, animations="disabled")
+
             page.route("http://127.0.0.1:47653/**", agent_mock)
             response = page.goto(f"{origin}/pages/image-studio.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Image Studio page failed to load"
