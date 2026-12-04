@@ -52,6 +52,10 @@ jobs:
         run: node --check assets/model-brand-icons.js
       - name: Test chat microphone and stream auto-follow
         run: node tests/chat-ui.test.cjs
+      - name: Test immersive facial conversation mode and shared history
+        run: node tests/chat-avatar-mode.test.cjs
+      - name: Validate facial avatar chat module syntax
+        run: node --check assets/avatar/avatar-chat.mjs
       - name: Test chat math normalization
         run: node tests/chat-math-normalization.test.cjs
       - name: Test chat code artifacts
