@@ -119,20 +119,28 @@
         <canvas id="avatarPreviewCanvas" aria-label="Prévia 3D do rosto MetaHuman"></canvas>
         <div id="avatarPreviewPlaceholder" class="avatar-preview-placeholder"><span data-lucide="scan-face"></span><strong>Seu avatar aparecerá aqui</strong><span>Importe o HTML V9 ou um GLB facial já convertido.</span></div>
       </div>
-      <div class="avatar-preview-gallery" aria-label="Galeria de estados faciais e fala">
-        <div class="avatar-preview-group">
-          <div class="avatar-preview-group-heading"><span class="settings-card-index">ESTÁGIOS FACIAIS</span><span class="settings-card-index">09 ESTADOS</span></div>
+      <div class="avatar-preview-tools">
+        <button id="avatarSpeechPreviewToggle" type="button" disabled aria-pressed="false">Simular fala</button>
+        <span id="avatarPreviewStageStatus" class="avatar-preview-stage-status" role="status" aria-live="polite">Importe um rosto facial para habilitar os previews.</span>
+      </div>
+      <p id="avatarPreviewStageDescription" class="avatar-preview-stage-description">A simulação movimenta a mandíbula usando um envelope visual sintético; não reproduz áudio e não ativa o microfone.</p>
+      <div class="avatar-preview-gallery" aria-label="Estados faciais e combinações de fala">
+        <details class="avatar-preview-group avatar-preview-disclosure">
+          <summary class="avatar-preview-group-heading">
+            <span class="settings-card-index">ESTÁGIOS FACIAIS</span>
+            <span class="avatar-preview-count">09 ESTADOS</span>
+            <span class="avatar-disclosure-indicator" aria-hidden="true"></span>
+          </summary>
           <div id="avatarFaceStageButtons" class="avatar-preview-stage-buttons" role="group" aria-label="Previews dos estágios faciais"></div>
-        </div>
-        <div class="avatar-preview-group">
-          <div class="avatar-preview-group-heading"><span class="settings-card-index">EXPRESSÕES COM FALA</span><span class="settings-card-index">11 COMBINAÇÕES</span></div>
+        </details>
+        <details class="avatar-preview-group avatar-preview-disclosure">
+          <summary class="avatar-preview-group-heading">
+            <span class="settings-card-index">EXPRESSÕES COM FALA</span>
+            <span class="avatar-preview-count">11 COMBINAÇÕES</span>
+            <span class="avatar-disclosure-indicator" aria-hidden="true"></span>
+          </summary>
           <div id="avatarSpeechStageButtons" class="avatar-preview-stage-buttons" role="group" aria-label="Previews das expressões com fala"></div>
-        </div>
-        <div class="avatar-preview-tools">
-          <button id="avatarSpeechPreviewToggle" type="button" disabled aria-pressed="false">Simular envelope de fala</button>
-          <span id="avatarPreviewStageStatus" class="avatar-preview-stage-status" role="status" aria-live="polite">Importe um rosto facial para habilitar os previews.</span>
-        </div>
-        <p id="avatarPreviewStageDescription" class="avatar-preview-stage-description">A simulação movimenta a mandíbula usando um envelope visual sintético; não reproduz áudio e não ativa o microfone.</p>
+        </details>
       </div>
       <p id="avatarPreviewStatus" class="settings-voice-status" role="status" aria-live="polite">Aguardando arquivo MetaHuman V9.</p>
       <div class="setup-actions avatar-import-actions">
@@ -148,19 +156,21 @@
       <label class="avatar-setting-check"><input id="avatarFollowCursor" type="checkbox"><span><strong>Acompanhar o cursor</strong><small>Opcional quando o cursor está fora dos controles. Durante respostas e fala, o avatar mantém o olhar frontal e não cobre o compositor.</small></span></label>
       <label class="avatar-setting-check"><input id="avatarVoiceSync" type="checkbox" checked><span><strong>Sincronizar mandíbula com a voz</strong><small>Usar a amplitude dos blocos de áudio reais do Piper/Kokoro.</small></span></label>
       <label class="avatar-setting-check"><input id="avatarAiControl" type="checkbox" checked><span><strong>Permitir seleção de expressões pelo Agent</strong><small>O Agent escolhe somente entre os modos aprovados do preview; não gera Morph Targets nem feições livres.</small></span></label>
-      <div class="avatar-setting-range"><div><label for="avatarScale">Escala no Chat</label><output id="avatarScaleValue">1,00×</output></div><input id="avatarScale" type="range" min="0.65" max="1.50" step="0.05" value="1"></div>
-      <div class="avatar-setting-range"><div><label for="avatarGazeSensitivity">Sensibilidade do olhar</label><output id="avatarGazeSensitivityValue">1,00×</output></div><input id="avatarGazeSensitivity" type="range" min="0.50" max="2.00" step="0.05" value="1"></div>
-      <div class="avatar-setting-range"><div><label for="avatarMouthGain">Intensidade da mandíbula</label><output id="avatarMouthGainValue">1,25×</output></div><input id="avatarMouthGain" type="range" min="0.50" max="2.00" step="0.05" value="1.25"></div>
-      <div class="avatar-setting-range"><div><label for="avatarFrameRate">Limite de renderização</label><output id="avatarFrameRateValue">30 FPS</output></div><input id="avatarFrameRate" type="range" min="15" max="60" step="5" value="30"></div>
-      <div class="avatar-expression-tests">
-        <span class="settings-card-index">TESTE DE EXPRESSÕES</span>
+      <div class="avatar-range-grid">
+        <div class="avatar-setting-range"><div><label for="avatarScale">Escala no Chat</label><output id="avatarScaleValue">1,00×</output></div><input id="avatarScale" type="range" min="0.65" max="1.50" step="0.05" value="1"></div>
+        <div class="avatar-setting-range"><div><label for="avatarGazeSensitivity">Sensibilidade do olhar</label><output id="avatarGazeSensitivityValue">1,00×</output></div><input id="avatarGazeSensitivity" type="range" min="0.50" max="2.00" step="0.05" value="1"></div>
+        <div class="avatar-setting-range"><div><label for="avatarMouthGain">Intensidade da mandíbula</label><output id="avatarMouthGainValue">1,25×</output></div><input id="avatarMouthGain" type="range" min="0.50" max="2.00" step="0.05" value="1.25"></div>
+        <div class="avatar-setting-range"><div><label for="avatarFrameRate">Limite de renderização</label><output id="avatarFrameRateValue">30 FPS</output></div><input id="avatarFrameRate" type="range" min="15" max="60" step="5" value="30"></div>
+      </div>
+      <details class="avatar-expression-tests">
+        <summary class="avatar-expression-summary"><span class="settings-card-index">TESTE DE EXPRESSÕES</span><span class="avatar-disclosure-indicator" aria-hidden="true"></span></summary>
         <div class="avatar-expression-buttons">
           <button type="button" data-avatar-expression="neutral">Neutro</button>
           <button type="button" data-avatar-expression="joy">Alegria</button>
           <button type="button" data-avatar-expression="curious">Curiosidade</button>
           <button type="button" data-avatar-expression="surprise">Surpresa</button>
         </div>
-      </div>
+      </details>
       <p class="settings-footnote">As configurações ficam neste navegador. O controle de voz usa o envelope do áudio já produzido; não ativa microfone, não envia áudio e não executa inferências adicionais por quadro.</p>
     </section>
   </div>
