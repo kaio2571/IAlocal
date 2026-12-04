@@ -917,6 +917,8 @@ class StableDiffusionCppRuntimeManager:
     def view_image(self, filename: str, subfolder: str = "", image_type: str = "output") -> tuple[bytes, str]:
         if not FILENAME_RE.fullmatch(filename) or subfolder != "sdcpp" or image_type != "output":
             raise ValueError("invalid_image_reference")
+        if self.output_dir.is_symlink():
+            raise ValueError("invalid_image_reference")
         target = self.output_dir / filename
         if target.is_symlink():
             raise ValueError("invalid_image_reference")
