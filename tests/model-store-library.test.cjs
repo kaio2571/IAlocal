@@ -180,7 +180,7 @@ assert.match(app, /model-brand-logo/);
 assert.doesNotMatch(app, /MODEL_BRAND_LABELS/);
 assert.match(store, /compat-engine-0.2.0/);
 assert.match(app, /requirements:\{ramGb:/);
-assert.match(app, /evaluateModelFit\(item\.requirements,hardwareProfile\)/);
+assert.match(app, /evaluateModelFit\(fitRequirements,hardwareProfile\)/);
 assert.doesNotMatch(app, /fit:"(?:green|yellow|red)"/, "Ollama catalog must not hardcode compatibility badges");
 assert.match(app, /Compatível · estimativa/);
 assert.match(app, /Quantização:/);
