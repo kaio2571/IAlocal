@@ -519,7 +519,7 @@ class StableDiffusionCppRuntimeManager:
             "build_result": build_result,
             "build_status": state.get("status", "not_installed"),
             "build_error": state.get("error", ""),
-            "build_log": str(state.get("log_file", "")),
+            "build_log": Path(str(state.get("log_file", ""))).name if state.get("log_file") else "",
             "binary_ready": binary_ready,
             "vulkan_devices": devices,
             "vulkan_device": vulkan_device,
@@ -598,8 +598,14 @@ class StableDiffusionCppRuntimeManager:
         enable = self._systemctl("enable", BUILD_UNIT_NAME)
         if enable.returncode != 0:
             raise RuntimeError("sd_cpp_build_enable_failed")
+        log_path = self.ai_root / "Logs" / "stable-diffusion-cpp-vulkan-build.log"
+        self._write_state("queued", log_file=str(log_path), message="Build enfileirado no systemd do usuário")
+        reset = self._systemctl("reset-failed", BUILD_UNIT_NAME)
+        if reset.returncode != 0 and "not loaded" not in (reset.stderr or "").lower():
+            raise RuntimeError("sd_cpp_build_reset_failed")
         start = self._systemctl("--no-block", "start", BUILD_UNIT_NAME, timeout=8.0)
         if start.returncode != 0:
+            self._write_state("failed", log_file=str(log_path), error="sd_cpp_build_start_failed")
             raise RuntimeError("sd_cpp_build_start_failed")
         return self.status()
 
@@ -764,6 +770,8 @@ class StableDiffusionCppRuntimeManager:
         steps = payload.get("steps", 20)
         cfg = payload.get("cfg", 7.0)
         seed = payload.get("seed", -1)
+        if seed == 0:
+            seed = -1
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
             raise ValueError("invalid_prompt")
         if not isinstance(negative, str) or len(negative) > 2000:
@@ -831,6 +839,8 @@ class StableDiffusionCppRuntimeManager:
         if status in ("failed", "cancelled"):
             error = result.get("error")
             detail = error.get("message") if isinstance(error, dict) else "stable_diffusion_cpp_generation_failed"
+            if isinstance(detail, str) and detail.startswith("Error: "):
+                detail = detail[7:]
             return {"prompt_id": prompt_id, "status": "failed", "error": str(detail)[:240], "images": []}
         if status != "completed":
             return {"prompt_id": prompt_id, "status": "running", "images": []}
