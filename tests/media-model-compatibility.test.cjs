@@ -351,7 +351,7 @@ assert.match(getRuntimeGuidance("tts",{}, {status:"interrupted"}),/Download inte
 assert.match(app, /getModelRuntimeGuidance\("ollama"/);
 assert.match(app, /getModelRuntimeGuidance\(kind,item/);
 assert.match(app, /getModelRuntimeGuidance\("universal",item\)/);
-assert.match(app, /appendModelGuidanceMeta\(fitBox,guidance/);
+assert.match(detailRenderer, /appendModelGuidanceMeta\(box,guidance,runtimeMessage\)/, "full compatibility explanation remains on the model detail page");
 assert.match(app, /const confidence=item\.requirement_confidence/);
 assert.match(app, /req\.cpuFallback===true\|\|req\.cpu_fallback===true/);
 assert.match(app, /MODEL_FIT_LABELS/);
