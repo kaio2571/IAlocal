@@ -413,6 +413,7 @@ def main() -> int:
             assert "Base obrigatória: 5/5" in page.locator("#environmentProvisionerSummary").inner_text()
             assert page.locator("#environmentProvisionerLanguages").get_by_text("Rust / Cargo", exact=True).count() == 1
             assert page.locator("#environmentProvisionerExecutors").get_by_text("ComfyUI", exact=False).count() == 1
+            page.locator("#environmentProvisionerRecommendationsDetails > summary").click()
             recommendation = page.locator("#environmentProvisionerRecommendations code.environment-provisioner-command")
             assert recommendation.count() == 1, (
                 f"Expected exactly one manual package recommendation, found {recommendation.count()}"
