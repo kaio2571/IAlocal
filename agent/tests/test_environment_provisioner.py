@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,7 +14,7 @@ import environment_provisioner as provisioner
 class EnvironmentManifestTests(unittest.TestCase):
     def test_checked_in_manifest_is_valid_and_covers_agent_runtime_imports(self):
         manifest = provisioner.load_manifest()
-        self.assertEqual(manifest["agent_version"], "0.29.1")
+        self.assertEqual(manifest["agent_version"], "0.29.2")
         self.assertIn("environment_provisioner.py", manifest["agent_python_modules"])
         vulkaninfo = next(item for item in manifest["checks"] if item["id"] == "vulkaninfo")
         self.assertEqual(vulkaninfo["probe"], "command_exists")
@@ -193,11 +194,70 @@ class ToolchainProbeTests(unittest.TestCase):
         self.assertEqual(development["state"], "partial")
         self.assertTrue(any(item["state"] == "missing" for item in development["checks"]))
 
+    def test_systemd_user_probe_receives_only_validated_user_bus_environment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runtime = root / "runtime"
+            runtime.mkdir(mode=0o700)
+            runtime.chmod(0o700)
+            bus_path = runtime / "bus"
+            bus = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            bus.bind(str(bus_path))
+            try:
+                bin_dir = root / "bin"
+                bin_dir.mkdir()
+                systemctl = bin_dir / "systemctl"
+                systemctl.write_text(
+                    "#!/bin/sh\n"
+                    "if [ \\"$XDG_RUNTIME_DIR\\" = \\"" + str(runtime) + "\\" ] && "
+                    "[ \\"$DBUS_SESSION_BUS_ADDRESS\\" = \\"unix:path=" + str(bus_path) + "\\" ]; then\n"
+                    "  printf 'SESSION_SECRET=must-not-leak\\\\n'\n"
+                    "  exit 0\n"
+                    "fi\n"
+                    "exit 9\n",
+                    encoding="utf-8",
+                )
+                systemctl.chmod(0o755)
+                spec = {
+                    "id": "systemd-user", "label": "systemd do usuário", "group": "foundation",
+                    "probe": "command", "commands": ["systemctl"], "args": ["--user", "show-environment"],
+                    "required": True, "redact_output": True, "systemd_user_bus": True,
+                    "success_detail": "Gerenciador systemd do usuário respondeu.",
+                    "error_detail": "Gerenciador systemd do usuário não respondeu.",
+                }
+                result = provisioner._probe_check(spec, environ={
+                    "PATH": str(bin_dir),
+                    "HOME": temporary,
+                    "XDG_RUNTIME_DIR": str(runtime),
+                    "DBUS_SESSION_BUS_ADDRESS": "unix:path=/tmp/attacker-bus",
+                })
+            finally:
+                bus.close()
+        self.assertEqual(result["state"], "ready")
+        self.assertEqual(result["detail"], "Gerenciador systemd do usuário respondeu.")
+        self.assertNotIn("must-not-leak", result["detail"])
+
+    def test_systemd_user_bus_environment_rejects_unowned_or_non_private_runtime_dirs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            runtime = Path(temporary) / "runtime"
+            runtime.mkdir(mode=0o755)
+            runtime.chmod(0o755)
+            bus_path = runtime / "bus"
+            bus = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            bus.bind(str(bus_path))
+            try:
+                result = provisioner._systemd_user_bus_environment({
+                    "XDG_RUNTIME_DIR": str(runtime),
+                })
+            finally:
+                bus.close()
+        self.assertEqual(result, {})
+
     def test_systemd_probe_redacts_session_environment_output(self):
         spec = {
             "id": "systemd-user", "label": "systemd do usuário", "group": "foundation",
             "probe": "command", "commands": ["systemctl"], "args": ["--user", "show-environment"],
-            "required": True, "redact_output": True,
+            "required": True, "redact_output": True, "systemd_user_bus": True,
             "success_detail": "Gerenciador systemd do usuário respondeu.",
             "error_detail": "Gerenciador systemd do usuário não respondeu.",
         }
