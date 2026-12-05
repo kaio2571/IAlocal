@@ -152,6 +152,21 @@
       "reason": "Runtime do IAlocal Agent e seus módulos."
     },
     {
+      "id": "python-venv",
+      "group": "foundation",
+      "label": "Python venv / ensurepip",
+      "probe": "command",
+      "commands": [
+        "python3"
+      ],
+      "args": [
+        "-c",
+        "import venv, ensurepip; print('venv and ensurepip available')"
+      ],
+      "required": true,
+      "reason": "O instalador cria ambientes isolados para o downloader e runtimes de voz."
+    },
+    {
       "id": "bash",
       "group": "foundation",
       "label": "Bash",
@@ -519,6 +534,9 @@
         ],
         "voice-native": [
           "espeak-ng"
+        ],
+        "foundation": [
+          "python-pip"
         ]
       }
     },
@@ -541,6 +559,10 @@
         "voice-native": [
           "libespeak-ng-dev",
           "espeak-ng"
+        ],
+        "foundation": [
+          "python3-venv",
+          "python3-pip"
         ]
       }
     },
@@ -564,6 +586,9 @@
         ],
         "voice-native": [
           "espeak-ng-devel"
+        ],
+        "foundation": [
+          "python3-pip"
         ]
       }
     }
