@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "manifest_version": "1.0.0",
-  "agent_version": "0.29.0",
+  "agent_version": "0.29.1",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -416,16 +416,12 @@
       "id": "vulkaninfo",
       "group": "vulkan",
       "label": "Vulkaninfo",
-      "probe": "command",
+      "probe": "command_exists",
       "commands": [
         "vulkaninfo"
       ],
-      "args": [
-        "--version"
-      ],
       "required": false,
-      "reason": "Enumeração e diagnóstico dos dispositivos Vulkan.",
-      "version_regex": "Vulkan Instance Version\\s*:?\\s*([0-9]+(?:\\.[0-9]+){1,2})"
+      "reason": "Enumeração e diagnóstico dos dispositivos Vulkan."
     },
     {
       "id": "vulkan-gpu",

@@ -145,11 +145,13 @@ def validate_manifest(data: Any) -> None:
         if check_id in check_ids or item.get("group") not in group_ids:
             raise ManifestError("environment_manifest_check_reference_invalid")
         check_ids.add(check_id)
-        if item.get("probe") not in {"command", "file_any", "shared_library", "vulkan_gpu", "pkg_config_header", "pkg_config_module"}:
+        if item.get("probe") not in {"command", "command_exists", "file_any", "shared_library", "vulkan_gpu", "pkg_config_header", "pkg_config_module"}:
             raise ManifestError("environment_manifest_probe_unsupported")
         commands = item.get("commands", [])
         if not isinstance(commands, list) or any(not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_.+-]+", x) for x in commands):
             raise ManifestError("environment_manifest_commands_invalid")
+        if item.get("probe") in {"command", "command_exists"} and not commands:
+            raise ManifestError("environment_manifest_command_probe_empty")
 
     language_ids: set[str] = set()
     for item in languages:
@@ -178,6 +180,16 @@ def validate_manifest(data: Any) -> None:
                 raise ManifestError("environment_manifest_package_name_invalid")
 
 
+def _resolve_command(commands: list[str], environ: dict[str, str] | None = None) -> str | None:
+    env = dict(os.environ if environ is None else environ)
+    path = env.get("PATH", os.defpath)
+    for name in commands:
+        executable = shutil.which(name, path=path)
+        if executable:
+            return executable
+    return None
+
+
 def _command_result(
     commands: list[str],
     args: list[str] | None = None,
@@ -188,7 +200,7 @@ def _command_result(
 ) -> dict[str, Any]:
     env = dict(os.environ if environ is None else environ)
     path = env.get("PATH", os.defpath)
-    executable = next((shutil.which(name, path=path) for name in commands if shutil.which(name, path=path)), None)
+    executable = _resolve_command(commands, env)
     if not executable:
         return {"state": "missing", "command": "", "version": "", "detail": "Nenhum executável encontrado: " + ", ".join(commands)}
     safe_env = {"PATH": path, "LC_ALL": "C", "LANG": "C", "HOME": env.get("HOME", str(Path.home()))}
@@ -246,6 +258,17 @@ def _probe_check(
         "detail": "",
         "command": "",
     }
+    if probe == "command_exists":
+        executable = _resolve_command(spec.get("commands", []), environ)
+        result.update({
+            "state": "ready" if executable else "missing",
+            "command": executable or "",
+            "version": "",
+            "detail": ("Executável localizado: " + executable) if executable
+                      else "Nenhum executável encontrado: " + ", ".join(spec.get("commands", [])),
+        })
+        return result
+
     if probe == "command":
         command = _command_result(
             spec.get("commands", []),

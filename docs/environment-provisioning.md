@@ -1,6 +1,6 @@
 # IAlocal Environment Provisioner
 
-**Estado:** primeira versão do provisionador orientado por manifesto, Agent 0.29.0.  
+**Estado:** primeira versão do provisionador orientado por manifesto, Agent 0.29.1.  
 **Escopo:** Linux; diagnóstico local read-only, validação do pacote do Agent e recomendações explícitas por distribuição.
 
 ## Objetivo
@@ -27,6 +27,7 @@ O endpoint `GET /v1/environment/status` exige os mesmos controles de Host, Origi
 - requisitos obrigatórios de instalação/execução (Python, venv/ensurepip, Bash, curl e systemd do usuário);
 - toolchains opcionais de desenvolvimento (Git, Node.js, C11/C++17, CMake, Make, Ninja e pkg-config);
 - SDK Vulkan (headers, loader, `glslc`, SPIR-V, `glslangValidator`, `vulkaninfo`, GPU de hardware e `pkg-config vulkan`);
+- `vulkaninfo` é validado por presença do executável, sem invocar uma opção `--version` não suportada. A enumeração real ocorre separadamente com `vulkaninfo --summary`; a GPU física só é marcada como disponível quando o nome do dispositivo não corresponde a llvmpipe/lavapipe/SwiftShader.
 - dependências nativas opcionais do Kokoro (`espeak-ng` headers e pkg-config);
 - linguagens/fontes e estados de validação;
 - estado dos executores locais e dos ambientes isolados;
@@ -75,7 +76,7 @@ No workspace do Agent:
 ```bash
 python environment_provisioner.py --summary
 python environment_provisioner.py --json
-python environment_provisioner.py --validate-package --package-dir . --manifest environment-manifest.json --agent-version 0.29.0
+python environment_provisioner.py --validate-package --package-dir . --manifest environment-manifest.json --agent-version 0.29.1
 ```
 
 O modo diagnóstico é read-only. `--validate-package` confere os arquivos do pacote sem instalar ou executar os executores. As recomendações retornadas pelo endpoint são textos para revisão e execução manual.
