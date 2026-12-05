@@ -1,0 +1,547 @@
+{
+  "schema_version": 1,
+  "manifest_version": "1.0.0",
+  "agent_version": "0.29.0",
+  "generated_for": "IAlocal Agent Linux baseline",
+  "supported_platforms": [
+    "linux"
+  ],
+  "agent_python_modules": [
+    "adaptive_token_manager.py",
+    "artifact_validator.py",
+    "attachment_document_processors.py",
+    "attachment_intelligence.py",
+    "attachment_media_processors.py",
+    "attachment_processor.py",
+    "attachment_store.py",
+    "attachment_uploads.py",
+    "comfyui_runtime.py",
+    "dependency_manager.py",
+    "generation_guard.py",
+    "gpu_power.py",
+    "image_generation.py",
+    "image_model_bridge.py",
+    "media_model_manager.py",
+    "model_organization.py",
+    "self_update.py",
+    "settings_store.py",
+    "stable_diffusion_cpp_runtime.py",
+    "universal_model_catalog.py",
+    "voice_install_manager.py",
+    "voice_piper_optimizer.py",
+    "voice_runtime_server.py",
+    "environment_provisioner.py"
+  ],
+  "agent_support_files": [
+    "configure-gpu-power-permissions.sh"
+  ],
+  "languages": [
+    {
+      "id": "python",
+      "label": "Python",
+      "kind": "tool",
+      "check_id": "python3",
+      "scope": "agent-runtime",
+      "required": true
+    },
+    {
+      "id": "javascript-browser",
+      "label": "JavaScript (navegador)",
+      "kind": "browser",
+      "scope": "web-ui",
+      "required": true
+    },
+    {
+      "id": "nodejs",
+      "label": "Node.js",
+      "kind": "tool",
+      "check_id": "node",
+      "scope": "tests-and-development",
+      "required": false
+    },
+    {
+      "id": "bash",
+      "label": "Bash",
+      "kind": "tool",
+      "check_id": "bash",
+      "scope": "installer-and-maintenance",
+      "required": true
+    },
+    {
+      "id": "cpp",
+      "label": "C/C++",
+      "kind": "tool",
+      "check_id": "cxx",
+      "scope": "native-executors",
+      "required": false
+    },
+    {
+      "id": "rust",
+      "label": "Rust / Cargo",
+      "kind": "not_in_project",
+      "scope": "repository-baseline",
+      "required": false,
+      "reason": "O checkout atual do IAlocal não contém fontes Rust/Cargo."
+    }
+  ],
+  "groups": [
+    {
+      "id": "foundation",
+      "label": "Base do Agent e instalação",
+      "description": "Ferramentas necessárias para instalar e executar o Agent Linux.",
+      "required": true
+    },
+    {
+      "id": "development",
+      "label": "Linguagens e toolchains",
+      "description": "Compiladores e ferramentas usadas para desenvolvimento e executores nativos.",
+      "required": false
+    },
+    {
+      "id": "vulkan",
+      "label": "Vulkan e SPIR-V",
+      "description": "SDK, loader, ferramentas e GPU física para stable-diffusion.cpp.",
+      "required": false
+    },
+    {
+      "id": "voice-native",
+      "label": "Runtime de voz nativo",
+      "description": "Dependências de desenvolvimento para kokoro.cpp.",
+      "required": false
+    }
+  ],
+  "checks": [
+    {
+      "id": "python3",
+      "group": "foundation",
+      "label": "Python 3",
+      "probe": "command",
+      "commands": [
+        "python3"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "Python\\s+([0-9]+(?:\\.[0-9]+){1,2})",
+      "min_version": "3.10",
+      "required": true,
+      "reason": "Runtime do IAlocal Agent e seus módulos."
+    },
+    {
+      "id": "bash",
+      "group": "foundation",
+      "label": "Bash",
+      "probe": "command",
+      "commands": [
+        "bash"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "version\\s+([0-9]+(?:\\.[0-9]+){1,2})",
+      "min_version": "4.0",
+      "required": true,
+      "reason": "Instalador e manutenção Linux."
+    },
+    {
+      "id": "curl",
+      "group": "foundation",
+      "label": "curl",
+      "probe": "command",
+      "commands": [
+        "curl"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "curl\\s+([0-9]+(?:\\.[0-9]+){1,2})",
+      "min_version": "7.0",
+      "required": true,
+      "reason": "Download HTTPS do instalador e dos módulos fixados."
+    },
+    {
+      "id": "systemd-user",
+      "group": "foundation",
+      "label": "systemd do usuário",
+      "probe": "command",
+      "commands": [
+        "systemctl"
+      ],
+      "args": [
+        "--user",
+        "show-environment"
+      ],
+      "required": true,
+      "reason": "Supervisão do Agent e dos runtimes locais."
+    },
+    {
+      "id": "git",
+      "group": "development",
+      "label": "Git",
+      "probe": "command",
+      "commands": [
+        "git"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "git version\\s+([0-9]+(?:\\.[0-9]+){1,2})",
+      "min_version": "2.25",
+      "required": false,
+      "reason": "Checkout de fontes upstream fixadas para executores nativos."
+    },
+    {
+      "id": "node",
+      "group": "development",
+      "label": "Node.js",
+      "probe": "command",
+      "commands": [
+        "node"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "v?([0-9]+(?:\\.[0-9]+){1,2})",
+      "min_version": "18.0",
+      "required": false,
+      "reason": "Sintaxe e testes automatizados do JavaScript do repositório; não é necessário para servir a UI estática."
+    },
+    {
+      "id": "cmake",
+      "group": "development",
+      "label": "CMake",
+      "probe": "command",
+      "commands": [
+        "cmake"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "cmake version\\s+([0-9]+(?:\\.[0-9]+){1,2})",
+      "min_version": "3.16",
+      "required": false,
+      "reason": "Build de stable-diffusion.cpp e kokoro.cpp."
+    },
+    {
+      "id": "cxx",
+      "group": "development",
+      "label": "Compilador C++",
+      "probe": "command",
+      "commands": [
+        "c++",
+        "g++",
+        "clang++"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "([0-9]+(?:\\.[0-9]+){1,2}(?:\\.[0-9]+)?)",
+      "min_version": null,
+      "required": false,
+      "reason": "Compilação dos executores nativos."
+    },
+    {
+      "id": "cc",
+      "group": "development",
+      "label": "Compilador C",
+      "probe": "command",
+      "commands": [
+        "cc",
+        "gcc",
+        "clang"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "([0-9]+(?:\\.[0-9]+){1,2}(?:\\.[0-9]+)?)",
+      "min_version": null,
+      "required": false,
+      "reason": "Toolchain nativa complementar."
+    },
+    {
+      "id": "make",
+      "group": "development",
+      "label": "GNU Make",
+      "probe": "command",
+      "commands": [
+        "make"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "GNU Make\\s+([0-9]+(?:\\.[0-9]+){1,2})",
+      "min_version": "3.8",
+      "required": false,
+      "reason": "Gerador/build tool comum para CMake."
+    },
+    {
+      "id": "ninja",
+      "group": "development",
+      "label": "Ninja",
+      "probe": "command",
+      "commands": [
+        "ninja"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "([0-9]+(?:\\.[0-9]+){1,2})",
+      "min_version": null,
+      "required": false,
+      "reason": "Gerador/build tool alternativo para CMake."
+    },
+    {
+      "id": "pkg-config",
+      "group": "development",
+      "label": "pkg-config / pkgconf",
+      "probe": "command",
+      "commands": [
+        "pkg-config",
+        "pkgconf"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "([0-9]+(?:\\.[0-9]+){1,2})",
+      "min_version": null,
+      "required": false,
+      "reason": "Descoberta de bibliotecas nativas."
+    },
+    {
+      "id": "glslc",
+      "group": "vulkan",
+      "label": "glslc",
+      "probe": "command",
+      "commands": [
+        "glslc"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "([0-9]+(?:\\.[0-9]+){1,2}(?:\\.[0-9]+)?)",
+      "min_version": null,
+      "required": false,
+      "reason": "Compilador GLSL usado pelo backend Vulkan."
+    },
+    {
+      "id": "spirv-as",
+      "group": "vulkan",
+      "label": "SPIR-V assembler",
+      "probe": "command",
+      "commands": [
+        "spirv-as"
+      ],
+      "args": [
+        "--version"
+      ],
+      "version_regex": "([0-9]+(?:\\.[0-9]+){1,2}(?:\\.[0-9]+)?)",
+      "min_version": null,
+      "required": false,
+      "reason": "Ferramenta SPIR-V do toolchain Vulkan."
+    },
+    {
+      "id": "vulkan-headers",
+      "group": "vulkan",
+      "label": "Vulkan headers",
+      "probe": "file_any",
+      "paths": [
+        "/usr/include/vulkan/vulkan.h",
+        "/usr/local/include/vulkan/vulkan.h"
+      ],
+      "required": false,
+      "reason": "Headers de desenvolvimento Vulkan."
+    },
+    {
+      "id": "vulkan-loader",
+      "group": "vulkan",
+      "label": "Vulkan loader",
+      "probe": "shared_library",
+      "libraries": [
+        "vulkan"
+      ],
+      "required": false,
+      "reason": "Loader compartilhado libvulkan."
+    },
+    {
+      "id": "vulkaninfo",
+      "group": "vulkan",
+      "label": "Vulkaninfo",
+      "probe": "command",
+      "commands": [
+        "vulkaninfo"
+      ],
+      "args": [
+        "--summary"
+      ],
+      "required": false,
+      "reason": "Enumeração e diagnóstico dos dispositivos Vulkan."
+    },
+    {
+      "id": "vulkan-gpu",
+      "group": "vulkan",
+      "label": "GPU Vulkan de hardware",
+      "probe": "vulkan_gpu",
+      "command": "vulkaninfo",
+      "args": [
+        "--summary"
+      ],
+      "required": false,
+      "reason": "Uma GPU física precisa ser enumerada; llvmpipe, lavapipe e SwiftShader não contam como aceleração."
+    },
+    {
+      "id": "espeak-ng-dev",
+      "group": "voice-native",
+      "label": "espeak-ng (headers e pkg-config)",
+      "probe": "pkg_config_header",
+      "module": "espeak-ng",
+      "headers": [
+        "/usr/include/espeak-ng/speak_lib.h",
+        "/usr/local/include/espeak-ng/speak_lib.h"
+      ],
+      "required": false,
+      "reason": "Dependência de desenvolvimento do kokoro.cpp; não é necessária para Piper."
+    }
+  ],
+  "executor_profiles": [
+    {
+      "id": "ollama",
+      "label": "Ollama",
+      "provisioning": "main-installer",
+      "requirements": [
+        "ollama-binary",
+        "ollama-local-api"
+      ],
+      "note": "Instalado pelo curl oficial quando ausente; pesos existentes são preservados."
+    },
+    {
+      "id": "comfyui",
+      "label": "ComfyUI",
+      "provisioning": "explicit-isolated-runtime",
+      "requirements": [
+        "comfyui-checkout",
+        "python",
+        "pytorch"
+      ],
+      "note": "O Agent detecta uma instalação existente; não baixa PyTorch nem escolhe wheels ROCm/CUDA automaticamente."
+    },
+    {
+      "id": "stable-diffusion.cpp",
+      "label": "stable-diffusion.cpp · Vulkan",
+      "provisioning": "on-demand-build",
+      "requirements": [
+        "git",
+        "cmake",
+        "cxx",
+        "glslc",
+        "spirv-as",
+        "vulkan-headers",
+        "vulkan-loader",
+        "vulkan-gpu"
+      ],
+      "note": "Fonte upstream fixada e compilação solicitada no Estúdio após os pré-requisitos."
+    },
+    {
+      "id": "piper",
+      "label": "Piper TTS",
+      "provisioning": "isolated-on-demand",
+      "requirements": [
+        "piper-tts-pinned",
+        "onnxruntime-pinned",
+        "voice-checkpoint"
+      ],
+      "note": "Ambiente virtual isolado preparado somente quando a voz elegível é selecionada."
+    },
+    {
+      "id": "kokoro.cpp",
+      "label": "Kokoro.cpp TTS",
+      "provisioning": "on-demand-build",
+      "requirements": [
+        "git",
+        "cmake",
+        "cxx",
+        "pkg-config",
+        "espeak-ng-dev"
+      ],
+      "note": "Compilação local fixada; CPU permanece disponível como fallback."
+    },
+    {
+      "id": "huggingface-downloader",
+      "label": "Hugging Face downloader",
+      "provisioning": "isolated-main-installer",
+      "requirements": [
+        "huggingface-hub"
+      ],
+      "note": "Cliente de metadados/download isolado; não instala runtimes de inferência."
+    }
+  ],
+  "package_sets": {
+    "arch": {
+      "display_name": "Arch Linux / pacman",
+      "packages": {
+        "development": [
+          "base-devel",
+          "git",
+          "cmake",
+          "pkgconf",
+          "nodejs"
+        ],
+        "vulkan": [
+          "vulkan-headers",
+          "vulkan-icd-loader",
+          "shaderc",
+          "spirv-headers",
+          "spirv-tools",
+          "vulkan-tools"
+        ],
+        "voice-native": [
+          "espeak-ng"
+        ]
+      }
+    },
+    "debian": {
+      "display_name": "Debian / Ubuntu",
+      "packages": {
+        "development": [
+          "build-essential",
+          "git",
+          "cmake",
+          "pkg-config",
+          "nodejs"
+        ],
+        "vulkan": [
+          "libvulkan-dev",
+          "glslc",
+          "spirv-tools",
+          "vulkan-tools"
+        ],
+        "voice-native": [
+          "libespeak-ng-dev",
+          "espeak-ng"
+        ]
+      }
+    },
+    "fedora": {
+      "display_name": "Fedora",
+      "packages": {
+        "development": [
+          "gcc-c++",
+          "gcc",
+          "git",
+          "cmake",
+          "pkgconf-pkg-config",
+          "nodejs"
+        ],
+        "vulkan": [
+          "vulkan-headers",
+          "vulkan-loader-devel",
+          "shaderc",
+          "spirv-tools",
+          "vulkan-tools"
+        ],
+        "voice-native": [
+          "espeak-ng-devel"
+        ]
+      }
+    }
+  }
+}
