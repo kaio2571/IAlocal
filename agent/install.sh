@@ -248,7 +248,6 @@ chmod 0644 "$TMP_AGENT"
 
 # The pinned manifest is the single source of truth for Agent runtime modules.
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/environment-manifest.json" -o "$STAGING_DIR/environment-manifest.json"
-curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/environment_provisioner.py" -o "$STAGING_DIR/environment_provisioner.py"
 MODULE_LIST="$STAGING_DIR/.agent-module-list"
 SUPPORT_LIST="$STAGING_DIR/.agent-support-list"
 python3 - "$STAGING_DIR/environment-manifest.json" "$EXPECTED_AGENT_VERSION" > "$MODULE_LIST" <<'PY' || fail "Manifesto de ambiente inválido ou incompatível com a versão do Agent."
@@ -261,10 +260,12 @@ with open(path, encoding="utf-8") as handle:
     data = json.load(handle)
 modules = data.get("agent_python_modules")
 support = data.get("agent_support_files", [])
-safe_modules = isinstance(modules, list) and len(modules) == len(set(modules))
-safe_support = isinstance(support, list) and len(support) == len(set(support))
-safe_modules = safe_modules and all(isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.py", item) for item in modules)
-safe_support = safe_support and all(isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sh|json|toml|yaml|yml)", item) for item in support)
+safe_modules = isinstance(modules, list) and all(isinstance(item, str) for item in modules)
+safe_support = isinstance(support, list) and all(isinstance(item, str) for item in support)
+safe_modules = safe_modules and all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.py", item) for item in modules)
+safe_support = safe_support and all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sh|json|toml|yaml|yml)", item) for item in support)
+safe_modules = safe_modules and len(modules) == len(set(modules))
+safe_support = safe_support and len(support) == len(set(support))
 if data.get("schema_version") != 1 or data.get("agent_version") != expected:
     raise SystemExit(2)
 if not safe_modules or "environment_provisioner.py" not in modules or not safe_support:
@@ -289,7 +290,7 @@ done < "$MODULE_LIST"
 while IFS= read -r support_file; do
   [[ -n "$support_file" ]] || continue
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$support_file" -o "$STAGING_DIR/$support_file"
-  case "$support_file" in *.sh) chmod 0755 "$STAGING_DIR/$support_file" ;; esac
+  case "$support_file" in *.sh) bash -n "$STAGING_DIR/$support_file" || fail "Script auxiliar inválido: $support_file"; chmod 0755 "$STAGING_DIR/$support_file" ;; esac
 done < "$SUPPORT_LIST"
 
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/install_release.py" -o "$RELEASE_HELPER"
