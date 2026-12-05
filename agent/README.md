@@ -65,6 +65,8 @@ A criação do serviço do usuário e a instalação do agente não exigem root.
 
 Depois abra a página **Configuração** do site para conferir os serviços. O navegador pode solicitar permissão de acesso à rede local/loopback.
 
+Na versão 0.29.0, a página **Configuração → Ambiente** consulta o Environment Provisioner. Ele lê o manifesto versionado, verifica linguagens/toolchains e mostra recomendações de pacotes para a distribuição local. O diagnóstico é read-only: não executa comandos de pacote, não instala PyTorch/ComfyUI, não altera drivers e não baixa pesos. Consulte [docs/environment-provisioning.md](../docs/environment-provisioning.md) para os perfis e critérios de aceitação.
+
 ## Catálogo universal de modelos
 
 A versão 0.25.0 inclui um catálogo de modelos de publicadores oficiais reconhecidos por uma allowlist explícita. O banco SQLite é criado em
