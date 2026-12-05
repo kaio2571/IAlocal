@@ -90,8 +90,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertNotIn("pip install", result["arch_package_command"])
 
     def test_check_command_can_retain_vulkan_summary_beyond_default_limit(self):
-        summary = ("Vulkan instance metadata\\n" * 24) + (
-            "        deviceName         = AMD Radeon RX 5700 XT (RADV NAVI10)\\n"
+        summary = ("Vulkan instance metadata\n" * 24) + (
+            "        deviceName         = AMD Radeon RX 5700 XT (RADV NAVI10)\n"
         )
         completed = subprocess.CompletedProcess(
             ["/usr/bin/vulkaninfo", "--summary"], 0, summary, ""
@@ -103,6 +103,7 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
                 )
         self.assertTrue(ok)
         self.assertGreater(len(output), 240)
+        self.assertEqual(len(output.splitlines()), 25)
         self.assertIn("AMD Radeon RX 5700 XT (RADV NAVI10)", output)
 
     def test_build_prerequisites_does_not_pass_gpu_when_vulkaninfo_fails(self):
