@@ -127,14 +127,16 @@ class ImageModelBridge:
                 entry = target
                 extension = ""
             else:
-                candidates = []
-                for current, dirs, files in os.walk(target, followlinks=False):
-                    dirs[:] = [d for d in dirs if not (Path(current) / d).is_symlink()]
-                    for filename in files:
-                        path = Path(current) / filename
-                        if path.suffix.lower() in {".safetensors", ".ckpt"} and not path.is_symlink():
-                            candidates.append(path)
-                model_type = "checkpoints" if len(candidates) == 1 and candidates[0].parent == target else "unsupported"
+                # A single-file checkpoint is defined by one unambiguous weight
+                # file at the model root. Repository component weights nested in
+                # text_encoder/, safety_checker/, etc. are not alternate checkpoints.
+                candidates = sorted(
+                    path for path in target.iterdir()
+                    if path.is_file()
+                    and not path.is_symlink()
+                    and path.suffix.lower() in {".safetensors", ".ckpt"}
+                )
+                model_type = "checkpoints" if len(candidates) == 1 else "unsupported"
                 entry = candidates[0] if model_type == "checkpoints" else target
                 extension = entry.suffix.lower() if model_type == "checkpoints" else ""
             models.append({

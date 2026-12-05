@@ -14,7 +14,7 @@ import environment_provisioner as provisioner
 class EnvironmentManifestTests(unittest.TestCase):
     def test_checked_in_manifest_is_valid_and_covers_agent_runtime_imports(self):
         manifest = provisioner.load_manifest()
-        self.assertEqual(manifest["agent_version"], "0.29.5")
+        self.assertEqual(manifest["agent_version"], "0.29.6")
         self.assertIn("environment_provisioner.py", manifest["agent_python_modules"])
         vulkaninfo = next(item for item in manifest["checks"] if item["id"] == "vulkaninfo")
         self.assertEqual(vulkaninfo["probe"], "command_exists")
@@ -67,7 +67,7 @@ class EnvironmentManifestTests(unittest.TestCase):
             root = Path(temporary)
             manifest = provisioner.load_manifest()
             (root / provisioner.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
-            (root / "ialocal_agent.py").write_text('import dependency_manager\nVERSION = "0.29.5"\n', encoding="utf-8")
+            (root / "ialocal_agent.py").write_text('import dependency_manager\nVERSION = "0.29.6"\n', encoding="utf-8")
             (root / "environment_provisioner.py").write_text("# provisioner\n", encoding="utf-8")
             for filename in manifest["agent_python_modules"]:
                 if filename != "dependency_manager.py":

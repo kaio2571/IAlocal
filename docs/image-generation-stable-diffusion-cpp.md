@@ -63,7 +63,7 @@ O servidor recebe duas raízes de modelos:
 - \`AI/Models/ComfyUI\` — modelos ativados pelo bridge existente do catálogo;
 - \`AI/Models/StableDiffusionCpp\` — espaço local opcional para modelos adicionados diretamente.
 
-Os pesos ativados pelo catálogo são compartilhados por symlink; não são duplicados para uma segunda pasta do executor. O endpoint \`/sdcpp/v1/model-files\` fornece os IDs reais de arquivo ao Agent.
+Os pesos ativados pelo catálogo são compartilhados por symlink; não são duplicados para uma segunda pasta do executor. O ImageModelBridge classifica um pacote como checkpoint de arquivo único quando existe exatamente um `.safetensors` ou `.ckpt` diretamente na raiz do modelo. Pesos de componentes dentro de subdiretórios como `text_encoder/` e `safety_checker/` não são contados como checkpoints alternativos. Dois ou mais checkpoints na raiz continuam ambíguos e não são ativados automaticamente. O endpoint \`/sdcpp/v1/model-files\` fornece os IDs reais de arquivo ao Agent.
 
 Na primeira integração, o catálogo expõe somente receitas que exigem um único checkpoint no slot \`model\`:
 
