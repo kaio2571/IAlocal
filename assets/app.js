@@ -2746,7 +2746,7 @@ function setupChat(){
 
   function environmentStateClass(state){
     if(["ready","validated_by_ci","provided_by_browser","not_in_project","compiled"].includes(state))return "ok";
-    if(["missing","unsupported_version","timeout","error","blocked","needs_repair","found_python_missing"].includes(state))return "warn";
+    if(["missing","unsupported_version","timeout","error","blocked","needs_repair","found_python_missing","found_python_config_invalid","configuration_invalid"].includes(state))return "warn";
     return "";
   }
 
