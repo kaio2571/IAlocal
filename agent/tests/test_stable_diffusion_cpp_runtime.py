@@ -333,6 +333,7 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("--max-vram", content)
         self.assertIn("MemoryHigh=6G", content)
         self.assertIn("MemoryMax=8G", content)
+        self.assertNotIn("ProtectControlGroups=yes", content)
         self.assertNotIn("0.0.0.0", content)
 
     def test_start_rejects_software_only_vulkan_devices(self):
@@ -404,9 +405,35 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("CPUQuota=200%", unit)
         self.assertIn("MemoryHigh=6G", unit)
         self.assertIn("MemoryMax=8G", unit)
+        self.assertNotIn("ProtectControlGroups=yes", unit)
         self.assertIn(str(self.manager.state_path.parent), unit)
         self.assertIn(str(self.ai_root / "Logs"), unit)
         self.assertFalse(any(args[:1] == ("enable",) for args in commands))
+        self.assertIn(("--no-block", "start", runtime.BUILD_UNIT_NAME), commands)
+
+    def test_start_build_persists_systemd_failure_diagnostic(self):
+        diagnostic = "Failed to start unit: ProtectControlGroups= is not supported for user services"
+        commands = []
+
+        def systemctl(*args, **kwargs):
+            commands.append(args)
+            if args[:2] == ("is-active", "--quiet"):
+                return subprocess.CompletedProcess(args, 1, "", "inactive")
+            if args[:3] == ("--no-block", "start", runtime.BUILD_UNIT_NAME):
+                return subprocess.CompletedProcess(args, 1, "", diagnostic)
+            return self.fake_systemctl(*args, **kwargs)
+
+        with mock.patch.object(self.manager, "build_prerequisites", return_value=self.discovery_prerequisites()), mock.patch.object(self.manager, "_systemd_available", return_value=True), mock.patch.object(self.manager, "_systemctl", side_effect=systemctl):
+            with self.assertRaisesRegex(RuntimeError, "sd_cpp_build_start_failed: Failed to start unit"):
+                self.manager.start_build()
+
+        state = json.loads(self.manager.state_path.read_text(encoding="utf-8"))
+        self.assertEqual(state["status"], "failed")
+        self.assertEqual(state["error"], "sd_cpp_build_start_failed")
+        self.assertEqual(state["diagnostic"], diagnostic)
+        self.assertEqual(state["systemctl_returncode"], 1)
+        unit = self.manager.build_unit_path.read_text(encoding="utf-8")
+        self.assertNotIn("ProtectControlGroups=yes", unit)
         self.assertIn(("--no-block", "start", runtime.BUILD_UNIT_NAME), commands)
 
     def test_start_build_refuses_missing_dependencies_without_creating_unit(self):
