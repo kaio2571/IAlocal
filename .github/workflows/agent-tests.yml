@@ -23,14 +23,32 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Validate Linux installer
-        run: bash -n agent/install.sh
-      - name: Validate browser JavaScript
-        run: node --check assets/app.js
-      - name: Validate image studio JavaScript
-        run: node --check assets/image-studio.js
-      - name: Validate chat image generation helper
-        run: node --check assets/chat-image-generation.js
+      - name: Validate all Bash entrypoints
+        run: find . -path './.git' -prune -o -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
+      - name: Validate all JavaScript, modules and test sources
+        run: find assets tests -type f \\( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \\) -print0 | xargs -0 -r -n1 node --check
+      - name: Validate every repository JSON manifest
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          excluded = {".git", "node_modules", "__pycache__"}
+          for root in (Path("agent"), Path("assets"), Path("tests")):
+              if not root.exists():
+                  continue
+              for path in root.rglob("*.json"):
+                  if any(part in excluded for part in path.parts):
+                      continue
+                  json.loads(path.read_text(encoding="utf-8"))
+          PY
+      - name: Validate C11 and C++17 compiler toolchains
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -fsyntax-only tests/toolchain-smoke.c
+          c++ -std=c++17 -Wall -Wextra -Werror -fsyntax-only tests/toolchain-smoke.cpp
+      - name: Compile every Python source file
+        run: python -m compileall -q agent tests
+      - name: Validate manifest-driven Agent package
+        run: python agent/environment_provisioner.py --validate-package --package-dir agent --manifest agent/environment-manifest.json --agent-version 0.29.0
       - name: Test chat image intent and model selection
         run: node tests/chat-image-generation.test.cjs
       - name: Test sidebar hover and responsive navigation
@@ -51,17 +69,10 @@ jobs:
         run: node tests/live-speech.test.cjs
       - name: Test PC-backed local settings
         run: node tests/local-settings-persistence.test.cjs
-        # Validate the independently loaded catalog branding layer as well.
-      - name: Validate catalog brand icon JavaScript
-        run: node --check assets/model-brand-icons.js
       - name: Test chat microphone and stream auto-follow
         run: node tests/chat-ui.test.cjs
-      - name: Check Chat application JavaScript syntax
-        run: node --check assets/app.js
       - name: Test immersive facial conversation mode and shared history
         run: node tests/chat-avatar-mode.test.cjs
-      - name: Validate facial avatar chat module syntax
-        run: node --check assets/avatar/avatar-chat.mjs
       - name: Test chat math normalization
         run: node tests/chat-math-normalization.test.cjs
       - name: Test chat code artifacts
@@ -82,8 +93,6 @@ jobs:
         run: node tests/media-model-compatibility.test.cjs
       - name: Test media model runtime download readiness
         run: node tests/media-model-download-readiness.test.cjs
-      - name: Compile agent modules
-        run: python -m py_compile agent/ialocal_agent.py agent/model_organization.py agent/media_model_manager.py agent/voice_install_manager.py agent/voice_runtime_server.py agent/voice_piper_optimizer.py agent/universal_model_catalog.py agent/settings_store.py agent/attachment_store.py agent/attachment_processor.py agent/attachment_uploads.py agent/attachment_intelligence.py agent/attachment_document_processors.py agent/attachment_media_processors.py agent/install_release.py agent/adaptive_token_manager.py agent/image_generation.py agent/image_model_bridge.py agent/comfyui_runtime.py agent/stable_diffusion_cpp_runtime.py
       - name: Test adaptive token manager
         run: PYTHONPATH=. python -m unittest discover -s tests -p "test_adaptive_token_manager.py" -v
       - name: Run unit and security tests
