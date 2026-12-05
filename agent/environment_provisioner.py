@@ -205,12 +205,15 @@ def _systemd_user_bus_environment(environ: dict[str, str] | None = None) -> dict
         return {}
     uid = os.getuid()
     configured = env.get("XDG_RUNTIME_DIR") or ("/run/user/" + str(uid))
+    runtime_candidate = Path(configured)
+    if not runtime_candidate.is_absolute() or runtime_candidate.is_symlink():
+        return {}
     try:
-        runtime_dir = Path(configured).resolve(strict=True)
+        runtime_dir = runtime_candidate.resolve(strict=True)
         runtime_stat = runtime_dir.stat()
     except (OSError, RuntimeError, ValueError):
         return {}
-    if not runtime_dir.is_absolute() or not stat.S_ISDIR(runtime_stat.st_mode):
+    if not stat.S_ISDIR(runtime_stat.st_mode):
         return {}
     if runtime_stat.st_uid != uid or stat.S_IMODE(runtime_stat.st_mode) & 0o077:
         return {}
@@ -219,7 +222,7 @@ def _systemd_user_bus_environment(environ: dict[str, str] | None = None) -> dict
     if bus_socket.is_symlink():
         return {}
     try:
-        bus_stat = bus_socket.stat()
+        bus_stat = bus_socket.stat(follow_symlinks=False)
     except OSError:
         return {}
     if not stat.S_ISSOCK(bus_stat.st_mode) or bus_stat.st_uid != uid:
