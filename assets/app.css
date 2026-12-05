@@ -1497,7 +1497,7 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   pointer-events:none;
   user-select:none;
 }
-@media(prefers-reduced-transparency:reduce){
+:root.prefers-reduced-transparency{
   .store-download-center{
     background:#171717;
     -webkit-backdrop-filter:none;
