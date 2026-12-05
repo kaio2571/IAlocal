@@ -123,6 +123,56 @@ def normalize_speech_text(value: str) -> str:
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
 CLIENT_HEADER = "X-IAlocal-Client"
 CLIENT_VALUE = "web-v1"
+
+# Exact POST routes accepted by the local Agent. Keep executor lifecycle
+# operations explicit: prefix-based authorization would expose unintended APIs.
+_POST_ROUTES = frozenset({
+    "/v1/images/activate",
+    "/v1/images/generate",
+    "/v1/images/runtime/start",
+    "/v1/images/runtime/stop",
+    "/v1/images/runtime/restart",
+    "/v1/images/sd-cpp/build",
+    "/v1/images/sd-cpp/start",
+    "/v1/images/sd-cpp/stop",
+    "/v1/images/sd-cpp/restart",
+    "/v1/update/apply",
+    "/v1/catalog/scan",
+    "/v1/models/uninstall",
+    "/v1/models/pull",
+    "/v1/models/media/download",
+    "/v1/models/media/cancel",
+    "/v1/models/media/prepare",
+    "/v1/models/media/uninstall",
+    "/v1/voice/activate",
+    "/v1/chat",
+    "/v1/chat/files",
+    "/v1/chat/stream",
+    "/v1/chat/files/stream",
+    "/v1/chat/attachments/ingest",
+    "/v1/chat/attachments/delete",
+    "/v1/chat/uploads/init",
+    "/v1/speech",
+    "/v1/settings/gpu",
+    "/v1/settings/preferences",
+    "/v1/runtime",
+    "/v1/runtime/input",
+    "/v1/runtime/stop",
+    "/v1/runtime/execute",
+    "/v1/runtime/execute/stream",
+    "/v1/runtime/dependencies/inspect",
+    "/v1/runtime/dependencies/install",
+})
+
+
+def _post_route_allowed(route: str) -> bool:
+    """Validate exact POST routes plus the two bounded attachment-upload forms."""
+    if route in _POST_ROUTES:
+        return True
+    return (
+        re.fullmatch(r"/v1/chat/uploads/[0-9a-f]{32}/chunks/[0-9]+", route) is not None
+        or re.fullmatch(r"/v1/chat/uploads/[0-9a-f]{32}/(complete|cancel)", route) is not None
+    )
 MODEL_EXTENSIONS = {".gguf", ".safetensors", ".onnx", ".pt", ".pth", ".ggml", ".model", ".bin"}
 FILE_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -3065,8 +3115,7 @@ class AgentHandler(BaseHTTPRequestHandler):
         upload_chunk_match = re.fullmatch(r"/v1/chat/uploads/([0-9a-f]{32})/chunks/([0-9]+)", route)
         upload_action_match = re.fullmatch(r"/v1/chat/uploads/([0-9a-f]{32})/(complete|cancel)", route)
         upload_json_route = route == "/v1/chat/uploads/init" or upload_action_match is not None
-        allowed_routes = {"/v1/images/activate", "/v1/images/generate", "/v1/update/apply", "/v1/catalog/scan", "/v1/models/uninstall", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/voice/activate", "/v1/chat", "/v1/chat/files", "/v1/chat/stream", "/v1/chat/files/stream", "/v1/chat/attachments/ingest", "/v1/chat/attachments/delete", "/v1/chat/uploads/init", "/v1/speech", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime", "/v1/runtime/input", "/v1/runtime/stop", "/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"}
-        if route not in allowed_routes and upload_chunk_match is None and upload_action_match is None:
+        if not _post_route_allowed(route):
             self._json(405, {"error": "method_not_allowed"})
             return
         if upload_chunk_match is not None:
