@@ -1603,7 +1603,8 @@ function attachChatCodeDownloads(target){
   const blocks=target.querySelectorAll("pre > code");
   blocks.forEach((code,index)=>{
     const pre=code.parentElement;
-    if(!pre||pre.closest(".chat-code-artifact"))return;
+    const parent=pre?.parentNode;
+    if(!pre||!parent||pre.closest(".chat-code-artifact"))return;
     if(CHAT_NON_FILE_CODE_LANGUAGES.has(chatCodeLanguage(code)))return;
     const details=inferChatCodeDetails(code,pre,index);
     const wrapper=document.createElement("div");
@@ -1629,11 +1630,15 @@ function attachChatCodeDownloads(target){
     const previewLabel=document.createElement("summary");
     previewLabel.textContent="Mostrar código";
     toolbar.append(fileLabel,button);
+
+    // Insert the wrapper beside <pre> before moving <pre> inside the preview.
+    // Moving it first would make preview the parent and create an ancestor cycle.
+    parent.insertBefore(wrapper,pre);
     preview.append(previewLabel,pre);
-    pre.parentNode.insertBefore(wrapper,pre);
     wrapper.append(toolbar,preview);
   });
 }
+
 // Chat response renderer: Markdown + syntax highlighting + TeX/LaTeX.
 // Raw HTML and remote Markdown images are disabled; KaTeX runs with trust:false.
 function createChatMarkdownRenderer(){
@@ -1775,6 +1780,18 @@ function renderChatMessageContent(target,content,parser,allowDownloads){
       console.warn("IAlocal: não foi possível adicionar controles de arquivo ao bloco de código.",error);
     }
   }
+}
+function applyReducedTransparencyPreference(){
+  if(typeof window.matchMedia!=="function"||!document.documentElement)return;
+  try{
+    const preference=window.matchMedia("(prefers-reduced-transparency: reduce)");
+    const sync=()=>document.documentElement.classList.toggle(
+      "prefers-reduced-transparency",preference.matches===true
+    );
+    sync();
+    if(typeof preference.addEventListener==="function")preference.addEventListener("change",sync);
+    else if(typeof preference.addListener==="function")preference.addListener(sync);
+  }catch(error){}
 }
 function getChatSpeechText(message){
   if(!message||message.role!=="assistant"||message.image)return "";
@@ -6115,6 +6132,7 @@ function setupLibrary(){
 }
 
 async function initialize(){
+  applyReducedTransparencyPreference();
   await loadLocalSettings();
   applyChatFontSize();
   renderNavigationIcons();
