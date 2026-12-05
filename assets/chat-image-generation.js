@@ -25,9 +25,69 @@
       .trim();
   }
 
+  const VISUAL_TARGET_TERMS = [
+    "imagem", "imagens", "figura", "figuras", "ilustracao", "ilustracoes",
+    "fotografia", "fotografias", "desenho", "desenhos", "wallpaper",
+    "poster", "posters", "image", "images", "picture", "pictures",
+    "photo", "photos", "illustration", "illustrations", "artwork", "drawing"
+  ];
+  const FUZZY_VISUAL_TARGET_TERMS = VISUAL_TARGET_TERMS.filter(term => term.length >= 5);
+  const IMAGE_ACTION_TERMS = new Set([
+    "crie", "criar", "gere", "gerar", "gera", "faca", "fazer", "faz",
+    "desenhe", "desenhar", "ilustre", "ilustrar", "produza", "produzir",
+    "renderize", "renderizar", "create", "generate", "draw", "illustrate", "render"
+  ]);
+
+  function isOneEditAway(left, right) {
+    if (left === right) return true;
+    if (Math.abs(left.length - right.length) > 1) return false;
+
+    if (left.length === right.length) {
+      const mismatches = [];
+      for (let index = 0; index < left.length; index += 1) {
+        if (left[index] !== right[index]) mismatches.push(index);
+        if (mismatches.length > 2) return false;
+      }
+      if (mismatches.length === 1) return true;
+      if (mismatches.length !== 2) return false;
+      const [first, second] = mismatches;
+      return second === first + 1 &&
+        left[first] === right[second] &&
+        left[second] === right[first];
+    }
+
+    const shorter = left.length < right.length ? left : right;
+    const longer = left.length < right.length ? right : left;
+    let shortIndex = 0;
+    let longIndex = 0;
+    let skipped = false;
+    while (shortIndex < shorter.length && longIndex < longer.length) {
+      if (shorter[shortIndex] === longer[longIndex]) {
+        shortIndex += 1;
+        longIndex += 1;
+        continue;
+      }
+      if (skipped) return false;
+      skipped = true;
+      longIndex += 1;
+    }
+    return true;
+  }
+
+  function normalizeVisualTargetTypos(value) {
+    return value.replace(/[a-z]{5,}/g, token => {
+      if (VISUAL_TARGET_TERMS.includes(token) || IMAGE_ACTION_TERMS.has(token)) return token;
+      return FUZZY_VISUAL_TARGET_TERMS.find(term => isOneEditAway(token, term)) || token;
+    });
+  }
+
   function isGenerationRequest(value) {
-    const text = normalizeText(value);
-    if (!text) return false;
+    const normalized = normalizeText(value);
+    if (!normalized) return false;
+    // Correct a single-character typo or adjacent transposition only for visual
+    // medium terms. This catches prompts such as "gere a iamgem..." without
+    // making ordinary subjects or capability questions trigger image generation.
+    const text = normalizeVisualTargetTypos(normalized);
 
     // Questions about capability or instructions stay in the conversational model.
     if (/^(?:como|por que|porque|o que|qual|quais|voce sabe como)\b/.test(text)) return false;
