@@ -209,11 +209,13 @@ class ToolchainProbeTests(unittest.TestCase):
                 systemctl = bin_dir / "systemctl"
                 systemctl.write_text(
                     "#!/bin/sh\n"
-                    "if [ \\"$XDG_RUNTIME_DIR\\" = \\"" + str(runtime) + "\\" ] && "
-                    "[ \\"$DBUS_SESSION_BUS_ADDRESS\\" = \\"unix:path=" + str(bus_path) + "\\" ]; then\n"
-                    "  printf 'SESSION_SECRET=must-not-leak\\\\n'\n"
-                    "  exit 0\n"
-                    "fi\n"
+                    "case \"$DBUS_SESSION_BUS_ADDRESS\" in\n"
+                    "  \"unix:path=$XDG_RUNTIME_DIR/bus\")\n"
+                    "    test -S \"$XDG_RUNTIME_DIR/bus\" || exit 9\n"
+                    "    printf 'SESSION_SECRET=must-not-leak\\n'\n"
+                    "    exit 0\n"
+                    "    ;;\n"
+                    "esac\n"
                     "exit 9\n",
                     encoding="utf-8",
                 )
