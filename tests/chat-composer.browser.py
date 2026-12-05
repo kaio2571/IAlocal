@@ -397,7 +397,12 @@ def main() -> int:
 
             assert local_asset_status.get("app.css") == 200, f"Chat stylesheet did not load: {local_asset_status}"
             assert local_asset_status.get("app.js") == 200, f"Chat application script did not load: {local_asset_status}"
-            assert local_asset_status.get("favicon.svg") == 200, f"Chat favicon did not load: {local_asset_status}"
+            favicon_link = page.locator('link[rel="icon"][type="image/svg+xml"]')
+            assert favicon_link.count() == 1, "Chat must declare one explicit SVG favicon"
+            assert favicon_link.get_attribute("href") == "../favicon.svg"
+            favicon_response = page.request.get(f"{base_url}/favicon.svg")
+            assert favicon_response.status == 200, f"Chat favicon asset is unavailable: {favicon_response.status}"
+            assert "image/svg+xml" in favicon_response.headers.get("content-type", "")
             assert not page_errors, f"Uncaught browser errors: {page_errors}"
             assert not any("não foi possível adicionar controles de arquivo" in item or
                            "new child is an ancestor" in item.lower() for item in console_warnings), (
