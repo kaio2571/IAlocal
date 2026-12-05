@@ -301,22 +301,88 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
             {"name": "Vulkan0", "description": "AMD RADV NAVI10"},
         ])
 
-    def test_runtime_unit_uses_loopback_shared_models_and_memory_budget(self):
+    def test_vulkan_device_selection_skips_software_before_hardware(self):
+        devices = [
+            {"name": "Vulkan0", "description": "llvmpipe (LLVM 20.1.0, 256 bits)"},
+            {"name": "Vulkan1", "description": "AMD Radeon RX 5700 XT (RADV NAVI10)"},
+        ]
+        self.assertEqual(
+            runtime.StableDiffusionCppRuntimeManager._select_vulkan_device(devices),
+            devices[1],
+        )
+        self.assertIsNone(
+            runtime.StableDiffusionCppRuntimeManager._select_vulkan_device(devices[:1])
+        )
+
+    def test_runtime_unit_uses_hardware_vulkan_and_safe_resource_budget(self):
         self.create_binary()
-        self.manager._write_unit([{"name": "Vulkan0", "description": "RADV"}])
+        self.manager._write_unit([
+            {"name": "Vulkan0", "description": "llvmpipe (LLVM 20.1.0, 256 bits)"},
+            {"name": "Vulkan1", "description": "AMD Radeon RX 5700 XT (RADV NAVI10)"},
+        ])
         self.assertTrue(self.manager._unit_owned(self.manager.unit_path, runtime.UNIT_MARKER))
         content = self.manager.unit_path.read_text(encoding="utf-8")
         self.assertIn("--listen-ip", content)
         self.assertIn("127.0.0.1", content)
         self.assertIn("--model-dir", content)
         self.assertIn(str(self.manager.shared_model_root), content)
-        self.assertIn("diffusion=Vulkan0", content)
+        self.assertIn("diffusion=Vulkan1", content)
+        self.assertNotIn("diffusion=Vulkan0", content)
         self.assertIn("te=cpu", content)
         self.assertIn("--offload-to-cpu", content)
         self.assertIn("--max-vram", content)
         self.assertIn("MemoryHigh=6G", content)
         self.assertIn("MemoryMax=8G", content)
         self.assertNotIn("0.0.0.0", content)
+
+    def test_start_rejects_software_only_vulkan_devices(self):
+        self.create_binary()
+        with mock.patch.object(self.manager, "_server_status", return_value=None), \
+             mock.patch.object(self.manager, "_list_devices", return_value=[
+                 {"name": "Vulkan0", "description": "llvmpipe (LLVM 20.1.0, 256 bits)"}
+             ]), \
+             mock.patch.object(self.manager, "_systemd_available") as systemd:
+            with self.assertRaisesRegex(RuntimeError, "sd_cpp_vulkan_device_not_found"):
+                self.manager.start()
+        systemd.assert_not_called()
+        self.assertFalse(self.manager.unit_path.exists())
+
+    def test_start_refuses_to_adopt_external_server(self):
+        external_server = {"available": True, "backend": "stable-diffusion.cpp"}
+        with mock.patch.object(self.manager, "_server_status", return_value=external_server), \
+             mock.patch.object(self.manager, "_unit_owned", return_value=False), \
+             mock.patch.object(self.manager, "_systemctl") as systemctl:
+            with self.assertRaisesRegex(RuntimeError, "sd_cpp_external_server_not_managed"):
+                self.manager.start()
+        systemctl.assert_not_called()
+        self.assertFalse(self.manager.unit_path.exists())
+
+    def test_check_command_preserves_stdout_and_stderr_for_diagnostics(self):
+        completed = subprocess.CompletedProcess(
+            ["/usr/bin/vulkaninfo", "--summary"], 0,
+            "Vulkan loader output", "deviceName = AMD Radeon RX 5700 XT (RADV NAVI10)",
+        )
+        with mock.patch.object(runtime.shutil, "which", return_value="/usr/bin/vulkaninfo"):
+            with mock.patch.object(runtime.subprocess, "run", return_value=completed):
+                ok, output = self.manager._check_command("vulkaninfo", ["--summary"])
+        self.assertTrue(ok)
+        self.assertIn("Vulkan loader output", output)
+        self.assertIn("AMD Radeon RX 5700 XT (RADV NAVI10)", output)
+
+    def test_status_does_not_offer_start_for_external_server(self):
+        self.create_binary()
+        external_server = {"available": True, "backend": "stable-diffusion.cpp", "model_status": {}}
+        with mock.patch.object(self.manager, "build_prerequisites", return_value=self.discovery_prerequisites()), \
+             mock.patch.object(self.manager, "_server_status", return_value=external_server), \
+             mock.patch.object(self.manager, "_systemd_available", return_value=True), \
+             mock.patch.object(self.manager, "_list_devices", return_value=[
+                 {"name": "Vulkan0", "description": "AMD Radeon RX 5700 XT (RADV NAVI10)"}
+             ]):
+            result = self.manager.status()
+        self.assertTrue(result["available"])
+        self.assertFalse(result["managed"])
+        self.assertFalse(result["can_start"])
+        self.assertFalse(result["can_enable_autostart"])
 
     def test_start_build_is_on_demand_not_enabled_at_login(self):
         commands = []

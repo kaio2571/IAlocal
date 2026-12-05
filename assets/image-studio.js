@@ -46,7 +46,8 @@
           sd_cpp_not_built: "stable-diffusion.cpp ainda não foi compilado.",
           sd_cpp_service_unit_conflict: "A unidade systemd já existe e não pertence ao IAlocal.",
           sd_cpp_model_selection_unavailable: "O modelo selecionado não está mais disponível no catálogo do executor.",
-          sd_cpp_unavailable: "O backend stable-diffusion.cpp não está respondendo."
+          sd_cpp_unavailable: "O backend stable-diffusion.cpp não está respondendo.",
+          sd_cpp_external_server_not_managed: "Há um servidor Vulkan externo ativo. O IAlocal não o adotará nem criará uma segunda unidade automática."
         };
         detail = errors[payload.error] || payload.error || detail;
       }
@@ -115,6 +116,7 @@
       sd_cpp_vulkan_device_not_found: "O executável existe, mas não identificou um dispositivo Vulkan.",
       sd_cpp_service_unit_conflict: "A unidade stable-diffusion.cpp já existe e não pertence ao IAlocal.",
       sd_cpp_build_unit_conflict: "A unidade de build já existe e não pertence ao IAlocal.",
+      sd_cpp_external_server_not_managed: "Há um servidor Vulkan externo ativo; o IAlocal não o adotará nem criará uma unidade duplicada.",
       systemd_user_unavailable: "O systemd do usuário não está disponível nesta sessão."
     };
     return reasons[runtime.reason] || "Runtime Vulkan aguardando configuração.";
@@ -129,7 +131,7 @@
           ? (runtime.autostart_enabled
             ? "stable-diffusion.cpp ativo · autostart habilitado."
             : "stable-diffusion.cpp ativo · serviço administrado pelo IAlocal.")
-          : "stable-diffusion.cpp ativo externamente · não será duplicado.";
+          : "stable-diffusion.cpp ativo externamente · não será adotado nem configurado para início automático pelo IAlocal.";
         if (runtime.vulkan_device?.description) message += " · " + runtime.vulkan_device.description;
         state = "ok";
       } else if (runtime.build_active || runtime.build_status === "queued" || runtime.build_status === "building") {
@@ -185,8 +187,7 @@
       sdCppBuild.hidden = !runtime.can_build || runtime.binary_ready || runtime.build_active;
       sdCppBuild.disabled = active || !runtime.can_build || runtime.build_active;
     }
-    const showStart = runtime.can_start &&
-      (!runtime.available || !runtime.managed || !runtime.autostart_enabled);
+    const showStart = window.IAlocalChatImageGeneration.canShowStableDiffusionCppStart(runtime);
     if (sdCppStart) {
       sdCppStart.hidden = !showStart;
       sdCppStart.textContent = runtime.available ? "Habilitar início automático" : "Iniciar e habilitar";
@@ -219,7 +220,7 @@
     try {
       await sdCppRequest(action);
       if (action === "build") {
-        jobStatus.textContent = "Build iniciado em segundo plano. A compilação usa até dois jobs e limite de 10 GiB de RAM. Consulte o estado no Estúdio ou journalctl --user -u ialocal-sd-cpp-build.service.";
+        jobStatus.textContent = "Build iniciado em segundo plano. A compilação usa um job CMake, MemoryHigh de 6 GiB e MemoryMax de 8 GiB. Consulte o estado no Estúdio ou journalctl --user -u ialocal-sd-cpp-build.service.";
       } else if (action === "start" || action === "restart") {
         let ready = false;
         for (let attempt = 0; attempt < 90; attempt += 1) {
