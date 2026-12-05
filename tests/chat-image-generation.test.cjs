@@ -40,6 +40,18 @@ assert.equal(image.resolveModelSelection("diffusers|sdxl-base", available).model
 assert.equal(image.resolveModelSelection("checkpoint|missing.safetensors", available), null);
 assert.equal(image.resolveModelSelection("auto", []), null);
 
+assert.equal(image.canShowStableDiffusionCppStart({ can_start: true }), true);
+assert.equal(image.canShowStableDiffusionCppStart({
+  available: true, managed: false, service_active: false, can_start: true
+}), false, "external servers must not expose the managed start/autostart action");
+assert.equal(image.canShowStableDiffusionCppStart({
+  available: true, managed: true, service_active: true, autostart_enabled: false,
+  can_enable_autostart: true
+}), true, "a running managed service may enable autostart");
+assert.equal(image.canShowStableDiffusionCppStart({
+  available: true, managed: true, service_active: false, autostart_enabled: false
+}), false, "an external process must not be adopted even when a managed unit exists but is inactive");
+
 const stable = image.buildStableDiffusionCppModels({
   recipes: [
     { id: "sd1-checkpoint", name: "SD 1.x", slots: [{ id: "model", required: true }, { id: "vae", required: false }] },
