@@ -13,12 +13,28 @@ for (const prompt of [
 ]) assert.equal(image.isGenerationRequest(prompt), true, prompt);
 
 for (const prompt of [
+  "imagem de um cachorro",
+  "uma imagem de um cachorro brincando na praia",
+  "foto do cachorro no parque",
+  "quero uma imagem de um cachorro",
+  "ilustração de uma cidade futurista",
+  "a picture of a cat",
+  "wallpaper de uma floresta à noite",
+  "gere uma imagem de um gato",
+  "desenhe um wallpaper minimalista"
+]) assert.equal(image.isGenerationRequest(prompt), true, prompt);
+
+for (const prompt of [
   "Você consegue gerar imagens?",
+  "Você consegue gerar uma imagem de um cachorro?",
   "Como gerar uma imagem no AI Local?",
+  "Como gerar uma imagem de um cachorro?",
   "Quais modelos servem para geração de imagem?",
   "Explique como funciona o Stable Diffusion.",
-  "A imagem ficou muito boa.",
-  "quero conversar sobre geração de imagens"
+  "A imagem de um cachorro ficou muito boa.",
+  "Essa foto de cachorro está bonita.",
+  "quero conversar sobre geração de imagens",
+  "um cachorro"
 ]) assert.equal(image.isGenerationRequest(prompt), false, prompt);
 
 const available = image.buildAvailableModels(
