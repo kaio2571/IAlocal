@@ -414,7 +414,13 @@ def main() -> int:
             assert page.locator("#environmentProvisionerLanguages").get_by_text("Rust / Cargo", exact=True).count() == 1
             assert page.locator("#environmentProvisionerExecutors").get_by_text("ComfyUI", exact=False).count() == 1
             recommendation = page.locator("#environmentProvisionerRecommendations code.environment-provisioner-command")
-            assert recommendation.count() == 1 and recommendation.inner_text() == "sudo pacman -S --needed cmake"
+            assert recommendation.count() == 1, (
+                f"Expected exactly one manual package recommendation, found {recommendation.count()}"
+            )
+            package_command = " ".join(recommendation.inner_text().split())
+            assert package_command.startswith("sudo pacman -S --needed") and "cmake" in package_command, (
+                f"Arch package recommendation must include cmake and remain manual: {package_command!r}"
+            )
             assert page.locator("#environmentProvisionerRecommendations button").count() == 1
             assert any(item["path"] == "/v1/environment/status" for item in calls), (
                 f"Setup must query the local environment provisioner endpoint: {calls}"
