@@ -1034,6 +1034,29 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(json.loads(body), expected)
         collect.assert_called_once_with()
 
+    def test_environment_status_endpoint_returns_read_only_provisioner_report(self):
+        expected = {
+            "schema_version": 1, "status": "ready", "scope": "local-read-only",
+            "summary": {"required_checks": 4, "required_ready": 4},
+            "groups": [], "languages": [], "executors": [],
+        }
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with tempfile.TemporaryDirectory() as temporary, \
+             mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}), \
+             mock.patch.object(agent.environment_provisioner, "inspect_environment", return_value=expected) as inspect:
+            status, _, body = self.request("GET", "/v1/environment/status", headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        inspect.assert_called_once_with(Path(temporary), agent_version=agent.VERSION)
+
+    def test_environment_status_endpoint_rejects_missing_client_header(self):
+        status, _, body = self.request("GET", "/v1/environment/status", {
+            "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+        })
+        self.assertEqual(status, 403)
+        self.assertIn(b"client_header_required", body)
+
     def test_storage_overview_endpoint_returns_fresh_read_only_volume_data(self):
         expected = {"disks": [], "volumes": [{"mountpoint": "/mnt/test", "total_bytes": 250}],
                     "scope": "local-read-only"}
