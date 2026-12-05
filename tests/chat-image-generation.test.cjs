@@ -17,8 +17,10 @@ for (const prompt of [
   "uma imagem de um cachorro brincando na praia",
   "foto do cachorro no parque",
   "quero uma imagem de um cachorro",
+  "gostaria de uma foto do cachorro",
   "ilustração de uma cidade futurista",
   "a picture of a cat",
+  "I want a picture of a cat",
   "wallpaper de uma floresta à noite",
   "gere uma imagem de um gato",
   "desenhe um wallpaper minimalista"
