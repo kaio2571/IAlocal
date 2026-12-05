@@ -42,6 +42,9 @@ BUILD_MEMORY_HIGH = "6G"
 BUILD_MEMORY_MAX = "8G"
 RUNTIME_MEMORY_HIGH = "6G"
 RUNTIME_MEMORY_MAX = "8G"
+SOFTWARE_VULKAN_DEVICE_RE = re.compile(
+    r"llvmpipe|lavapipe|swiftshader|software(?:\\s+rasterizer)?", re.I
+)
 
 
 def _systemd_quote(value: str) -> str:
@@ -195,7 +198,7 @@ class StableDiffusionCppRuntimeManager:
             )
         except (OSError, subprocess.TimeoutExpired):
             return False, ""
-        value = (result.stdout or result.stderr or "").strip()
+        value = "\n".join(part for part in (result.stdout, result.stderr) if part).strip()
         return result.returncode == 0, value[:max_output_chars]
 
     def build_prerequisites(self) -> dict[str, Any]:
@@ -230,10 +233,7 @@ class StableDiffusionCppRuntimeManager:
             line.split("=", 1)[1].strip()[:240]
             for line in vulkaninfo_summary.splitlines()
             if line.strip().startswith("deviceName") and "=" in line
-            and not re.search(
-                r"llvmpipe|lavapipe|swiftshader|software rasterizer",
-                line.split("=", 1)[1], re.I,
-            )
+            and not SOFTWARE_VULKAN_DEVICE_RE.search(line.split("=", 1)[1])
         ]
         checks.append(("vulkaninfo", vulkaninfo_ok, "vulkaninfo --summary"))
         checks.append((
@@ -335,11 +335,22 @@ class StableDiffusionCppRuntimeManager:
                 devices.append({"name": name, "description": description[:240]})
         return devices
 
-    def _vulkan_device(self) -> dict[str, str] | None:
-        for device in self._list_devices():
-            if device["name"].lower().startswith("vulkan"):
+    @staticmethod
+    def _select_vulkan_device(devices: list[dict[str, str]]) -> dict[str, str] | None:
+        """Choose a hardware Vulkan device, never a software rasterizer fallback."""
+        for device in devices:
+            name = device.get("name", "")
+            description = device.get("description", "")
+            if (
+                isinstance(name, str)
+                and name.lower().startswith("vulkan")
+                and not SOFTWARE_VULKAN_DEVICE_RE.search(name + " " + str(description))
+            ):
                 return device
         return None
+
+    def _vulkan_device(self) -> dict[str, str] | None:
+        return self._select_vulkan_device(self._list_devices())
 
     def models(self) -> dict[str, Any]:
         recipes_result = self._json("/sdcpp/v1/recipes")
@@ -406,7 +417,7 @@ class StableDiffusionCppRuntimeManager:
     def _write_unit(self, devices: list[dict[str, str]]) -> None:
         if self._unit_conflict(self.unit_path, UNIT_MARKER):
             raise RuntimeError("sd_cpp_service_unit_conflict")
-        device = next((item for item in devices if item["name"].lower().startswith("vulkan")), None)
+        device = self._select_vulkan_device(devices)
         if not device:
             raise RuntimeError("sd_cpp_vulkan_device_not_found")
         self._validate_service_dir()
@@ -536,9 +547,10 @@ class StableDiffusionCppRuntimeManager:
                 service_enabled = self._systemctl("is-enabled", UNIT_NAME).returncode == 0
         binary_ready = self.binary_path.is_file() and os.access(self.binary_path, os.X_OK)
         devices = self._list_devices() if binary_ready else []
-        vulkan_device = next((item for item in devices if item["name"].lower().startswith("vulkan")), None)
+        vulkan_device = self._select_vulkan_device(devices)
         can_build = prerequisites["ready"] and systemd and not build_unit_conflict and not build_active
-        can_start = binary_ready and vulkan_device is not None and systemd and not unit_conflict
+        can_start = not server and binary_ready and vulkan_device is not None and systemd and not unit_conflict
+        can_enable_autostart = server is not None and unit_owned and service_active and not service_enabled
         if server:
             runtime_state = "running" if service_active else "running_external"
         elif service_active:
@@ -585,6 +597,7 @@ class StableDiffusionCppRuntimeManager:
             "model_ready": model_ready,
             "can_build": can_build,
             "can_start": can_start,
+            "can_enable_autostart": can_enable_autostart,
             "missing_dependencies": prerequisites["missing"],
             "prerequisite_checks": prerequisites["checks"],
             "arch_package_command": prerequisites["arch_package_command"],
@@ -788,26 +801,32 @@ class StableDiffusionCppRuntimeManager:
 
     def start(self) -> dict[str, Any]:
         current = self._server_status()
-        devices = self._list_devices()
-        can_start_binary = self.binary_path.is_file() and os.access(self.binary_path, os.X_OK)
         if current:
-            if not can_start_binary:
-                return self.status()
-            if not self._systemd_available():
-                return self.status()
-            if self._unit_conflict(self.unit_path, UNIT_MARKER):
-                return self.status()
-            self._write_unit(devices)
-        else:
-            if not can_start_binary:
-                raise RuntimeError("sd_cpp_not_built")
-            if not any(item["name"].lower().startswith("vulkan") for item in devices):
-                raise RuntimeError("sd_cpp_vulkan_device_not_found")
+            # Only enable autostart for a server already running under our unit.
+            # Never adopt an external process or create a second service for it.
+            if not self._unit_owned(self.unit_path, UNIT_MARKER):
+                raise RuntimeError("sd_cpp_external_server_not_managed")
             if not self._systemd_available():
                 raise RuntimeError("systemd_user_unavailable")
-            if self._unit_conflict(self.unit_path, UNIT_MARKER):
-                raise RuntimeError("sd_cpp_service_unit_conflict")
-            self._write_unit(devices)
+            service_active = self._systemctl("is-active", "--quiet", UNIT_NAME).returncode == 0
+            if not service_active:
+                raise RuntimeError("sd_cpp_external_server_not_managed")
+            enable = self._systemctl("enable", UNIT_NAME)
+            if enable.returncode != 0:
+                raise RuntimeError("sd_cpp_systemd_enable_failed")
+            return self.status()
+
+        devices = self._list_devices()
+        can_start_binary = self.binary_path.is_file() and os.access(self.binary_path, os.X_OK)
+        if not can_start_binary:
+            raise RuntimeError("sd_cpp_not_built")
+        if self._select_vulkan_device(devices) is None:
+            raise RuntimeError("sd_cpp_vulkan_device_not_found")
+        if not self._systemd_available():
+            raise RuntimeError("systemd_user_unavailable")
+        if self._unit_conflict(self.unit_path, UNIT_MARKER):
+            raise RuntimeError("sd_cpp_service_unit_conflict")
+        self._write_unit(devices)
         daemon_reload = self._systemctl("daemon-reload")
         if daemon_reload.returncode != 0:
             raise RuntimeError("sd_cpp_systemd_reload_failed")
