@@ -150,6 +150,8 @@ def validate_manifest(data: Any) -> None:
         commands = item.get("commands", [])
         if not isinstance(commands, list) or any(not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_.+-]+", x) for x in commands):
             raise ManifestError("environment_manifest_commands_invalid")
+        if item.get("probe") in {"command", "command_exists"} and not commands:
+            raise ManifestError("environment_manifest_command_probe_empty")
 
     language_ids: set[str] = set()
     for item in languages:
