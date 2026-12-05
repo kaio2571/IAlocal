@@ -82,6 +82,30 @@
       "scope": "repository-baseline",
       "required": false,
       "reason": "O checkout atual do IAlocal não contém fontes Rust/Cargo."
+    },
+    {
+      "id": "html",
+      "label": "HTML",
+      "kind": "browser",
+      "scope": "web-ui",
+      "required": true,
+      "validation": "IA Roadmap V1 static gate and Chromium V2"
+    },
+    {
+      "id": "css",
+      "label": "CSS",
+      "kind": "browser",
+      "scope": "web-ui",
+      "required": true,
+      "validation": "IA Roadmap V1 static gate and Chromium V2"
+    },
+    {
+      "id": "json",
+      "label": "JSON",
+      "kind": "format",
+      "scope": "manifests-and-state",
+      "required": true,
+      "validation": "JSON parser and package manifest validation"
     }
   ],
   "groups": [
