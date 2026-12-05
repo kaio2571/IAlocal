@@ -92,6 +92,8 @@ O identificador de job do executor é prefixado com \`sdcpp_\` para não conflit
 
 ## Segurança e ciclo de vida
 
+As unidades `ialocal-sd-cpp.service` e `ialocal-sd-cpp-build.service` são unidades `systemd --user`. Por isso, não configuram `ProtectControlGroups=`, diretiva não suportada por gerenciadores por usuário. As demais restrições e limites de recursos são mantidos; falhas ao enfileirar o build preservam o diagnóstico de `systemctl` no estado local e no Estúdio.
+
 - Os dois servidores ficam restritos ao loopback.
 - O adaptador não usa proxy HTTP nem segue redirecionamentos.
 - O build valida commit, origem Git e árvore limpa antes de compilar.
