@@ -103,20 +103,22 @@ def validate_manifest(data: Any) -> None:
         raise ManifestError("environment_manifest_agent_version_invalid")
 
     modules = data.get("agent_python_modules")
-    if not isinstance(modules, list) or not modules:
+    if not isinstance(modules, list) or not modules or any(not isinstance(item, str) for item in modules):
         raise ManifestError("environment_manifest_modules_invalid")
+    if any(not SAFE_MODULE_RE.fullmatch(item) for item in modules):
+        raise ManifestError("environment_manifest_module_path_invalid")
     if len(modules) != len(set(modules)):
         raise ManifestError("environment_manifest_modules_duplicate")
     if "environment_provisioner.py" not in modules:
         raise ManifestError("environment_provisioner_missing_from_manifest")
-    if any(not isinstance(item, str) or not SAFE_MODULE_RE.fullmatch(item) for item in modules):
-        raise ManifestError("environment_manifest_module_path_invalid")
 
     support_files = data.get("agent_support_files", [])
-    if not isinstance(support_files, list) or len(support_files) != len(set(support_files)):
+    if not isinstance(support_files, list) or any(not isinstance(item, str) for item in support_files):
         raise ManifestError("environment_manifest_support_files_invalid")
-    if any(not isinstance(item, str) or not SAFE_SUPPORT_RE.fullmatch(item) for item in support_files):
+    if any(not SAFE_SUPPORT_RE.fullmatch(item) for item in support_files):
         raise ManifestError("environment_manifest_support_path_invalid")
+    if len(support_files) != len(set(support_files)):
+        raise ManifestError("environment_manifest_support_files_duplicate")
 
     groups = data.get("groups")
     checks = data.get("checks")
