@@ -106,10 +106,11 @@ def main() -> int:
                 "schema_version": 1, "manifest_version": "1.0.0", "agent_version": "0.29.0",
                 "status": "ready", "scope": "local-read-only",
                 "platform": {"system": "Linux", "machine": "x86_64", "distribution": "Arch Linux", "package_manager": "arch"},
-                "summary": {"required_checks": 4, "required_ready": 4, "optional_checks": 14, "optional_ready": 10},
+                "summary": {"required_checks": 5, "required_ready": 5, "optional_checks": 14, "optional_ready": 10},
                 "groups": [
                     {"id": "foundation", "label": "Base do Agent e instalação", "description": "Runtime obrigatório.", "state": "ready", "required": True,
                      "checks": [{"id": "python3", "label": "Python 3", "state": "ready", "required": True, "version": "3.12.1", "detail": "/usr/bin/python3"},
+                                {"id": "python-venv", "label": "Python venv / ensurepip", "state": "ready", "required": True, "detail": "venv and ensurepip available"},
                                 {"id": "bash", "label": "Bash", "state": "ready", "required": True, "version": "5.2", "detail": "/usr/bin/bash"}]},
                     {"id": "development", "label": "Linguagens e toolchains", "description": "Ferramentas opcionais.", "state": "partial", "required": False,
                      "checks": [{"id": "node", "label": "Node.js", "state": "ready", "required": False, "version": "22.1.0", "detail": "/usr/bin/node"},
@@ -120,6 +121,9 @@ def main() -> int:
                 ],
                 "languages": [
                     {"id": "python", "label": "Python", "kind": "tool", "state": "ready", "version": "3.12.1", "detail": "Runtime"},
+                    {"id": "html", "label": "HTML", "kind": "browser", "state": "validated_by_ci", "detail": "IA Roadmap V1/V2"},
+                    {"id": "css", "label": "CSS", "kind": "browser", "state": "validated_by_ci", "detail": "IA Roadmap V1/V2"},
+                    {"id": "json", "label": "JSON", "kind": "format", "state": "validated_by_ci", "detail": "Parser and package manifest validation"},
                     {"id": "javascript-browser", "label": "JavaScript (navegador)", "kind": "browser", "state": "provided_by_browser", "detail": "Executado pelo navegador"},
                     {"id": "rust", "label": "Rust / Cargo", "kind": "not_in_project", "state": "not_in_project", "detail": "Não utilizado neste repositório."}
                 ],
@@ -406,7 +410,7 @@ def main() -> int:
                 "() => document.querySelectorAll('#environmentProvisionerGroups .environment-provisioner-group').length === 4",
                 timeout=15000,
             )
-            assert "Base obrigatória: 4/4" in page.locator("#environmentProvisionerSummary").inner_text()
+            assert "Base obrigatória: 5/5" in page.locator("#environmentProvisionerSummary").inner_text()
             assert page.locator("#environmentProvisionerLanguages").get_by_text("Rust / Cargo", exact=True).count() == 1
             assert page.locator("#environmentProvisionerExecutors").get_by_text("ComfyUI", exact=False).count() == 1
             recommendation = page.locator("#environmentProvisionerRecommendations code.environment-provisioner-command")
