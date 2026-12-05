@@ -14,6 +14,8 @@ import os
 import platform
 import re
 import shutil
+import socket
+import stat
 import subprocess
 import sys
 import urllib.error
@@ -190,6 +192,48 @@ def _resolve_command(commands: list[str], environ: dict[str, str] | None = None)
     return None
 
 
+def _systemd_user_bus_environment(environ: dict[str, str] | None = None) -> dict[str, str]:
+    """Return only the validated current user's systemd D-Bus endpoint.
+
+    systemctl --user needs XDG_RUNTIME_DIR and/or DBUS_SESSION_BUS_ADDRESS.
+    The generic subprocess environment intentionally strips inherited variables,
+    so this narrowly reconstructs the standard user bus path only when both the
+    runtime directory and Unix socket are owned by the current UID and private.
+    """
+    env = dict(os.environ if environ is None else environ)
+    if not hasattr(os, "getuid"):
+        return {}
+    uid = os.getuid()
+    configured = env.get("XDG_RUNTIME_DIR") or ("/run/user/" + str(uid))
+    runtime_candidate = Path(configured)
+    if not runtime_candidate.is_absolute() or runtime_candidate.is_symlink():
+        return {}
+    try:
+        runtime_dir = runtime_candidate.resolve(strict=True)
+        runtime_stat = runtime_dir.stat()
+    except (OSError, RuntimeError, ValueError):
+        return {}
+    if not stat.S_ISDIR(runtime_stat.st_mode):
+        return {}
+    if runtime_stat.st_uid != uid or stat.S_IMODE(runtime_stat.st_mode) & 0o077:
+        return {}
+
+    bus_socket = runtime_dir / "bus"
+    if bus_socket.is_symlink():
+        return {}
+    try:
+        bus_stat = bus_socket.stat(follow_symlinks=False)
+    except OSError:
+        return {}
+    if not stat.S_ISSOCK(bus_stat.st_mode) or bus_stat.st_uid != uid:
+        return {}
+
+    return {
+        "XDG_RUNTIME_DIR": str(runtime_dir),
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + str(bus_socket),
+    }
+
+
 def _command_result(
     commands: list[str],
     args: list[str] | None = None,
@@ -197,6 +241,7 @@ def _command_result(
     timeout: float = 3.0,
     environ: dict[str, str] | None = None,
     output_limit: int = 4096,
+    systemd_user_bus: bool = False,
 ) -> dict[str, Any]:
     env = dict(os.environ if environ is None else environ)
     path = env.get("PATH", os.defpath)
@@ -204,6 +249,8 @@ def _command_result(
     if not executable:
         return {"state": "missing", "command": "", "version": "", "detail": "Nenhum executável encontrado: " + ", ".join(commands)}
     safe_env = {"PATH": path, "LC_ALL": "C", "LANG": "C", "HOME": env.get("HOME", str(Path.home()))}
+    if systemd_user_bus:
+        safe_env.update(_systemd_user_bus_environment(env))
     try:
         result = subprocess.run(
             [executable, *(args or [])],
@@ -275,6 +322,7 @@ def _probe_check(
             spec.get("args", []),
             timeout=float(spec.get("timeout_seconds", 3)),
             environ=environ,
+            systemd_user_bus=bool(spec.get("systemd_user_bus")),
         )
         result.update(command)
         if spec.get("redact_output"):

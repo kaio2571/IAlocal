@@ -26,7 +26,7 @@ The selected runtime is written atomically to `Executors/TTS/active.json`. The l
 
 No universal performance gain is claimed. Benchmark records include hardware fingerprint, model hashes, runtime versions, test conditions, medians and limitations. The benchmark is a local operational comparison, not a perceptual MOS/audio-quality evaluation.
 
-## Manifest-driven environment provisioner (Agent 0.29.1)
+## Manifest-driven environment provisioner (Agent 0.29.2)
 
 The IAlocal runtime package is declared in `environment-manifest.json`. The manifest is versioned with the Agent and is the single source of truth for the Python modules and support files fetched by `install.sh`. The installer resolves the repository reference to an immutable commit, downloads the manifest and every declared file from that same commit, rejects path traversal/duplicate entries, parses and compiles the complete Python package, validates internal imports against the manifest, and only then activates it through the existing atomic release helper. A failed validation leaves the active release untouched.
 
@@ -64,7 +64,11 @@ The manifest/package validator can be run locally:
 ```bash
 python agent/environment_provisioner.py --summary
 python agent/environment_provisioner.py --json
-python agent/environment_provisioner.py --validate-package --package-dir agent --manifest agent/environment-manifest.json --agent-version 0.29.1
+python agent/environment_provisioner.py --validate-package --package-dir agent --manifest agent/environment-manifest.json --agent-version 0.29.2
 ```
 
 The first command reports the required baseline plus optional gaps. The second emits the structured report. The third validates the local Agent package without installing anything.
+
+### systemd user bus in the Agent service context
+
+The environment probe for `systemctl --user show-environment` runs from the Agent's own systemd user unit, not from the interactive installer shell. Generic subprocesses receive a deliberately minimal environment; for this specific probe the provisioner reconstructs only `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` after checking that the runtime directory is private (no group/other permissions), owned by the current UID, and contains a non-symlink Unix `bus` socket owned by that same UID. A caller-supplied D-Bus address is not trusted. The result text is redacted so the user manager's environment variables cannot appear in the UI. If the validated socket is unavailable, the check remains failed; it is not downgraded to optional.

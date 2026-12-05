@@ -1,6 +1,6 @@
 # IAlocal Environment Provisioner
 
-**Estado:** primeira versão do provisionador orientado por manifesto, Agent 0.29.1.  
+**Estado:** primeira versão do provisionador orientado por manifesto, Agent 0.29.2.  
 **Escopo:** Linux; diagnóstico local read-only, validação do pacote do Agent e recomendações explícitas por distribuição.
 
 ## Objetivo
@@ -76,7 +76,7 @@ No workspace do Agent:
 ```bash
 python environment_provisioner.py --summary
 python environment_provisioner.py --json
-python environment_provisioner.py --validate-package --package-dir . --manifest environment-manifest.json --agent-version 0.29.1
+python environment_provisioner.py --validate-package --package-dir . --manifest environment-manifest.json --agent-version 0.29.2
 ```
 
 O modo diagnóstico é read-only. `--validate-package` confere os arquivos do pacote sem instalar ou executar os executores. As recomendações retornadas pelo endpoint são textos para revisão e execução manual.
@@ -92,3 +92,7 @@ A presença de compiladores, bibliotecas e uma GPU enumerada não prova que um e
 A geração real com checkpoint e a medição de VRAM, RAM, temperatura, energia e tempo no hardware de destino permanecem validação física separada dos testes simulados do CI.
 
 **Licença:** o código do IAlocal permanece GPL-3.0; licenças de executores, bibliotecas, pesos, checkpoints, datasets e modelos devem ser verificadas individualmente.
+
+### Diagnóstico do systemd do usuário
+
+A verificação de `systemctl --user show-environment` é executada dentro do serviço do Agent. O provisionador preserva o isolamento dos subprocessos e injeta as variáveis `XDG_RUNTIME_DIR` e `DBUS_SESSION_BUS_ADDRESS` somente neste probe, reconstruindo o caminho padrão do barramento após verificar que o diretório pertence ao UID atual, tem permissões privadas e contém um socket Unix `bus` não simbólico pertencente ao mesmo usuário. Endereços D-Bus herdados não são confiados. A saída de `show-environment` continua redigida para não revelar variáveis de sessão. A ausência do socket continua sendo falha obrigatória, pois o Agent utiliza o gerenciador systemd do usuário para suas unidades e executores transitórios.
