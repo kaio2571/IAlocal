@@ -171,6 +171,22 @@ class ToolchainProbeTests(unittest.TestCase):
         self.assertNotIn("do-not-leak", result["detail"])
         self.assertEqual(result["detail"], "Gerenciador systemd do usuário respondeu.")
 
+    def test_comfyui_rejects_relative_configured_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result = provisioner._detect_comfyui(
+                Path(temporary), Path(temporary),
+                {"HOME": temporary, "IALOCAL_COMFYUI_ROOT": "relative/comfyui"},
+            )
+        self.assertEqual(result["state"], "configuration_invalid")
+        self.assertIn("absoluto", result["detail"])
+
+    def test_local_probe_refuses_http_redirects(self):
+        handler = provisioner._NoRedirectHandler()
+        request = __import__("urllib.request", fromlist=["Request"]).Request("http://127.0.0.1:11434/api/tags")
+        self.assertIsNone(handler.redirect_request(
+            request, None, 302, "Found", {}, "https://example.invalid/"
+        ))
+
     def test_recommendations_are_manual_and_use_detected_package_manager(self):
         manifest = provisioner.load_manifest()
         report = provisioner._recommendations(
