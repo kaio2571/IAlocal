@@ -32,6 +32,11 @@
     "photo", "photos", "illustration", "illustrations", "artwork", "drawing"
   ];
   const FUZZY_VISUAL_TARGET_TERMS = VISUAL_TARGET_TERMS.filter(term => term.length >= 5);
+  const IMAGE_ACTION_TERMS = new Set([
+    "crie", "criar", "gere", "gerar", "gera", "faca", "fazer", "faz",
+    "desenhe", "desenhar", "ilustre", "ilustrar", "produza", "produzir",
+    "renderize", "renderizar", "create", "generate", "draw", "illustrate", "render"
+  ]);
 
   function isOneEditAway(left, right) {
     if (left === right) return true;
@@ -71,7 +76,7 @@
 
   function normalizeVisualTargetTypos(value) {
     return value.replace(/[a-z]{5,}/g, token => {
-      if (VISUAL_TARGET_TERMS.includes(token)) return token;
+      if (VISUAL_TARGET_TERMS.includes(token) || IMAGE_ACTION_TERMS.has(token)) return token;
       return FUZZY_VISUAL_TARGET_TERMS.find(term => isOneEditAway(token, term)) || token;
     });
   }
