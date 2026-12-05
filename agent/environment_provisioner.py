@@ -140,7 +140,7 @@ def validate_manifest(data: Any) -> None:
         if check_id in check_ids or item.get("group") not in group_ids:
             raise ManifestError("environment_manifest_check_reference_invalid")
         check_ids.add(check_id)
-        if item.get("probe") not in {"command", "file_any", "shared_library", "vulkan_gpu", "pkg_config_header"}:
+        if item.get("probe") not in {"command", "file_any", "shared_library", "vulkan_gpu", "pkg_config_header", "pkg_config_module"}:
             raise ManifestError("environment_manifest_probe_unsupported")
         commands = item.get("commands", [])
         if not isinstance(commands, list) or any(not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_.+-]+", x) for x in commands):
@@ -268,6 +268,17 @@ def _probe_check(
         found = next((name for name in spec.get("libraries", []) if ctypes.util.find_library(name)), "")
         result["state"] = "ready" if found else "missing"
         result["detail"] = "Biblioteca resolvida: " + found if found else "Biblioteca compartilhada não localizada."
+        return result
+
+    if probe == "pkg_config_module":
+        pkg = _command_result(["pkg-config", "pkgconf"], ["--exists", spec["module"]], timeout=3, environ=environ)
+        result["command"] = pkg.get("command", "")
+        result["state"] = "ready" if pkg["state"] == "ready" else "missing"
+        result["detail"] = (
+            "Módulo pkg-config disponível: " + spec["module"]
+            if pkg["state"] == "ready"
+            else "pkg-config --exists " + spec["module"] + " não encontrou o módulo."
+        )
         return result
 
     if probe == "pkg_config_header":
