@@ -25,3 +25,46 @@ Voice executors are model-specific and live under `Environments/TTS/runtimes`; d
 The selected runtime is written atomically to `Executors/TTS/active.json`. The loopback service is started on demand, uses a private token in the protected Agent config directory, and serves the existing NDJSON audio stream contract. Preparation is serialized with a filesystem lock to avoid competing model builds and pip installations.
 
 No universal performance gain is claimed. Benchmark records include hardware fingerprint, model hashes, runtime versions, test conditions, medians and limitations. The benchmark is a local operational comparison, not a perceptual MOS/audio-quality evaluation.
+
+## Manifest-driven environment provisioner (Agent 0.29.0)
+
+The IAlocal runtime package is declared in `environment-manifest.json`. The manifest is versioned with the Agent and is the single source of truth for the Python modules and support files fetched by `install.sh`. The installer resolves the repository reference to an immutable commit, downloads the manifest and every declared file from that same commit, rejects path traversal/duplicate entries, parses and compiles the complete Python package, validates internal imports against the manifest, and only then activates it through the existing atomic release helper. A failed validation leaves the active release untouched.
+
+The local diagnostic endpoint is `GET /v1/environment/status`. It reports:
+
+- Linux distribution, architecture and detected package manager;
+- required Agent baseline checks (Python 3.10+, Python `venv`/`ensurepip`, Bash, curl and user systemd);
+- optional developer/native toolchains (Git, Node.js, C/C++, CMake, Make, Ninja and pkg-config);
+- Vulkan headers, loader, SPIR-V tools, Vulkan enumeration and physical GPU detection (software rasterizers do not count);
+- development language/source gates (Python, JavaScript modules, Bash, C/C++, HTML/CSS and JSON);
+- executor state for Ollama, ComfyUI, stable-diffusion.cpp, TTS and the isolated Hugging Face downloader.
+
+The diagnostic is read-only. It does not run a package manager, request root, create a runtime, clone an executor, install PyTorch, download weights or modify a driver. Suggested Arch/pacman, Debian/Ubuntu/apt and Fedora/dnf commands are returned as text with `manual_user_approval_required`; the web UI only displays and copies them.
+
+### Runtime provisioning boundaries
+
+| Component | Provisioning owner | Policy |
+|---|---|---|
+| IAlocal Agent modules and manifest | `agent/install.sh` | Download from a pinned commit; validate the complete staged package; atomic activation |
+| Ollama | Main installer / existing system service | Install official upstream installer only when the binary is absent; preserve existing services and weights |
+| Hugging Face Hub downloader | Main installer | Isolated virtual environment; downloader only, no model-code execution or inference stack |
+| ComfyUI and PyTorch | ComfyUI-specific runtime | Detect existing installation and Python/PyTorch; no automatic clone or ROCm/CUDA wheel choice |
+| stable-diffusion.cpp | Vulkan runtime manager | Pinned upstream source; user-triggered bounded build after toolchain and hardware checks |
+| Piper / Kokoro.cpp | Voice installation manager | Per-runtime isolated environment or pinned native build; only supported adapters are prepared |
+| Model weights/checkpoints | Catalog/download lifecycle | Explicit model selection, license and format checks; never downloaded as a side effect of toolchain diagnosis |
+
+A detected compiler, shared library or GPU is not proof that an executor can generate media. Each executor retains its own preparation, smoke tests and acceptance gate. For AMD hardware, Vulkan device enumeration and real inference on the target machine remain separate evidence from package presence.
+
+### Source and toolchain verification
+
+The CI matrix runs Python 3.10 and 3.12, compiles every Python source file under `agent/` and `tests/`, syntax-checks every `.js`, `.mjs` and `.cjs` file, runs `bash -n` on every shell script, parses repository JSON manifests, and compiles C11/C++17 smoke sources. HTML/CSS are validated through the pinned IA Roadmap V1 gate and Chromium V2 browser tests. Rust/Cargo is explicitly recorded as not used by the current IAlocal source tree; it is not installed as an artificial prerequisite.
+
+The manifest/package validator can be run locally:
+
+```bash
+python agent/environment_provisioner.py --summary
+python agent/environment_provisioner.py --json
+python agent/environment_provisioner.py --validate-package --package-dir agent --manifest agent/environment-manifest.json --agent-version 0.29.0
+```
+
+The first command reports the required baseline plus optional gaps. The second emits the structured report. The third validates the local Agent package without installing anything.
