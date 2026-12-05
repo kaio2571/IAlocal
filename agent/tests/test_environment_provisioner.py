@@ -13,7 +13,7 @@ import environment_provisioner as provisioner
 class EnvironmentManifestTests(unittest.TestCase):
     def test_checked_in_manifest_is_valid_and_covers_agent_runtime_imports(self):
         manifest = provisioner.load_manifest()
-        self.assertEqual(manifest["agent_version"], "0.29.0")
+        self.assertEqual(manifest["agent_version"], "0.29.1")
         self.assertIn("environment_provisioner.py", manifest["agent_python_modules"])
         report = provisioner.validate_package(Path(__file__).resolve().parents[1])
         self.assertTrue(report["valid"])
@@ -56,14 +56,14 @@ class EnvironmentManifestTests(unittest.TestCase):
             for filename in manifest["agent_support_files"]:
                 (root / filename).write_text("#!/usr/bin/env bash\n", encoding="utf-8")
             with self.assertRaisesRegex(provisioner.ManifestError, "agent_version_mismatch"):
-                provisioner.validate_package(root, expected_agent_version="0.29.0")
+                provisioner.validate_package(root, expected_agent_version="0.29.1")
 
     def test_package_validation_requires_every_manifest_module(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             manifest = provisioner.load_manifest()
             (root / provisioner.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
-            (root / "ialocal_agent.py").write_text('import dependency_manager\nVERSION = "0.29.0"\n', encoding="utf-8")
+            (root / "ialocal_agent.py").write_text('import dependency_manager\nVERSION = "0.29.1"\n', encoding="utf-8")
             (root / "environment_provisioner.py").write_text("# provisioner\n", encoding="utf-8")
             for filename in manifest["agent_python_modules"]:
                 if filename != "dependency_manager.py":
@@ -75,6 +75,23 @@ class EnvironmentManifestTests(unittest.TestCase):
 
 
 class ToolchainProbeTests(unittest.TestCase):
+    def test_command_exists_probe_detects_vulkaninfo_without_running_unsupported_flags(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bin_dir = Path(temporary) / "bin"
+            bin_dir.mkdir()
+            vulkaninfo = bin_dir / "vulkaninfo"
+            vulkaninfo.write_text("#!/bin/sh\nprintf 'vulkaninfo usage: --summary\\n'\n", encoding="utf-8")
+            vulkaninfo.chmod(0o755)
+            spec = {
+                "id": "vulkaninfo", "label": "Vulkaninfo", "group": "vulkan",
+                "probe": "command_exists", "commands": ["vulkaninfo"], "required": False,
+            }
+            with mock.patch.object(provisioner.subprocess, "run", side_effect=AssertionError("must not execute vulkaninfo")):
+                result = provisioner._probe_check(spec, environ={"PATH": str(bin_dir), "HOME": temporary})
+        self.assertEqual(result["state"], "ready")
+        self.assertTrue(result["command"].endswith("/vulkaninfo"))
+        self.assertIn("Executável localizado", result["detail"])
+
     def test_command_probe_detects_unsupported_node_version(self):
         with tempfile.TemporaryDirectory() as temporary:
             bin_dir = Path(temporary) / "bin"
