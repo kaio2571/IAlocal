@@ -101,7 +101,43 @@ def main() -> int:
             return
         calls.append({"method": method, "path": url.path})
         payload: Any
-        if method == "GET" and url.path == "/v1/catalog/status":
+        if method == "GET" and url.path == "/v1/environment/status":
+            payload = {
+                "schema_version": 1, "manifest_version": "1.0.0", "agent_version": "0.29.0",
+                "status": "ready", "scope": "local-read-only",
+                "platform": {"system": "Linux", "machine": "x86_64", "distribution": "Arch Linux", "package_manager": "arch"},
+                "summary": {"required_checks": 4, "required_ready": 4, "optional_checks": 14, "optional_ready": 10},
+                "groups": [
+                    {"id": "foundation", "label": "Base do Agent e instalação", "description": "Runtime obrigatório.", "state": "ready", "required": True,
+                     "checks": [{"id": "python3", "label": "Python 3", "state": "ready", "required": True, "version": "3.12.1", "detail": "/usr/bin/python3"},
+                                {"id": "bash", "label": "Bash", "state": "ready", "required": True, "version": "5.2", "detail": "/usr/bin/bash"}]},
+                    {"id": "development", "label": "Linguagens e toolchains", "description": "Ferramentas opcionais.", "state": "partial", "required": False,
+                     "checks": [{"id": "node", "label": "Node.js", "state": "ready", "required": False, "version": "22.1.0", "detail": "/usr/bin/node"},
+                                {"id": "cmake", "label": "CMake", "state": "missing", "required": False, "detail": "Não encontrado"}]},
+                    {"id": "vulkan", "label": "Vulkan e SPIR-V", "description": "Executor nativo opcional.", "state": "ready", "required": False,
+                     "checks": [{"id": "vulkan-gpu", "label": "GPU Vulkan física", "state": "ready", "required": False, "detail": "AMD Radeon RX 5700 XT"}]},
+                    {"id": "voice-native", "label": "Runtime de voz nativo", "description": "Kokoro.cpp.", "state": "partial", "required": False, "checks": []}
+                ],
+                "languages": [
+                    {"id": "python", "label": "Python", "kind": "tool", "state": "ready", "version": "3.12.1", "detail": "Runtime"},
+                    {"id": "javascript-browser", "label": "JavaScript (navegador)", "kind": "browser", "state": "provided_by_browser", "detail": "Executado pelo navegador"},
+                    {"id": "rust", "label": "Rust / Cargo", "kind": "not_in_project", "state": "not_in_project", "detail": "Não utilizado neste repositório."}
+                ],
+                "executors": [
+                    {"id": "ollama", "label": "Ollama", "state": "ready", "detail": "API local respondendo.", "managed_by": "main-installer"},
+                    {"id": "comfyui", "label": "ComfyUI", "state": "missing", "detail": "Instalação não encontrada.", "managed_by": "executor-specific"},
+                    {"id": "stable-diffusion.cpp", "label": "stable-diffusion.cpp · Vulkan", "state": "build_pending", "detail": "Build sob demanda.", "managed_by": "on-demand-build"}
+                ],
+                "install_recommendations": [
+                    {"group": "development", "label": "Linguagens e toolchains", "package_manager": "arch", "command": "sudo pacman -S --needed cmake", "execution": "manual_user_approval_required"}
+                ],
+                "limitations": [
+                    "Diagnóstico read-only: não instala pacotes nem baixa pesos.",
+                    "Rust/Cargo não é requisito do checkout atual."
+                ]
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/catalog/status":
             payload = {
                 "models": 1,
                 "sources": [{"name": "Hugging Face", "scan_complete": True}],
@@ -364,6 +400,21 @@ def main() -> int:
             page.route("https://cdn.jsdelivr.net/**", fulfill_external_assets)
             response = page.goto(f"{origin}/pages/setup.html", wait_until="domcontentloaded", timeout=30000)
             assert response and response.status == 200, "Setup page failed to load"
+            provisioner = page.locator("#environmentProvisionerPanel")
+            provisioner.wait_for(state="visible", timeout=15000)
+            page.wait_for_function(
+                "() => document.querySelectorAll('#environmentProvisionerGroups .environment-provisioner-group').length === 4",
+                timeout=15000,
+            )
+            assert "Base obrigatória: 4/4" in page.locator("#environmentProvisionerSummary").inner_text()
+            assert page.locator("#environmentProvisionerLanguages").get_by_text("Rust / Cargo", exact=True).count() == 1
+            assert page.locator("#environmentProvisionerExecutors").get_by_text("ComfyUI", exact=False).count() == 1
+            recommendation = page.locator("#environmentProvisionerRecommendations code.environment-provisioner-command")
+            assert recommendation.count() == 1 and recommendation.inner_text() == "sudo pacman -S --needed cmake"
+            assert page.locator("#environmentProvisionerRecommendations button").count() == 1
+            assert any(item["path"] == "/v1/environment/status" for item in calls), (
+                f"Setup must query the local environment provisioner endpoint: {calls}"
+            )
             page.wait_for_function(
                 "() => document.querySelector('#avatarPreviewStatus')?.textContent.includes('Aguardando arquivo MetaHuman V9.')",
                 timeout=15000,
