@@ -73,38 +73,23 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
             ai_root=spaced_root,
             environ={**self.environ, "IALOCAL_AI_ROOT": str(spaced_root)},
         )
-        manager.executor_root.mkdir(parents=True)
-        manager.source_dir.mkdir(parents=True)
-        manager.build_dir.mkdir(parents=True)
-        manager.marker_path.write_text(runtime.UPSTREAM_COMMIT + "\n", encoding="ascii")
-        manager._write_state("idle")
-        manager.service_dir.mkdir(parents=True)
-        manager.build_unit_path.write_text(
-            "\n".join([
-                runtime.BUILD_UNIT_MARKER,
-                "[Unit]",
-                "Description=Build stable-diffusion.cpp with Vulkan for IAlocal",
-                "After=default.target",
-                "",
-                "[Service]",
-                "Type=oneshot",
-                "TimeoutStartSec=infinity",
-                "WorkingDirectory=" + runtime._systemd_path(str(manager.executor_root)),
-                "ExecStart=/usr/bin/true",
-                "NoNewPrivileges=yes",
-                "PrivateTmp=yes",
-                "ProtectSystem=full",
-                "ProtectKernelTunables=yes",
-                "ProtectKernelModules=yes",
-                "RestrictSUIDSGID=yes",
-                "Nice=10",
-                "MemoryHigh=6G",
-                "MemoryMax=8G",
-                "TasksMax=256",
-                "",
-            ]),
-            encoding="utf-8",
-        )
+
+        def systemctl(*args, **kwargs):
+            if args[:2] == ("is-active", "--quiet"):
+                return subprocess.CompletedProcess(args, 3, "", "inactive")
+            return self.fake_systemctl(*args, **kwargs)
+
+        with mock.patch.object(manager, "build_prerequisites", return_value=self.discovery_prerequisites()), \
+             mock.patch.object(manager, "_systemd_available", return_value=True), \
+             mock.patch.object(manager, "_systemctl", side_effect=systemctl), \
+             mock.patch.object(manager, "status", return_value={"build_status": "queued", "build_active": True}):
+            manager.start_build()
+
+        unit = manager.build_unit_path.read_text(encoding="utf-8")
+        self.assertIn("WorkingDirectory=" + str(manager.executor_root), unit)
+        self.assertNotIn('WorkingDirectory="', unit)
+        self.assertIn('ReadWritePaths="' + str(manager.executor_root) + '"', unit)
+
         result = subprocess.run(
             ["systemd-analyze", "verify", str(manager.build_unit_path)],
             capture_output=True, text=True, check=False, timeout=10,
