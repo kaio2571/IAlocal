@@ -25,7 +25,7 @@ assert.ok(html.includes('accept=".txt,.md,.csv,.json,.docx,.xlsx'),
 assert.ok(app.includes('const allowed=new Set([".txt",".md",".csv",".json",".docx",".xlsx"'),
   "client-side validation must accept the same Office formats as the Agent");
 const codeDownloadStart = app.indexOf("function attachChatCodeDownloads(target){");
-const codeDownloadEnd = app.indexOf("\\n// Chat response renderer", codeDownloadStart);
+const codeDownloadEnd = app.indexOf("\n// Chat response renderer", codeDownloadStart);
 const codeDownloadSource = app.slice(codeDownloadStart, codeDownloadEnd);
 const wrapperInsert = codeDownloadSource.indexOf("parent.insertBefore(wrapper,pre)");
 const previewMove = codeDownloadSource.indexOf("preview.append(previewLabel,pre)");
@@ -34,20 +34,20 @@ assert.ok(codeDownloadStart >= 0 && codeDownloadEnd > codeDownloadStart,
   "the chat code-download decorator must remain discoverable");
 assert.ok(wrapperInsert >= 0 && wrapperInsert < previewMove && previewMove < wrapperAppend,
   "the wrapper must be inserted beside <pre> before <pre> moves under its preview; otherwise a DOM ancestor cycle occurs");
-assert.match(app, /function applyReducedTransparencyPreference\\(\\)/,
+assert.match(app, /function applyReducedTransparencyPreference\(\)/,
   "the optional transparency preference must be applied without an unsupported CSS media query");
-assert.match(app, /matchMedia\\("\\(prefers-reduced-transparency: reduce\\)"\\)/);
-assert.match(css, /:root\\.prefers-reduced-transparency\\{/);
-assert.match(avatarCss, /:root\\.prefers-reduced-transparency\\{/);
-assert.doesNotMatch(css, /@media\\s*\\(\\s*prefers-reduced-transparency/i);
-assert.doesNotMatch(avatarCss, /@media\\s*\\(\\s*prefers-reduced-transparency/i);
-assert.match(html, /rel="icon" type="image\\/svg\\+xml" href="\\.\\.\\/favicon\\.svg"/);
+assert.match(app, /matchMedia\("\(prefers-reduced-transparency: reduce\)"\)/);
+assert.match(css, /:root\.prefers-reduced-transparency\{/);
+assert.match(avatarCss, /:root\.prefers-reduced-transparency\{/);
+assert.doesNotMatch(css, /@media\s*\(\s*prefers-reduced-transparency/i);
+assert.doesNotMatch(avatarCss, /@media\s*\(\s*prefers-reduced-transparency/i);
+assert.match(html, /rel="icon" type="image\/svg\+xml" href="\.\.\/favicon\.svg"/);
 assert.match(favicon, /<svg[^>]+viewBox="0 0 64 64"/);
-assert.match(html, /app\\.css\\?v=chat-rendering-fix-0\\.2\\.0/);
-assert.match(html, /avatar-conversation\\.css\\?v=0\\.2\\.0/);
-assert.match(html, /chat-code-artifact-dom-fix-0\\.2\\.0/);
+assert.match(html, /app\.css\?v=chat-rendering-fix-0\.2\.0/);
+assert.match(html, /avatar-conversation\.css\?v=0\.2\.0/);
+assert.match(html, /chat-code-artifact-dom-fix-0\.2\.0/);
 
-assert.match(css, /\\.chat-composer-primary-tools/);
+assert.match(css, /\.chat-composer-primary-tools/);
 assert.match(css, /\.chat-composer-response-tools/);
 assert.match(css, /@media\(max-width:1150px\)/,
   "composer groups must stack cleanly when the sidebar reduces available width");
