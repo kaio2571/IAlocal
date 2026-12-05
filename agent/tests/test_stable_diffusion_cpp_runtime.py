@@ -54,6 +54,63 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.manager.build_dir.mkdir(parents=True, exist_ok=True)
         return devices
 
+    def test_systemd_path_keeps_spaces_without_quotes_and_escapes_specifiers(self):
+        path = "/mnt/AI Workspace/Models 100% Ready"
+        self.assertEqual(runtime._systemd_path(path), "/mnt/AI Workspace/Models 100%% Ready")
+        self.assertFalse(runtime._systemd_path(path).startswith('"'))
+        with self.assertRaisesRegex(ValueError, "sd_cpp_invalid_service_path"):
+            runtime._systemd_path("relative/path")
+        with self.assertRaisesRegex(ValueError, "sd_cpp_invalid_service_path"):
+            runtime._systemd_path("/mnt/AI/../escape")
+        with self.assertRaisesRegex(ValueError, "sd_cpp_invalid_service_path"):
+            runtime._systemd_path("/mnt/AI/bad\npath")
+
+    @unittest.skipUnless(__import__("shutil").which("systemd-analyze"), "systemd-analyze unavailable")
+    def test_generated_build_unit_passes_systemd_analyze_with_workspace_spaces(self):
+        spaced_root = self.home / "AI Workspace"
+        spaced_root.mkdir()
+        manager = runtime.StableDiffusionCppRuntimeManager(
+            ai_root=spaced_root,
+            environ={**self.environ, "IALOCAL_AI_ROOT": str(spaced_root)},
+        )
+        manager.executor_root.mkdir(parents=True)
+        manager.source_dir.mkdir(parents=True)
+        manager.build_dir.mkdir(parents=True)
+        manager.marker_path.write_text(runtime.UPSTREAM_COMMIT + "\n", encoding="ascii")
+        manager._write_state("idle")
+        manager.service_dir.mkdir(parents=True)
+        manager.build_unit_path.write_text(
+            "\n".join([
+                runtime.BUILD_UNIT_MARKER,
+                "[Unit]",
+                "Description=Build stable-diffusion.cpp with Vulkan for IAlocal",
+                "After=default.target",
+                "",
+                "[Service]",
+                "Type=oneshot",
+                "TimeoutStartSec=infinity",
+                "WorkingDirectory=" + runtime._systemd_path(str(manager.executor_root)),
+                "ExecStart=/usr/bin/true",
+                "NoNewPrivileges=yes",
+                "PrivateTmp=yes",
+                "ProtectSystem=full",
+                "ProtectKernelTunables=yes",
+                "ProtectKernelModules=yes",
+                "RestrictSUIDSGID=yes",
+                "Nice=10",
+                "MemoryHigh=6G",
+                "MemoryMax=8G",
+                "TasksMax=256",
+                "",
+            ]),
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            ["systemd-analyze", "verify", str(manager.build_unit_path)],
+            capture_output=True, text=True, check=False, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
     def test_systemd_quote_escapes_user_paths_and_rejects_controls(self):
         value = 'path with space/"value"%/model'
         quoted = runtime._systemd_quote(value)
@@ -334,6 +391,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("MemoryHigh=6G", content)
         self.assertIn("MemoryMax=8G", content)
         self.assertNotIn("ProtectControlGroups=yes", content)
+        self.assertIn("WorkingDirectory=" + str(self.manager.build_dir), content)
+        self.assertNotIn('WorkingDirectory="', content)
         self.assertNotIn("0.0.0.0", content)
 
     def test_start_rejects_software_only_vulkan_devices(self):
@@ -408,6 +467,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("MemoryHigh=6G", unit)
         self.assertIn("MemoryMax=8G", unit)
         self.assertNotIn("ProtectControlGroups=yes", unit)
+        self.assertIn("WorkingDirectory=" + str(self.manager.executor_root), unit)
+        self.assertNotIn('WorkingDirectory="', unit)
         self.assertIn(str(self.manager.state_path.parent), unit)
         self.assertIn(str(self.ai_root / "Logs"), unit)
         self.assertFalse(any(args[:1] == ("enable",) for args in commands))
