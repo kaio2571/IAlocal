@@ -2732,7 +2732,7 @@ function setupChat(){
 
   function environmentStateLabel(state){
     const labels={
-      ready:"Disponível",provided_by_browser:"Fornecido pelo navegador",
+      ready:"Disponível",validated_by_ci:"Validado pela CI",provided_by_browser:"Fornecido pelo navegador",
       not_in_project:"Não utilizado neste repositório",missing:"Ausente",
       unsupported_version:"Versão incompatível",timeout:"Tempo limite",
       error:"Falha na verificação",unknown:"Não verificado",
@@ -2745,7 +2745,7 @@ function setupChat(){
   }
 
   function environmentStateClass(state){
-    if(["ready","provided_by_browser","not_in_project","compiled"].includes(state))return "ok";
+    if(["ready","validated_by_ci","provided_by_browser","not_in_project","compiled"].includes(state))return "ok";
     if(["missing","unsupported_version","timeout","error","blocked","needs_repair","found_python_missing"].includes(state))return "warn";
     return "";
   }
