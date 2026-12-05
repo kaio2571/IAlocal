@@ -138,3 +138,9 @@ Não declarar suporte efetivo da RX 5700 XT, desempenho ou qualidade de imagem a
 - [Server API — commit af441531](https://github.com/leejet/stable-diffusion.cpp/blob/af441531e81534272184c2bc0a984f3b66fe563e/examples/server/api.md)
 - [Server CMake — commit af441531](https://github.com/leejet/stable-diffusion.cpp/blob/af441531e81534272184c2bc0a984f3b66fe563e/examples/server/CMakeLists.txt)
 - [Upstream LICENSE — MIT](https://github.com/leejet/stable-diffusion.cpp/blob/af441531e81534272184c2bc0a984f3b66fe563e/LICENSE)
+
+## Correção do controle de ciclo de vida — Agent 0.29.3
+
+As sete operações de controle do ComfyUI e do stable-diffusion.cpp possuem entradas explícitas na política de POST do Agent. A autorização é feita por correspondência exata de rota; endpoints desconhecidos, extensões por prefixo e caminhos adicionais continuam rejeitados. As verificações de Host, Origin e cabeçalho do cliente local permanecem obrigatórias.
+
+A regressão é coberta por testes unitários que verificam as sete rotas permitidas, a rejeição de caminhos não reconhecidos e a preservação dos padrões limitados de upload de anexos. Essa correção valida a autorização e o roteamento HTTP; não substitui o build upstream, o teste de inicialização nem a geração física na GPU.
