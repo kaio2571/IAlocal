@@ -152,7 +152,9 @@ class ToolchainProbeTests(unittest.TestCase):
             )
         self.assertEqual(report["status"], "ready")
         self.assertEqual(report["summary"]["required_checks"], report["summary"]["required_ready"])
-        self.assertTrue(any(item["state"] == "missing" for item in report["groups"] if item["id"] == "development"))
+        development = next(item for item in report["groups"] if item["id"] == "development")
+        self.assertEqual(development["state"], "partial")
+        self.assertTrue(any(item["state"] == "missing" for item in development["checks"]))
 
     def test_systemd_probe_redacts_session_environment_output(self):
         spec = {
