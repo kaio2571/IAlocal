@@ -31,7 +31,7 @@ assert.doesNotMatch(html, /id="chatAvatarToggle"/,
 assert.doesNotMatch(html, /ialocalAvatarDock/,
   "the old floating avatar dock must not be mounted in the Chat page");
 assert.match(html, /role="dialog" aria-modal="true"/);
-assert.match(html, /avatar-conversation\.css\?v=0\.1\.0/);
+assert.match(html, /avatar-conversation\.css\?v=0\.2\.0/);
 assert.match(html, /avatar-chat\.mjs\?v=0\.9\.0/);
 assert.ok(html.indexOf('id="avatarConversationMode"') > html.indexOf("</main></div></div>"),
   "immersive dialog must be outside the app shell so the shell can become inert");
@@ -79,7 +79,7 @@ assert.match(css, /#avatarConversationMessagesHost \.chat-messages/);
 assert.match(css, /#avatarConversationComposerHost \.chat-composer/);
 assert.match(css, /@media\(max-width:560px\)/);
 assert.match(css, /prefers-reduced-motion:reduce/);
-assert.match(css, /prefers-reduced-transparency:reduce/);
+assert.match(css, /:root\.prefers-reduced-transparency/);
 assert.doesNotMatch(css, /transition:\s*all\b/);
 
 console.log("Immersive facial chat mode contracts passed.");
