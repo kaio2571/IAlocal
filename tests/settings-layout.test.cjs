@@ -56,7 +56,7 @@ assert.match(html, /id="voiceModelSelect"/);
 assert.match(html, /id="voiceTestButton"/);
 assert.match(html, /Mostrar detalhes técnicos/);
 assert.match(html, /id="performanceSettings"/);
-assert.match(html, /settings-persistence-v0\.9\.0/);
+assert.match(html, /environment-provisioner-0\.1\.0/);
 assert.match(html, /id="personalizationSettings"/);
 assert.match(html, /id="maintenanceSettings"/);
 assert.match(html, /id="setupRuntimePanel"/);
