@@ -53,6 +53,25 @@ def _systemd_quote(value: str) -> str:
     return '"' + value.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _systemd_path(value: str | Path) -> str:
+    """Render a literal absolute path for path directives such as WorkingDirectory=.
+
+    systemd's path parser validates the value directly; unlike command/environment
+    fields, surrounding quotes are retained and make an absolute path look relative.
+    """
+    path = os.fspath(value)
+    candidate = Path(path)
+    if (
+        not path
+        or not candidate.is_absolute()
+        or ".." in candidate.parts
+        or any(ord(char) < 32 or ord(char) == 127 for char in path)
+    ):
+        raise ValueError("sd_cpp_invalid_absolute_path")
+    # systemd specifier expansion uses %% for a literal percent sign.
+    return path.replace("%", "%%")
+
+
 def _reject_symlink_components(path: Path, reason: str) -> None:
     candidate = Path(os.path.abspath(path))
     current = Path(candidate.anchor)
@@ -453,7 +472,7 @@ class StableDiffusionCppRuntimeManager:
             "",
             "[Service]",
             "Type=simple",
-            "WorkingDirectory=" + _systemd_quote(str(self.build_dir)),
+            "WorkingDirectory=" + _systemd_path(self.build_dir),
             "ExecStart=" + exec_start,
             "Restart=on-failure",
             "RestartSec=8",
@@ -661,7 +680,7 @@ class StableDiffusionCppRuntimeManager:
             "[Service]",
             "Type=oneshot",
             "TimeoutStartSec=infinity",
-            "WorkingDirectory=" + _systemd_quote(str(self.executor_root)),
+            "WorkingDirectory=" + _systemd_path(self.executor_root),
             "ExecStart=" + " ".join(_systemd_quote(value) for value in arguments),
             "Environment=HOME=" + _systemd_quote(str(self.home)),
             "Environment=IALOCAL_AI_ROOT=" + _systemd_quote(str(self.ai_root)),

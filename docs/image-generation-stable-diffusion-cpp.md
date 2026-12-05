@@ -92,6 +92,9 @@ O identificador de job do executor é prefixado com \`sdcpp_\` para não conflit
 
 ## Segurança e ciclo de vida
 
+As diretivas `WorkingDirectory=` das unidades `systemd --user` são gravadas como caminhos absolutos literais, sem aspas. O parser de caminhos do systemd valida diretamente esse valor; aplicar o helper de quoting usado em `ExecStart=` faz a aspa inicial ser interpretada como parte do caminho e resulta em `path is not absolute`. O helper de caminho valida absolutismo, rejeita componentes `..` e caracteres de controle, e duplica `%` para evitar expansão acidental de specifiers.
+
+
 O build não exige delegação do controlador `cpu` no `systemd --user`: compila com um único job e usa `Nice=10` para reduzir a prioridade. Isso evita que uma configuração opcional de delegação de CPU impeça o início do serviço. Os limites `MemoryHigh`/`MemoryMax` permanecem ativos no cgroup de usuário.
 
 As unidades `ialocal-sd-cpp.service` e `ialocal-sd-cpp-build.service` são unidades `systemd --user`. Por isso, não configuram `ProtectControlGroups=`, diretiva não suportada por gerenciadores por usuário. As demais restrições e limites de recursos são mantidos; falhas ao enfileirar o build preservam o diagnóstico de `systemctl` no estado local e no Estúdio.
