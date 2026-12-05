@@ -402,7 +402,9 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertTrue(self.manager._unit_owned(self.manager.build_unit_path, runtime.BUILD_UNIT_MARKER))
         unit = self.manager.build_unit_path.read_text(encoding="utf-8")
         self.assertIn("TimeoutStartSec=infinity", unit)
-        self.assertIn("CPUQuota=200%", unit)
+        self.assertIn("Nice=10", unit)
+        self.assertNotIn("CPUWeight=", unit)
+        self.assertNotIn("CPUQuota=", unit)
         self.assertIn("MemoryHigh=6G", unit)
         self.assertIn("MemoryMax=8G", unit)
         self.assertNotIn("ProtectControlGroups=yes", unit)
@@ -412,7 +414,7 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn(("--no-block", "start", runtime.BUILD_UNIT_NAME), commands)
 
     def test_start_build_persists_systemd_failure_diagnostic(self):
-        diagnostic = "Failed to start unit: ProtectControlGroups= is not supported for user services"
+        diagnostic = "Failed to start unit: Permission denied while configuring delegated cgroup resources"
         commands = []
 
         def systemctl(*args, **kwargs):
