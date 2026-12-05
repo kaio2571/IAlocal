@@ -8,6 +8,7 @@ const root = path.join(__dirname, "..");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const setup = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const installer = fs.readFileSync(path.join(root, "agent", "install.sh"), "utf8");
+const manifest = JSON.parse(fs.readFileSync(path.join(root, "agent", "environment-manifest.json"), "utf8"));
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 
 assert.match(app, /LOCAL_SETTINGS_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/settings\/preferences"/);
@@ -41,7 +42,12 @@ assert.match(agent, /gpu_power_percent/,
   "the Agent must store the requested GPU power target in preferences.json");
 assert.match(agent, /local_gpu_power_configuration\(\)/,
   "the Agent must reconcile the saved target against the live driver on read");
-assert.match(installer, /settings_store\.py/);
+assert.ok(manifest.agent_python_modules.includes("settings_store.py"),
+  "the environment manifest must declare the PC settings store module");
+assert.match(installer, /environment-manifest\.json/,
+  "the installer must use the pinned manifest instead of a separate module list");
+assert.match(installer, /< "\$MODULE_LIST"/,
+  "the installer must fetch each Python module declared by the manifest");
 assert.match(installer, /Agents\/ialocal-agent\/config/);
 assert.match(installer, /chmod 0700 "\$AGENT_ROOT\/config"/);
 assert.match(agent, /\/v1\/settings\/preferences/);

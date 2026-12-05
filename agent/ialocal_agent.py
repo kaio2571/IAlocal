@@ -53,8 +53,9 @@ import image_generation
 import image_model_bridge
 import comfyui_runtime
 import stable_diffusion_cpp_runtime
+import environment_provisioner
 
-VERSION = "0.28.0"
+VERSION = "0.29.0"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -2836,6 +2837,15 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, collect_hardware_snapshot())
             except Exception as exc:
                 self._json(500, {"error": "hardware_snapshot_failed", "message": type(exc).__name__})
+        elif route == "/v1/environment/status":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, environment_provisioner.inspect_environment(ai_root, agent_version=VERSION))
+            except environment_provisioner.ManifestError as exc:
+                self._json(503, {"error": "environment_manifest_invalid", "reason": str(exc)[:160]})
+            except Exception as exc:
+                logging.getLogger("ialocal.environment").exception("GET /v1/environment/status failed")
+                self._json(503, {"error": "environment_diagnostic_failed", "message": type(exc).__name__})
         elif route == "/v1/images/runtime":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()

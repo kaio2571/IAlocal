@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=settings-persistence-v0.9.0">
+<title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=environment-provisioner-0.1.0">
 <link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.6.1">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 </head><body data-page="setup">
@@ -206,6 +206,39 @@
       </div>
     </section>
   </div>
+  <section class="panel settings-card environment-provisioner-card" id="environmentProvisionerPanel" aria-labelledby="environmentProvisionerTitle">
+    <div class="settings-card-heading">
+      <div>
+        <span class="settings-card-index">PROVISIONAMENTO E VERIFICAÇÃO</span>
+        <h3 id="environmentProvisionerTitle">Ambiente completo do IAlocal</h3>
+      </div>
+      <div class="environment-provisioner-heading-actions">
+        <span id="environmentProvisionerStatus" class="status">Aguardando diagnóstico</span>
+        <button id="environmentProvisionerRefresh" class="settings-icon-button" type="button" aria-label="Atualizar diagnóstico de linguagens e ferramentas" title="Atualizar diagnóstico de linguagens e ferramentas"><span data-lucide="refresh-cw" aria-hidden="true"></span></button>
+      </div>
+    </div>
+    <p class="panel-description">Inventário read-only de linguagens, toolchains, bibliotecas e executores. O diagnóstico não instala pacotes nem baixa frameworks ou pesos.</p>
+    <div id="environmentProvisionerSummary" class="environment-provisioner-summary" role="status" aria-live="polite">Consultando o manifesto versionado e as ferramentas deste computador…</div>
+    <div id="environmentProvisionerGroups" class="environment-provisioner-groups" aria-live="polite"></div>
+    <details class="environment-provisioner-details">
+      <summary>Linguagens e runtimes de desenvolvimento</summary>
+      <div id="environmentProvisionerLanguages" class="environment-provisioner-list"></div>
+    </details>
+    <details class="environment-provisioner-details">
+      <summary>Executores e ambientes isolados</summary>
+      <div id="environmentProvisionerExecutors" class="environment-provisioner-list"></div>
+    </details>
+    <details id="environmentProvisionerRecommendationsDetails" class="environment-provisioner-details">
+      <summary>Pacotes sugeridos para esta distribuição</summary>
+      <div id="environmentProvisionerRecommendations" class="environment-provisioner-list"></div>
+      <p class="setup-note">Os comandos são sugestões para revisão e execução manual. O navegador e o Agent não executam sudo, apt, pacman ou dnf automaticamente.</p>
+    </details>
+    <details class="environment-provisioner-details">
+      <summary>Escopo e limitações do diagnóstico</summary>
+      <ul id="environmentProvisionerLimitations" class="environment-provisioner-limitations"><li>Aguardando diagnóstico local.</li></ul>
+    </details>
+  </section>
+
 </section>
 
 
@@ -277,6 +310,6 @@
 </section>
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=chat-message-layout-0.2.0&rev=image-generation-0.1.0" defer></script>
+<script src="../assets/app.js?v=chat-message-layout-0.2.0&rev=environment-provisioner-0.1.0" defer></script>
 <script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.6.0"></script>
 </body></html>
