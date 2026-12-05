@@ -255,6 +255,12 @@ class ToolchainProbeTests(unittest.TestCase):
                 bus.close()
         self.assertEqual(result, {})
 
+    def test_systemd_user_bus_environment_rejects_relative_runtime_dir(self):
+        self.assertEqual(
+            provisioner._systemd_user_bus_environment({"XDG_RUNTIME_DIR": "relative/runtime"}),
+            {},
+        )
+
     def test_systemd_probe_redacts_session_environment_output(self):
         spec = {
             "id": "systemd-user", "label": "systemd do usuário", "group": "foundation",
