@@ -26,6 +26,52 @@ class ImageModelBridgeTests(unittest.TestCase):
             "repo_id": "example/" + model_id, "path": str(path), "license": "test"
         }), encoding="utf-8")
 
+    def test_discovers_single_root_checkpoint_with_nested_component_weights(self):
+        model = self.downloads / "stable-diffusion-1-5"
+        model.mkdir()
+        checkpoint = model / "v1-5-pruned-emaonly.safetensors"
+        checkpoint.write_bytes(b"root checkpoint")
+
+        for relative, payload in (
+            ("text_encoder/model.safetensors", b"text encoder"),
+            ("text_encoder/model.fp16.safetensors", b"text encoder fp16"),
+            ("safety_checker/model.safetensors", b"safety checker"),
+            ("safety_checker/model.fp16.safetensors", b"safety checker fp16"),
+        ):
+            component = model / relative
+            component.parent.mkdir(parents=True, exist_ok=True)
+            component.write_bytes(payload)
+
+        self.receipt("stable-diffusion-1-5", model)
+        bridge = image_model_bridge.ImageModelBridge(self.root)
+        item = bridge.list_models()["models"][0]
+
+        self.assertEqual(item["format"], "checkpoints")
+        self.assertTrue(item["supported"])
+        bridge.activate("stable-diffusion-1-5")
+        link = (
+            self.root / "Models" / "ComfyUI" / "checkpoints"
+            / "stable-diffusion-1-5.safetensors"
+        )
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.resolve(), checkpoint.resolve())
+
+    def test_multiple_root_checkpoints_remain_ambiguous(self):
+        model = self.downloads / "ambiguous"
+        model.mkdir()
+        (model / "model-a.safetensors").write_bytes(b"a")
+        (model / "model-b.ckpt").write_bytes(b"b")
+        (model / "text_encoder").mkdir()
+        (model / "text_encoder" / "model.safetensors").write_bytes(b"nested")
+        self.receipt("ambiguous", model)
+
+        bridge = image_model_bridge.ImageModelBridge(self.root)
+        item = bridge.list_models()["models"][0]
+        self.assertEqual(item["format"], "unsupported")
+        self.assertFalse(item["supported"])
+        with self.assertRaisesRegex(ValueError, "image_model_format_not_supported"):
+            bridge.activate("ambiguous")
+
     def test_discovers_diffusers_and_activates_without_copying(self):
         model = self.downloads / "sdxl-base"
         model.mkdir()
