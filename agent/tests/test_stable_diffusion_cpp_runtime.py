@@ -54,6 +54,20 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.manager.build_dir.mkdir(parents=True, exist_ok=True)
         return devices
 
+    def test_systemd_path_emits_unquoted_absolute_path_and_rejects_invalid_values(self):
+        self.assertEqual(
+            runtime._systemd_path("/mnt/AILocal/AI/Executors/stable-diffusion.cpp"),
+            "/mnt/AILocal/AI/Executors/stable-diffusion.cpp",
+        )
+        self.assertEqual(
+            runtime._systemd_path("/mnt/AI Workspace/100% Models"),
+            "/mnt/AI Workspace/100%% Models",
+        )
+        with self.assertRaisesRegex(ValueError, "sd_cpp_invalid_absolute_path"):
+            runtime._systemd_path("relative/path")
+        with self.assertRaisesRegex(ValueError, "sd_cpp_invalid_absolute_path"):
+            runtime._systemd_path("/tmp/bad\npath")
+
     def test_systemd_quote_escapes_user_paths_and_rejects_controls(self):
         value = 'path with space/"value"%/model'
         quoted = runtime._systemd_quote(value)
@@ -333,6 +347,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("--max-vram", content)
         self.assertIn("MemoryHigh=6G", content)
         self.assertIn("MemoryMax=8G", content)
+        self.assertIn("WorkingDirectory=" + str(self.manager.build_dir), content)
+        self.assertNotIn('WorkingDirectory="' + str(self.manager.build_dir) + '"', content)
         self.assertNotIn("ProtectControlGroups=yes", content)
         self.assertNotIn("0.0.0.0", content)
 
@@ -402,6 +418,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertTrue(self.manager._unit_owned(self.manager.build_unit_path, runtime.BUILD_UNIT_MARKER))
         unit = self.manager.build_unit_path.read_text(encoding="utf-8")
         self.assertIn("TimeoutStartSec=infinity", unit)
+        self.assertIn("WorkingDirectory=" + str(self.manager.executor_root), unit)
+        self.assertNotIn('WorkingDirectory="' + str(self.manager.executor_root) + '"', unit)
         self.assertIn("Nice=10", unit)
         self.assertNotIn("CPUWeight=", unit)
         self.assertNotIn("CPUQuota=", unit)
