@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.29.4 oferece suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains, incluindo inventário hierárquico de discos, partições e pontos de montagem.
+Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.29.5 oferece suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains, incluindo inventário hierárquico de discos, partições e pontos de montagem.
 
 
 ### Análise integral de anexos e orçamento de contexto
@@ -65,7 +65,7 @@ A criação do serviço do usuário e a instalação do agente não exigem root.
 
 Depois abra a página **Configuração** do site para conferir os serviços. O navegador pode solicitar permissão de acesso à rede local/loopback.
 
-Na versão 0.29.4, a página **Configuração → Ambiente** consulta o Environment Provisioner. Ele lê o manifesto versionado, verifica linguagens/toolchains e mostra recomendações de pacotes para a distribuição local. O diagnóstico é read-only: não executa comandos de pacote, não instala PyTorch/ComfyUI, não altera drivers e não baixa pesos. Consulte [docs/environment-provisioning.md](../docs/environment-provisioning.md) para os perfis e critérios de aceitação.
+Na versão 0.29.5, a página **Configuração → Ambiente** consulta o Environment Provisioner. Ele lê o manifesto versionado, verifica linguagens/toolchains e mostra recomendações de pacotes para a distribuição local. O diagnóstico é read-only: não executa comandos de pacote, não instala PyTorch/ComfyUI, não altera drivers e não baixa pesos. Consulte [docs/environment-provisioning.md](../docs/environment-provisioning.md) para os perfis e critérios de aceitação.
 
 ## Catálogo universal de modelos
 
