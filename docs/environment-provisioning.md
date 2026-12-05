@@ -92,3 +92,7 @@ A presença de compiladores, bibliotecas e uma GPU enumerada não prova que um e
 A geração real com checkpoint e a medição de VRAM, RAM, temperatura, energia e tempo no hardware de destino permanecem validação física separada dos testes simulados do CI.
 
 **Licença:** o código do IAlocal permanece GPL-3.0; licenças de executores, bibliotecas, pesos, checkpoints, datasets e modelos devem ser verificadas individualmente.
+
+### Diagnóstico do systemd do usuário
+
+A verificação de `systemctl --user show-environment` é executada dentro do serviço do Agent. O provisionador preserva o isolamento dos subprocessos e injeta as variáveis `XDG_RUNTIME_DIR` e `DBUS_SESSION_BUS_ADDRESS` somente neste probe, reconstruindo o caminho padrão do barramento após verificar que o diretório pertence ao UID atual, tem permissões privadas e contém um socket Unix `bus` não simbólico pertencente ao mesmo usuário. Endereços D-Bus herdados não são confiados. A saída de `show-environment` continua redigida para não revelar variáveis de sessão. A ausência do socket continua sendo falha obrigatória, pois o Agent utiliza o gerenciador systemd do usuário para suas unidades e executores transitórios.
