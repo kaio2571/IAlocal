@@ -26,7 +26,7 @@ jobs:
       - name: Validate all Bash entrypoints
         run: find . -path './.git' -prune -o -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
       - name: Validate all JavaScript, modules and test sources
-        run: find assets tests -type f \\( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \\) -print0 | xargs -0 -r -n1 node --check
+        run: find assets tests -type f \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \) -print0 | xargs -0 -r -n1 node --check
       - name: Validate every repository JSON manifest
         run: |
           python - <<'PY'
