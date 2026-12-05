@@ -39,9 +39,8 @@
 
     // Short visual noun phrases are valid prompts too ("imagem de um cachorro").
     // Require an explicit visual medium plus a subject; a bare subject is ambiguous.
-    const medium = /^(?:(?:uma?|the|a|an)\s+)?(?:imagem|imagens|foto|fotos|fotografia|fotografias|ilustracao|ilustracoes|desenho|desenhos|figura|figuras|arte|artes|wallpaper|papel de parede|poster|posters|image|images|picture|pictures|photo|photos|illustration|illustrations|artwork|drawing)\b/;
     const directSubject = /^(?:(?:quero|queria|gostaria de|preciso de|me mostre|mostre|show me|i want)\s+)?(?:(?:uma?|the|a|an)\s+)?(?:imagem|imagens|foto|fotos|fotografia|fotografias|ilustracao|ilustracoes|desenho|desenhos|figura|figuras|arte|artes|wallpaper|papel de parede|poster|posters|image|images|picture|pictures|photo|photos|illustration|illustrations|artwork|drawing)\s*(?:(?:de|do|da|dos|das|sobre|com|of|about|with)\s+|[:—-]\s*)\S/;
-    if (!medium.test(text) || !directSubject.test(text)) return false;
+    if (!directSubject.test(text)) return false;
 
     // Do not reinterpret a clear statement about an existing picture as generation.
     if (/\b(?:ficou|esta|estava|parece|foi|era|recebi|baixei|enviei|apareceu|sumiu)\b/.test(text)) return false;
