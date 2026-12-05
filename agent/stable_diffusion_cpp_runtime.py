@@ -468,7 +468,6 @@ class StableDiffusionCppRuntimeManager:
             "ProtectSystem=full",
             "ProtectKernelTunables=yes",
             "ProtectKernelModules=yes",
-            "ProtectControlGroups=yes",
             "RestrictSUIDSGID=yes",
             "UMask=0077",
             "MemoryHigh=" + RUNTIME_MEMORY_HIGH,
@@ -590,6 +589,8 @@ class StableDiffusionCppRuntimeManager:
             "build_result": build_result,
             "build_status": state.get("status", "not_installed"),
             "build_error": state.get("error", ""),
+            "build_diagnostic": state.get("diagnostic", ""),
+            "build_exit_code": state.get("systemctl_returncode"),
             "build_log": Path(str(state.get("log_file", ""))).name if state.get("log_file") else "",
             "binary_ready": binary_ready,
             "vulkan_devices": devices,
@@ -605,6 +606,21 @@ class StableDiffusionCppRuntimeManager:
             "reason": reason,
             "version": state.get("version", ""),
         }
+
+    @staticmethod
+    def _systemctl_failure_detail(result: subprocess.CompletedProcess[str]) -> str:
+        """Retain a bounded, single-line systemctl diagnostic for local UI/state."""
+        parts = [
+            str(value).strip()
+            for value in (getattr(result, "stderr", ""), getattr(result, "stdout", ""))
+            if isinstance(value, str) and value.strip()
+        ]
+        detail = " ".join(parts)
+        detail = re.sub(r"[\\x00-\\x1f\\x7f]+", " ", detail)
+        detail = re.sub(r"\\s+", " ", detail).strip()
+        if not detail:
+            return "systemctl retornou código " + str(result.returncode)
+        return detail[:220]
 
     def start_build(self) -> dict[str, Any]:
         prerequisites = self.build_prerequisites()
@@ -654,7 +670,6 @@ class StableDiffusionCppRuntimeManager:
             "ProtectSystem=full",
             "ProtectKernelTunables=yes",
             "ProtectKernelModules=yes",
-            "ProtectControlGroups=yes",
             "RestrictSUIDSGID=yes",
             "CPUWeight=20",
             "CPUQuota=200%",
@@ -681,8 +696,12 @@ class StableDiffusionCppRuntimeManager:
         self._write_state("queued", log_file=str(log_path), message="Build enfileirado no systemd do usuário")
         start = self._systemctl("--no-block", "start", BUILD_UNIT_NAME, timeout=8.0)
         if start.returncode != 0:
-            self._write_state("failed", log_file=str(log_path), error="sd_cpp_build_start_failed")
-            raise RuntimeError("sd_cpp_build_start_failed")
+            diagnostic = self._systemctl_failure_detail(start)
+            self._write_state(
+                "failed", log_file=str(log_path), error="sd_cpp_build_start_failed",
+                diagnostic=diagnostic, systemctl_returncode=start.returncode,
+            )
+            raise RuntimeError("sd_cpp_build_start_failed: " + diagnostic)
         return self.status()
 
     def build_worker(self) -> int:
