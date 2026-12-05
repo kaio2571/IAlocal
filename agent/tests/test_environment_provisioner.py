@@ -32,6 +32,18 @@ class EnvironmentManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(provisioner.ManifestError, "modules_duplicate"):
             provisioner.validate_manifest(invalid)
 
+    def test_manifest_rejects_unhashable_entries_and_unsafe_package_names(self):
+        manifest = provisioner.load_manifest()
+        invalid = dict(manifest)
+        invalid["agent_python_modules"] = list(manifest["agent_python_modules"]) + [{}]
+        with self.assertRaisesRegex(provisioner.ManifestError, "modules_invalid"):
+            provisioner.validate_manifest(invalid)
+
+        invalid = json.loads(json.dumps(manifest))
+        invalid["package_sets"]["arch"]["packages"]["development"] = ["cmake; touch /tmp/unsafe"]
+        with self.assertRaisesRegex(provisioner.ManifestError, "package_name_invalid"):
+            provisioner.validate_manifest(invalid)
+
     def test_package_validation_rejects_agent_and_manifest_version_drift(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -90,6 +102,18 @@ class ToolchainProbeTests(unittest.TestCase):
         self.assertEqual(result["state"], "missing")
         self.assertFalse(result["required"])
 
+    def test_pkg_config_module_probe_does_not_spawn_package_installation(self):
+        spec = {
+            "id": "vulkan-pkg-config", "label": "pkg-config Vulkan", "group": "vulkan",
+            "probe": "pkg_config_module", "module": "vulkan", "required": False,
+        }
+        with mock.patch.object(provisioner, "_command_result", return_value={
+            "state": "ready", "command": "/usr/bin/pkg-config", "version": "1.8.1", "detail": ""
+        }) as command:
+            result = provisioner._probe_check(spec, environ={})
+        self.assertEqual(result["state"], "ready")
+        command.assert_called_once()
+
     def test_vulkan_gpu_probe_rejects_software_and_accepts_physical_gpu(self):
         spec = {
             "id": "vulkan-gpu", "label": "GPU Vulkan", "group": "vulkan",
@@ -102,7 +126,7 @@ class ToolchainProbeTests(unittest.TestCase):
         }
         with mock.patch.object(provisioner, "_command_result", return_value=software):
             result = provisioner._probe_check(spec, environ={})
-        self.assertEqual(result["state"], "error")
+        self.assertEqual(result["state"], "missing")
         self.assertEqual(result["devices"], [])
 
         physical = {
@@ -129,6 +153,23 @@ class ToolchainProbeTests(unittest.TestCase):
         self.assertEqual(report["status"], "ready")
         self.assertEqual(report["summary"]["required_checks"], report["summary"]["required_ready"])
         self.assertTrue(any(item["state"] == "missing" for item in report["groups"] if item["id"] == "development"))
+
+    def test_systemd_probe_redacts_session_environment_output(self):
+        spec = {
+            "id": "systemd-user", "label": "systemd do usuário", "group": "foundation",
+            "probe": "command", "commands": ["systemctl"], "args": ["--user", "show-environment"],
+            "required": True, "redact_output": True,
+            "success_detail": "Gerenciador systemd do usuário respondeu.",
+            "error_detail": "Gerenciador systemd do usuário não respondeu.",
+        }
+        with mock.patch.object(provisioner, "_command_result", return_value={
+            "state": "ready", "command": "/usr/bin/systemctl", "version": "",
+            "detail": "AWS_SECRET_ACCESS_KEY=do-not-leak",
+        }):
+            result = provisioner._probe_check(spec, environ={})
+        self.assertEqual(result["state"], "ready")
+        self.assertNotIn("do-not-leak", result["detail"])
+        self.assertEqual(result["detail"], "Gerenciador systemd do usuário respondeu.")
 
     def test_recommendations_are_manual_and_use_detected_package_manager(self):
         manifest = provisioner.load_manifest()
