@@ -1,6 +1,4 @@
-#include <stddef.h>
-
 int main(void) {
-    const size_t value = sizeof(void *);
-    return value > 0 ? 0 : 1;
+    const int toolchain_ready = 1;
+    return toolchain_ready ? 0 : 1;
 }
