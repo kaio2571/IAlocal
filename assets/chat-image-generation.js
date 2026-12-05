@@ -120,6 +120,15 @@
     return selected ? Object.assign({}, selected) : null;
   }
 
+  function canShowStableDiffusionCppStart(runtime = {}) {
+    const state = runtime && typeof runtime === "object" ? runtime : {};
+    if (state.available === true) {
+      return state.can_enable_autostart === true ||
+        (state.managed === true && state.service_active === true && state.autostart_enabled === false);
+    }
+    return state.can_start === true;
+  }
+
   function normalizeImageReference(image) {
     if (!image || typeof image !== "object") return null;
     const filename = image.filename;
@@ -138,6 +147,7 @@
 
   return {
     normalizeText, isGenerationRequest, safeCheckpointName, buildAvailableModels,
-    buildStableDiffusionCppModels, resolveModelSelection, normalizeImageReference, isSupportedImageMime
+    buildStableDiffusionCppModels, resolveModelSelection, canShowStableDiffusionCppStart,
+    normalizeImageReference, isSupportedImageMime
   };
 });
