@@ -12,6 +12,7 @@ const cssSource = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 const pageSource = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
 const setupSource = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const installerSource = fs.readFileSync(path.join(root, "agent", "install.sh"), "utf8");
+const environmentManifest = JSON.parse(fs.readFileSync(path.join(root, "agent", "environment-manifest.json"), "utf8"));
 const releaseHelperSource = fs.readFileSync(path.join(root, "agent", "install_release.py"), "utf8");
 const organizationSource = fs.readFileSync(path.join(root, "agent", "model_organization.py"), "utf8");
 const agentVersion = agentSource.match(/^VERSION = "([^"]+)"$/m)?.[1];
@@ -22,10 +23,16 @@ assert.equal(installerVersion, agentVersion, "installer and agent versions must 
 assert.ok(installerSource.includes('IALOCAL_AI_ROOT'));
 assert.ok(installerSource.includes('Executors/Ollama/models'));
 assert.ok(installerSource.includes('Providers'));
-for (const module of ["adaptive_token_manager.py", "image_generation.py", "image_model_bridge.py"]) {
-  assert.ok(installerSource.includes(module), "installer must stage imported module: " + module);
+for (const module of ["adaptive_token_manager.py", "image_generation.py", "image_model_bridge.py", "model_organization.py", "settings_store.py"]) {
+  assert.ok(environmentManifest.agent_python_modules.includes(module),
+    "environment manifest must declare imported module: " + module);
 }
-assert.ok(installerSource.includes('model_organization.py'));
+assert.ok(installerSource.includes("environment-manifest.json"),
+  "installer must download the manifest from the same pinned source revision");
+assert.ok(installerSource.includes('done < "$MODULE_LIST"'),
+  "installer must stage every module declared by the manifest");
+assert.ok(installerSource.includes("--validate-package"),
+  "installer must validate the complete staged package before atomic activation");
 assert.ok(installerSource.includes('--seed-ollama'));
 assert.ok(agentSource.includes('import model_organization'));
 assert.ok(agentSource.includes('model_organization.register_model(ai_root, model, weights_root)'));
