@@ -125,7 +125,9 @@ def validate_manifest(data: Any) -> None:
     languages = data.get("languages")
     if not isinstance(groups, list) or not isinstance(checks, list) or not isinstance(languages, list):
         raise ManifestError("environment_manifest_catalog_invalid")
-    group_ids = {item.get("id") for item in groups if isinstance(item, dict)}
+    if any(not isinstance(item, dict) or not isinstance(item.get("id"), str) for item in groups):
+        raise ManifestError("environment_manifest_groups_invalid")
+    group_ids = {item["id"] for item in groups}
     if len(group_ids) != len(groups) or not group_ids:
         raise ManifestError("environment_manifest_groups_invalid")
     check_ids: set[str] = set()
@@ -144,11 +146,31 @@ def validate_manifest(data: Any) -> None:
         if not isinstance(commands, list) or any(not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_.+-]+", x) for x in commands):
             raise ManifestError("environment_manifest_commands_invalid")
 
+    language_ids: set[str] = set()
     for item in languages:
-        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or item.get("kind") not in {"tool", "browser", "not_in_project"}:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or item.get("kind") not in {"tool", "browser", "format", "not_in_project"}:
             raise ManifestError("environment_manifest_language_invalid")
+        if item["id"] in language_ids:
+            raise ManifestError("environment_manifest_language_duplicate")
+        language_ids.add(item["id"])
         if item.get("kind") == "tool" and item.get("check_id") not in check_ids:
             raise ManifestError("environment_manifest_language_check_missing")
+
+    package_sets = data.get("package_sets", {})
+    package_name = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+_.-]{0,99}$")
+    if not isinstance(package_sets, dict):
+        raise ManifestError("environment_manifest_package_sets_invalid")
+    for distro, package_set in package_sets.items():
+        if not isinstance(distro, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", distro) or not isinstance(package_set, dict):
+            raise ManifestError("environment_manifest_package_set_invalid")
+        packages_by_group = package_set.get("packages", {})
+        if not isinstance(packages_by_group, dict):
+            raise ManifestError("environment_manifest_package_groups_invalid")
+        for group_id, packages in packages_by_group.items():
+            if group_id not in group_ids or not isinstance(packages, list):
+                raise ManifestError("environment_manifest_package_group_reference_invalid")
+            if any(not isinstance(name, str) or not package_name.fullmatch(name) for name in packages):
+                raise ManifestError("environment_manifest_package_name_invalid")
 
 
 def _command_result(
@@ -278,7 +300,7 @@ def _probe_check(
                     if name not in devices:
                         devices.append(name)
         result.update({
-            "state": "ready" if devices else ("missing" if command["state"] == "missing" else "error"),
+            "state": "ready" if devices else ("missing" if command["state"] in {"missing", "ready"} else "error"),
             "command": command.get("command", ""),
             "version": "",
             "detail": ", ".join(devices[:4]) if devices else (
@@ -339,8 +361,9 @@ def _executor_status(ai_root: Path, environ: dict[str, str]) -> list[dict[str, A
     online = False
     if ollama:
         request = urllib.request.Request("http://127.0.0.1:11434/api/tags", headers={"Accept": "application/json"})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
-            with urllib.request.urlopen(request, timeout=1.0) as response:
+            with opener.open(request, timeout=1.0) as response:
                 online = response.status == 200
         except (urllib.error.URLError, TimeoutError, OSError):
             online = False
@@ -470,7 +493,11 @@ def inspect_environment(
             check = check_by_id[language["check_id"]]
             state, detail, version = check["state"], check["detail"], check.get("version", "")
         elif kind == "browser":
-            state, detail, version = "provided_by_browser", "Executado pelo navegador; não é instalado pelo Agent.", ""
+            state = "validated_by_ci" if language.get("validation") else "provided_by_browser"
+            detail = language.get("validation") or "Executado pelo navegador; não é instalado pelo Agent."
+            version = ""
+        elif kind == "format":
+            state, detail, version = "validated_by_ci", language.get("validation", "Validado pelos testes de manifesto e parser."), ""
         else:
             state, detail, version = "not_in_project", language.get("reason", "Não requerido pelo baseline atual."), ""
         language_states.append({
