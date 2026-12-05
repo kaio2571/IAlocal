@@ -1,0 +1,634 @@
+#!/usr/bin/env python3
+"""Read-only environment discovery and package validation for IAlocal.
+
+The provisioner never installs packages, downloads executors, runs shell strings,
+or mutates the host. Installation remains an explicit, separately authorized step.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import ctypes.util
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+MANIFEST_NAME = "environment-manifest.json"
+SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
+SAFE_MODULE_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.py$")
+SAFE_SUPPORT_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sh|json|toml|yaml|yml)$")
+VERSION_RE = re.compile(r"[0-9]+(?:\.[0-9]+){1,3}")
+
+
+class ManifestError(ValueError):
+    """Raised when the versioned environment manifest is invalid."""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _version_tuple(value: str | None) -> tuple[int, ...] | None:
+    if not value:
+        return None
+    match = VERSION_RE.search(str(value))
+    if not match:
+        return None
+    return tuple(int(part) for part in match.group(0).split("."))
+
+
+def _version_at_least(actual: str | None, minimum: str | None) -> bool:
+    if not minimum:
+        return True
+    left = _version_tuple(actual)
+    right = _version_tuple(minimum)
+    if left is None or right is None:
+        return False
+    width = max(len(left), len(right))
+    return left + (0,) * (width - len(left)) >= right + (0,) * (width - len(right))
+
+
+def _read_os_release(path: Path = Path("/etc/os-release")) -> dict[str, str]:
+    values: dict[str, str] = {}
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if "=" not in line or line.startswith("#"):
+                continue
+            key, value = line.split("=", 1)
+            value = value.strip().strip('"').strip("'")
+            if re.fullmatch(r"[A-Z0-9_]+", key):
+                values[key] = value
+    except OSError:
+        pass
+    return values
+
+
+def _package_manager(os_release: dict[str, str]) -> str | None:
+    ids = {os_release.get("ID", "").lower()}
+    ids.update(part.lower() for part in os_release.get("ID_LIKE", "").split())
+    if ids.intersection({"arch", "manjaro", "endeavouros", "artix"}):
+        return "arch"
+    if ids.intersection({"debian", "ubuntu", "linuxmint", "pop", "elementary"}):
+        return "debian"
+    if ids.intersection({"fedora", "rhel", "centos", "rocky", "almalinux"}):
+        return "fedora"
+    return None
+
+
+def load_manifest(path: str | Path | None = None) -> dict[str, Any]:
+    manifest_path = Path(path) if path else Path(__file__).with_name(MANIFEST_NAME)
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ManifestError("environment_manifest_unavailable") from exc
+    validate_manifest(data)
+    return data
+
+
+def validate_manifest(data: Any) -> None:
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        raise ManifestError("environment_manifest_schema_unsupported")
+    if not isinstance(data.get("manifest_version"), str) or not data["manifest_version"]:
+        raise ManifestError("environment_manifest_version_missing")
+    if not isinstance(data.get("agent_version"), str) or not re.fullmatch(r"\d+\.\d+\.\d+", data["agent_version"]):
+        raise ManifestError("environment_manifest_agent_version_invalid")
+
+    modules = data.get("agent_python_modules")
+    if not isinstance(modules, list) or not modules:
+        raise ManifestError("environment_manifest_modules_invalid")
+    if len(modules) != len(set(modules)):
+        raise ManifestError("environment_manifest_modules_duplicate")
+    if "environment_provisioner.py" not in modules:
+        raise ManifestError("environment_provisioner_missing_from_manifest")
+    if any(not isinstance(item, str) or not SAFE_MODULE_RE.fullmatch(item) for item in modules):
+        raise ManifestError("environment_manifest_module_path_invalid")
+
+    support_files = data.get("agent_support_files", [])
+    if not isinstance(support_files, list) or len(support_files) != len(set(support_files)):
+        raise ManifestError("environment_manifest_support_files_invalid")
+    if any(not isinstance(item, str) or not SAFE_SUPPORT_RE.fullmatch(item) for item in support_files):
+        raise ManifestError("environment_manifest_support_path_invalid")
+
+    groups = data.get("groups")
+    checks = data.get("checks")
+    languages = data.get("languages")
+    if not isinstance(groups, list) or not isinstance(checks, list) or not isinstance(languages, list):
+        raise ManifestError("environment_manifest_catalog_invalid")
+    group_ids = {item.get("id") for item in groups if isinstance(item, dict)}
+    if len(group_ids) != len(groups) or not group_ids:
+        raise ManifestError("environment_manifest_groups_invalid")
+    check_ids: set[str] = set()
+    for item in checks:
+        if not isinstance(item, dict):
+            raise ManifestError("environment_manifest_check_invalid")
+        check_id = item.get("id")
+        if not isinstance(check_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", check_id):
+            raise ManifestError("environment_manifest_check_id_invalid")
+        if check_id in check_ids or item.get("group") not in group_ids:
+            raise ManifestError("environment_manifest_check_reference_invalid")
+        check_ids.add(check_id)
+        if item.get("probe") not in {"command", "file_any", "shared_library", "vulkan_gpu", "pkg_config_header"}:
+            raise ManifestError("environment_manifest_probe_unsupported")
+        commands = item.get("commands", [])
+        if not isinstance(commands, list) or any(not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_.+-]+", x) for x in commands):
+            raise ManifestError("environment_manifest_commands_invalid")
+
+    for item in languages:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or item.get("kind") not in {"tool", "browser", "not_in_project"}:
+            raise ManifestError("environment_manifest_language_invalid")
+        if item.get("kind") == "tool" and item.get("check_id") not in check_ids:
+            raise ManifestError("environment_manifest_language_check_missing")
+
+
+def _command_result(
+    commands: list[str],
+    args: list[str] | None = None,
+    *,
+    timeout: float = 3.0,
+    environ: dict[str, str] | None = None,
+    output_limit: int = 4096,
+) -> dict[str, Any]:
+    env = dict(os.environ if environ is None else environ)
+    path = env.get("PATH", os.defpath)
+    executable = next((shutil.which(name, path=path) for name in commands if shutil.which(name, path=path)), None)
+    if not executable:
+        return {"state": "missing", "command": "", "version": "", "detail": "Nenhum executável encontrado: " + ", ".join(commands)}
+    safe_env = {"PATH": path, "LC_ALL": "C", "LANG": "C", "HOME": env.get("HOME", str(Path.home()))}
+    try:
+        result = subprocess.run(
+            [executable, *(args or [])],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+            env=safe_env,
+        )
+    except subprocess.TimeoutExpired:
+        return {"state": "timeout", "command": executable, "version": "", "detail": "Verificação excedeu o limite de tempo."}
+    except OSError as exc:
+        return {"state": "error", "command": executable, "version": "", "detail": type(exc).__name__}
+
+    combined = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
+    detail = combined[:output_limit]
+    return {
+        "state": "ready" if result.returncode == 0 else "error",
+        "command": executable,
+        "version": _extract_version(combined),
+        "detail": detail or ("Comando terminou sem saída." if result.returncode == 0 else "Comando retornou erro."),
+        "exit_code": int(result.returncode),
+    }
+
+
+def _extract_version(value: str, pattern: str | None = None) -> str:
+    try:
+        match = re.search(pattern, value, re.I) if pattern else VERSION_RE.search(value)
+    except re.error:
+        return ""
+    return match.group(1) if pattern and match and match.lastindex else (match.group(0) if match else "")
+
+
+def _probe_check(
+    spec: dict[str, Any],
+    *,
+    environ: dict[str, str] | None = None,
+    output_limit: int = 65536,
+) -> dict[str, Any]:
+    probe = spec["probe"]
+    result: dict[str, Any] = {
+        "id": spec["id"],
+        "label": spec.get("label", spec["id"]),
+        "group": spec["group"],
+        "required": bool(spec.get("required")),
+        "reason": spec.get("reason", ""),
+        "state": "unknown",
+        "version": "",
+        "detail": "",
+        "command": "",
+    }
+    if probe == "command":
+        command = _command_result(
+            spec.get("commands", []),
+            spec.get("args", []),
+            timeout=float(spec.get("timeout_seconds", 3)),
+            environ=environ,
+        )
+        result.update(command)
+        if command["state"] == "ready" and spec.get("min_version"):
+            if not _version_at_least(command.get("version"), spec["min_version"]):
+                result["state"] = "unsupported_version"
+                result["detail"] = (
+                    "Versão detectada " + (command.get("version") or "desconhecida")
+                    + "; mínimo exigido " + spec["min_version"] + "."
+                )
+        return result
+
+    if probe == "file_any":
+        found = next((path for path in spec.get("paths", []) if Path(path).is_file()), "")
+        result["state"] = "ready" if found else "missing"
+        result["detail"] = found or ("Nenhum arquivo encontrado: " + ", ".join(spec.get("paths", [])))
+        return result
+
+    if probe == "shared_library":
+        found = next((name for name in spec.get("libraries", []) if ctypes.util.find_library(name)), "")
+        result["state"] = "ready" if found else "missing"
+        result["detail"] = "Biblioteca resolvida: " + found if found else "Biblioteca compartilhada não localizada."
+        return result
+
+    if probe == "pkg_config_header":
+        pkg = _command_result(["pkg-config", "pkgconf"], ["--exists", spec["module"]], timeout=3, environ=environ)
+        header = next((path for path in spec.get("headers", []) if Path(path).is_file()), "")
+        ready = pkg["state"] == "ready" and bool(header)
+        result["state"] = "ready" if ready else "missing"
+        result["command"] = pkg.get("command", "")
+        result["detail"] = (
+            "pkg-config e header encontrados: " + header if ready
+            else "Necessário pkg-config --exists " + spec["module"] + " e um header em: " + ", ".join(spec.get("headers", []))
+        )
+        return result
+
+    if probe == "vulkan_gpu":
+        command = _command_result(
+            [spec.get("command", "vulkaninfo")],
+            spec.get("args", ["--summary"]),
+            timeout=float(spec.get("timeout_seconds", 8)),
+            environ=environ,
+            output_limit=output_limit,
+        )
+        output = command.get("detail", "")
+        devices = []
+        if command["state"] == "ready":
+            for line in output.splitlines():
+                match = re.search(r"\bdeviceName\s*=\s*(.+?)\s*$", line, re.I)
+                if match and not SOFTWARE_VULKAN_RE.search(match.group(1)):
+                    name = match.group(1).strip()[:240]
+                    if name not in devices:
+                        devices.append(name)
+        result.update({
+            "state": "ready" if devices else ("missing" if command["state"] == "missing" else "error"),
+            "command": command.get("command", ""),
+            "version": "",
+            "detail": ", ".join(devices[:4]) if devices else (
+                "Nenhuma GPU Vulkan física enumerada; llvmpipe/lavapipe/SwiftShader não contam."
+                if command["state"] == "ready" else command.get("detail", "")
+            ),
+            "devices": devices,
+        })
+        return result
+
+    result["state"] = "unknown"
+    result["detail"] = "Tipo de verificação não suportado."
+    return result
+
+
+def _detect_comfyui(ai_root: Path, home: Path, environ: dict[str, str]) -> dict[str, Any]:
+    candidates = []
+    configured = environ.get("IALOCAL_COMFYUI_ROOT")
+    if configured and Path(configured).is_absolute():
+        candidates.append(Path(configured).expanduser())
+    data_home = Path(environ.get("XDG_DATA_HOME") or (home / ".local" / "share")).expanduser()
+    candidates.extend([
+        ai_root / "Executors" / "ComfyUI",
+        ai_root / "Executors" / "ComfyUI" / "ComfyUI",
+        ai_root / "ComfyUI",
+        home / "ComfyUI",
+        home / "comfyui",
+        data_home / "ComfyUI",
+        Path("/opt/ComfyUI"),
+    ])
+    root = next((candidate.resolve() for candidate in candidates if (candidate / "main.py").is_file()), None)
+    if root is None:
+        return {"id": "comfyui", "label": "ComfyUI", "state": "missing", "detail": "Instalação não encontrada nos caminhos reconhecidos.", "managed_by": "executor-specific"}
+    python_candidates = [
+        root / ".venv" / "bin" / "python",
+        root / "venv" / "bin" / "python",
+        root / "python_env" / "bin" / "python",
+        root / "python" / "bin" / "python",
+        ai_root / "Environments" / "ComfyUI" / "bin" / "python",
+    ]
+    python_path = next((path for path in python_candidates if path.is_file() and os.access(path, os.X_OK)), None)
+    if python_path is None:
+        found = shutil.which("python3", path=environ.get("PATH", os.defpath))
+        python_path = Path(found) if found else None
+    return {
+        "id": "comfyui",
+        "label": "ComfyUI",
+        "state": "found_needs_validation" if python_path else "found_python_missing",
+        "detail": "Checkout encontrado. PyTorch, backend GPU e flags CLI são validados pelo diagnóstico específico do ComfyUI.",
+        "managed_by": "executor-specific",
+        "python_found": bool(python_path),
+    }
+
+
+def _executor_status(ai_root: Path, environ: dict[str, str]) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    ollama = shutil.which("ollama", path=environ.get("PATH", os.defpath))
+    online = False
+    if ollama:
+        request = urllib.request.Request("http://127.0.0.1:11434/api/tags", headers={"Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=1.0) as response:
+                online = response.status == 200
+        except (urllib.error.URLError, TimeoutError, OSError):
+            online = False
+    results.append({
+        "id": "ollama", "label": "Ollama",
+        "state": "ready" if online else ("installed_offline" if ollama else "missing"),
+        "detail": "API local respondendo em loopback." if online else ("Binário instalado; API local offline." if ollama else "Binário não encontrado."),
+        "managed_by": "main-installer",
+    })
+
+    home = Path(environ.get("HOME") or str(Path.home())).expanduser()
+    results.append(_detect_comfyui(ai_root, home, environ))
+
+    sd_binary = ai_root / "Executors" / "stable-diffusion.cpp" / "source" / "build" / "bin" / "sd-server"
+    sd_exists = sd_binary.is_file() and os.access(sd_binary, os.X_OK)
+    results.append({
+        "id": "stable-diffusion.cpp", "label": "stable-diffusion.cpp · Vulkan",
+        "state": "compiled" if sd_exists else "build_pending",
+        "detail": "sd-server compilado. A enumeração da GPU e a inferência devem ser confirmadas pelo painel Vulkan." if sd_exists else "Executável ainda não compilado; o Estúdio verifica os pré-requisitos e oferece build sob demanda.",
+        "managed_by": "on-demand-build",
+    })
+
+    active_path = ai_root / "Executors" / "TTS" / "active.json"
+    active = {}
+    try:
+        if active_path.is_file() and not active_path.is_symlink():
+            active = json.loads(active_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        active = {}
+    runtime_path = Path(str(active.get("runtime_path") or "")) if active.get("runtime_path") else None
+    tts_ready = bool(runtime_path and runtime_path.exists() and active.get("model_path") and Path(active["model_path"]).is_file())
+    results.append({
+        "id": "tts", "label": "Runtime de voz",
+        "state": "ready" if tts_ready else "not_prepared",
+        "detail": ("Runtime ativo: " + str(active.get("engine") or active.get("model_id") or "voz local")) if tts_ready else "Nenhum runtime de voz ativo; preparação é feita pelo adaptador elegível na Loja.",
+        "managed_by": "voice-install-manager",
+    })
+
+    downloader = ai_root / "Environments" / "MediaDownloader" / "bin" / "python"
+    if downloader.is_file() and os.access(downloader, os.X_OK):
+        probe = _command_result([str(downloader)], ["-c", "import huggingface_hub; print(huggingface_hub.__version__)"], timeout=4, environ=environ)
+        state = "ready" if probe["state"] == "ready" else "needs_repair"
+        detail = "huggingface_hub " + (probe.get("detail", "").splitlines()[0] if probe["state"] == "ready" else "não importável")
+    else:
+        state, detail = "missing", "Ambiente virtual MediaDownloader não encontrado."
+    results.append({"id": "huggingface-downloader", "label": "Hugging Face downloader", "state": state, "detail": detail, "managed_by": "main-installer"})
+    return results
+
+
+def _recommendations(
+    manifest: dict[str, Any],
+    group_states: dict[str, str],
+    distro: dict[str, str],
+) -> list[dict[str, Any]]:
+    manager = _package_manager(distro)
+    if not manager:
+        return []
+    package_set = manifest.get("package_sets", {}).get(manager, {})
+    packages_by_group = package_set.get("packages", {})
+    recommendations = []
+    for group_id, packages in packages_by_group.items():
+        if group_states.get(group_id) == "ready" or not packages:
+            continue
+        if manager == "arch":
+            command = "sudo pacman -S --needed " + " ".join(packages)
+        elif manager == "debian":
+            command = "sudo apt-get install " + " ".join(packages)
+        else:
+            command = "sudo dnf install " + " ".join(packages)
+        recommendations.append({
+            "group": group_id,
+            "label": next((item.get("label") for item in manifest["groups"] if item["id"] == group_id), group_id),
+            "package_manager": manager,
+            "packages": packages,
+            "command": command,
+            "execution": "manual_user_approval_required",
+        })
+    return recommendations
+
+
+def inspect_environment(
+    ai_root: str | Path | None = None,
+    *,
+    environ: dict[str, str] | None = None,
+    manifest_path: str | Path | None = None,
+    agent_version: str | None = None,
+    include_executors: bool = True,
+) -> dict[str, Any]:
+    env = dict(os.environ if environ is None else environ)
+    manifest = load_manifest(manifest_path)
+    expected_version = agent_version or manifest["agent_version"]
+    version_match = expected_version == manifest["agent_version"]
+    checks = [_probe_check(spec, environ=env) for spec in manifest["checks"]]
+    group_map = {item["id"]: item for item in manifest["groups"]}
+    grouped: dict[str, list[dict[str, Any]]] = {key: [] for key in group_map}
+    for check in checks:
+        grouped[check["group"]].append(check)
+
+    group_states: dict[str, str] = {}
+    groups = []
+    for group_id, spec in group_map.items():
+        items = grouped[group_id]
+        required = [item for item in items if item["required"]]
+        group_state = "ready" if items and all(item["state"] == "ready" for item in items) else (
+            "ready" if not items else "partial"
+        )
+        if required and any(item["state"] != "ready" for item in required):
+            group_state = "blocked"
+        group_states[group_id] = group_state
+        groups.append({
+            "id": group_id,
+            "label": spec["label"],
+            "description": spec.get("description", ""),
+            "required": bool(spec.get("required")),
+            "state": group_state,
+            "checks": items,
+        })
+
+    required_checks = [item for item in checks if item["required"]]
+    required_ready = bool(required_checks) and all(item["state"] == "ready" for item in required_checks)
+    package_manager_data = _read_os_release()
+    language_states = []
+    check_by_id = {item["id"]: item for item in checks}
+    for language in manifest["languages"]:
+        kind = language["kind"]
+        if kind == "tool":
+            check = check_by_id[language["check_id"]]
+            state, detail, version = check["state"], check["detail"], check.get("version", "")
+        elif kind == "browser":
+            state, detail, version = "provided_by_browser", "Executado pelo navegador; não é instalado pelo Agent.", ""
+        else:
+            state, detail, version = "not_in_project", language.get("reason", "Não requerido pelo baseline atual."), ""
+        language_states.append({
+            **language,
+            "state": state,
+            "detail": detail,
+            "version": version,
+        })
+
+    root = Path(ai_root or env.get("IALOCAL_AI_ROOT") or (Path(env.get("HOME") or str(Path.home())) / ".local" / "share" / "ialocal" / "AI")).expanduser()
+    executors = _executor_status(root, env) if include_executors else []
+    return {
+        "schema_version": 1,
+        "manifest_version": manifest["manifest_version"],
+        "agent_version": expected_version,
+        "manifest_agent_version_match": version_match,
+        "generated_at": _utc_now(),
+        "platform": {
+            "system": platform.system(),
+            "machine": platform.machine(),
+            "distribution": package_manager_data.get("PRETTY_NAME") or package_manager_data.get("ID") or "unknown",
+            "distribution_id": package_manager_data.get("ID", ""),
+            "package_manager": _package_manager(package_manager_data),
+        },
+        "scope": "local-read-only",
+        "status": "ready" if required_ready and version_match else "incomplete",
+        "summary": {
+            "required_checks": len(required_checks),
+            "required_ready": sum(1 for item in required_checks if item["state"] == "ready"),
+            "optional_checks": len(checks) - len(required_checks),
+            "optional_ready": sum(1 for item in checks if not item["required"] and item["state"] == "ready"),
+            "group_count": len(groups),
+        },
+        "languages": language_states,
+        "groups": groups,
+        "install_recommendations": _recommendations(manifest, group_states, package_manager_data),
+        "executors": executors,
+        "limitations": [
+            "Diagnóstico read-only: não instala pacotes, não baixa PyTorch/ComfyUI, não compila executores e não baixa pesos.",
+            "Versões e presença de comandos não provam compatibilidade funcional; use os gates específicos de cada executor.",
+            "JavaScript do produto é executado no navegador; Node.js é ferramenta de desenvolvimento/teste, não requisito de runtime da página.",
+            "Rust/Cargo não é requisito do checkout atual porque não existem fontes Rust neste repositório.",
+        ],
+    }
+
+
+def validate_package(
+    package_dir: str | Path,
+    *,
+    manifest_path: str | Path | None = None,
+    expected_agent_version: str | None = None,
+) -> dict[str, Any]:
+    root = Path(package_dir).resolve(strict=True)
+    manifest = load_manifest(manifest_path or (root / MANIFEST_NAME))
+    if expected_agent_version and manifest["agent_version"] != expected_agent_version:
+        raise ManifestError("environment_manifest_agent_version_mismatch")
+
+    agent_file = root / "ialocal_agent.py"
+    provisioner_file = root / "environment_provisioner.py"
+    if not agent_file.is_file() or agent_file.is_symlink() or not provisioner_file.is_file() or provisioner_file.is_symlink():
+        raise ManifestError("environment_package_entrypoint_missing")
+
+    try:
+        source = agent_file.read_text(encoding="utf-8")
+        ast.parse(source, filename=str(agent_file))
+    except (OSError, UnicodeError, SyntaxError) as exc:
+        raise ManifestError("environment_package_agent_invalid") from exc
+    match = re.search(r'^VERSION\s*=\s*"([^"]+)"\s*$', source, re.M)
+    if not match or match.group(1) != manifest["agent_version"]:
+        raise ManifestError("environment_package_agent_version_mismatch")
+
+    imported_modules: set[str] = set()
+    tree = ast.parse(source)
+    stdlib = getattr(sys, "stdlib_module_names", set())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported_modules.update(alias.name.split(".", 1)[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported_modules.add(node.module.split(".", 1)[0])
+    internal = imported_modules - set(stdlib)
+    declared = {Path(item).stem for item in manifest["agent_python_modules"]}
+    missing_declarations = sorted(internal - declared)
+    if missing_declarations:
+        raise ManifestError("environment_manifest_missing_imports:" + ",".join(missing_declarations))
+
+    checked = []
+    for filename in manifest["agent_python_modules"]:
+        path = root / filename
+        if path.parent != root or not path.is_file() or path.is_symlink():
+            raise ManifestError("environment_package_module_missing:" + filename)
+        try:
+            content = path.read_text(encoding="utf-8")
+            compile(content, str(path), "exec", dont_inherit=True)
+        except (OSError, UnicodeError, SyntaxError) as exc:
+            raise ManifestError("environment_package_module_invalid:" + filename) from exc
+        checked.append(filename)
+
+    support = []
+    for filename in manifest.get("agent_support_files", []):
+        path = root / filename
+        if path.parent != root or not path.is_file() or path.is_symlink():
+            raise ManifestError("environment_package_support_file_missing:" + filename)
+        support.append(filename)
+
+    return {
+        "valid": True,
+        "agent_version": manifest["agent_version"],
+        "manifest_version": manifest["manifest_version"],
+        "python_modules_checked": len(checked) + 1,
+        "support_files_checked": len(support),
+        "files": ["ialocal_agent.py", *checked, *support],
+        "scope": "package-content-and-python-syntax",
+        "limitations": ["A validação do pacote não instala nem executa os executores de IA."],
+    }
+
+
+def _print_summary(report: dict[str, Any]) -> None:
+    summary = report["summary"]
+    print("IAlocal Environment Provisioner " + report["manifest_version"])
+    print("Status: " + report["status"].upper())
+    print("Obrigatórios: {}/{}".format(summary["required_ready"], summary["required_checks"]))
+    for group in report["groups"]:
+        print("- {}: {}".format(group["label"], group["state"]))
+    for item in report["install_recommendations"]:
+        print("  Sugestão (execução manual): " + item["command"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Inspeção read-only do ambiente IAlocal.")
+    parser.add_argument("--manifest", default=None)
+    parser.add_argument("--ai-root", default=None)
+    parser.add_argument("--agent-version", default=None)
+    parser.add_argument("--json", action="store_true", help="Emite o relatório JSON completo.")
+    parser.add_argument("--summary", action="store_true", help="Emite somente o resumo.")
+    parser.add_argument("--validate-package", action="store_true")
+    parser.add_argument("--package-dir", default=".")
+    args = parser.parse_args(argv)
+    try:
+        if args.validate_package:
+            result = validate_package(
+                args.package_dir,
+                manifest_path=args.manifest,
+                expected_agent_version=args.agent_version,
+            )
+        else:
+            result = inspect_environment(
+                args.ai_root,
+                manifest_path=args.manifest,
+                agent_version=args.agent_version,
+            )
+    except ManifestError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    if args.json or args.validate_package:
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    else:
+        _print_summary(result)
+    return 0 if result.get("valid", result.get("status") == "ready") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
