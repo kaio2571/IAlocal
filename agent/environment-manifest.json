@@ -202,7 +202,7 @@
         "--version"
       ],
       "version_regex": "curl\\s+([0-9]+(?:\\.[0-9]+){1,2})",
-      "min_version": "7.0",
+      "min_version": "7.20.0",
       "required": true,
       "reason": "Download HTTPS do instalador e dos módulos fixados."
     },
