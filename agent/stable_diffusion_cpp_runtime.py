@@ -616,8 +616,8 @@ class StableDiffusionCppRuntimeManager:
             if isinstance(value, str) and value.strip()
         ]
         detail = " ".join(parts)
-        detail = re.sub(r"[\\x00-\\x1f\\x7f]+", " ", detail)
-        detail = re.sub(r"\\s+", " ", detail).strip()
+        detail = "".join(char if char.isprintable() else " " for char in detail)
+        detail = " ".join(detail.split())
         if not detail:
             return "systemctl retornou código " + str(result.returncode)
         return detail[:220]
