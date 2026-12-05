@@ -53,6 +53,24 @@ def _systemd_quote(value: str) -> str:
     return '"' + value.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _systemd_path(value: str) -> str:
+    """Serialize a filesystem path for systemd's raw path parser.
+
+    Path-valued directives such as WorkingDirectory= do not unquote their
+    value before absolute-path validation. Keep spaces as literal path bytes,
+    reject invalid path forms, and escape only systemd specifier introducers.
+    """
+    if (
+        not isinstance(value, str)
+        or not value
+        or not os.path.isabs(value)
+        or any(part == ".." for part in Path(value).parts)
+        or any(ord(char) < 32 or ord(char) == 127 for char in value)
+    ):
+        raise ValueError("sd_cpp_invalid_service_path")
+    return value.replace("%", "%%")
+
+
 def _reject_symlink_components(path: Path, reason: str) -> None:
     candidate = Path(os.path.abspath(path))
     current = Path(candidate.anchor)
@@ -453,7 +471,7 @@ class StableDiffusionCppRuntimeManager:
             "",
             "[Service]",
             "Type=simple",
-            "WorkingDirectory=" + _systemd_quote(str(self.build_dir)),
+            "WorkingDirectory=" + _systemd_path(str(self.build_dir)),
             "ExecStart=" + exec_start,
             "Restart=on-failure",
             "RestartSec=8",
@@ -661,7 +679,7 @@ class StableDiffusionCppRuntimeManager:
             "[Service]",
             "Type=oneshot",
             "TimeoutStartSec=infinity",
-            "WorkingDirectory=" + _systemd_quote(str(self.executor_root)),
+            "WorkingDirectory=" + _systemd_path(str(self.executor_root)),
             "ExecStart=" + " ".join(_systemd_quote(value) for value in arguments),
             "Environment=HOME=" + _systemd_quote(str(self.home)),
             "Environment=IALOCAL_AI_ROOT=" + _systemd_quote(str(self.ai_root)),

@@ -54,6 +54,48 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.manager.build_dir.mkdir(parents=True, exist_ok=True)
         return devices
 
+    def test_systemd_path_keeps_spaces_without_quotes_and_escapes_specifiers(self):
+        path = "/mnt/AI Workspace/Models 100% Ready"
+        self.assertEqual(runtime._systemd_path(path), "/mnt/AI Workspace/Models 100%% Ready")
+        self.assertFalse(runtime._systemd_path(path).startswith('"'))
+        with self.assertRaisesRegex(ValueError, "sd_cpp_invalid_service_path"):
+            runtime._systemd_path("relative/path")
+        with self.assertRaisesRegex(ValueError, "sd_cpp_invalid_service_path"):
+            runtime._systemd_path("/mnt/AI/../escape")
+        with self.assertRaisesRegex(ValueError, "sd_cpp_invalid_service_path"):
+            runtime._systemd_path("/mnt/AI/bad\npath")
+
+    @unittest.skipUnless(__import__("shutil").which("systemd-analyze"), "systemd-analyze unavailable")
+    def test_generated_build_unit_passes_systemd_analyze_with_workspace_spaces(self):
+        spaced_root = self.home / "AI Workspace"
+        spaced_root.mkdir()
+        manager = runtime.StableDiffusionCppRuntimeManager(
+            ai_root=spaced_root,
+            environ={**self.environ, "IALOCAL_AI_ROOT": str(spaced_root)},
+        )
+
+        def systemctl(*args, **kwargs):
+            if args[:2] == ("is-active", "--quiet"):
+                return subprocess.CompletedProcess(args, 3, "", "inactive")
+            return self.fake_systemctl(*args, **kwargs)
+
+        with mock.patch.object(manager, "build_prerequisites", return_value=self.discovery_prerequisites()), \
+             mock.patch.object(manager, "_systemd_available", return_value=True), \
+             mock.patch.object(manager, "_systemctl", side_effect=systemctl), \
+             mock.patch.object(manager, "status", return_value={"build_status": "queued", "build_active": True}):
+            manager.start_build()
+
+        unit = manager.build_unit_path.read_text(encoding="utf-8")
+        self.assertIn("WorkingDirectory=" + str(manager.executor_root), unit)
+        self.assertNotIn('WorkingDirectory="', unit)
+        self.assertIn('ReadWritePaths="' + str(manager.executor_root) + '"', unit)
+
+        result = subprocess.run(
+            ["systemd-analyze", "verify", str(manager.build_unit_path)],
+            capture_output=True, text=True, check=False, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
     def test_systemd_quote_escapes_user_paths_and_rejects_controls(self):
         value = 'path with space/"value"%/model'
         quoted = runtime._systemd_quote(value)
@@ -334,6 +376,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("MemoryHigh=6G", content)
         self.assertIn("MemoryMax=8G", content)
         self.assertNotIn("ProtectControlGroups=yes", content)
+        self.assertIn("WorkingDirectory=" + str(self.manager.build_dir), content)
+        self.assertNotIn('WorkingDirectory="', content)
         self.assertNotIn("0.0.0.0", content)
 
     def test_start_rejects_software_only_vulkan_devices(self):
@@ -408,6 +452,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("MemoryHigh=6G", unit)
         self.assertIn("MemoryMax=8G", unit)
         self.assertNotIn("ProtectControlGroups=yes", unit)
+        self.assertIn("WorkingDirectory=" + str(self.manager.executor_root), unit)
+        self.assertNotIn('WorkingDirectory="', unit)
         self.assertIn(str(self.manager.state_path.parent), unit)
         self.assertIn(str(self.ai_root / "Logs"), unit)
         self.assertFalse(any(args[:1] == ("enable",) for args in commands))
