@@ -249,6 +249,13 @@ def _probe_check(
             environ=environ,
         )
         result.update(command)
+        if spec.get("redact_output"):
+            result["detail"] = (
+                spec.get("success_detail", "Comando executado com sucesso.")
+                if command["state"] == "ready"
+                else spec.get("error_detail", "A verificação do comando falhou.")
+            )
+            result["version"] = ""
         if command["state"] == "ready" and spec.get("min_version"):
             if not _version_at_least(command.get("version"), spec["min_version"]):
                 result["state"] = "unsupported_version"
