@@ -92,6 +92,23 @@ class ToolchainProbeTests(unittest.TestCase):
         self.assertEqual(result["state"], "unsupported_version")
         self.assertEqual(result["version"], "16.19.0")
 
+    def test_curl_probe_rejects_versions_without_proto_support(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bin_dir = Path(temporary) / "bin"
+            bin_dir.mkdir()
+            curl = bin_dir / "curl"
+            curl.write_text("#!/bin/sh\\nprintf 'curl 7.19.0\\\\n'\\n", encoding="utf-8")
+            curl.chmod(0o755)
+            spec = {
+                "id": "curl", "label": "curl", "group": "foundation",
+                "probe": "command", "commands": ["curl"], "args": ["--version"],
+                "version_regex": r"curl\\s+([0-9]+(?:\\.[0-9]+){1,2})",
+                "min_version": "7.20.0", "required": True,
+            }
+            result = provisioner._probe_check(spec, environ={"PATH": str(bin_dir), "HOME": temporary})
+        self.assertEqual(result["state"], "unsupported_version")
+        self.assertEqual(result["version"], "7.19.0")
+
     def test_command_probe_reports_missing_optional_tool_without_crashing(self):
         with tempfile.TemporaryDirectory() as temporary:
             result = provisioner._probe_check({
