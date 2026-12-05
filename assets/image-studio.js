@@ -40,7 +40,12 @@
       let detail = "Falha na comunicação com o IAlocal Agent.";
       if (contentType.includes("application/json")) {
         const payload = await response.json().catch(() => ({}));
+        const rawError = typeof payload.error === "string" ? payload.error : "";
+        const separator = rawError.indexOf(":");
+        const errorCode = separator < 0 ? rawError : rawError.slice(0, separator);
+        const errorDetail = separator < 0 ? "" : rawError.slice(separator + 1).trim();
         const errors = {
+          sd_cpp_build_start_failed: "O systemd recusou iniciar o serviço de compilação Vulkan.",
           sd_cpp_build_prerequisites_missing: "Dependências de compilação Vulkan ausentes. Consulte os requisitos exibidos no Estúdio.",
           sd_cpp_vulkan_device_not_found: "O executor foi compilado, mas não detectou um dispositivo Vulkan.",
           sd_cpp_not_built: "stable-diffusion.cpp ainda não foi compilado.",
@@ -49,7 +54,8 @@
           sd_cpp_unavailable: "O backend stable-diffusion.cpp não está respondendo.",
           sd_cpp_external_server_not_managed: "Há um servidor Vulkan externo ativo. O IAlocal não o adotará nem criará uma segunda unidade automática."
         };
-        detail = errors[payload.error] || payload.error || detail;
+        detail = errors[errorCode] || rawError || detail;
+        if (errorDetail && errors[errorCode]) detail += " Detalhe: " + errorDetail;
       }
       throw new Error(detail);
     }
@@ -155,6 +161,7 @@
       }
       if (runtime.build_status === "failed" && runtime.build_error) {
         message += " Última compilação: " + runtime.build_error;
+        if (runtime.build_diagnostic) message += " · " + runtime.build_diagnostic;
         state = "error";
       }
       sdCppState.textContent = message;

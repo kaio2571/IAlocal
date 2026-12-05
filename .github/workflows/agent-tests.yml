@@ -48,7 +48,7 @@ jobs:
       - name: Compile every Python source file
         run: python -m compileall -q agent tests
       - name: Validate manifest-driven Agent package
-        run: python agent/environment_provisioner.py --validate-package --package-dir agent --manifest agent/environment-manifest.json --agent-version 0.29.3
+        run: python agent/environment_provisioner.py --validate-package --package-dir agent --manifest agent/environment-manifest.json --agent-version 0.29.4
       - name: Test chat image intent and model selection
         run: node tests/chat-image-generation.test.cjs
       - name: Test sidebar hover and responsive navigation
