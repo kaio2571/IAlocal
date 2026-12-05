@@ -68,3 +68,7 @@ python agent/environment_provisioner.py --validate-package --package-dir agent -
 ```
 
 The first command reports the required baseline plus optional gaps. The second emits the structured report. The third validates the local Agent package without installing anything.
+
+### systemd user bus in the Agent service context
+
+The environment probe for `systemctl --user show-environment` runs from the Agent's own systemd user unit, not from the interactive installer shell. Generic subprocesses receive a deliberately minimal environment; for this specific probe the provisioner reconstructs only `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` after checking that the runtime directory is private (no group/other permissions), owned by the current UID, and contains a non-symlink Unix `bus` socket owned by that same UID. A caller-supplied D-Bus address is not trusted. The result text is redacted so the user manager's environment variables cannot appear in the UI. If the validated socket is unavailable, the check remains failed; it is not downgraded to optional.
