@@ -536,6 +536,7 @@
           "espeak-ng"
         ],
         "foundation": [
+          "curl",
           "python-pip"
         ]
       }
@@ -561,6 +562,7 @@
           "espeak-ng"
         ],
         "foundation": [
+          "curl",
           "python3-venv",
           "python3-pip"
         ]
@@ -588,6 +590,7 @@
           "espeak-ng-devel"
         ],
         "foundation": [
+          "curl",
           "python3-pip"
         ]
       }
