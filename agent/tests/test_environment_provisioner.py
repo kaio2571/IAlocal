@@ -1,0 +1,148 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import environment_provisioner as provisioner
+
+
+class EnvironmentManifestTests(unittest.TestCase):
+    def test_checked_in_manifest_is_valid_and_covers_agent_runtime_imports(self):
+        manifest = provisioner.load_manifest()
+        self.assertEqual(manifest["agent_version"], "0.29.0")
+        self.assertIn("environment_provisioner.py", manifest["agent_python_modules"])
+        report = provisioner.validate_package(Path(__file__).resolve().parents[1])
+        self.assertTrue(report["valid"])
+        self.assertGreaterEqual(report["python_modules_checked"], 20)
+        self.assertIn("configure-gpu-power-permissions.sh", report["files"])
+
+    def test_manifest_rejects_path_traversal_and_duplicate_modules(self):
+        manifest = provisioner.load_manifest()
+        invalid = dict(manifest)
+        invalid["agent_python_modules"] = list(manifest["agent_python_modules"]) + ["../escape.py"]
+        with self.assertRaisesRegex(provisioner.ManifestError, "module_path_invalid"):
+            provisioner.validate_manifest(invalid)
+
+        invalid = dict(manifest)
+        invalid["agent_python_modules"] = list(manifest["agent_python_modules"]) + [manifest["agent_python_modules"][0]]
+        with self.assertRaisesRegex(provisioner.ManifestError, "modules_duplicate"):
+            provisioner.validate_manifest(invalid)
+
+    def test_package_validation_rejects_agent_and_manifest_version_drift(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = provisioner.load_manifest()
+            (root / provisioner.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
+            (root / "ialocal_agent.py").write_text('import dependency_manager\nVERSION = "0.28.0"\n', encoding="utf-8")
+            (root / "environment_provisioner.py").write_text("# provisioner\n", encoding="utf-8")
+            for filename in manifest["agent_python_modules"]:
+                (root / filename).write_text("# valid python\n", encoding="utf-8")
+            for filename in manifest["agent_support_files"]:
+                (root / filename).write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+            with self.assertRaisesRegex(provisioner.ManifestError, "agent_version_mismatch"):
+                provisioner.validate_package(root, expected_agent_version="0.29.0")
+
+    def test_package_validation_requires_every_manifest_module(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = provisioner.load_manifest()
+            (root / provisioner.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
+            (root / "ialocal_agent.py").write_text('import dependency_manager\nVERSION = "0.29.0"\n', encoding="utf-8")
+            (root / "environment_provisioner.py").write_text("# provisioner\n", encoding="utf-8")
+            for filename in manifest["agent_python_modules"]:
+                if filename != "dependency_manager.py":
+                    (root / filename).write_text("# valid python\n", encoding="utf-8")
+            for filename in manifest["agent_support_files"]:
+                (root / filename).write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+            with self.assertRaisesRegex(provisioner.ManifestError, "module_missing:dependency_manager.py"):
+                provisioner.validate_package(root)
+
+
+class ToolchainProbeTests(unittest.TestCase):
+    def test_command_probe_detects_unsupported_node_version(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bin_dir = Path(temporary) / "bin"
+            bin_dir.mkdir()
+            node = bin_dir / "node"
+            node.write_text("#!/bin/sh\nprintf 'v16.19.0\\n'\n", encoding="utf-8")
+            node.chmod(0o755)
+            spec = {
+                "id": "node", "label": "Node.js", "group": "development",
+                "probe": "command", "commands": ["node"], "args": ["--version"],
+                "version_regex": r"v?([0-9]+(?:\.[0-9]+){1,2})",
+                "min_version": "18.0", "required": False,
+            }
+            result = provisioner._probe_check(spec, environ={"PATH": str(bin_dir), "HOME": temporary})
+        self.assertEqual(result["state"], "unsupported_version")
+        self.assertEqual(result["version"], "16.19.0")
+
+    def test_command_probe_reports_missing_optional_tool_without_crashing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result = provisioner._probe_check({
+                "id": "cmake", "label": "CMake", "group": "development",
+                "probe": "command", "commands": ["cmake"], "args": ["--version"],
+                "min_version": "3.16", "required": False,
+            }, environ={"PATH": temporary, "HOME": temporary})
+        self.assertEqual(result["state"], "missing")
+        self.assertFalse(result["required"])
+
+    def test_vulkan_gpu_probe_rejects_software_and_accepts_physical_gpu(self):
+        spec = {
+            "id": "vulkan-gpu", "label": "GPU Vulkan", "group": "vulkan",
+            "probe": "vulkan_gpu", "command": "vulkaninfo", "args": ["--summary"],
+            "required": False,
+        }
+        software = {
+            "state": "ready", "command": "/usr/bin/vulkaninfo", "version": "",
+            "detail": "deviceName = llvmpipe (LLVM 20.1.0)\n",
+        }
+        with mock.patch.object(provisioner, "_command_result", return_value=software):
+            result = provisioner._probe_check(spec, environ={})
+        self.assertEqual(result["state"], "error")
+        self.assertEqual(result["devices"], [])
+
+        physical = {
+            "state": "ready", "command": "/usr/bin/vulkaninfo", "version": "",
+            "detail": "deviceName = llvmpipe (LLVM 20.1.0)\ndeviceName = AMD Radeon RX 5700 XT (RADV NAVI10)\n",
+        }
+        with mock.patch.object(provisioner, "_command_result", return_value=physical):
+            result = provisioner._probe_check(spec, environ={})
+        self.assertEqual(result["state"], "ready")
+        self.assertEqual(result["devices"], ["AMD Radeon RX 5700 XT (RADV NAVI10)"])
+
+    def test_report_separates_required_base_from_optional_toolchains(self):
+        manifest = provisioner.load_manifest()
+        with mock.patch.object(provisioner, "_probe_check", side_effect=lambda spec, **_: {
+            "id": spec["id"], "label": spec["label"], "group": spec["group"],
+            "required": spec["required"], "state": "ready" if spec["required"] else "missing",
+            "version": "", "detail": "test", "command": "",
+        }), mock.patch.object(provisioner, "_executor_status", return_value=[]):
+            report = provisioner.inspect_environment(
+                "/tmp/ialocal-test", environ={"HOME": "/tmp", "PATH": ""},
+                manifest_path=Path(__file__).resolve().parents[1] / provisioner.MANIFEST_NAME,
+                agent_version=manifest["agent_version"], include_executors=True,
+            )
+        self.assertEqual(report["status"], "ready")
+        self.assertEqual(report["summary"]["required_checks"], report["summary"]["required_ready"])
+        self.assertTrue(any(item["state"] == "missing" for item in report["groups"] if item["id"] == "development"))
+
+    def test_recommendations_are_manual_and_use_detected_package_manager(self):
+        manifest = provisioner.load_manifest()
+        report = provisioner._recommendations(
+            manifest,
+            {"foundation": "ready", "development": "partial", "vulkan": "partial", "voice-native": "ready"},
+            {"ID": "arch", "PRETTY_NAME": "Arch Linux"},
+        )
+        commands = {item["group"]: item["command"] for item in report}
+        self.assertIn("sudo pacman -S --needed", commands["development"])
+        self.assertIn("sudo pacman -S --needed", commands["vulkan"])
+        self.assertNotIn("voice-native", commands)
+        self.assertTrue(all(item["execution"] == "manual_user_approval_required" for item in report))
+
+
+if __name__ == "__main__":
+    unittest.main()
