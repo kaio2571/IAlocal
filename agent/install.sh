@@ -61,7 +61,7 @@ resolve_source_sha() {
 
   [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 }
-EXPECTED_AGENT_VERSION="0.28.0"
+EXPECTED_AGENT_VERSION="0.29.0"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -245,17 +245,57 @@ TMP_AGENT="$STAGING_DIR/ialocal_agent.py"
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/ialocal_agent.py" -o "$TMP_AGENT"
 python3 -c 'import ast,re,sys; source=open(sys.argv[1],encoding="utf-8").read(); ast.parse(source); match=re.search(r"^VERSION = \"([^\"]+)\"$",source,re.M); actual=match.group(1) if match else "unknown"; expected=sys.argv[2]; sys.exit(0 if actual==expected else (print("Versão baixada ("+actual+") diferente da esperada ("+expected+"); instalação cancelada.",file=sys.stderr) or 1))' "$TMP_AGENT" "$EXPECTED_AGENT_VERSION"
 chmod 0644 "$TMP_AGENT"
-curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/dependency_manager.py" -o "$STAGING_DIR/dependency_manager.py"
-python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$STAGING_DIR/dependency_manager.py"
-for module in generation_guard.py artifact_validator.py gpu_power.py model_organization.py media_model_manager.py voice_install_manager.py voice_runtime_server.py voice_piper_optimizer.py universal_model_catalog.py self_update.py settings_store.py attachment_store.py attachment_processor.py attachment_uploads.py attachment_intelligence.py attachment_document_processors.py attachment_media_processors.py adaptive_token_manager.py image_generation.py image_model_bridge.py comfyui_runtime.py stable_diffusion_cpp_runtime.py; do
+
+# The pinned manifest is the single source of truth for Agent runtime modules.
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/environment-manifest.json" -o "$STAGING_DIR/environment-manifest.json"
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/environment_provisioner.py" -o "$STAGING_DIR/environment_provisioner.py"
+MODULE_LIST="$STAGING_DIR/.agent-module-list"
+SUPPORT_LIST="$STAGING_DIR/.agent-support-list"
+python3 - "$STAGING_DIR/environment-manifest.json" "$EXPECTED_AGENT_VERSION" > "$MODULE_LIST" <<'PY' || fail "Manifesto de ambiente inválido ou incompatível com a versão do Agent."
+import json
+import re
+import sys
+
+path, expected = sys.argv[1], sys.argv[2]
+with open(path, encoding="utf-8") as handle:
+    data = json.load(handle)
+modules = data.get("agent_python_modules")
+support = data.get("agent_support_files", [])
+safe_modules = isinstance(modules, list) and len(modules) == len(set(modules))
+safe_support = isinstance(support, list) and len(support) == len(set(support))
+safe_modules = safe_modules and all(isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.py", item) for item in modules)
+safe_support = safe_support and all(isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sh|json|toml|yaml|yml)", item) for item in support)
+if data.get("schema_version") != 1 or data.get("agent_version") != expected:
+    raise SystemExit(2)
+if not safe_modules or "environment_provisioner.py" not in modules or not safe_support:
+    raise SystemExit(3)
+print("\n".join(modules))
+PY
+python3 - "$STAGING_DIR/environment-manifest.json" > "$SUPPORT_LIST" <<'PY' || fail "Não foi possível ler os arquivos auxiliares do manifesto."
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    data = json.load(handle)
+print("\n".join(data.get("agent_support_files", [])))
+PY
+
+while IFS= read -r module; do
+  [[ -n "$module" ]] || continue
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$module" -o "$STAGING_DIR/$module"
-  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$STAGING_DIR/$module"
-done
-curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/configure-gpu-power-permissions.sh" -o "$STAGING_DIR/configure-gpu-power-permissions.sh"
-chmod 0755 "$STAGING_DIR/configure-gpu-power-permissions.sh"
+  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$STAGING_DIR/$module" || fail "Módulo inválido no pacote: $module"
+done < "$MODULE_LIST"
+
+while IFS= read -r support_file; do
+  [[ -n "$support_file" ]] || continue
+  curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/$support_file" -o "$STAGING_DIR/$support_file"
+  case "$support_file" in *.sh) chmod 0755 "$STAGING_DIR/$support_file" ;; esac
+done < "$SUPPORT_LIST"
+
 curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$REPO_RAW/install_release.py" -o "$RELEASE_HELPER"
 python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "$RELEASE_HELPER"
 python3 -m py_compile "$STAGING_DIR"/*.py || fail "O pacote temporário do Agent não passou na compilação Python."
+python3 "$STAGING_DIR/environment_provisioner.py" --validate-package --package-dir "$STAGING_DIR" --manifest "$STAGING_DIR/environment-manifest.json" --agent-version "$EXPECTED_AGENT_VERSION" >/dev/null || fail "O pacote do Agent diverge do manifesto ou contém imports/módulos ausentes."
 DEPLOY_RESULT="$(python3 "$RELEASE_HELPER" "$STAGING_DIR" "$APP_DIR" "$AGENT_ROOT/releases")" || fail "A troca atômica do Agent falhou; a versão ativa foi preservada."
 PREVIOUS_RELEASE="$(printf '%s' "$DEPLOY_RESULT" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("previous_release") or "")')"
 if [[ "$PREVIOUS_RELEASE" == "$STAGING_DIR" ]]; then
@@ -366,4 +406,7 @@ printf 'Workspace de IA: %s\n' "$AI_ROOT"
 printf 'Armazenamento de modelos: %s\n' "$MODEL_DIR"
 printf 'Agent: systemctl --user status ialocal-agent.service\n'
 printf 'Diretório isolado do agente: %s\n' "$(dirname "$APP_DIR")"
+if [[ -x "$APP_DIR/environment_provisioner.py" && -f "$APP_DIR/environment-manifest.json" ]]; then
+  python3 "$APP_DIR/environment_provisioner.py" --manifest "$APP_DIR/environment-manifest.json" --ai-root "$AI_ROOT" --agent-version "$EXPECTED_AGENT_VERSION" --summary || log "Diagnóstico inicial incompleto; consulte Configuração > Ambiente."
+fi
 printf '\nAbra https://kaio2571.github.io/IAlocal/pages/setup.html para verificar e controlar o ambiente.\n'
