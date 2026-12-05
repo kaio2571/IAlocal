@@ -128,8 +128,8 @@ assert.match(css, /\.store-download-center \.media-download-history\s*\{[\s\S]*?
   "history must be visually separated from the active download area");
 assert.match(css, /backdrop-filter:\s*blur\(22px\)/,
   "download center must use glassmorphism blur");
-assert.match(css, /@media\(prefers-reduced-transparency:reduce\)[\s\S]*?backdrop-filter:none/,
-  "glass panel must become opaque when reduced transparency is requested");
+assert.match(css, /:root\.prefers-reduced-transparency\{[\s\S]*?backdrop-filter:none/,
+  "glass panel must become opaque when the guarded reduced-transparency preference class is active");
 assert.match(css, /prefers-reduced-motion:reduce/,
   "download dock transitions must honor reduced-motion preferences");
 assert.match(css, /\.store-download-center\[hidden\]\s*\{display:none!important\}/,

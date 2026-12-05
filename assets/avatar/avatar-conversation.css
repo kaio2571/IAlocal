@@ -258,7 +258,7 @@ body.avatar-conversation-open .app-shell{pointer-events:none}
   #avatarConversationClose{transition:none}
   #avatarConversationMessagesHost .chat-messages{scroll-behavior:auto}
 }
-@media(prefers-reduced-transparency:reduce){
+:root.prefers-reduced-transparency{
   .avatar-conversation-chat{background:#101010;box-shadow:none}
   #avatarConversationClose{background:#171717}
 }

@@ -110,6 +110,7 @@ def main() -> int:
 
     results: list[dict[str, Any]] = []
     page_errors: list[str] = []
+    console_warnings: list[str] = []
     local_asset_status: dict[str, int] = {}
 
     try:
@@ -121,6 +122,24 @@ def main() -> int:
                 reduced_motion="reduce",
             )
             context.add_init_script("""(() => {
+              // A deterministic minimal Markdown renderer keeps this test offline while
+              // still exercising the real Chat fence renderer and code-download decorator.
+              window.markdownit = (options = {}) => {
+                const parser = {
+                  renderer: { rules: {} },
+                  disable() {},
+                  render(source) {
+                    const value = String(source || "");
+                    const match = /```([A-Za-z0-9_+-]*)\\r?\\n([\\s\\S]*?)```/.exec(value);
+                    if (!match) return "<p>" + value.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</p>";
+                    const token = {info:match[1] || "",content:match[2] + "\\n"};
+                    const fence = parser.renderer.rules.fence;
+                    if (typeof fence !== "function") throw new Error("Chat Markdown fence renderer was not registered");
+                    return fence([token],0,{highlight:options.highlight});
+                  }
+                };
+                return parser;
+              };
               try {
                 localStorage.clear();
                 sessionStorage.clear();
@@ -141,7 +160,7 @@ def main() -> int:
                       {role: "user", content: "Mostre a nova resposta."},
                       {
                         role: "assistant",
-                        content: "Esta resposta pertence ao histórico normal do Chat.",
+                        content: "Esta resposta pertence ao histórico normal do Chat.\\n\\n```python\\nprint('renderização segura')\\n```",
                         model: "qwen3:4b",
                         activity: [{label:"Consulta concluída",detail:"Modelo local respondeu",kind:"done"}],
                         thinking: "Resumo de raciocínio de teste."
@@ -205,10 +224,16 @@ def main() -> int:
             page.route("http://127.0.0.1:47653/v1/chat/stream", capture_avatar_control_request)
             page.on("pageerror", lambda error: page_errors.append(str(error)))
             page.on(
+                "console",
+                lambda message: console_warnings.append(f"{message.type}: {message.text}")
+                if message.type in ("warning", "error")
+                else None,
+            )
+            page.on(
                 "response",
                 lambda response: local_asset_status.update(
                     {response.url.split("/")[-1].split("?", 1)[0]: response.status}
-                    if "/assets/app." in response.url
+                    if "/assets/app." in response.url or response.url.endswith("/favicon.svg")
                     else {}
                 ),
             )
@@ -218,6 +243,15 @@ def main() -> int:
             page.locator(".chat-composer-primary-tools").wait_for(state="visible", timeout=10000)
             page.locator(".chat-composer-response-tools").wait_for(state="visible", timeout=10000)
             page.locator("#chatThinkToggle").wait_for(state="visible", timeout=10000)
+
+            # A real fenced code block must be wrapped without moving an ancestor into itself.
+            code_artifact = page.locator(".chat-code-artifact")
+            assert code_artifact.count() == 1, "the assistant code block must have one downloadable artifact wrapper"
+            assert code_artifact.locator(".chat-code-download").count() == 1, "the code artifact must expose one download action"
+            assert code_artifact.locator("details.chat-code-preview > summary").count() == 1
+            assert code_artifact.locator("details.chat-code-preview > pre > code").count() == 1, (
+                "the <pre> element must remain a descendant of its own preview, not an ancestor of the wrapper"
+            )
 
             for width in VIEWPORTS:
                 metrics = measure_composer(page, width)
@@ -363,7 +397,20 @@ def main() -> int:
 
             assert local_asset_status.get("app.css") == 200, f"Chat stylesheet did not load: {local_asset_status}"
             assert local_asset_status.get("app.js") == 200, f"Chat application script did not load: {local_asset_status}"
+            favicon_link = page.locator('link[rel="icon"][type="image/svg+xml"]')
+            assert favicon_link.count() == 1, "Chat must declare one explicit SVG favicon"
+            assert favicon_link.get_attribute("href") == "../favicon.svg"
+            favicon_response = page.request.get(f"{base_url}/favicon.svg")
+            assert favicon_response.status == 200, f"Chat favicon asset is unavailable: {favicon_response.status}"
+            assert "image/svg+xml" in favicon_response.headers.get("content-type", "")
             assert not page_errors, f"Uncaught browser errors: {page_errors}"
+            assert not any("não foi possível adicionar controles de arquivo" in item or
+                           "new child is an ancestor" in item.lower() for item in console_warnings), (
+                f"Chat code artifact decoration must not produce DOM hierarchy warnings: {console_warnings}"
+            )
+            assert not any("prefers-reduced-transparency" in item.lower() for item in console_warnings), (
+                f"Chat styles must not use an unrecognized transparency media feature: {console_warnings}"
+            )
 
             print(
                 json.dumps(
@@ -374,6 +421,8 @@ def main() -> int:
                         "think_toggle": "PASS",
                         "model_picker_escape_and_focus_restore": "PASS",
                         "local_assets": local_asset_status,
+                        "code_artifact_dom": "PASS",
+                        "console_warnings": console_warnings,
                         "page_errors": page_errors,
                     },
                     ensure_ascii=False,
