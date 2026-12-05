@@ -33,6 +33,11 @@ class ManifestError(ValueError):
     """Raised when the versioned environment manifest is invalid."""
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -337,8 +342,15 @@ def _probe_check(
 def _detect_comfyui(ai_root: Path, home: Path, environ: dict[str, str]) -> dict[str, Any]:
     candidates = []
     configured = environ.get("IALOCAL_COMFYUI_ROOT")
-    if configured and Path(configured).is_absolute():
-        candidates.append(Path(configured).expanduser())
+    if configured:
+        configured_path = Path(configured).expanduser()
+        if not configured_path.is_absolute():
+            return {
+                "id": "comfyui", "label": "ComfyUI", "state": "configuration_invalid",
+                "detail": "IALOCAL_COMFYUI_ROOT precisa ser um caminho absoluto.",
+                "managed_by": "executor-specific",
+            }
+        candidates.append(configured_path)
     data_home = Path(environ.get("XDG_DATA_HOME") or (home / ".local" / "share")).expanduser()
     candidates.extend([
         ai_root / "Executors" / "ComfyUI",
@@ -352,13 +364,24 @@ def _detect_comfyui(ai_root: Path, home: Path, environ: dict[str, str]) -> dict[
     root = next((candidate.resolve() for candidate in candidates if (candidate / "main.py").is_file()), None)
     if root is None:
         return {"id": "comfyui", "label": "ComfyUI", "state": "missing", "detail": "Instalação não encontrada nos caminhos reconhecidos.", "managed_by": "executor-specific"}
-    python_candidates = [
+    python_candidates = []
+    configured_python = environ.get("IALOCAL_COMFYUI_PYTHON")
+    if configured_python:
+        configured_python_path = Path(configured_python).expanduser()
+        if not configured_python_path.is_absolute():
+            return {
+                "id": "comfyui", "label": "ComfyUI", "state": "found_python_config_invalid",
+                "detail": "IALOCAL_COMFYUI_PYTHON precisa ser um caminho absoluto.",
+                "managed_by": "executor-specific",
+            }
+        python_candidates.append(configured_python_path)
+    python_candidates.extend([
         root / ".venv" / "bin" / "python",
         root / "venv" / "bin" / "python",
         root / "python_env" / "bin" / "python",
         root / "python" / "bin" / "python",
         ai_root / "Environments" / "ComfyUI" / "bin" / "python",
-    ]
+    ])
     python_path = next((path for path in python_candidates if path.is_file() and os.access(path, os.X_OK)), None)
     if python_path is None:
         found = shutil.which("python3", path=environ.get("PATH", os.defpath))
@@ -379,7 +402,7 @@ def _executor_status(ai_root: Path, environ: dict[str, str]) -> list[dict[str, A
     online = False
     if ollama:
         request = urllib.request.Request("http://127.0.0.1:11434/api/tags", headers={"Accept": "application/json"})
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
         try:
             with opener.open(request, timeout=1.0) as response:
                 online = response.status == 200
