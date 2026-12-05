@@ -44,7 +44,7 @@ As unidades são separadas:
 
 | Processo | CPU | RAM |
 | --- | --- | --- |
-| Build | até 200% de CPU; um job CMake | MemoryHigh 6 GiB; MemoryMax 8 GiB |
+| Build | um job CMake; prioridade reduzida com `Nice=10` | MemoryHigh 6 GiB; MemoryMax 8 GiB |
 | Inferência | executada sob demanda | MemoryHigh 6 GiB; MemoryMax 8 GiB |
 
 O servidor usa \`te=cpu\`, VAE e diffusion em Vulkan, \`--offload-to-cpu\`, \`--params-backend cpu\` e um teto inicial de 6 GiB de VRAM. O TTL de residência dos pesos é de 60 segundos. Esses limites são conservadores para deixar espaço ao sistema, à interface e a outros serviços locais; não são uma promessa de desempenho ou compatibilidade para todo modelo.
@@ -91,6 +91,8 @@ O adaptador envia \`POST /sdcpp/v1/img_gen\`, selecionando receita e IDs de comp
 O identificador de job do executor é prefixado com \`sdcpp_\` para não conflitar com IDs do ComfyUI. O histórico de conversas usa a mesma estrutura de referência de imagem e o mesmo endpoint local de visualização.
 
 ## Segurança e ciclo de vida
+
+O build não exige delegação do controlador `cpu` no `systemd --user`: compila com um único job e usa `Nice=10` para reduzir a prioridade. Isso evita que uma configuração opcional de delegação de CPU impeça o início do serviço. Os limites `MemoryHigh`/`MemoryMax` permanecem ativos no cgroup de usuário.
 
 As unidades `ialocal-sd-cpp.service` e `ialocal-sd-cpp-build.service` são unidades `systemd --user`. Por isso, não configuram `ProtectControlGroups=`, diretiva não suportada por gerenciadores por usuário. As demais restrições e limites de recursos são mantidos; falhas ao enfileirar o build preservam o diagnóstico de `systemctl` no estado local e no Estúdio.
 
