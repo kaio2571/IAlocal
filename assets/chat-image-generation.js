@@ -28,11 +28,23 @@
   function isGenerationRequest(value) {
     const text = normalizeText(value);
     if (!text) return false;
+
+    // Questions about capability or instructions stay in the conversational model.
     if (/^(?:como|por que|porque|o que|qual|quais|voce sabe como)\b/.test(text)) return false;
-    if (/^(?:voce\s+)?(?:consegue|pode|e possivel|da para)\s+(?:me\s+)?(?:gerar|criar|fazer|produzir)\s+(?:uma?\s+)?(?:imagem|imagens|foto|fotos|ilustracao|arte)\s*[?.!]*$/.test(text)) return false;
-    const action = /\b(?:crie|criar|gere|gerar|faca|fazer|desenhe|desenhar|ilustre|ilustrar|produza|produzir|renderize|renderizar|create|generate|draw|illustrate|render)\b/;
+    if (/^(?:voce\s+)?(?:consegue|pode|e possivel|da para|sabe)\s+(?:me\s+)?(?:gerar|criar|fazer|produzir|desenhar|renderizar)\b/.test(text)) return false;
+
+    const action = /\b(?:crie|criar|gere|gerar|gera|faca|fazer|faz|desenhe|desenhar|ilustre|ilustrar|produza|produzir|renderize|renderizar|create|generate|draw|illustrate|render)\b/;
     const visualTarget = /\b(?:imagem|imagens|figura|figuras|ilustracao|ilustracoes|foto|fotos|fotografia|arte|artes|desenho|desenhos|wallpaper|papel de parede|poster|posters|image|images|picture|pictures|photo|photos|illustration|illustrations|artwork|drawing)\b/;
-    return action.test(text) && visualTarget.test(text);
+    if (action.test(text) && visualTarget.test(text)) return true;
+
+    // Short visual noun phrases are valid prompts too ("imagem de um cachorro").
+    // Require an explicit visual medium plus a subject; a bare subject is ambiguous.
+    const directSubject = /^(?:(?:quero|queria|gostaria de|preciso de|me mostre|mostre|show me|i want)\s+)?(?:(?:uma?|the|a|an)\s+)?(?:imagem|imagens|foto|fotos|fotografia|fotografias|ilustracao|ilustracoes|desenho|desenhos|figura|figuras|arte|artes|wallpaper|papel de parede|poster|posters|image|images|picture|pictures|photo|photos|illustration|illustrations|artwork|drawing)\s*(?:(?:de|do|da|dos|das|sobre|com|of|about|with)\s+|[:—-]\s*)\S/;
+    if (!directSubject.test(text)) return false;
+
+    // Do not reinterpret a clear statement about an existing picture as generation.
+    if (/\b(?:ficou|esta|estava|parece|foi|era|recebi|baixei|enviei|apareceu|sumiu)\b/.test(text)) return false;
+    return true;
   }
 
   function safeCheckpointName(value) {
