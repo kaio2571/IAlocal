@@ -96,6 +96,8 @@ O identificador de job do executor é prefixado com \`sdcpp_\` para não conflit
 - O adaptador não usa proxy HTTP nem segue redirecionamentos.
 - O build valida commit, origem Git e árvore limpa antes de compilar.
 - Build e inferência usam unidades systemd separadas.
+- A seleção de dispositivo do sd-server --list-devices também rejeita llvmpipe, lavapipe, SwiftShader e descrições de rasterização por software; quando há vários dispositivos, escolhe o primeiro dispositivo Vulkan que não corresponda a esses fallbacks.
+- Um servidor que já responde em 127.0.0.1:1234 mas não está ativo sob a unidade gerenciada pelo IAlocal é tratado como externo: não é adotado, reiniciado, habilitado no login nem duplicado por uma segunda unidade. A ação de autostart só aparece para uma unidade IAlocal que já esteja ativa.
 - Unidades com o mesmo nome que não tenham o marcador do IAlocal nunca são sobrescritas ou removidas.
 - Diretórios de executores, estado, saída e unidades são verificados contra symlinks nos seus componentes de caminho.
 - \`uninstall.sh\` para e remove somente unidades identificadas pelos marcadores do IAlocal; não apaga modelos, pesos, cache ou o checkout do executor.
