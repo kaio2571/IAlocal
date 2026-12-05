@@ -219,7 +219,10 @@
         "show-environment"
       ],
       "required": true,
-      "reason": "Supervisão do Agent e dos runtimes locais."
+      "reason": "Supervisão do Agent e dos runtimes locais.",
+      "redact_output": true,
+      "success_detail": "Gerenciador systemd do usuário respondeu.",
+      "error_detail": "Gerenciador systemd do usuário não respondeu."
     },
     {
       "id": "git",
