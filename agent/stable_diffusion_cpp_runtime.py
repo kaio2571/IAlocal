@@ -43,7 +43,7 @@ BUILD_MEMORY_MAX = "8G"
 RUNTIME_MEMORY_HIGH = "6G"
 RUNTIME_MEMORY_MAX = "8G"
 SOFTWARE_VULKAN_DEVICE_RE = re.compile(
-    r"llvmpipe|lavapipe|swiftshader|software(?:\\s+rasterizer)?", re.I
+    r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I
 )
 
 
@@ -833,10 +833,9 @@ class StableDiffusionCppRuntimeManager:
         enable = self._systemctl("enable", UNIT_NAME)
         if enable.returncode != 0:
             raise RuntimeError("sd_cpp_systemd_enable_failed")
-        if not current:
-            start = self._systemctl("start", UNIT_NAME, timeout=15.0)
-            if start.returncode != 0:
-                raise RuntimeError("sd_cpp_systemd_start_failed")
+        start = self._systemctl("start", UNIT_NAME, timeout=15.0)
+        if start.returncode != 0:
+            raise RuntimeError("sd_cpp_systemd_start_failed")
         return self.status()
 
     def stop(self) -> dict[str, Any]:
