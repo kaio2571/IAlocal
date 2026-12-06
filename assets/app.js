@@ -6627,6 +6627,7 @@ function setupLibrary(){
       .replace(activeElementPattern,"")
       .replace(activeTagPattern,"")
       .replace(/<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(?:"refresh"|'refresh'|refresh\b))[^>]*>/gi,"")
+      .replace(/<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(?:"content-security-policy"|'content-security-policy'|content-security-policy\b))[^>]*>/gi,"")
       .replace(/<meta\b(?=[^>]*\bname\s*=\s*(?:"viewport"|'viewport'|viewport\b))[^>]*>/gi,"");
     if(!interactive)safe=safe.replace(/\s+on[a-z][\w:-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,"");
     return safe
@@ -6665,7 +6666,8 @@ function setupLibrary(){
     }
     if(interactive){
       const bootstrap="<script>"+previewBackgroundCoverBootstrap()+"</script>";
-      if(/<\/body\s*>/i.test(documentSource))documentSource=documentSource.replace(/<\/body\s*>/i,bootstrap+"</body>");
+      const bodyClose=documentSource.toLowerCase().lastIndexOf("</body>");
+      if(bodyClose>=0)documentSource=documentSource.slice(0,bodyClose)+bootstrap+documentSource.slice(bodyClose);
       else documentSource+=bootstrap;
     }
     return documentSource;
