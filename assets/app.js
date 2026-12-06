@@ -6516,7 +6516,7 @@ function setupLibrary(){
   const HTML_PREVIEW_MAX_BYTES=256*1024;
   function buildHtmlPreviewDocument(source){
     const policy="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
-    const safeSource=String(source||"").replace(/<meta\\b(?=[^>]*\\bhttp-equiv\\s*=\\s*(?:"refresh"|'refresh'|refresh\\b))[^>]*>/gi,"");
+    const safeSource=String(source||"").replace(/<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(?:"refresh"|'refresh'|refresh\b))[^>]*>/gi,"");
     return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{width:100%;min-height:100%;margin:0;overflow:hidden}body{pointer-events:none;user-select:none}.library-preview-root{box-sizing:border-box;min-height:100vh;padding:12px;overflow:hidden}</style></head><body inert><div class="library-preview-root">'+safeSource+'</div></body></html>';
   }
   function createHtmlFilePreview(file,filename){
