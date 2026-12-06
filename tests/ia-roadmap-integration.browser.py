@@ -491,7 +491,7 @@ def main() -> int:
             assert page.locator(".library-file-row").count() == 2, "Removing the CSS fixture must leave the HTML preview and its JavaScript sibling row intact"
             details.locator("summary").click()
             assert details.locator(".library-file-metadata").get_by_text("Validação visual da Biblioteca", exact=True).is_visible(), "The HTML file details must show its conversation title"
-            assert "Prévia HTML isolada" in page.locator(".library-file-content").inner_text(), "Full HTML source must remain available in Mostrar detalhes"
+            assert "Prévia HTML isolada" in library_row.locator(".library-file-content").inner_text(), "Full HTML source must remain available in Mostrar detalhes"
             with page.expect_download(timeout=10000) as download_info:
                 library_row.locator(".library-action-download").click()
             library_download = download_info.value
