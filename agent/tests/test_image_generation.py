@@ -95,6 +95,77 @@ class ImageGenerationTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "invalid_diffusers_model"):
                 manager.generate({"prompt": "test", "model_type": "diffusers", "model": name})
 
+    def test_generate_builds_reference_image_edit_workflow_for_comfyui_source(self):
+        manager = image_generation.ImageGenerationManager()
+        source_png = b"\x89PNG\r\n\x1a\n" + b"reference"
+        payload = {
+            "prompt": "Preserve the beach and add two people.",
+            "checkpoint": "sd15.safetensors",
+            "source_image": {
+                "filename": "IAlocal_00001_.png", "subfolder": "", "type": "output",
+                "backend": "ComfyUI",
+            },
+        }
+        with mock.patch.object(manager, "models", return_value={"checkpoints": ["sd15.safetensors"]}), \
+             mock.patch.object(manager, "view_image", return_value=(source_png, "image/png")) as view, \
+             mock.patch.object(manager, "_upload_input_image", return_value="ialocal-edit-reference.png") as upload, \
+             mock.patch.object(manager, "_json", return_value={"prompt_id": "e" * 32}) as request:
+            result = manager.generate(payload)
+        self.assertEqual(result["status"], "queued")
+        view.assert_called_once_with("IAlocal_00001_.png", "", "output")
+        upload.assert_called_once_with(source_png, "image/png")
+        workflow = request.call_args.args[1]["prompt"]
+        self.assertEqual(workflow["4"]["class_type"], "LoadImage")
+        self.assertEqual(workflow["4"]["inputs"]["image"], "ialocal-edit-reference.png")
+        self.assertEqual(workflow["5"]["class_type"], "VAEEncode")
+        self.assertEqual(workflow["5"]["inputs"]["pixels"], ["4", 0])
+        self.assertEqual(workflow["6"]["class_type"], "KSampler")
+        self.assertEqual(workflow["6"]["inputs"]["latent_image"], ["5", 0])
+        self.assertEqual(workflow["6"]["inputs"]["denoise"], 0.55)
+        self.assertEqual(workflow["8"]["class_type"], "SaveImage")
+
+    def test_generate_accepts_validated_image_bytes_from_stable_diffusion_cpp(self):
+        manager = image_generation.ImageGenerationManager()
+        source_png = b"\x89PNG\r\n\x1a\n" + b"reference"
+        payload = {
+            "prompt": "Preserve the original composition and add a person.",
+            "checkpoint": "sd15.safetensors",
+            "source_image": {
+                "filename": "sdcpp_job_0.png", "subfolder": "sdcpp", "type": "output",
+                "backend": "stable-diffusion.cpp",
+            },
+        }
+        with mock.patch.object(manager, "models", return_value={"checkpoints": ["sd15.safetensors"]}), \
+             mock.patch.object(manager, "view_image") as view, \
+             mock.patch.object(manager, "_upload_input_image", return_value="ialocal-edit-reference.png") as upload, \
+             mock.patch.object(manager, "_json", return_value={"prompt_id": "f" * 32}):
+            manager.generate(payload, source_image_data=(source_png, "image/png"))
+        view.assert_not_called()
+        upload.assert_called_once_with(source_png, "image/png")
+
+    def test_generate_rejects_unsafe_or_incomplete_reference_images(self):
+        manager = image_generation.ImageGenerationManager()
+        invalid_sources = (
+            {"filename": "../outside.png", "subfolder": "", "type": "output", "backend": "ComfyUI"},
+            {"filename": "image.png", "subfolder": "../outside", "type": "output", "backend": "ComfyUI"},
+            {"filename": "image.png", "subfolder": "", "type": "input", "backend": "ComfyUI"},
+            {"filename": "image.png", "subfolder": "", "type": "output", "backend": "external"},
+            {"filename": "image.png", "subfolder": "", "type": "output"},
+        )
+        for source in invalid_sources:
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "invalid_image_edit_source"):
+                manager.generate({"prompt": "edit", "checkpoint": "sd15.safetensors", "source_image": source})
+
+    def test_upload_input_image_rejects_unsafe_mime_and_bad_signatures(self):
+        manager = image_generation.ImageGenerationManager()
+        for raw, mime in (
+            (b"<svg/>", "image/svg+xml"),
+            (b"not an image", "image/png"),
+            (b"\x89PNG\r\n\x1a\n", "image/jpeg"),
+        ):
+            with self.subTest(mime=mime), self.assertRaisesRegex(ValueError, "invalid_image_edit_source"):
+                manager._upload_input_image(raw, mime)
+
     def test_history_extracts_only_safe_output_images(self):
         manager = image_generation.ImageGenerationManager()
         prompt_id = "b" * 32

@@ -160,6 +160,30 @@ MEDIA_MODELS: dict[str, dict[str, dict[str, Any]]] = {
             "license": "Stability AI Community License", "source": "https://huggingface.co/stabilityai/stable-diffusion-3.5-medium",
             "note": "Confira os limites da Stability Community License para uso comercial.",
         },
+        "chroma1-hd": {
+            "name": "Chroma1-HD · FP8 Mixed + T5 FP8 + VAE",
+            "repo_id": "Comfy-Org/Chroma1-HD",
+            "sources": [
+                {
+                    "repo_id": "Comfy-Org/Chroma1-HD",
+                    "allow_patterns": ["split_files/diffusion_models/Chroma1-HD-fp8mixed.safetensors"],
+                    "target_subdir": "diffusion_models",
+                },
+                {
+                    "repo_id": "comfyanonymous/flux_text_encoders",
+                    "allow_patterns": ["t5xxl_fp8_e4m3fn_scaled.safetensors"],
+                    "target_subdir": "text_encoders",
+                },
+                {
+                    "repo_id": "Comfy-Org/Lumina_Image_2.0_Repackaged",
+                    "allow_patterns": ["split_files/vae/ae.safetensors"],
+                    "target_subdir": "vae",
+                },
+            ],
+            "license": "Apache-2.0 (Chroma1-HD); revisar licenças dos componentes T5 e VAE",
+            "source": "https://huggingface.co/Comfy-Org/Chroma1-HD",
+            "note": "Bundle completo para o workflow oficial do ComfyUI: Chroma1-HD-fp8mixed (~9,19 GB), T5 XXL FP8 (~4,8 GB) e VAE ae.safetensors (~320 MB). Requer ComfyUI compatível e reinicialização para reconhecer os arquivos. Compatibilidade de execução não é garantida em GPUs com menos de 12 GB de VRAM.",
+        },
     },
 }
 

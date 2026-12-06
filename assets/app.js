@@ -2733,8 +2733,12 @@ function setupChat(){
   }
   function setNotice(message){notice.textContent=message||"";}
 
-  function isImageGenerationRequest(value){
-    return window.IAlocalChatImageGeneration?.isGenerationRequest(value)===true;
+  function isImageGenerationRequest(value,messages=state.messages){
+    return window.IAlocalChatImageGeneration?.isGenerationRequest(value,messages)===true;
+  }
+  function getImageEditSource(value,messages=state.messages){
+    const api=window.IAlocalChatImageGeneration;
+    return api?.isImageEditRequest(value,messages)===true?api.getImageEditSource(messages):null;
   }
   function imageModelSelection(){
     return window.IAlocalChatImageGeneration?.resolveModelSelection(imageModelSelect?.value||"auto",availableImageModels)||null;
@@ -2931,9 +2935,9 @@ function setupChat(){
     if(runtime.state==="vulkan_unavailable")return "Nenhum dispositivo Vulkan foi encontrado pelo executor.";
     return "Backend stable-diffusion.cpp indisponível. Consulte o Estúdio para diagnóstico.";
   }
-  async function ensureImageRuntime(selectedImage){
-    const preferStable=selectedImage?.model_type==="stable-diffusion.cpp"||
-      (!selectedImage&&imageCppRuntimeCanStart&&!imageGenerationReady);
+  async function ensureImageRuntime(selectedImage,{preferComfyUi=false}={}){
+    const preferStable=!preferComfyUi&&(selectedImage?.model_type==="stable-diffusion.cpp"||
+      (!selectedImage&&imageCppRuntimeCanStart&&!imageGenerationReady));
     if(preferStable){
       let runtime=await imageJsonRequest("/sd-cpp/runtime");
       if(!runtime.available){
@@ -2983,7 +2987,10 @@ function setupChat(){
     let runtime=await imageJsonRequest("/runtime");
     imageRuntimeCanStart=runtime.can_start===true;
     if(!runtime.available){
-      if(!runtime.can_start)throw new Error(imageRuntimeReason(runtime.reason));
+      if(!runtime.can_start){
+        if(preferComfyUi)throw new Error("A edição de uma imagem existente requer o ComfyUI local. Instale ou habilite o ComfyUI na página Configuração/Estúdio.");
+        throw new Error(imageRuntimeReason(runtime.reason));
+      }
       setThinking(true,"Iniciando o ComfyUI local supervisionado…");
       setCognitiveStatus("Inicializando executor visual","ComfyUI · systemd --user · 127.0.0.1:8188","active");
       setNotice("O IAlocal está iniciando o ComfyUI local. A geração começará quando o backend e os modelos estiverem prontos.");
@@ -3011,10 +3018,12 @@ function setupChat(){
     const selected=selectedImage
       ?availableImageModels.find(item=>item.value===selectedImage.value)
       :null;
-    const finalSelection=selected||window.IAlocalChatImageGeneration.resolveModelSelection(
-      imageModelSelect?.value||"auto",availableImageModels
-    );
-    if(!finalSelection)throw new Error("ComfyUI está ativo, mas nenhum checkpoint compatível está disponível. Abra o Estúdio e conecte um modelo.");
+    const finalSelection=selected||(preferComfyUi
+      ?availableImageModels.find(item=>item.model_type==="checkpoint"||item.model_type==="diffusers")
+      :window.IAlocalChatImageGeneration.resolveModelSelection(imageModelSelect?.value||"auto",availableImageModels));
+    if(!finalSelection)throw new Error(preferComfyUi
+      ?"ComfyUI está ativo, mas não há checkpoint ou modelo Diffusers disponível para editar a imagem. Conecte um modelo pelo Estúdio."
+      :"ComfyUI está ativo, mas nenhum checkpoint compatível está disponível. Abra o Estúdio e conecte um modelo.");
     return finalSelection;
   }
   function updateSendState(){
@@ -3022,7 +3031,7 @@ function setupChat(){
     const chatModelReady=Boolean(ollamaOnline&&agentStreamingReady&&selected&&selected.ready);
     const hasAttachments=stagedAttachments.length>0||normalizeChatAttachmentReferences(activeConversation.attachments).length>0;
     const attachmentGateBlocked=hasAttachments&&!attachmentSupportReady;
-    const imageRequested=isImageGenerationRequest(input.value);
+    const imageRequested=isImageGenerationRequest(input.value,state.messages);
     const contentReady=Boolean(input.value.trim()||hasAttachments);
     const imageAttachmentBlocked=imageRequested&&hasAttachments;
     send.disabled=busy||attachmentGateBlocked||!contentReady||
@@ -3510,11 +3519,14 @@ function setupChat(){
       return;
     }
     const effectiveContent=content||(pendingFiles.length||existingAttachments.length?"Analise os arquivos anexados a esta conversa.":"");
-    const imageRequested=isImageGenerationRequest(effectiveContent);
+    const imageEditSource=getImageEditSource(effectiveContent,state.messages);
+    const imageRequested=isImageGenerationRequest(effectiveContent,state.messages);
     const selected=availableModels.find(item=>item.name===select.value);
     if(imageRequested){
       if(pendingFiles.length||existingAttachments.length){
-        setNotice("A geração texto-para-imagem pelo Chat não utiliza anexos. Remova-os ou use o Estúdio para fluxos de edição.");
+        setNotice(imageEditSource
+          ?"A edição da imagem de referência não aceita anexos adicionais nesta conversa. Remova os anexos e envie novamente."
+          :"A geração texto-para-imagem pelo Chat não utiliza anexos. Remova-os ou use o Estúdio para fluxos de edição.");
         return;
       }
       if(!imageGenerationReady&&!imageRuntimeCanStart&&!imageCppRuntimeCanStart){
@@ -3539,9 +3551,13 @@ function setupChat(){
     generationController=new AbortController();cancelGenerationButton.hidden=false;
     updateSendState();sendLabel.textContent="Gerando…";
     beginCognitivePanel();
-    setThinking(true,imageRequested?"Preparando a geração visual local…":fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
+    setThinking(true,imageRequested
+      ?(imageEditSource?"Preparando a edição da imagem anterior…":"Preparando a geração visual local…")
+      :fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
     setNotice(imageRequested
-      ?"Preparando o envio do prompt ao ComfyUI local…"
+      ?(imageEditSource
+        ?"Reconheci um pedido de edição visual. Vou usar a última imagem da conversa como referência."
+        :"Preparando o envio do prompt ao executor visual local…")
       :fileRequested
         ?"Preparando uma geração estruturada de arquivos no Ollama local…"
         :"Preparando sua solicitação para o modelo local…");
@@ -3688,22 +3704,31 @@ function setupChat(){
     }
     try{
     if(imageRequested){
-      const selectedImage=await ensureImageRuntime(imageModelSelection());
+      const selectedImage=await ensureImageRuntime(
+        imageEditSource?null:imageModelSelection(),
+        {preferComfyUi:Boolean(imageEditSource)}
+      );
       const imageLabel=selectedImage.label||selectedImage.name;
       const useVulkan=selectedImage.model_type==="stable-diffusion.cpp";
       const backendLabel=useVulkan?"stable-diffusion.cpp · Vulkan":"ComfyUI";
-      setThinking(true,"Enviando prompt ao executor visual · "+imageLabel);
-      setCognitiveStatus("Executor visual local",backendLabel+" · "+imageLabel,"active");
-      setNotice("Enviando o pedido ao "+backendLabel+" usando "+imageLabel+"…");
+      const imagePrompt=imageEditSource
+        ?"Preserve the original image's scene, composition, camera angle, lighting, colors and visual style. Keep all existing elements unless the requested change requires otherwise. Apply only this edit: "+effectiveContent
+        :effectiveContent;
+      setThinking(true,(imageEditSource?"Editando imagem com ":"Enviando prompt ao executor visual · ")+imageLabel);
+      setCognitiveStatus(imageEditSource?"Edição da imagem de referência":"Executor visual local",backendLabel+" · "+imageLabel,"active");
+      setNotice(imageEditSource
+        ?"Enviando a imagem anterior e as alterações solicitadas ao ComfyUI local…"
+        :"Enviando o pedido ao "+backendLabel+" usando "+imageLabel+"…");
       const generationPayload=useVulkan?{
         backend:"stable-diffusion.cpp",
         model:selectedImage.model,
-        prompt:effectiveContent,
+        prompt:imagePrompt,
         negative_prompt:"",
         width:512,height:512,steps:20,cfg:7,seed:-1
       }:{
         backend:"comfyui",
-        prompt:effectiveContent,
+        prompt:imagePrompt,
+        ...(imageEditSource?{source_image:imageEditSource}:{}),
         model_type:selectedImage.model_type,
         ...(selectedImage.model_type==="diffusers"?{model:selectedImage.model}:{checkpoint:selectedImage.name}),
         negative_prompt:"",
@@ -3715,8 +3740,8 @@ function setupChat(){
       if(typeof queued.prompt_id!=="string"||queued.status!=="queued"){
         throw new Error(backendLabel+" não confirmou o enfileiramento da geração.");
       }
-      setThinking(true,"Imagem na fila · "+imageLabel);
-      setCognitiveStatus("Geração visual em execução","Prompt aceito por "+backendLabel+" · aguardando saída.","active");
+      setThinking(true,(imageEditSource?"Edição na fila · ":"Imagem na fila · ")+imageLabel);
+      setCognitiveStatus(imageEditSource?"Edição visual em execução":"Geração visual em execução","Prompt aceito por "+backendLabel+" · aguardando saída.","active");
       let completedImage=null;
       const maxAttempts=useVulkan?900:180;
       for(let attempt=0;attempt<maxAttempts;attempt+=1){
@@ -3751,8 +3776,8 @@ function setupChat(){
         if(attempt%5===0){
           const elapsed=(attempt+1)*2;
           setThinking(true,backendLabel+" gerando imagem · "+elapsed+" s");
-          setCognitiveStatus("Geração visual em execução",elapsed+" s · "+imageLabel,"active");
-          setNotice(backendLabel+" está gerando a imagem · "+elapsed+" s.");
+          setCognitiveStatus(imageEditSource?"Edição visual em execução":"Geração visual em execução",elapsed+" s · "+imageLabel,"active");
+          setNotice(backendLabel+(imageEditSource?" está editando a imagem":" está gerando a imagem")+" · "+elapsed+" s.");
         }
       }
       if(!completedImage){
@@ -3760,12 +3785,15 @@ function setupChat(){
       }
       const assistant={
         role:"assistant",
-        content:"Imagem gerada localmente com "+imageLabel+" via "+backendLabel+".",
+        content:(imageEditSource?"Imagem editada localmente com ":"Imagem gerada localmente com ")+imageLabel+" via "+backendLabel+".",
         generatedAt:Date.now(),
         model:backendLabel+" · "+imageLabel,
-        image:{...completedImage,model:imageLabel,seed:Number(queued.seed)||0},
+        image:{
+          ...completedImage,model:imageLabel,seed:Number(queued.seed)||0,
+          backend:useVulkan?"stable-diffusion.cpp":"ComfyUI"
+        },
         activity:[...cognitiveEvents,{
-          label:"Geração de imagem concluída",
+          label:imageEditSource?"Edição de imagem concluída":"Geração de imagem concluída",
           detail:backendLabel+" · "+imageLabel+" · 512×512",
           kind:"done"
         }].slice(-12)
@@ -3773,8 +3801,8 @@ function setupChat(){
       state.messages.push(assistant);
       state.messages=state.messages.slice(-40);
       saveChatState(state);renderMessages();
-      finishCognitivePanel("Imagem gerada",backendLabel+" · "+imageLabel+" · 512×512.","done");
-      setNotice("Imagem gerada e adicionada à conversa · "+backendLabel+" · "+imageLabel+".");
+      finishCognitivePanel(imageEditSource?"Imagem editada":"Imagem gerada",backendLabel+" · "+imageLabel+" · 512×512.","done");
+      setNotice((imageEditSource?"Imagem editada":"Imagem gerada")+" e adicionada à conversa · "+backendLabel+" · "+imageLabel+".");
     }else if(fileRequested){
         setThinking(true,"Ollama está gerando os arquivos solicitados…");
         setNotice("O Ollama está trabalhando na geração dos arquivos. Isso pode levar alguns minutos…");
@@ -4859,7 +4887,8 @@ const MODEL_STORE_CATALOG=[
   {name:"gemma3:12b",family:"Gemma",familyLabel:"Gemma 3",brand:"gemma",category:"Avançado",task:"Texto e visão",description:"Modelo multimodal de porte elevado.",requirements:{ramGb:16,vramGb:8.5,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
   {name:"qwen3:32b",family:"Qwen",familyLabel:"Qwen 3",brand:"qwen",category:"Muito grande",task:"Raciocínio e código",description:"Modelo de grande porte, voltado a tarefas complexas.",requirements:{ramGb:30,vramGb:20,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
   {name:"gemma3:27b",family:"Gemma",familyLabel:"Gemma 3",brand:"gemma",category:"Muito grande",task:"Texto e visão",description:"Modelo multimodal de grande porte.",requirements:{ramGb:26,vramGb:17,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
-  {name:"llama3.3:70b",family:"Llama",familyLabel:"Llama 3.3",brand:"llama",category:"Muito grande",task:"Assistente geral",description:"Modelo de 70B que exige uma plataforma de memória muito maior.",requirements:{ramGb:52,vramGb:40,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}}
+  {name:"llama3.3:70b",family:"Llama",familyLabel:"Llama 3.3",brand:"llama",category:"Muito grande",task:"Assistente geral",description:"Modelo de 70B que exige uma plataforma de memória muito maior.",requirements:{ramGb:52,vramGb:40,cpuFallback:true,quantization:"tag padrão do Ollama",contextTokens:4096}},
+  {name:"hf.co/bartowski/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF:Q4_K_M",displayName:"Meta-Llama 3.1 8B Instruct Abliterated · Q4_K_M",family:"Meta Llama 3.1",familyLabel:"Llama 3.1 · GGUF Q4_K_M",brand:"llama",category:"Assistente avançado",task:"Instruções e conversação",description:"Fine-tune abliterated de 8B parâmetros em GGUF Q4_K_M, publicado no Hugging Face e importado pelo Ollama via hf.co. Quantização de aproximadamente 4,92 GB.",source:"https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF",license:"Llama 3.1 Community License",requirements:{ramGb:8.5,vramGb:5.5,cpuFallback:true,quantization:"Q4_K_M · GGUF (~4,92 GB)",contextTokens:4096}}
 ];
 const MODEL_FIT_LABELS=window.IAlocalMediaCompatibility?.FIT_LABELS||{green:"Compatível · estimativa",yellow:"Limitado · estimativa",red:"Incompatível · estimativa",unknown:"Não verificado"};
 const MODEL_BRAND_ICONS={
@@ -5251,7 +5280,7 @@ function setupModelStore(){
         installed:installed.has(item.name),pullSupported,ollamaOnline,checked:modelRuntimeChecked,agentAvailable
       });
       const layout=createStoreModelCard({
-        name:item.name,
+        name:item.displayName||item.name,
         brand:item.brand||MODEL_FAMILY_BRANDS[item.family]||"qwen",
         subtitle:[item.familyLabel,item.task].filter(Boolean).join(" · "),
         fit:fit.fit,
@@ -5352,7 +5381,8 @@ image:[
 {name:"Playground v2.5",brand:"playground",requirements:{"vramGb":10,"ramGb":16,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"playground-v2-5",family:"Playground",level:"Intermediário",task:"Estética e ilustração",description:"Modelo orientado à qualidade estética e composições artísticas.",source:"https://huggingface.co/playgroundai/playground-v2.5-1024px-aesthetic",license:"Conferir licença Playground vigente"},
 {name:"FLUX.1 Schnell",brand:"bfl",requirements:{"vramGb":12,"ramGb":18,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"flux-1-schnell",family:"FLUX.1",level:"Avançado",task:"Geração em poucas etapas",description:"Modelo de alta qualidade com geração em quatro etapas; exige gestão de memória.",source:"https://huggingface.co/black-forest-labs/FLUX.1-schnell",license:"Apache-2.0 para Schnell; revisar componentes"},
 {name:"FLUX.1 Dev",brand:"bfl",requirements:{"vramGb":16,"ramGb":22,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"flux-1-dev",family:"FLUX.1",level:"Avançado",task:"Composição e detalhamento",description:"Modelo de alta fidelidade para experimentação; não é indicado como primeira opção neste hardware.",source:"https://huggingface.co/black-forest-labs/FLUX.1-dev",license:"FLUX.1-dev Non-Commercial License"},
-{name:"Stable Diffusion 3.5 Medium",brand:"stability",requirements:{"vramGb":12,"ramGb":18,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"sd-3-5-medium",family:"Stable Diffusion 3.5",level:"Avançado",task:"Composição moderna",description:"Modelo de 2,5B parâmetros com maior exigência de memória e dependências.",source:"https://huggingface.co/stabilityai/stable-diffusion-3.5-medium",license:"Conferir Stability AI Community License"}
+{name:"Stable Diffusion 3.5 Medium",brand:"stability",requirements:{"vramGb":12,"ramGb":18,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"sd-3-5-medium",family:"Stable Diffusion 3.5",level:"Avançado",task:"Composição moderna",description:"Modelo de 2,5B parâmetros com maior exigência de memória e dependências.",source:"https://huggingface.co/stabilityai/stable-diffusion-3.5-medium",license:"Conferir Stability AI Community License"},
+{name:"Chroma1-HD · FP8 Mixed",brand:"comfyui",requirements:{vramGb:12,ramGb:16,cpuFallback:false,amdBackendUnverified:true},downloadId:"chroma1-hd",downloadSizeLabel:"≈ 14,3 GB · Chroma FP8 + T5 FP8 + VAE",family:"Chroma1-HD · ComfyUI",level:"Avançado",task:"Text-to-image · Diffusion Transformer",description:"Bundle de difusão para ComfyUI com o modelo Chroma1-HD FP8 Mixed, encoder T5 XXL FP8 e VAE ae.safetensors. Inclui os três componentes necessários ao workflow oficial.",source:"https://huggingface.co/Comfy-Org/Chroma1-HD",license:"Apache-2.0 para Chroma1-HD; verificar licenças dos componentes auxiliares",installationNote:"O download reúne os pesos principais e os componentes T5/VAE. Os arquivos ficam em Models/Downloads/Image/chroma1-hd; a integração/ativação no ComfyUI é uma etapa separada. Requer cerca de 14,3 GB livres adicionais, ComfyUI compatível e hardware adequado; 12 GB de VRAM são uma referência conservadora."}
 ]};
 function setupUniversalCatalog(){
 const list=$("universalCatalogList"),search=$("universalCatalogSearch"),category=$("universalCatalogCategory");
@@ -6146,7 +6176,7 @@ function evaluate(item,req,confidence="unknown",runtimeMessage=""){
 function render(item){
 current=item;root.hidden=false;notice.hidden=true;
 const brand=item.brand||item.provider_brand||"",mark=el("modelDetailBrandMark");mark.replaceChildren();if(brand)appendModelBrandVisual(mark,brand);else appendModelBrandFallback(mark,(item.developer||item.namespace||"modelo").slice(0,3));
-put("modelDetailName",item.name||item.source_model_id);put("modelDetailCrumb",item.name||item.source_model_id);put("modelDetailDeveloper",item.developer||item.namespace||item.family||"Desenvolvedor não informado");put("modelDetailSubtitle",item.task||item.category||item.family||"Modelo do catálogo IAlocal");put("modelDetailDescription",item.description||"A fonte não publicou uma descrição para este modelo.");
+put("modelDetailName",item.displayName||item.name||item.source_model_id);put("modelDetailCrumb",item.displayName||item.name||item.source_model_id);put("modelDetailDeveloper",item.developer||item.namespace||item.family||"Desenvolvedor não informado");put("modelDetailSubtitle",item.task||item.category||item.family||"Modelo do catálogo IAlocal");put("modelDetailDescription",item.description||"A fonte não publicou uma descrição para este modelo.");
 const badges=el("modelDetailBadges");badges.replaceChildren();[item.category,item.source_name||item.source_id,item.level].filter(Boolean).forEach(v=>{const n=document.createElement("span");n.className="model-detail-badge";n.textContent=v;badges.append(n);});
 const features=el("modelDetailFeatures");features.replaceChildren();[item.task,item.family,item.downloadSizeLabel?"Download: "+item.downloadSizeLabel:"",item.installationNote||"",item.formats?.length?"Formatos: "+item.formats.join(", "):"",item.variants_count?item.variants_count+" variante(s) publicadas":""].filter(Boolean).forEach(v=>{const li=document.createElement("li");li.textContent=v;features.append(li);});if(!features.children.length){const li=document.createElement("li");li.textContent="A fonte ainda não publicou recursos detalhados.";features.append(li);}
 const variants=el("modelDetailVariants");variants.replaceChildren();const variant=document.createElement("div");variant.className="model-detail-variant";variant.textContent=item.variant||item.source_model_id||item.name;variants.append(variant);

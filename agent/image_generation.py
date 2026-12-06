@@ -114,7 +114,78 @@ class ImageGenerationManager:
             raise ValueError("invalid_" + field)
         return value
 
-    def generate(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def _upload_input_image(self, raw: bytes, content_type: str) -> str:
+        """Upload a validated reference image into ComfyUI's input directory."""
+        mime = str(content_type or "").split(";", 1)[0].strip().lower()
+        extensions = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+        if not isinstance(raw, bytes) or not raw or len(raw) > MAX_RESPONSE_BYTES or mime not in extensions:
+            raise ValueError("invalid_image_edit_source")
+        valid_signature = (
+            (mime == "image/png" and raw.startswith(b"\x89PNG\r\n\x1a\n")) or
+            (mime == "image/jpeg" and raw.startswith(b"\xff\xd8\xff")) or
+            (mime == "image/webp" and len(raw) >= 12 and raw.startswith(b"RIFF") and raw[8:12] == b"WEBP")
+        )
+        if not valid_signature:
+            raise ValueError("invalid_image_edit_source")
+
+        filename = "ialocal-edit-" + uuid.uuid4().hex + extensions[mime]
+        boundary = "----IAlocal" + uuid.uuid4().hex
+        chunks = []
+        for field, value in (("type", "input"), ("overwrite", "false")):
+            chunks.append(
+                ("--" + boundary + "\r\n"
+                 + 'Content-Disposition: form-data; name="' + field + '"\r\n\r\n'
+                 + value + "\r\n").encode("utf-8")
+            )
+        chunks.append(
+            ("--" + boundary + "\r\n"
+             + 'Content-Disposition: form-data; name="image"; filename="' + filename + '"\r\n'
+             + "Content-Type: " + mime + "\r\n\r\n").encode("utf-8")
+        )
+        chunks.extend((raw, b"\r\n", ("--" + boundary + "--\r\n").encode("ascii")))
+        request = urllib.request.Request(
+            self.base_url + "/upload/image",
+            data=b"".join(chunks),
+            headers={
+                "Content-Type": "multipart/form-data; boundary=" + boundary,
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with self._opener.open(request, timeout=self.timeout) as response:
+                body = response.read(131073)
+                if len(body) > 131072:
+                    raise RuntimeError("comfyui_invalid_image_upload_response")
+        except RuntimeError:
+            raise
+        except (OSError, urllib.error.URLError, urllib.error.HTTPError, TimeoutError):
+            raise RuntimeError("comfyui_image_upload_failed") from None
+        try:
+            result = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise RuntimeError("comfyui_invalid_image_upload_response") from None
+        if not isinstance(result, dict):
+            raise RuntimeError("comfyui_invalid_image_upload_response")
+        uploaded_name = result.get("name")
+        uploaded_subfolder = result.get("subfolder", "")
+        if (not isinstance(uploaded_name, str) or not FILENAME_RE.fullmatch(uploaded_name)
+                or uploaded_name in (".", "..") or not isinstance(uploaded_subfolder, str)):
+            raise RuntimeError("comfyui_invalid_image_upload_response")
+        subfolder_parts = uploaded_subfolder.replace("\\", "/").split("/") if uploaded_subfolder else []
+        if not all(part not in ("", ".", "..") and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,100}", part)
+                   for part in subfolder_parts):
+            raise RuntimeError("comfyui_invalid_image_upload_response")
+        if result.get("type") not in (None, "input"):
+            raise RuntimeError("comfyui_invalid_image_upload_response")
+        return "/".join([*subfolder_parts, uploaded_name])
+
+    def generate(
+        self,
+        payload: dict[str, Any],
+        *,
+        source_image_data: tuple[bytes, str] | None = None,
+    ) -> dict[str, Any]:
         prompt = payload.get("prompt")
         negative = payload.get("negative_prompt", "")
         model_type = payload.get("model_type", "checkpoint")
@@ -143,6 +214,34 @@ class ImageGenerationManager:
         if isinstance(cfg, bool) or not isinstance(cfg, (int, float)) or not 1 <= float(cfg) <= 20:
             raise ValueError("invalid_cfg")
 
+        source = payload.get("source_image")
+        uploaded_image = None
+        if source is not None:
+            if not isinstance(source, dict) or set(source) != {"filename", "subfolder", "type", "backend"}:
+                raise ValueError("invalid_image_edit_source")
+            filename = source.get("filename")
+            subfolder = source.get("subfolder")
+            image_type = source.get("type")
+            source_backend = source.get("backend")
+            if (not isinstance(filename, str) or not FILENAME_RE.fullmatch(filename) or filename in (".", "..")
+                    or not isinstance(subfolder, str) or image_type != "output"
+                    or source_backend not in {"ComfyUI", "stable-diffusion.cpp"}):
+                raise ValueError("invalid_image_edit_source")
+            source_parts = subfolder.replace("\\", "/").split("/") if subfolder else []
+            if not all(part not in ("", ".", "..") and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,100}", part)
+                       for part in source_parts):
+                raise ValueError("invalid_image_edit_source")
+            if source_image_data is None:
+                if source_backend != "ComfyUI":
+                    raise ValueError("image_edit_source_unavailable")
+                source_image_data = self.view_image(filename, "/".join(source_parts), image_type)
+            elif source_backend != "stable-diffusion.cpp":
+                raise ValueError("invalid_image_edit_source")
+            if (not isinstance(source_image_data, tuple) or len(source_image_data) != 2
+                    or not isinstance(source_image_data[0], bytes)):
+                raise ValueError("invalid_image_edit_source")
+            uploaded_image = self._upload_input_image(source_image_data[0], source_image_data[1])
+
         available = self.models()["checkpoints"]
         if model_type == "checkpoint" and checkpoint not in available:
             raise ValueError("checkpoint_not_available")
@@ -155,20 +254,35 @@ class ImageGenerationManager:
             "1": loader,
             "2": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt.strip(), "clip": ["1", 1]}},
             "3": {"class_type": "CLIPTextEncode", "inputs": {"text": negative.strip(), "clip": ["1", 1]}},
-            "4": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
-            "5": {"class_type": "KSampler", "inputs": {
-                "seed": seed, "steps": steps, "cfg": float(cfg), "sampler_name": "euler",
-                "scheduler": "normal", "denoise": 1.0, "model": ["1", 0],
-                "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0],
-            }},
-            "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
-            "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": "IAlocal", "images": ["6", 0]}},
         }
+        if uploaded_image:
+            workflow.update({
+                "4": {"class_type": "LoadImage", "inputs": {"image": uploaded_image}},
+                "5": {"class_type": "VAEEncode", "inputs": {"pixels": ["4", 0], "vae": ["1", 2]}},
+                "6": {"class_type": "KSampler", "inputs": {
+                    "seed": seed, "steps": steps, "cfg": float(cfg), "sampler_name": "euler",
+                    "scheduler": "normal", "denoise": 0.55, "model": ["1", 0],
+                    "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["5", 0],
+                }},
+                "7": {"class_type": "VAEDecode", "inputs": {"samples": ["6", 0], "vae": ["1", 2]}},
+                "8": {"class_type": "SaveImage", "inputs": {"filename_prefix": "IAlocal", "images": ["7", 0]}},
+            })
+        else:
+            workflow.update({
+                "4": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
+                "5": {"class_type": "KSampler", "inputs": {
+                    "seed": seed, "steps": steps, "cfg": float(cfg), "sampler_name": "euler",
+                    "scheduler": "normal", "denoise": 1.0, "model": ["1", 0],
+                    "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0],
+                }},
+                "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
+                "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": "IAlocal", "images": ["6", 0]}},
+            })
         result = self._json("/prompt", {"prompt": workflow, "client_id": str(uuid.uuid4())})
         prompt_id = result.get("prompt_id") if isinstance(result, dict) else None
         if not isinstance(prompt_id, str) or not PROMPT_ID_RE.fullmatch(prompt_id):
             raise RuntimeError("comfyui_invalid_prompt_response")
-        return {"backend": "ComfyUI", "prompt_id": prompt_id, "status": "queued", "seed": seed}
+        return { "backend": "ComfyUI", "prompt_id": prompt_id, "status": "queued", "seed": seed }
 
     def history(self, prompt_id: str) -> dict[str, Any]:
         if not isinstance(prompt_id, str) or not PROMPT_ID_RE.fullmatch(prompt_id):

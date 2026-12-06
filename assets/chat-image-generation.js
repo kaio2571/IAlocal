@@ -25,17 +25,62 @@
       .trim();
   }
 
-  function isGenerationRequest(value) {
+  function getImageEditSource(messages = []) {
+    if (!Array.isArray(messages)) return null;
+    // Only the most recent assistant turn may supply an implicit visual reference.
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (!message || message.role !== "assistant") continue;
+      if (!message.image || typeof message.image !== "object") return null;
+      const reference = normalizeImageReference(message.image);
+      if (!reference) return null;
+      const modelHint = normalizeText(message.model || "");
+      const backend = message.image.backend === "stable-diffusion.cpp" ||
+        message.image.subfolder === "sdcpp" || modelHint.includes("stable-diffusion.cpp")
+        ? "stable-diffusion.cpp" : "ComfyUI";
+      return { ...reference, backend };
+    }
+    return null;
+  }
+
+  function isImageEditRequest(value, messages = []) {
+    const text = normalizeText(value);
+    if (!text || !getImageEditSource(messages)) return false;
+    if (/^(?:como|por que|porque|o que|qual|quais|voce sabe como)\b/.test(text)) return false;
+    if (/^(?:voce\s+)?(?:consegue|pode|e possivel|da para|sabe)\b/.test(text)) return false;
+    if (/\b(?:mude de assunto|troque de assunto|deixe para depois|coloque na fila)\b/.test(text)) return false;
+    if (/\b(?:site|pagina|codigo|programa|jogo|aplicativo|app|arquivo|script|documento|planilha|interface|componente|botao)\b/.test(text)
+        && /\b(?:no site|na pagina|no codigo|no programa|no jogo|no aplicativo|no app|no arquivo|no script|na interface|no componente)\b/.test(text)) {
+      return false;
+    }
+    const editAction = /\b(?:adicione|adiciona|adicionar|acrescente|acrescentar|coloque|coloca|colocar|insira|inserir|inclua|incluir|remova|remover|retire|retirar|tire|tirar|troque|trocar|substitua|substituir|mude|mudar|altere|alterar|modifique|modificar|transforme|transformar|edite|editar|ajuste|ajustar|melhore|melhorar|deixe|deixar|aumente|aumentar|diminua|diminuir|reduza|reduzir|amplie|ampliar|recorte|recortar|gire|girar|clareie|clarear|escureca|escurecer|remove|add|change|replace|edit|make|put|place)\b/;
+    if (!editAction.test(text)) return false;
+    const editTarget = /\b(?:pessoas?|homens?|mulheres?|criancas?|bebes?|animais?|cachorros?|caes|gatos?|passaros?|arvores?|flores?|carros?|objetos?|roupas?|acessorios?|praia|mar|oceano|ceu|nuvens?|montanhas?|florestas?|cidades?|casas?|predios?|cores?|luz|iluminacao|fundo|cenario|composicao|imagem|foto|rosto|cabelo|roupa|sombras?|contraste|resolucao|nitidez|realismo|estilo|elementos?|sorriso|sorrindo|sentado|sentada|andando|correndo|olhando|segurando|enquadramento|perspectiva|horizonte|areia|agua|ondas?)\b/;
+    const qualityTarget = /\b(?:mais|menos|melhor|pior|realista|realismo|claro|clara|escuro|escura|vivo|vibrante|minimalista|detalhado|detalhada|nitido|nitida|suave|brilhante|feliz|triste|sorridente)\b/;
+    return editTarget.test(text) || qualityTarget.test(text);
+  }
+
+  function isGenerationRequest(value, messages = []) {
     const text = normalizeText(value);
     if (!text) return false;
+    if (isImageEditRequest(text, messages)) return true;
 
     // Questions about capability or instructions stay in the conversational model.
     if (/^(?:como|por que|porque|o que|qual|quais|voce sabe como)\b/.test(text)) return false;
     if (/^(?:voce\s+)?(?:consegue|pode|e possivel|da para|sabe)\s+(?:me\s+)?(?:gerar|criar|fazer|produzir|desenhar|renderizar)\b/.test(text)) return false;
 
+    // Keep software/artifact creation out of the visual executor even when the request mentions photos or graphics.
+    if (/\b(?:crie|criar|desenvolva|desenvolver|construa|construir|implemente|implementar|monte|montar|faca|fazer)\s+(?:um|uma|o|a)?\s*(?:site|pagina|programa|jogo|aplicativo|app|codigo|script|arquivo|documento|planilha|ferramenta|interface)\b/.test(text)) return false;
+
     const action = /\b(?:crie|criar|gere|gerar|gera|faca|fazer|faz|desenhe|desenhar|ilustre|ilustrar|produza|produzir|renderize|renderizar|create|generate|draw|illustrate|render)\b/;
     const visualTarget = /\b(?:imagem|imagens|figura|figuras|ilustracao|ilustracoes|foto|fotos|fotografia|arte|artes|desenho|desenhos|wallpaper|papel de parede|poster|posters|image|images|picture|pictures|photo|photos|illustration|illustrations|artwork|drawing)\b/;
     if (action.test(text) && visualTarget.test(text)) return true;
+
+    // Natural scene-composition commands often omit the word "image".
+    // Require both a composition verb and an unambiguous visual subject.
+    const sceneAction = /\b(?:coloque|colocar|posicione|posicionar|adicione|adicionar|mostre|mostrar|crie|criar|gere|gerar|desenhe|desenhar|faca|fazer|make|put|place|show|create|generate)\b/;
+    const sceneSubject = /\b(?:pessoas?|homens?|mulheres?|criancas?|bebes?|animais?|cachorros?|caes|gatos?|passaros?|arvores?|flores?|carros?|praia|mar|oceano|ceu|nuvens?|montanhas?|florestas?|cidades?|paisagem|paisagens|casa|casas|predio|predios|robo|robos|nave|naves|planeta|planetas|galaxia|galaxias|castelo|castelos|jardim|jardins|cachoeira|cachoeiras|deserto|desertos|island|beach|ocean|mountain|forest|city|landscape|people|person|animal|dog|cat|robot|castle|garden)\b/;
+    if (sceneAction.test(text) && sceneSubject.test(text)) return true;
 
     // Short visual noun phrases are valid prompts too ("imagem de um cachorro").
     // Require an explicit visual medium plus a subject; a bare subject is ambiguous.
@@ -158,7 +203,7 @@
   }
 
   return {
-    normalizeText, isGenerationRequest, safeCheckpointName, buildAvailableModels,
+    normalizeText, isGenerationRequest, isImageEditRequest, getImageEditSource, safeCheckpointName, buildAvailableModels,
     buildStableDiffusionCppModels, resolveModelSelection, canShowStableDiffusionCppStart,
     normalizeImageReference, isSupportedImageMime
   };

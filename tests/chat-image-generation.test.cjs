@@ -39,6 +39,42 @@ for (const prompt of [
   "um cachorro"
 ]) assert.equal(image.isGenerationRequest(prompt), false, prompt);
 
+const previousComfyUiImage = [{
+  role: "assistant",
+  model: "ComfyUI · SD 1.5",
+  image: { filename: "IAlocal_00001_.png", subfolder: "", type: "output", backend: "ComfyUI" }
+}];
+assert.equal(image.isImageEditRequest("coloque 2 pessoas na praia", previousComfyUiImage), true);
+assert.equal(image.isGenerationRequest("coloque 2 pessoas na praia", previousComfyUiImage), true);
+assert.deepEqual(image.getImageEditSource(previousComfyUiImage), {
+  filename: "IAlocal_00001_.png", subfolder: "", type: "output", backend: "ComfyUI"
+});
+assert.equal(image.isGenerationRequest("coloque 2 pessoas na praia"), true,
+  "a direct scene-composition command should be recognized without requiring the word imagem");
+assert.equal(image.isImageEditRequest("coloque 2 pessoas na praia"), false,
+  "an edit source must not be invented when there is no prior generated image");
+assert.equal(image.isImageEditRequest("deixe a imagem mais clara", previousComfyUiImage), true);
+assert.equal(image.isImageEditRequest("remova o poste da foto", previousComfyUiImage), true);
+assert.equal(image.isImageEditRequest("como adiciono pessoas na imagem?", previousComfyUiImage), false);
+assert.equal(image.isImageEditRequest("deixe ele sorrindo", previousComfyUiImage), true);
+assert.equal(image.isImageEditRequest("coloque o botão no site", previousComfyUiImage), false,
+  "software/UI follow-ups must not be mistaken for edits to the previous image");
+assert.equal(image.isGenerationRequest("crie um site com fotos da praia"), false,
+  "software creation must not be routed to the image executor just because it mentions photos");
+assert.equal(image.isGenerationRequest("crie uma imagem para meu site"), true,
+  "an explicit image request remains visual even when the image is intended for a website");
+assert.equal(image.isImageEditRequest("mude de assunto", previousComfyUiImage), false);
+assert.equal(image.isGenerationRequest("coloque o botão no site"), false,
+  "UI or code commands must not be reclassified as visual scene generation");
+const previousVulkanImage = [{
+  role: "assistant",
+  model: "stable-diffusion.cpp · Vulkan · SDXL",
+  image: { filename: "sdcpp_abc_0.png", subfolder: "sdcpp", type: "output" }
+}];
+assert.deepEqual(image.getImageEditSource(previousVulkanImage), {
+  filename: "sdcpp_abc_0.png", subfolder: "sdcpp", type: "output", backend: "stable-diffusion.cpp"
+});
+
 const available = image.buildAvailableModels(
   ["sd15.safetensors", "nested/model.safetensors", "../unsafe.safetensors", "readme.txt"],
   [
