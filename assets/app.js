@@ -149,7 +149,8 @@ function extractRuntimeEventFrames(buffer,final=false){
 
 function isChatArtifactEditRequest(value,messages=[]){
   const text=String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
-  const hasPreviousArtifact=messages.some(item=>item.role==="assistant"&&Array.isArray(item.files)&&item.files.length>0);
+  const previousMessages=messages.filter(item=>item&&typeof item==="object");
+  const hasPreviousArtifact=previousMessages.some(item=>item.role==="assistant"&&Array.isArray(item.files)&&item.files.length>0);
   if(!hasPreviousArtifact)return false;
   const editAction=/\b(edite|editar|edicao|editando|deixe|deixa|torne|tornar|melhore|melhorar|corrija|corrigir|ajuste|ajustar|modifique|modificar|atualize|atualizar|adicione|adicionar|insira|inserir|inclua|incluir|coloque|colocar|remova|remover|retire|retirar|troque|trocar|substitua|substituir|mude|mudar|altere|alterar|otimize|otimizar|refatore|refatorar|implemente|implementar|conserte|consertar|arrume|arrumar)\b/.test(text);
   const refersToArtifact=/\b(ele|ela|eles|elas|nele|nela|neles|nelas|isso|esse|essa|esses|essas|aquele|aquela|aqueles|aquelas|arquivo|arquivos|codigo|projeto|jogo|site|aplicativo|app|documento|componente|tela|interface|html|script|fonte)\b/.test(text)
@@ -157,9 +158,29 @@ function isChatArtifactEditRequest(value,messages=[]){
     ||/\b(?:nesse|nessa|neste|nesta|naquele|naquela|naqueles|naquelas|no|na|nos|nas|do|da|desse|dessa)\s+(?:arquivo|arquivos|pagina|codigo|projeto|jogo|site|aplicativo|app|documento|componente|tela|interface|html|script)\b/.test(text);
   const explicitEdit=/\b(edite|editar|edicao)\b/.test(text);
   const refinementIntent=/\b(polido|cirurgico|preciso|enxuto|legivel|limpo|refinado|refinamento)\b/.test(text);
-  return explicitEdit||(editAction&&(refersToArtifact||refinementIntent));
-}
 
+  // Users often describe a defect instead of issuing an imperative:
+  // "o passarinho está caindo muito rápido". Treat this as an edit only
+  // when a generated artifact already exists and the conversation concerns a game.
+  const historyContext=previousMessages.map(item=>{
+    const files=Array.isArray(item.files)?item.files.map(file=>
+      String(file?.filename||"")+" "+String(file?.content||"").slice(0,3000)
+    ).join(" "):"";
+    return String(item.content||"")+" "+String(item.summary||"")+" "+files;
+  }).join(" ").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const gameContext=/\b(flappy|bird|passarinho|passaro|jogo|game|platformer)\b/.test(historyContext);
+  const gameFeedbackSubject=/\b(passarinho|passaro|bird|personagem|jogador|player|sprite|bola|nave|gravidade|velocidade|movimento|pulo|colisao)\b/.test(text);
+  const feedbackState=/\b(esta|ta|ficou|fica|continua|parece|cai|caindo|falling|falls)\b/.test(text);
+  const feedbackProblem=/\b(rapido|rapidamente|fast|slow|lento|alto|baixo|forte|fraco|pesado|leve|bugado|travando|travado|errado|invertido|desproporcional|demais)\b/.test(text);
+  const asksForExplanation=/^\s*(?:por que|porque|como|qual|o que|why|how|what)\b/.test(text);
+  const gameFeedbackIntent=gameContext&&gameFeedbackSubject&&feedbackState&&feedbackProblem&&!asksForExplanation;
+
+  const interfaceSubject=/\b(botao|menu|link|tela|layout|campo|formulario|cabecalho|rodape|imagem|icone|painel|modal|navegacao)\b/.test(text);
+  const interfaceProblem=/\b(nao funciona|nao abre|nao responde|nao aparece|sumiu|quebrado|bugado|travando|desalinhado|cortado|invisivel|pequeno|grande|lento|errado)\b/.test(text);
+  const interfaceFeedbackIntent=interfaceSubject&&interfaceProblem&&!asksForExplanation;
+
+  return explicitEdit||(editAction&&(refersToArtifact||refinementIntent))||gameFeedbackIntent||interfaceFeedbackIntent;
+}
 function buildChatArtifactEditContext(value,messages=[],activeArtifact=null,activeSource=null,activeFiles=null){
   const activeMessage=activeArtifact&&Array.isArray(activeFiles)
     ?[...messages].reverse().find(item=>item?.role==="assistant"&&Array.isArray(item.files)
@@ -3686,6 +3707,8 @@ function setupChat(){
             generation_idle_timeout:"O Ollama ficou tempo demais sem produzir tokens. A geração foi interrompida.",
             generation_output_limit:"A geração excedeu o orçamento máximo de saída e foi interrompida.",
             ollama_invalid_file_json:"O modelo encerrou a geração com JSON incompleto. A resposta parcial não foi salva como arquivo.",
+            ollama_single_file_limit_exceeded:"Você solicitou um único arquivo, mas o modelo retornou mais de um. Nenhum artefato foi salvo; tente novamente.",
+            ollama_duplicate_file_name:"O modelo retornou arquivos com nomes repetidos. Nenhum artefato foi salvo; peça nomes distintos para cada arquivo.",
             ollama_invalid_artifact_edit_json:"O modelo não devolveu um plano de edição válido. O arquivo-base foi preservado.",
             artifact_edit_context_budget_exceeded:"O arquivo e o histórico excedem o orçamento seguro de contexto deste modelo. Nenhuma edição foi aplicada; selecione um trecho menor ou um modelo com mais contexto.",
             artifact_context_invalid:"A versão-base contém metadados ou conteúdo inválido. Nenhuma edição foi aplicada.",
@@ -3790,6 +3813,8 @@ function setupChat(){
           invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
           invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
           ollama_file_generation_failed:"O Ollama não conseguiu gerar os arquivos estruturados. Tente novamente ou peça um arquivo menor.",
+          ollama_single_file_limit_exceeded:"Você solicitou um único arquivo, mas o modelo retornou mais de um. Nenhum artefato foi salvo; tente novamente.",
+          ollama_duplicate_file_name:"O modelo retornou arquivos com nomes repetidos. Nenhum artefato foi salvo; peça nomes distintos para cada arquivo.",
           ollama_think_unsupported:"Este modelo ou esta versão do Ollama não oferece suporte ao modo Think. Desative o Think ou selecione um modelo compatível.",
           ollama_http_error:"Erro retornado pelo Ollama: "+String(result.detail||"verifique os logs locais"),
           method_not_allowed:"O IAlocal Agent precisa ser atualizado para a versão 0.9.0 para transmitir a geração em tempo real.",

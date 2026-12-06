@@ -488,14 +488,12 @@ class OllamaChatTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.ollama_chat("qwen3.5:9b", [{"role": "user", "content": "x" * 131073}])
 
-    def test_chat_files_uses_json_schema_and_sanitizes_file_names(self):
+    def test_chat_files_enforces_single_file_schema_and_sanitizes_file_names(self):
         generated = {
-            "summary": "Calculadora pronta.",
+            "summary": "Jogo pronto.",
             "files": [
-                {"filename": "../calculadora.html", "language": "html",
-                 "content": "<!doctype html><html><body>Calculadora</body></html>"},
-                {"filename": "calculadora.html", "language": "html",
-                 "content": "<!-- arquivo extra -->"},
+                {"filename": "../index.html", "language": "html",
+                 "content": "<!doctype html><html><body>Jogo</body></html>"},
             ],
         }
 
@@ -510,25 +508,71 @@ class OllamaChatTests(unittest.TestCase):
 
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
-        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
-             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
-             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
-            result = agent.ollama_chat_files("qwen3.5:9b", [
-                {"role": "user", "content": "me gere uma calculadora"}
-            ])
+        messages = [{"role": "user", "content": "me gere um jogo em um único arquivo HTML"}]
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat_files("qwen3.5:9b", messages)
 
         request = opener.open.call_args.args[0]
         sent = json.loads(request.data.decode("utf-8"))
-        self.assertEqual(sent["format"], agent.FILE_OUTPUT_SCHEMA)
+        self.assertEqual(sent["format"]["properties"]["files"]["minItems"], 1)
+        self.assertEqual(sent["format"]["properties"]["files"]["maxItems"], 1)
         self.assertEqual(sent["options"]["temperature"], 0.1)
         self.assertEqual(sent["options"]["num_predict"], 4096)
         self.assertEqual(sent["options"]["num_ctx"], 8192)
         self.assertEqual(opener.open.call_args.kwargs["timeout"], 90)
-        self.assertEqual(result["file_count"], 2)
-        self.assertEqual(result["files"][0]["filename"], "calculadora.html")
-        self.assertEqual(result["files"][1]["filename"], "calculadora-2.html")
+        self.assertEqual(result["file_count"], 1)
+        self.assertEqual(result["files"][0]["filename"], "index.html")
         self.assertIn("<!doctype html>", result["files"][0]["content"])
 
+    def test_chat_files_rejects_duplicate_filenames(self):
+        generated = {
+            "summary": "Projeto pronto.",
+            "files": [
+                {"filename": "index.html", "language": "html", "content": "<html>one</html>"},
+                {"filename": "index.html", "language": "html", "content": "<html>two</html>"},
+            ],
+        }
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({
+                    "message": {"role": "assistant", "content": json.dumps(generated)}
+                }).encode("utf-8")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            with self.assertRaisesRegex(RuntimeError, "ollama_duplicate_file_name"):
+                agent.ollama_chat_files("qwen3.5:9b", [
+                    {"role": "user", "content": "crie um projeto com arquivos separados"}
+                ])
+
+    def test_chat_files_rejects_multiple_outputs_for_single_file_request(self):
+        generated = {
+            "summary": "Jogo pronto.",
+            "files": [
+                {"filename": "index.html", "language": "html", "content": "<html>one</html>"},
+                {"filename": "style.css", "language": "css", "content": "body{}"},
+            ],
+        }
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, limit):
+                return json.dumps({
+                    "message": {"role": "assistant", "content": json.dumps(generated)}
+                }).encode("utf-8")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            with self.assertRaisesRegex(RuntimeError, "ollama_single_file_limit_exceeded"):
+                agent.ollama_chat_files("qwen3.5:9b", [
+                    {"role": "user", "content": "crie um jogo em um único arquivo HTML"}
+                ])
 
     def test_chat_files_reports_context_length_truncation(self):
         payload = {"message": {"role": "assistant", "content": "partial"}, "done": True, "done_reason": "length"}
