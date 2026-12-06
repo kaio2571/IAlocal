@@ -56,6 +56,13 @@ assert.equal(image.isImageEditRequest("coloque 2 pessoas na praia"), false,
 assert.equal(image.isImageEditRequest("deixe a imagem mais clara", previousComfyUiImage), true);
 assert.equal(image.isImageEditRequest("remova o poste da foto", previousComfyUiImage), true);
 assert.equal(image.isImageEditRequest("como adiciono pessoas na imagem?", previousComfyUiImage), false);
+assert.equal(image.isImageEditRequest("deixe ele sorrindo", previousComfyUiImage), true);
+assert.equal(image.isImageEditRequest("coloque o botão no site", previousComfyUiImage), false,
+  "software/UI follow-ups must not be mistaken for edits to the previous image");
+assert.equal(image.isGenerationRequest("crie um site com fotos da praia"), false,
+  "software creation must not be routed to the image executor just because it mentions photos");
+assert.equal(image.isGenerationRequest("crie uma imagem para meu site"), true,
+  "an explicit image request remains visual even when the image is intended for a website");
 assert.equal(image.isImageEditRequest("mude de assunto", previousComfyUiImage), false);
 assert.equal(image.isGenerationRequest("coloque o botão no site"), false,
   "UI or code commands must not be reclassified as visual scene generation");
