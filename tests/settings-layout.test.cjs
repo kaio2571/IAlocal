@@ -101,8 +101,22 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const pageHtml = fs.readFileSync(path.join(root, file), "utf8");
-  const styleVersion = file === "pages/store.html" || file === "pages/model.html" ? "store-unified-cards-0.2.0" : file === "pages/chat.html" ? "chat-rendering-fix-0.2.0" : file === "pages/setup.html" ? "environment-provisioner-0.1.0" : file === "pages/storage.html" ? "storage-disk-hierarchy-0.2.0" : file === "pages/models.html" ? "model-location-uninstall-0.1.0" : "sidebar-alignment-motion-0.1.0";
+  const styleVersion = file === "pages/store.html" || file === "pages/model.html" ? "store-unified-cards-0.2.0" : file === "pages/chat.html" ? "chat-rendering-fix-0.2.0" : file === "pages/setup.html" ? "environment-provisioner-0.2.0" : file === "pages/storage.html" ? "storage-disk-hierarchy-0.2.0" : file === "pages/models.html" ? "model-location-uninstall-0.1.0" : "sidebar-alignment-motion-0.1.0";
   assert.ok(pageHtml.includes("assets/app.css?v=" + styleVersion), file + " must use the refreshed shared stylesheet");
 }
+
+
+assert.match(css, /\\/\\* Manifest-driven local environment provisioner — compact diagnostic layout \\*\\//);
+const compactProvisionerStyles = css.slice(css.indexOf("/* Manifest-driven local environment provisioner — compact diagnostic layout */"));
+assert.match(compactProvisionerStyles, /\\.environment-provisioner-group\\{[^}]*border:0[^}]*background:transparent/,
+  "diagnostic groups must avoid nested card borders");
+assert.match(compactProvisionerStyles, /\\.environment-provisioner-summary\\{[^}]*background:transparent/,
+  "the diagnostic summary must read as a compact metadata line");
+assert.match(compactProvisionerStyles, /\\.environment-provisioner-state\\{[^}]*border:0/,
+  "per-tool states must not render as repeated outlined badges");
+assert.match(compactProvisionerStyles, /\\.environment-provisioner-details\\{[^}]*border:0[^}]*border-top/,
+  "secondary sections must use quiet separators instead of nested boxes");
+assert.equal((html.match(/class="environment-provisioner-details"/g)||[]).length, 4,
+  "all four expandable diagnostic sections must remain present");
 
 console.log("Friendly settings layout tests passed.");
