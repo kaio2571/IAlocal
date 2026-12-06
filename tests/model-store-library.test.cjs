@@ -297,7 +297,9 @@ assert.match(libraryRenderer,/event\.key!=="Enter"&&event\.key!==" "/,"HTML thum
 assert.match(libraryRenderer,/script-src 'none'/,"HTML preview must disable scripts with CSP");
 assert.match(libraryRenderer,/connect-src 'none'/,"HTML preview must disable network connections with CSP");
 assert.match(libraryRenderer,/frame\.setAttribute\("sandbox",""\)/,"HTML preview iframe must use an empty sandbox");
-assert.match(libraryRenderer,/frame\.setAttribute\("loading","lazy"\)/,"HTML preview iframe must load lazily");
+assert.match(libraryRenderer,/frame\.setAttribute\("loading",loading\)/,"Shared preview frames must accept a loading policy");
+assert.match(libraryRenderer,/className,loading="lazy"/,"HTML thumbnails must default to lazy loading");
+assert.match(libraryRenderer,/createHtmlPreviewFrame\(source,filename,"library-preview-dialog-frame","eager"\)/,"Fullscreen preview must load immediately when opened");
 assert.match(libraryRenderer,/row\.appendChild\(createHtmlFilePreview\(file,filename\)\)/,"HTML preview must be rendered outside the details disclosure");
 assert.match(libraryRenderer,/summary\.textContent="Mostrar detalhes"/,"advanced details must use the Roadmap disclosure label");
 assert.match(libraryRenderer,/downloadChatCodeFile/,"download behavior must remain available");
