@@ -6471,15 +6471,16 @@ load();
 
 function setupLibrary(){
   const list=$("generatedLibraryList"),search=$("generatedLibrarySearch"),filter=$("generatedLibraryFilter");
-  const sort=$("generatedLibrarySort");
-  const count=$("generatedLibraryCount"),notice=$("generatedLibraryNotice"),clear=$("generatedLibraryClear");
-  const totalValue=$("generatedLibraryTotal"),bytesValue=$("generatedLibraryBytes");
-  const formatsValue=$("generatedLibraryFormats"),browserUsage=$("generatedLibraryBrowserUsage");
+  const sort=$("generatedLibrarySort"),count=$("generatedLibraryCount"),notice=$("generatedLibraryNotice");
+  const bytesValue=$("generatedLibraryBytes"),clear=$("generatedLibraryClear");
   if(!list)return;
   let files=[];
   const collator=new Intl.Collator("pt-BR",{numeric:true,sensitivity:"base"});
   const fileName=file=>String(file.filename||"arquivo");
-  const extensionOf=file=>fileName(file).split(".").pop().toLowerCase();
+  const extensionOf=file=>{
+    const match=fileName(file).match(/\.([^.]+)$/);
+    return match?match[1].toLowerCase():"txt";
+  };
   const contentOf=file=>String(file.content??"");
   const fileBytes=file=>new TextEncoder().encode(contentOf(file)).byteLength;
   const dateValue=file=>{
@@ -6494,13 +6495,22 @@ function setupLibrary(){
     while(size>=1024&&index<units.length-1){size/=1024;index++;}
     return size.toLocaleString("pt-BR",{maximumFractionDigits:1})+" "+units[index];
   };
-  function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status library-notice"+(kind?" "+kind:"");}
-  function makeTag(label,title=""){
-    const tag=document.createElement("span");
-    tag.className="library-file-tag";
-    tag.textContent=label;
-    if(title)tag.title=title;
-    return tag;
+  function setNotice(message,kind=""){
+    if(!notice)return;
+    notice.textContent=message||"";
+    notice.className="page-status"+(kind?" "+kind:"");
+    notice.hidden=!message;
+  }
+  function appendDetailRow(container,label,value){
+    if(!value)return;
+    const row=document.createElement("div");
+    row.className="library-detail-item";
+    const term=document.createElement("dt");
+    term.textContent=label;
+    const description=document.createElement("dd");
+    description.textContent=String(value);
+    row.append(term,description);
+    container.appendChild(row);
   }
   function render(){
     const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
@@ -6508,35 +6518,34 @@ function setupLibrary(){
     const sortBy=sort?.value||"newest";
     const visible=files.filter(file=>{
       const extension=extensionOf(file);
-      const searchable=[fileName(file),file.conversationTitle,file.model,file.language,extension].filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
+      const searchable=[fileName(file),file.conversationTitle,file.model,file.language,extension]
+        .filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
       return (type==="all"||extension===type)&&searchable.includes(query);
     });
     const totalBytes=files.reduce((sum,file)=>sum+fileBytes(file),0);
-    const formatCount=new Set(files.map(extensionOf)).size;
     visible.sort((a,b)=>{
       if(sortBy==="oldest")return dateValue(a)-dateValue(b);
       if(sortBy==="name")return collator.compare(fileName(a),fileName(b));
       if(sortBy==="largest")return fileBytes(b)-fileBytes(a);
       return dateValue(b)-dateValue(a);
     });
-    count.textContent=visible.length+" de "+files.length+" arquivo(s)";
-    if(totalValue)totalValue.textContent=String(files.length);
-    if(bytesValue)bytesValue.textContent=formatSize(totalBytes);
-    if(formatsValue)formatsValue.textContent=formatCount+(formatCount===1?" formato":" formatos");
+    const filtered=query||type!=="all";
+    count.textContent=files.length===0?"0 arquivos":filtered
+      ?visible.length+" de "+files.length+" arquivos"
+      :files.length+" "+(files.length===1?"arquivo":"arquivos");
+    if(bytesValue)bytesValue.textContent=formatSize(totalBytes)+" no acervo";
     if(clear)clear.disabled=files.length===0;
     list.replaceChildren();
     if(!visible.length){
       const empty=document.createElement("div");
-      empty.className="library-empty-state";
-      const mark=document.createElement("span");
-      mark.className="library-empty-mark";
-      mark.setAttribute("aria-hidden","true");
-      mark.textContent=files.length?"⌕":"◇";
+      empty.className="empty-state library-empty-state";
       const title=document.createElement("strong");
       title.textContent=files.length?"Nenhum arquivo encontrado":"Sua biblioteca está vazia";
       const description=document.createElement("p");
-      description.textContent=files.length?"Ajuste a pesquisa ou escolha outro formato para encontrar seus arquivos.":"Os arquivos gerados nas conversas aparecerão aqui automaticamente.";
-      empty.append(mark,title,description);
+      description.textContent=files.length
+        ?"Ajuste a pesquisa ou o formato selecionado para encontrar seus arquivos."
+        :"Os arquivos gerados nas conversas aparecerão aqui automaticamente.";
+      empty.append(title,description);
       list.appendChild(empty);
       return;
     }
@@ -6545,62 +6554,32 @@ function setupLibrary(){
       const extension=extensionOf(file);
       const size=fileBytes(file);
       const date=dateValue(file);
-      const card=document.createElement("article");
-      card.className="library-file-card";
-      card.dataset.extension=extension;
-      const head=document.createElement("div");
-      head.className="library-file-head";
-      const meta=document.createElement("div");
-      meta.className="library-file-meta";
-      const icon=document.createElement("span");
-      icon.className="library-file-type-icon";
-      icon.dataset.extension=extension;
-      icon.textContent=(extension||"file").slice(0,4).toUpperCase();
-      icon.setAttribute("aria-hidden","true");
+      const row=document.createElement("article");
+      row.className="library-file-row";
+      row.dataset.extension=extension;
+
+      const main=document.createElement("div");
+      main.className="library-file-main";
+      const kind=document.createElement("span");
+      kind.className="library-file-kind";
+      kind.textContent=extension.toUpperCase();
+      kind.setAttribute("aria-hidden","true");
       const info=document.createElement("div");
       info.className="library-file-info";
       const name=document.createElement("strong");
+      name.className="library-file-name";
       name.textContent=filename;
       name.title=filename;
-      const tags=document.createElement("div");
-      tags.className="library-file-tags";
-      const language=String(file.language||extension||"Arquivo").toUpperCase();
-      tags.appendChild(makeTag(language));
-      tags.appendChild(makeTag(formatSize(size)));
-      if(file.model)tags.appendChild(makeTag(String(file.model),"Modelo utilizado: "+String(file.model)));
-      if(file.conversationTitle)tags.appendChild(makeTag(String(file.conversationTitle),"Conversa: "+String(file.conversationTitle)));
-      if(date){
-        const dateLabel=new Date(date).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
-        tags.appendChild(makeTag(dateLabel,"Criado em "+new Date(date).toLocaleString("pt-BR")));
-      }
-      info.append(name,tags);
-      meta.append(icon,info);
+      const meta=document.createElement("p");
+      meta.className="library-file-meta";
+      const metaParts=[extension.toUpperCase(),formatSize(size)];
+      if(date)metaParts.push(new Date(date).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}));
+      meta.textContent=metaParts.join(" · ");
+      info.append(name,meta);
+      main.append(kind,info);
+
       const actions=document.createElement("div");
       actions.className="library-file-actions";
-      const details=document.createElement("details");
-      details.className="library-file-source";
-      const summary=document.createElement("summary");
-      summary.textContent="Visualizar conteúdo";
-      const sourceMeta=document.createElement("span");
-      sourceMeta.className="library-file-source-meta";
-      sourceMeta.textContent=contentOf(file).split(/\r\n|\r|\n/).length.toLocaleString("pt-BR")+" linhas";
-      summary.appendChild(sourceMeta);
-      const pre=document.createElement("pre");
-      const code=document.createElement("code");
-      code.textContent=contentOf(file);
-      pre.appendChild(code);
-      details.append(summary,pre);
-      const preview=document.createElement("button");
-      preview.type="button";
-      preview.className="library-action library-action-preview";
-      preview.textContent="Visualizar";
-      preview.setAttribute("aria-expanded","false");
-      preview.addEventListener("click",()=>{
-        details.open=!details.open;
-        preview.textContent=details.open?"Ocultar":"Visualizar";
-        preview.setAttribute("aria-expanded",String(details.open));
-        if(details.open)details.scrollIntoView({block:"nearest",behavior:"smooth"});
-      });
       const download=document.createElement("button");
       download.type="button";
       download.className="library-action library-action-download";
@@ -6609,7 +6588,7 @@ function setupLibrary(){
         downloadChatCodeFile(contentOf(file),filename,parseChatCodeInfo(file.language,0).mimeType);
         download.textContent="Baixado";
         download.disabled=true;
-        setTimeout(()=>{download.textContent="Baixar";download.disabled=false;},1400);
+        window.setTimeout(()=>{download.textContent="Baixar";download.disabled=false;},1400);
       });
       const remove=document.createElement("button");
       remove.type="button";
@@ -6628,28 +6607,47 @@ function setupLibrary(){
           setNotice(error.message||"Não foi possível excluir o arquivo.","error");
         }
       });
-      actions.append(preview,download,remove);
-      head.append(meta,actions);
-      card.append(head,details);
-      list.appendChild(card);
+      actions.append(download,remove);
+
+      const details=document.createElement("details");
+      details.className="library-file-details";
+      const summary=document.createElement("summary");
+      summary.textContent="Mostrar detalhes";
+      const detailBody=document.createElement("div");
+      detailBody.className="library-file-detail-body";
+      const definition=document.createElement("dl");
+      definition.className="library-file-metadata";
+      appendDetailRow(definition,"Conversa",file.conversationTitle);
+      appendDetailRow(definition,"Modelo",file.model);
+      appendDetailRow(definition,"Criado em",date?new Date(date).toLocaleString("pt-BR"):"");
+      const contentHeading=document.createElement("p");
+      contentHeading.className="library-content-heading";
+      contentHeading.textContent="Conteúdo do arquivo";
+      const pre=document.createElement("pre");
+      pre.className="library-file-content";
+      const code=document.createElement("code");
+      code.textContent=contentOf(file);
+      pre.appendChild(code);
+      if(definition.childElementCount)detailBody.appendChild(definition);
+      detailBody.append(contentHeading,pre);
+      details.append(summary,detailBody);
+      row.append(main,actions,details);
+      list.appendChild(row);
     });
   }
   async function load(){
-    setNotice("Reunindo arquivos das conversas salvas e da biblioteca local…");
+    setNotice("Carregando arquivos da biblioteca…");
     try{
       await migrateChatFilesToLibrary();
       files=await listGeneratedLibraryFiles();
       render();
-      setNotice("Biblioteca local atualizada. Os arquivos permanecem neste navegador.");
-      if(navigator.storage?.estimate){
-        const estimate=await navigator.storage.estimate();
-        if(estimate.usage){
-          if(browserUsage)browserUsage.textContent=formatSize(estimate.usage);
-          setNotice("Biblioteca local · "+formatSize(estimate.usage)+" usados no armazenamento do navegador.");
-        }
-      }
+      setNotice("");
     }catch(error){
       setNotice(error.message||"Não foi possível abrir a biblioteca local.","error");
+      const empty=document.createElement("div");
+      empty.className="empty-state library-empty-state";
+      empty.textContent="Não foi possível carregar os arquivos. Verifique o armazenamento do navegador e tente novamente.";
+      list.replaceChildren(empty);
     }
   }
   search?.addEventListener("input",render);
