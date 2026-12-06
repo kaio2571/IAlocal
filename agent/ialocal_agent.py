@@ -56,8 +56,9 @@ import image_model_bridge
 import comfyui_runtime
 import stable_diffusion_cpp_runtime
 import environment_provisioner
+import gguf_inspector
 
-VERSION = "0.30.2"
+VERSION = "0.30.3"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -141,6 +142,7 @@ _POST_ROUTES = frozenset({
     "/v1/update/apply",
     "/v1/catalog/scan",
     "/v1/models/uninstall",
+    "/v1/models/gguf/inspect",
     "/v1/models/pull",
     "/v1/models/media/download",
     "/v1/models/media/cancel",
@@ -3385,7 +3387,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -4363,6 +4365,60 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(502, {"error": "ollama_generation_failed"})
             except Exception as exc:
                 self._json(500, {"error": "chat_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/models/gguf/inspect":
+            relative_path = payload.get("relative_path")
+            if (not isinstance(relative_path, str) or not relative_path
+                    or len(relative_path) > 1200 or "\\" in relative_path
+                    or Path(relative_path).is_absolute()
+                    or any(part in {"", ".", ".."} for part in Path(relative_path).parts)):
+                self._json(400, {"error": "invalid_gguf_relative_path"})
+                return
+            try:
+                record = next((item for item in _other_model_files()
+                               if item.get("source") == "model-file"
+                               and item.get("relative_path") == relative_path
+                               and str(item.get("name", "")).lower().endswith(".gguf")), None)
+                if record is None:
+                    self._json(404, {"error": "gguf_model_not_found_in_inventory"})
+                    return
+                report = gguf_inspector.inspect_gguf_sharded_model(
+                    record["path"], _other_model_roots()
+                )
+                memory = _memory_info()
+                gpus = _gpu_info()
+                ram_total = int(memory.get("total_bytes") or 0)
+                ram_available = int(memory.get("available_bytes") or 0)
+                vram_total = sum(int(item.get("vram_bytes") or 0) for item in gpus)
+                model_bytes = int(report.get("total_size_bytes") or 0)
+                report["runtime"] = {
+                    "llama_cli": shutil.which("llama-cli") or "",
+                    "llama_server": shutil.which("llama-server") or "",
+                }
+                report["preflight"] = {
+                    "system_ram_total_bytes": ram_total,
+                    "system_ram_available_bytes": ram_available,
+                    "gpu_vram_total_bytes": vram_total,
+                    "weights_fit_in_system_ram": model_bytes <= ram_total if ram_total else None,
+                    "weights_fit_in_vram": model_bytes <= vram_total if vram_total else None,
+                    "resident_weights_fit_anywhere": model_bytes <= max(ram_total, vram_total) if (ram_total or vram_total) else None,
+                    "status": (
+                        "insufficient_capacity_for_full_resident_weights"
+                        if model_bytes and (ram_total or vram_total) and model_bytes > max(ram_total, vram_total)
+                        else "capacity_not_established"
+                    ),
+                    "note": (
+                        "Comparação de limite inferior entre o tamanho dos pesos e a capacidade total reportada; "
+                        "não estima KV cache nem overhead do runtime. mmap/CPU offload não substituem memória "
+                        "suficiente para inferência prática."
+                    ),
+                }
+                self._json(200, report)
+            except gguf_inspector.GGUFInspectionError as exc:
+                self._json(409, {"error": str(exc)[:120]})
+            except Exception as exc:
+                self._json(500, {"error": "gguf_inspection_failed", "message": type(exc).__name__})
             return
 
         source = payload.get("source", "ollama-manifest")
