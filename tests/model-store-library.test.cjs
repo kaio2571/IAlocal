@@ -306,6 +306,8 @@ assert.doesNotMatch(libraryRenderer,/allow-same-origin/,"Interactive preview mus
 assert.match(libraryRenderer,/function createHtmlFilePreview\(file,filename,libraryFiles\)/,"HTML previews must resolve sibling assets from the same conversation");
 assert.match(libraryRenderer,/function createHtmlPreviewFrame\(source,filename,className,loading="lazy",options=\{\}\)/,"Thumbnail and fullscreen views must share the same configurable frame factory");
 assert.match(libraryRenderer,/function openHtmlPreviewFullscreen\(filename,trigger,source,assets\)/,"Fullscreen preview must receive local same-conversation assets");
+assert.match(libraryRenderer,/event\.source!==frame\.contentWindow/,"Preview close messages must be accepted only from the active iframe");
+assert.match(libraryRenderer,/ialocal-preview-close/,"Escape inside the isolated preview must close its parent dialog through a restricted message");
 assert.match(libraryRenderer,/dialog\.showModal\(\)/,"Fullscreen preview must use a native modal dialog");
 assert.match(libraryRenderer,/close\.addEventListener\("click",\(\)=>dialog\.close\(\)\)/,"Fullscreen preview must expose a working close button");
 assert.match(libraryRenderer,/if\(trigger\?\.isConnected\)trigger\.focus\(\{preventScroll:true\}\)/,"Closing fullscreen preview must restore focus to its trigger");
