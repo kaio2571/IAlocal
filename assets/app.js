@@ -6589,7 +6589,6 @@ function setupLibrary(){
   }
   function inlineLocalPreviewAssets(source,assets){
     let remaining=HTML_PREVIEW_ASSET_MAX_BYTES;
-    const deferredScripts=[];
     let prepared=String(source||"").replace(/<link\b([^>]*)>/gi,(_tag,attributes)=>{
       const rel=previewAttribute(attributes,"rel").toLowerCase().split(/\s+/);
       if(!rel.includes("stylesheet"))return "";
@@ -6603,29 +6602,15 @@ function setupLibrary(){
     });
     prepared=prepared.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi,(_tag,attributes,inlineCode)=>{
       const src=previewAttribute(attributes,"src");
-      const type=safePreviewScriptType(attributes);
-      if(src){
-        const asset=resolvePreviewAsset(src,assets,["js","mjs"]);
-        if(!asset)return "";
-        const script=contentOf(asset);
-        const size=new TextEncoder().encode(script).byteLength;
-        if(size>remaining)return "";
-        remaining-=size;
-        const scriptTag="<script"+type+">"+script.replace(/<\/script/gi,"<\\/script")+"</script>";
-        const isModule=/\btype\s*=\s*(?:"module"|'module'|module\b)/i.test(attributes);
-        if(!isModule&&/\b(?:defer|async)\b/i.test(attributes)){
-          deferredScripts.push(scriptTag);
-          return "";
-        }
-        return scriptTag;
-      }
-      return "<script"+type+">"+String(inlineCode||"").replace(/<\/script/gi,"<\\/script")+"</script>";
+      if(!src)return "<script"+safePreviewScriptType(attributes)+">"+String(inlineCode||"").replace(/<\/script/gi,"<\\/script")+"</script>";
+      const asset=resolvePreviewAsset(src,assets,["js"]);
+      if(!asset)return "";
+      const script=contentOf(asset);
+      const size=new TextEncoder().encode(script).byteLength;
+      if(size>remaining)return "";
+      remaining-=size;
+      return '<script type="application/x-ialocal-preview-script">'+script.replace(/<\/script/gi,"<\\/script")+"</script>";
     });
-    if(deferredScripts.length){
-      const bodyClose=prepared.toLowerCase().lastIndexOf("</body>");
-      if(bodyClose>=0)prepared=prepared.slice(0,bodyClose)+deferredScripts.join("")+prepared.slice(bodyClose);
-      else prepared+=deferredScripts.join("");
-    }
     return prepared;
   }
   function sanitizeHtmlPreviewSource(source,{interactive=false}={}){
@@ -6651,7 +6636,7 @@ function setupLibrary(){
       });
   }
   function previewBackgroundCoverBootstrap(){
-    return "(()=>{const apply=()=>{const root=document.documentElement,body=document.body;if(!root||!body)return;const nodes=[body,...body.querySelectorAll('*')].slice(0,1200);let winner=null,bestArea=0;const white=value=>{const normalized=String(value||'').replace(/\\s+/g,'').toLowerCase();return !normalized||normalized==='transparent'||normalized==='rgba(0,0,0,0)'||normalized==='rgb(255,255,255)'||normalized==='rgba(255,255,255,1)';};for(const node of nodes){if(!(node instanceof Element))continue;const style=getComputedStyle(node),image=style.backgroundImage,color=style.backgroundColor;if(image==='none'&&white(color))continue;const rect=node.getBoundingClientRect(),width=Math.max(0,Math.min(rect.right,innerWidth)-Math.max(0,rect.left)),height=Math.max(0,Math.min(rect.bottom,innerHeight)-Math.max(0,rect.top)),area=width*height;if(area<innerWidth*innerHeight*.3||area<=bestArea)continue;bestArea=area;winner={node,image,color};}if(!winner)return;if(winner.node!==body&&bestArea<innerWidth*innerHeight*.98){winner.node.style.setProperty('position','fixed','important');winner.node.style.setProperty('inset','0','important');winner.node.style.setProperty('width','100vw','important');winner.node.style.setProperty('height','100vh','important');winner.node.style.setProperty('min-width','100vw','important');winner.node.style.setProperty('min-height','100vh','important');winner.node.style.setProperty('max-width','none','important');winner.node.style.setProperty('max-height','none','important');winner.node.style.setProperty('margin','0','important');winner.node.style.setProperty('box-sizing','border-box','important');winner.node.style.setProperty('background-size','cover','important');winner.node.style.setProperty('background-position','center center','important');winner.node.style.setProperty('background-repeat','no-repeat','important');}root.style.setProperty('background-image',winner.image,'important');root.style.setProperty('background-color',winner.color,'important');root.style.setProperty('background-size','cover','important');root.style.setProperty('background-position','center center','important');root.style.setProperty('background-repeat','no-repeat','important');root.style.setProperty('background-attachment','fixed','important');if(winner.node!==body){const bodyStyle=getComputedStyle(body);if(white(bodyStyle.backgroundColor))body.style.setProperty('background-color','transparent','important');if(bodyStyle.backgroundImage==='none')body.style.setProperty('background-image','none','important');}};const schedule=()=>requestAnimationFrame(()=>requestAnimationFrame(apply));if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule,{once:true});else schedule();})();";
+    return "(()=>{const runBundledScripts=()=>{const placeholders=[...document.querySelectorAll('script[type=\"application/x-ialocal-preview-script\"]')];for(const placeholder of placeholders){const executable=document.createElement('script');executable.textContent=placeholder.textContent;placeholder.replaceWith(executable);}};const apply=()=>{const root=document.documentElement,body=document.body;if(!root||!body)return;const nodes=[body,...body.querySelectorAll('*')].slice(0,1200);let winner=null,bestArea=0;const white=value=>{const normalized=String(value||'').replace(/\\s+/g,'').toLowerCase();return !normalized||normalized==='transparent'||normalized==='rgba(0,0,0,0)'||normalized==='rgb(255,255,255)'||normalized==='rgba(255,255,255,1)';};for(const node of nodes){if(!(node instanceof Element))continue;const style=getComputedStyle(node),image=style.backgroundImage,color=style.backgroundColor;if(image==='none'&&white(color))continue;const rect=node.getBoundingClientRect(),width=Math.max(0,Math.min(rect.right,innerWidth)-Math.max(0,rect.left)),height=Math.max(0,Math.min(rect.bottom,innerHeight)-Math.max(0,rect.top)),area=width*height;if(area<innerWidth*innerHeight*.3||area<=bestArea)continue;bestArea=area;winner={node,image,color};}if(!winner)return;if(winner.node!==body&&bestArea<innerWidth*innerHeight*.98){winner.node.style.setProperty('position','fixed','important');winner.node.style.setProperty('inset','0','important');winner.node.style.setProperty('width','100vw','important');winner.node.style.setProperty('height','100vh','important');winner.node.style.setProperty('min-width','100vw','important');winner.node.style.setProperty('min-height','100vh','important');winner.node.style.setProperty('max-width','none','important');winner.node.style.setProperty('max-height','none','important');winner.node.style.setProperty('margin','0','important');winner.node.style.setProperty('box-sizing','border-box','important');winner.node.style.setProperty('background-size','cover','important');winner.node.style.setProperty('background-position','center center','important');winner.node.style.setProperty('background-repeat','no-repeat','important');}root.style.setProperty('background-image',winner.image,'important');root.style.setProperty('background-color',winner.color,'important');root.style.setProperty('background-size','cover','important');root.style.setProperty('background-position','center center','important');root.style.setProperty('background-repeat','no-repeat','important');root.style.setProperty('background-attachment','fixed','important');if(winner.node!==body){const bodyStyle=getComputedStyle(body);if(white(bodyStyle.backgroundColor))body.style.setProperty('background-color','transparent','important');if(bodyStyle.backgroundImage==='none')body.style.setProperty('background-image','none','important');}};runBundledScripts();const schedule=()=>requestAnimationFrame(()=>requestAnimationFrame(apply));if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule,{once:true});else schedule();})();";
   }
   function buildHtmlPreviewDocument(source,{interactive=false,assets=new Map()}={}){
     const policy=interactive
