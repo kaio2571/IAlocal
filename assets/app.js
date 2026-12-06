@@ -464,12 +464,12 @@ async function ensureMediaAgentVersion(){
     if(!response.ok)throw new Error("Não foi possível verificar a versão do IAlocal Agent.");
     const data=await response.json();
     const current=String(data.version||"0").split(".").map(part=>Number(part)||0);
-    const required=[0,25,5];
+    const required=[0,29,8];
     const older=required.some((value,index)=>{
       for(let i=0;i<index;i++){if(current[i]!==required[i])return current[i]<required[i];}
       return (current[index]||0)<value;
     });
-    if(older)throw new Error("Atualize o IAlocal Agent para a versão 0.25.5 ou superior para registrar o progresso real dos downloads.");
+    if(older)throw new Error("Atualize o IAlocal Agent para a versão 0.29.8 ou superior para sincronizar as rotas e o manifesto atual de modelos especializados.");
     return data;
   }catch(error){
     if(error.name==="AbortError")throw new Error("O IAlocal Agent não respondeu à verificação de versão. Inicie ou atualize o Agent e tente novamente.");
