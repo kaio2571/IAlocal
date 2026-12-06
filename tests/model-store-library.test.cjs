@@ -279,7 +279,10 @@ assert.match(libraryRenderer,/generatedLibrarySort/,"library sorting control mus
 assert.match(libraryRenderer,/sortBy==="largest"/,"library must support largest-first sorting");
 assert.match(libraryRenderer,/new TextEncoder\(\)\.encode/,"file size must use UTF-8 byte length");
 assert.match(libraryRenderer,/library-file-details/,"file metadata and content must be progressively disclosed");
+assert.match(libraryRenderer,/function sanitizeHtmlPreviewSource\(source\)/,"HTML preview must sanitize active and remote markup before framing");
+assert.match(libraryRenderer,/function sanitizePreviewCss\(value\)/,"HTML preview CSS must strip remote imports and URL references");
 assert.match(libraryRenderer,/function buildHtmlPreviewDocument\(source\)/,"HTML preview document builder must exist");
+assert.match(libraryRenderer,/HTML_PREVIEW_MAX_BYTES=256\*1024/,"HTML preview must have a fixed content budget");
 assert.match(libraryRenderer,/function createHtmlFilePreview\(file,filename\)/,"HTML files must expose a visual preview");
 assert.match(libraryRenderer,/script-src 'none'/,"HTML preview must disable scripts with CSP");
 assert.match(libraryRenderer,/connect-src 'none'/,"HTML preview must disable network connections with CSP");
