@@ -787,6 +787,7 @@ def main() -> int:
             assert not follow_cursor.is_checked(), "Cursor follow should be disabled by default to keep the avatar clear of chat controls"
             follow_cursor.check()
 
+            page.wait_for_function(
                 """async () => {
                   try {
                     const db = await new Promise((resolve, reject) => {
@@ -809,6 +810,7 @@ def main() -> int:
                 timeout=10000,
             )
             follow_cursor.uncheck()
+            page.wait_for_function(
                 """async () => {
                   try {
                     const db = await new Promise((resolve, reject) => {
@@ -831,6 +833,7 @@ def main() -> int:
                 timeout=10000,
             )
             page.reload(wait_until="domcontentloaded")
+            page.wait_for_function(
                 "() => document.querySelector('#avatarFollowCursor')?.checked === false",
                 timeout=15000,
             )
