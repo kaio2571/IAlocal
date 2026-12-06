@@ -1104,6 +1104,7 @@ async function inspectGgufModel(button){
       '<section class="model-gguf-report-section"><h4>Runtime llama.cpp</h4>'+availability("llama-cli",runtime.llama_cli)+availability("llama-server",runtime.llama_server)+'</section>'+
       '<section class="model-gguf-report-section"><h4>Pré-verificação de capacidade</h4>'+
       '<div class="model-gguf-runtime-row"><span>RAM total reportada</span><strong>'+esc(ram)+'</strong></div>'+
+      '<div class="model-gguf-runtime-row"><span>RAM disponível</span><strong>'+esc(preflight.system_ram_available_bytes?bytes(preflight.system_ram_available_bytes):"Não informado")+'</strong></div>'+
       '<div class="model-gguf-runtime-row"><span>VRAM total reportada</span><strong>'+esc(vram)+'</strong></div>'+
       capacity("Pesos inteiros versus RAM",preflight.weights_fit_in_system_ram)+
       capacity("Pesos inteiros versus VRAM",preflight.weights_fit_in_vram)+
