@@ -6512,6 +6512,58 @@ function setupLibrary(){
     row.append(term,description);
     container.appendChild(row);
   }
+
+  const HTML_PREVIEW_MAX_BYTES=256*1024;
+  function sanitizePreviewCss(value){
+    return String(value||"")
+      .replace(/@import\b[^;]*;?/gi,"")
+      .replace(/(?:-webkit-)?image-set\([^)]*\)/gi,"none")
+      .replace(/url\(\s*[^)]*\)/gi,"none");
+  }
+  function sanitizeHtmlPreviewSource(source){
+    return String(source||"")
+      .replace(/<(script|iframe|frame|fencedframe|portal|object|embed)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,"")
+      .replace(/<(?:script|iframe|frame|fencedframe|portal|object|embed|link|base)\b[^>]*\/?>/gi,"")
+      .replace(/<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(?:"refresh"|'refresh'|refresh\b))[^>]*>/gi,"")
+      .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi,(_match,open,css,close)=>open+sanitizePreviewCss(css)+close)
+      .replace(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,(_match,doubleQuoted,singleQuoted,unquoted)=>' style="'+sanitizePreviewCss(doubleQuoted??singleQuoted??unquoted??"")+'"')
+      .replace(/\s+(src|srcset|href|xlink:href|poster|data|action|formaction|background|cite|longdesc|manifest|ping|imagesrcset|imagesizes)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,(attribute,name,doubleQuoted,singleQuoted,unquoted)=>{
+        const value=String(doubleQuoted??singleQuoted??unquoted??"").trim();
+        return name.toLowerCase()==="src"&&/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(value)?attribute:"";
+      });
+  }
+  function buildHtmlPreviewDocument(source){
+    const policy="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+    const safeSource=sanitizeHtmlPreviewSource(source);
+    return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{width:100%;min-height:100%;margin:0;overflow:hidden}body{pointer-events:none;user-select:none}.library-preview-root{box-sizing:border-box;min-height:100vh;padding:12px;overflow:hidden}</style></head><body inert><div class="library-preview-root">'+safeSource+'</div></body></html>';
+  }
+  function createHtmlFilePreview(file,filename){
+    const bytes=new TextEncoder().encode(contentOf(file));
+    const truncated=bytes.byteLength>HTML_PREVIEW_MAX_BYTES;
+    const source=new TextDecoder().decode(bytes.subarray(0,HTML_PREVIEW_MAX_BYTES));
+    const preview=document.createElement("section");
+    preview.className="library-file-preview";
+    preview.setAttribute("aria-label","Prévia visual do arquivo HTML");
+    const heading=document.createElement("div");
+    heading.className="library-file-preview-heading";
+    const label=document.createElement("strong");
+    label.textContent="Prévia HTML";
+    const note=document.createElement("span");
+    note.textContent=truncated
+      ?"Recorte dos primeiros 256 KiB · scripts e rede bloqueados"
+      :"Recorte isolado · scripts e rede bloqueados";
+    heading.append(label,note);
+    const frame=document.createElement("iframe");
+    frame.className="library-file-preview-frame";
+    frame.setAttribute("sandbox","");
+    frame.setAttribute("referrerpolicy","no-referrer");
+    frame.setAttribute("loading","lazy");
+    frame.setAttribute("title","Prévia parcial de "+filename);
+    frame.tabIndex=-1;
+    frame.srcdoc=buildHtmlPreviewDocument(source);
+    preview.append(heading,frame);
+    return preview;
+  }
   function render(){
     const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
     const type=filter?.value||"all";
@@ -6632,6 +6684,7 @@ function setupLibrary(){
       detailBody.append(contentHeading,pre);
       details.append(summary,detailBody);
       row.append(main,actions,details);
+      if(extension==="html"||extension==="htm")row.appendChild(createHtmlFilePreview(file,filename));
       list.appendChild(row);
     });
   }

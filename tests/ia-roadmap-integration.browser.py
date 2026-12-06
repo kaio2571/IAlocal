@@ -309,6 +309,8 @@ def main() -> int:
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 
             page.set_viewport_size({"width": 1440, "height": 900})
+            blocked_preview_requests: list[str] = []
+            page.on("request", lambda request: blocked_preview_requests.append(request.url) if "preview-should-not-fetch.invalid" in request.url else None)
             response = page.goto(f"{origin}/pages/library.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Generated library page failed to load"
             assert page.locator("h1#pageHeading").inner_text() == "Arquivos gerados"
@@ -330,7 +332,7 @@ def main() -> int:
                   id: "ci-library-layout",
                   filename: "roadmap-check.html",
                   language: "html",
-                  content: "<main>Library layout validation</main>",
+                  content: '<!doctype html><html><head><style>body{font-family:Arial}h1{color:#111}body{background-image:url("https://preview-should-not-fetch.invalid/background.png")}</style></head><body><h1>Prévia HTML isolada</h1><script>document.body.dataset.previewScriptExecuted="yes"</script><img src="https://preview-should-not-fetch.invalid/pixel.png"></body></html>',
                   conversationId: "ci-conversation",
                   conversationTitle: "Validação visual da Biblioteca",
                   model: "qwen3:4b",
@@ -355,12 +357,29 @@ def main() -> int:
             page.set_viewport_size({"width": 1440, "height": 900})
             assert library_row.locator(".library-file-actions .library-action-download").is_visible()
             assert library_row.locator(".library-file-actions .library-action-delete").is_visible()
-            page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page-collapsed.png"), full_page=True, animations="disabled")
             details = library_row.locator(".library-file-details")
             assert not details.evaluate("(node) => node.open"), "Advanced file details must start collapsed"
+            preview = library_row.locator(".library-file-preview")
+            assert preview.is_visible(), "HTML preview must be visible immediately below the details row"
+            assert preview.evaluate("(node) => node.closest('details') === null"), "HTML preview must remain outside the details disclosure"
+            assert preview.bounding_box()["y"] > details.bounding_box()["y"], "HTML preview must appear below Mostrar detalhes"
+            preview_frame = preview.locator("iframe")
+            assert preview_frame.get_attribute("sandbox") == "", "HTML preview iframe must have no sandbox permissions"
+            assert preview_frame.get_attribute("referrerpolicy") == "no-referrer"
+            preview_srcdoc = preview_frame.get_attribute("srcdoc") or ""
+            for directive in ("default-src 'none'", "script-src 'none'", "connect-src 'none'", "form-action 'none'"):
+                assert directive in preview_srcdoc, f"HTML preview CSP missing {directive}"
+            assert "preview-should-not-fetch.invalid" not in preview_srcdoc, "Remote resource URLs must be removed before the preview is loaded"
+            preview_document = page.frame_locator(".library-file-preview iframe")
+            preview_document.get_by_role("heading", name="Prévia HTML isolada").wait_for(state="visible", timeout=10000)
+            assert preview_document.locator("body").get_attribute("data-preview-script-executed") is None, "HTML preview scripts must not execute"
+            assert preview_document.locator("script").count() == 0, "Active script elements must be removed from the preview source"
+            assert preview_document.locator("img").get_attribute("src") is None, "External image URLs must be stripped"
+            assert blocked_preview_requests == [], f"HTML preview must not request external resources: {blocked_preview_requests}"
+            page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page-collapsed.png"), full_page=True, animations="disabled")
             details.locator("summary").click()
             assert page.get_by_text("Validação visual da Biblioteca").is_visible()
-            assert page.locator(".library-file-content").inner_text() == "<main>Library layout validation</main>"
+            assert "Prévia HTML isolada" in page.locator(".library-file-content").inner_text(), "Full HTML source must remain available in Mostrar detalhes"
             with page.expect_download(timeout=10000) as download_info:
                 library_row.locator(".library-action-download").click()
             library_download = download_info.value
