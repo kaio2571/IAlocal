@@ -1093,7 +1093,7 @@ async function scanComputer(options={}){
   const redirectToOverview=options&&options.redirectToOverview!==undefined
     ?options.redirectToOverview===true:!automatic;
   if(inventoryScanPromise)return inventoryScanPromise;
-  const button=$("scanButton"),clear=$("clearButton");
+  const button=$(page==="models"?"modelsRefreshButton":"scanButton"),clear=$("clearButton");
   if(button)button.disabled=true;
   if(clear)clear.hidden=true;
   if(page==="home")setScanMessage(automatic?"Examinando o computador automaticamente…":"Examinando o computador…");
@@ -1150,7 +1150,10 @@ async function scanComputer(options={}){
       }
       return payload;
     }finally{
-      if(button)button.disabled=false;
+      if(button){
+        button.disabled=false;
+        if(page==="models")button.textContent="Atualizar inventário";
+      }
       inventoryScanPromise=null;
     }
   })();
@@ -6989,6 +6992,10 @@ async function initialize(){
   setupSidebar();setupCopyButton();
   if(page==="agents"){setupAgentsPage();return;}
   const payload=getInventory();
+  if(page==="models"){
+    const refreshButton=$("modelsRefreshButton");
+    if(refreshButton)refreshButton.addEventListener("click",()=>void scanComputer({automatic:false,redirectToOverview:false}));
+  }
 
   if(page==="setup"){setupSetupPage();startAutomaticInventoryScan(payload);return;}
   if(page==="store"){setupModelStore();setupUniversalCatalog();setupMediaModelCatalog();startAutomaticInventoryScan(payload);return;}
