@@ -103,21 +103,37 @@ const sharedPages = [
 ];
 for (const file of sharedPages) {
   const pageHtml = fs.readFileSync(path.join(root, file), "utf8");
-  const styleVersion = file === "pages/store.html" || file === "pages/model.html" ? "store-unified-cards-0.2.0" : file === "pages/chat.html" ? "chat-rendering-fix-0.2.0" : file === "pages/setup.html" ? "environment-provisioner-0.2.0" : file === "pages/storage.html" ? "storage-disk-hierarchy-0.2.0" : file === "pages/models.html" ? "model-location-uninstall-0.1.0" : "sidebar-alignment-motion-0.1.0";
+  const styleVersion = file === "pages/store.html" || file === "pages/model.html" ? "store-unified-cards-0.2.0" : file === "pages/chat.html" ? "chat-rendering-fix-0.2.0" : file === "pages/setup.html" ? "environment-provisioner-0.3.0" : file === "pages/storage.html" ? "storage-disk-hierarchy-0.2.0" : file === "pages/models.html" ? "model-location-uninstall-0.1.0" : "sidebar-alignment-motion-0.1.0";
   assert.ok(pageHtml.includes("assets/app.css?v=" + styleVersion), file + " must use the refreshed shared stylesheet");
 }
 
 
-assert.match(css, /\/\* Manifest-driven local environment provisioner — compact diagnostic layout \*\//);
-const compactProvisionerStyles = css.slice(css.indexOf("/* Manifest-driven local environment provisioner — compact diagnostic layout */"));
-assert.match(compactProvisionerStyles, /\.environment-provisioner-group\{[^}]*border:0[^}]*background:transparent/,
-  "diagnostic groups must avoid nested card borders");
-assert.match(compactProvisionerStyles, /\.environment-provisioner-summary\{[^}]*background:transparent/,
-  "the diagnostic summary must read as a compact metadata line");
-assert.match(compactProvisionerStyles, /\.environment-provisioner-state\{[^}]*border:0/,
-  "per-tool states must not render as repeated outlined badges");
-assert.match(compactProvisionerStyles, /\.environment-provisioner-details\{[^}]*border:0[^}]*border-top/,
-  "secondary sections must use quiet separators instead of nested boxes");
+assert.match(css, /\/\* Manifest-driven local environment provisioner — compact diagnostic cards \*\//);
+const compactProvisionerStyles = css.slice(
+  css.indexOf("/* Manifest-driven local environment provisioner — compact diagnostic cards */"),
+  css.indexOf("/* Generated files library", css.indexOf("/* Manifest-driven local environment provisioner — compact diagnostic cards */"))
+);
+assert.match(compactProvisionerStyles, /\.environment-provisioner-summary\{display:flex;flex-wrap:wrap/,
+  "environment metadata must be shown as a compact, wrapping summary strip");
+assert.match(compactProvisionerStyles, /\.environment-provisioner-summary-chip-metric\.ok/,
+  "required readiness must have a concise positive state");
+assert.match(compactProvisionerStyles, /\.environment-provisioner-groups\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
+  "diagnostic groups must remain in two balanced desktop columns");
+assert.match(compactProvisionerStyles, /\.environment-provisioner-group\{[^}]*border:1px solid #[0-9a-f]{6}[^}]*background:#0d0d0d/,
+  "diagnostic groups must be visually contained in neutral compact cards");
+assert.match(compactProvisionerStyles, /\.environment-provisioner-row>summary\{display:grid;grid-template-columns:6px minmax\(0,1fr\) auto auto/,
+  "each diagnostic item must use a compact summary row");
+assert.match(compactProvisionerStyles, /\.environment-provisioner-row-detail\{[^}]*background:#101010/,
+  "long technical descriptions must stay available in a separated disclosure");
+assert.match(compactProvisionerStyles, /@media\(max-width:900px\)\{[\s\S]*?\.environment-provisioner-groups\{grid-template-columns:minmax\(0,1fr\)/,
+  "diagnostic cards must stack before columns become too narrow");
+assert.match(compactProvisionerStyles, /\.environment-provisioner-command\{/);
+assert.match(app, /function environmentStatusRow\(parent,item\)/);
+assert.match(app, /environmentNode\("details","environment-provisioner-row"\)/,
+  "tool diagnostics must expose native keyboard-accessible detail disclosures");
+assert.match(app, /environment-provisioner-row-meta/);
+assert.match(app, /Ferramentas opcionais disponíveis: /,
+  "the compact summary must preserve optional tool readiness information");
 assert.equal((html.match(/class="environment-provisioner-details"/g)||[]).length, 4,
   "all four expandable diagnostic sections must remain present");
 
