@@ -192,7 +192,8 @@ assert.doesNotMatch(store, /RX 5700 XT 8 GB/, "store must not hardcode one user 
 assert.match(store, /id="modelStoreHardwareProfile"/);
 assert.match(app, /function setupLibrary\(/);
 assert.match(app, /indexedDB\.open\(GENERATED_LIBRARY_DB,1\)/);
-assert.match(app, /await saveGeneratedFilesToLibrary\(files,activeConversation,assistant\.generatedAt\)/);
+assert.match(app, /await saveGeneratedFilesToLibrary\(libraryFiles,activeConversation,assistant\.generatedAt,/);
+assert.match(app, /artifactEditRequested\?files\.filter\(file=>file\.edit\?\.mode==="surgical"\):files/);
 assert.match(app, /normalized\.generatedAt=Number\(item\.generatedAt\)/);
 assert.match(agent, /def validate_ollama_model_name/);
 assert.match(agent, /def ollama_pull_model/);
