@@ -44,7 +44,7 @@ assert.match(agent, /def uninstall_model_file_location\(/);
 assert.match(agent, /Path\("\/mnt\/AILocal\/AI\/Models"\)/, "canonical IAlocal model store must be scanned");
 assert.match(agent, /max_model_files_per_root = 2500/, "model-file scan budget must be independent for each root");
 assert.match(agent, /path\.suffix\.lower\(\) not in MODEL_EXTENSIONS/, "non-model files must not consume model scan budget");
-assert.match(agent, /VERSION = "0\.30\.2"/, "Agent version must identify the GGUF inventory fix");
+assert.match(agent, /VERSION = "0\.30\.3"/, "Agent version must identify the GGUF inventory fix");
 const modelsPage = fs.readFileSync(path.join(root, "pages", "models.html"), "utf8");
 assert.match(modelsPage, /id="modelsRefreshButton"/, "Models page must expose a manual inventory refresh");
 assert.match(app, /page==="models"\?"modelsRefreshButton":"scanButton"/, "manual Models refresh must reuse the shared inventory scan");
