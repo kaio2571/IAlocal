@@ -507,6 +507,7 @@ def main() -> int:
             assert page.locator(".library-file-row").count() == 1
             page.once("dialog", lambda dialog: dialog.accept())
             page.locator(".library-action-delete").click()
+            page.locator("#generatedLibraryList .library-empty-state").wait_for(state="visible", timeout=5000)
             assert page.locator(".library-file-row").count() == 0, "Single-file deletion must refresh the list"
             assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos"
             page.locator("#generatedLibraryFilter").select_option("all")
