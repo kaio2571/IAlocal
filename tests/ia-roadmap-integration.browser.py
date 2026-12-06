@@ -408,6 +408,9 @@ def main() -> int:
             assert root_metrics["position"] == "fixed" and root_metrics["x"] == 0 and root_metrics["y"] == 0, f"HTML root body must be pinned to the preview viewport: {root_metrics}"
             assert root_metrics["width"] == 1600 and root_metrics["height"] == 900, f"HTML body must cover 100% of the desktop viewport: {root_metrics}"
             assert root_metrics["backgroundSize"] == "cover" and root_metrics["backgroundAttachment"] == "fixed", f"Body background must cover the whole preview viewport: {root_metrics}"
+            static_surface = preview_document.locator(".preview-surface").evaluate("(node) => { const rect=node.getBoundingClientRect(); return {width:rect.width,height:rect.height,background:getComputedStyle(node).backgroundImage}; }")
+            assert static_surface["width"] == 1200 and static_surface["height"] == 675, f"Static thumbnail must preserve original 75vw/75vh layout: {static_surface}"
+            assert "linear-gradient" in static_surface["background"]
             assert preview_document.locator("body").get_attribute("data-inline-preview-script") is None, "Static thumbnails must not execute inline JavaScript"
             assert preview_document.locator("script").count() == 0, "Static thumbnails must not include executable scripts"
             assert preview_document.locator("img").get_attribute("src") is None, "External image URLs must be stripped"
@@ -439,6 +442,10 @@ def main() -> int:
             fullscreen_root = fullscreen_document.locator("html").evaluate("(node) => ({backgroundImage: getComputedStyle(node).backgroundImage, backgroundSize: getComputedStyle(node).backgroundSize})")
             assert "linear-gradient" in fullscreen_root["backgroundImage"], f"Large 75vw/75vh page background must extend to the full viewport: {fullscreen_root}"
             assert fullscreen_root["backgroundSize"] == "cover"
+            fullscreen_surface = fullscreen_document.locator(".preview-surface").evaluate("(node) => { const rect=node.getBoundingClientRect(); const style=getComputedStyle(node); return {x:rect.x,y:rect.y,width:rect.width,height:rect.height,position:style.position,backgroundSize:style.backgroundSize}; }")
+            assert fullscreen_surface == {"x":0,"y":0,"width":1600,"height":900,"position":"fixed","backgroundSize":"cover"}, f"Fullscreen page surface must cover 100vw × 100vh without stretching its card: {fullscreen_surface}"
+            preview_card = fullscreen_document.locator(".preview-card").bounding_box()
+            assert 300 <= preview_card["width"] <= 400 and 260 <= preview_card["height"] <= 340, f"Inner page content must retain its designed dimensions: {preview_card}"
             assert fullscreen_document.locator("body").get_attribute("data-inline-preview-script") == "yes", "Inline JavaScript must execute in the fullscreen preview"
             assert fullscreen_document.locator("body").get_attribute("data-sibling-script") == "yes", "A sibling .js file from the same conversation must be bundled and executed"
             assert fullscreen_document.locator("body").get_attribute("data-parent-accessible") is None
