@@ -201,7 +201,7 @@ assert.match(agent, /"\/v1\/models\/pull"/);
 for (const id of ["modelStoreList", "modelStoreCustomForm", "modelPullProgress"]) {
   assert.ok(store.includes('id="' + id + '"'), "store page must contain " + id);
 }
-for (const id of ["generatedLibraryList", "generatedLibrarySearch", "generatedLibraryFilter", "generatedLibraryClear"]) {
+for (const id of ["generatedLibraryList", "generatedLibrarySearch", "generatedLibraryFilter", "generatedLibrarySort", "generatedLibraryClear", "generatedLibraryTotal", "generatedLibraryBytes", "generatedLibraryFormats", "generatedLibraryBrowserUsage"]) {
   assert.ok(library.includes('id="' + id + '"'), "library page must contain " + id);
 }
 for (const file of ["index.html", "pages/chat.html", "pages/models.html", "pages/setup.html"]) {
@@ -267,5 +267,21 @@ for (const [start,end,kind] of [
   assert.ok(region.includes('detailsHref:"model.html?kind='+kind),kind+" cards must provide their details destination");
 }
 assert.match(fs.readFileSync(path.join(root,"assets","app.css"),"utf8"),/\.model-card-navigable:focus-visible/);
+
+const libraryRendererStart=app.indexOf("function setupLibrary(){");
+const libraryRendererEnd=app.indexOf("\nasync function initialize()",libraryRendererStart);
+assert.ok(libraryRendererStart>=0&&libraryRendererEnd>libraryRendererStart,"generated-file library renderer must exist");
+const libraryRenderer=app.slice(libraryRendererStart,libraryRendererEnd);
+assert.match(libraryRenderer,/generatedLibrarySort/,"library sorting control must be wired");
+assert.match(libraryRenderer,/sortBy==="largest"/,"library must support largest-first sorting");
+assert.match(libraryRenderer,/new TextEncoder\(\)\.encode/,"file size must use UTF-8 byte length");
+assert.match(libraryRenderer,/library-action-preview/,"file cards must expose a preview action");
+assert.match(libraryRenderer,/downloadChatCodeFile/,"download behavior must remain available");
+assert.match(libraryRenderer,/deleteGeneratedLibraryFile/,"single-file deletion must remain available");
+assert.match(libraryRenderer,/clearGeneratedLibrary/,"clear-library behavior must remain available");
+assert.match(css,/\.library-overview/,"library summary cards must have dedicated styling");
+assert.match(css,/\.library-file-tag/,"file metadata chips must have dedicated styling");
+assert.match(css,/\.library-action-download/,"download action must have a distinct visual treatment");
+assert.match(css,/@media\(prefers-reduced-motion:reduce\)/,"library interactions must respect reduced-motion preference");
 
 console.log("Model store and generated-file library tests passed.");
