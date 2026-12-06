@@ -285,6 +285,8 @@ assert.match(libraryRenderer,/function buildHtmlPreviewDocument\(source\)/,"HTML
 assert.match(libraryRenderer,/HTML_PREVIEW_VIEWPORT_WIDTH=1600/,"HTML preview must use a desktop-width viewport");
 assert.match(libraryRenderer,/HTML_PREVIEW_VIEWPORT_HEIGHT=900/,"HTML preview must use a desktop-height viewport");
 assert.match(libraryRenderer,/content="width=1600,initial-scale=1"/,"HTML preview document must enforce the desktop viewport width");
+assert.match(libraryRenderer,/body\{position:fixed!important;inset:0!important;box-sizing:border-box!important;width:100vw!important;height:100vh!important/,"HTML preview body must be anchored to the entire iframe viewport");
+assert.match(libraryRenderer,/background-attachment:fixed!important;background-position:center center!important;background-size:cover!important;background-repeat:no-repeat!important/,"HTML preview body backgrounds must cover the complete viewport");
 assert.match(libraryRenderer,/HTML_PREVIEW_MAX_BYTES=256\*1024/,"HTML preview must have a fixed content budget");
 assert.match(libraryRenderer,/function createHtmlFilePreview\(file,filename\)/,"HTML files must expose a visual preview");
 assert.match(libraryRenderer,/function createHtmlPreviewFrame\(source,filename,className,loading="lazy"\)/,"Thumbnail and fullscreen views must share the same isolated frame factory");

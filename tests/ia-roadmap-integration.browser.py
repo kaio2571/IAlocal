@@ -332,7 +332,7 @@ def main() -> int:
                   id: "ci-library-layout",
                   filename: "roadmap-check.html",
                   language: "html",
-                  content: '<!doctype html><html><head><style>body{font-family:Arial}h1{color:#111}body{background-image:url("https://preview-should-not-fetch.invalid/background.png")}</style></head><body><h1>Prévia HTML isolada</h1><script>document.body.dataset.previewScriptExecuted="yes"</script><img src="https://preview-should-not-fetch.invalid/pixel.png"></body></html>',
+                  content: '<!doctype html><html><head><style>body{font-family:Arial;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(135deg,#667eea 0%,#764ba2 100%)}.preview-card{width:320px;height:280px;background:#fff}h1{color:#111}.remote{background-image:url("https://preview-should-not-fetch.invalid/background.png")}</style></head><body><main class="preview-card"><h1>Prévia HTML isolada</h1></main><div class="remote"></div><script>document.body.dataset.previewScriptExecuted="yes"</script><img src="https://preview-should-not-fetch.invalid/pixel.png"></body></html>',
                   conversationId: "ci-conversation",
                   conversationTitle: "Validação visual da Biblioteca",
                   model: "qwen3:4b",
@@ -394,6 +394,11 @@ def main() -> int:
             preview_document.get_by_role("heading", name="Prévia HTML isolada").wait_for(state="visible", timeout=10000)
             preview_viewport = preview_document.locator("html").evaluate("() => ({width: window.innerWidth, height: window.innerHeight})")
             assert preview_viewport == {"width": 1600, "height": 900}, f"HTML must render at a full desktop viewport before scaling: {preview_viewport}"
+            root_metrics = preview_document.locator("body").evaluate("(node) => { const rect = node.getBoundingClientRect(); const style = getComputedStyle(node); return {x: rect.x, y: rect.y, width: rect.width, height: rect.height, position: style.position, backgroundSize: style.backgroundSize, backgroundAttachment: style.backgroundAttachment, backgroundImage: style.backgroundImage}; }")
+            assert root_metrics["position"] == "fixed" and root_metrics["x"] == 0 and root_metrics["y"] == 0, f"HTML root body must be pinned to the preview viewport: {root_metrics}"
+            assert root_metrics["width"] == 1600 and root_metrics["height"] == 900, f"HTML body must cover 100% of the desktop viewport: {root_metrics}"
+            assert root_metrics["backgroundSize"] == "cover" and root_metrics["backgroundAttachment"] == "fixed", f"Body background must cover the whole preview viewport: {root_metrics}"
+            assert "linear-gradient" in root_metrics["backgroundImage"], "The uploaded game-style background must remain visible"
             assert preview_document.locator("body").get_attribute("data-preview-script-executed") is None, "HTML preview scripts must not execute"
             assert preview_document.locator("script").count() == 0, "Active script elements must be removed from the preview source"
             assert preview_document.locator("img").get_attribute("src") is None, "External image URLs must be stripped"
