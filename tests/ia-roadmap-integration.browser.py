@@ -332,7 +332,7 @@ def main() -> int:
                   id: "ci-library-layout",
                   filename: "roadmap-check.html",
                   language: "html",
-                  content: '<!doctype html><html><head><style>body{font-family:Arial}h1{color:#111}</style></head><body><h1>Prévia HTML isolada</h1><script>document.body.dataset.previewScriptExecuted="yes"</script><img src="https://preview-should-not-fetch.invalid/pixel.png"></body></html>',
+                  content: '<!doctype html><html><head><style>body{font-family:Arial}h1{color:#111}body{background-image:url("https://preview-should-not-fetch.invalid/background.png")}</style></head><body><h1>Prévia HTML isolada</h1><script>document.body.dataset.previewScriptExecuted="yes"</script><img src="https://preview-should-not-fetch.invalid/pixel.png"></body></html>',
                   conversationId: "ci-conversation",
                   conversationTitle: "Validação visual da Biblioteca",
                   model: "qwen3:4b",
@@ -369,9 +369,12 @@ def main() -> int:
             preview_srcdoc = preview_frame.get_attribute("srcdoc") or ""
             for directive in ("default-src 'none'", "script-src 'none'", "connect-src 'none'", "form-action 'none'"):
                 assert directive in preview_srcdoc, f"HTML preview CSP missing {directive}"
+            assert "preview-should-not-fetch.invalid" not in preview_srcdoc, "Remote resource URLs must be removed before the preview is loaded"
             preview_document = page.frame_locator(".library-file-preview iframe")
             preview_document.get_by_role("heading", name="Prévia HTML isolada").wait_for(state="visible", timeout=10000)
             assert preview_document.locator("body").get_attribute("data-preview-script-executed") is None, "HTML preview scripts must not execute"
+            assert preview_document.locator("script").count() == 0, "Active script elements must be removed from the preview source"
+            assert preview_document.locator("img").get_attribute("src") is None, "External image URLs must be stripped"
             assert blocked_preview_requests == [], f"HTML preview must not request external resources: {blocked_preview_requests}"
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page-collapsed.png"), full_page=True, animations="disabled")
             details.locator("summary").click()
