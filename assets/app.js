@@ -147,20 +147,57 @@ function extractRuntimeEventFrames(buffer,final=false){
   return {frames,remainder:start>=0?buffer.slice(start):""};
 }
 
+function isChatArtifactEditRequest(value,messages=[]){
+  const text=String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const hasPreviousArtifact=messages.some(item=>item.role==="assistant"&&Array.isArray(item.files)&&item.files.length>0);
+  if(!hasPreviousArtifact)return false;
+  const editAction=/\b(edite|editar|edicao|editando|deixe|deixa|torne|tornar|melhore|melhorar|corrija|corrigir|ajuste|ajustar|modifique|modificar|atualize|atualizar|adicione|adicionar|insira|inserir|inclua|incluir|coloque|colocar|remova|remover|retire|retirar|troque|trocar|substitua|substituir|mude|mudar|altere|alterar|otimize|otimizar|refatore|refatorar|implemente|implementar|conserte|consertar|arrume|arrumar)\b/.test(text);
+  const refersToArtifact=/\b(ele|ela|eles|elas|nele|nela|neles|nelas|isso|esse|essa|esses|essas|aquele|aquela|aqueles|aquelas|arquivo|arquivos|codigo|projeto|jogo|site|aplicativo|app|documento|componente|tela|interface|html|script|fonte)\b/.test(text)
+    ||/\b(responsiv[oa]|formatacao|layout|estilo|design|mobile|celular|desktop)\b/.test(text)
+    ||/\b(?:nesse|nessa|neste|nesta|naquele|naquela|naqueles|naquelas|no|na|nos|nas|do|da|desse|dessa)\s+(?:arquivo|arquivos|pagina|codigo|projeto|jogo|site|aplicativo|app|documento|componente|tela|interface|html|script)\b/.test(text);
+  const explicitEdit=/\b(edite|editar|edicao)\b/.test(text);
+  const refinementIntent=/\b(polido|cirurgico|preciso|enxuto|legivel|limpo|refinado|refinamento)\b/.test(text);
+  return explicitEdit||(editAction&&(refersToArtifact||refinementIntent));
+}
+
+function buildChatArtifactEditContext(value,messages=[],activeArtifact=null,activeSource=null,activeFiles=null){
+  const activeMessage=activeArtifact&&Array.isArray(activeFiles)
+    ?[...messages].reverse().find(item=>item?.role==="assistant"&&Array.isArray(item.files)
+      &&item.files.length===activeFiles.length
+      &&item.files.every((file,index)=>String(file.filename||"").toLowerCase()===String(activeFiles[index]?.filename||"").toLowerCase()
+        &&String(file.content||"")===String(activeFiles[index]?.content||"")))
+    :null;
+  const previous=activeMessage||[...messages].reverse().find(item=>item?.role==="assistant"&&Array.isArray(item.files)&&item.files.length);
+  if(!previous)return null;
+  const normalizeReference=reference=>String(reference||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const text=normalizeReference(value);
+  const filenamePattern=/(?:^|[^\p{L}\p{N}_-])([\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.(?:html?|css|js|mjs|ts|tsx|jsx|py|rs|json|md|sh|txt|svg|sql|ya?ml|toml|xml))(?![\p{L}\p{N}_-])/giu;
+  const mentionedNames=[...text.matchAll(filenamePattern)].map(match=>normalizeReference(match[1]));
+  const knownNames=new Set(previous.files.map(file=>normalizeReference(file.filename)));
+  if(mentionedNames.some(name=>!knownNames.has(name)))return null;
+  const explicitTargets=previous.files.filter(file=>mentionedNames.includes(normalizeReference(file.filename)));
+  const targetNames=new Set(explicitTargets.map(file=>normalizeReference(file.filename)));
+  return previous.files.map(file=>{
+    const filename=String(file.filename||"");
+    const isActive=activeArtifact&&String(activeArtifact.filename||"").toLowerCase()===filename.toLowerCase()
+      &&String(activeArtifact.content||"")===String(file.content||"");
+    const content=isActive&&typeof activeSource==="string"&&!activeSource.includes("\u0000")
+      ?activeSource:String(file.content||"");
+    return {
+      filename,
+      language:String(file.language||"text"),
+      content,
+      editable:explicitTargets.length?targetNames.has(normalizeReference(filename)):true,
+      generated_at:Number(previous.generatedAt)||null
+    };
+  });
+}
+
 function isChatFileCreationRequest(value,messages=[]){
   const text=String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
   const action=/\b(crie|criar|gere|gerar|faca|fazer|monte|montar|desenvolva|desenvolver|escreva|escrever|construa|construir|programe|programar|produza|produzir)\b/.test(text);
-  const target=/\b(arquivo|codigo|programa|jogo|site|pagina|script|calculadora|aplicativo|app|ferramenta|projeto|html|python|javascript)\b/.test(text);
-  if(action&&target)return true;
-
-  // Contextual edits must use structured artifact generation, not the prose-only chat route.
-  const hasPreviousArtifact=messages.some(item=>item.role==="assistant"&&Array.isArray(item.files)&&item.files.length>0);
-  if(!hasPreviousArtifact)return false;
-  const editAction=/\b(deixe|deixa|faca|fazer|torne|tornar|melhore|melhorar|corrija|corrigir|ajuste|ajustar|modifique|modificar|atualize|atualizar|adicione|adicionar|insira|inserir|inclua|incluir|coloque|colocar|remova|remover|retire|retirar|troque|trocar|substitua|substituir|mude|mudar|altere|alterar|otimize|otimizar|refatore|refatorar|implemente|implementar|conserte|consertar|arrume|arrumar)\b/.test(text);
-  const refersToArtifact=/\b(ele|ela|eles|elas|nele|nela|neles|nelas|isso|esse|essa|esses|essas|aquele|aquela|aqueles|aquelas|arquivo|pagina|codigo|projeto|jogo|site|aplicativo|app|documento|componente|tela|interface|html|script)\b/.test(text)
-    ||/\b(responsiv[oa]|formatacao|layout|estilo|design|mobile|celular|desktop)\b/.test(text)
-    ||/\b(?:nesse|nessa|neste|nesta|naquele|naquela|naqueles|naquelas|no|na|nos|nas|do|da|desse|dessa)\s+(?:arquivo|pagina|codigo|projeto|jogo|site|aplicativo|app|documento|componente|tela|interface|html|script)\b/.test(text);
-  return editAction&&refersToArtifact;
+  const target=/\b(arquivo|arquivos|codigo|programa|jogo|site|pagina|script|calculadora|aplicativo|app|ferramenta|projeto|html|python|javascript)\b/.test(text);
+  return (action&&target)||isChatArtifactEditRequest(value,messages);
 }
 const CHAT_SYSTEM_PROMPT = [
   "Você é o assistente local integrado ao IAlocal.",
@@ -1149,11 +1186,24 @@ function normalizeChatMessages(items){
       if(Number.isFinite(Number(item.generatedAt))&&Number(item.generatedAt)>0)normalized.generatedAt=Number(item.generatedAt);
       if(Array.isArray(item.activity))normalized.activity=item.activity.filter(step=>step&&typeof step.label==="string").slice(-12).map(step=>({label:step.label,detail:String(step.detail||""),kind:step.kind==="done"?"done":step.kind==="error"?"error":"active"}));
       if(item.role==="assistant"&&Array.isArray(item.files)){
-        const files=item.files.filter(file=>file&&typeof file.filename==="string"&&typeof file.language==="string"&&typeof file.content==="string").slice(0,12);
+        const files=item.files.filter(file=>file&&typeof file.filename==="string"&&typeof file.language==="string"&&typeof file.content==="string").slice(0,12)
+          .map(file=>{
+            const normalizedFile={filename:file.filename,language:file.language,content:file.content};
+            if(file.edit&&file.edit.mode==="surgical"&&/^[a-f0-9]{64}$/.test(file.edit.base_sha256||"")&&/^[a-f0-9]{64}$/.test(file.edit.result_sha256||"")){
+              normalizedFile.edit={
+                mode:"surgical",base_sha256:file.edit.base_sha256,result_sha256:file.edit.result_sha256,
+                operation_count:Number(file.edit.operation_count)||0,
+                changes:Array.isArray(file.edit.changes)?file.edit.changes.filter(item=>typeof item==="string").slice(0,24):[]
+              };
+            }
+            return normalizedFile;
+          });
         const total=files.reduce((sum,file)=>sum+file.content.length,0);
         if(files.length&&total<=1200000)normalized.files=files;
       }
       if(typeof item.summary==="string")normalized.summary=item.summary;
+      if(item.fileEditMode==="surgical")normalized.fileEditMode="surgical";
+      if(typeof item.snapshotId==="string"&&/^[a-f0-9]{64}$/.test(item.snapshotId))normalized.snapshotId=item.snapshotId;
       if(item.role==="assistant"&&item.image&&window.IAlocalChatImageGeneration){
         const reference=window.IAlocalChatImageGeneration.normalizeImageReference(item.image);
         if(reference)normalized.image={
@@ -1315,7 +1365,7 @@ function openGeneratedLibrary(){
     request.onblocked=()=>reject(new Error("A biblioteca está sendo atualizada em outra aba. Feche abas antigas do IAlocal e tente novamente."));
   });
 }
-async function saveGeneratedFilesToLibrary(files,conversation,createdAt=Date.now()){
+async function saveGeneratedFilesToLibrary(files,conversation,createdAt=Date.now(),revisionMetadata={}){
   if(!Array.isArray(files)||!files.length)return 0;
   const db=await openGeneratedLibrary();
   try{
@@ -1325,7 +1375,9 @@ async function saveGeneratedFilesToLibrary(files,conversation,createdAt=Date.now
       const id=[conversation?.id||"conversation",createdAt,index,generatedFileHash(filename+"|"+content)].join(":");
       store.put({id,filename,language:String(file.language||filename.split(".").pop()||"text"),content,
         conversationId:conversation?.id||"",conversationTitle:conversation?.title||"Conversa sem título",
-        model:conversation?.model||"",createdAt:Number(createdAt)||Date.now()});
+        model:conversation?.model||"",createdAt:Number(createdAt)||Date.now(),
+        ...(file.edit?.mode==="surgical"?{edit:{...file.edit}}:{}),
+        ...(typeof revisionMetadata.snapshotId==="string"?{snapshotId:revisionMetadata.snapshotId}:{})});
     });
     await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("Falha ao salvar os arquivos."));});
     return files.length;
@@ -1519,13 +1571,14 @@ function renderGeneratedFiles(target,files,summary){
     nameBox.className="chat-generated-file-namebox";
     const kicker=document.createElement("span");
     kicker.className="chat-generated-file-kicker";
-    kicker.textContent="ARQUIVO GERADO";
+    kicker.textContent=file.edit?.mode==="surgical"?"ARQUIVO ATUALIZADO":"ARQUIVO GERADO";
     const name=document.createElement("strong");
     name.className="chat-generated-file-name";
     name.textContent=filename;
     const languageMeta=document.createElement("span");
     languageMeta.className="chat-generated-file-language";
-    languageMeta.textContent=language+" · "+file.content.length.toLocaleString("pt-BR")+" caracteres · "+lineCount.toLocaleString("pt-BR")+" linhas";
+    const editCount=Number(file.edit?.operation_count)||0;
+    languageMeta.textContent=language+" · "+file.content.length.toLocaleString("pt-BR")+" caracteres · "+lineCount.toLocaleString("pt-BR")+" linhas"+(editCount?" · "+editCount.toLocaleString("pt-BR")+" alteração(ões) pontual(is)":"");
     nameBox.append(kicker,name,languageMeta);
     meta.append(icon,nameBox);
     const actions=document.createElement("div");
@@ -2370,7 +2423,7 @@ function setupChat(){
   let runtimeSessionId=null;
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
-  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,attachmentSupportReady=false,binaryUploadReady=false,busy=false,thinkingNode=null;
+  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,attachmentSupportReady=false,binaryUploadReady=false,artifactEditSupportReady=false,busy=false,thinkingNode=null;
   const modelPicker=$("chatModelPicker"),modelPickerButton=$("chatModelPickerButton"),modelPickerPanel=$("chatModelPickerPanel");
   const modelPickerCurrent=$("chatModelPickerCurrent"),modelPickerList=$("chatModelPickerList");
   const modelPickerSearch=$("chatModelSearch"),modelPickerCount=$("chatModelPickerCount"),modelPickerEmpty=$("chatModelPickerEmpty");
@@ -3474,6 +3527,7 @@ function setupChat(){
       ollamaOnline=Boolean(data.online);
       attachmentSupportReady=data.capabilities?.chat_attachments===true;
       binaryUploadReady=data.capabilities?.chat_binary_uploads===true;
+      artifactEditSupportReady=data.capabilities?.chat_artifact_edits===true;
       const versionParts=String(data.agent?.version||"0").split(".").map(part=>Number.parseInt(part,10)||0);
       agentStreamingReady=versionParts[0]>0||(versionParts[0]===0&&versionParts[1]>=9);
       setAgentStatus(true,data.agent?.version||"","Linux");
@@ -3510,7 +3564,7 @@ function setupChat(){
       saveChatState(state);
       renderModelPicker();
     }catch(error){
-      ollamaOnline=false;availableModels=[];binaryUploadReady=false;
+      ollamaOnline=false;availableModels=[];binaryUploadReady=false;artifactEditSupportReady=false;
       select.replaceChildren();
       const option=document.createElement("option");
       option.value="";option.textContent="Agente local indisponível";select.appendChild(option);
@@ -3551,8 +3605,22 @@ function setupChat(){
       setNotice("Selecione um modelo de conversa disponível e verifique se o Ollama está em execução.");return;
     }
     if(!imageRequested)state.model=selected.name;
-    const fileRequested=!imageRequested&&isChatFileCreationRequest(effectiveContent,[...state.messages,{role:"user",content:effectiveContent}]);
-    if(fileRequested&&(pendingFiles.length||existingAttachments.length)){setNotice("A geração estruturada de arquivos ainda não aceita anexos como entrada. Faça primeiro a análise em uma mensagem comum.");return;}
+    const intentMessages=[...state.messages,{role:"user",content:effectiveContent}];
+    const artifactEditRequested=!imageRequested&&isChatArtifactEditRequest(effectiveContent,intentMessages);
+    const fileRequested=!imageRequested&&(artifactEditRequested||isChatFileCreationRequest(effectiveContent,intentMessages));
+    const artifactEditContext=artifactEditRequested
+      ?buildChatArtifactEditContext(effectiveContent,state.messages,selectedRuntimeArtifact,
+        runtimeEditor&&!runtimeEditor.hidden?runtimeEditor.value:null,selectedRuntimeFiles)
+      :null;
+    if(artifactEditRequested&&!artifactEditSupportReady){
+      setNotice("A edição cirúrgica exige o IAlocal Agent 0.29.9 ou superior. Atualize o Agent na página Configuração antes de editar o artefato.");
+      return;
+    }
+    if(artifactEditRequested&&(!artifactEditContext||!artifactEditContext.length)){
+      setNotice("Não encontrei uma versão-base válida do arquivo gerado nesta conversa. Reabra a geração original e tente novamente.");
+      return;
+    }
+    if(fileRequested&&(pendingFiles.length||existingAttachments.length)){setNotice("A geração e a edição estruturada de arquivos ainda não aceitam anexos como entrada. Faça primeiro a análise em uma mensagem comum.");return;}
     // Unlock the persistent browser audio context during the Send gesture.
     const speechContextPromise=!imageRequested&&autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
     let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false,pendingUserMessage=null;
@@ -3567,14 +3635,17 @@ function setupChat(){
     beginCognitivePanel();
     setThinking(true,imageRequested
       ?(imageEditSource?"Preparando a edição da imagem anterior…":"Preparando a geração visual local…")
+      :artifactEditRequested?"Preparando edição cirúrgica do artefato…"
       :fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
     setNotice(imageRequested
       ?(imageEditSource
         ?"Reconheci um pedido de edição visual. Vou usar a última imagem da conversa como referência."
         :"Preparando o envio do prompt ao executor visual local…")
-      :fileRequested
-        ?"Preparando uma geração estruturada de arquivos no Ollama local…"
-        :"Preparando sua solicitação para o modelo local…");
+      :artifactEditRequested
+        ?"Vou editar somente os trechos necessários da versão-base, verificando âncoras e integridade antes de aceitar as mudanças."
+        :fileRequested
+          ?"Preparando uma geração estruturada de arquivos no Ollama local…"
+          :"Preparando sua solicitação para o modelo local…");
     const generationStartedAt=Date.now();
     let streamedChars=0;
     const progressTimer=window.setInterval(()=>{
@@ -3615,6 +3686,19 @@ function setupChat(){
             generation_idle_timeout:"O Ollama ficou tempo demais sem produzir tokens. A geração foi interrompida.",
             generation_output_limit:"A geração excedeu o orçamento máximo de saída e foi interrompida.",
             ollama_invalid_file_json:"O modelo encerrou a geração com JSON incompleto. A resposta parcial não foi salva como arquivo.",
+            ollama_invalid_artifact_edit_json:"O modelo não devolveu um plano de edição válido. O arquivo-base foi preservado.",
+            artifact_edit_context_budget_exceeded:"O arquivo e o histórico excedem o orçamento seguro de contexto deste modelo. Nenhuma edição foi aplicada; selecione um trecho menor ou um modelo com mais contexto.",
+            artifact_context_invalid:"A versão-base contém metadados ou conteúdo inválido. Nenhuma edição foi aplicada.",
+            artifact_context_too_large:"O conjunto de arquivos excede o limite de edição segura. Nenhum arquivo foi alterado.",
+            artifact_base_integrity_mismatch:"A integridade da versão-base não confere. Reabra o arquivo gerado antes de editar.",
+            artifact_edit_target_not_allowed:"O modelo tentou alterar um arquivo fora do escopo autorizado. Nenhuma edição foi aplicada.",
+            artifact_patch_invalid:"O plano de edição veio incompleto ou malformado. A versão-base foi preservada.",
+            artifact_patch_anchor_missing:"Não foi possível localizar exatamente um dos trechos que o modelo pretendia alterar. Nenhuma edição foi aplicada.",
+            artifact_patch_anchor_ambiguous:"Um trecho aparece mais de uma vez. A edição foi bloqueada para evitar alterar o local errado.",
+            artifact_patch_overlap:"As alterações propostas se sobrepõem. Nenhuma edição foi aplicada.",
+            artifact_patch_validation_failed:"A alteração introduziria novos erros estáticos. A versão-base foi preservada.",
+            artifact_patch_too_large:"Uma operação excede o limite de edição segura. Nenhuma alteração foi aplicada.",
+            artifact_edit_no_changes:"Não foi possível identificar uma alteração pontual segura. Especifique melhor o arquivo ou o trecho desejado.",
             ollama_stream_error:"O Ollama interrompeu o fluxo: "+String(event.detail||"sem diagnóstico adicional"),
             ollama_http_error:"Erro retornado pelo Ollama: "+String(event.detail||"verifique os logs locais"),
             ollama_think_unsupported:"Este modelo ou esta versão do Ollama não oferece suporte ao modo Think. Desative o Think ou selecione um modelo compatível. Detalhe: "+String(event.detail||""),
@@ -3820,17 +3904,27 @@ function setupChat(){
     }else if(fileRequested){
         setThinking(true,"Ollama está gerando os arquivos solicitados…");
         setNotice("O Ollama está trabalhando na geração dos arquivos. Isso pode levar alguns minutos…");
+        setThinking(true,artifactEditRequested?"Ollama está analisando âncoras e preparando um patch mínimo…":"Ollama está gerando os arquivos solicitados…");
+        setNotice(artifactEditRequested
+          ?"O Ollama está preparando alterações localizadas. Nenhum trecho será substituído sem correspondência exata."
+          :"O Ollama está trabalhando na geração dos arquivos. Isso pode levar alguns minutos…");
+        const requestMessages=state.messages.slice(-39).map(item=>{
+          if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length){
+            if(artifactEditRequested){
+              return {role:"assistant",content:item.summary||item.content||"Artefato anterior nesta conversa."};
+            }
+            const fileContext=item.files.map(file=>"\n\nArquivo anterior: "+file.filename+" ("+file.language+")\n"+"\x60\x60\x60"+(file.language||"")+"\n"+file.content+"\n"+"\x60\x60\x60").join("");
+            return {role:"assistant",content:(item.summary||item.content||"Arquivos gerados anteriormente.")+fileContext};
+          }
+          return {role:item.role,content:item.content};
+        });
+        const requestPayload={model:selected.name,messages:requestMessages,think:thinkEnabled};
+        if(artifactEditRequested)requestPayload.artifact_context=artifactEditContext;
         const response=await fetch(CHAT_FILES_STREAM_URL,{
           method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
           headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
           targetAddressSpace:"loopback",signal:generationController.signal,
-          body:JSON.stringify({model:selected.name,messages:state.messages.slice(-39).map(item=>{
-            if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length){
-              const fileContext=item.files.map(file=>"\n\nArquivo anterior: "+file.filename+" ("+file.language+")\n"+"\x60\x60\x60"+(file.language||"")+"\n"+file.content+"\n\x60\x60\x60").join("");
-              return {role:"assistant",content:(item.summary||item.content||"Arquivos gerados anteriormente.")+fileContext};
-            }
-            return {role:item.role,content:item.content};
-          }),think:thinkEnabled})
+          body:JSON.stringify(requestPayload)
         });
         const result=await readEventStream(response,event=>{
           if(event.type==="status"){setThinking(true,event.message||"Preparando a geração estruturada…");setCognitiveStatus("Processamento local",event.message||"Etapa operacional do agente.","active");}
@@ -3838,10 +3932,39 @@ function setupChat(){
             streamedChars=Number(event.received_chars||0);
             setThinking(true,"Recebendo a estrutura dos arquivos · "+streamedChars.toLocaleString("pt-BR")+" caracteres");
             updateCognitiveProgress("Recebendo arquivos",streamedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama.");
-            setNotice("Ollama está produzindo a estrutura dos arquivos. O conteúdo será validado antes de aparecer.");
+            setNotice(artifactEditRequested
+              ?"O Ollama está preparando o patch. As âncoras e os resultados serão validados antes de atualizar o arquivo."
+              :"Ollama está produzindo a estrutura dos arquivos. O conteúdo será validado antes de aparecer.");
           }
         });
         if(!Array.isArray(result.files)||!result.files.length||result.files.length>12)throw new Error("O agente retornou uma estrutura de arquivos inválida.");
+        if(artifactEditRequested){
+          if(result.edit_mode!=="surgical"||!Array.isArray(result.file_edits)||!result.file_edits.length){
+            throw new Error("O agente não confirmou uma edição cirúrgica válida. A versão-base foi preservada.");
+          }
+          if(result.files.length!==artifactEditContext.length)throw new Error("O conjunto de arquivos retornado não corresponde à versão-base.");
+          const sourceByName=new Map(artifactEditContext.map(file=>[file.filename.toLowerCase(),file]));
+          for(const file of result.files){
+            const base=sourceByName.get(String(file?.filename||"").toLowerCase());
+            if(!base||typeof file.content!=="string")throw new Error("O conjunto de arquivos retornado diverge da versão-base.");
+            const edit=file.edit;
+            if(edit?.mode==="surgical"){
+              if(!base.editable||!/^[a-f0-9]{64}$/.test(edit.base_sha256||"")||!/^[a-f0-9]{64}$/.test(edit.result_sha256||"")||!Number.isInteger(Number(edit.operation_count))||Number(edit.operation_count)<1){
+                throw new Error("Os metadados de integridade da edição não passaram na conferência.");
+              }
+              if(!window.crypto?.subtle)throw new Error("Este navegador não oferece SHA-256 WebCrypto para confirmar a integridade da edição.");
+              const digest=async text=>{
+                const data=await window.crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(text)));
+                return Array.from(new Uint8Array(data),byte=>byte.toString(16).padStart(2,"0")).join("");
+              };
+              if(await digest(base.content)!==edit.base_sha256||await digest(file.content)!==edit.result_sha256){
+                throw new Error("A integridade SHA-256 da versão-base ou do resultado não confere.");
+              }
+            }else if(file.content!==base.content){
+              throw new Error("Um arquivo foi alterado sem uma operação cirúrgica rastreável.");
+            }
+          }
+        }
         const files=result.files.filter(file=>
           file&&typeof file.filename==="string"&&typeof file.language==="string"&&
           typeof file.content==="string"&&file.content.trim()
@@ -3850,9 +3973,10 @@ function setupChat(){
         setCognitiveStatus("Validando arquivos","Conferindo a estrutura e os resultados da validação estática.","active");
         const assistant={
           role:"assistant",
-          content:result.summary||String(files.length)+" arquivo(s) gerado(s).",
+          content:result.summary||String(files.length)+(artifactEditRequested?" arquivo(s) atualizado(s).":" arquivo(s) gerado(s)."),
           summary:result.summary||"",
           files,
+          ...(artifactEditRequested?{fileEditMode:"surgical",snapshotId:result.snapshot_id||""}:{}),
           generatedAt:Date.now(),
           model:selected.name,
           eval_count:result.eval_count||0,
@@ -3861,15 +3985,28 @@ function setupChat(){
           activity:[...cognitiveEvents,{label:"Geração concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)
         };
         state.messages.push(assistant);
-        try{await saveGeneratedFilesToLibrary(files,activeConversation,assistant.generatedAt);}
+        if(artifactEditRequested&&selectedRuntimeArtifact){
+          const activeRevision=files.find(file=>file.edit?.mode==="surgical"
+            &&file.filename.toLowerCase()===String(selectedRuntimeArtifact.filename||"").toLowerCase());
+          if(activeRevision)setRuntimeArtifact(activeRevision,files);
+        }
+        try{
+          const libraryFiles=artifactEditRequested?files.filter(file=>file.edit?.mode==="surgical"):files;
+          await saveGeneratedFilesToLibrary(libraryFiles,activeConversation,assistant.generatedAt,
+            {snapshotId:assistant.snapshotId||""});
+        }
         catch(error){console.warn("IAlocal: biblioteca local indisponível.",error);}
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
         const completedMessage=state.messages[state.messages.length-1];
         speakCompletedAssistantMessage(completedMessage,speechContextPromise);
         const validation=result.validation||{};
         const validationText=validation.status==="failed"?"Validação encontrou erros":validation.status==="passed_with_warnings"?"Validação encontrou pontos de atenção":"Verificações estáticas aprovadas";
-        finishCognitivePanel("Geração concluída",files.length+" arquivo(s) · "+validationText+".","done");
-        setNotice("Arquivos gerados · "+files.length+" arquivo(s) · "+validationText+" · "+(result.eval_count||0)+" tokens.");
+        finishCognitivePanel(artifactEditRequested?"Edição cirúrgica concluída":"Geração concluída",
+          artifactEditRequested?(result.operation_count||0)+" operação(ões) pontual(is) em "+result.file_edits.length+" arquivo(s) · "+validationText+"."
+            :files.length+" arquivo(s) · "+validationText+".","done");
+        setNotice(artifactEditRequested
+          ?"Artefato atualizado · "+(result.operation_count||0)+" operação(ões) pontual(is) · "+validationText+"."
+          :"Arquivos gerados · "+files.length+" arquivo(s) · "+validationText+" · "+(result.eval_count||0)+" tokens.");
       }else{
         if(pendingFiles.length){
           setThinking(true,"Enviando anexos ao armazenamento local…");

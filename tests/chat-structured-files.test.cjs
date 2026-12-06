@@ -44,10 +44,12 @@ assert.ok(organizationSource.includes('"Nomic", "Nomic"'));
 assert.ok(organizationSource.includes('metadata_only'));
 assert.ok(organizationSource.includes('weights_managed_by'));
 
-const start = appSource.indexOf("function isChatFileCreationRequest");
+const start = appSource.indexOf("function isChatArtifactEditRequest");
 const end = appSource.indexOf("const CHAT_SYSTEM_PROMPT", start);
-assert.ok(start >= 0 && end > start, "file request classifier must exist");
-const classifier = new Function(appSource.slice(start, end) + ";return isChatFileCreationRequest;")();
+assert.ok(start >= 0 && end > start, "artifact edit and file request classifiers must exist");
+const classifierApi = new Function(appSource.slice(start, end) +
+  ";return {isChatFileCreationRequest, isChatArtifactEditRequest, buildChatArtifactEditContext};")();
+const classifier = classifierApi.isChatFileCreationRequest;
 
 assert.equal(classifier("me gere uma calculadora"), true);
 assert.equal(classifier("me crie um jogo da cobrinha"), true);
@@ -62,6 +64,65 @@ const previousHtmlArtifact = [{
   files: [{ filename: "jogo-da-velha.html", language: "html", content: "<!doctype html><html></html>" }]
 }];
 assert.equal(classifier("adicione um menu nele", previousHtmlArtifact), true);
+assert.equal(classifier("edite o arquivo jogo-da-velha.html", previousHtmlArtifact), true);
+assert.equal(classifier("editar o código anterior", previousHtmlArtifact), true);
+assert.equal(classifier("melhore a responsividade desse arquivo", previousHtmlArtifact), true);
+assert.equal(classifier("deixe mais polido", previousHtmlArtifact), true);
+assert.equal(classifier("edite o arquivo", []), false);
+const editContext = classifierApi.buildChatArtifactEditContext(
+  "edite o arquivo jogo-da-velha.html",
+  previousHtmlArtifact,
+  {filename:"jogo-da-velha.html",content:"<!doctype html><html></html>"},
+  "<!doctype html><html><body>unsaved edit</body></html>",
+  previousHtmlArtifact[0].files
+);
+assert.equal(editContext.length, 1);
+assert.equal(editContext[0].editable, true);
+assert.equal(editContext[0].content, "<!doctype html><html><body>unsaved edit</body></html>");
+const multiFileHistory = [{
+  role:"assistant",
+  generatedAt:123,
+  files:[
+    {filename:"index.html",language:"html",content:"<h1>Old</h1>"},
+    {filename:"style.css",language:"css",content:"body{}"}
+  ]
+}];
+const scopedContext = classifierApi.buildChatArtifactEditContext("edite index.html",multiFileHistory);
+assert.equal(scopedContext[0].editable, true);
+assert.equal(scopedContext[1].editable, false);
+assert.equal(classifierApi.buildChatArtifactEditContext("edite missing.html",multiFileHistory), null);
+const staleEditorContext = classifierApi.buildChatArtifactEditContext(
+  "edite index.html",
+  multiFileHistory,
+  {filename:"index.html",content:"old artifact version"},
+  "must not reuse stale editor data"
+);
+assert.equal(staleEditorContext[0].content, "<h1>Old</h1>");
+const earlierArtifact = [{
+  role:"assistant",
+  generatedAt:100,
+  files:[{filename:"index.html",language:"html",content:"<h1>Earlier revision</h1>"}]
+}];
+const laterArtifact = {
+  role:"assistant",
+  generatedAt:200,
+  files:[{filename:"index.html",language:"html",content:"<h1>Latest revision</h1>"}]
+};
+const selectedEarlier = classifierApi.buildChatArtifactEditContext(
+  "edite index.html",
+  [...earlierArtifact,laterArtifact],
+  earlierArtifact[0].files[0],
+  null,
+  earlierArtifact[0].files
+);
+assert.equal(selectedEarlier[0].content,"<h1>Earlier revision</h1>");
+
+const accentedHistory = [{
+  role:"assistant",
+  files:[{filename:"ação.html",language:"html",content:"<html></html>"}]
+}];
+const accentedTarget = classifierApi.buildChatArtifactEditContext("edite ação.html",accentedHistory);
+assert.equal(accentedTarget[0].editable,true);
 assert.equal(classifier("adicione um menu nela", previousHtmlArtifact), true);
 assert.equal(classifier("coloque uma tela de regras nesse jogo", previousHtmlArtifact), true);
 assert.equal(classifier("mude a cor do botão no arquivo anterior", previousHtmlArtifact), true);
@@ -93,6 +154,18 @@ assert.ok(appSource.includes("window.clearInterval(progressTimer)"));
 assert.ok(appSource.includes('event.type==="delta"'));
 assert.ok(agentSource.includes('route in {"/v1/chat/stream", "/v1/chat/files/stream"}'));
 assert.ok(appSource.includes("function renderGeneratedFiles"));
+assert.ok(appSource.includes("function isChatArtifactEditRequest"));
+assert.ok(appSource.includes("function buildChatArtifactEditContext"));
+assert.ok(appSource.includes("chat_artifact_edits"));
+assert.ok(appSource.includes("requestPayload.artifact_context=artifactEditContext"));
+assert.ok(appSource.includes('edit_mode!=="surgical"'));
+assert.ok(appSource.includes("result.file_edits"));
+assert.ok(appSource.includes('kicker.textContent=file.edit?.mode==="surgical"?"ARQUIVO ATUALIZADO":"ARQUIVO GERADO"'));
+assert.ok(appSource.includes("window.crypto?.subtle"));
+assert.ok(appSource.includes("if(activeRevision)setRuntimeArtifact(activeRevision,files)"));
+assert.ok(appSource.includes("runtimeEditor&&!runtimeEditor.hidden?runtimeEditor.value:null,selectedRuntimeFiles"));
+assert.ok(appSource.includes('artifact_patch_anchor_ambiguous'));
+assert.ok(appSource.includes('artifact_patch_validation_failed'));
 assert.ok(appSource.includes("renderGeneratedFiles(bubble,item.files"));
 assert.ok(appSource.includes('typeof file.content==="string"&&file.content.trim()'));
 assert.ok(appSource.includes("normalized.files=files"));
