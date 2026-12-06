@@ -313,7 +313,7 @@ assert.match(libraryRenderer,/connect-src 'none'/,"HTML preview must disable net
 assert.match(libraryRenderer,/frame\.setAttribute\("sandbox",interactive\?"allow-scripts":""\)/,"Only fullscreen previews may execute scripts, without same-origin permission");
 assert.match(libraryRenderer,/frame\.setAttribute\("loading",loading\)/,"Shared preview frames must accept a loading policy");
 assert.match(libraryRenderer,/className,loading="lazy"/,"HTML thumbnails must default to lazy loading");
-assert.match(libraryRenderer,/createHtmlPreviewFrame\(source,filename,"library-preview-dialog-frame","eager"\)/,"Fullscreen preview must load immediately when opened");
+assert.match(libraryRenderer,/createHtmlPreviewFrame\(source,filename,"library-preview-dialog-frame","eager",\{interactive:true,assets\}\)/,"Fullscreen preview must load immediately with its interactive sandbox and local assets");
 assert.match(libraryRenderer,/row\.appendChild\(createHtmlFilePreview\(file,filename,files\)\)/,"HTML preview must receive the same-conversation asset collection");
 assert.match(libraryRenderer,/summary\.textContent="Mostrar detalhes"/,"advanced details must use the Roadmap disclosure label");
 assert.match(libraryRenderer,/downloadChatCodeFile/,"download behavior must remain available");
