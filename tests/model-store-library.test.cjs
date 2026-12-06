@@ -292,7 +292,7 @@ assert.match(libraryRenderer,/HTML_PREVIEW_ASSET_MAX_BYTES=256\*1024/,"Bundled l
 assert.match(libraryRenderer,/function buildPreviewAssetMap\(file,libraryFiles\)/,"Local assets must be scoped to the source conversation");
 assert.match(libraryRenderer,/function inlineLocalPreviewAssets\(source,assets\)/,"Sibling CSS and JavaScript must be embedded without network requests");
 assert.match(libraryRenderer,/function previewBackgroundCoverBootstrap\(\)/,"Fullscreen preview must extend large nested backgrounds to the root viewport");
-assert.match(libraryRenderer,/root\.style\.backgroundSize='cover'/,"Detected page background must cover the complete viewport");
+assert.match(libraryRenderer,/root\.style\.setProperty\('background-size','cover','important'\)/,"Detected page background must cover the complete viewport");
 assert.match(libraryRenderer,/script-src 'unsafe-inline'/,"Fullscreen preview must execute inline and bundled scripts");
 assert.match(libraryRenderer,/script-src-attr 'unsafe-inline'/,"Fullscreen preview must allow local DOM event handlers inside the sandbox");
 assert.doesNotMatch(libraryRenderer,/allow-same-origin/,"Interactive preview must never share the IAlocal origin");
