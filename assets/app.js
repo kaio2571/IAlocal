@@ -6807,10 +6807,11 @@ function setupLibrary(){
       if(sortBy==="largest")return fileBytes(b)-fileBytes(a);
       return dateValue(b)-dateValue(a);
     });
-    const filtered=query||type!=="all";
+    const filtered=!!query||type!=="all";
+    const totalLabel=files.length===1?"arquivo":"arquivos";
     count.textContent=files.length===0?"0 arquivos":filtered
-      ?visible.length+" de "+files.length+" arquivos"
-      :files.length+" "+(files.length===1?"arquivo":"arquivos");
+      ?visible.length+" de "+files.length+" "+totalLabel
+      :files.length+" "+totalLabel;
     if(bytesValue)bytesValue.textContent=formatSize(totalBytes)+" no acervo";
     if(clear)clear.disabled=files.length===0;
     list.replaceChildren();
