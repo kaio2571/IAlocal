@@ -338,23 +338,37 @@ def main() -> int:
                   model: "qwen3:4b",
                   createdAt: 1796587074000
                 });
+                tx.objectStore("files").put({
+                  id: "ci-library-divider",
+                  filename: "theme.css",
+                  language: "css",
+                  content: "body { color: #222; }",
+                  conversationId: "ci-conversation",
+                  conversationTitle: "Validação visual da Biblioteca",
+                  model: "qwen3:4b",
+                  createdAt: 1796587073000
+                });
                 tx.oncomplete = resolve;
                 tx.onerror = () => reject(tx.error);
               });
               db.close();
             }""")
             page.reload(wait_until="networkidle", timeout=30000)
-            library_row = page.locator(".library-file-row")
+            library_row = page.locator(".library-file-row").filter(has_text="roadmap-check.html")
             library_row.wait_for(state="visible", timeout=10000)
-            assert library_row.count() == 1, "Library must render one seeded file as a list row"
-            assert page.locator("#generatedLibraryCount").inner_text() == "1 arquivo"
+            assert page.locator(".library-file-row").count() == 2, "Library must render both seeded files as independent list rows"
+            assert page.locator("#generatedLibraryCount").inner_text() == "2 arquivos"
             assert page.locator("#generatedLibraryBytes").inner_text().endswith("no acervo")
             desktop_columns = page.locator("#generatedLibraryList").evaluate("(element) => getComputedStyle(element).gridTemplateColumns.trim().split(/\\s+/).length")
             assert desktop_columns == 2, "Wide library layouts must render two file columns"
             page.set_viewport_size({"width": 900, "height": 900})
             narrow_columns = page.locator("#generatedLibraryList").evaluate("(element) => getComputedStyle(element).gridTemplateColumns.trim().split(/\\s+/).length")
             assert narrow_columns == 1, "Narrow library layouts must return to one column"
+            narrow_divider = library_row.evaluate("(node) => getComputedStyle(node, '::after').content")
+            assert narrow_divider == "none", "The desktop column divider must disappear in the single-column layout"
             page.set_viewport_size({"width": 1440, "height": 900})
+            desktop_divider = library_row.evaluate("(node) => { const rule = getComputedStyle(node, '::after'); return {content: rule.content, width: rule.width}; }")
+            assert desktop_divider["content"] != "none" and desktop_divider["width"] == "1px", "Desktop file columns must be separated by a subtle vertical rule"
             assert library_row.locator(".library-file-actions .library-action-download").is_visible()
             assert library_row.locator(".library-file-actions .library-action-delete").is_visible()
             details = library_row.locator(".library-file-details")
@@ -364,6 +378,11 @@ def main() -> int:
             assert preview.evaluate("(node) => node.closest('details') === null"), "HTML preview must remain outside the details disclosure"
             assert preview.bounding_box()["y"] > details.bounding_box()["y"], "HTML preview must appear below Mostrar detalhes"
             preview_frame = preview.locator("iframe")
+            assert preview_frame.get_attribute("width") == "1600", "HTML preview must render a full desktop-width viewport"
+            assert preview_frame.get_attribute("height") == "900", "HTML preview must render a full desktop-height viewport"
+            preview_frame_box = preview_frame.bounding_box()
+            assert 264 <= preview_frame_box["width"] <= 268 and 148 <= preview_frame_box["height"] <= 152, f"Desktop viewport must be scaled to a compact full-screen thumbnail: {preview_frame_box}"
+            assert preview.locator(".library-file-preview-canvas").bounding_box()["width"] <= 268, "Desktop preview canvas must remain compact"
             assert preview_frame.get_attribute("sandbox") == "", "HTML preview iframe must have no sandbox permissions"
             assert preview_frame.get_attribute("referrerpolicy") == "no-referrer"
             preview_srcdoc = preview_frame.get_attribute("srcdoc") or ""
@@ -372,11 +391,20 @@ def main() -> int:
             assert "preview-should-not-fetch.invalid" not in preview_srcdoc, "Remote resource URLs must be removed before the preview is loaded"
             preview_document = page.frame_locator(".library-file-preview iframe")
             preview_document.get_by_role("heading", name="Prévia HTML isolada").wait_for(state="visible", timeout=10000)
+            preview_viewport = preview_document.locator("html").evaluate("() => ({width: window.innerWidth, height: window.innerHeight})")
+            assert preview_viewport == {"width": 1600, "height": 900}, f"HTML must render at a full desktop viewport before scaling: {preview_viewport}"
             assert preview_document.locator("body").get_attribute("data-preview-script-executed") is None, "HTML preview scripts must not execute"
             assert preview_document.locator("script").count() == 0, "Active script elements must be removed from the preview source"
             assert preview_document.locator("img").get_attribute("src") is None, "External image URLs must be stripped"
             assert blocked_preview_requests == [], f"HTML preview must not request external resources: {blocked_preview_requests}"
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page-collapsed.png"), full_page=True, animations="disabled")
+            page.locator("#generatedLibraryFilter").select_option("css")
+            assert page.locator(".library-file-row").count() == 1, "CSS file must remain independently filterable beside the HTML preview"
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.locator(".library-file-row .library-action-delete").click()
+            page.wait_for_function("document.querySelectorAll('.library-file-row').length === 0")
+            page.locator("#generatedLibraryFilter").select_option("all")
+            assert page.locator(".library-file-row").count() == 1, "Removing the CSS fixture must leave the HTML preview row intact"
             details.locator("summary").click()
             assert page.get_by_text("Validação visual da Biblioteca").is_visible()
             assert "Prévia HTML isolada" in page.locator(".library-file-content").inner_text(), "Full HTML source must remain available in Mostrar detalhes"
