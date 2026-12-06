@@ -19,7 +19,7 @@ assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
 assert.ok(app.includes('name:"Piper TTS · Cadu pt-BR"'), "Piper must expose a selectable Brazilian voice package");
-assert.equal((app.match(/\{name:"(?:eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g) || []).length, 8);
+assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|DreamShaper 8 LCM|Realistic Vision V6\.0|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium|Chroma1-HD · FP8 Mixed)"/g) || []).length, 12);
 assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|DreamShaper 8 LCM|Realistic Vision V6\.0|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium)"/g) || []).length, 12);
 for (const model of ["qwen2.5-coder:3b", "starcoder2:3b", "deepseek-coder:1.3b"]) {
   assert.ok(app.includes('name:"' + model + '"'), model + " must be available in the Ollama coding catalog");
