@@ -626,7 +626,7 @@ def main() -> int:
             assert "Base obrigatória: 5/5" in summary_text
             optional_metric = page.locator("#environmentProvisionerSummary .environment-provisioner-summary-chip").nth(4).inner_text()
             assert optional_metric.startswith("Ferramentas opcionais disponíveis: "), f"Optional tool readiness must remain visible: {optional_metric}"
-            assert __import__("re").search(r"\\d+/\\d+$", optional_metric), f"Optional tool readiness must retain its count: {optional_metric}"
+            assert __import__("re").search(r"[0-9]+/[0-9]+$", optional_metric), f"Optional tool readiness must retain its count: {optional_metric}"
             assert page.locator("#environmentProvisionerSummary .environment-provisioner-summary-chip").count() == 5, "The provisioner must present five compact environment metrics"
             assert page.locator("#environmentProvisionerGroups .environment-provisioner-group").count() == 4
             diagnostic_rows = page.locator("#environmentProvisionerGroups .environment-provisioner-row")
