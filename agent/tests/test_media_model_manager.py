@@ -54,8 +54,8 @@ class MediaManifestTests(unittest.TestCase):
         self.assertEqual(
             [(item["repo_id"], item["allow_patterns"], item["target_subdir"]) for item in chroma["sources"]],
             [
-                ("Comfy-Org/Chroma1-HD", ["split_files/diffusion_models/Chroma1-HD-fp8mixed.safetensors"], "diffusion-model"),
-                ("comfyanonymous/flux_text_encoders", ["t5xxl_fp8_e4m3fn_scaled.safetensors"], "text-encoder"),
+                ("Comfy-Org/Chroma1-HD", ["split_files/diffusion_models/Chroma1-HD-fp8mixed.safetensors"], "diffusion_models"),
+                ("comfyanonymous/flux_text_encoders", ["t5xxl_fp8_e4m3fn_scaled.safetensors"], "text_encoders"),
                 ("Comfy-Org/Lumina_Image_2.0_Repackaged", ["split_files/vae/ae.safetensors"], "vae"),
             ],
         )
