@@ -383,6 +383,19 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertNotIn('WorkingDirectory="', content)
         self.assertNotIn("0.0.0.0", content)
 
+    def test_runtime_unit_rejects_symlinked_download_checkpoint_category(self):
+        self.create_binary()
+        self.manager.downloads_model_root.mkdir(parents=True)
+        outside = self.home / "outside-checkpoint-index"
+        outside.mkdir()
+        (self.manager.downloads_model_root / "checkpoints").symlink_to(outside, target_is_directory=True)
+
+        with self.assertRaisesRegex(RuntimeError, "sd_cpp_runtime_path_unsafe"):
+            self.manager._write_unit([
+                {"name": "Vulkan0", "description": "AMD Radeon RX 5700 XT (RADV NAVI10)"}
+            ])
+        self.assertFalse(self.manager.unit_path.exists())
+
     def test_start_rejects_software_only_vulkan_devices(self):
         self.create_binary()
         with mock.patch.object(self.manager, "_server_status", return_value=None), \
