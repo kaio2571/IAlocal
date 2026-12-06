@@ -5021,7 +5021,6 @@ function setupSetupPage(){
   refreshVoiceSettings();
   refreshStatus();
   refreshEnvironmentProvisioner();
-  if(updateCheck)void checkUpdates();
   environmentRefresh?.addEventListener("click",refreshEnvironmentProvisioner);
   checkUpdates();
   refreshGpuPower();
