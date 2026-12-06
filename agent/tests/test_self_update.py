@@ -110,6 +110,27 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertEqual(result["status"], "scheduled")
         schedule.assert_not_called()
 
+    def test_installer_self_update_mode_does_not_touch_ollama_or_model_download_setup(self):
+        installer = (Path(__file__).resolve().parents[1] / "install.sh").read_text(encoding="utf-8")
+        ollama_start = installer.index('if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then')
+        ollama_end = installer.index("# Create the shared workspace", ollama_start)
+        ollama_block = installer[ollama_start:ollama_end]
+        self.assertIn("Atualização automática: preservando o estado atual do Ollama", ollama_block)
+        self.assertIn('elif [[ "$OLLAMA_MANAGER" == user* ]]; then', ollama_block)
+        self.assertIn("systemctl --user start ollama.service", ollama_block)
+
+        catalog_start = installer.index("# Catalog installed models only during initial/recovery setup.")
+        catalog_end = installer.index("# Prepare optional model-download tooling", catalog_start)
+        catalog_block = installer[catalog_start:catalog_end]
+        self.assertIn('if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then', catalog_block)
+        self.assertIn("catálogo e metadados dos modelos existentes serão preservados", catalog_block)
+
+        download_start = installer.index("# Prepare optional model-download tooling")
+        download_end = installer.index('OLLAMA_AGENT_ENV=""', download_start)
+        download_block = installer[download_start:download_end]
+        self.assertIn('if [[ "${IALOCAL_SELF_UPDATE:-0}" != "1" ]]; then', download_block)
+        self.assertIn("ambiente de download de modelos preservado", download_block)
+
     def test_status_defaults_to_idle(self):
         with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(self_update.read_status(Path(temp))["status"], "idle")
