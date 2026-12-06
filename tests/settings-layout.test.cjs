@@ -7,6 +7,8 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 
 const requiredIds = [
   "setupNotice", "settingsPersistenceCard", "settingsPersistenceTitle",
@@ -118,5 +120,17 @@ assert.match(compactProvisionerStyles, /\.environment-provisioner-details\{[^}]*
   "secondary sections must use quiet separators instead of nested boxes");
 assert.equal((html.match(/class="environment-provisioner-details"/g)||[]).length, 4,
   "all four expandable diagnostic sections must remain present");
+
+
+assert.match(app, /name:"hf\.co\/bartowski\/Meta-Llama-3\.1-8B-Instruct-abliterated-GGUF:Q4_K_M"/,
+  "the Q4_K_M Llama GGUF must be available through the Ollama quick catalog");
+assert.match(app, /displayName:"Meta-Llama 3\.1 8B Instruct Abliterated · Q4_K_M"/,
+  "the Ollama identifier must have a readable model card title");
+assert.match(app, /downloadId:"chroma1-hd"/,
+  "Chroma1-HD must be present in the image model catalog");
+assert.match(app, /Chroma FP8 \+ T5 FP8 \+ VAE/,
+  "the Chroma card must describe the complete model bundle");
+assert.match(store, /12 modelos para geração visual/);
+assert.match(store, /12 opções/);
 
 console.log("Friendly settings layout tests passed.");
