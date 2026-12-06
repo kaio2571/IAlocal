@@ -143,6 +143,7 @@ class StableDiffusionCppRuntimeManager:
         self.output_dir = self.ai_root / "Agents" / "ialocal-agent" / "state" / "image-generation" / "sd-cpp"
         self.shared_model_root = self.ai_root / "Models" / "ComfyUI"
         self.private_model_root = self.ai_root / "Models" / "StableDiffusionCpp"
+        self.downloads_model_root = self.ai_root / "Models" / "Downloads" / "Image"
         self.base_url = base_url or "http://127.0.0.1:1234"
         self.timeout = 8.0
         self._opener = urllib.request.build_opener(
@@ -441,11 +442,13 @@ class StableDiffusionCppRuntimeManager:
         self._validate_service_dir()
         for path in (
             self.ai_root, self.ai_root / "Models", self.shared_model_root,
-            self.private_model_root, self.output_dir, self.output_dir / "engine-output"
+            self.private_model_root, self.downloads_model_root,
+            self.output_dir, self.output_dir / "engine-output"
         ):
             _reject_symlink_components(path, "sd_cpp_runtime_path_unsafe")
         self.shared_model_root.mkdir(parents=True, exist_ok=True)
         self.private_model_root.mkdir(parents=True, exist_ok=True)
+        self.downloads_model_root.mkdir(parents=True, exist_ok=True)
         self.output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         (self.output_dir / "engine-output").mkdir(parents=True, exist_ok=True, mode=0o700)
         arguments = [
@@ -454,6 +457,7 @@ class StableDiffusionCppRuntimeManager:
             "--listen-port", str(SERVER_PORT),
             "--model-dir", str(self.shared_model_root),
             "--model-dir", str(self.private_model_root),
+            "--model-dir", str(self.downloads_model_root),
             "--output-dir", str(self.output_dir / "engine-output"),
             "--backend", "te=cpu,vae=" + device["name"] + ",diffusion=" + device["name"],
             "--params-backend", "cpu",
