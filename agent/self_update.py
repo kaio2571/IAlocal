@@ -180,6 +180,8 @@ def schedule_update(ai_root: Path, commit_sha: Any) -> dict[str, str]:
         systemd_run, "--user", "--unit=" + unit, "--collect", "--no-block",
         "--setenv=IALOCAL_AI_ROOT=" + str(ai_root),
         "--setenv=IALOCAL_UPDATE_COMMIT=" + commit_sha,
+        *(["--setenv=IALOCAL_SYSTEMD_USER_DIR=" + os.environ["IALOCAL_SYSTEMD_USER_DIR"]]
+          if os.environ.get("IALOCAL_SYSTEMD_USER_DIR") else []),
         sys.executable, str(Path(__file__).resolve()), "--apply",
     ]
     _write_status(ai_root, "scheduled", commit=commit_sha, message="Atualização agendada")
