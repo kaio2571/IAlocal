@@ -29,7 +29,8 @@ def _kv_string_array(key: str, values: list[str]) -> bytes:
     )
 
 
-def make_gguf(*, architecture: str = "qwen3next", split_count: int = 4) -> bytes:
+def make_gguf(*, architecture: str = "qwen3next", split_count: int = 4,
+              architecture_last: bool = False) -> bytes:
     metadata = [
         _kv_string("general.architecture", architecture),
         _kv_string("general.name", "Qwen3-Coder-Next-F16"),
@@ -42,6 +43,8 @@ def make_gguf(*, architecture: str = "qwen3next", split_count: int = 4) -> bytes
         _kv_u32("split.count", split_count),
         _kv_string_array("tokenizer.ggml.tokens", ["<unk>", "hello", "world"]),
     ]
+    if architecture_last:
+        metadata.append(metadata.pop(0))
     # GGUF v3 fixed header: magic, version, tensor count, metadata count.
     header = b"GGUF" + struct.pack("<IQQ", 3, 120000, len(metadata)) + b"".join(metadata)
     # The parser must stop after metadata; this stands in for tensor descriptors/data.
@@ -66,9 +69,19 @@ class GGUFHeaderTests(unittest.TestCase):
         self.assertEqual(result["embedding_length"], 2048)
         self.assertEqual(result["expert_count"], 512)
         self.assertEqual(result["expert_used_count"], 10)
+        self.assertEqual(result["file_type"], 1)
+        self.assertEqual(result["file_type_label"], "MOSTLY_F16")
         self.assertEqual(result["tensor_count_in_first_shard"], 120000)
         self.assertEqual(result["metadata"]["tokenizer.ggml.model"], None)
         self.assertLess(result["header_bytes_read"], len(payload))
+
+    def test_architecture_specific_metadata_is_read_even_when_general_architecture_is_last(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "architecture-last.gguf"
+            path.write_bytes(make_gguf(architecture_last=True))
+            result = gguf_inspector.read_gguf_header(path)
+        self.assertEqual(result["architecture"], "qwen3next")
+        self.assertEqual(result["context_length"], 262144)
 
     def test_rejects_invalid_magic_and_unsupported_version(self):
         with tempfile.TemporaryDirectory() as temporary:
