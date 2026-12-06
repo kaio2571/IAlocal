@@ -17,6 +17,7 @@ class EnvironmentManifestTests(unittest.TestCase):
         self.assertEqual(manifest["agent_version"], "0.29.8")
         self.assertEqual(manifest["manifest_version"], "1.0.6")
         self.assertIn("environment_provisioner.py", manifest["agent_python_modules"])
+        self.assertIn("image_model_compatibility.py", manifest["agent_python_modules"])
         vulkaninfo = next(item for item in manifest["checks"] if item["id"] == "vulkaninfo")
         self.assertEqual(vulkaninfo["probe"], "command_exists")
         self.assertNotIn("args", vulkaninfo)
