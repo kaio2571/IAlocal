@@ -528,6 +528,10 @@ def main() -> int:
             assert page.locator(".library-file-row").count() == 0, "Deleting the final stored file must empty the library"
             assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos"
             assert page.locator("#generatedLibraryList .library-empty-state strong").inner_text() == "Sua biblioteca está vazia"
+            page.reload(wait_until="networkidle", timeout=30000)
+            page.locator("#generatedLibraryList .library-empty-state strong").wait_for(state="visible", timeout=10000)
+            assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos", "A deleted final file must not be re-imported from chat history after reload"
+            assert page.locator("#generatedLibraryList .library-empty-state strong").inner_text() == "Sua biblioteca está vazia"
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-empty.png"), full_page=True, animations="disabled")
 
             # Exercise the shared card contract across all four Store catalog lists.
