@@ -324,6 +324,7 @@ assert.match(css,/\.library-action-delete/,"delete action must remain distinguis
 assert.match(css,/\.library-file-preview-canvas\{position:relative;container-type:inline-size;width:min\(266\.6667px,100%\);aspect-ratio:16\/9/,"HTML preview must be a compact 16:9 desktop thumbnail");
 assert.match(css,/\.library-preview-dialog\{[\s\S]*?width:calc\(100vw - 24px\);height:calc\(100vh - 24px\)/,"Fullscreen preview dialog must fill the available viewport");
 assert.match(css,/\.library-preview-dialog-close\{[\s\S]*?min-height:34px/,"Fullscreen preview must have a visible close control");
+assert.match(css,/\.library-preview-dialog-frame\{[^}]*pointer-events:auto/,"Fullscreen iframe must accept pointer interaction");
 assert.match(css,/\.library-preview-dialog-canvas\{[\s\S]*?aspect-ratio:16\/9/,"Fullscreen preview must preserve the desktop viewport aspect ratio");
 assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*\.library-file-preview,.library-preview-dialog/,"Fullscreen transition must respect reduced motion");
 assert.match(css,/\.library-file-preview-frame\{position:absolute;top:0;left:0;display:block;width:1600px;height:900px/,"HTML preview iframe must retain a full desktop viewport before scaling");
