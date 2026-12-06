@@ -73,7 +73,8 @@ const editContext = classifierApi.buildChatArtifactEditContext(
   "edite o arquivo jogo-da-velha.html",
   previousHtmlArtifact,
   {filename:"jogo-da-velha.html",content:"<!doctype html><html></html>"},
-  "<!doctype html><html><body>unsaved edit</body></html>"
+  "<!doctype html><html><body>unsaved edit</body></html>",
+  previousHtmlArtifact[0].files
 );
 assert.equal(editContext.length, 1);
 assert.equal(editContext[0].editable, true);
@@ -97,6 +98,25 @@ const staleEditorContext = classifierApi.buildChatArtifactEditContext(
   "must not reuse stale editor data"
 );
 assert.equal(staleEditorContext[0].content, "<h1>Old</h1>");
+const earlierArtifact = [{
+  role:"assistant",
+  generatedAt:100,
+  files:[{filename:"index.html",language:"html",content:"<h1>Earlier revision</h1>"}]
+}];
+const laterArtifact = {
+  role:"assistant",
+  generatedAt:200,
+  files:[{filename:"index.html",language:"html",content:"<h1>Latest revision</h1>"}]
+};
+const selectedEarlier = classifierApi.buildChatArtifactEditContext(
+  "edite index.html",
+  [...earlierArtifact,laterArtifact],
+  earlierArtifact[0].files[0],
+  null,
+  earlierArtifact[0].files
+);
+assert.equal(selectedEarlier[0].content,"<h1>Earlier revision</h1>");
+
 const accentedHistory = [{
   role:"assistant",
   files:[{filename:"ação.html",language:"html",content:"<html></html>"}]
@@ -143,6 +163,7 @@ assert.ok(appSource.includes("result.file_edits"));
 assert.ok(appSource.includes('kicker.textContent=file.edit?.mode==="surgical"?"ARQUIVO ATUALIZADO":"ARQUIVO GERADO"'));
 assert.ok(appSource.includes("window.crypto?.subtle"));
 assert.ok(appSource.includes("if(activeRevision)setRuntimeArtifact(activeRevision,files)"));
+assert.ok(appSource.includes("runtimeEditor&&!runtimeEditor.hidden?runtimeEditor.value:null,selectedRuntimeFiles"));
 assert.ok(appSource.includes('artifact_patch_anchor_ambiguous'));
 assert.ok(appSource.includes('artifact_patch_validation_failed'));
 assert.ok(appSource.includes("renderGeneratedFiles(bubble,item.files"));

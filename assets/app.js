@@ -160,8 +160,14 @@ function isChatArtifactEditRequest(value,messages=[]){
   return explicitEdit||(editAction&&(refersToArtifact||refinementIntent));
 }
 
-function buildChatArtifactEditContext(value,messages=[],activeArtifact=null,activeSource=null){
-  const previous=[...messages].reverse().find(item=>item?.role==="assistant"&&Array.isArray(item.files)&&item.files.length);
+function buildChatArtifactEditContext(value,messages=[],activeArtifact=null,activeSource=null,activeFiles=null){
+  const activeMessage=activeArtifact&&Array.isArray(activeFiles)
+    ?[...messages].reverse().find(item=>item?.role==="assistant"&&Array.isArray(item.files)
+      &&item.files.length===activeFiles.length
+      &&item.files.every((file,index)=>String(file.filename||"").toLowerCase()===String(activeFiles[index]?.filename||"").toLowerCase()
+        &&String(file.content||"")===String(activeFiles[index]?.content||"")))
+    :null;
+  const previous=activeMessage||[...messages].reverse().find(item=>item?.role==="assistant"&&Array.isArray(item.files)&&item.files.length);
   if(!previous)return null;
   const normalizeReference=reference=>String(reference||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
   const text=normalizeReference(value);
@@ -3604,7 +3610,7 @@ function setupChat(){
     const fileRequested=!imageRequested&&(artifactEditRequested||isChatFileCreationRequest(effectiveContent,intentMessages));
     const artifactEditContext=artifactEditRequested
       ?buildChatArtifactEditContext(effectiveContent,state.messages,selectedRuntimeArtifact,
-        runtimeEditor&&!runtimeEditor.hidden?runtimeEditor.value:null)
+        runtimeEditor&&!runtimeEditor.hidden?runtimeEditor.value:null,selectedRuntimeFiles)
       :null;
     if(artifactEditRequested&&!artifactEditSupportReady){
       setNotice("A edição cirúrgica exige o IAlocal Agent 0.29.9 ou superior. Atualize o Agent na página Configuração antes de editar o artefato.");
