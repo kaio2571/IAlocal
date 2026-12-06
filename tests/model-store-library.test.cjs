@@ -326,7 +326,7 @@ assert.match(libraryRenderer,/deleteGeneratedLibraryFile/,"single-file deletion 
 assert.match(app,/function generatedLibraryTombstoneId\(id\)/,"Library deletions must have stable tombstone identities");
 assert.match(app,/libraryTombstone:true/,"Deleted file tombstones must persist in IndexedDB");
 assert.match(app,/if\(preserveDeleted&&tombstoneRequest\.result\)return/,"Legacy history migration must not restore files explicitly deleted from the library");
-assert.match(app,/saveGeneratedFilesToLibrary\(message\.files,conversation,message\.generatedAt,\{\},\{preserveDeleted:true\}\)/,"Chat-history migration must preserve library deletion decisions");
+assert.match(app,/saveGeneratedFilesToLibrary\(message\.files,conversation,message\.generatedAt,\{\},\s*\{preserveDeleted:true\}\)/,"Chat-history migration must preserve library deletion decisions");
 assert.match(app,/filter\(file=>!file\?\.libraryTombstone\)/,"Library listing must hide internal deletion tombstones");
 assert.match(libraryRenderer,/const totalLabel=files\.length===1\?"arquivo":"arquivos"/,"Filtered library counts must use singular grammar when one file is stored");
 assert.match(libraryRenderer,/clearGeneratedLibrary/,"clear-library behavior must remain available");
