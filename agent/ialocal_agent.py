@@ -57,7 +57,7 @@ import comfyui_runtime
 import stable_diffusion_cpp_runtime
 import environment_provisioner
 
-VERSION = "0.30.1"
+VERSION = "0.30.2"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -2099,8 +2099,10 @@ def _huggingface_models() -> list[dict[str, Any]]:
 def _other_model_roots() -> list[Path]:
     home = Path.home()
     candidates = [
-        Path("/mnt/AILocal/AI/Memory/AI-Memory/models"),
+        # The canonical IAlocal model store is scanned first so a busy memory
+        # workspace cannot starve the user's explicitly configured model root.
         Path("/mnt/AILocal/AI/Models"),
+        Path("/mnt/AILocal/AI/Memory/AI-Memory/models"),
         Path("/mnt/AILocal/AI/Embeddings"),
         home / "Models", home / "models", home / "AI" / "Models", home / "AI" / "models",
         home / "Documents" / "AI" / "models", home / ".cache" / "lm-studio" / "models",
@@ -2122,20 +2124,30 @@ def _other_model_roots() -> list[Path]:
 
 def _other_model_files() -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
-    budget = 2500
+    # Apply the safety budget independently to each known model root and only
+    # spend it on candidate weight files. Ordinary files (notes, metadata,
+    # manifests and Hugging Face .cache entries) must not starve later roots.
+    max_model_files_per_root = 2500
+    max_directories_per_root = 10000
     for root in _other_model_roots():
+        remaining = max_model_files_per_root
+        visited_directories = 0
         for current, dirs, files in os.walk(root, followlinks=False):
+            visited_directories += 1
+            if visited_directories > max_directories_per_root or remaining <= 0:
+                break
             depth = len(Path(current).relative_to(root).parts)
             if depth >= 4:
                 dirs[:] = []
-            dirs[:] = [name for name in dirs if name not in {".git", "node_modules", "__pycache__"}]
-            for filename in files:
-                if budget <= 0:
-                    return found
-                budget -= 1
+            dirs[:] = sorted(
+                name for name in dirs
+                if name not in {".git", "node_modules", "__pycache__"}
+            )
+            for filename in sorted(files):
                 path = Path(current) / filename
                 if path.is_symlink() or path.suffix.lower() not in MODEL_EXTENSIONS:
                     continue
+                remaining -= 1
                 try:
                     size = path.stat(follow_symlinks=False).st_size
                 except OSError:
@@ -2143,6 +2155,8 @@ def _other_model_files() -> list[dict[str, Any]]:
                 found.append({"name": filename, "size_bytes": size, "family": "File model",
                               "quantization": "", "source": "model-file", "path": str(path),
                               "relative_path": path.relative_to(root).as_posix()})
+                if remaining <= 0:
+                    break
     return found
 
 
