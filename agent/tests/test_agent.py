@@ -268,6 +268,57 @@ class UtilityTests(unittest.TestCase):
 
 
 
+class ModelFileInventoryTests(unittest.TestCase):
+    def test_gguf_shards_are_found_after_roots_with_many_non_model_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            noisy_root = base / "memory-models"
+            noisy_root.mkdir()
+            for index in range(2505):
+                (noisy_root / f"note-{index:04d}.txt").touch()
+
+            model_root = base / "ialocal-models"
+            model_dir = model_root / "Qwen3-Coder-Next-F16"
+            model_dir.mkdir(parents=True)
+            shard_names = [
+                "qwen3-coder-next-f16-00001-of-00004.gguf",
+                "qwen3-coder-next-f16-00002-of-00004.gguf",
+                "qwen3-coder-next-f16-00003-of-00004.gguf",
+                "qwen3-coder-next-f16-00004-of-00004.gguf",
+            ]
+            for name in shard_names:
+                (model_dir / name).write_bytes(b"GGUF-shard")
+
+            with mock.patch.object(agent, "_other_model_roots", return_value=[noisy_root, model_root]):
+                detected = agent._other_model_files()
+
+            qwen_files = [item for item in detected if item["path"].startswith(str(model_dir))]
+            self.assertEqual({item["name"] for item in qwen_files}, set(shard_names))
+            self.assertTrue(all(item["source"] == "model-file" for item in qwen_files))
+            self.assertTrue(all(
+                item["relative_path"].startswith("Qwen3-Coder-Next-F16/")
+                for item in qwen_files
+            ))
+
+    def test_model_file_scan_budget_is_independent_for_each_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            first_root = base / "first"
+            second_root = base / "second"
+            first_root.mkdir()
+            second_root.mkdir()
+            for index in range(2501):
+                (first_root / f"weight-{index:04d}.gguf").touch()
+            expected = second_root / "Qwen3-Coder-Next-F16" / "part-00001.gguf"
+            expected.parent.mkdir()
+            expected.write_bytes(b"gguf")
+
+            with mock.patch.object(agent, "_other_model_roots", return_value=[first_root, second_root]):
+                detected = agent._other_model_files()
+
+            self.assertIn(str(expected), {item["path"] for item in detected})
+
+
 class StorageInspectionTests(unittest.TestCase):
     def test_storage_overview_reports_fresh_mounted_volume_capacity(self):
         with tempfile.TemporaryDirectory() as temporary:
