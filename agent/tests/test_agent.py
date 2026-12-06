@@ -883,6 +883,37 @@ class HttpSecurityTests(unittest.TestCase):
             "prompt": "a landscape", "checkpoint": "sd15.safetensors"
         })
 
+    def test_image_generation_route_uses_vulkan_image_as_comfyui_edit_source(self):
+        expected = {"backend": "ComfyUI", "prompt_id": "b" * 32, "status": "queued"}
+        payload = {
+            "backend": "comfyui",
+            "prompt": "Preserve the original image and add two people.",
+            "checkpoint": "sd15.safetensors",
+            "source_image": {
+                "filename": "sdcpp_job_0.png",
+                "subfolder": "sdcpp",
+                "type": "output",
+                "backend": "stable-diffusion.cpp",
+            },
+        }
+        source_bytes = b"\x89PNG\r\n\x1a\n" + b"reference"
+        with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class, \
+             mock.patch.object(agent.stable_diffusion_cpp_runtime, "StableDiffusionCppRuntimeManager") as sdcpp_class:
+            manager_class.return_value.generate.return_value = expected
+            sdcpp_class.return_value.view_image.return_value = (source_bytes, "image/png")
+            status, _, body = self.request("POST", "/v1/images/generate", {
+                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, payload)
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body), expected)
+        sdcpp_class.return_value.view_image.assert_called_once_with(
+            "sdcpp_job_0.png", "sdcpp", "output"
+        )
+        manager_class.return_value.generate.assert_called_once_with(
+            payload, source_image_data=(source_bytes, "image/png")
+        )
+
     def test_image_view_route_streams_binary_image_with_content_type(self):
         with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:
             manager_class.return_value.view_image.return_value = (b"png-data", "image/png")
