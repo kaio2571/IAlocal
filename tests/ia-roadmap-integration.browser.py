@@ -630,7 +630,14 @@ def main() -> int:
             assert page.locator("#environmentProvisionerSummary .environment-provisioner-summary-chip").count() == 5, "The provisioner must present five compact environment metrics"
             assert page.locator("#environmentProvisionerGroups .environment-provisioner-group").count() == 4
             diagnostic_rows = page.locator("#environmentProvisionerGroups .environment-provisioner-row")
-            assert diagnostic_rows.count() >= 10, "All inventory items must remain individually available"
+            group_item_counts = [
+                int(value.split()[0])
+                for value in page.locator("#environmentProvisionerGroups .environment-provisioner-group-count").all_inner_texts()
+            ]
+            expected_diagnostic_rows = sum(group_item_counts)
+            assert expected_diagnostic_rows > 0 and diagnostic_rows.count() == expected_diagnostic_rows, (
+                f"All provisioner checks must remain individually available: rows={diagnostic_rows.count()}, groups={group_item_counts}"
+            )
             first_diagnostic = diagnostic_rows.first
             assert first_diagnostic.evaluate("(node) => node.tagName === 'DETAILS' && !node.open"), "Technical descriptions must start collapsed to keep the inventory compact"
             first_diagnostic.locator(":scope > summary").click()
