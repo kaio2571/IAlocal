@@ -308,6 +308,7 @@ def main() -> int:
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 
+            page.set_viewport_size({"width": 1440, "height": 900})
             response = page.goto(f"{origin}/pages/library.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Generated library page failed to load"
             assert page.locator("h1#pageHeading").inner_text() == "Arquivos gerados"
