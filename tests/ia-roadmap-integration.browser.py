@@ -582,6 +582,7 @@ def main() -> int:
                 timeout=30000,
             )
             assert response and response.status == 200, "Media model detail page failed to load"
+            page.wait_for_function(
                 "() => document.querySelector('#modelDetailName')?.textContent.trim() === 'XTTS-v2'",
                 timeout=15000,
             )
@@ -618,6 +619,7 @@ def main() -> int:
             page.locator("#imagePrompt").fill("A quiet mountain lake")
             page.locator("#imageSeed").fill("42")
             page.locator("#imageGenerate").click()
+            page.wait_for_function(
                 "() => { const img=document.querySelector('#imagePreview img'); return !!img && img.complete && img.naturalWidth > 0; }",
                 timeout=12000,
             )
@@ -631,6 +633,7 @@ def main() -> int:
             page.locator("#imageCheckpoint").select_option(stable_choice)
             page.locator("#imagePrompt").fill("A quiet mountain lake via Vulkan")
             page.locator("#imageGenerate").click()
+            page.wait_for_function(
                 "() => document.querySelector('#imageJobStatus')?.textContent.includes('stable-diffusion.cpp · Vulkan')",
                 timeout=12000,
             )
@@ -644,6 +647,7 @@ def main() -> int:
             assert response and response.status == 200, "Setup page failed to load"
             provisioner = page.locator("#environmentProvisionerPanel")
             provisioner.wait_for(state="visible", timeout=15000)
+            page.wait_for_function(
                 "() => document.querySelectorAll('#environmentProvisionerGroups .environment-provisioner-group').length === 4",
                 timeout=15000,
             )
@@ -685,6 +689,7 @@ def main() -> int:
             assert any(item["path"] == "/v1/environment/status" for item in calls), (
                 f"Setup must query the local environment provisioner endpoint: {calls}"
             )
+            page.wait_for_function(
                 "() => document.querySelector('#avatarPreviewStatus')?.textContent.includes('Aguardando arquivo MetaHuman V9.')",
                 timeout=15000,
             )
