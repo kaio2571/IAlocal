@@ -3401,7 +3401,18 @@ class AgentHandler(BaseHTTPRequestHandler):
                     ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                     result = stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).generate(payload)
                 elif backend in ("comfyui", None):
-                    result = image_generation.ImageGenerationManager().generate(payload)
+                    image_manager = image_generation.ImageGenerationManager()
+                    source = payload.get("source_image")
+                    source_image_data = None
+                    if source is not None and isinstance(source, dict) and source.get("backend") == "stable-diffusion.cpp":
+                        ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                        source_image_data = stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).view_image(
+                            source.get("filename"), source.get("subfolder", ""), source.get("type", "output")
+                        )
+                    result = (
+                        image_manager.generate(payload, source_image_data=source_image_data)
+                        if source_image_data is not None else image_manager.generate(payload)
+                    )
                 else:
                     raise ValueError("invalid_image_backend")
                 self._json(202, result)
