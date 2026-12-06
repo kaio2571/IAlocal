@@ -56,21 +56,17 @@ FILE_TYPE_LABELS = {
     16: "MOSTLY_Q5_K_S",
     17: "MOSTLY_Q5_K_M",
     18: "MOSTLY_Q6_K",
-    19: "MOSTLY_IQ2_XXS",
-    20: "MOSTLY_IQ2_XS",
-    21: "MOSTLY_IQ3_XXS",
-    22: "MOSTLY_IQ1_S",
-    23: "MOSTLY_IQ4_NL",
-    24: "MOSTLY_IQ3_S",
-    25: "MOSTLY_IQ2_S",
-    26: "MOSTLY_IQ4_XS",
-    27: "MOSTLY_IQ1_M",
-    28: "MOSTLY_BF16",
-    29: "MOSTLY_MXFP4",
-    30: "MOSTLY_NVFP4",
-    31: "MOSTLY_Q1_0",
-    32: "MOSTLY_Q2_0",
-    33: "MOSTLY_F8_E4M3",
+    19: "MOSTLY_IQ4_NL",
+    20: "MOSTLY_IQ3_S",
+    21: "MOSTLY_IQ2_S",
+    22: "MOSTLY_IQ4_XS",
+    23: "MOSTLY_IQ1_M",
+    24: "MOSTLY_BF16",
+    25: "MOSTLY_MXFP4",
+    26: "MOSTLY_NVFP4",
+    27: "MOSTLY_Q1_0",
+    28: "MOSTLY_Q2_0",
+    29: "MOSTLY_F8_E4M3",
 }
 
 CAPTURE_EXACT = {
@@ -249,6 +245,10 @@ def read_gguf_header(path: str | Path) -> dict[str, Any]:
         "name": metadata.get("general.name") if isinstance(metadata.get("general.name"), str) else "",
         "file_type": metadata.get("general.file_type"),
         "file_type_label": FILE_TYPE_LABELS.get(metadata.get("general.file_type"), "UNKNOWN_OR_UNDECLARED"),
+        "file_type_description": (
+            "F16 predominante (o enum descreve a maioria dos tensores; pode haver tensores 1D em outro tipo)"
+            if metadata.get("general.file_type") == 1 else ""
+        ),
         "quantization_version": metadata.get("general.quantization_version"),
         "parameter_count": metadata.get("general.parameter_count"),
         "context_length": number(".context_length"),
