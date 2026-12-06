@@ -56,7 +56,7 @@ for (const match of navIcons[1].matchAll(/:\s*"([^"]+)"/g)) {
   assert.ok(lucideIcons[1].includes(name + ":") || lucideIcons[1].includes('"' + name + '":'), "NAV_ICONS entry must resolve locally: " + name);
 }
 assert.match(app, /agents:\s*"users"/, "Agents should use the Lucide users icon");
-assert.match(app, /users:\s*'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-2 4v2"\/>/, "Lucide users path must be bundled locally");
+assert.match(app, /users:\s*'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"\/>/, "Lucide users path must be bundled locally");
 assert.match(app, /function setupAgentsPage\(\)/, "Agents page must have explicit initialization");
 assert.match(app, /if\(page==="agents"\)\{setupAgentsPage\(\);return;\}/, "Agents page must bypass unrelated inventory fallback states");
 let sharedAppVersion = null;
