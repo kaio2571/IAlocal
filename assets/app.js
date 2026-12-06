@@ -1373,6 +1373,9 @@ function generatedFileHash(value){
   for(let i=0;i<value.length;i++){hash^=value.charCodeAt(i);hash=Math.imul(hash,16777619);}
   return (hash>>>0).toString(16).padStart(8,"0");
 }
+function generatedLibraryTombstoneId(id){
+  return "__ialocal_deleted_generated_file__:"+String(id||"");
+}
 function openGeneratedLibrary(){
   return new Promise((resolve,reject)=>{
     if(!("indexedDB" in window)){reject(new Error("Este navegador não oferece armazenamento persistente IndexedDB."));return;}
@@ -1389,22 +1392,31 @@ function openGeneratedLibrary(){
     request.onblocked=()=>reject(new Error("A biblioteca está sendo atualizada em outra aba. Feche abas antigas do IAlocal e tente novamente."));
   });
 }
-async function saveGeneratedFilesToLibrary(files,conversation,createdAt=Date.now(),revisionMetadata={}){
+async function saveGeneratedFilesToLibrary(files,conversation,createdAt=Date.now(),revisionMetadata={},options={}){
   if(!Array.isArray(files)||!files.length)return 0;
+  const preserveDeleted=options?.preserveDeleted===true;
   const db=await openGeneratedLibrary();
   try{
     const tx=db.transaction(GENERATED_LIBRARY_STORE,"readwrite"),store=tx.objectStore(GENERATED_LIBRARY_STORE);
+    let savedCount=0;
     files.forEach((file,index)=>{
       const filename=sanitizeChatFilename(file.filename,"txt",index),content=String(file.content??"");
       const id=[conversation?.id||"conversation",createdAt,index,generatedFileHash(filename+"|"+content)].join(":");
-      store.put({id,filename,language:String(file.language||filename.split(".").pop()||"text"),content,
-        conversationId:conversation?.id||"",conversationTitle:conversation?.title||"Conversa sem título",
-        model:conversation?.model||"",createdAt:Number(createdAt)||Date.now(),
-        ...(file.edit?.mode==="surgical"?{edit:{...file.edit}}:{}),
-        ...(typeof revisionMetadata.snapshotId==="string"?{snapshotId:revisionMetadata.snapshotId}:{})});
+      const tombstoneId=generatedLibraryTombstoneId(id);
+      const tombstoneRequest=store.get(tombstoneId);
+      tombstoneRequest.onsuccess=()=>{
+        if(preserveDeleted&&tombstoneRequest.result)return;
+        store.put({id,filename,language:String(file.language||filename.split(".").pop()||"text"),content,
+          conversationId:conversation?.id||"",conversationTitle:conversation?.title||"Conversa sem título",
+          model:conversation?.model||"",createdAt:Number(createdAt)||Date.now(),
+          ...(file.edit?.mode==="surgical"?{edit:{...file.edit}}:{}),
+          ...(typeof revisionMetadata.snapshotId==="string"?{snapshotId:revisionMetadata.snapshotId}:{})});
+        if(!preserveDeleted)store.delete(tombstoneId);
+        savedCount++;
+      };
     });
     await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("Falha ao salvar os arquivos."));});
-    return files.length;
+    return savedCount;
   }finally{db.close();}
 }
 async function listGeneratedLibraryFiles(){
@@ -1413,20 +1425,32 @@ async function listGeneratedLibraryFiles(){
     const tx=db.transaction(GENERATED_LIBRARY_STORE,"readonly");
     return await new Promise((resolve,reject)=>{
       const request=tx.objectStore(GENERATED_LIBRARY_STORE).getAll();
-      request.onsuccess=()=>resolve((request.result||[]).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)));
+      request.onsuccess()=>resolve((request.result||[]).filter(file=>!file?.libraryTombstone).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)));
       request.onerror=()=>reject(request.error);
     });
   }finally{db.close();}
 }
 async function deleteGeneratedLibraryFile(id){
   const db=await openGeneratedLibrary();
-  try{const tx=db.transaction(GENERATED_LIBRARY_STORE,"readwrite");tx.objectStore(GENERATED_LIBRARY_STORE).delete(id);
+  try{
+    const tx=db.transaction(GENERATED_LIBRARY_STORE,"readwrite"),store=tx.objectStore(GENERATED_LIBRARY_STORE);
+    store.put({id:generatedLibraryTombstoneId(id),libraryTombstone:true,fileId:String(id),deletedAt:Date.now()});
+    store.delete(id);
     await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
   }finally{db.close();}
 }
 async function clearGeneratedLibrary(){
   const db=await openGeneratedLibrary();
-  try{const tx=db.transaction(GENERATED_LIBRARY_STORE,"readwrite");tx.objectStore(GENERATED_LIBRARY_STORE).clear();
+  try{
+    const tx=db.transaction(GENERATED_LIBRARY_STORE,"readwrite"),store=tx.objectStore(GENERATED_LIBRARY_STORE);
+    const request=store.getAll();
+    request.onsuccess=()=>{
+      for(const file of request.result||[]){
+        if(!file||file.libraryTombstone)continue;
+        store.put({id:generatedLibraryTombstoneId(file.id),libraryTombstone:true,fileId:String(file.id),deletedAt:Date.now()});
+        store.delete(file.id);
+      }
+    };
     await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
   }finally{db.close();}
 }
@@ -1437,7 +1461,7 @@ async function migrateChatFilesToLibrary(){
       const message=conversation.messages[index];
       if(message.role==="assistant"&&Array.isArray(message.files)&&message.files.length){
         if(!Number(message.generatedAt)){message.generatedAt=(Number(conversation.createdAt)||1)+index+1;historyChanged=true;}
-        imported+=await saveGeneratedFilesToLibrary(message.files,conversation,message.generatedAt);
+        imported+=await saveGeneratedFilesToLibrary(message.files,conversation,message.generatedAt,{}, {preserveDeleted:true});
       }
     }
   }
