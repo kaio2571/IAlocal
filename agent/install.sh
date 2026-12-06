@@ -211,7 +211,9 @@ elif [[ "$OLLAMA_MANAGER" == "user-existing" ]]; then
   log "Preservando a unidade ollama.service existente no systemd do usuário."
 fi
 
-if [[ "$OLLAMA_MANAGER" == user* ]]; then
+if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then
+  log "Atualização automática: preservando o estado atual do Ollama sem habilitar, iniciar ou reiniciar o runtime."
+elif [[ "$OLLAMA_MANAGER" == user* ]]; then
   systemctl --user enable ollama.service
   # Never stop or restart a runtime that is already answering requests.
   if curl --silent --fail --max-time 1 http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
@@ -323,21 +325,27 @@ fi
 printf '%s\n' "$DEPLOY_RESULT"
 log "Pacote validado ativado por troca atômica; versão anterior preservada quando existente."
 
-# Register installed Ollama models as provider/family metadata, never moving weights.
-if [[ "$MODEL_DIR" == /* && "$MODEL_DIR" != "gerenciado pelo sistema" && "$MODEL_DIR" != "configuração existente" ]]; then
+# Catalog installed models only during initial/recovery setup, never during Agent-only updates.
+if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then
+  log "Atualização automática: catálogo e metadados dos modelos existentes serão preservados."
+elif [[ "$MODEL_DIR" == /* && "$MODEL_DIR" != "gerenciado pelo sistema" && "$MODEL_DIR" != "configuração existente" ]]; then
   python3 "$APP_DIR/model_organization.py" --root "$AI_ROOT" --seed-ollama --weights-root "$MODEL_DIR" || log "Aviso: não foi possível catalogar todos os modelos existentes."
 else
   python3 "$APP_DIR/model_organization.py" --root "$AI_ROOT" --seed-ollama || log "Aviso: não foi possível catalogar todos os modelos existentes."
 fi
 
-# Keep the Hugging Face downloader isolated from the agent and system Python.
-MEDIA_DOWNLOADER_ENV="$AI_ROOT/Environments/MediaDownloader"
-if [[ ! -x "$MEDIA_DOWNLOADER_ENV/bin/python" ]] || ! "$MEDIA_DOWNLOADER_ENV/bin/python" -c 'import huggingface_hub' >/dev/null 2>&1; then
-  log "Preparando o ambiente isolado de download de modelos especializados."
-  python3 -m venv "$MEDIA_DOWNLOADER_ENV" || fail "Não foi possível criar o ambiente isolado do downloader."
-  "$MEDIA_DOWNLOADER_ENV/bin/python" -m pip install --disable-pip-version-check --no-warn-script-location "huggingface_hub>=0.34,<2" || fail "Não foi possível instalar huggingface_hub no ambiente isolado."
+# Prepare optional model-download tooling only during initial/recovery setup.
+if [[ "${IALOCAL_SELF_UPDATE:-0}" != "1" ]]; then
+  MEDIA_DOWNLOADER_ENV="$AI_ROOT/Environments/MediaDownloader"
+  if [[ ! -x "$MEDIA_DOWNLOADER_ENV/bin/python" ]] || ! "$MEDIA_DOWNLOADER_ENV/bin/python" -c 'import huggingface_hub' >/dev/null 2>&1; then
+    log "Preparando o ambiente isolado de download de modelos especializados."
+    python3 -m venv "$MEDIA_DOWNLOADER_ENV" || fail "Não foi possível criar o ambiente isolado do downloader."
+    "$MEDIA_DOWNLOADER_ENV/bin/python" -m pip install --disable-pip-version-check --no-warn-script-location "huggingface_hub>=0.34,<2" || fail "Não foi possível instalar huggingface_hub no ambiente isolado."
+  fi
+  "$MEDIA_DOWNLOADER_ENV/bin/python" -c 'import huggingface_hub; print("huggingface_hub", huggingface_hub.__version__)' || fail "O ambiente isolado do downloader não passou na verificação."
+else
+  log "Atualização automática: ambiente de download de modelos preservado."
 fi
-"$MEDIA_DOWNLOADER_ENV/bin/python" -c 'import huggingface_hub; print("huggingface_hub", huggingface_hub.__version__)' || fail "O ambiente isolado do downloader não passou na verificação."
 
 OLLAMA_AGENT_ENV=""
 if [[ "$MODEL_DIR" == /* ]]; then
