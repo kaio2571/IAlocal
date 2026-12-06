@@ -3405,9 +3405,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                     source = payload.get("source_image")
                     source_image_data = None
                     if source is not None and isinstance(source, dict) and source.get("backend") == "stable-diffusion.cpp":
+                        if (set(source) != {"filename", "subfolder", "type", "backend"}
+                                or not isinstance(source.get("filename"), str)
+                                or not isinstance(source.get("subfolder"), str)
+                                or source.get("type") != "output"):
+                            raise ValueError("invalid_image_edit_source")
                         ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                         source_image_data = stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).view_image(
-                            source.get("filename"), source.get("subfolder", ""), source.get("type", "output")
+                            source["filename"], source["subfolder"], source["type"]
                         )
                     result = (
                         image_manager.generate(payload, source_image_data=source_image_data)
