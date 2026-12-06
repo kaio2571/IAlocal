@@ -504,13 +504,36 @@ def main() -> int:
             page.locator("#generatedLibraryFilter").select_option("py")
             assert page.locator(".library-file-row").count() == 0
             page.locator("#generatedLibraryFilter").select_option("html")
+            html_row = page.locator('.library-file-row[data-extension="html"]')
+            html_row.wait_for(state="visible", timeout=5000)
             assert page.locator(".library-file-row").count() == 1
             page.once("dialog", lambda dialog: dialog.accept())
-            page.locator(".library-action-delete").click()
+            html_row.locator(".library-action-delete").click()
             page.locator("#generatedLibraryList .library-empty-state").wait_for(state="visible", timeout=5000)
-            assert page.locator(".library-file-row").count() == 0, "Single-file deletion must refresh the list"
-            assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos"
+            assert page.locator(".library-file-row").count() == 0, "Deleting HTML must leave no visible rows under the HTML filter"
+            assert page.locator("#generatedLibraryCount").inner_text() == "0 de 1 arquivo", "Filtered count must distinguish zero matches from one stored JavaScript file"
+            assert page.locator("#generatedLibraryList .library-empty-state strong").inner_text() == "Nenhum arquivo encontrado"
+
             page.locator("#generatedLibraryFilter").select_option("all")
+            remaining_js_row = page.locator('.library-file-row[data-extension="js"]')
+            remaining_js_row.wait_for(state="visible", timeout=5000)
+            assert page.locator(".library-file-row").count() == 1, "Deleting HTML must preserve the sibling JavaScript asset"
+            assert remaining_js_row.locator(".library-file-name").inner_text() == "preview-app.js"
+            assert page.locator("#generatedLibraryCount").inner_text() == "1 arquivo"
+            page.screenshot(path=str(ROOT / "artifacts" / "generated-library-after-html-delete.png"), full_page=True, animations="disabled")
+
+            page.reload(wait_until="networkidle", timeout=30000)
+            remaining_js_row = page.locator('.library-file-row[data-extension="js"]')
+            remaining_js_row.wait_for(state="visible", timeout=10000)
+            assert remaining_js_row.locator(".library-file-name").inner_text() == "preview-app.js", "The remaining JavaScript asset must persist after reload"
+            assert page.locator("#generatedLibraryCount").inner_text() == "1 arquivo", "Reload must restore the persisted library count"
+
+            page.once("dialog", lambda dialog: dialog.accept())
+            remaining_js_row.locator(".library-action-delete").click()
+            page.locator("#generatedLibraryList .library-empty-state").wait_for(state="visible", timeout=5000)
+            assert page.locator(".library-file-row").count() == 0, "Deleting the final stored file must empty the library"
+            assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos"
+            assert page.locator("#generatedLibraryList .library-empty-state strong").inner_text() == "Sua biblioteca está vazia"
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-empty.png"), full_page=True, animations="disabled")
 
             # Exercise the shared card contract across all four Store catalog lists.
