@@ -101,7 +101,7 @@ for (const file of sharedPages) {
 const provisionerStylesStart = css.indexOf("/* Manifest-driven local environment provisioner — compact diagnostic layout */");
 assert.ok(provisionerStylesStart >= 0, "the compact diagnostic stylesheet must be present");
 const provisionerStyles = css.slice(provisionerStylesStart);
-assert.match(setup, /app\\.css\\?v=environment-provisioner-0\\.2\\.0/,
+assert.match(setup, /app\.css\?v=environment-provisioner-0\.2\.0/,
   "the setup page must request the refreshed compact provisioner stylesheet");
 assert.match(setup, /id="environmentProvisionerGroups"/,
   "the compact view must preserve the live group diagnostics");
@@ -109,15 +109,15 @@ assert.match(setup, /id="environmentProvisionerRecommendations"/,
   "the compact view must preserve package recommendations");
 assert.match(setup, /id="environmentProvisionerLimitations"/,
   "the compact view must preserve diagnostic limitations");
-assert.match(provisionerStyles, /\\.environment-provisioner-group\\{[^}]*border:0[^}]*background:transparent/,
+assert.match(provisionerStyles, /\.environment-provisioner-group\{[^}]*border:0[^}]*background:transparent/,
   "diagnostic groups must no longer render as nested bordered cards");
-assert.match(provisionerStyles, /\\.environment-provisioner-summary\\{[^}]*background:transparent/,
+assert.match(provisionerStyles, /\.environment-provisioner-summary\{[^}]*background:transparent/,
   "the diagnostic summary must be presented as a subtle metadata line");
-assert.match(provisionerStyles, /\\.environment-provisioner-state\\{[^}]*border:0/,
+assert.match(provisionerStyles, /\.environment-provisioner-state\{[^}]*border:0/,
   "individual statuses must use quiet text labels instead of repeated outlined badges");
-assert.match(provisionerStyles, /\\.environment-provisioner-details\\{[^}]*border:0[^}]*border-top/,
+assert.match(provisionerStyles, /\.environment-provisioner-details\{[^}]*border:0[^}]*border-top/,
   "secondary diagnostics must use flat dividers rather than nested boxes");
-assert.match(provisionerStyles, /@media\\(max-width:780px\\)[^}]*grid-template-columns:minmax\\(0,1fr\\)/,
+assert.match(provisionerStyles, /@media\(max-width:780px\)[^}]*grid-template-columns:minmax\(0,1fr\)/,
   "diagnostic groups must collapse to one column on narrow screens");
 assert.equal((setup.match(/class="environment-provisioner-details"/g)||[]).length, 4,
   "all four expandable diagnostic sections must remain available");
