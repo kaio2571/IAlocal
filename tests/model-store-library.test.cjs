@@ -285,6 +285,8 @@ assert.match(libraryRenderer,/deleteGeneratedLibraryFile/,"single-file deletion 
 assert.match(libraryRenderer,/clearGeneratedLibrary/,"clear-library behavior must remain available");
 assert.match(css,/\.panel\{min-width:0;padding:20px 22px;border:1px solid var\(--line\)/,"library must inherit the shared panel surface");
 assert.match(css,/\.library-file-row\{display:grid;grid-template-columns:minmax\(0,1fr\) auto/,"files must use a single-column list layout");
+assert.match(css,/\.library-file-list\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,"library files must use two columns on wide screens");
+assert.match(css,/@media\(max-width:1024px\)\{\s*\.library-file-list\{grid-template-columns:minmax\(0,1fr\)\}/,"library must return to one column on narrower screens");
 assert.match(css,/\.library-action-delete/,"delete action must remain distinguishable");
 assert.doesNotMatch(css.slice(css.indexOf("/* Generated files library — aligned"),css.indexOf("/* Agents workspace visual refresh")),/radial-gradient|linear-gradient/,"library must not add decorative gradients");
 assert.match(css,/@media\(prefers-reduced-motion:reduce\)/,"library interactions must respect reduced-motion preference");
