@@ -282,7 +282,7 @@
         <div><span class="settings-card-index">PRIMEIRA CONFIGURAÇÃO</span><h3>Instalação inicial</h3></div>
         <span class="settings-card-symbol" data-lucide="download" aria-hidden="true"></span>
       </div>
-      <p class="panel-description">No Linux com systemd, execute o instalador uma vez para preparar o IAlocal Agent e o runtime Ollama. O navegador não instala serviços sem autorização do sistema operacional.</p>
+      <p class="panel-description">Execute o instalador uma única vez no terminal. Ele prepara o Agent, o runtime Ollama e um agendador systemd do usuário. Depois disso, as novas versões do Agent são verificadas e instaladas automaticamente, sem repetir o comando curl.</p>
       <code id="setupInstallCommand" class="setup-command">curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash</code>
       <div class="setup-actions">
         <button id="setupCopyInstall" class="primary" type="button"><span data-lucide="copy" aria-hidden="true"></span> Copiar comando</button>
@@ -297,19 +297,19 @@
         <div><span class="settings-card-index">MANUTENÇÃO DO AGENTE</span><h3>Atualizações do IAlocal</h3></div>
         <span id="selfUpdateBadge" class="status">Não verificado</span>
       </div>
-      <p class="panel-description">Consulte a versão mais recente e atualize o IAlocal Agent com segurança. A atualização cria backup e reinicia somente o serviço do agente; os modelos Ollama são preservados.</p>
-      <p id="selfUpdateInfo" class="setup-note" role="status" aria-live="polite">Verifique se há uma versão mais recente no GitHub.</p>
+      <p class="panel-description">O Agent verifica a branch main a cada 12 horas e instala novas versões automaticamente após validar o commit e criar um backup. Somente o serviço do Agent é reiniciado; modelos Ollama, memória e arquivos do workspace são preservados.</p>
+      <p id="selfUpdateInfo" class="setup-note" role="status" aria-live="polite">O estado do atualizador automático será exibido após a verificação local.</p>
       <div class="setup-actions">
         <button id="selfUpdateCheck" type="button"><span data-lucide="search" aria-hidden="true"></span> Verificar atualizações</button>
         <button id="selfUpdateApply" class="primary" type="button" disabled><span data-lucide="download" aria-hidden="true"></span> Atualizar agora</button>
         <a href="https://github.com/kaio2571/IAlocal/commits/main" target="_blank" rel="noopener"><span data-lucide="github" aria-hidden="true"></span> Histórico de versões</a>
       </div>
-      <p class="settings-footnote">A interface hospedada no GitHub Pages é publicada separadamente. Depois da publicação, basta recarregar a página.</p>
+      <p class="settings-footnote">A interface hospedada no GitHub Pages é publicada separadamente. O Agent local atualiza-se pelo timer do systemd; para mudanças na interface, basta recarregar a página após a publicação.</p>
     </section>
   </div>
 </section>
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=ialocal-prompt-model-catalog-0.4.3&rev=environment-provisioner-0.1.0" defer></script>
+<script src="../assets/app.js?v=ialocal-auto-updater-0.4.4&rev=self-update-timer-0.1.0" defer></script>
 <script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.6.0"></script>
 </body></html>
