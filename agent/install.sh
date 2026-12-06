@@ -416,14 +416,6 @@ if [[ "$AGENT_HEALTH_OK" != "1" ]]; then
   fail "O IAlocal Agent iniciou, mas o endpoint HTTP de saúde não respondeu."
 fi
 
-# Register the exact commit that supplied the validated package. This allows
-# the automatic checker to compare installed and upstream revisions reliably.
-SOURCE_MARKER="$AGENT_ROOT/state/source_commit"
-SOURCE_MARKER_TMP="$(mktemp "$AGENT_ROOT/state/.source-commit.XXXXXX")" || fail "Não foi possível registrar a revisão instalada."
-printf '%s\n' "$SOURCE_SHA" > "$SOURCE_MARKER_TMP"
-chmod 0600 "$SOURCE_MARKER_TMP"
-mv -f "$SOURCE_MARKER_TMP" "$SOURCE_MARKER"
-
 # A small systemd user timer replaces repeated terminal curl invocations.
 # It performs a network check every 12 hours and delegates an update only when
 # main advances. The timer process runs unprivileged and never installs Ollama.
@@ -466,6 +458,14 @@ EOF
 
 systemctl --user daemon-reload
 systemctl --user enable --now ialocal-agent-update.timer || fail "Não foi possível ativar o verificador automático do Agent."
+
+# Register the exact commit that supplied the validated package. This allows
+# the automatic checker to compare installed and upstream revisions reliably.
+SOURCE_MARKER="$AGENT_ROOT/state/source_commit"
+SOURCE_MARKER_TMP="$(mktemp "$AGENT_ROOT/state/.source-commit.XXXXXX")" || fail "Não foi possível registrar a revisão instalada."
+printf '%s\n' "$SOURCE_SHA" > "$SOURCE_MARKER_TMP"
+chmod 0600 "$SOURCE_MARKER_TMP"
+mv -f "$SOURCE_MARKER_TMP" "$SOURCE_MARKER"
 
 
 printf '\n[OK] IAlocal preparado.\n'
