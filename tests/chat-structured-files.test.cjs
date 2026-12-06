@@ -244,7 +244,7 @@ assert.ok(setupSource.includes('id="chatFontSizeValue"'));
 assert.ok(cssSource.includes(".chat-bubble{font-size:var(--ialocal-chat-font-size,13px)}"));
 
 assert.ok(agentSource.includes("def ollama_chat_files("));
-assert.ok(agentSource.includes("format_schema=FILE_OUTPUT_SCHEMA"));
+assert.ok(agentSource.includes("format_schema=output_schema"));
 assert.ok(agentSource.includes('route == "/v1/chat/files"'));
 
 assert.ok(cssSource.includes(".chat-generated-file{"));
