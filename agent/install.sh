@@ -10,7 +10,10 @@ CONFIG_BASE="$(printenv XDG_CONFIG_HOME 2>/dev/null || true)"
 [[ -n "$DATA_BASE" ]] || DATA_BASE="$HOME/.local/share"
 [[ -n "$CONFIG_BASE" ]] || CONFIG_BASE="$HOME/.config"
 APP_DIR=""
-SERVICE_DIR="${IALOCAL_SYSTEMD_USER_DIR:-$CONFIG_BASE/systemd/user}"
+SERVICE_DIR="$CONFIG_BASE/systemd/user"
+if [[ -n "${IALOCAL_SYSTEMD_USER_DIR:-}" ]]; then
+  SERVICE_DIR="$IALOCAL_SYSTEMD_USER_DIR"
+fi
 AGENT_SERVICE="$SERVICE_DIR/ialocal-agent.service"
 AUTO_UPDATE_SERVICE="$SERVICE_DIR/ialocal-agent-update.service"
 AUTO_UPDATE_TIMER="$SERVICE_DIR/ialocal-agent-update.timer"
