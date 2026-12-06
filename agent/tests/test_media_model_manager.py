@@ -14,7 +14,7 @@ import media_model_manager as media
 class MediaManifestTests(unittest.TestCase):
     def test_manifest_only_contains_allowlisted_model_repositories(self):
         self.assertEqual(len(media.MEDIA_MODELS["tts"]), 8)
-        self.assertEqual(len(media.MEDIA_MODELS["image"]), 12)
+        self.assertEqual(len(media.MEDIA_MODELS["image"]), 13)
         for category, items in media.MEDIA_MODELS.items():
             for model_id, definition in items.items():
                 with self.subTest(category=category, model_id=model_id):
@@ -62,6 +62,16 @@ class MediaManifestTests(unittest.TestCase):
         self.assertIn("Apache-2.0", chroma["license"])
         self.assertIn("12 GB", chroma["note"])
         self.assertTrue(all(source["allow_patterns"] for source in chroma["sources"]))
+
+    def test_chroma1_hd_gguf_manifest_selects_only_q4_ks_transformer(self):
+        chroma = media.MEDIA_MODELS["image"]["chroma1-hd-gguf-q4-ks"]
+        self.assertEqual(chroma["repo_id"], "silveroxides/Chroma1-HD-GGUF")
+        self.assertEqual(chroma["allow_patterns"], ["Chroma1-HD-Q4_K_S.gguf"])
+        self.assertEqual(chroma["license"], "Apache-2.0")
+        self.assertIn("5,43 GB", chroma["note"])
+        self.assertIn("ComfyUI-GGUF", chroma["note"])
+        self.assertIn("T5 XXL", chroma["note"])
+        self.assertIn("VAE FLUX", chroma["note"])
 
     def test_artifact_inspection_filters_unselected_repository_files(self):
         class Api:

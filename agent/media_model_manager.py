@@ -184,6 +184,14 @@ MEDIA_MODELS: dict[str, dict[str, dict[str, Any]]] = {
             "source": "https://huggingface.co/Comfy-Org/Chroma1-HD",
             "note": "Bundle completo para o workflow oficial do ComfyUI: Chroma1-HD-fp8mixed (~9,19 GB), T5 XXL FP8 (~4,8 GB) e VAE ae.safetensors (~320 MB). Requer ComfyUI compatível e reinicialização para reconhecer os arquivos. Compatibilidade de execução não é garantida em GPUs com menos de 12 GB de VRAM.",
         },
+        "chroma1-hd-gguf-q4-ks": {
+            "name": "Chroma1-HD · GGUF Q4_K_S",
+            "repo_id": "silveroxides/Chroma1-HD-GGUF",
+            "allow_patterns": ["Chroma1-HD-Q4_K_S.gguf"],
+            "license": "Apache-2.0",
+            "source": "https://huggingface.co/silveroxides/Chroma1-HD-GGUF",
+            "note": "Transformer Chroma1-HD de 8,9B parâmetros, arquitetura FLUX.1 Schnell modificada, quantização GGUF Q4_K_S (~5,43 GB). Este item baixa somente Chroma1-HD-Q4_K_S.gguf. Para o workflow ComfyUI também são necessários T5 XXL, VAE FLUX e o custom node ComfyUI-GGUF (Unet Loader GGUF); eles não são incluídos nem ativados por este download. Resolução de referência: até 1024 × 1024 e além, condicionada ao workflow e à memória disponível. Requisitos de execução são estimativas; backend AMD/Vulkan não validado.",
+        },
     },
 }
 

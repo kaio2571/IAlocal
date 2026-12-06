@@ -12,6 +12,7 @@ const LUCIDE_PATHS = {
   mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/><path d="M8 22h8"/>',
   folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
   paperclip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   "refresh-cw": '<path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.64 9A8 8 0 0 1 19.07 5.93L20 7"/><path d="M4 17l.93 1.07A8 8 0 0 0 18.36 15"/>',
@@ -464,12 +465,12 @@ async function ensureMediaAgentVersion(){
     if(!response.ok)throw new Error("Não foi possível verificar a versão do IAlocal Agent.");
     const data=await response.json();
     const current=String(data.version||"0").split(".").map(part=>Number(part)||0);
-    const required=[0,25,5];
+    const required=[0,29,8];
     const older=required.some((value,index)=>{
       for(let i=0;i<index;i++){if(current[i]!==required[i])return current[i]<required[i];}
       return (current[index]||0)<value;
     });
-    if(older)throw new Error("Atualize o IAlocal Agent para a versão 0.25.5 ou superior para registrar o progresso real dos downloads.");
+    if(older)throw new Error("Atualize o IAlocal Agent para a versão 0.29.8 ou superior para sincronizar as rotas e o manifesto atual de modelos especializados.");
     return data;
   }catch(error){
     if(error.name==="AbortError")throw new Error("O IAlocal Agent não respondeu à verificação de versão. Inicie ou atualize o Agent e tente novamente.");
@@ -2872,7 +2873,19 @@ function setupChat(){
       imageCppRuntimeState=runtime.state||"unknown";
       if(imageCppBackendAvailable){
         const catalog=await imageJsonRequest("/sd-cpp/models");
-        choices.push(...window.IAlocalChatImageGeneration.buildStableDiffusionCppModels(catalog));
+        if(catalog.compatibility_schema_version !== 1){
+          diagnostics.push("Atualize o IAlocal Agent para a versão 0.29.8 ou superior para validar a arquitetura dos checkpoints Vulkan.");
+        }else{
+          const stableChoices=window.IAlocalChatImageGeneration.buildStableDiffusionCppModels(catalog);
+          choices.push(...stableChoices);
+          const unsupported=Number(catalog.unsupported_files_total)||0;
+          if(!stableChoices.length && unsupported){
+            const examples=(catalog.unsupported_files||[]).slice(0,3)
+              .map(item=>String(item.name||"arquivo")+": "+String(item.reason||"não compatível"))
+              .join(" · ");
+            diagnostics.push(unsupported+" checkpoint(s) ignorado(s) por incompatibilidade ou arquitetura não comprovada. "+examples);
+          }
+        }
       }else if(runtime.can_build){
         diagnostics.push("stable-diffusion.cpp: requisitos Vulkan encontrados; compilação disponível no Estúdio.");
       }else{
@@ -2900,12 +2913,13 @@ function setupChat(){
       ))];
       imageModelStatus.textContent=imageGenerationReady
         ? "Local · "+availableImageModels.length+" modelo(s) · "+backends.join(" + ")
-        : imageCppRuntimeCanBuild?"Vulkan pronto para compilar"
-          :imageCppRuntimeCanStart?"Vulkan pronto para iniciar"
-            :imageRuntimeCanStart?"ComfyUI pronto para iniciar":"Offline";
-      imageModelStatus.title=imageGenerationReady
+        :diagnostics.length?diagnostics.join(" ")
+          :imageCppRuntimeCanBuild?"Vulkan pronto para compilar"
+            :imageCppRuntimeCanStart?"Vulkan pronto para iniciar"
+              :imageRuntimeCanStart?"ComfyUI pronto para iniciar":"Offline";
+      imageModelStatus.title=(imageGenerationReady
         ?"Modelos visuais locais disponíveis via "+backends.join(" e ")+". O backend é selecionado independentemente do modelo conversacional."
-        :diagnostics.join(" ");
+        :"")+ (diagnostics.length?" "+diagnostics.join(" "):"");
     }
     updateSendState();
   }
@@ -5382,7 +5396,8 @@ image:[
 {name:"FLUX.1 Schnell",brand:"bfl",requirements:{"vramGb":12,"ramGb":18,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"flux-1-schnell",family:"FLUX.1",level:"Avançado",task:"Geração em poucas etapas",description:"Modelo de alta qualidade com geração em quatro etapas; exige gestão de memória.",source:"https://huggingface.co/black-forest-labs/FLUX.1-schnell",license:"Apache-2.0 para Schnell; revisar componentes"},
 {name:"FLUX.1 Dev",brand:"bfl",requirements:{"vramGb":16,"ramGb":22,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"flux-1-dev",family:"FLUX.1",level:"Avançado",task:"Composição e detalhamento",description:"Modelo de alta fidelidade para experimentação; não é indicado como primeira opção neste hardware.",source:"https://huggingface.co/black-forest-labs/FLUX.1-dev",license:"FLUX.1-dev Non-Commercial License"},
 {name:"Stable Diffusion 3.5 Medium",brand:"stability",requirements:{"vramGb":12,"ramGb":18,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"sd-3-5-medium",family:"Stable Diffusion 3.5",level:"Avançado",task:"Composição moderna",description:"Modelo de 2,5B parâmetros com maior exigência de memória e dependências.",source:"https://huggingface.co/stabilityai/stable-diffusion-3.5-medium",license:"Conferir Stability AI Community License"},
-{name:"Chroma1-HD · FP8 Mixed",brand:"comfyui",requirements:{vramGb:12,ramGb:16,cpuFallback:false,amdBackendUnverified:true},downloadId:"chroma1-hd",downloadSizeLabel:"≈ 14,3 GB · Chroma FP8 + T5 FP8 + VAE",family:"Chroma1-HD · ComfyUI",level:"Avançado",task:"Text-to-image · Diffusion Transformer",description:"Bundle de difusão para ComfyUI com o modelo Chroma1-HD FP8 Mixed, encoder T5 XXL FP8 e VAE ae.safetensors. Inclui os três componentes necessários ao workflow oficial.",source:"https://huggingface.co/Comfy-Org/Chroma1-HD",license:"Apache-2.0 para Chroma1-HD; verificar licenças dos componentes auxiliares",installationNote:"O download reúne os pesos principais e os componentes T5/VAE. Os arquivos ficam em Models/Downloads/Image/chroma1-hd; a integração/ativação no ComfyUI é uma etapa separada. Requer cerca de 14,3 GB livres adicionais, ComfyUI compatível e hardware adequado; 12 GB de VRAM são uma referência conservadora."}
+{name:"Chroma1-HD · FP8 Mixed",brand:"comfyui",requirements:{vramGb:12,ramGb:16,cpuFallback:false,amdBackendUnverified:true},downloadId:"chroma1-hd",downloadSizeLabel:"≈ 14,3 GB · Chroma FP8 + T5 FP8 + VAE",family:"Chroma1-HD · ComfyUI",level:"Avançado",task:"Text-to-image · Diffusion Transformer",description:"Bundle de difusão para ComfyUI com o modelo Chroma1-HD FP8 Mixed, encoder T5 XXL FP8 e VAE ae.safetensors. Inclui os três componentes necessários ao workflow oficial.",source:"https://huggingface.co/Comfy-Org/Chroma1-HD",license:"Apache-2.0 para Chroma1-HD; verificar licenças dos componentes auxiliares",installationNote:"O download reúne os pesos principais e os componentes T5/VAE. Os arquivos ficam em Models/Downloads/Image/chroma1-hd; a integração/ativação no ComfyUI é uma etapa separada. Requer cerca de 14,3 GB livres adicionais, ComfyUI compatível e hardware adequado; 12 GB de VRAM são uma referência conservadora."},
+{name:"Chroma1-HD · GGUF Q4_K_S",brand:"comfyui",requirements:{vramGb:8,ramGb:12,cpuFallback:true,amdBackendUnverified:true,quantization:"GGUF Q4_K_S · 5,43 GB"},downloadId:"chroma1-hd-gguf-q4-ks",downloadSizeLabel:"5,43 GB · GGUF Q4_K_S (somente o transformer)",family:"Chroma1-HD · FLUX modificada",level:"Avançado",task:"Text-to-Image",parameters:"8,9 bilhões",resolution:"Até 1024 × 1024 e além · depende do workflow e da memória",architecture:"FLUX.1 Schnell modificada",description:"Modelo text-to-image de 8,9 bilhões de parâmetros, derivado da arquitetura FLUX.1 Schnell com modificações estruturais. Variante GGUF Q4_K_S de 5,43 GB, licenciada sob Apache 2.0.",source:"https://huggingface.co/silveroxides/Chroma1-HD-GGUF",license:"Apache-2.0",installationNote:"O download contém somente Chroma1-HD-Q4_K_S.gguf. Para inferência no ComfyUI também são necessários T5 XXL, VAE FLUX e o custom node ComfyUI-GGUF com o nó Unet Loader (GGUF); dependências e workflow não são instalados/ativados por este download. A referência de hardware é estimada: 8 GB de VRAM e 12 GB de RAM, com possível offload; backend AMD/Vulkan e inferência na RX 5700 XT não foram validados."}
 ]};
 function setupUniversalCatalog(){
 const list=$("universalCatalogList"),search=$("universalCatalogSearch"),category=$("universalCatalogCategory");
@@ -6203,7 +6218,7 @@ put("modelDetailConfidence",evaluation.guidance.confidenceLabel+" Compatibilidad
 const execution=el("modelDetailExecution");execution.replaceChildren();[["Quantização",fitRequirements.quantization],["Contexto-base",fitRequirements.contextTokens?Number(fitRequirements.contextTokens).toLocaleString("pt-BR")+" tokens":""],["Dependências",item.dependencies||item.requirement_notes]].forEach(([k,v])=>execution.append(kv(k,v)));
 put("modelDetailLicense",item.license||"Licença não informada pela fonte. Verifique os termos no repositório oficial antes de utilizar.");
 const evidence=el("modelDetailEvidence");evidence.replaceChildren();[["Origem",item.source_name||item.source_id||item.source],["Identificador",item.source_model_id||item.name],["Confiança",item.requirement_confidence],["Método",item.requirement_calculation_method||item.requirement_notes],["Evidência",item.requirement_evidence_url||item.source_url]].forEach(([k,v])=>evidence.append(kv(k,v)));
-const meta=el("modelDetailMetadata");meta.replaceChildren();[["Desenvolvedor",item.developer||item.namespace],["Parâmetros",item.parameter_count?formatModelParameterCount(item.parameter_count):item.parameters],["Tarefa",item.task||item.category],["Variantes",item.variants_count?String(item.variants_count):""],["Tamanho publicado",item.disk_gb?gb(item.disk_gb):""],["GPU",item.gpu_vendor]].forEach(([k,v])=>meta.append(kv(k,v)));
+const meta=el("modelDetailMetadata");meta.replaceChildren();[["Desenvolvedor",item.developer||item.namespace],["Parâmetros",item.parameter_count?formatModelParameterCount(item.parameter_count):item.parameters],["Arquitetura",item.architecture],["Tarefa",item.task||item.category],["Resolução",item.resolution],["Variantes",item.variants_count?String(item.variants_count):""],["Tamanho publicado",item.disk_gb?gb(item.disk_gb):""],["GPU",item.gpu_vendor]].forEach(([k,v])=>meta.append(kv(k,v)));
 const button=el("modelDetailDownload"),info=el("modelDetailDownloadInfo"),token=el("modelDetailToken");button.disabled=false;button.onclick=null;button.textContent=kind==="ollama"?"Instalar no Ollama":kind==="media"?"Baixar modelo":"Baixar arquivo oficial";
 if(kind==="universal"){try{const u=new URL(item.direct_download_url||"");if(u.protocol==="https:"&&u.hostname==="huggingface.co"&&u.pathname.includes("/resolve/")){button.onclick=()=>window.open(u.href,"_blank","noopener");info.textContent="Arquivo individual: "+(item.direct_download_filename||"nome não informado")+". Isto não instala o snapshot completo nem ativa o executor; modelos fragmentados podem exigir outros arquivos.";}else throw Error();}catch{button.disabled=true;info.textContent="Download direto não disponível para este registro.";}}
 else if(kind==="ollama"){

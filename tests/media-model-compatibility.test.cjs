@@ -20,7 +20,7 @@ assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
 assert.ok(app.includes('name:"Piper TTS · Cadu pt-BR"'), "Piper must expose a selectable Brazilian voice package");
 assert.equal((app.match(/\{name:"(?:eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g) || []).length, 8);
-assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|DreamShaper 8 LCM|Realistic Vision V6\.0|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium|Chroma1-HD · FP8 Mixed)"/g) || []).length, 12);
+assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|DreamShaper 8 LCM|Realistic Vision V6\.0|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium|Chroma1-HD · FP8 Mixed|Chroma1-HD · GGUF Q4_K_S)"/g) || []).length, 13);
 for (const model of ["qwen2.5-coder:3b", "starcoder2:3b", "deepseek-coder:1.3b"]) {
   assert.ok(app.includes('name:"' + model + '"'), model + " must be available in the Ollama coding catalog");
 }
@@ -33,7 +33,8 @@ assert.match(mediaManager, /"sources": \[/);
 assert.match(app, /const downloadUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/download"/);
 assert.match(app, /const jobsUrl="http:\/\/127\.0\.0\.1:47653\/v1\/models\/media\/downloads"/);
 assert.match(app, /async function ensureMediaAgentVersion\(\)/);
-assert.match(app, /const required=\[0,25,5\]/);
+assert.match(app, /const required=\[0,29,8\]/);
+assert.match(app, /Atualize o IAlocal Agent para a versão 0\.29\.8 ou superior/);
 assert.match(app, /await ensureMediaAgentVersion\(\)/,
   "specialized downloads must block older Agents that ignore artifact allowlists");
 assert.match(app, /downloadId:"kokoro-82m"/);
@@ -43,11 +44,11 @@ assert.match(store, /mediaDownloadJobs/);
 assert.match(store, /mediaHardwareProfile/);
 assert.match(store, /compat-engine-0.2.0/);
 assert.match(modelDetailPage, /compat-engine-0.2.0/);
-assert.match(store, /app\.js\?v=ialocal-prompt-model-catalog-0\.4\.0/);
-assert.match(modelDetailPage, /app\.js\?v=ialocal-prompt-model-catalog-0\.4\.0/);
+assert.match(store, /app\.js\?v=ialocal-prompt-model-catalog-0\.4\.2/);
+assert.match(modelDetailPage, /app\.js\?v=ialocal-prompt-model-catalog-0\.4\.2/);
 assert.match(store, /app\.css\?v=store-unified-cards-0\.2\.0/);
 assert.match(modelDetailPage, /app\.css\?v=store-unified-cards-0\.2\.0/);
-assert.match(store, /12 opções/);
+assert.match(store, /13 opções/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
 assert.match(agent, /\/v1\/models\/media\/cancel/);
@@ -132,11 +133,19 @@ for (const category of ["tts", "image"]) {
   }
 }
 assert.equal(catalog.tts.length, 9);
-assert.equal(catalog.image.length, 12);
+assert.equal(catalog.image.length, 13);
 assert.equal(catalog.tts.find(item => item.downloadId === "kokoro-82m").downloadSizeLabel,
   "≈ 135 MiB · GGUF Q8 + voz pf_dora");
 assert.equal(catalog.image.find(item => item.downloadId === "realistic-vision-v6").downloadSizeLabel,
   "≈ 2,46 GB · fp16 + VAE");
+assert.equal(catalog.image.find(item => item.downloadId === "chroma1-hd-gguf-q4-ks").downloadSizeLabel,
+  "5,43 GB · GGUF Q4_K_S (somente o transformer)");
+const chromaGguf = catalog.image.find(item => item.downloadId === "chroma1-hd-gguf-q4-ks");
+assert.equal(chromaGguf.parameters, "8,9 bilhões");
+assert.equal(chromaGguf.architecture, "FLUX.1 Schnell modificada");
+assert.equal(chromaGguf.resolution, "Até 1024 × 1024 e além · depende do workflow e da memória");
+assert.equal(chromaGguf.license, "Apache-2.0");
+assert.equal(chromaGguf.requirements.quantization, "GGUF Q4_K_S · 5,43 GB");
 assert.doesNotMatch(mediaRenderer, /spec\("Download estimado"/,
   "download-size metadata must stay in the catalog without adding a third card metric");
 // Only verified user-supplied local brand assets are required to exist locally.

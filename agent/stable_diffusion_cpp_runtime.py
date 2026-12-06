@@ -23,6 +23,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+import image_model_compatibility
+
 UPSTREAM_REPOSITORY = "https://github.com/leejet/stable-diffusion.cpp.git"
 UPSTREAM_COMMIT = "af441531e81534272184c2bc0a984f3b66fe563e"
 SERVER_HOST = "127.0.0.1"
@@ -379,11 +381,12 @@ class StableDiffusionCppRuntimeManager:
         files = files_result.get("files", []) if isinstance(files_result, dict) else []
         if not isinstance(recipes, list) or not isinstance(files, list):
             raise RuntimeError("sd_cpp_invalid_model_catalog")
+
         allowed_recipes = {
             "sd1-checkpoint", "sd2-512-checkpoint", "sd2-768-checkpoint",
             "sd-turbo", "sdxl-checkpoint", "sdxl-turbo",
         }
-        eligible_recipes: list[dict[str, Any]] = []
+        eligible_recipes: dict[str, dict[str, Any]] = {}
         for recipe in recipes:
             if not isinstance(recipe, dict):
                 continue
@@ -397,10 +400,23 @@ class StableDiffusionCppRuntimeManager:
             required = [slot for slot in slots if isinstance(slot, dict) and slot.get("required") is True]
             model_slot = next((slot for slot in required if slot.get("id") == "model"), None)
             if len(required) == 1 and model_slot is not None:
-                eligible_recipes.append(recipe)
+                eligible_recipes[recipe_id] = recipe
 
-        # Keep the same stable order as the browser catalog: file first, then recipe.
+        # The three roots match the order passed to sd-server --model-dir.
+        # IDs are reproduced from the pinned upstream FNV-1a model-root contract.
+        roots = (
+            self.shared_model_root,
+            self.private_model_root,
+            self.downloads_model_root,
+        )
+        root_map = {
+            image_model_compatibility.model_root_id(root): root
+            for root in roots
+        }
         choices: list[dict[str, Any]] = []
+        unsupported_files: list[dict[str, Any]] = []
+        unsupported_files_total = 0
+
         for file in files:
             if not isinstance(file, dict) or file.get("category") != "checkpoints":
                 continue
@@ -413,23 +429,47 @@ class StableDiffusionCppRuntimeManager:
                 continue
             if not isinstance(name, str) or not name.lower().endswith((".safetensors", ".ckpt", ".pt", ".pth", ".gguf")):
                 continue
-            for recipe in eligible_recipes:
-                recipe_id = recipe["id"]
+
+            compatibility = image_model_compatibility.inspect_model_file(file, root_map)
+            recipe_ids = [
+                recipe_id for recipe_id in compatibility.get("recipe_ids", [])
+                if recipe_id in eligible_recipes
+            ]
+            if not compatibility.get("supported") or not recipe_ids:
+                unsupported_files_total += 1
+                if len(unsupported_files) < 100:
+                    unsupported_files.append({
+                        "id": file_id,
+                        "name": name[:180],
+                        "family": compatibility.get("family", "unknown"),
+                        "reason": compatibility.get("reason", "Compatibilidade não comprovada."),
+                    })
+                continue
+
+            for recipe_id in recipe_ids:
+                recipe = eligible_recipes[recipe_id]
+                value = "sdcpp|" + recipe_id + "|" + urllib.parse.quote(file_id, safe="")
                 choices.append({
-                    "value": "sdcpp|" + recipe_id + "|" + urllib.parse.quote(file_id, safe=""),
+                    "value": value,
                     "backend": "stable-diffusion.cpp",
                     "model_type": "stable-diffusion.cpp",
                     "recipe": recipe_id,
                     "model": {"recipe": recipe_id, "models": {"model": file_id}},
                     "name": name[:180],
                     "label": str(recipe.get("name") or recipe_id) + " · " + name[:180],
+                    "compatibility": compatibility,
+                    "auto_recommended": recipe_id == "sd1-checkpoint",
                     "experimental": False,
                 })
+
         return {
             "backend": "stable-diffusion.cpp",
+            "compatibility_schema_version": 1,
             "recipes": recipes,
             "files": files,
             "choices": choices,
+            "unsupported_files": unsupported_files,
+            "unsupported_files_total": unsupported_files_total,
             "model_status": state_result if isinstance(state_result, dict) else {},
         }
 
