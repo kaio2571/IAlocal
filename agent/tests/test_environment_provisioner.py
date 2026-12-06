@@ -15,6 +15,7 @@ class EnvironmentManifestTests(unittest.TestCase):
     def test_checked_in_manifest_is_valid_and_covers_agent_runtime_imports(self):
         manifest = provisioner.load_manifest()
         self.assertEqual(manifest["agent_version"], "0.29.7")
+        self.assertEqual(manifest["manifest_version"], "1.0.6")
         self.assertIn("environment_provisioner.py", manifest["agent_python_modules"])
         vulkaninfo = next(item for item in manifest["checks"] if item["id"] == "vulkaninfo")
         self.assertEqual(vulkaninfo["probe"], "command_exists")
