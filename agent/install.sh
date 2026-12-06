@@ -10,7 +10,7 @@ CONFIG_BASE="$(printenv XDG_CONFIG_HOME 2>/dev/null || true)"
 [[ -n "$DATA_BASE" ]] || DATA_BASE="$HOME/.local/share"
 [[ -n "$CONFIG_BASE" ]] || CONFIG_BASE="$HOME/.config"
 APP_DIR=""
-SERVICE_DIR="$CONFIG_BASE/systemd/user"
+SERVICE_DIR="${IALOCAL_SYSTEMD_USER_DIR:-$CONFIG_BASE/systemd/user}"
 AGENT_SERVICE="$SERVICE_DIR/ialocal-agent.service"
 AUTO_UPDATE_SERVICE="$SERVICE_DIR/ialocal-agent-update.service"
 AUTO_UPDATE_TIMER="$SERVICE_DIR/ialocal-agent-update.timer"
@@ -49,7 +49,7 @@ resolve_source_sha() {
     --data-urlencode "sha=$source_ref" --data-urlencode "per_page=1" \
     -H 'Accept: application/vnd.github+json' \
     -H 'X-GitHub-Api-Version: 2022-11-28' \
-    -H 'User-Agent: IAlocal-Installer/0.27.0' \
+    -H 'User-Agent: IAlocal-Installer/0.30.0' \
     --output "$api_file" --write-out '%{http_code}' "$REPO_API/commits" 2>/dev/null || true)"
   if [[ "$api_status" == "200" ]]; then
     SOURCE_SHA="$(python3 -c 'import json,re,sys; data=json.load(open(sys.argv[1],encoding="utf-8")); sha=data[0].get("sha","") if isinstance(data,list) and data else ""; print(sha) if re.fullmatch(r"[0-9a-f]{40}",sha) else sys.exit(1)' "$api_file" 2>/dev/null || true)"
@@ -107,6 +107,8 @@ command -v python3 >/dev/null 2>&1 || fail "Python 3.10 ou superior é necessár
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' || fail "Python 3.10 ou superior é necessário."
 command -v curl >/dev/null 2>&1 || fail "curl não foi encontrado."
 command -v systemctl >/dev/null 2>&1 || fail "systemd não foi encontrado."
+command -v systemd-run >/dev/null 2>&1 || fail "systemd-run não foi encontrado; é necessário para o atualizador seguro."
+[[ "$SERVICE_DIR" == /* ]] || fail "IALOCAL_SYSTEMD_USER_DIR precisa ser um caminho absoluto."
 systemctl --user show-environment >/dev/null 2>&1 || fail "O gerenciador systemd do usuário não está disponível nesta sessão."
 [[ "$AGENT_SOURCE_REF" =~ ^[A-Za-z0-9._/-]+$ && "$AGENT_SOURCE_REF" != *..* && "$AGENT_SOURCE_REF" != /* ]] || fail "IALOCAL_AGENT_SOURCE_REF inválida."
 resolve_source_sha "$AGENT_SOURCE_REF" || fail "Não foi possível fixar a revisão do repositório. Verifique o acesso HTTPS a github.com ou aguarde a liberação do limite da API GitHub."
@@ -155,6 +157,10 @@ elif [[ -n "$USER_LOAD" && "$USER_LOAD" != "not-found" ]]; then
   MODEL_DIR="configuração existente"
 else
   OLLAMA_MANAGER="user-new"
+fi
+
+if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" && "$OLLAMA_MANAGER" == "user-new" ]]; then
+  fail "O atualizador não encontrou um serviço Ollama previamente gerenciado. A manutenção automática não criará nem alterará o runtime Ollama."
 fi
 
 if [[ "$OLLAMA_MANAGER" == "user-new" ]]; then
