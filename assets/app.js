@@ -6587,6 +6587,13 @@ function setupLibrary(){
     const type=previewAttribute(attributes,"type");
     return type&&/^[a-z0-9.+/-]+$/i.test(type)?' type="'+type+'"':"";
   }
+  function preparePreviewScript(code,attributes){
+    const source=String(code||"");
+    const isModule=/\btype\s*=\s*(?:"module"|'module'|module\b)/i.test(String(attributes||""));
+    const isDeferred=/\b(?:defer|async)\b/i.test(String(attributes||""));
+    if(!isDeferred||isModule)return source;
+    return "(function(){const run=function(){\n"+source+"\n};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',run,{once:true});else run();})();";
+  }
   function inlineLocalPreviewAssets(source,assets){
     let remaining=HTML_PREVIEW_ASSET_MAX_BYTES;
     let prepared=String(source||"").replace(/<link\b([^>]*)>/gi,(_tag,attributes)=>{
@@ -6610,9 +6617,9 @@ function setupLibrary(){
         const size=new TextEncoder().encode(script).byteLength;
         if(size>remaining)return "";
         remaining-=size;
-        return "<script"+type+">"+script.replace(/<\/script/gi,"<\\/script")+"</script>";
+        return "<script"+type+">"+preparePreviewScript(script,attributes).replace(/<\/script/gi,"<\\/script")+"</script>";
       }
-      return "<script"+type+">"+String(inlineCode||"").replace(/<\/script/gi,"<\\/script")+"</script>";
+      return "<script"+type+">"+preparePreviewScript(inlineCode,attributes).replace(/<\/script/gi,"<\\/script")+"</script>";
     });
     return prepared;
   }
