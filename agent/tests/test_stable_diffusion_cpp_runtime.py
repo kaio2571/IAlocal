@@ -396,6 +396,30 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
             ])
         self.assertFalse(self.manager.unit_path.exists())
 
+    def test_restart_regenerates_owned_unit_and_reloads_new_model_roots(self):
+        self.create_binary()
+        self.manager.service_dir.mkdir(parents=True, exist_ok=True)
+        self.manager.unit_path.write_text(runtime.UNIT_MARKER + "\n[Service]\n", encoding="utf-8")
+        commands = []
+
+        def systemctl(*args, **kwargs):
+            commands.append(args)
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with mock.patch.object(self.manager, "_systemd_available", return_value=True), \
+             mock.patch.object(self.manager, "_list_devices", return_value=[
+                 {"name": "Vulkan1", "description": "AMD Radeon RX 5700 XT (RADV NAVI10)"}
+             ]), \
+             mock.patch.object(self.manager, "_systemctl", side_effect=systemctl), \
+             mock.patch.object(self.manager, "status", return_value={"state": "running", "available": True}):
+            result = self.manager.restart()
+
+        self.assertTrue(result["available"])
+        self.assertEqual(commands, [("daemon-reload",), ("restart", runtime.UNIT_NAME)])
+        unit = self.manager.unit_path.read_text(encoding="utf-8")
+        self.assertEqual(unit.count("--model-dir"), 3)
+        self.assertIn(str(self.manager.downloads_model_root), unit)
+
     def test_start_rejects_software_only_vulkan_devices(self):
         self.create_binary()
         with mock.patch.object(self.manager, "_server_status", return_value=None), \
