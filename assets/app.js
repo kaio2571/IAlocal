@@ -4821,11 +4821,19 @@ function setupSetupPage(){
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
       updateCommit=data.latest_commit||"";
-      if(data.update_available){
-        setUpdateState("Atualização disponível","Commit instalado: "+(data.installed_commit||"não registrado")+". Novo commit: "+updateCommit.slice(0,12)+". Confirme em Atualizar agora para instalar.");
-        updateBadge.classList.add("warn");updateApply.disabled=!/^[0-9a-f]{40}$/.test(updateCommit);
+      const automatic=data.automatic_updates||{};
+      const automaticLabel=automatic.enabled
+        ? "Atualização automática ativa: verificação a cada "+String(automatic.interval_hours||12)+" horas."
+        : "Agendador automático não detectado. Execute uma vez a instalação ou atualize o Agent para habilitá-lo.";
+      const lastUpdate=data.last_update||{};
+      if(data.update_available && ["scheduled","running"].includes(lastUpdate.status)){
+        setUpdateState("Atualizando automaticamente",automaticLabel+" Commit "+String(lastUpdate.commit||updateCommit).slice(0,12)+" em processamento.","ok");
+        updateApply.disabled=true;
+      }else if(data.update_available){
+        setUpdateState("Atualização disponível",automaticLabel+" Commit instalado: "+(data.installed_commit||"não registrado")+". Nova revisão: "+updateCommit.slice(0,12)+".", "warn");
+        updateApply.disabled=!/^[0-9a-f]{40}$/.test(updateCommit);
       }else{
-        setUpdateState("Atualizado","O agente já está no commit "+updateCommit.slice(0,12)+".","ok");
+        setUpdateState("Atualizado",automaticLabel+" O Agent já está no commit "+updateCommit.slice(0,12)+".","ok");
       }
     }catch(error){
       updateCommit="";
@@ -5013,6 +5021,7 @@ function setupSetupPage(){
   refreshVoiceSettings();
   refreshStatus();
   refreshEnvironmentProvisioner();
+  if(updateCheck)void checkUpdates();
   environmentRefresh?.addEventListener("click",refreshEnvironmentProvisioner);
   checkUpdates();
   refreshGpuPower();
