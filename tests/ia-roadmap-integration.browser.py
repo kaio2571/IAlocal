@@ -347,6 +347,12 @@ def main() -> int:
             assert library_row.count() == 1, "Library must render one seeded file as a list row"
             assert page.locator("#generatedLibraryCount").inner_text() == "1 arquivo"
             assert page.locator("#generatedLibraryBytes").inner_text().endswith("no acervo")
+            desktop_columns = page.locator("#generatedLibraryList").evaluate("(element) => getComputedStyle(element).gridTemplateColumns.trim().split(/\\s+/).length")
+            assert desktop_columns == 2, "Wide library layouts must render two file columns"
+            page.set_viewport_size({"width": 900, "height": 900})
+            narrow_columns = page.locator("#generatedLibraryList").evaluate("(element) => getComputedStyle(element).gridTemplateColumns.trim().split(/\\s+/).length")
+            assert narrow_columns == 1, "Narrow library layouts must return to one column"
+            page.set_viewport_size({"width": 1440, "height": 900})
             assert library_row.locator(".library-file-actions .library-action-download").is_visible()
             assert library_row.locator(".library-file-actions .library-action-delete").is_visible()
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page-collapsed.png"), full_page=True, animations="disabled")
