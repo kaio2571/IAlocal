@@ -21,6 +21,7 @@
     "gpu_power.py",
     "image_generation.py",
     "image_model_bridge.py",
+    "image_model_compatibility.py",
     "media_model_manager.py",
     "model_organization.py",
     "self_update.py",

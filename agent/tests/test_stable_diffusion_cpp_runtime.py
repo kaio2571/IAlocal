@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import stable_diffusion_cpp_runtime as runtime
+import image_model_compatibility
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"fixture-image-data"
@@ -181,45 +182,108 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertFalse(result["ready"])
         self.assertIn("vulkan-gpu", result["missing"])
 
-    def test_model_catalog_only_exposes_curated_single_required_checkpoint_recipes(self):
+    def test_model_catalog_only_exposes_architecture_compatible_checkpoint_recipes(self):
         manager = self.manager
+        root = manager.shared_model_root
+        root_id = image_model_compatibility.model_root_id(root)
+
+        def write_safe(relative_path, metadata, tensors=None):
+            path = root / relative_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            header = dict(tensors or {})
+            header["__metadata__"] = metadata
+            encoded = json.dumps(header, separators=(",", ":")).encode("utf-8")
+            path.write_bytes(len(encoded).to_bytes(8, "little") + encoded)
+            return {
+                "id": relative_path, "root": root_id,
+                "relative_path": relative_path, "name": path.name,
+                "category": "checkpoints",
+            }
+
+        def write_gguf(relative_path, metadata):
+            path = root / relative_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            payload = bytearray(b"GGUF")
+            payload.extend((3).to_bytes(4, "little"))
+            payload.extend((0).to_bytes(8, "little"))
+            payload.extend(len(metadata).to_bytes(8, "little"))
+            for key, value in metadata.items():
+                key_bytes, value_bytes = key.encode(), str(value).encode()
+                payload.extend(len(key_bytes).to_bytes(8, "little"))
+                payload.extend(key_bytes)
+                payload.extend((8).to_bytes(4, "little"))
+                payload.extend(len(value_bytes).to_bytes(8, "little"))
+                payload.extend(value_bytes)
+            path.write_bytes(payload)
+            return {
+                "id": relative_path, "root": root_id, "relative_path": relative_path,
+                "name": path.name, "category": "checkpoints",
+            }
+
+        files = [
+            write_safe("checkpoints/realistic-vision-v6.safetensors", {"ss_base_model_version": "sd_v1"}),
+            write_safe("checkpoints/sd-turbo.safetensors", {"ss_base_model_version": "sd_v1"}),
+            write_safe("checkpoints/sd21-512.safetensors", {"ss_base_model_version": "sd_v2", "ss_resolution": "512"}),
+            write_safe("checkpoints/sd21-768.safetensors", {"ss_base_model_version": "sd_v2", "ss_resolution": "768"}),
+            write_safe("checkpoints/sdxl-base.safetensors", {"modelspec.architecture": "stable-diffusion-xl-v1-base"}),
+            write_gguf("checkpoints/Chroma1-HD-Q4_K_S.gguf", {
+                "general.architecture": "flux", "general.name": "Chroma1-HD Q4_K_S"
+            }),
+            {"id": "../escape.safetensors", "root": root_id, "relative_path": "../escape.safetensors",
+             "name": "escape.safetensors", "category": "checkpoints"},
+        ]
         recipes = {
             "recipes": [
                 {"id": "sd1-checkpoint", "name": "SD 1.x", "slots": [
                     {"id": "model", "required": True}, {"id": "vae", "required": False},
                 ]},
+                {"id": "sd2-512-checkpoint", "name": "SD 2.1 512", "slots": [
+                    {"id": "model", "required": True},
+                ]},
+                {"id": "sd2-768-checkpoint", "name": "SD 2.1 768", "slots": [
+                    {"id": "model", "required": True},
+                ]},
+                {"id": "sd-turbo", "name": "SD Turbo", "slots": [
+                    {"id": "model", "required": True}, {"id": "vae", "required": False},
+                ]},
                 {"id": "sdxl-checkpoint", "name": "SDXL", "slots": [
                     {"id": "model", "required": True}, {"id": "tae", "required": False},
+                ]},
+                {"id": "sdxl-turbo", "name": "SDXL Turbo", "slots": [
+                    {"id": "model", "required": True},
                 ]},
                 {"id": "flux1-dev", "name": "FLUX", "slots": [
                     {"id": "diffusion_model", "required": True}, {"id": "clip_l", "required": True},
                 ]},
-                {"id": "sd-turbo", "name": "SD Turbo", "slots": [
-                    {"id": "model", "required": True}, {"id": "clip", "required": True},
-                ]},
             ],
             "errors": [],
         }
-        files = {"files": [
-            {"id": "checkpoints/sd15.safetensors", "name": "sd15.safetensors", "category": "checkpoints"},
-            {"id": "@root-2/checkpoints/sdxl.gguf", "name": "sdxl.gguf", "category": "checkpoints"},
-            {"id": "../escape.safetensors", "name": "escape.safetensors", "category": "checkpoints"},
-            {"id": "vae/vae.safetensors", "name": "vae.safetensors", "category": "vae"},
-            {"id": "checkpoints/readme.txt", "name": "readme.txt", "category": "checkpoints"},
-        ]}
-        with mock.patch.object(manager, "_json", side_effect=[recipes, files, {"status": "empty"}]):
+        with mock.patch.object(manager, "_json", side_effect=[recipes, {"files": files}, {"status": "empty"}]):
             result = manager.models()
-        self.assertEqual(
-            [(item["recipe"], item["model"]["models"]["model"]) for item in result["choices"]],
-            [
-                ("sd1-checkpoint", "checkpoints/sd15.safetensors"),
-                ("sdxl-checkpoint", "checkpoints/sd15.safetensors"),
-                ("sd1-checkpoint", "@root-2/checkpoints/sdxl.gguf"),
-                ("sdxl-checkpoint", "@root-2/checkpoints/sdxl.gguf"),
-            ],
-        )
-        self.assertNotIn("flux1-dev", [item["recipe"] for item in result["choices"]])
-        self.assertNotIn("sd-turbo", [item["recipe"] for item in result["choices"]])
+
+        self.assertEqual(result["compatibility_schema_version"], 1)
+        pairs = {(item["recipe"], item["name"]) for item in result["choices"]}
+        self.assertEqual(pairs, {
+            ("sd1-checkpoint", "realistic-vision-v6.safetensors"),
+            ("sd-turbo", "sd-turbo.safetensors"),
+            ("sd2-512-checkpoint", "sd21-512.safetensors"),
+            ("sd2-768-checkpoint", "sd21-768.safetensors"),
+            ("sdxl-checkpoint", "sdxl-base.safetensors"),
+        })
+        self.assertFalse(any("Chroma" in item["name"] for item in result["choices"]))
+        self.assertFalse(any(
+            item["recipe"] == "sdxl-checkpoint" and item["name"] == "realistic-vision-v6.safetensors"
+            for item in result["choices"]
+        ))
+        self.assertFalse(any(
+            item["recipe"] == "sd-turbo" and item["name"] == "realistic-vision-v6.safetensors"
+            for item in result["choices"]
+        ))
+        self.assertEqual(result["unsupported_files_total"], 1)
+        self.assertIn("FLUX/Chroma", result["unsupported_files"][0]["reason"])
+        self.assertTrue(next(
+            item for item in result["choices"] if item["recipe"] == "sd1-checkpoint"
+        )["auto_recommended"])
 
     def test_generation_submits_native_async_request_with_curated_model(self):
         model = {
