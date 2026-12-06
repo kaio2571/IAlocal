@@ -72,7 +72,7 @@ class GGUFHeaderTests(unittest.TestCase):
         self.assertEqual(result["file_type"], 1)
         self.assertEqual(result["file_type_label"], "MOSTLY_F16")
         self.assertEqual(result["tensor_count_in_first_shard"], 120000)
-        self.assertEqual(result["metadata"]["tokenizer.ggml.model"], None)
+        self.assertNotIn("tokenizer.ggml.tokens", result["metadata"])
         self.assertLess(result["header_bytes_read"], len(payload))
 
     def test_architecture_specific_metadata_is_read_even_when_general_architecture_is_last(self):
