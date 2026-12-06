@@ -280,6 +280,8 @@ assert.match(libraryRenderer,/sortBy==="largest"/,"library must support largest-
 assert.match(libraryRenderer,/new TextEncoder\(\)\.encode/,"file size must use UTF-8 byte length");
 assert.match(libraryRenderer,/library-file-details/,"file metadata and content must be progressively disclosed");
 assert.match(libraryRenderer,/function sanitizeHtmlPreviewSource\(source,\{interactive=false\}=\{\}\)/,"HTML preview must expose explicit static and interactive sanitization modes");
+assert.match(libraryRenderer,/const scriptBlocks=\[\]/,"Interactive sanitization must protect script contents from markup-attribute rewriting");
+assert.match(libraryRenderer,/IALOCAL_PREVIEW_SCRIPT_BLOCK_/,"Protected script blocks must be restored after HTML attribute sanitization");
 assert.match(libraryRenderer,/function sanitizePreviewCss\(value\)/,"HTML preview CSS must strip remote imports and URL references");
 assert.match(libraryRenderer,/function buildHtmlPreviewDocument\(source,\{interactive=false,assets=new Map\(\)\}=\{\}\)/,"HTML preview document builder must receive isolated mode and local assets");
 assert.match(libraryRenderer,/HTML_PREVIEW_VIEWPORT_WIDTH=1600/,"HTML preview must use a desktop-width viewport");
