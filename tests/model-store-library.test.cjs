@@ -291,6 +291,9 @@ assert.match(libraryRenderer,/HTML_PREVIEW_MAX_BYTES=256\*1024/,"HTML preview mu
 assert.match(libraryRenderer,/HTML_PREVIEW_ASSET_MAX_BYTES=256\*1024/,"Bundled local assets must have a separate byte budget");
 assert.match(libraryRenderer,/function buildPreviewAssetMap\(file,libraryFiles\)/,"Local assets must be scoped to the source conversation");
 assert.match(libraryRenderer,/function inlineLocalPreviewAssets\(source,assets\)/,"Sibling CSS and JavaScript must be embedded without network requests");
+assert.match(libraryRenderer,/application\/x-ialocal-preview-script/,"Local JavaScript must remain inert until the sandbox document has parsed");
+assert.match(libraryRenderer,/runBundledScripts=\(\)=>/,"Fullscreen preview must activate bundled scripts after parsing the HTML document");
+assert.match(libraryRenderer,/placeholder\.replaceWith\(executable\)/,"Bundled scripts must execute as isolated script elements without HTML parser injection");
 assert.match(libraryRenderer,/const deferredScripts=\[\]/,"Deferred local scripts must be staged separately");
 assert.match(libraryRenderer,/deferredScripts\.push\(scriptTag\)/,"Deferred local scripts must remain at global scope");
 assert.match(libraryRenderer,/prepared\.slice\(0,bodyClose\)\+deferredScripts\.join\("?"?\)\+prepared\.slice\(bodyClose\)/,"Deferred local scripts must be appended after the page DOM is parsed");
