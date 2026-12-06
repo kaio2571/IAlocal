@@ -894,6 +894,17 @@ class StableDiffusionCppRuntimeManager:
             raise RuntimeError("systemd_user_unavailable")
         if not self._unit_owned(self.unit_path, UNIT_MARKER):
             raise RuntimeError("sd_cpp_service_not_managed")
+        if not self.binary_path.is_file() or not os.access(self.binary_path, os.X_OK):
+            raise RuntimeError("sd_cpp_not_built")
+        devices = self._list_devices()
+        if self._select_vulkan_device(devices) is None:
+            raise RuntimeError("sd_cpp_vulkan_device_not_found")
+        # Regenerate the owned unit before restarting so newly added model roots
+        # and resource-policy changes are applied to the running server.
+        self._write_unit(devices)
+        daemon_reload = self._systemctl("daemon-reload")
+        if daemon_reload.returncode != 0:
+            raise RuntimeError("sd_cpp_systemd_reload_failed")
         result = self._systemctl("restart", UNIT_NAME, timeout=15.0)
         if result.returncode != 0:
             raise RuntimeError("sd_cpp_systemd_restart_failed")
