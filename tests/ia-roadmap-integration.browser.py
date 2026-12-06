@@ -533,6 +533,23 @@ def main() -> int:
             assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos", "A deleted final file must not be re-imported from chat history after reload"
             assert page.locator("#generatedLibraryList .library-empty-state strong").inner_text() == "Sua biblioteca está vazia"
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-empty.png"), full_page=True, animations="disabled")
+            page.evaluate("""() => {
+              const history = JSON.parse(localStorage.getItem("ialocal.chat.history.v1") || "{}");
+              history.conversations[0].messages[1].generatedAt += 1000;
+              localStorage.setItem("ialocal.chat.history.v1", JSON.stringify(history));
+            }""")
+            page.reload(wait_until="networkidle", timeout=30000)
+            page.locator(".library-file-row").first.wait_for(state="visible", timeout=10000)
+            assert page.locator(".library-file-row").count() == 3, "A new chat artifact revision must be importable after older files were deleted"
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.locator("#generatedLibraryClear").click()
+            page.locator("#generatedLibraryList .library-empty-state strong").wait_for(state="visible", timeout=5000)
+            assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos", "Clear all must remove every visible library file"
+            page.reload(wait_until="networkidle", timeout=30000)
+            page.locator("#generatedLibraryList .library-empty-state strong").wait_for(state="visible", timeout=10000)
+            assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos", "Clear all must remain effective after chat-history migration reload"
+            assert page.locator("#generatedLibraryList .library-empty-state strong").inner_text() == "Sua biblioteca está vazia"
+            page.screenshot(path=str(ROOT / "artifacts" / "generated-library-cleared.png"), full_page=True, animations="disabled")
 
             # Exercise the shared card contract across all four Store catalog lists.
             page.route("http://127.0.0.1:47653/**", agent_mock)
