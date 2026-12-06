@@ -559,7 +559,7 @@ class OllamaChatTests(unittest.TestCase):
         }
 
         class FakeResponse:
-            def __enter__(self): return True
+            def __enter__(self): return self
             def __exit__(self, *args): return False
             def read(self, limit):
                 return json.dumps({
