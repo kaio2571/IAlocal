@@ -280,6 +280,8 @@ assert.match(libraryRenderer,/sortBy==="largest"/,"library must support largest-
 assert.match(libraryRenderer,/new TextEncoder\(\)\.encode/,"file size must use UTF-8 byte length");
 assert.match(libraryRenderer,/library-file-details/,"file metadata and content must be progressively disclosed");
 assert.match(libraryRenderer,/function sanitizeHtmlPreviewSource\(source,\{interactive=false\}=\{\}\)/,"HTML preview must expose explicit static and interactive sanitization modes");
+assert.match(libraryRenderer,/const scriptBlocks=\[\]/,"Interactive sanitization must protect script contents from markup-attribute rewriting");
+assert.match(libraryRenderer,/IALOCAL_PREVIEW_SCRIPT_BLOCK_/,"Protected script blocks must be restored after HTML attribute sanitization");
 assert.match(libraryRenderer,/function sanitizePreviewCss\(value\)/,"HTML preview CSS must strip remote imports and URL references");
 assert.match(libraryRenderer,/function buildHtmlPreviewDocument\(source,\{interactive=false,assets=new Map\(\)\}=\{\}\)/,"HTML preview document builder must receive isolated mode and local assets");
 assert.match(libraryRenderer,/HTML_PREVIEW_VIEWPORT_WIDTH=1600/,"HTML preview must use a desktop-width viewport");
@@ -295,6 +297,7 @@ assert.match(libraryRenderer,/application\/x-ialocal-preview-script/,"Local Java
 assert.match(libraryRenderer,/runBundledScripts=\(\)=>/,"Fullscreen preview must activate bundled scripts after parsing the HTML document");
 assert.match(libraryRenderer,/placeholder\.replaceWith\(executable\)/,"Bundled scripts must execute as isolated script elements without HTML parser injection");
 assert.match(libraryRenderer,/function previewBackgroundCoverBootstrap\(\)/,"Fullscreen preview must extend large nested backgrounds to the root viewport");
+assert.match(libraryRenderer,/runBundledScripts\(\);apply\(\);document\.addEventListener\('keydown'/,"Fullscreen preview must apply its background immediately before installing the isolated Escape bridge");
 assert.match(libraryRenderer,/root\.style\.setProperty\('background-size','cover','important'\)/,"Detected page background must cover the complete viewport");
 assert.match(libraryRenderer,/script-src 'unsafe-inline'/,"Fullscreen preview must execute inline and bundled scripts");
 assert.match(libraryRenderer,/script-src-attr 'unsafe-inline'/,"Fullscreen preview must allow local DOM event handlers inside the sandbox");
@@ -303,6 +306,8 @@ assert.doesNotMatch(libraryRenderer,/allow-same-origin/,"Interactive preview mus
 assert.match(libraryRenderer,/function createHtmlFilePreview\(file,filename,libraryFiles\)/,"HTML previews must resolve sibling assets from the same conversation");
 assert.match(libraryRenderer,/function createHtmlPreviewFrame\(source,filename,className,loading="lazy",options=\{\}\)/,"Thumbnail and fullscreen views must share the same configurable frame factory");
 assert.match(libraryRenderer,/function openHtmlPreviewFullscreen\(filename,trigger,source,assets\)/,"Fullscreen preview must receive local same-conversation assets");
+assert.match(libraryRenderer,/event\.source!==frame\.contentWindow/,"Preview close messages must be accepted only from the active iframe");
+assert.match(libraryRenderer,/ialocal-preview-close/,"Escape inside the isolated preview must close its parent dialog through a restricted message");
 assert.match(libraryRenderer,/dialog\.showModal\(\)/,"Fullscreen preview must use a native modal dialog");
 assert.match(libraryRenderer,/close\.addEventListener\("click",\(\)=>dialog\.close\(\)\)/,"Fullscreen preview must expose a working close button");
 assert.match(libraryRenderer,/if\(trigger\?\.isConnected\)trigger\.focus\(\{preventScroll:true\}\)/,"Closing fullscreen preview must restore focus to its trigger");
@@ -318,6 +323,12 @@ assert.match(libraryRenderer,/row\.appendChild\(createHtmlFilePreview\(file,file
 assert.match(libraryRenderer,/summary\.textContent="Mostrar detalhes"/,"advanced details must use the Roadmap disclosure label");
 assert.match(libraryRenderer,/downloadChatCodeFile/,"download behavior must remain available");
 assert.match(libraryRenderer,/deleteGeneratedLibraryFile/,"single-file deletion must remain available");
+assert.match(app,/function generatedLibraryTombstoneId\(id\)/,"Library deletions must have stable tombstone identities");
+assert.match(app,/libraryTombstone:true/,"Deleted file tombstones must persist in IndexedDB");
+assert.match(app,/if\(preserveDeleted&&tombstoneRequest\.result\)return/,"Legacy history migration must not restore files explicitly deleted from the library");
+assert.match(app,/saveGeneratedFilesToLibrary\(message\.files,conversation,message\.generatedAt,\{\},\s*\{preserveDeleted:true\}\)/,"Chat-history migration must preserve library deletion decisions");
+assert.match(app,/filter\(file=>!file\?\.libraryTombstone\)/,"Library listing must hide internal deletion tombstones");
+assert.match(libraryRenderer,/const totalLabel=files\.length===1\?"arquivo":"arquivos"/,"Filtered library counts must use singular grammar when one file is stored");
 assert.match(libraryRenderer,/clearGeneratedLibrary/,"clear-library behavior must remain available");
 assert.match(css,/\.panel\{min-width:0;padding:20px 22px;border:1px solid var\(--line\)/,"library must inherit the shared panel surface");
 assert.match(css,/\.library-file-row\{position:relative;display:grid;grid-template-columns:minmax\(0,1fr\) auto/,"files must use an independent list row layout");

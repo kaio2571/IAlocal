@@ -316,52 +316,46 @@ def main() -> int:
             assert page.locator("h1#pageHeading").inner_text() == "Arquivos gerados"
             page.locator("#generatedLibraryList .library-empty-state").wait_for(state="visible", timeout=10000)
             page.locator("#generatedLibraryNotice").wait_for(state="hidden", timeout=10000)
-            page.evaluate("""async () => {
-              const db = await new Promise((resolve, reject) => {
-                const request = indexedDB.open("ialocal.generated-library.v1", 1);
-                request.onupgradeneeded = () => {
-                  const store = request.result.createObjectStore("files", {keyPath: "id"});
-                  store.createIndex("createdAt", "createdAt", {unique: false});
-                };
-                request.onsuccess = () => resolve(request.result);
-                request.onerror = () => reject(request.error);
-              });
-              await new Promise((resolve, reject) => {
-                const tx = db.transaction("files", "readwrite");
-                tx.objectStore("files").put({
-                  id: "ci-library-layout",
-                  filename: "roadmap-check.html",
-                  language: "html",
-                  content: '<!doctype html><html><head><link rel="stylesheet" href="./theme.css"></head><body><main class="preview-surface"><section class="preview-card"><h1 id="previewHeading">Prévia HTML isolada</h1><button id="previewAction" type="button">Incrementar</button><output id="previewCount">0</output></section></main><script>document.body.dataset.inlinePreviewScript="yes";try{parent.document.body.dataset.previewParentAccessible="yes"}catch(error){document.body.dataset.parentAccessBlocked="yes"}fetch("https://preview-should-not-fetch.invalid/ping").catch(()=>{document.body.dataset.networkBlocked="yes"})</script><script src="./preview-app.js" defer></script><img src="https://preview-should-not-fetch.invalid/pixel.png"></body></html>',
-                  conversationId: "ci-conversation",
-                  conversationTitle: "Validação visual da Biblioteca",
+            page.evaluate("""() => {
+              const history = {
+                version: 1,
+                activeId: "ci-conversation",
+                model: "qwen3:4b",
+                conversations: [{
+                  id: "ci-conversation",
+                  title: "Validação visual da Biblioteca",
+                  createdAt: 1796587070000,
+                  updatedAt: 1796587074000,
                   model: "qwen3:4b",
-                  createdAt: 1796587074000
-                });
-                tx.objectStore("files").put({
-                  id: "ci-library-divider",
-                  filename: "theme.css",
-                  language: "css",
-                  content: ".preview-surface { width: 75vw; height: 75vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg,#667eea 0%,#764ba2 100%); } .preview-card { width: 320px; min-height: 280px; display: grid; place-content: center; gap: 12px; padding: 22px; border-radius: 12px; background: #fff; color: #171717; } .remote { background-image: url('https://preview-should-not-fetch.invalid/background.png'); }",
-                  conversationId: "ci-conversation",
-                  conversationTitle: "Validação visual da Biblioteca",
-                  model: "qwen3:4b",
-                  createdAt: 1796587073000
-                });
-                tx.objectStore("files").put({
-                  id: "ci-library-preview-js",
-                  filename: "preview-app.js",
-                  language: "javascript",
-                  content: 'document.body.dataset.siblingScript="yes"; const action=document.getElementById("previewAction"); const output=document.getElementById("previewCount"); let count=0; action?.addEventListener("click",()=>{count+=1;output.textContent=String(count);});',
-                  conversationId: "ci-conversation",
-                  conversationTitle: "Validação visual da Biblioteca",
-                  model: "qwen3:4b",
-                  createdAt: 1796587072000
-                });
-                tx.oncomplete = resolve;
-                tx.onerror = () => reject(tx.error);
-              });
-              db.close();
+                  messages: [
+                    { role: "user", content: "Validar a prévia HTML e a persistência dos arquivos", model: "qwen3:4b" },
+                    {
+                      role: "assistant",
+                      content: "Prévia HTML isolada",
+                      model: "qwen3:4b",
+                      generatedAt: 1796587074000,
+                      files: [
+                        {
+                          filename: "roadmap-check.html",
+                          language: "html",
+                          content: `<!doctype html><html><head><link rel="stylesheet" href="./theme.css"></head><body><main class="preview-surface"><section class="preview-card"><h1 id="previewHeading">Prévia HTML isolada</h1><button id="previewAction" type="button">Incrementar</button><output id="previewCount">0</output></section></main><script>document.body.dataset.inlinePreviewScript="yes";try{parent.document.body.dataset.previewParentAccessible="yes"}catch(error){document.body.dataset.parentAccessBlocked="yes"}fetch("https://preview-should-not-fetch.invalid/ping").catch(()=>{document.body.dataset.networkBlocked="yes"})</script><script src="./preview-app.js" defer></script><img src="https://preview-should-not-fetch.invalid/pixel.png"></body></html>`
+                        },
+                        {
+                          filename: "theme.css",
+                          language: "css",
+                          content: `.preview-surface { width: 75vw; height: 75vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg,#667eea 0%,#764ba2 100%); } .preview-card { width: 320px; min-height: 280px; display: grid; place-content: center; gap: 12px; padding: 22px; border-radius: 12px; background: #fff; color: #171717; } .remote { background-image: url('https://preview-should-not-fetch.invalid/background.png'); }`
+                        },
+                        {
+                          filename: "preview-app.js",
+                          language: "javascript",
+                          content: `document.body.dataset.siblingScript="yes"; const action=document.getElementById("previewAction"); const output=document.getElementById("previewCount"); let count=0; action?.addEventListener("click",()=>{count+=1;output.textContent=String(count);});`
+                        }
+                      ]
+                    }
+                  ]
+                }]
+              };
+              localStorage.setItem("ialocal.chat.history.v1", JSON.stringify(history));
             }""")
             page.reload(wait_until="networkidle", timeout=30000)
             library_row = page.locator(".library-file-row").filter(has_text="roadmap-check.html")
@@ -490,8 +484,8 @@ def main() -> int:
             page.locator("#generatedLibraryFilter").select_option("all")
             assert page.locator(".library-file-row").count() == 2, "Removing the CSS fixture must leave the HTML preview and its JavaScript sibling row intact"
             details.locator("summary").click()
-            assert page.get_by_text("Validação visual da Biblioteca").is_visible()
-            assert "Prévia HTML isolada" in page.locator(".library-file-content").inner_text(), "Full HTML source must remain available in Mostrar detalhes"
+            assert details.locator(".library-file-metadata").get_by_text("Validação visual da Biblioteca", exact=True).is_visible(), "The HTML file details must show its conversation title"
+            assert "Prévia HTML isolada" in library_row.locator(".library-file-content").inner_text(), "Full HTML source must remain available in Mostrar detalhes"
             with page.expect_download(timeout=10000) as download_info:
                 library_row.locator(".library-action-download").click()
             library_download = download_info.value
@@ -504,13 +498,58 @@ def main() -> int:
             page.locator("#generatedLibraryFilter").select_option("py")
             assert page.locator(".library-file-row").count() == 0
             page.locator("#generatedLibraryFilter").select_option("html")
+            html_row = page.locator('.library-file-row[data-extension="html"]')
+            html_row.wait_for(state="visible", timeout=5000)
             assert page.locator(".library-file-row").count() == 1
             page.once("dialog", lambda dialog: dialog.accept())
-            page.locator(".library-action-delete").click()
-            assert page.locator(".library-file-row").count() == 0, "Single-file deletion must refresh the list"
-            assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos"
+            html_row.locator(".library-action-delete").click()
+            page.locator("#generatedLibraryList .library-empty-state").wait_for(state="visible", timeout=5000)
+            assert page.locator(".library-file-row").count() == 0, "Deleting HTML must leave no visible rows under the HTML filter"
+            assert page.locator("#generatedLibraryCount").inner_text() == "0 de 1 arquivo", "Filtered count must distinguish zero matches from one stored JavaScript file"
+            assert page.locator("#generatedLibraryList .library-empty-state strong").inner_text() == "Nenhum arquivo encontrado"
+
             page.locator("#generatedLibraryFilter").select_option("all")
+            remaining_js_row = page.locator('.library-file-row[data-extension="js"]')
+            remaining_js_row.wait_for(state="visible", timeout=5000)
+            assert page.locator(".library-file-row").count() == 1, "Deleting HTML must preserve the sibling JavaScript asset"
+            assert remaining_js_row.locator(".library-file-name").inner_text() == "preview-app.js"
+            assert page.locator("#generatedLibraryCount").inner_text() == "1 arquivo"
+            page.screenshot(path=str(ROOT / "artifacts" / "generated-library-after-html-delete.png"), full_page=True, animations="disabled")
+
+            page.reload(wait_until="networkidle", timeout=30000)
+            remaining_js_row = page.locator('.library-file-row[data-extension="js"]')
+            remaining_js_row.wait_for(state="visible", timeout=10000)
+            assert remaining_js_row.locator(".library-file-name").inner_text() == "preview-app.js", "The remaining JavaScript asset must persist after reload"
+            assert page.locator("#generatedLibraryCount").inner_text() == "1 arquivo", "Reload must restore the persisted library count"
+
+            page.once("dialog", lambda dialog: dialog.accept())
+            remaining_js_row.locator(".library-action-delete").click()
+            page.locator("#generatedLibraryList .library-empty-state").wait_for(state="visible", timeout=5000)
+            assert page.locator(".library-file-row").count() == 0, "Deleting the final stored file must empty the library"
+            assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos"
+            assert page.locator("#generatedLibraryList .library-empty-state strong").inner_text() == "Sua biblioteca está vazia"
+            page.reload(wait_until="networkidle", timeout=30000)
+            page.locator("#generatedLibraryList .library-empty-state strong").wait_for(state="visible", timeout=10000)
+            assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos", "A deleted final file must not be re-imported from chat history after reload"
+            assert page.locator("#generatedLibraryList .library-empty-state strong").inner_text() == "Sua biblioteca está vazia"
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-empty.png"), full_page=True, animations="disabled")
+            page.evaluate("""() => {
+              const history = JSON.parse(localStorage.getItem("ialocal.chat.history.v1") || "{}");
+              history.conversations[0].messages[1].generatedAt += 1000;
+              localStorage.setItem("ialocal.chat.history.v1", JSON.stringify(history));
+            }""")
+            page.reload(wait_until="networkidle", timeout=30000)
+            page.locator(".library-file-row").first.wait_for(state="visible", timeout=10000)
+            assert page.locator(".library-file-row").count() == 3, "A new chat artifact revision must be importable after older files were deleted"
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.locator("#generatedLibraryClear").click()
+            page.locator("#generatedLibraryList .library-empty-state strong").wait_for(state="visible", timeout=5000)
+            assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos", "Clear all must remove every visible library file"
+            page.reload(wait_until="networkidle", timeout=30000)
+            page.locator("#generatedLibraryList .library-empty-state strong").wait_for(state="visible", timeout=10000)
+            assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos", "Clear all must remain effective after chat-history migration reload"
+            assert page.locator("#generatedLibraryList .library-empty-state strong").inner_text() == "Sua biblioteca está vazia"
+            page.screenshot(path=str(ROOT / "artifacts" / "generated-library-cleared.png"), full_page=True, animations="disabled")
 
             # Exercise the shared card contract across all four Store catalog lists.
             page.route("http://127.0.0.1:47653/**", agent_mock)
