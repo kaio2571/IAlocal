@@ -6572,7 +6572,7 @@ function setupLibrary(){
     frame.srcdoc=buildHtmlPreviewDocument(source);
     return frame;
   }
-  function openHtmlPreviewFullscreen(file,filename,trigger,source){
+  function openHtmlPreviewFullscreen(filename,trigger,source){
     if(document.querySelector(".library-preview-dialog"))return;
     const dialog=document.createElement("dialog");
     dialog.className="library-preview-dialog";
@@ -6644,7 +6644,7 @@ function setupLibrary(){
     canvas.appendChild(frame);
     viewport.appendChild(canvas);
     preview.append(heading,viewport);
-    const open=()=>openHtmlPreviewFullscreen(file,filename,preview,source);
+    const open=()=>openHtmlPreviewFullscreen(filename,preview,source);
     preview.addEventListener("click",open);
     preview.addEventListener("keydown",event=>{
       if(event.key!=="Enter"&&event.key!==" ")return;
