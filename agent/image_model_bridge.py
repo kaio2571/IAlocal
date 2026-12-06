@@ -162,9 +162,10 @@ class ImageModelBridge:
             if not category:
                 continue
             name = model["model_id"] + model["extension"] if category == "checkpoints" else model["model_id"]
-            comfy_link = self.managed / category / name
+            comfy_dir = self.managed / category
+            comfy_link = comfy_dir / name
             try:
-                self._assert_workspace_path(comfy_link)
+                self._assert_workspace_path(comfy_dir)
                 model["comfyui_activated"] = (
                     comfy_link.is_symlink()
                     and comfy_link.resolve(strict=True) == Path(model["path"]).resolve(strict=True)
@@ -175,7 +176,7 @@ class ImageModelBridge:
             if category == "checkpoints":
                 sd_cpp_link = self.sd_cpp_checkpoint_dir / name
                 try:
-                    self._assert_workspace_path(sd_cpp_link)
+                    self._assert_workspace_path(self.sd_cpp_checkpoint_dir)
                     model["sd_cpp_activated"] = (
                         sd_cpp_link.is_symlink()
                         and sd_cpp_link.resolve(strict=True) == Path(model["path"]).resolve(strict=True)
@@ -251,7 +252,6 @@ class ImageModelBridge:
         # Validate every destination before mutating either executor's index.
         pending_links: list[tuple[Path, Path, bool]] = []
         for destination, resolved_source, link_target, is_directory in link_specs:
-            self._assert_workspace_path(destination)
             if destination.exists() or destination.is_symlink():
                 if not destination.is_symlink() or destination.resolve(strict=True) != resolved_source:
                     raise FileExistsError("image_model_activation_conflict")
