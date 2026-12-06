@@ -310,9 +310,9 @@ def main() -> int:
 
             response = page.goto(f"{origin}/pages/library.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Generated library page failed to load"
-            assert page.locator("h1#pageHeading").inner_text() == "Biblioteca de arquivos"
+            assert page.locator("h1#pageHeading").inner_text() == "Arquivos gerados"
             assert page.locator("#generatedLibraryNotice").is_hidden(), "Successful library load must not leave a permanent status banner"
-            await page.evaluate("""async () => {
+            page.evaluate("""async () => {
               const db = await new Promise((resolve, reject) => {
                 const request = indexedDB.open("ialocal.generated-library.v1", 1);
                 request.onupgradeneeded = () => {
@@ -339,14 +339,15 @@ def main() -> int:
               });
               db.close();
             }""")
-            await page.reload(wait_until="networkidle", timeout=30000)
+            page.reload(wait_until="networkidle", timeout=30000)
             library_row = page.locator(".library-file-row")
             assert library_row.count() == 1, "Library must render one seeded file as a list row"
             assert library_row.locator(".library-file-actions .library-action-download").is_visible()
             assert library_row.locator(".library-file-actions .library-action-delete").is_visible()
+            page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page-collapsed.png"), full_page=True, animations="disabled")
             details = library_row.locator(".library-file-details")
             assert not details.evaluate("(node) => node.open"), "Advanced file details must start collapsed"
-            await details.locator("summary").click()
+            details.locator("summary").click()
             assert page.get_by_text("Validação visual da Biblioteca").is_visible()
             assert page.locator(".library-file-content").inner_text() == "<main>Library layout validation</main>"
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page.png"), full_page=True, animations="disabled")
@@ -359,7 +360,8 @@ def main() -> int:
             page.locator("#generatedLibraryFilter").select_option("html")
             assert page.locator(".library-file-row").count() == 1
             page.once("dialog", lambda dialog: dialog.accept())
-            await page.locator(".library-action-delete").click()
+            page.locator(".library-action-delete").click()
+            page.wait_for_function("document.querySelectorAll('.library-file-row').length === 0")
             assert page.locator(".library-file-row").count() == 0, "Single-file deletion must refresh the list"
             page.locator("#generatedLibraryFilter").select_option("all")
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-empty.png"), full_page=True, animations="disabled")
