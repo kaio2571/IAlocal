@@ -1,6 +1,6 @@
 # IAlocal Environment Provisioner
 
-**Estado:** primeira versão do provisionador orientado por manifesto, Agent 0.29.6.  
+**Estado:** primeira versão do provisionador orientado por manifesto, Agent 0.29.7.  
 **Escopo:** Linux; diagnóstico local read-only, validação do pacote do Agent e recomendações explícitas por distribuição.
 
 ## Objetivo
@@ -76,7 +76,7 @@ No workspace do Agent:
 ```bash
 python environment_provisioner.py --summary
 python environment_provisioner.py --json
-python environment_provisioner.py --validate-package --package-dir . --manifest environment-manifest.json --agent-version 0.29.6
+python environment_provisioner.py --validate-package --package-dir . --manifest environment-manifest.json --agent-version 0.29.7
 ```
 
 O modo diagnóstico é read-only. `--validate-package` confere os arquivos do pacote sem instalar ou executar os executores. As recomendações retornadas pelo endpoint são textos para revisão e execução manual.
