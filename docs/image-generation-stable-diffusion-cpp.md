@@ -75,6 +75,23 @@ Na primeira integração, o catálogo expõe somente receitas que exigem um úni
 
 Receitas que precisam de múltiplos componentes obrigatórios ou grupos \`required_any\` não são anunciadas. FLUX, Qwen Image, edição, ControlNet, IP-Adapter, LoRA avançada e vídeo ficam fora desse primeiro fluxo; não se deve inferir compatibilidade apenas porque um peso está presente no disco.
 
+
+### Identificação segura da arquitetura dos checkpoints
+
+O catálogo de opções Vulkan não combina cada arquivo com todas as receitas disponíveis. O Agent inspeciona a compatibilidade antes de publicar uma escolha:
+
+- SafeTensors: lê somente o cabeçalho JSON limitado e os metadados/tamanhos dos tensores; não lê nem carrega os pesos.
+- GGUF: lê somente o cabeçalho e os metadados, com limites para strings, arrays e contagens.
+- .ckpt, .pt e .pth: nunca são desserializados durante a descoberta porque podem conter pickle. Só recebem uma associação quando o nome corresponde a uma identificação curada; caso contrário ficam não verificados.
+- O arquivo precisa pertencer a uma raiz de modelos conhecida, ter ID/root/relative_path coerentes e resolver dentro dessa raiz depois da canonicalização.
+- A família e a variante identificadas determinam a receita: SD 1.x, SD 2.x 512/768, SD Turbo, SDXL ou SDXL Turbo. A variante Turbo exige identificação explícita de Turbo; SD 2.x sem resolução-base inequívoca não recebe receita.
+- FLUX/Chroma não é anunciado como checkpoint SD de arquivo único. O Chroma1-HD GGUF exige workflow e componentes próprios; o download do transformer não o torna elegível nesta receita Vulkan.
+- Arquivos desconhecidos, metadados ausentes, cabeçalhos inválidos e arquiteturas não suportadas ficam em unsupported_files, com motivo legível. Nenhuma combinação presumida é enviada ao executor.
+
+A resposta local /v1/images/sd-cpp/models publica compatibility_schema_version: 1 e uma lista explícita choices. O Chat e o Estúdio consomem somente essas escolhas, revalidam recipe/family/variant no navegador e mantêm a validação final do Agent antes de enfileirar a geração. Agentes antigos sem esse contrato não geram opções Vulkan na interface.
+
+A identificação de cabeçalho é uma verificação de compatibilidade estrutural, não prova que o modelo carregue ou produza uma imagem na GPU. A execução física continua sujeita aos gates pendentes no equipamento.
+
 ## API local e fluxo de geração
 
 O Chat e o Estúdio reutilizam as rotas de saída já existentes:

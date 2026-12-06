@@ -310,6 +310,7 @@
     const choices = [];
     let comfyRuntime = null;
     let sdCppRuntime = null;
+    let sdCppCatalog = null;
     let catalog = { models: [] };
 
     try {
@@ -337,6 +338,7 @@
       renderSdCppRuntime(sdCppRuntime);
       if (sdCppRuntime.available) {
         const modelCatalog = await request("/v1/images/sd-cpp/models");
+        sdCppCatalog = modelCatalog;
         choices.push(...window.IAlocalChatImageGeneration.buildStableDiffusionCppModels(modelCatalog));
       }
     } catch (error) {
@@ -381,7 +383,16 @@
       generate.disabled = false;
     } else {
       checkpoint.add(new Option("Nenhum modelo visual pronto", ""));
-      if (sdCppRuntime?.can_build) {
+      if (sdCppRuntime?.available && sdCppCatalog?.compatibility_schema_version !== 1) {
+        setStatus("Atualize o IAlocal Agent para validar a arquitetura dos checkpoints Vulkan.", "error");
+        jobStatus.textContent = "O catálogo Vulkan deste Agent não fornece o contrato de compatibilidade de arquitetura. Nenhum checkpoint será oferecido por segurança.";
+      } else if (sdCppRuntime?.available && Number(sdCppCatalog?.unsupported_files_total) > 0) {
+        const examples = (sdCppCatalog.unsupported_files || []).slice(0, 3)
+          .map(item => String(item.name || "arquivo") + ": " + String(item.reason || "não compatível"))
+          .join(" · ");
+        setStatus("Nenhum checkpoint compatível foi identificado. " + Number(sdCppCatalog.unsupported_files_total) + " arquivo(s) ignorado(s).", "error");
+        jobStatus.textContent = examples;
+      } else if (sdCppRuntime?.can_build) {
         setStatus("O backend Vulkan pode ser compilado. Use o painel stable-diffusion.cpp.", "pending");
       } else if (sdCppRuntime?.can_start) {
         setStatus("O backend Vulkan está pronto para iniciar. Inicie-o para carregar os modelos.", "pending");

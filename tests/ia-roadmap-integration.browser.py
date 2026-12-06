@@ -200,12 +200,50 @@ def main() -> int:
                     "id": "sd1-checkpoint", "name": "Stable Diffusion 1.x",
                     "slots": [{"id": "model", "required": True}, {"id": "vae", "required": False}]
                 }],
-                "files": [{
-                    "id": "checkpoints/sd15.safetensors",
+                "compatibility_schema_version": 1,
+                "files": [
+                    {
+                        "id": "checkpoints/sd15.safetensors",
+                        "root": "@fixture-root",
+                        "relative_path": "checkpoints/sd15.safetensors",
+                        "name": "sd15.safetensors",
+                        "category": "checkpoints"
+                    },
+                    {
+                        "id": "checkpoints/Chroma1-HD-Q4_K_S.gguf",
+                        "root": "@fixture-root",
+                        "relative_path": "checkpoints/Chroma1-HD-Q4_K_S.gguf",
+                        "name": "Chroma1-HD-Q4_K_S.gguf",
+                        "category": "checkpoints"
+                    }
+                ],
+                "choices": [{
+                    "recipe": "sd1-checkpoint",
+                    "model": {
+                        "recipe": "sd1-checkpoint",
+                        "models": {"model": "checkpoints/sd15.safetensors"}
+                    },
                     "name": "sd15.safetensors",
-                    "category": "checkpoints"
+                    "label": "Stable Diffusion 1.x · sd15.safetensors",
+                    "compatibility": {
+                        "supported": True,
+                        "family": "sd1",
+                        "variant": "base",
+                        "resolution": 512,
+                        "confidence": "high",
+                        "method": "safetensors-metadata",
+                        "reason": "fixture SD 1.x",
+                        "recipe_ids": ["sd1-checkpoint"]
+                    },
+                    "auto_recommended": True
                 }],
-                "choices": []
+                "unsupported_files": [{
+                    "id": "checkpoints/Chroma1-HD-Q4_K_S.gguf",
+                    "name": "Chroma1-HD-Q4_K_S.gguf",
+                    "family": "flux",
+                    "reason": "FLUX/Chroma requer receita própria"
+                }],
+                "unsupported_files_total": 1
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/images/status":
@@ -373,6 +411,9 @@ def main() -> int:
             assert page.locator("#sdCppRestart").is_visible()
             assert page.locator("#sdCppStop").is_visible()
             assert page.locator("#imageCheckpoint option[value^='sdcpp|']").count() == 1
+            assert page.locator("#imageCheckpoint option").evaluate_all(
+                "options => !options.some(option => option.textContent.includes('Chroma1-HD'))"
+            ), "Chroma FLUX GGUF must not be shown as a single-file SD checkpoint recipe"
             assert not page.locator("#imageGenerate").is_disabled()
             studio_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.locator("#imagePrompt").fill("A quiet mountain lake")

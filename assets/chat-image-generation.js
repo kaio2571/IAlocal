@@ -126,11 +126,11 @@
   }
 
   function buildStableDiffusionCppModels(catalog) {
-    const recipes = Array.isArray(catalog?.recipes) ? catalog.recipes : [];
-    const files = Array.isArray(catalog?.files) ? catalog.files : [];
-    const models = [];
-    const seen = new Set();
-    const recipeMap = new Map();
+    if (!catalog || catalog.compatibility_schema_version !== 1) return [];
+    const recipes = Array.isArray(catalog.recipes) ? catalog.recipes : [];
+    const files = Array.isArray(catalog.files) ? catalog.files : [];
+    const serverChoices = Array.isArray(catalog.choices) ? catalog.choices : [];
+    const models = [], seen = new Set(), recipeMap = new Map(), fileMap = new Map();
 
     for (const recipe of recipes) {
       if (!recipe || typeof recipe.id !== "string" || !SD_CPP_RECIPES.has(recipe.id)) continue;
@@ -140,29 +140,60 @@
       if (required.length !== 1 || required[0].id !== "model") continue;
       recipeMap.set(recipe.id, recipe);
     }
-
     for (const file of files) {
       if (!file || file.category !== "checkpoints") continue;
       if (typeof file.id !== "string" || !SD_CPP_FILE_ID.test(file.id)) continue;
-      const pathParts = file.id.replace(/^@[A-Za-z0-9_-]{1,80}\//, "").split("/");
-      if (pathParts.some(part => !part || part === "." || part === "..")) continue;
-      const name = String(file.name || file.relative_path || file.id);
+      if (typeof file.root !== "string" || !/^@[A-Za-z0-9_-]{1,80}$/.test(file.root)) continue;
+      if (typeof file.relative_path !== "string" || !file.relative_path ||
+          file.relative_path.startsWith("/") || file.relative_path.includes("\\") ||
+          file.relative_path.split("/").some(part => !part || part === "." || part === "..")) continue;
+      const qualified = file.id.match(/^(@[A-Za-z0-9_-]{1,80})\/(.+)$/);
+      if (qualified) {
+        if (qualified[1] !== file.root || qualified[2] !== file.relative_path) continue;
+      } else if (file.id !== file.relative_path) continue;
+      const name = String(file.name || file.relative_path);
       if (!/\.(?:safetensors|ckpt|pt|pth|gguf)$/i.test(name)) continue;
-      for (const recipe of recipeMap.values()) {
-        const value = "sdcpp|" + recipe.id + "|" + encodeURIComponent(file.id);
-        if (seen.has(value)) continue;
-        seen.add(value);
-        models.push({
-          value,
-          backend: "stable-diffusion.cpp",
-          model_type: "stable-diffusion.cpp",
-          recipe: recipe.id,
-          model: { recipe: recipe.id, models: { model: file.id } },
-          name: name.slice(0, 180),
-          label: String(recipe.name || recipe.id) + " · " + name.slice(0, 180),
-          experimental: false
-        });
-      }
+      fileMap.set(file.id, { file, name });
+    }
+
+    const recipeFamily = {
+      "sd1-checkpoint": "sd1", "sd-turbo": "sd1",
+      "sd2-512-checkpoint": "sd2", "sd2-768-checkpoint": "sd2",
+      "sdxl-checkpoint": "sdxl", "sdxl-turbo": "sdxl"
+    };
+    for (const choice of serverChoices) {
+      if (!choice || typeof choice.recipe !== "string" || !recipeMap.has(choice.recipe)) continue;
+      const recipe = recipeMap.get(choice.recipe);
+      const model = choice.model;
+      if (!model || model.recipe !== choice.recipe || !model.models ||
+          typeof model.models.model !== "string") continue;
+      const fileId = model.models.model;
+      const fileEntry = fileMap.get(fileId);
+      if (!fileEntry) continue;
+      const compatibility = choice.compatibility;
+      if (!compatibility || compatibility.supported !== true ||
+          compatibility.family !== recipeFamily[choice.recipe] ||
+          !Array.isArray(compatibility.recipe_ids) ||
+          !compatibility.recipe_ids.includes(choice.recipe)) continue;
+      if (choice.recipe === "sd2-512-checkpoint" && compatibility.resolution !== 512) continue;
+      if (choice.recipe === "sd2-768-checkpoint" && compatibility.resolution !== 768) continue;
+      if ((choice.recipe === "sd-turbo" || choice.recipe === "sdxl-turbo") &&
+          compatibility.variant !== "turbo") continue;
+      if ((choice.recipe === "sd1-checkpoint" || choice.recipe === "sdxl-checkpoint" ||
+           choice.recipe === "sd2-512-checkpoint" || choice.recipe === "sd2-768-checkpoint") &&
+          compatibility.variant === "turbo") continue;
+      const value = "sdcpp|" + choice.recipe + "|" + encodeURIComponent(fileId);
+      if (seen.has(value)) continue;
+      seen.add(value);
+      const name = fileEntry.name.slice(0, 180);
+      models.push({
+        value, backend: "stable-diffusion.cpp", model_type: "stable-diffusion.cpp",
+        recipe: choice.recipe, model: { recipe: choice.recipe, models: { model: fileId } },
+        name, label: String(recipe.name || choice.recipe) + " · " + name,
+        compatibility: Object.assign({}, compatibility),
+        auto_recommended: choice.auto_recommended === true,
+        experimental: false
+      });
     }
     return models;
   }
@@ -170,7 +201,10 @@
   function resolveModelSelection(value, models) {
     const available = Array.isArray(models) ? models : [];
     if (value === "auto" || !value) {
-      const selected = available.find(item => item.model_type === "checkpoint") || available[0];
+      const selected = available.find(item => item.model_type === "checkpoint") ||
+        available.find(item => item.model_type === "diffusers") ||
+        available.find(item => item.model_type === "stable-diffusion.cpp" && item.auto_recommended === true) ||
+        available[0];
       return selected ? Object.assign({}, selected) : null;
     }
     const selected = available.find(item => item.value === value);

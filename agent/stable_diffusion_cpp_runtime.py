@@ -424,6 +424,9 @@ class StableDiffusionCppRuntimeManager:
             name = file.get("name") or file.get("relative_path")
             if not isinstance(file_id, str) or not FILE_ID_RE.fullmatch(file_id):
                 continue
+            normalized_id = re.sub(r"^@[A-Za-z0-9_-]{1,80}/", "", file_id)
+            if any(part in {"", ".", ".."} for part in normalized_id.split("/")):
+                continue
             if not isinstance(name, str) or not name.lower().endswith((".safetensors", ".ckpt", ".pt", ".pth", ".gguf")):
                 continue
 

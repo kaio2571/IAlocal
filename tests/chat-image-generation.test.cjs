@@ -107,6 +107,7 @@ assert.equal(image.canShowStableDiffusionCppStart({
 }), false, "an external process must not be adopted even when a managed unit exists but is inactive");
 
 const stable = image.buildStableDiffusionCppModels({
+  compatibility_schema_version: 1,
   recipes: [
     { id: "sd1-checkpoint", name: "SD 1.x", slots: [{ id: "model", required: true }, { id: "vae", required: false }] },
     { id: "sdxl-checkpoint", name: "SDXL", slots: [{ id: "model", required: true }, { id: "tae", required: false }] },
@@ -114,29 +115,48 @@ const stable = image.buildStableDiffusionCppModels({
     { id: "sd1-checkpoint-malformed", name: "Unsafe", slots: [{ id: "model", required: true }, { id: "clip", required: true }] }
   ],
   files: [
-    { id: "checkpoints/sd15.safetensors", name: "sd15.safetensors", category: "checkpoints" },
-    { id: "checkpoints/nested/sdxl.gguf", name: "sdxl.gguf", category: "checkpoints" },
-    { id: "@root-2/checkpoints/duplicate.safetensors", name: "duplicate.safetensors", category: "checkpoints" },
-    { id: "../escape.safetensors", name: "escape.safetensors", category: "checkpoints" },
-    { id: "vae/vae.safetensors", name: "vae.safetensors", category: "vae" },
-    { id: "checkpoints/readme.txt", name: "readme.txt", category: "checkpoints" }
-  ]
+    { id: "checkpoints/sd15.safetensors", root: "@root-1", relative_path: "checkpoints/sd15.safetensors", name: "sd15.safetensors", category: "checkpoints" },
+    { id: "checkpoints/sdxl.safetensors", root: "@root-1", relative_path: "checkpoints/sdxl.safetensors", name: "sdxl.safetensors", category: "checkpoints" },
+    { id: "checkpoints/Chroma1-HD-Q4_K_S.gguf", root: "@root-1", relative_path: "checkpoints/Chroma1-HD-Q4_K_S.gguf", name: "Chroma1-HD-Q4_K_S.gguf", category: "checkpoints" },
+    { id: "../escape.safetensors", root: "@root-1", relative_path: "../escape.safetensors", name: "escape.safetensors", category: "checkpoints" }
+  ],
+  choices: [
+    {
+      recipe: "sd1-checkpoint",
+      model: { recipe: "sd1-checkpoint", models: { model: "checkpoints/sd15.safetensors" } },
+      compatibility: { supported: true, family: "sd1", variant: "base", resolution: 512, confidence: "high", recipe_ids: ["sd1-checkpoint"] },
+      auto_recommended: true
+    },
+    {
+      recipe: "sdxl-checkpoint",
+      model: { recipe: "sdxl-checkpoint", models: { model: "checkpoints/sdxl.safetensors" } },
+      compatibility: { supported: true, family: "sdxl", variant: "base", resolution: 1024, confidence: "high", recipe_ids: ["sdxl-checkpoint"] }
+    },
+    {
+      recipe: "sdxl-checkpoint",
+      model: { recipe: "sdxl-checkpoint", models: { model: "checkpoints/sd15.safetensors" } },
+      compatibility: { supported: true, family: "sd1", variant: "base", resolution: 512, confidence: "high", recipe_ids: ["sdxl-checkpoint"] }
+    }
+  ],
+  unsupported_files: [{ name: "Chroma1-HD-Q4_K_S.gguf", reason: "FLUX/Chroma requer receita própria" }],
+  unsupported_files_total: 1
 });
-assert.deepEqual(stable.map(item => item.recipe), [
-  "sd1-checkpoint", "sdxl-checkpoint",
-  "sd1-checkpoint", "sdxl-checkpoint",
-  "sd1-checkpoint", "sdxl-checkpoint"
-]);
-assert.deepEqual(stable.slice(0, 2).map(item => item.model.models.model), [
+assert.deepEqual(stable.map(item => item.recipe), ["sd1-checkpoint", "sdxl-checkpoint"]);
+assert.deepEqual(stable.map(item => item.model.models.model), [
   "checkpoints/sd15.safetensors",
-  "checkpoints/sd15.safetensors"
+  "checkpoints/sdxl.safetensors"
 ]);
-assert.equal(stable[4].model.models.model, "@root-2/checkpoints/duplicate.safetensors");
-assert.equal(stable.some(item => item.name === "escape.safetensors"), false);
-assert.equal(stable.some(item => item.name === "readme.txt"), false);
-assert.equal(stable.some(item => item.recipe === "flux1-dev"), false);
+assert.equal(stable[0].auto_recommended, true);
+assert.equal(stable[1].auto_recommended, false);
+assert.equal(image.resolveModelSelection("auto", stable).value, stable[0].value);
+assert.equal(image.resolveModelSelection(stable[1].value, stable).model.recipe, "sdxl-checkpoint");
+assert.equal(image.buildStableDiffusionCppModels({
+  recipes: [{ id: "sd1-checkpoint", slots: [{ id: "model", required: true }] }],
+  files: [{ id: "checkpoints/sd15.safetensors", root: "@root-1", relative_path: "checkpoints/sd15.safetensors", name: "sd15.safetensors", category: "checkpoints" }],
+  choices: [{ recipe: "sd1-checkpoint", model: { recipe: "sd1-checkpoint", models: { model: "checkpoints/sd15.safetensors" } } }]
+}).length, 0, "an Agent without compatibility schema must fail closed");
 assert.equal(image.resolveModelSelection(stable[0].value, stable).model_type, "stable-diffusion.cpp");
-assert.equal(image.resolveModelSelection(stable[0].value, stable).model.recipe, "sd1-checkpoint");
+assert.equal(image.resolveModelSelection("sdcpp|sd1-checkpoint|missing", stable), null);
 
 assert.deepEqual(
   image.normalizeImageReference({ filename: "IAlocal_00001_.png", subfolder: "", type: "output" }),
