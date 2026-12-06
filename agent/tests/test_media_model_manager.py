@@ -14,7 +14,7 @@ import media_model_manager as media
 class MediaManifestTests(unittest.TestCase):
     def test_manifest_only_contains_allowlisted_model_repositories(self):
         self.assertEqual(len(media.MEDIA_MODELS["tts"]), 8)
-        self.assertEqual(len(media.MEDIA_MODELS["image"]), 11)
+        self.assertEqual(len(media.MEDIA_MODELS["image"]), 12)
         for category, items in media.MEDIA_MODELS.items():
             for model_id, definition in items.items():
                 with self.subTest(category=category, model_id=model_id):
@@ -46,6 +46,22 @@ class MediaManifestTests(unittest.TestCase):
         self.assertEqual(len(realistic["sources"]), 2)
         self.assertEqual(realistic["sources"][1]["repo_id"], "stabilityai/sd-vae-ft-mse-original")
         self.assertEqual(realistic["sources"][1]["target_subdir"], "vae")
+
+    def test_chroma1_hd_download_manifest_includes_model_text_encoder_and_vae(self):
+        chroma = media.MEDIA_MODELS["image"]["chroma1-hd"]
+        self.assertEqual(chroma["repo_id"], "Comfy-Org/Chroma1-HD")
+        self.assertEqual(len(chroma["sources"]), 3)
+        self.assertEqual(
+            [(item["repo_id"], item["allow_patterns"], item["target_subdir"]) for item in chroma["sources"]],
+            [
+                ("Comfy-Org/Chroma1-HD", ["split_files/diffusion_models/Chroma1-HD-fp8mixed.safetensors"], "diffusion-model"),
+                ("comfyanonymous/flux_text_encoders", ["t5xxl_fp8_e4m3fn_scaled.safetensors"], "text-encoder"),
+                ("Comfy-Org/Lumina_Image_2.0_Repackaged", ["split_files/vae/ae.safetensors"], "vae"),
+            ],
+        )
+        self.assertIn("Apache-2.0", chroma["license"])
+        self.assertIn("12 GB", chroma["note"])
+        self.assertTrue(all(source["allow_patterns"] for source in chroma["sources"]))
 
     def test_artifact_inspection_filters_unselected_repository_files(self):
         class Api:
