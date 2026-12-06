@@ -449,7 +449,11 @@ def main() -> int:
             assert fullscreen_document.locator("body").get_attribute("data-inline-preview-script") == "yes", "Inline JavaScript must execute in the fullscreen preview"
             fullscreen_srcdoc = fullscreen_frame.get_attribute("srcdoc") or ""
             assert 'document.body.dataset.siblingScript="yes"' in fullscreen_srcdoc, f"Same-conversation JavaScript must be bundled into the fullscreen srcdoc: {fullscreen_srcdoc[-1200:]}"
-            assert fullscreen_document.locator("body").get_attribute("data-sibling-script") == "yes", "A sibling .js file from the same conversation must be bundled and executed"
+            sibling_script_state = fullscreen_document.locator("body").get_attribute("data-sibling-script")
+            assert sibling_script_state == "yes", (
+                f"A sibling .js file from the same conversation must execute: state={sibling_script_state}, "
+                f"browser_errors={errors[-8:]}, srcdoc_tail={(fullscreen_frame.get_attribute('srcdoc') or '')[-1800:]}"
+            )
             assert fullscreen_document.locator("body").get_attribute("data-parent-accessible") is None
             assert fullscreen_document.locator("body").get_attribute("data-parent-access-blocked") == "yes", "Opaque-origin sandbox must prevent access to the IAlocal document"
             fullscreen_document.locator("body").wait_for()
