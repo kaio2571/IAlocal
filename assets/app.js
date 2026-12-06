@@ -6525,6 +6525,8 @@ function setupLibrary(){
       .replace(/<(script|iframe|frame|fencedframe|portal|object|embed)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,"")
       .replace(/<(?:script|iframe|frame|fencedframe|portal|object|embed|link|base)\b[^>]*\/?>/gi,"")
       .replace(/<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(?:"refresh"|'refresh'|refresh\b))[^>]*>/gi,"")
+      .replace(/<meta\b(?=[^>]*\bname\s*=\s*(?:"viewport"|'viewport'|viewport\b))[^>]*>/gi,"")
+      .replace(/\s+on[a-z][\w:-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,"")
       .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi,(_match,open,css,close)=>open+sanitizePreviewCss(css)+close)
       .replace(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,(_match,doubleQuoted,singleQuoted,unquoted)=>' style="'+sanitizePreviewCss(doubleQuoted??singleQuoted??unquoted??"")+'"')
       .replace(/\s+(src|srcset|href|xlink:href|poster|data|action|formaction|background|cite|longdesc|manifest|ping|imagesrcset|imagesizes)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,(attribute,name,doubleQuoted,singleQuoted,unquoted)=>{
@@ -6532,10 +6534,23 @@ function setupLibrary(){
         return name.toLowerCase()==="src"&&/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(value)?attribute:"";
       });
   }
+  const HTML_PREVIEW_VIEWPORT_WIDTH=1600;
+  const HTML_PREVIEW_VIEWPORT_HEIGHT=900;
   function buildHtmlPreviewDocument(source){
     const policy="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+    const runtimeHead='<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="viewport" content="width=1600,initial-scale=1"><style>html,body{box-sizing:border-box;width:1600px!important;height:900px!important;min-width:1600px!important;min-height:900px!important;margin:0!important;overflow:hidden!important}body{pointer-events:none!important;user-select:none!important}</style>';
     const safeSource=sanitizeHtmlPreviewSource(source);
-    return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{width:100%;min-height:100%;margin:0;overflow:hidden}body{pointer-events:none;user-select:none}.library-preview-root{box-sizing:border-box;min-height:100vh;padding:12px;overflow:hidden}</style></head><body inert><div class="library-preview-root">'+safeSource+'</div></body></html>';
+    const headMatch=/<head\b[^>]*>/i.exec(safeSource);
+    if(headMatch){
+      const end=headMatch.index+headMatch[0].length;
+      return safeSource.slice(0,end)+runtimeHead+safeSource.slice(end);
+    }
+    const htmlMatch=/<html\b[^>]*>/i.exec(safeSource);
+    if(htmlMatch){
+      const end=htmlMatch.index+htmlMatch[0].length;
+      return safeSource.slice(0,end)+"<head>"+runtimeHead+"</head>"+safeSource.slice(end);
+    }
+    return '<!doctype html><html lang="pt-BR"><head>'+runtimeHead+'</head><body>'+safeSource+'</body></html>';
   }
   function createHtmlFilePreview(file,filename){
     const bytes=new TextEncoder().encode(contentOf(file));
@@ -6550,18 +6565,26 @@ function setupLibrary(){
     label.textContent="Prévia HTML";
     const note=document.createElement("span");
     note.textContent=truncated
-      ?"Recorte dos primeiros 256 KiB · scripts e rede bloqueados"
-      :"Recorte isolado · scripts e rede bloqueados";
+      ?"Desktop 1600 × 900 · miniatura limitada a 256 KiB"
+      :"Desktop 1600 × 900 · viewport completo em escala reduzida";
     heading.append(label,note);
+    const viewport=document.createElement("div");
+    viewport.className="library-file-preview-viewport";
+    const canvas=document.createElement("div");
+    canvas.className="library-file-preview-canvas";
     const frame=document.createElement("iframe");
     frame.className="library-file-preview-frame";
+    frame.width=String(HTML_PREVIEW_VIEWPORT_WIDTH);
+    frame.height=String(HTML_PREVIEW_VIEWPORT_HEIGHT);
     frame.setAttribute("sandbox","");
     frame.setAttribute("referrerpolicy","no-referrer");
     frame.setAttribute("loading","lazy");
-    frame.setAttribute("title","Prévia parcial de "+filename);
+    frame.setAttribute("title","Prévia desktop 1600 por 900 de "+filename);
     frame.tabIndex=-1;
     frame.srcdoc=buildHtmlPreviewDocument(source);
-    preview.append(heading,frame);
+    canvas.appendChild(frame);
+    viewport.appendChild(canvas);
+    preview.append(heading,viewport);
     return preview;
   }
   function render(){
