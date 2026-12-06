@@ -103,6 +103,28 @@ h2{margin:0;font-size:.9rem;font-weight:650;letter-spacing:-.015em}
 .model-details{margin-top:6px}
 .model-details summary{padding:0;color:var(--dim);font-size:.64rem;cursor:pointer}
 .model-details p,.model-details-content{margin:7px 0 0;color:var(--muted);font-size:.65rem;line-height:1.55;overflow-wrap:anywhere}
+.model-gguf-inspection{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:5px;background:#0a0a0a}
+.model-gguf-inspect-button{margin-bottom:8px}
+.model-gguf-report{display:grid;gap:12px;margin-top:8px}
+.model-gguf-report-section{min-width:0}
+.model-gguf-report-section h4{margin:0 0 8px;color:#eee;font-size:.68rem;font-weight:650}
+.model-gguf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.model-gguf-metric{display:grid;gap:3px;min-width:0;padding:8px;border:1px solid var(--line-soft);border-radius:4px;background:#101010}
+.model-gguf-metric span,.model-gguf-runtime-row span{color:var(--dim);font-size:.61rem}
+.model-gguf-metric strong{color:#eee;font-size:.7rem;overflow-wrap:anywhere}
+.model-gguf-shard-row,.model-gguf-runtime-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--line-soft);font-size:.64rem}
+.model-gguf-shard-row span,.model-gguf-runtime-row small{min-width:0;overflow-wrap:anywhere}
+.model-gguf-shard-row strong,.model-gguf-runtime-row strong{flex:0 0 auto;color:#eee;font-size:.64rem}
+.model-gguf-runtime-row{flex-wrap:wrap}
+.model-gguf-runtime-row small{flex-basis:100%;color:var(--dim);font-size:.6rem}
+.model-gguf-runtime-row strong.ok{color:#9bd4a8}
+.model-gguf-runtime-row strong.warn,.model-gguf-capacity-note.warn{color:#e4b96e}
+.model-gguf-capacity-note,.model-gguf-scope,.model-gguf-state,.model-gguf-error{padding:9px;border:1px solid var(--line-soft);border-radius:4px;color:var(--muted);font-size:.62rem;line-height:1.55;overflow-wrap:anywhere}
+.model-gguf-scope{display:grid;gap:3px;background:#0d0d0d}
+.model-gguf-scope strong{color:#ddd}
+.model-gguf-error{border-color:#654545;color:#e1aaaa}
+@media(max-width:680px){.model-gguf-grid{grid-template-columns:1fr}.model-gguf-inspection{padding:9px}}
+
 .note{margin:12px 0 0;color:var(--dim);font-size:.65rem;line-height:1.55}
 .executor-row,.resource-row{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:13px 0;border-bottom:1px solid var(--line-soft)}
 .executor-row:first-child,.resource-row:first-child{border-top:1px solid var(--line-soft)}
