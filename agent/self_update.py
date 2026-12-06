@@ -20,9 +20,11 @@ REPOSITORY = "kaio2571/IAlocal"
 BRANCH = "main"
 API_URL = f"https://api.github.com/repos/{REPOSITORY}/commits/{BRANCH}"
 RAW_BASE = f"https://raw.githubusercontent.com/{REPOSITORY}"
+MANIFEST_URL = f"{RAW_BASE}/{BRANCH}/agent/environment-manifest.json"
 AUTO_UPDATE_TIMER = "ialocal-agent-update.timer"
 AUTO_UPDATE_INTERVAL_HOURS = 12
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$")
 _PENDING_STATUSES = frozenset({"scheduled", "running"})
 
 
@@ -58,6 +60,24 @@ def _installed_commit(ai_root: Path) -> str:
     except OSError:
         return ""
     return installed if _SHA_RE.fullmatch(installed) else ""
+
+
+def _installed_agent_version(ai_root: Path) -> str:
+    app_dir, _, _ = _paths(ai_root)
+    try:
+        source = (app_dir / "ialocal_agent.py").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+    match = re.search(r'^VERSION\s*=\s*"([^"]+)"\s*$', source, re.M)
+    return match.group(1) if match else ""
+
+
+def latest_agent_version() -> str:
+    payload = json.loads(_request(MANIFEST_URL, 256_000).decode("utf-8"))
+    version = payload.get("agent_version") if isinstance(payload, dict) else None
+    if not isinstance(version, str) or not _VERSION_RE.fullmatch(version):
+        raise RuntimeError("github_agent_version_invalid")
+    return version
 
 
 def _write_status(ai_root: Path, status: str, **details: Any) -> None:
@@ -143,12 +163,16 @@ def automatic_update_info() -> dict[str, Any]:
 
 def check_update(ai_root: Path, current_version: str) -> dict[str, Any]:
     installed = _installed_commit(ai_root)
+    installed_version = _installed_agent_version(ai_root) or current_version
+    latest_version = latest_agent_version()
     latest = latest_commit()
     return {
         "current_version": current_version,
+        "installed_version": installed_version,
+        "latest_agent_version": latest_version,
         "installed_commit": installed or None,
         "latest_commit": latest,
-        "update_available": installed != latest,
+        "update_available": not installed or installed_version != latest_version,
         "repository": f"https://github.com/{REPOSITORY}",
         "last_update": read_status(ai_root),
         "automatic_updates": automatic_update_info(),
@@ -197,7 +221,7 @@ def schedule_update(ai_root: Path, commit_sha: Any) -> dict[str, str]:
         return {"status": "scheduled", "commit": commit_sha, "unit": unit}
 
 def automatic_check(ai_root: Path) -> dict[str, Any]:
-    """Check the pinned main commit and schedule an update without user interaction."""
+    """Update only when the Agent package version changes, not on website commits."""
     _, state_dir, _ = _paths(ai_root)
     state_dir.mkdir(parents=True, exist_ok=True)
     lock_path = state_dir / "automatic-update-check.lock"
@@ -208,14 +232,28 @@ def automatic_check(ai_root: Path) -> dict[str, Any]:
             return {"status": "check_in_progress"}
 
         try:
-            installed = _installed_commit(ai_root)
-            if not installed:
+            installed_commit = _installed_commit(ai_root)
+            installed_version = _installed_agent_version(ai_root)
+            if not installed_commit or not installed_version:
                 _write_status(
                     ai_root,
                     "bootstrap_required",
                     message="Instalação inicial ou atualização manual necessária para registrar a revisão instalada.",
                 )
                 return {"status": "bootstrap_required"}
+
+            latest_version = latest_agent_version()
+            if installed_version == latest_version:
+                _write_status(
+                    ai_root,
+                    "up_to_date",
+                    commit=installed_commit,
+                    installed_version=installed_version,
+                    latest_agent_version=latest_version,
+                    automatic=True,
+                    message="A versão do Agent já está atualizada.",
+                )
+                return {"status": "up_to_date", "commit": installed_commit, "version": latest_version}
 
             latest = latest_commit()
             previous = read_status(ai_root)
@@ -224,20 +262,10 @@ def automatic_check(ai_root: Path) -> dict[str, Any]:
                 and previous.get("commit") == latest
                 and _status_is_recent(previous)
             ):
-                return {"status": str(previous["status"]), "commit": latest}
-
-            if installed == latest:
-                _write_status(
-                    ai_root,
-                    "up_to_date",
-                    commit=latest,
-                    automatic=True,
-                    message="O Agent já está na revisão mais recente.",
-                )
-                return {"status": "up_to_date", "commit": latest}
+                return {"status": str(previous["status"]), "commit": latest, "version": latest_version}
 
             result = schedule_update(ai_root, latest)
-            return {**result, "automatic": True}
+            return {**result, "automatic": True, "version": latest_version}
         except Exception as exc:
             _write_status(
                 ai_root,
