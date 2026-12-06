@@ -1,8 +1,8 @@
-"""Bridge between IAlocal's verified image downloads and ComfyUI model paths.
+"""Share verified image downloads with local image executors.
 
-The bridge never copies model weights. It creates managed symlinks and emits a
-ComfyUI extra_model_paths.yaml fragment. ComfyUI must be launched with that
-configuration (or the file merged into its existing configuration).
+The bridge never copies model weights. It creates a ComfyUI model symlink and,
+for single-file checkpoints, a relative in-workspace index link consumed by
+stable-diffusion.cpp. It also emits the ComfyUI extra_model_paths.yaml fragment.
 """
 from __future__ import annotations
 
