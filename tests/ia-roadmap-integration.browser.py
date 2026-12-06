@@ -398,6 +398,45 @@ def main() -> int:
             assert preview_document.locator("script").count() == 0, "Active script elements must be removed from the preview source"
             assert preview_document.locator("img").get_attribute("src") is None, "External image URLs must be stripped"
             assert blocked_preview_requests == [], f"HTML preview must not request external resources: {blocked_preview_requests}"
+            preview.focus()
+            preview.click()
+            fullscreen = page.locator("dialog.library-preview-dialog")
+            fullscreen.wait_for(state="visible", timeout=5000)
+            assert fullscreen.evaluate("(node) => node.open"), "Clicking the thumbnail must open the native fullscreen dialog"
+            fullscreen_box = fullscreen.bounding_box()
+            assert fullscreen_box["width"] >= 1400 and fullscreen_box["height"] >= 850, f"Fullscreen dialog must occupy nearly the whole viewport: {fullscreen_box}"
+            close_preview = fullscreen.get_by_role("button", name="Fechar prévia")
+            assert close_preview.is_visible(), "Fullscreen preview must provide a visible close button"
+            close_box = close_preview.bounding_box()
+            assert close_box["x"] + close_box["width"] >= fullscreen_box["x"] + fullscreen_box["width"] - 90, "Close control must stay in the upper-right corner"
+            assert close_box["y"] <= fullscreen_box["y"] + 70, "Close control must remain at the top of the fullscreen view"
+            fullscreen_frame = fullscreen.locator("iframe.library-preview-dialog-frame")
+            assert fullscreen_frame.get_attribute("sandbox") == "", "Fullscreen frame must keep the empty sandbox"
+            assert fullscreen_frame.get_attribute("referrerpolicy") == "no-referrer"
+            assert fullscreen_frame.get_attribute("width") == "1600" and fullscreen_frame.get_attribute("height") == "900"
+            fullscreen_frame_box = fullscreen_frame.bounding_box()
+            assert fullscreen_frame_box["width"] >= 1300 and fullscreen_frame_box["height"] >= 730, f"Fullscreen site should expand to the available screen area: {fullscreen_frame_box}"
+            fullscreen_document = page.frame_locator("dialog.library-preview-dialog iframe")
+            fullscreen_document.get_by_role("heading", name="Prévia HTML isolada").wait_for(state="visible", timeout=10000)
+            fullscreen_viewport = fullscreen_document.locator("html").evaluate("() => ({width: window.innerWidth, height: window.innerHeight})")
+            assert fullscreen_viewport == {"width": 1600, "height": 900}, f"Fullscreen preview must retain its desktop viewport: {fullscreen_viewport}"
+            fullscreen_srcdoc = fullscreen_frame.get_attribute("srcdoc") or ""
+            assert "preview-should-not-fetch.invalid" not in fullscreen_srcdoc, "Fullscreen view must reuse the sanitized HTML source"
+            assert blocked_preview_requests == [], f"Fullscreen preview must not request external resources: {blocked_preview_requests}"
+            page.screenshot(path=str(ROOT / "artifacts" / "generated-library-preview-fullscreen.png"), full_page=True, animations="disabled")
+            page.keyboard.press("Escape")
+            page.locator("dialog.library-preview-dialog").wait_for(state="detached", timeout=5000)
+            assert preview.evaluate("(node) => document.activeElement === node"), "Escape must close the dialog and restore focus to the thumbnail"
+            preview.press("Enter")
+            fullscreen.wait_for(state="visible", timeout=5000)
+            close_preview = fullscreen.get_by_role("button", name="Fechar prévia")
+            close_preview.click()
+            fullscreen.wait_for(state="detached", timeout=5000)
+            assert preview.evaluate("(node) => document.activeElement === node"), "Close button must restore focus to the thumbnail"
+            preview.press("Space")
+            fullscreen.wait_for(state="visible", timeout=5000)
+            close_preview.click()
+            fullscreen.wait_for(state="detached", timeout=5000)
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page-collapsed.png"), full_page=True, animations="disabled")
             page.locator("#generatedLibraryFilter").select_option("css")
             assert page.locator(".library-file-row").count() == 1, "CSS file must remain independently filterable beside the HTML preview"
