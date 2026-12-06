@@ -470,6 +470,7 @@ def main() -> int:
             assert page.locator(".library-file-row").count() == 1, "CSS file must remain independently filterable beside the HTML preview"
             page.once("dialog", lambda dialog: dialog.accept())
             page.locator(".library-file-row .library-action-delete").click()
+            page.wait_for_function("document.querySelectorAll('.library-file-row').length === 0", timeout=5000)
             page.locator("#generatedLibraryFilter").select_option("all")
             assert page.locator(".library-file-row").count() == 2, "Removing the CSS fixture must leave the HTML preview and its JavaScript sibling row intact"
             details.locator("summary").click()
