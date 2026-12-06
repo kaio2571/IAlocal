@@ -287,6 +287,13 @@ assert.match(libraryRenderer,/HTML_PREVIEW_VIEWPORT_HEIGHT=900/,"HTML preview mu
 assert.match(libraryRenderer,/content="width=1600,initial-scale=1"/,"HTML preview document must enforce the desktop viewport width");
 assert.match(libraryRenderer,/HTML_PREVIEW_MAX_BYTES=256\*1024/,"HTML preview must have a fixed content budget");
 assert.match(libraryRenderer,/function createHtmlFilePreview\(file,filename\)/,"HTML files must expose a visual preview");
+assert.match(libraryRenderer,/function createHtmlPreviewFrame\(source,filename,className,loading="lazy"\)/,"Thumbnail and fullscreen views must share the same isolated frame factory");
+assert.match(libraryRenderer,/function openHtmlPreviewFullscreen\(file,filename,trigger,source\)/,"HTML preview must open an expanded fullscreen dialog");
+assert.match(libraryRenderer,/dialog\.showModal\(\)/,"Fullscreen preview must use a native modal dialog");
+assert.match(libraryRenderer,/close\.addEventListener\("click",\(\)=>dialog\.close\(\)\)/,"Fullscreen preview must expose a working close button");
+assert.match(libraryRenderer,/if\(trigger\?\.isConnected\)trigger\.focus\(\{preventScroll:true\}\)/,"Closing fullscreen preview must restore focus to its trigger");
+assert.match(libraryRenderer,/preview\.setAttribute\("role","button"\)/,"HTML thumbnail must be an accessible button-like trigger");
+assert.match(libraryRenderer,/event\.key!=="Enter"&&event\.key!==" "/,"HTML thumbnail must support Enter and Space keyboard activation");
 assert.match(libraryRenderer,/script-src 'none'/,"HTML preview must disable scripts with CSP");
 assert.match(libraryRenderer,/connect-src 'none'/,"HTML preview must disable network connections with CSP");
 assert.match(libraryRenderer,/frame\.setAttribute\("sandbox",""\)/,"HTML preview iframe must use an empty sandbox");
@@ -302,6 +309,10 @@ assert.match(css,/\.library-file-list\{position:relative;display:grid;grid-templ
 assert.match(css,/@media\(max-width:1024px\)\{\s*\.library-file-list\{grid-template-columns:minmax\(0,1fr\)\}/,"library must return to one column on narrower screens");
 assert.match(css,/\.library-action-delete/,"delete action must remain distinguishable");
 assert.match(css,/\.library-file-preview-canvas\{position:relative;container-type:inline-size;width:min\(266\.6667px,100%\);aspect-ratio:16\/9/,"HTML preview must be a compact 16:9 desktop thumbnail");
+assert.match(css,/\.library-preview-dialog\{[\s\S]*?width:calc\(100vw - 24px\);height:calc\(100vh - 24px\)/,"Fullscreen preview dialog must fill the available viewport");
+assert.match(css,/\.library-preview-dialog-close\{[\s\S]*?min-height:34px/,"Fullscreen preview must have a visible close control");
+assert.match(css,/\.library-preview-dialog-canvas\{[\s\S]*?aspect-ratio:16\/9/,"Fullscreen preview must preserve the desktop viewport aspect ratio");
+assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*\.library-file-preview,.library-preview-dialog/,"Fullscreen transition must respect reduced motion");
 assert.match(css,/\.library-file-preview-frame\{position:absolute;top:0;left:0;display:block;width:1600px;height:900px/,"HTML preview iframe must retain a full desktop viewport before scaling");
 assert.match(css,/transform:scale\(min\(\.1666667,calc\(100cqw \/ 1600px\)\)\)/,"HTML preview must scale the complete desktop viewport into its thumbnail");
 assert.match(css,/\.library-file-list\{position:relative;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);column-gap:36px;row-gap:18px/,"Two-column library items must have more visual separation and a divider anchor");
