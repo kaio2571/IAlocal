@@ -152,9 +152,9 @@ class _BoundedReader:
 def _capture_key(key: str, architecture: str) -> bool:
     if key in CAPTURE_EXACT:
         return True
-    if architecture and key.startswith(architecture + "."):
-        return key.endswith(tuple(ARCHITECTURE_SUFFIXES))
-    return False
+    # Metadata ordering is not assumed: architecture-specific keys may precede
+    # general.architecture in a valid GGUF header.
+    return key.endswith(tuple(ARCHITECTURE_SUFFIXES))
 
 
 def read_gguf_header(path: str | Path) -> dict[str, Any]:
@@ -223,6 +223,11 @@ def read_gguf_header(path: str | Path) -> dict[str, Any]:
         "expert_used_count": number(".expert_used_count"),
         "attention_head_count": number(".attention.head_count"),
         "attention_head_count_kv": number(".attention.head_count_kv"),
+        "rope_dimension_count": number(".rope.dimension_count"),
+        "ssm_conv_kernel": number(".ssm.conv_kernel"),
+        "ssm_state_size": number(".ssm.state_size"),
+        "ssm_inner_size": number(".ssm.inner_size"),
+        "ssm_time_step_rank": number(".ssm.time_step_rank"),
         "tensor_count_in_first_shard": int(tensor_count),
         "metadata_field_count": int(metadata_count),
         "header_bytes_read": int(header_bytes),
