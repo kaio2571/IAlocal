@@ -34,6 +34,7 @@ assert.match(css, /\.sidebar\.open\{transform:translateX\(0\)\}/);
 
 const pages = [
   "index.html",
+  "pages/agents.html",
   "pages/chat.html",
   "pages/executors.html",
   "pages/hardware.html",
@@ -46,10 +47,25 @@ const pages = [
   "pages/storage.html",
   "pages/store.html"
 ];
+const expectedNavigation = ["home","overview","models","store","agents","chat","executors","hardware","storage","library","software","setup"];
+const navIcons = app.match(/const NAV_ICONS = \{([\s\S]*?)\n\};/);
+const lucideIcons = app.match(/const LUCIDE_PATHS = \{([\s\S]*?)\n\};/);
+assert.ok(navIcons && lucideIcons, "local navigation and Lucide icon maps must exist");
+for (const match of navIcons[1].matchAll(/:\s*"([^"]+)"/g)) {
+  const name = match[1];
+  assert.ok(lucideIcons[1].includes(name + ":") || lucideIcons[1].includes('"' + name + '":'), "NAV_ICONS entry must resolve locally: " + name);
+}
+assert.match(app, /agents:\s*"users"/, "Agents should use the Lucide users icon");
+assert.match(app, /users:\s*'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-2 4v2"\/>/, "Lucide users path must be bundled locally");
+assert.match(app, /function setupAgentsPage\(\)/, "Agents page must have explicit initialization");
+assert.match(app, /if\(page==="agents"\)\{setupAgentsPage\(\);return;\}/, "Agents page must bypass unrelated inventory fallback states");
 let sharedAppVersion = null;
 for (const file of pages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
   assert.match(html, /id="sidebar"/, file + " must expose the shared sidebar");
+  const navigation = [...html.matchAll(/data-page-link="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(navigation, expectedNavigation, file + " must expose identical ordered navigation destinations");
+  assert.match(html, /data-page-link="agents"[^>]*title="Agentes"/, file + " must expose the Agents destination with the short label");
   const scriptMatch = html.match(/(?:\.\.\/)?assets\/app\.js\?v=([a-z0-9.-]+)/);
   assert.ok(scriptMatch, file + " must load the versioned shared application script");
   if (sharedAppVersion === null) sharedAppVersion = scriptMatch[1];
