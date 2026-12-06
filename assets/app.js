@@ -1092,7 +1092,7 @@ async function inspectGgufModel(button){
       metric("Especialistas totais / ativos",header.expert_count!==null&&header.expert_count!==undefined?formatGgufValue(header.expert_count)+" / "+formatGgufValue(header.expert_used_count):null),
       metric("Cabeças de atenção",header.attention_head_count),
       metric("Tensores no primeiro shard",header.tensor_count_in_first_shard),
-      metric("Tipo de arquivo GGUF",header.file_type_label||header.file_type),
+      metric("Tipo de arquivo GGUF",header.file_type_description||header.file_type_label||header.file_type),
       metric("Parâmetros declarados",header.parameter_count?formatGgufValue(header.parameter_count):null),
       metric("Bytes lidos no cabeçalho",bytes(header.header_bytes_read))
     ].join("");
