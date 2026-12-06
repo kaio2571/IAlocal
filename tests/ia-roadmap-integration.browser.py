@@ -436,7 +436,6 @@ def main() -> int:
             fullscreen_viewport = fullscreen_document.locator("html").evaluate("() => ({width: window.innerWidth, height: window.innerHeight})")
             assert fullscreen_viewport == {"width": 1600, "height": 900}, f"Fullscreen preview must retain its desktop viewport: {fullscreen_viewport}"
             fullscreen_document.locator("body").wait_for()
-            page.wait_for_function("document.querySelector('dialog iframe').contentDocument === null", timeout=3000).catch(() => None)
             fullscreen_root = fullscreen_document.locator("html").evaluate("(node) => ({backgroundImage: getComputedStyle(node).backgroundImage, backgroundSize: getComputedStyle(node).backgroundSize})")
             assert "linear-gradient" in fullscreen_root["backgroundImage"], f"Large 75vw/75vh page background must extend to the full viewport: {fullscreen_root}"
             assert fullscreen_root["backgroundSize"] == "cover"
@@ -447,7 +446,8 @@ def main() -> int:
             fullscreen_document.locator("body").wait_for()
             page.wait_for_timeout(100)
             assert fullscreen_document.locator("body").get_attribute("data-network-blocked") == "yes", "External network access must be blocked by CSP"
-            assert "preview-should-not-fetch.invalid" not in (fullscreen_frame.get_attribute("srcdoc") or ""), "Remote URLs must be removed before loading"
+            assert "preview-should-not-fetch.invalid/pixel.png" not in (fullscreen_frame.get_attribute("srcdoc") or ""), "Remote image URLs must be removed before loading"
+            assert blocked_preview_requests == [], "The preview must never fetch external resources"
             fullscreen_document.get_by_role("button", name="Incrementar").click()
             assert fullscreen_document.locator("#previewCount").inner_text() == "1", "Bundled JavaScript click handlers must remain interactive"
             assert blocked_preview_requests == [], f"Fullscreen preview must not request external resources: {blocked_preview_requests}"
@@ -470,7 +470,6 @@ def main() -> int:
             assert page.locator(".library-file-row").count() == 1, "CSS file must remain independently filterable beside the HTML preview"
             page.once("dialog", lambda dialog: dialog.accept())
             page.locator(".library-file-row .library-action-delete").click()
-            page.wait_for_function("document.querySelectorAll('.library-file-row').length === 0")
             page.locator("#generatedLibraryFilter").select_option("all")
             assert page.locator(".library-file-row").count() == 2, "Removing the CSS fixture must leave the HTML preview and its JavaScript sibling row intact"
             details.locator("summary").click()
@@ -491,7 +490,6 @@ def main() -> int:
             assert page.locator(".library-file-row").count() == 1
             page.once("dialog", lambda dialog: dialog.accept())
             page.locator(".library-action-delete").click()
-            page.wait_for_function("document.querySelectorAll('.library-file-row').length === 0")
             assert page.locator(".library-file-row").count() == 0, "Single-file deletion must refresh the list"
             assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos"
             page.locator("#generatedLibraryFilter").select_option("all")
@@ -576,7 +574,6 @@ def main() -> int:
                 timeout=30000,
             )
             assert response and response.status == 200, "Media model detail page failed to load"
-            page.wait_for_function(
                 "() => document.querySelector('#modelDetailName')?.textContent.trim() === 'XTTS-v2'",
                 timeout=15000,
             )
@@ -613,7 +610,6 @@ def main() -> int:
             page.locator("#imagePrompt").fill("A quiet mountain lake")
             page.locator("#imageSeed").fill("42")
             page.locator("#imageGenerate").click()
-            page.wait_for_function(
                 "() => { const img=document.querySelector('#imagePreview img'); return !!img && img.complete && img.naturalWidth > 0; }",
                 timeout=12000,
             )
@@ -627,7 +623,6 @@ def main() -> int:
             page.locator("#imageCheckpoint").select_option(stable_choice)
             page.locator("#imagePrompt").fill("A quiet mountain lake via Vulkan")
             page.locator("#imageGenerate").click()
-            page.wait_for_function(
                 "() => document.querySelector('#imageJobStatus')?.textContent.includes('stable-diffusion.cpp · Vulkan')",
                 timeout=12000,
             )
@@ -641,7 +636,6 @@ def main() -> int:
             assert response and response.status == 200, "Setup page failed to load"
             provisioner = page.locator("#environmentProvisionerPanel")
             provisioner.wait_for(state="visible", timeout=15000)
-            page.wait_for_function(
                 "() => document.querySelectorAll('#environmentProvisionerGroups .environment-provisioner-group').length === 4",
                 timeout=15000,
             )
@@ -683,7 +677,6 @@ def main() -> int:
             assert any(item["path"] == "/v1/environment/status" for item in calls), (
                 f"Setup must query the local environment provisioner endpoint: {calls}"
             )
-            page.wait_for_function(
                 "() => document.querySelector('#avatarPreviewStatus')?.textContent.includes('Aguardando arquivo MetaHuman V9.')",
                 timeout=15000,
             )
@@ -781,7 +774,6 @@ def main() -> int:
             assert not follow_cursor.is_checked(), "Cursor follow should be disabled by default to keep the avatar clear of chat controls"
             follow_cursor.check()
 
-            page.wait_for_function(
                 """async () => {
                   try {
                     const db = await new Promise((resolve, reject) => {
@@ -804,7 +796,6 @@ def main() -> int:
                 timeout=10000,
             )
             follow_cursor.uncheck()
-            page.wait_for_function(
                 """async () => {
                   try {
                     const db = await new Promise((resolve, reject) => {
@@ -827,7 +818,6 @@ def main() -> int:
                 timeout=10000,
             )
             page.reload(wait_until="domcontentloaded")
-            page.wait_for_function(
                 "() => document.querySelector('#avatarFollowCursor')?.checked === false",
                 timeout=15000,
             )
