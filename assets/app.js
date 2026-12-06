@@ -6538,7 +6538,7 @@ function setupLibrary(){
   const HTML_PREVIEW_VIEWPORT_HEIGHT=900;
   function buildHtmlPreviewDocument(source){
     const policy="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
-    const runtimeHead='<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="viewport" content="width=1600,initial-scale=1"><style>html,body{box-sizing:border-box;width:1600px!important;height:900px!important;min-width:1600px!important;min-height:900px!important;margin:0!important;overflow:hidden!important}body{pointer-events:none!important;user-select:none!important}</style>';
+    const runtimeHead='<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="viewport" content="width=1600,initial-scale=1"><style>html{position:relative!important;box-sizing:border-box!important;width:1600px!important;height:900px!important;min-width:1600px!important;min-height:900px!important;margin:0!important;overflow:hidden!important}body{position:fixed!important;inset:0!important;box-sizing:border-box!important;width:100vw!important;height:100vh!important;min-width:100vw!important;min-height:100vh!important;margin:0!important;overflow:hidden!important;pointer-events:none!important;user-select:none!important;background-attachment:fixed!important;background-position:center center!important;background-size:cover!important;background-repeat:no-repeat!important}</style>';
     const safeSource=sanitizeHtmlPreviewSource(source);
     const headMatch=/<head\b[^>]*>/i.exec(safeSource);
     if(headMatch){
