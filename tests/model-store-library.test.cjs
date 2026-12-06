@@ -323,11 +323,11 @@ assert.match(libraryRenderer,/row\.appendChild\(createHtmlFilePreview\(file,file
 assert.match(libraryRenderer,/summary\.textContent="Mostrar detalhes"/,"advanced details must use the Roadmap disclosure label");
 assert.match(libraryRenderer,/downloadChatCodeFile/,"download behavior must remain available");
 assert.match(libraryRenderer,/deleteGeneratedLibraryFile/,"single-file deletion must remain available");
-assert.match(libraryRenderer,/function generatedLibraryTombstoneId\(id\)/,"Library deletions must have stable tombstone identities");
-assert.match(libraryRenderer,/libraryTombstone:true/,"Deleted file tombstones must persist in IndexedDB");
-assert.match(libraryRenderer,/if\(preserveDeleted&&tombstoneRequest\.result\)return/,"Legacy history migration must not restore files explicitly deleted from the library");
-assert.match(libraryRenderer,/saveGeneratedFilesToLibrary\(message\.files,conversation,message\.generatedAt,\{\},\{preserveDeleted:true\}\)/,"Chat-history migration must preserve library deletion decisions");
-assert.match(libraryRenderer,/filter\(file=>!file\?\.libraryTombstone\)/,"Library listing must hide internal deletion tombstones");
+assert.match(app,/function generatedLibraryTombstoneId\(id\)/,"Library deletions must have stable tombstone identities");
+assert.match(app,/libraryTombstone:true/,"Deleted file tombstones must persist in IndexedDB");
+assert.match(app,/if\(preserveDeleted&&tombstoneRequest\.result\)return/,"Legacy history migration must not restore files explicitly deleted from the library");
+assert.match(app,/saveGeneratedFilesToLibrary\(message\.files,conversation,message\.generatedAt,\{\},\{preserveDeleted:true\}\)/,"Chat-history migration must preserve library deletion decisions");
+assert.match(app,/filter\(file=>!file\?\.libraryTombstone\)/,"Library listing must hide internal deletion tombstones");
 assert.match(libraryRenderer,/const totalLabel=files\.length===1\?"arquivo":"arquivos"/,"Filtered library counts must use singular grammar when one file is stored");
 assert.match(libraryRenderer,/clearGeneratedLibrary/,"clear-library behavior must remain available");
 assert.match(css,/\.panel\{min-width:0;padding:20px 22px;border:1px solid var\(--line\)/,"library must inherit the shared panel surface");
