@@ -163,13 +163,14 @@ function isChatArtifactEditRequest(value,messages=[]){
 function buildChatArtifactEditContext(value,messages=[],activeArtifact=null,activeSource=null){
   const previous=[...messages].reverse().find(item=>item?.role==="assistant"&&Array.isArray(item.files)&&item.files.length);
   if(!previous)return null;
-  const text=String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
-  const filenamePattern=/\b[a-z0-9_-][a-z0-9_.-]*\.(?:html?|css|js|mjs|ts|tsx|jsx|py|rs|json|md|sh|txt|svg|sql|ya?ml|toml|xml)\b/gi;
-  const mentionedNames=[...text.matchAll(filenamePattern)].map(match=>match[0].toLowerCase());
-  const knownNames=new Set(previous.files.map(file=>String(file.filename||"").toLowerCase()));
+  const normalizeReference=reference=>String(reference||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const text=normalizeReference(value);
+  const filenamePattern=/(?:^|[^\p{L}\p{N}_-])([\p{L}\p{N}_-][\p{L}\p{N}_.-]*\.(?:html?|css|js|mjs|ts|tsx|jsx|py|rs|json|md|sh|txt|svg|sql|ya?ml|toml|xml))(?![\p{L}\p{N}_-])/giu;
+  const mentionedNames=[...text.matchAll(filenamePattern)].map(match=>normalizeReference(match[1]));
+  const knownNames=new Set(previous.files.map(file=>normalizeReference(file.filename)));
   if(mentionedNames.some(name=>!knownNames.has(name)))return null;
-  const explicitTargets=previous.files.filter(file=>mentionedNames.includes(String(file.filename||"").toLowerCase()));
-  const targetNames=new Set(explicitTargets.map(file=>String(file.filename).toLowerCase()));
+  const explicitTargets=previous.files.filter(file=>mentionedNames.includes(normalizeReference(file.filename)));
+  const targetNames=new Set(explicitTargets.map(file=>normalizeReference(file.filename)));
   return previous.files.map(file=>{
     const filename=String(file.filename||"");
     const isActive=activeArtifact&&String(activeArtifact.filename||"").toLowerCase()===filename.toLowerCase()
@@ -180,7 +181,7 @@ function buildChatArtifactEditContext(value,messages=[],activeArtifact=null,acti
       filename,
       language:String(file.language||"text"),
       content,
-      editable:explicitTargets.length?targetNames.has(filename.toLowerCase()):true,
+      editable:explicitTargets.length?targetNames.has(normalizeReference(filename)):true,
       generated_at:Number(previous.generatedAt)||null
     };
   });
@@ -3978,6 +3979,11 @@ function setupChat(){
           activity:[...cognitiveEvents,{label:"Geração concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)
         };
         state.messages.push(assistant);
+        if(artifactEditRequested&&selectedRuntimeArtifact){
+          const activeRevision=files.find(file=>file.edit?.mode==="surgical"
+            &&file.filename.toLowerCase()===String(selectedRuntimeArtifact.filename||"").toLowerCase());
+          if(activeRevision)setRuntimeArtifact(activeRevision,files);
+        }
         try{
           const libraryFiles=artifactEditRequested?files.filter(file=>file.edit?.mode==="surgical"):files;
           await saveGeneratedFilesToLibrary(libraryFiles,activeConversation,assistant.generatedAt,

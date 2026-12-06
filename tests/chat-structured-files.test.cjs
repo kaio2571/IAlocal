@@ -97,6 +97,12 @@ const staleEditorContext = classifierApi.buildChatArtifactEditContext(
   "must not reuse stale editor data"
 );
 assert.equal(staleEditorContext[0].content, "<h1>Old</h1>");
+const accentedHistory = [{
+  role:"assistant",
+  files:[{filename:"ação.html",language:"html",content:"<html></html>"}]
+}];
+const accentedTarget = classifierApi.buildChatArtifactEditContext("edite ação.html",accentedHistory);
+assert.equal(accentedTarget[0].editable,true);
 assert.equal(classifier("adicione um menu nela", previousHtmlArtifact), true);
 assert.equal(classifier("coloque uma tela de regras nesse jogo", previousHtmlArtifact), true);
 assert.equal(classifier("mude a cor do botão no arquivo anterior", previousHtmlArtifact), true);
@@ -136,6 +142,7 @@ assert.ok(appSource.includes('edit_mode!=="surgical"'));
 assert.ok(appSource.includes("result.file_edits"));
 assert.ok(appSource.includes('kicker.textContent=file.edit?.mode==="surgical"?"ARQUIVO ATUALIZADO":"ARQUIVO GERADO"'));
 assert.ok(appSource.includes("window.crypto?.subtle"));
+assert.ok(appSource.includes("if(activeRevision)setRuntimeArtifact(activeRevision,files)"));
 assert.ok(appSource.includes('artifact_patch_anchor_ambiguous'));
 assert.ok(appSource.includes('artifact_patch_validation_failed'));
 assert.ok(appSource.includes("renderGeneratedFiles(bubble,item.files"));
