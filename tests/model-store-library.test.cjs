@@ -291,8 +291,9 @@ assert.match(libraryRenderer,/HTML_PREVIEW_MAX_BYTES=256\*1024/,"HTML preview mu
 assert.match(libraryRenderer,/HTML_PREVIEW_ASSET_MAX_BYTES=256\*1024/,"Bundled local assets must have a separate byte budget");
 assert.match(libraryRenderer,/function buildPreviewAssetMap\(file,libraryFiles\)/,"Local assets must be scoped to the source conversation");
 assert.match(libraryRenderer,/function inlineLocalPreviewAssets\(source,assets\)/,"Sibling CSS and JavaScript must be embedded without network requests");
-assert.match(libraryRenderer,/function preparePreviewScript\(code,attributes\)/,"Bundled JavaScript must preserve defer/async startup semantics");
-assert.match(libraryRenderer,/document\.addEventListener\('DOMContentLoaded',run,\{once:true\}\)/,"Deferred bundled scripts must run after the DOM is ready");
+assert.match(libraryRenderer,/const deferredScripts=\[\]/,"Deferred local scripts must be staged separately");
+assert.match(libraryRenderer,/deferredScripts\.push\(scriptTag\)/,"Deferred local scripts must remain at global scope");
+assert.match(libraryRenderer,/prepared\.slice\(0,bodyClose\)\+deferredScripts\.join\(\)\+prepared\.slice\(bodyClose\)/,"Deferred local scripts must be appended after the page DOM is parsed");
 assert.match(libraryRenderer,/function previewBackgroundCoverBootstrap\(\)/,"Fullscreen preview must extend large nested backgrounds to the root viewport");
 assert.match(libraryRenderer,/root\.style\.setProperty\('background-size','cover','important'\)/,"Detected page background must cover the complete viewport");
 assert.match(libraryRenderer,/script-src 'unsafe-inline'/,"Fullscreen preview must execute inline and bundled scripts");
