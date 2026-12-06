@@ -969,10 +969,10 @@ class HttpSecurityTests(unittest.TestCase):
                 "shard_count": 4, "header": {"architecture": "qwen3next", "context_length": 262144},
                 "inspection": {"weights_loaded": False, "tensor_payloads_read": False},
             }
-            with mock.patch.object(agent, "_other_model_files", return_value=[record]), \\
-                 mock.patch.object(agent, "_other_model_roots", return_value=[root]), \\
-                 mock.patch.object(agent.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspected) as inspect, \\
-                 mock.patch.object(agent, "_memory_info", return_value={"total_bytes": 16 * 1024 ** 3, "available_bytes": 8 * 1024 ** 3}), \\
+            with mock.patch.object(agent, "_other_model_files", return_value=[record]), \
+                 mock.patch.object(agent, "_other_model_roots", return_value=[root]), \
+                 mock.patch.object(agent.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspected) as inspect, \
+                 mock.patch.object(agent, "_memory_info", return_value={"total_bytes": 16 * 1024 ** 3, "available_bytes": 8 * 1024 ** 3}), \
                  mock.patch.object(agent, "_gpu_info", return_value=[{"name": "Test GPU", "vram_bytes": 8 * 1024 ** 3}]):
                 status, _, body = self.request("POST", "/v1/models/gguf/inspect", headers,
                                                {"relative_path": relative_path})
