@@ -2263,7 +2263,6 @@ body[data-page="library"] .page-description{max-width:760px}
 .library-control select{width:100%;min-height:35px;padding:0 28px 0 9px;border:1px solid #383838;border-radius:4px;background:#111;color:#eee;font:inherit;font-size:.68rem}
 .library-file-list{display:grid;gap:0}
 .library-file-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 16px;min-width:0;padding:13px 0;border-bottom:1px solid var(--line-soft)}
-.library-file-row:first-child{border-top:1px solid var(--line-soft)}
 .library-file-main{display:flex;align-items:flex-start;gap:11px;min-width:0}
 .library-file-kind{display:grid;place-items:center;flex:0 0 39px;width:39px;height:39px;border:1px solid #383838;border-radius:4px;background:#0c0c0c;color:#c7c7c7;font:650 .56rem ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.02em}
 .library-file-info{display:grid;gap:4px;min-width:0;padding-top:1px}
