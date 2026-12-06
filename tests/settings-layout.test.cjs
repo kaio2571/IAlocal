@@ -130,7 +130,7 @@ assert.match(app, /downloadId:"chroma1-hd"/,
   "Chroma1-HD must be present in the image model catalog");
 assert.match(app, /Chroma FP8 \+ T5 FP8 \+ VAE/,
   "the Chroma card must describe the complete model bundle");
-assert.match(store, /12 modelos para geração visual/);
-assert.match(store, /12 opções/);
+assert.match(store, /13 modelos para geração visual/);
+assert.match(store, /13 opções/);
 
 console.log("Friendly settings layout tests passed.");
