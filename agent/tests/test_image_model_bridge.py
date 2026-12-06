@@ -57,6 +57,7 @@ class ImageModelBridgeTests(unittest.TestCase):
         self.assertEqual(link.resolve(), checkpoint.resolve())
         sd_cpp_link = self.downloads / "checkpoints" / "stable-diffusion-1-5.safetensors"
         self.assertTrue(sd_cpp_link.is_symlink())
+        self.assertFalse(sd_cpp_link.readlink().is_absolute())
         self.assertEqual(sd_cpp_link.resolve(), checkpoint.resolve())
         self.assertTrue(image_model_bridge._inside(sd_cpp_link.resolve(), self.downloads))
         listed = bridge.list_models()["models"][0]
