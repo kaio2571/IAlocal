@@ -38,6 +38,40 @@ SCALAR_TYPES: dict[int, tuple[str, int]] = {
 }
 STRING_TYPE = 8
 ARRAY_TYPE = 9
+FILE_TYPE_LABELS = {
+    0: "MOSTLY_F32",
+    1: "MOSTLY_F16",
+    2: "MOSTLY_Q4_0",
+    3: "MOSTLY_Q4_1",
+    4: "MOSTLY_Q4_1_SOME_F16",
+    7: "MOSTLY_Q8_0",
+    8: "MOSTLY_Q5_0",
+    9: "MOSTLY_Q5_1",
+    10: "MOSTLY_Q2_K",
+    11: "MOSTLY_Q3_K_S",
+    12: "MOSTLY_Q3_K_M",
+    13: "MOSTLY_Q3_K_L",
+    14: "MOSTLY_Q4_K_S",
+    15: "MOSTLY_Q4_K_M",
+    16: "MOSTLY_Q5_K_S",
+    17: "MOSTLY_Q5_K_M",
+    18: "MOSTLY_Q6_K",
+    19: "MOSTLY_IQ2_XXS",
+    20: "MOSTLY_IQ2_XS",
+    21: "MOSTLY_IQ3_XXS",
+    22: "MOSTLY_IQ1_S",
+    23: "MOSTLY_IQ4_NL",
+    24: "MOSTLY_IQ3_S",
+    25: "MOSTLY_IQ2_S",
+    26: "MOSTLY_IQ4_XS",
+    27: "MOSTLY_IQ1_M",
+    28: "MOSTLY_BF16",
+    29: "MOSTLY_MXFP4",
+    30: "MOSTLY_NVFP4",
+    31: "MOSTLY_Q1_0",
+    32: "MOSTLY_Q2_0",
+    33: "MOSTLY_F8_E4M3",
+}
 
 CAPTURE_EXACT = {
     "general.architecture",
@@ -214,6 +248,7 @@ def read_gguf_header(path: str | Path) -> dict[str, Any]:
         "architecture": architecture,
         "name": metadata.get("general.name") if isinstance(metadata.get("general.name"), str) else "",
         "file_type": metadata.get("general.file_type"),
+        "file_type_label": FILE_TYPE_LABELS.get(metadata.get("general.file_type"), "UNKNOWN_OR_UNDECLARED"),
         "quantization_version": metadata.get("general.quantization_version"),
         "parameter_count": metadata.get("general.parameter_count"),
         "context_length": number(".context_length"),
