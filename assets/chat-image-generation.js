@@ -49,11 +49,15 @@
     if (/^(?:como|por que|porque|o que|qual|quais|voce sabe como)\b/.test(text)) return false;
     if (/^(?:voce\s+)?(?:consegue|pode|e possivel|da para|sabe)\b/.test(text)) return false;
     if (/\b(?:mude de assunto|troque de assunto|deixe para depois|coloque na fila)\b/.test(text)) return false;
-    const editAction = /\b(?:adicione|adicionar|acrescente|acrescentar|coloque|colocar|insira|inserir|inclua|incluir|remova|remover|retire|retirar|tire|tirar|troque|trocar|substitua|substituir|mude|mudar|altere|alterar|modifique|modificar|transforme|transformar|edite|editar|ajuste|ajustar|melhore|melhorar|deixe|deixar|aumente|aumentar|diminua|diminuir|reduza|reduzir|amplie|ampliar|recorte|recortar|gire|girar|clareie|clarear|escureca|escurecer|remove|add|change|replace|edit|make|put|place)\b/;
+    if (/\b(?:site|pagina|codigo|programa|jogo|aplicativo|app|arquivo|script|documento|planilha|interface|componente|botao)\b/.test(text)
+        && /\b(?:no site|na pagina|no codigo|no programa|no jogo|no aplicativo|no app|no arquivo|no script|na interface|no componente)\b/.test(text)) {
+      return false;
+    }
+    const editAction = /\b(?:adicione|adiciona|adicionar|acrescente|acrescentar|coloque|coloca|colocar|insira|inserir|inclua|incluir|remova|remover|retire|retirar|tire|tirar|troque|trocar|substitua|substituir|mude|mudar|altere|alterar|modifique|modificar|transforme|transformar|edite|editar|ajuste|ajustar|melhore|melhorar|deixe|deixar|aumente|aumentar|diminua|diminuir|reduza|reduzir|amplie|ampliar|recorte|recortar|gire|girar|clareie|clarear|escureca|escurecer|remove|add|change|replace|edit|make|put|place)\b/;
     if (!editAction.test(text)) return false;
-    const editTarget = /\b(?:pessoas?|homens?|mulheres?|criancas?|bebes?|animais?|cachorros?|caes|gatos?|passaros?|arvores?|flores?|carros?|objetos?|roupas?|acessorios?|praia|mar|oceano|ceu|nuvens?|montanhas?|florestas?|cidades?|casas?|predios?|cores?|luz|iluminacao|fundo|cenario|composicao|imagem|foto|rosto|cabelo|roupa|sombras?|contraste|resolucao|nitidez|realismo|estilo|elementos?)\b/;
-    const qualityTarget = /\b(?:mais|menos|melhor|pior|realista|realismo|claro|clara|escuro|escura|vivo|vibrante|minimalista|detalhado|detalhada|nitido|nitida|suave|brilhante)\b/;
-    return editTarget.test(text) || qualityTarget.test(text) || text.split(" ").length >= 4;
+    const editTarget = /\b(?:pessoas?|homens?|mulheres?|criancas?|bebes?|animais?|cachorros?|caes|gatos?|passaros?|arvores?|flores?|carros?|objetos?|roupas?|acessorios?|praia|mar|oceano|ceu|nuvens?|montanhas?|florestas?|cidades?|casas?|predios?|cores?|luz|iluminacao|fundo|cenario|composicao|imagem|foto|rosto|cabelo|roupa|sombras?|contraste|resolucao|nitidez|realismo|estilo|elementos?|sorriso|sorrindo|sentado|sentada|andando|correndo|olhando|segurando|enquadramento|perspectiva|horizonte|areia|agua|ondas?)\b/;
+    const qualityTarget = /\b(?:mais|menos|melhor|pior|realista|realismo|claro|clara|escuro|escura|vivo|vibrante|minimalista|detalhado|detalhada|nitido|nitida|suave|brilhante|feliz|triste|sorridente)\b/;
+    return editTarget.test(text) || qualityTarget.test(text);
   }
 
   function isGenerationRequest(value, messages = []) {
@@ -64,6 +68,9 @@
     // Questions about capability or instructions stay in the conversational model.
     if (/^(?:como|por que|porque|o que|qual|quais|voce sabe como)\b/.test(text)) return false;
     if (/^(?:voce\s+)?(?:consegue|pode|e possivel|da para|sabe)\s+(?:me\s+)?(?:gerar|criar|fazer|produzir|desenhar|renderizar)\b/.test(text)) return false;
+
+    // Keep software/artifact creation out of the visual executor even when the request mentions photos or graphics.
+    if (/\b(?:crie|criar|desenvolva|desenvolver|construa|construir|implemente|implementar|monte|montar|faca|fazer)\s+(?:um|uma|o|a)?\s*(?:site|pagina|programa|jogo|aplicativo|app|codigo|script|arquivo|documento|planilha|ferramenta|interface)\b/.test(text)) return false;
 
     const action = /\b(?:crie|criar|gere|gerar|gera|faca|fazer|faz|desenhe|desenhar|ilustre|ilustrar|produza|produzir|renderize|renderizar|create|generate|draw|illustrate|render)\b/;
     const visualTarget = /\b(?:imagem|imagens|figura|figuras|ilustracao|ilustracoes|foto|fotos|fotografia|arte|artes|desenho|desenhos|wallpaper|papel de parede|poster|posters|image|images|picture|pictures|photo|photos|illustration|illustrations|artwork|drawing)\b/;
