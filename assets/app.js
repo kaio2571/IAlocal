@@ -1094,7 +1094,7 @@ async function scanComputer(options={}){
     ?options.redirectToOverview===true:!automatic;
   if(inventoryScanPromise)return inventoryScanPromise;
   const button=$(page==="models"?"modelsRefreshButton":"scanButton"),clear=$("clearButton");
-  if(button)button.disabled=true;
+  if(button){button.disabled=true;if(page==="models")button.textContent="Atualizando…";}
   if(clear)clear.hidden=true;
   if(page==="home")setScanMessage(automatic?"Examinando o computador automaticamente…":"Examinando o computador…");
   else if(INVENTORY_PAGES.has(page))showInventoryScanning();
