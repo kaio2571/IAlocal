@@ -443,6 +443,7 @@ class StableDiffusionCppRuntimeManager:
         for path in (
             self.ai_root, self.ai_root / "Models", self.shared_model_root,
             self.private_model_root, self.downloads_model_root,
+            self.downloads_model_root / "checkpoints",
             self.output_dir, self.output_dir / "engine-output"
         ):
             _reject_symlink_components(path, "sd_cpp_runtime_path_unsafe")
