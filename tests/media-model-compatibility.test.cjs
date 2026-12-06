@@ -47,7 +47,7 @@ assert.match(store, /app\.js\?v=ialocal-prompt-model-catalog-0\.4\.0/);
 assert.match(modelDetailPage, /app\.js\?v=ialocal-prompt-model-catalog-0\.4\.0/);
 assert.match(store, /app\.css\?v=store-unified-cards-0\.2\.0/);
 assert.match(modelDetailPage, /app\.css\?v=store-unified-cards-0\.2\.0/);
-assert.match(store, /12 opções/);
+assert.match(store, /13 opções/);
 assert.match(store, /media-model-compatibility\.js/);
 assert.match(agent, /\/v1\/models\/media\/download/);
 assert.match(agent, /\/v1\/models\/media\/cancel/);
