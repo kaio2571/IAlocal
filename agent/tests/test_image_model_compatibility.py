@@ -157,7 +157,7 @@ class SafeCheckpointInspectionTests(unittest.TestCase):
             "root": self.root_id, "relative_path": "checkpoints/sd15.safetensors",
             "name": "sd15.safetensors", "category": "checkpoints",
         }
-        self.assertFalse(compatibility.inspect_model_file(record, [self.root]))
+        self.assertFalse(compatibility.inspect_model_file(record, [self.root])["supported"])
 
 
 if __name__ == "__main__":
