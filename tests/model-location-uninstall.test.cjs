@@ -41,6 +41,7 @@ assert.match(app, /data-remove-location=/);
 assert.match(app, /location\?\{location\}/, "the selected location must be sent to the Agent");
 assert.match(app, /configurações e outros arquivos serão preservados/);
 assert.match(agent, /def uninstall_model_file_location\(/);
+assert.match(agent, /import gguf_inspector/, "Agent must include the bounded local GGUF metadata reader");\nassert.match(agent, /"\/v1\/models\/gguf\/inspect"/, "GGUF metadata inspection must use an explicit local Agent route");\nassert.match(agent, /MAX_HEADER_BYTES = 64 \* 1024 \* 1024/, "GGUF inspection must enforce a bounded header read");\nassert.match(app, /const GGUF_INSPECT_URL = "http:\/\/127\.0\.0\.1:47653\/v1\/models\/gguf\/inspect"/, "GGUF inspection must remain on the loopback Agent");\nassert.match(app, /data-inspect-gguf=/, "Grouped GGUF models must expose a metadata inspection action");\nassert.match(app, /function inspectGgufModel\(button\)/, "Models UI must render the read-only GGUF report");\nassert.match(app, /Payloads dos tensores: não lidos · Pesos carregados: não · Checksums: não calculados/, "The report must disclose the exact scope of read-only inspection");
 assert.match(agent, /Path\("\/mnt\/AILocal\/AI\/Models"\)/, "canonical IAlocal model store must be scanned");
 assert.match(agent, /max_model_files_per_root = 2500/, "model-file scan budget must be independent for each root");
 assert.match(agent, /path\.suffix\.lower\(\) not in MODEL_EXTENSIONS/, "non-model files must not consume model scan budget");
