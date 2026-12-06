@@ -15,8 +15,10 @@ class EnvironmentManifestTests(unittest.TestCase):
     def test_checked_in_manifest_is_valid_and_covers_agent_runtime_imports(self):
         manifest = provisioner.load_manifest()
         agent_source = (Path(__file__).resolve().parents[1] / "ialocal_agent.py").read_text(encoding="utf-8")
-        import re
-        match = re.search(r'^VERSION\\s*=\\s*"([^"]+)"\\s*
+        version_line = next((line for line in agent_source.splitlines() if line.startswith("VERSION = ")), "")
+        self.assertTrue(version_line)
+        self.assertEqual(manifest["agent_version"], version_line.split('"')[1])
+        self.assertEqual(manifest["manifest_version"], "1.0.8")
         self.assertIn("environment_provisioner.py", manifest["agent_python_modules"])
         self.assertIn("image_model_compatibility.py", manifest["agent_python_modules"])
         self.assertIn("artifact_editing.py", manifest["agent_python_modules"])
