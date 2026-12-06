@@ -4814,7 +4814,7 @@ function setupSetupPage(){
   }
   async function checkUpdates(){
     if(!updateCheck||!updateApply)return;
-    updateCheck.disabled=true;updateApply.disabled=true;setUpdateState("Consultando","Consultando o commit mais recente da branch main…");
+    updateCheck.disabled=true;updateApply.disabled=true;setUpdateState("Consultando","Consultando a versão mais recente do IAlocal Agent…");
     try{
       const response=await fetch(UPDATE_CHECK_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
@@ -4830,10 +4830,10 @@ function setupSetupPage(){
         setUpdateState("Atualizando automaticamente",automaticLabel+" Commit "+String(lastUpdate.commit||updateCommit).slice(0,12)+" em processamento.","ok");
         updateApply.disabled=true;
       }else if(data.update_available){
-        setUpdateState("Atualização disponível",automaticLabel+" Commit instalado: "+(data.installed_commit||"não registrado")+". Nova revisão: "+updateCommit.slice(0,12)+".", "warn");
+        setUpdateState("Atualização disponível",automaticLabel+" Versão instalada: "+String(data.installed_version||data.current_version||"desconhecida")+". Nova versão do Agent: "+String(data.latest_agent_version||"disponível")+".", "warn");
         updateApply.disabled=!/^[0-9a-f]{40}$/.test(updateCommit);
       }else{
-        setUpdateState("Atualizado",automaticLabel+" O Agent já está no commit "+updateCommit.slice(0,12)+".","ok");
+        setUpdateState("Atualizado",automaticLabel+" Versão "+String(data.installed_version||data.current_version||"do Agent")+" instalada. Mudanças apenas no site não reinstalam o Agent.","ok");
       }
     }catch(error){
       updateCommit="";
