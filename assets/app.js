@@ -1425,7 +1425,7 @@ async function listGeneratedLibraryFiles(){
     const tx=db.transaction(GENERATED_LIBRARY_STORE,"readonly");
     return await new Promise((resolve,reject)=>{
       const request=tx.objectStore(GENERATED_LIBRARY_STORE).getAll();
-      request.onsuccess()=>resolve((request.result||[]).filter(file=>!file?.libraryTombstone).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)));
+      request.onsuccess=()=>resolve((request.result||[]).filter(file=>!file?.libraryTombstone).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)));
       request.onerror=()=>reject(request.error);
     });
   }finally{db.close();}
