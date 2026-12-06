@@ -571,10 +571,13 @@ function setPageNotice(message){const node=$("pageNotice");if(node)node.textCont
 function setupAgentsPage(){
   const notice = $("agentsNotice");
   if (!notice) return;
-  notice.className = "page-status";
+  notice.className = "page-status agents-notice";
   notice.setAttribute("role", "status");
   notice.setAttribute("aria-live", "polite");
-  notice.textContent = "Painel informativo: a criação, edição e execução de agentes ainda não estão habilitadas nesta versão.";
+  const message = $("agentsNoticeText");
+  const text = "Painel informativo: a criação, edição e execução de agentes ainda não estão habilitadas nesta versão.";
+  if (message) message.textContent = text;
+  else notice.textContent = text;
 }
 function setNavActive(){
   document.querySelectorAll("[data-page-link]").forEach(link=>{
