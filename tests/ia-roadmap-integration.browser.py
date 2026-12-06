@@ -300,6 +300,11 @@ def main() -> int:
             assert page.locator("h1#pageHeading").inner_text() == "Agentes especializados"
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
             assert page.get_by_text("A criação, edição, execução e sincronização de perfis ainda não estão habilitadas", exact=False).count() == 1
+            assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
+            assert page.locator(".agents-architecture-grid .agents-building-block").count() == 4, "Agents architecture must show four building blocks"
+            assert page.locator(".agents-specialization-grid .agents-specialization-card").count() == 4, "Agents page must show four planned specializations"
+            assert page.locator(".agents-planned-tag").count() == 4, "Planned specializations must not appear as active agents"
+            assert page.locator("#agentsRegistryPath").inner_text() == "Agents/Registry/"
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 
