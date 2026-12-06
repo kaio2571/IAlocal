@@ -332,7 +332,7 @@ def main() -> int:
                   id: "ci-library-layout",
                   filename: "roadmap-check.html",
                   language: "html",
-                  content: '<!doctype html><html><head><style>body{font-family:Arial;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(135deg,#667eea 0%,#764ba2 100%)}.preview-card{width:320px;height:280px;background:#fff}h1{color:#111}.remote{background-image:url("https://preview-should-not-fetch.invalid/background.png")}</style></head><body><main class="preview-card"><h1>Prévia HTML isolada</h1></main><div class="remote"></div><script>document.body.dataset.previewScriptExecuted="yes"</script><img src="https://preview-should-not-fetch.invalid/pixel.png"></body></html>',
+                  content: '<!doctype html><html><head><link rel="stylesheet" href="./theme.css"></head><body><main class="preview-surface"><section class="preview-card"><h1 id="previewHeading">Prévia HTML isolada</h1><button id="previewAction" type="button">Incrementar</button><output id="previewCount">0</output></section></main><script>document.body.dataset.inlinePreviewScript="yes";try{parent.document.body.dataset.previewParentAccessible="yes"}catch(error){document.body.dataset.parentAccessBlocked="yes"}fetch("https://preview-should-not-fetch.invalid/ping").catch(()=>{document.body.dataset.networkBlocked="yes"})</script><script src="./preview-app.js" defer></script><img src="https://preview-should-not-fetch.invalid/pixel.png"></body></html>',
                   conversationId: "ci-conversation",
                   conversationTitle: "Validação visual da Biblioteca",
                   model: "qwen3:4b",
@@ -342,11 +342,21 @@ def main() -> int:
                   id: "ci-library-divider",
                   filename: "theme.css",
                   language: "css",
-                  content: "body { color: #222; }",
+                  content: ".preview-surface { width: 75vw; height: 75vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg,#667eea 0%,#764ba2 100%); } .preview-card { width: 320px; min-height: 280px; display: grid; place-content: center; gap: 12px; padding: 22px; border-radius: 12px; background: #fff; color: #171717; } .remote { background-image: url('https://preview-should-not-fetch.invalid/background.png'); }",
                   conversationId: "ci-conversation",
                   conversationTitle: "Validação visual da Biblioteca",
                   model: "qwen3:4b",
                   createdAt: 1796587073000
+                });
+                tx.objectStore("files").put({
+                  id: "ci-library-preview-js",
+                  filename: "preview-app.js",
+                  language: "javascript",
+                  content: 'document.body.dataset.siblingScript="yes"; const action=document.getElementById("previewAction"); const output=document.getElementById("previewCount"); let count=0; action?.addEventListener("click",()=>{count+=1;output.textContent=String(count);});',
+                  conversationId: "ci-conversation",
+                  conversationTitle: "Validação visual da Biblioteca",
+                  model: "qwen3:4b",
+                  createdAt: 1796587072000
                 });
                 tx.oncomplete = resolve;
                 tx.onerror = () => reject(tx.error);
@@ -356,8 +366,8 @@ def main() -> int:
             page.reload(wait_until="networkidle", timeout=30000)
             library_row = page.locator(".library-file-row").filter(has_text="roadmap-check.html")
             library_row.wait_for(state="visible", timeout=10000)
-            assert page.locator(".library-file-row").count() == 2, "Library must render both seeded files as independent list rows"
-            assert page.locator("#generatedLibraryCount").inner_text() == "2 arquivos"
+            assert page.locator(".library-file-row").count() == 3, "Library must render HTML, CSS and JavaScript assets as independent rows"
+            assert page.locator("#generatedLibraryCount").inner_text() == "3 arquivos"
             assert page.locator("#generatedLibraryBytes").inner_text().endswith("no acervo")
             desktop_columns = page.locator("#generatedLibraryList").evaluate("(element) => getComputedStyle(element).gridTemplateColumns.trim().split(/\\s+/).length")
             assert desktop_columns == 2, "Wide library layouts must render two file columns"
@@ -398,9 +408,11 @@ def main() -> int:
             assert root_metrics["position"] == "fixed" and root_metrics["x"] == 0 and root_metrics["y"] == 0, f"HTML root body must be pinned to the preview viewport: {root_metrics}"
             assert root_metrics["width"] == 1600 and root_metrics["height"] == 900, f"HTML body must cover 100% of the desktop viewport: {root_metrics}"
             assert root_metrics["backgroundSize"] == "cover" and root_metrics["backgroundAttachment"] == "fixed", f"Body background must cover the whole preview viewport: {root_metrics}"
-            assert "linear-gradient" in root_metrics["backgroundImage"], "The uploaded game-style background must remain visible"
-            assert preview_document.locator("body").get_attribute("data-preview-script-executed") is None, "HTML preview scripts must not execute"
-            assert preview_document.locator("script").count() == 0, "Active script elements must be removed from the preview source"
+            static_surface = preview_document.locator(".preview-surface").evaluate("(node) => { const rect=node.getBoundingClientRect(); return {width:rect.width,height:rect.height,background:getComputedStyle(node).backgroundImage}; }")
+            assert static_surface["width"] == 1200 and static_surface["height"] == 675, f"Static thumbnail must preserve original 75vw/75vh layout: {static_surface}"
+            assert "linear-gradient" in static_surface["background"]
+            assert preview_document.locator("body").get_attribute("data-inline-preview-script") is None, "Static thumbnails must not execute inline JavaScript"
+            assert preview_document.locator("script").count() == 0, "Static thumbnails must not include executable scripts"
             assert preview_document.locator("img").get_attribute("src") is None, "External image URLs must be stripped"
             assert blocked_preview_requests == [], f"HTML preview must not request external resources: {blocked_preview_requests}"
             preview.focus()
@@ -416,7 +428,8 @@ def main() -> int:
             assert close_box["x"] + close_box["width"] >= fullscreen_box["x"] + fullscreen_box["width"] - 90, "Close control must stay in the upper-right corner"
             assert close_box["y"] <= fullscreen_box["y"] + 70, "Close control must remain at the top of the fullscreen view"
             fullscreen_frame = fullscreen.locator("iframe.library-preview-dialog-frame")
-            assert fullscreen_frame.get_attribute("sandbox") == "", "Fullscreen frame must keep the empty sandbox"
+            assert fullscreen_frame.get_attribute("sandbox") == "allow-scripts", "Fullscreen preview must allow scripts inside the opaque sandbox"
+            assert "allow-same-origin" not in fullscreen_frame.get_attribute("sandbox"), "Interactive preview must never share the IAlocal origin"
             assert fullscreen_frame.get_attribute("referrerpolicy") == "no-referrer"
             assert fullscreen_frame.get_attribute("width") == "1600" and fullscreen_frame.get_attribute("height") == "900"
             fullscreen_frame_box = fullscreen_frame.bounding_box()
@@ -425,8 +438,34 @@ def main() -> int:
             fullscreen_document.get_by_role("heading", name="Prévia HTML isolada").wait_for(state="visible", timeout=10000)
             fullscreen_viewport = fullscreen_document.locator("html").evaluate("() => ({width: window.innerWidth, height: window.innerHeight})")
             assert fullscreen_viewport == {"width": 1600, "height": 900}, f"Fullscreen preview must retain its desktop viewport: {fullscreen_viewport}"
+            fullscreen_document.locator("body").wait_for()
+            fullscreen_root = fullscreen_document.locator("html").evaluate("(node) => ({backgroundImage: getComputedStyle(node).backgroundImage, backgroundSize: getComputedStyle(node).backgroundSize})")
+            assert "linear-gradient" in fullscreen_root["backgroundImage"], f"Large 75vw/75vh page background must extend to the full viewport: {fullscreen_root}"
+            assert fullscreen_root["backgroundSize"] == "cover"
+            fullscreen_surface = fullscreen_document.locator(".preview-surface").evaluate("(node) => { const rect=node.getBoundingClientRect(); const style=getComputedStyle(node); return {x:rect.x,y:rect.y,width:rect.width,height:rect.height,position:style.position,backgroundSize:style.backgroundSize}; }")
+            assert fullscreen_surface == {"x":0,"y":0,"width":1600,"height":900,"position":"fixed","backgroundSize":"cover"}, f"Fullscreen page surface must cover 100vw × 100vh without stretching its card: {fullscreen_surface}"
+            preview_card = fullscreen_document.locator(".preview-card").bounding_box()
+            assert 300 <= preview_card["width"] <= 400 and 260 <= preview_card["height"] <= 340, f"Inner page content must retain its designed dimensions: {preview_card}"
+            assert fullscreen_document.locator("body").get_attribute("data-inline-preview-script") == "yes", "Inline JavaScript must execute in the fullscreen preview"
             fullscreen_srcdoc = fullscreen_frame.get_attribute("srcdoc") or ""
-            assert "preview-should-not-fetch.invalid" not in fullscreen_srcdoc, "Fullscreen view must reuse the sanitized HTML source"
+            assert 'document.body.dataset.siblingScript="yes"' in fullscreen_srcdoc, f"Same-conversation JavaScript must be bundled into the fullscreen srcdoc: {fullscreen_srcdoc[-1200:]}"
+            sibling_script_state = fullscreen_document.locator("body").get_attribute("data-sibling-script")
+            assert sibling_script_state == "yes", (
+                f"A sibling .js file from the same conversation must execute: state={sibling_script_state}, "
+                f"browser_errors={errors[-8:]}, bundle_error={fullscreen_document.locator('body').get_attribute('data-preview-bundle-error')}, "
+                f"bundle_source={fullscreen_document.locator('body').get_attribute('data-preview-bundle-source')!r}, "
+                f"activated_source={fullscreen_document.locator('body').get_attribute('data-preview-bundle-source')!r}, "
+                f"srcdoc_tail={(fullscreen_frame.get_attribute('srcdoc') or '')[-1800:]}"
+            )
+            assert fullscreen_document.locator("body").get_attribute("data-parent-accessible") is None
+            assert fullscreen_document.locator("body").get_attribute("data-parent-access-blocked") == "yes", "Opaque-origin sandbox must prevent access to the IAlocal document"
+            fullscreen_document.locator("body").wait_for()
+            page.wait_for_timeout(100)
+            assert fullscreen_document.locator("body").get_attribute("data-network-blocked") == "yes", "External network access must be blocked by CSP"
+            assert "preview-should-not-fetch.invalid/pixel.png" not in (fullscreen_frame.get_attribute("srcdoc") or ""), "Remote image URLs must be removed before loading"
+            assert blocked_preview_requests == [], "The preview must never fetch external resources"
+            fullscreen_document.get_by_role("button", name="Incrementar").click()
+            assert fullscreen_document.locator("#previewCount").inner_text() == "1", "Bundled JavaScript click handlers must remain interactive"
             assert blocked_preview_requests == [], f"Fullscreen preview must not request external resources: {blocked_preview_requests}"
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-preview-fullscreen.png"), full_page=True, animations="disabled")
             page.keyboard.press("Escape")
@@ -447,9 +486,9 @@ def main() -> int:
             assert page.locator(".library-file-row").count() == 1, "CSS file must remain independently filterable beside the HTML preview"
             page.once("dialog", lambda dialog: dialog.accept())
             page.locator(".library-file-row .library-action-delete").click()
-            page.wait_for_function("document.querySelectorAll('.library-file-row').length === 0")
+            page.wait_for_function("document.querySelectorAll('.library-file-row').length === 0", timeout=5000)
             page.locator("#generatedLibraryFilter").select_option("all")
-            assert page.locator(".library-file-row").count() == 1, "Removing the CSS fixture must leave the HTML preview row intact"
+            assert page.locator(".library-file-row").count() == 2, "Removing the CSS fixture must leave the HTML preview and its JavaScript sibling row intact"
             details.locator("summary").click()
             assert page.get_by_text("Validação visual da Biblioteca").is_visible()
             assert "Prévia HTML isolada" in page.locator(".library-file-content").inner_text(), "Full HTML source must remain available in Mostrar detalhes"
@@ -468,7 +507,6 @@ def main() -> int:
             assert page.locator(".library-file-row").count() == 1
             page.once("dialog", lambda dialog: dialog.accept())
             page.locator(".library-action-delete").click()
-            page.wait_for_function("document.querySelectorAll('.library-file-row').length === 0")
             assert page.locator(".library-file-row").count() == 0, "Single-file deletion must refresh the list"
             assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos"
             page.locator("#generatedLibraryFilter").select_option("all")
