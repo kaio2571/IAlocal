@@ -11,7 +11,12 @@ CONFIG_BASE="$(printenv XDG_CONFIG_HOME 2>/dev/null || true)"
 [[ -n "$CONFIG_BASE" ]] || CONFIG_BASE="$HOME/.config"
 APP_DIR=""
 SERVICE_DIR="$CONFIG_BASE/systemd/user"
+if [[ -n "${IALOCAL_SYSTEMD_USER_DIR:-}" ]]; then
+  SERVICE_DIR="$IALOCAL_SYSTEMD_USER_DIR"
+fi
 AGENT_SERVICE="$SERVICE_DIR/ialocal-agent.service"
+AUTO_UPDATE_SERVICE="$SERVICE_DIR/ialocal-agent-update.service"
+AUTO_UPDATE_TIMER="$SERVICE_DIR/ialocal-agent-update.timer"
 OLLAMA_USER_SERVICE="$SERVICE_DIR/ollama.service"
 AGENT_FILE="$APP_DIR/ialocal_agent.py"
 
@@ -47,7 +52,7 @@ resolve_source_sha() {
     --data-urlencode "sha=$source_ref" --data-urlencode "per_page=1" \
     -H 'Accept: application/vnd.github+json' \
     -H 'X-GitHub-Api-Version: 2022-11-28' \
-    -H 'User-Agent: IAlocal-Installer/0.27.0' \
+    -H 'User-Agent: IAlocal-Installer/0.30.0' \
     --output "$api_file" --write-out '%{http_code}' "$REPO_API/commits" 2>/dev/null || true)"
   if [[ "$api_status" == "200" ]]; then
     SOURCE_SHA="$(python3 -c 'import json,re,sys; data=json.load(open(sys.argv[1],encoding="utf-8")); sha=data[0].get("sha","") if isinstance(data,list) and data else ""; print(sha) if re.fullmatch(r"[0-9a-f]{40}",sha) else sys.exit(1)' "$api_file" 2>/dev/null || true)"
@@ -61,7 +66,7 @@ resolve_source_sha() {
 
   [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 }
-EXPECTED_AGENT_VERSION="0.29.9"
+EXPECTED_AGENT_VERSION="0.30.0"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -105,6 +110,8 @@ command -v python3 >/dev/null 2>&1 || fail "Python 3.10 ou superior é necessár
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' || fail "Python 3.10 ou superior é necessário."
 command -v curl >/dev/null 2>&1 || fail "curl não foi encontrado."
 command -v systemctl >/dev/null 2>&1 || fail "systemd não foi encontrado."
+command -v systemd-run >/dev/null 2>&1 || fail "systemd-run não foi encontrado; é necessário para o atualizador seguro."
+[[ "$SERVICE_DIR" == /* ]] || fail "IALOCAL_SYSTEMD_USER_DIR precisa ser um caminho absoluto."
 systemctl --user show-environment >/dev/null 2>&1 || fail "O gerenciador systemd do usuário não está disponível nesta sessão."
 [[ "$AGENT_SOURCE_REF" =~ ^[A-Za-z0-9._/-]+$ && "$AGENT_SOURCE_REF" != *..* && "$AGENT_SOURCE_REF" != /* ]] || fail "IALOCAL_AGENT_SOURCE_REF inválida."
 resolve_source_sha "$AGENT_SOURCE_REF" || fail "Não foi possível fixar a revisão do repositório. Verifique o acesso HTTPS a github.com ou aguarde a liberação do limite da API GitHub."
@@ -115,6 +122,9 @@ log "Revisão do Agent fixada: $SOURCE_SHA"
 # The official installer may request administrator authorization and may create
 # a system-wide service. That service is detected and preserved below.
 if ! command -v ollama >/dev/null 2>&1; then
+  if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then
+    fail "O Ollama não foi encontrado. A atualização automática não instalará componentes do sistema nem solicitará privilégios; execute a recuperação do runtime separadamente."
+  fi
   log "Ollama não encontrado. Baixando o instalador oficial."
   OLLAMA_TMP="$(mktemp)"
   trap 'rm -f "$OLLAMA_TMP"' EXIT
@@ -136,6 +146,9 @@ if [[ -n "$SYSTEM_LOAD" && "$SYSTEM_LOAD" != "not-found" ]]; then
   MODEL_DIR="gerenciado pelo sistema"
   if ! systemctl is-active --quiet ollama.service; then
     log "O serviço global do Ollama existe, mas está parado."
+    if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then
+      fail "O serviço global do Ollama está parado. A atualização automática não solicitará privilégios administrativos."
+    fi
     if command -v sudo >/dev/null 2>&1 && sudo -v; then
       sudo systemctl enable --now ollama.service || fail "Não foi possível iniciar o serviço global do Ollama."
     else
@@ -147,6 +160,10 @@ elif [[ -n "$USER_LOAD" && "$USER_LOAD" != "not-found" ]]; then
   MODEL_DIR="configuração existente"
 else
   OLLAMA_MANAGER="user-new"
+fi
+
+if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" && "$OLLAMA_MANAGER" == "user-new" ]]; then
+  fail "O atualizador não encontrou um serviço Ollama previamente gerenciado. A manutenção automática não criará nem alterará o runtime Ollama."
 fi
 
 if [[ "$OLLAMA_MANAGER" == "user-new" ]]; then
@@ -194,7 +211,9 @@ elif [[ "$OLLAMA_MANAGER" == "user-existing" ]]; then
   log "Preservando a unidade ollama.service existente no systemd do usuário."
 fi
 
-if [[ "$OLLAMA_MANAGER" == user* ]]; then
+if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then
+  log "Atualização automática: preservando o estado atual do Ollama sem habilitar, iniciar ou reiniciar o runtime."
+elif [[ "$OLLAMA_MANAGER" == user* ]]; then
   systemctl --user enable ollama.service
   # Never stop or restart a runtime that is already answering requests.
   if curl --silent --fail --max-time 1 http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
@@ -306,21 +325,27 @@ fi
 printf '%s\n' "$DEPLOY_RESULT"
 log "Pacote validado ativado por troca atômica; versão anterior preservada quando existente."
 
-# Register installed Ollama models as provider/family metadata, never moving weights.
-if [[ "$MODEL_DIR" == /* && "$MODEL_DIR" != "gerenciado pelo sistema" && "$MODEL_DIR" != "configuração existente" ]]; then
+# Catalog installed models only during initial/recovery setup, never during Agent-only updates.
+if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then
+  log "Atualização automática: catálogo e metadados dos modelos existentes serão preservados."
+elif [[ "$MODEL_DIR" == /* && "$MODEL_DIR" != "gerenciado pelo sistema" && "$MODEL_DIR" != "configuração existente" ]]; then
   python3 "$APP_DIR/model_organization.py" --root "$AI_ROOT" --seed-ollama --weights-root "$MODEL_DIR" || log "Aviso: não foi possível catalogar todos os modelos existentes."
 else
   python3 "$APP_DIR/model_organization.py" --root "$AI_ROOT" --seed-ollama || log "Aviso: não foi possível catalogar todos os modelos existentes."
 fi
 
-# Keep the Hugging Face downloader isolated from the agent and system Python.
-MEDIA_DOWNLOADER_ENV="$AI_ROOT/Environments/MediaDownloader"
-if [[ ! -x "$MEDIA_DOWNLOADER_ENV/bin/python" ]] || ! "$MEDIA_DOWNLOADER_ENV/bin/python" -c 'import huggingface_hub' >/dev/null 2>&1; then
-  log "Preparando o ambiente isolado de download de modelos especializados."
-  python3 -m venv "$MEDIA_DOWNLOADER_ENV" || fail "Não foi possível criar o ambiente isolado do downloader."
-  "$MEDIA_DOWNLOADER_ENV/bin/python" -m pip install --disable-pip-version-check --no-warn-script-location "huggingface_hub>=0.34,<2" || fail "Não foi possível instalar huggingface_hub no ambiente isolado."
+# Prepare optional model-download tooling only during initial/recovery setup.
+if [[ "${IALOCAL_SELF_UPDATE:-0}" != "1" ]]; then
+  MEDIA_DOWNLOADER_ENV="$AI_ROOT/Environments/MediaDownloader"
+  if [[ ! -x "$MEDIA_DOWNLOADER_ENV/bin/python" ]] || ! "$MEDIA_DOWNLOADER_ENV/bin/python" -c 'import huggingface_hub' >/dev/null 2>&1; then
+    log "Preparando o ambiente isolado de download de modelos especializados."
+    python3 -m venv "$MEDIA_DOWNLOADER_ENV" || fail "Não foi possível criar o ambiente isolado do downloader."
+    "$MEDIA_DOWNLOADER_ENV/bin/python" -m pip install --disable-pip-version-check --no-warn-script-location "huggingface_hub>=0.34,<2" || fail "Não foi possível instalar huggingface_hub no ambiente isolado."
+  fi
+  "$MEDIA_DOWNLOADER_ENV/bin/python" -c 'import huggingface_hub; print("huggingface_hub", huggingface_hub.__version__)' || fail "O ambiente isolado do downloader não passou na verificação."
+else
+  log "Atualização automática: ambiente de download de modelos preservado."
 fi
-"$MEDIA_DOWNLOADER_ENV/bin/python" -c 'import huggingface_hub; print("huggingface_hub", huggingface_hub.__version__)' || fail "O ambiente isolado do downloader não passou na verificação."
 
 OLLAMA_AGENT_ENV=""
 if [[ "$MODEL_DIR" == /* ]]; then
@@ -398,6 +423,57 @@ if [[ "$AGENT_HEALTH_OK" != "1" ]]; then
   journalctl --user -u ialocal-agent.service -n 40 --no-pager || true
   fail "O IAlocal Agent iniciou, mas o endpoint HTTP de saúde não respondeu."
 fi
+
+# A small systemd user timer replaces repeated terminal curl invocations.
+# It performs a network check every 12 hours and delegates an update only when
+# main advances. The timer process runs unprivileged and never installs Ollama.
+PYTHON_BIN="$(command -v python3)"
+cat > "$AUTO_UPDATE_SERVICE" <<EOF
+[Unit]
+Description=IAlocal Agent automatic update check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart="$PYTHON_BIN" "$APP_DIR/self_update.py" --auto
+Environment="IALOCAL_AI_ROOT=$AI_ROOT"
+Environment="IALOCAL_SYSTEMD_USER_DIR=$SERVICE_DIR"
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths="$AGENT_ROOT/state"
+TimeoutStartSec=45
+EOF
+
+cat > "$AUTO_UPDATE_TIMER" <<'EOF'
+[Unit]
+Description=Periodic IAlocal Agent update check
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=12h
+RandomizedDelaySec=15min
+AccuracySec=1min
+Unit=ialocal-agent-update.service
+
+[Install]
+WantedBy=timers.target
+EOF
+
+systemctl --user daemon-reload
+systemctl --user enable --now ialocal-agent-update.timer || fail "Não foi possível ativar o verificador automático do Agent."
+
+# Register the exact commit that supplied the validated package. This allows
+# the automatic checker to compare installed and upstream revisions reliably.
+SOURCE_MARKER="$AGENT_ROOT/state/source_commit"
+SOURCE_MARKER_TMP="$(mktemp "$AGENT_ROOT/state/.source-commit.XXXXXX")" || fail "Não foi possível registrar a revisão instalada."
+printf '%s\n' "$SOURCE_SHA" > "$SOURCE_MARKER_TMP"
+chmod 0600 "$SOURCE_MARKER_TMP"
+mv -f "$SOURCE_MARKER_TMP" "$SOURCE_MARKER"
 
 
 printf '\n[OK] IAlocal preparado.\n'

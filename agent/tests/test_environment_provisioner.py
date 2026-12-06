@@ -14,8 +14,11 @@ import environment_provisioner as provisioner
 class EnvironmentManifestTests(unittest.TestCase):
     def test_checked_in_manifest_is_valid_and_covers_agent_runtime_imports(self):
         manifest = provisioner.load_manifest()
-        self.assertEqual(manifest["agent_version"], "0.29.9")
-        self.assertEqual(manifest["manifest_version"], "1.0.7")
+        agent_source = (Path(__file__).resolve().parents[1] / "ialocal_agent.py").read_text(encoding="utf-8")
+        version_line = next((line for line in agent_source.splitlines() if line.startswith("VERSION = ")), "")
+        self.assertTrue(version_line)
+        self.assertEqual(manifest["agent_version"], version_line.split('"')[1])
+        self.assertEqual(manifest["manifest_version"], "1.0.8")
         self.assertIn("environment_provisioner.py", manifest["agent_python_modules"])
         self.assertIn("image_model_compatibility.py", manifest["agent_python_modules"])
         self.assertIn("artifact_editing.py", manifest["agent_python_modules"])
@@ -70,7 +73,7 @@ class EnvironmentManifestTests(unittest.TestCase):
             root = Path(temporary)
             manifest = provisioner.load_manifest()
             (root / provisioner.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
-            (root / "ialocal_agent.py").write_text('import dependency_manager\nVERSION = "0.29.9"\n', encoding="utf-8")
+            (root / "ialocal_agent.py").write_text('import dependency_manager\nVERSION = "0.30.0"\n', encoding="utf-8")
             (root / "environment_provisioner.py").write_text("# provisioner\n", encoding="utf-8")
             for filename in manifest["agent_python_modules"]:
                 if filename != "dependency_manager.py":

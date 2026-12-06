@@ -4814,18 +4814,26 @@ function setupSetupPage(){
   }
   async function checkUpdates(){
     if(!updateCheck||!updateApply)return;
-    updateCheck.disabled=true;updateApply.disabled=true;setUpdateState("Consultando","Consultando o commit mais recente da branch main…");
+    updateCheck.disabled=true;updateApply.disabled=true;setUpdateState("Consultando","Consultando a versão mais recente do IAlocal Agent…");
     try{
       const response=await fetch(UPDATE_CHECK_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
       updateCommit=data.latest_commit||"";
-      if(data.update_available){
-        setUpdateState("Atualização disponível","Commit instalado: "+(data.installed_commit||"não registrado")+". Novo commit: "+updateCommit.slice(0,12)+". Confirme em Atualizar agora para instalar.");
-        updateBadge.classList.add("warn");updateApply.disabled=!/^[0-9a-f]{40}$/.test(updateCommit);
+      const automatic=data.automatic_updates||{};
+      const automaticLabel=automatic.enabled
+        ? "Atualização automática ativa: verificação a cada "+String(automatic.interval_hours||12)+" horas."
+        : "Agendador automático não detectado. Execute uma vez a instalação ou atualize o Agent para habilitá-lo.";
+      const lastUpdate=data.last_update||{};
+      if(data.update_available && ["scheduled","running"].includes(lastUpdate.status)){
+        setUpdateState("Atualizando automaticamente",automaticLabel+" Commit "+String(lastUpdate.commit||updateCommit).slice(0,12)+" em processamento.","ok");
+        updateApply.disabled=true;
+      }else if(data.update_available){
+        setUpdateState("Atualização disponível",automaticLabel+" Versão instalada: "+String(data.installed_version||data.current_version||"desconhecida")+". Nova versão do Agent: "+String(data.latest_agent_version||"disponível")+".", "warn");
+        updateApply.disabled=!/^[0-9a-f]{40}$/.test(updateCommit);
       }else{
-        setUpdateState("Atualizado","O agente já está no commit "+updateCommit.slice(0,12)+".","ok");
+        setUpdateState("Atualizado",automaticLabel+" Versão "+String(data.installed_version||data.current_version||"do Agent")+" instalada. Mudanças apenas no site não reinstalam o Agent.","ok");
       }
     }catch(error){
       updateCommit="";

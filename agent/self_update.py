@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Pinned, user-confirmed IAlocal self-updater. No browser-supplied URLs or commands."""
+"""Pinned IAlocal updater with a low-frequency systemd user-timer check."""
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fcntl
 import json
 import os
 import re
@@ -11,7 +12,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -20,13 +20,18 @@ REPOSITORY = "kaio2571/IAlocal"
 BRANCH = "main"
 API_URL = f"https://api.github.com/repos/{REPOSITORY}/commits/{BRANCH}"
 RAW_BASE = f"https://raw.githubusercontent.com/{REPOSITORY}"
+MANIFEST_URL = f"{RAW_BASE}/{BRANCH}/agent/environment-manifest.json"
+AUTO_UPDATE_TIMER = "ialocal-agent-update.timer"
+AUTO_UPDATE_INTERVAL_HOURS = 12
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$")
+_PENDING_STATUSES = frozenset({"scheduled", "running"})
 
 
 def _request(url: str, limit: int = 2_000_000) -> bytes:
     request = urllib.request.Request(url, headers={
         "Accept": "application/vnd.github+json",
-        "User-Agent": "IAlocal-Updater/1.0",
+        "User-Agent": "IAlocal-Updater/1.1",
     })
     with urllib.request.urlopen(request, timeout=12) as response:
         data = response.read(limit + 1)
@@ -48,6 +53,33 @@ def _paths(ai_root: Path) -> tuple[Path, Path, Path]:
     return agent_root / "app", agent_root / "state", agent_root / "state" / "update-status.json"
 
 
+def _installed_commit(ai_root: Path) -> str:
+    _, state_dir, _ = _paths(ai_root)
+    try:
+        installed = (state_dir / "source_commit").read_text(encoding="ascii").strip()
+    except OSError:
+        return ""
+    return installed if _SHA_RE.fullmatch(installed) else ""
+
+
+def _installed_agent_version(ai_root: Path) -> str:
+    app_dir, _, _ = _paths(ai_root)
+    try:
+        source = (app_dir / "ialocal_agent.py").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+    match = re.search(r'^VERSION\s*=\s*"([^"]+)"\s*$', source, re.M)
+    return match.group(1) if match else ""
+
+
+def latest_agent_version() -> str:
+    payload = json.loads(_request(MANIFEST_URL, 256_000).decode("utf-8"))
+    version = payload.get("agent_version") if isinstance(payload, dict) else None
+    if not isinstance(version, str) or not _VERSION_RE.fullmatch(version):
+        raise RuntimeError("github_agent_version_invalid")
+    return version
+
+
 def _write_status(ai_root: Path, status: str, **details: Any) -> None:
     _, state_dir, status_file = _paths(ai_root)
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -56,10 +88,26 @@ def _write_status(ai_root: Path, status: str, **details: Any) -> None:
         "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         **details,
     }
-    temporary = status_file.with_suffix(".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    os.chmod(temporary, 0o600)
-    temporary.replace(status_file)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            prefix=status_file.name + ".",
+            suffix=".tmp",
+            dir=state_dir,
+            delete=False,
+        ) as handle:
+            temporary_path = Path(handle.name)
+            json.dump(payload, handle, ensure_ascii=False)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary_path, 0o600)
+        temporary_path.replace(status_file)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 def read_status(ai_root: Path) -> dict[str, Any]:
@@ -71,23 +119,63 @@ def read_status(ai_root: Path) -> dict[str, Any]:
         return {"status": "idle"}
 
 
-def check_update(ai_root: Path, current_version: str) -> dict[str, Any]:
-    _, state_dir, _ = _paths(ai_root)
-    marker = state_dir / "source_commit"
+def _status_is_recent(status: dict[str, Any], *, max_age_minutes: int = 45) -> bool:
+    value = status.get("updated_at")
+    if not isinstance(value, str):
+        return False
     try:
-        installed = marker.read_text(encoding="ascii").strip()
-    except OSError:
-        installed = ""
-    if installed and not _SHA_RE.fullmatch(installed):
-        installed = ""
+        updated = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if updated.tzinfo is None:
+            updated = updated.replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return False
+    age = dt.datetime.now(dt.timezone.utc) - updated.astimezone(dt.timezone.utc)
+    return dt.timedelta(0) <= age <= dt.timedelta(minutes=max_age_minutes)
+
+
+def automatic_update_info() -> dict[str, Any]:
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        return {
+            "enabled": False,
+            "active": False,
+            "interval_hours": AUTO_UPDATE_INTERVAL_HOURS,
+            "timer": AUTO_UPDATE_TIMER,
+        }
+    try:
+        enabled = subprocess.run(
+            [systemctl, "--user", "is-enabled", "--quiet", AUTO_UPDATE_TIMER],
+            capture_output=True, timeout=3, check=False,
+        ).returncode == 0
+        active = subprocess.run(
+            [systemctl, "--user", "is-active", "--quiet", AUTO_UPDATE_TIMER],
+            capture_output=True, timeout=3, check=False,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        enabled = active = False
+    return {
+        "enabled": enabled,
+        "active": active,
+        "interval_hours": AUTO_UPDATE_INTERVAL_HOURS,
+        "timer": AUTO_UPDATE_TIMER,
+    }
+
+
+def check_update(ai_root: Path, current_version: str) -> dict[str, Any]:
+    installed = _installed_commit(ai_root)
+    installed_version = _installed_agent_version(ai_root) or current_version
+    latest_version = latest_agent_version()
     latest = latest_commit()
     return {
         "current_version": current_version,
+        "installed_version": installed_version,
+        "latest_agent_version": latest_version,
         "installed_commit": installed or None,
         "latest_commit": latest,
-        "update_available": installed != latest,
+        "update_available": not installed or installed_version != latest_version,
         "repository": f"https://github.com/{REPOSITORY}",
         "last_update": read_status(ai_root),
+        "automatic_updates": automatic_update_info(),
     }
 
 
@@ -96,23 +184,97 @@ def schedule_update(ai_root: Path, commit_sha: Any) -> dict[str, str]:
         raise ValueError("invalid_commit_sha")
     if latest_commit() != commit_sha:
         raise RuntimeError("github_main_moved_refresh_check")
-    systemd_run = shutil.which("systemd-run")
-    if not systemd_run:
-        raise RuntimeError("systemd_user_update_unavailable")
+
     ai_root = ai_root.expanduser().resolve()
-    unit = f"ialocal-self-update-{commit_sha[:8]}"
-    command = [
-        systemd_run, "--user", "--unit=" + unit, "--collect", "--no-block",
-        "--setenv=IALOCAL_AI_ROOT=" + str(ai_root),
-        "--setenv=IALOCAL_UPDATE_COMMIT=" + commit_sha,
-        sys.executable, str(Path(__file__).resolve()), "--apply",
-    ]
-    _write_status(ai_root, "scheduled", commit=commit_sha, message="Atualização agendada")
-    result = subprocess.run(command, capture_output=True, text=True, timeout=8, check=False)
-    if result.returncode != 0:
-        _write_status(ai_root, "failed", commit=commit_sha, error="systemd_update_launch_failed")
-        raise RuntimeError("systemd_update_launch_failed")
-    return {"status": "scheduled", "commit": commit_sha, "unit": unit}
+    _, state_dir, _ = _paths(ai_root)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = state_dir / "update-schedule.lock"
+    with lock_path.open("a", encoding="ascii") as lock:
+        os.chmod(lock_path, 0o600)
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        previous = read_status(ai_root)
+        if (
+            previous.get("status") in _PENDING_STATUSES
+            and previous.get("commit") == commit_sha
+            and _status_is_recent(previous)
+        ):
+            unit = f"ialocal-self-update-{commit_sha[:8]}"
+            return {"status": str(previous["status"]), "commit": commit_sha, "unit": unit}
+
+        systemd_run = shutil.which("systemd-run")
+        if not systemd_run:
+            raise RuntimeError("systemd_user_update_unavailable")
+        unit = f"ialocal-self-update-{commit_sha[:8]}"
+        command = [
+            systemd_run, "--user", "--unit=" + unit, "--collect", "--no-block",
+            "--setenv=IALOCAL_AI_ROOT=" + str(ai_root),
+            "--setenv=IALOCAL_UPDATE_COMMIT=" + commit_sha,
+            *(["--setenv=IALOCAL_SYSTEMD_USER_DIR=" + os.environ["IALOCAL_SYSTEMD_USER_DIR"]]
+              if os.environ.get("IALOCAL_SYSTEMD_USER_DIR") else []),
+            sys.executable, str(Path(__file__).resolve()), "--apply",
+        ]
+        _write_status(ai_root, "scheduled", commit=commit_sha, message="Atualização agendada")
+        result = subprocess.run(command, capture_output=True, text=True, timeout=8, check=False)
+        if result.returncode != 0:
+            _write_status(ai_root, "failed", commit=commit_sha, error="systemd_update_launch_failed")
+            raise RuntimeError("systemd_update_launch_failed")
+        return {"status": "scheduled", "commit": commit_sha, "unit": unit}
+
+def automatic_check(ai_root: Path) -> dict[str, Any]:
+    """Update only when the Agent package version changes, not on website commits."""
+    _, state_dir, _ = _paths(ai_root)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = state_dir / "automatic-update-check.lock"
+    with lock_path.open("a", encoding="ascii") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"status": "check_in_progress"}
+
+        try:
+            installed_commit = _installed_commit(ai_root)
+            installed_version = _installed_agent_version(ai_root)
+            if not installed_commit or not installed_version:
+                _write_status(
+                    ai_root,
+                    "bootstrap_required",
+                    message="Instalação inicial ou atualização manual necessária para registrar a revisão instalada.",
+                )
+                return {"status": "bootstrap_required"}
+
+            latest_version = latest_agent_version()
+            if installed_version == latest_version:
+                _write_status(
+                    ai_root,
+                    "up_to_date",
+                    commit=installed_commit,
+                    installed_version=installed_version,
+                    latest_agent_version=latest_version,
+                    automatic=True,
+                    message="A versão do Agent já está atualizada.",
+                )
+                return {"status": "up_to_date", "commit": installed_commit, "version": latest_version}
+
+            latest = latest_commit()
+            previous = read_status(ai_root)
+            if (
+                previous.get("status") in _PENDING_STATUSES
+                and previous.get("commit") == latest
+                and _status_is_recent(previous)
+            ):
+                return {"status": str(previous["status"]), "commit": latest, "version": latest_version}
+
+            result = schedule_update(ai_root, latest)
+            return {**result, "automatic": True, "version": latest_version}
+        except Exception as exc:
+            _write_status(
+                ai_root,
+                "check_failed",
+                automatic=True,
+                error=type(exc).__name__,
+                message="A verificação automática falhou; haverá nova tentativa no próximo ciclo.",
+            )
+            return {"status": "check_failed", "error": type(exc).__name__}
 
 
 def apply_update() -> int:
@@ -140,14 +302,15 @@ def apply_update() -> int:
         with tempfile.NamedTemporaryFile(prefix="ialocal-update-", suffix=".sh", dir=state_dir, delete=False) as handle:
             handle.write(installer_bytes)
             installer_file = Path(handle.name)
-        syntax = subprocess.run(["bash", "-n", str(installer_file)], capture_output=True, text=True, timeout=10, check=False)
+        syntax = subprocess.run([ "bash", "-n", str(installer_file)], capture_output=True, text=True, timeout=10, check=False)
         if syntax.returncode != 0:
             raise RuntimeError("github_installer_syntax_invalid")
         _write_status(ai_root, "running", commit=commit, message="Instalando arquivos do commit verificado")
         env = os.environ.copy()
         env["IALOCAL_AGENT_SOURCE_REF"] = commit
         env["IALOCAL_AI_ROOT"] = str(ai_root)
-        result = subprocess.run(["bash", str(installer_file)], env=env, timeout=900, check=False)
+        env["IALOCAL_SELF_UPDATE"] = "1"
+        result = subprocess.run([ "bash", str(installer_file)], env=env, timeout=900, check=False)
         if result.returncode != 0:
             raise RuntimeError("installer_failed_" + str(result.returncode))
         marker = state_dir / "source_commit"
@@ -166,7 +329,7 @@ def apply_update() -> int:
                 app_dir.rename(failed_dir)
             shutil.copytree(backup_dir, app_dir)
             shutil.rmtree(failed_dir, ignore_errors=True)
-            subprocess.run(["systemctl", "--user", "restart", "ialocal-agent.service"],
+            subprocess.run([ "systemctl", "--user", "restart", "ialocal-agent.service"],
                            capture_output=True, timeout=12, check=False)
         _write_status(ai_root, "failed", commit=commit, error=str(exc)[:180])
         return 1
@@ -178,5 +341,13 @@ def apply_update() -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--auto", action="store_true", help="check main and schedule a safe update when needed")
     arguments = parser.parse_args()
-    raise SystemExit(apply_update() if arguments.apply else 0)
+    if arguments.apply:
+        raise SystemExit(apply_update())
+    if arguments.auto:
+        root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+        result = automatic_check(root)
+        print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+        raise SystemExit(0 if result.get("status") != "check_failed" else 1)
+    raise SystemExit(0)

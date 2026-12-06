@@ -56,7 +56,7 @@ import comfyui_runtime
 import stable_diffusion_cpp_runtime
 import environment_provisioner
 
-VERSION = "0.29.9"
+VERSION = "0.30.0"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
