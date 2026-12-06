@@ -23,6 +23,19 @@ assert.deepEqual(model.location_roots.sort(), [
   "/mnt/AI/Models/stable-diffusion-1-5"
 ].sort(), "each physical model copy must appear once as an uninstallable location");
 assert.equal(model.artifact_count, 2);
+const qwenShards = groupInventoryModels([
+  "00001", "00002", "00003", "00004"
+].map((part) => ({
+  name: "qwen3-coder-next-f16-" + part + "-of-00004.gguf",
+  source: "model-file",
+  relative_path: "Qwen3-Coder-Next-F16/qwen3-coder-next-f16-" + part + "-of-00004.gguf",
+  path: "/mnt/AILocal/AI/Models/Qwen3-Coder-Next-F16/qwen3-coder-next-f16-" + part + "-of-00004.gguf",
+  size_bytes: 100
+})));
+assert.equal(qwenShards.length, 1, "four GGUF shards from one directory must be grouped as one model");
+assert.equal(qwenShards[0].display_name, "Qwen3-Coder-Next-F16");
+assert.equal(qwenShards[0].artifact_count, 4);
+assert.equal(qwenShards[0].size_bytes, 400);
 assert.match(app, /data-remove-source="model-file-location"/);
 assert.match(app, /data-remove-location=/);
 assert.match(app, /location\?\{location\}/, "the selected location must be sent to the Agent");
