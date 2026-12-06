@@ -6552,13 +6552,81 @@ function setupLibrary(){
     }
     return '<!doctype html><html lang="pt-BR"><head>'+runtimeHead+'</head><body>'+safeSource+'</body></html>';
   }
-  function createHtmlFilePreview(file,filename){
+  function readHtmlPreviewSource(file){
     const bytes=new TextEncoder().encode(contentOf(file));
-    const truncated=bytes.byteLength>HTML_PREVIEW_MAX_BYTES;
-    const source=new TextDecoder().decode(bytes.subarray(0,HTML_PREVIEW_MAX_BYTES));
+    return {
+      source:new TextDecoder().decode(bytes.subarray(0,HTML_PREVIEW_MAX_BYTES)),
+      truncated:bytes.byteLength>HTML_PREVIEW_MAX_BYTES
+    };
+  }
+  function createHtmlPreviewFrame(source,filename,className,loading="lazy"){
+    const frame=document.createElement("iframe");
+    frame.className=className;
+    frame.width=String(HTML_PREVIEW_VIEWPORT_WIDTH);
+    frame.height=String(HTML_PREVIEW_VIEWPORT_HEIGHT);
+    frame.setAttribute("sandbox","");
+    frame.setAttribute("referrerpolicy","no-referrer");
+    frame.setAttribute("loading",loading);
+    frame.setAttribute("title","Prévia desktop 1600 por 900 de "+filename);
+    frame.tabIndex=-1;
+    frame.srcdoc=buildHtmlPreviewDocument(source);
+    return frame;
+  }
+  function openHtmlPreviewFullscreen(file,filename,trigger,source){
+    if(document.querySelector(".library-preview-dialog"))return;
+    const dialog=document.createElement("dialog");
+    dialog.className="library-preview-dialog";
+    dialog.setAttribute("aria-labelledby","libraryPreviewDialogTitle");
+
+    const header=document.createElement("header");
+    header.className="library-preview-dialog-header";
+    const heading=document.createElement("div");
+    heading.className="library-preview-dialog-heading";
+    const title=document.createElement("h2");
+    title.id="libraryPreviewDialogTitle";
+    title.textContent=filename;
+    const subtitle=document.createElement("span");
+    subtitle.textContent="Prévia ampliada · viewport desktop 1600 × 900";
+    heading.append(title,subtitle);
+
+    const close=document.createElement("button");
+    close.type="button";
+    close.className="library-preview-dialog-close";
+    close.setAttribute("aria-label","Fechar prévia");
+    close.textContent="Fechar";
+    close.addEventListener("click",()=>dialog.close());
+    header.append(heading,close);
+
+    const stage=document.createElement("div");
+    stage.className="library-preview-dialog-stage";
+    stage.setAttribute("aria-label","Visualização ampliada do arquivo");
+    const canvas=document.createElement("div");
+    canvas.className="library-preview-dialog-canvas";
+    const frame=createHtmlPreviewFrame(source,filename,"library-preview-dialog-frame","eager");
+    canvas.appendChild(frame);
+    stage.appendChild(canvas);
+    dialog.append(header,stage);
+
+    dialog.addEventListener("click",event=>{
+      if(event.target===dialog)dialog.close();
+    });
+    dialog.addEventListener("close",()=>{
+      dialog.remove();
+      if(trigger?.isConnected)trigger.focus({preventScroll:true});
+    },{once:true});
+
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    close.focus({preventScroll:true});
+  }
+  function createHtmlFilePreview(file,filename){
+    const {source,truncated}=readHtmlPreviewSource(file);
     const preview=document.createElement("section");
     preview.className="library-file-preview";
-    preview.setAttribute("aria-label","Prévia visual do arquivo HTML");
+    preview.setAttribute("role","button");
+    preview.tabIndex=0;
+    preview.setAttribute("aria-haspopup","dialog");
+    preview.setAttribute("aria-label","Ampliar prévia de "+filename+" em tela cheia");
     const heading=document.createElement("div");
     heading.className="library-file-preview-heading";
     const label=document.createElement("strong");
@@ -6566,25 +6634,23 @@ function setupLibrary(){
     const note=document.createElement("span");
     note.textContent=truncated
       ?"Desktop 1600 × 900 · miniatura limitada a 256 KiB"
-      :"Desktop 1600 × 900 · viewport completo em escala reduzida";
+      :"Desktop 1600 × 900 · clique para ampliar";
     heading.append(label,note);
     const viewport=document.createElement("div");
     viewport.className="library-file-preview-viewport";
     const canvas=document.createElement("div");
     canvas.className="library-file-preview-canvas";
-    const frame=document.createElement("iframe");
-    frame.className="library-file-preview-frame";
-    frame.width=String(HTML_PREVIEW_VIEWPORT_WIDTH);
-    frame.height=String(HTML_PREVIEW_VIEWPORT_HEIGHT);
-    frame.setAttribute("sandbox","");
-    frame.setAttribute("referrerpolicy","no-referrer");
-    frame.setAttribute("loading","lazy");
-    frame.setAttribute("title","Prévia desktop 1600 por 900 de "+filename);
-    frame.tabIndex=-1;
-    frame.srcdoc=buildHtmlPreviewDocument(source);
+    const frame=createHtmlPreviewFrame(source,filename,"library-file-preview-frame");
     canvas.appendChild(frame);
     viewport.appendChild(canvas);
     preview.append(heading,viewport);
+    const open=()=>openHtmlPreviewFullscreen(file,filename,preview,source);
+    preview.addEventListener("click",open);
+    preview.addEventListener("keydown",event=>{
+      if(event.key!=="Enter"&&event.key!==" ")return;
+      event.preventDefault();
+      open();
+    });
     return preview;
   }
   function render(){
