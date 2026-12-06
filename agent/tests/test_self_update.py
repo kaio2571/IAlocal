@@ -119,7 +119,7 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertIn('elif [[ "$OLLAMA_MANAGER" == user* ]]; then', ollama_block)
         self.assertIn("systemctl --user start ollama.service", ollama_block)
 
-        catalog_start = installer.index("# Catalog installed models only during initial/recovery setup.")
+        catalog_start = installer.index("# Catalog installed models only during initial/recovery setup, never during Agent-only updates.")
         catalog_end = installer.index("# Prepare optional model-download tooling", catalog_start)
         catalog_block = installer[catalog_start:catalog_end]
         self.assertIn('if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then', catalog_block)
