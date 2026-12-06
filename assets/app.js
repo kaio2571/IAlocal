@@ -6519,7 +6519,7 @@ function setupLibrary(){
     count.textContent=visible.length+" de "+files.length+" arquivo(s)";
     if(totalValue)totalValue.textContent=String(files.length);
     if(bytesValue)bytesValue.textContent=formatSize(totalBytes);
-    if(formatsValue)formatsValue.textContent=String(formatCount);
+    if(formatsValue)formatsValue.textContent=formatCount+(formatCount===1?" formato":" formatos");
     if(clear)clear.disabled=files.length===0;
     list.replaceChildren();
     if(!visible.length){
