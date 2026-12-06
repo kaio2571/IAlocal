@@ -42,6 +42,8 @@ const LUCIDE_PATHS = {
   "file-code": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m10 13-2 2 2 2"/><path d="m14 17 2-2-2-2"/>',
   "book-open": '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-5a4 4 0 0 0-4 4 4 4 0 0 0-4-4z"/>',
   github: '<path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>',
+  // Lucide 1.85.0 "users" from IARoadMap-for-Projects/resources/icon-libraries/lucide/icons/users.svg.
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
 };
 function lucideSvg(name, className = "") {
@@ -68,7 +70,11 @@ function renderNavigationIcons() {
   document.querySelectorAll("[data-page-link]").forEach(link => {
     const icon = link.querySelector(".nav-icon");
     const name = NAV_ICONS[link.dataset.pageLink];
-    if (icon && name) icon.innerHTML = lucideSvg(name, "lucide-icon");
+    if (icon && name) {
+      const markup = lucideSvg(name, "lucide-icon");
+      // Do not erase a static fallback if a future navigation icon key is missing.
+      if (markup) icon.innerHTML = markup;
+    }
   });
   document.querySelectorAll("[data-lucide]").forEach(node => {
     node.innerHTML = lucideSvg(node.dataset.lucide, "lucide-icon");
@@ -503,6 +509,14 @@ function setAgentScanningStatus(){
 }
 function setScanMessage(message){const node=$("scanState");if(node)node.textContent=message;}
 function setPageNotice(message){const node=$("pageNotice");if(node)node.textContent=message||"";}
+function setupAgentsPage(){
+  const notice = $("agentsNotice");
+  if (!notice) return;
+  notice.className = "page-status";
+  notice.setAttribute("role", "status");
+  notice.setAttribute("aria-live", "polite");
+  notice.textContent = "Painel informativo: a criação, edição e execução de agentes ainda não estão habilitadas nesta versão.";
+}
 function setNavActive(){
   document.querySelectorAll("[data-page-link]").forEach(link=>{
     const active=link.dataset.pageLink===page;
@@ -6302,6 +6316,7 @@ async function initialize(){
   const crumb=$("breadcrumbCurrent");if(crumb)crumb.textContent=title[0];
   document.title="IAlocal — "+title[0];
   setupSidebar();setupCopyButton();
+  if(page==="agents"){setupAgentsPage();return;}
   const payload=getInventory();
 
   if(page==="setup"){setupSetupPage();startAutomaticInventoryScan(payload);return;}
