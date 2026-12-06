@@ -311,7 +311,7 @@ def main() -> int:
             response = page.goto(f"{origin}/pages/library.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Generated library page failed to load"
             assert page.locator("h1#pageHeading").inner_text() == "Arquivos gerados"
-            assert page.locator("#generatedLibraryNotice").is_hidden(), "Successful library load must not leave a permanent status banner"
+            page.locator("#generatedLibraryNotice").wait_for(state="hidden", timeout=10000)
             page.evaluate("""async () => {
               const db = await new Promise((resolve, reject) => {
                 const request = indexedDB.open("ialocal.generated-library.v1", 1);
@@ -342,6 +342,8 @@ def main() -> int:
             page.reload(wait_until="networkidle", timeout=30000)
             library_row = page.locator(".library-file-row")
             assert library_row.count() == 1, "Library must render one seeded file as a list row"
+            assert page.locator("#generatedLibraryCount").inner_text() == "1 arquivo"
+            assert page.locator("#generatedLibraryBytes").inner_text().endswith("no acervo")
             assert library_row.locator(".library-file-actions .library-action-download").is_visible()
             assert library_row.locator(".library-file-actions .library-action-delete").is_visible()
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page-collapsed.png"), full_page=True, animations="disabled")
@@ -350,6 +352,10 @@ def main() -> int:
             details.locator("summary").click()
             assert page.get_by_text("Validação visual da Biblioteca").is_visible()
             assert page.locator(".library-file-content").inner_text() == "<main>Library layout validation</main>"
+            with page.expect_download(timeout=10000) as download_info:
+                library_row.locator(".library-action-download").click()
+            library_download = download_info.value
+            assert library_download.suggested_filename == "roadmap-check.html"
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page.png"), full_page=True, animations="disabled")
             library_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.locator("#generatedLibrarySearch").fill("does-not-exist")
@@ -363,6 +369,7 @@ def main() -> int:
             page.locator(".library-action-delete").click()
             page.wait_for_function("document.querySelectorAll('.library-file-row').length === 0")
             assert page.locator(".library-file-row").count() == 0, "Single-file deletion must refresh the list"
+            assert page.locator("#generatedLibraryCount").inner_text() == "0 arquivos"
             page.locator("#generatedLibraryFilter").select_option("all")
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-empty.png"), full_page=True, animations="disabled")
 
@@ -688,6 +695,8 @@ def main() -> int:
                 "result": "PASS",
                 "browser": "Chromium",
                 "agents_viewports": VIEWPORTS,
+                "library_viewports": VIEWPORTS,
+                "library_file_flow": "PASS",
                 "image_studio_viewports": VIEWPORTS,
                 "image_studio_backend": "mocked ComfyUI and stable-diffusion.cpp Vulkan Agent contracts",
                 "generation_flow": "PASS",
