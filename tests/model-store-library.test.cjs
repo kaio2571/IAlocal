@@ -288,7 +288,7 @@ assert.match(libraryRenderer,/content="width=1600,initial-scale=1"/,"HTML previe
 assert.match(libraryRenderer,/HTML_PREVIEW_MAX_BYTES=256\*1024/,"HTML preview must have a fixed content budget");
 assert.match(libraryRenderer,/function createHtmlFilePreview\(file,filename\)/,"HTML files must expose a visual preview");
 assert.match(libraryRenderer,/function createHtmlPreviewFrame\(source,filename,className,loading="lazy"\)/,"Thumbnail and fullscreen views must share the same isolated frame factory");
-assert.match(libraryRenderer,/function openHtmlPreviewFullscreen\(file,filename,trigger,source\)/,"HTML preview must open an expanded fullscreen dialog");
+assert.match(libraryRenderer,/function openHtmlPreviewFullscreen\(filename,trigger,source\)/,"HTML preview must open an expanded fullscreen dialog");
 assert.match(libraryRenderer,/dialog\.showModal\(\)/,"Fullscreen preview must use a native modal dialog");
 assert.match(libraryRenderer,/close\.addEventListener\("click",\(\)=>dialog\.close\(\)\)/,"Fullscreen preview must expose a working close button");
 assert.match(libraryRenderer,/if\(trigger\?\.isConnected\)trigger\.focus\(\{preventScroll:true\}\)/,"Closing fullscreen preview must restore focus to its trigger");
