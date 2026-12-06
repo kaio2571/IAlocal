@@ -303,14 +303,15 @@ def inspect_gguf_sharded_model(first_shard_path: str | Path, roots: list[Path]) 
     shard_count = 1
     if match:
         prefix = match.group("prefix")
+        extension = selected.suffix
         shard_count = int(match.group("count"))
         if shard_count < 1 or shard_count > MAX_SHARDS:
             raise GGUFInspectionError("gguf_shard_count_unsupported")
-        first_shard = selected.parent / f"{prefix}-00001-of-{shard_count:05d}.gguf"
+        first_shard = selected.parent / f"{prefix}-00001-of-{shard_count:05d}{extension}"
         if not first_shard.exists():
             raise GGUFInspectionError("gguf_first_shard_missing")
         shard_paths = [
-            selected.parent / f"{prefix}-{index:05d}-of-{shard_count:05d}.gguf"
+            selected.parent / f"{prefix}-{index:05d}-of-{shard_count:05d}{extension}"
             for index in range(1, shard_count + 1)
         ]
     else:
