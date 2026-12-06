@@ -298,14 +298,15 @@ assert.match(libraryRenderer,/deleteGeneratedLibraryFile/,"single-file deletion 
 assert.match(libraryRenderer,/clearGeneratedLibrary/,"clear-library behavior must remain available");
 assert.match(css,/\.panel\{min-width:0;padding:20px 22px;border:1px solid var\(--line\)/,"library must inherit the shared panel surface");
 assert.match(css,/\.library-file-row\{position:relative;display:grid;grid-template-columns:minmax\(0,1fr\) auto/,"files must use an independent list row layout");
-assert.match(css,/\.library-file-list\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,"library files must use two columns on wide screens");
+assert.match(css,/\.library-file-list\{position:relative;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,"library files must use two columns on wide screens with a centered divider anchor");
 assert.match(css,/@media\(max-width:1024px\)\{\s*\.library-file-list\{grid-template-columns:minmax\(0,1fr\)\}/,"library must return to one column on narrower screens");
 assert.match(css,/\.library-action-delete/,"delete action must remain distinguishable");
 assert.match(css,/\.library-file-preview-canvas\{position:relative;container-type:inline-size;width:min\(266\.6667px,100%\);aspect-ratio:16\/9/,"HTML preview must be a compact 16:9 desktop thumbnail");
 assert.match(css,/\.library-file-preview-frame\{position:absolute;top:0;left:0;display:block;width:1600px;height:900px/,"HTML preview iframe must retain a full desktop viewport before scaling");
 assert.match(css,/transform:scale\(min\(\.1666667,calc\(100cqw \/ 1600px\)\)\)/,"HTML preview must scale the complete desktop viewport into its thumbnail");
-assert.match(css,/\.library-file-list\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);column-gap:36px;row-gap:18px/,"Two-column library items must have more visual separation");
-assert.match(css,/\.library-file-row:nth-child\(odd\)::after/,"Desktop file columns must have a subtle vertical divider");
+assert.match(css,/\.library-file-list\{position:relative;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);column-gap:36px;row-gap:18px/,"Two-column library items must have more visual separation and a divider anchor");
+assert.match(css,/\.library-file-list::before\{content:"";position:absolute;z-index:1;top:0;bottom:0;left:calc\(50% - \.5px\);width:1px;background:var\(--line\);pointer-events:none\}/,"The two-column grid must own a continuous centered divider");
+assert.match(css,/@media\(max-width:1024px\)\{\s*\.library-file-list\{grid-template-columns:minmax\(0,1fr\)\}\s*\.library-file-list::before\{display:none\}/,"The centered divider must disappear when the library becomes one column");
 assert.doesNotMatch(css.slice(css.indexOf("/* Generated files library — aligned"),css.indexOf("/* Agents workspace visual refresh")),/radial-gradient|linear-gradient/,"library must not add decorative gradients");
 assert.match(css,/@media\(prefers-reduced-motion:reduce\)/,"library interactions must respect reduced-motion preference");
 
