@@ -246,7 +246,7 @@ def read_gguf_header(path: str | Path) -> dict[str, Any]:
         "file_type": metadata.get("general.file_type"),
         "file_type_label": FILE_TYPE_LABELS.get(metadata.get("general.file_type"), "UNKNOWN_OR_UNDECLARED"),
         "file_type_description": (
-            "F16 predominante (o enum descreve a maioria dos tensores; pode haver tensores 1D em outro tipo)"
+            "MOSTLY_F16 — F16 predominante; o enum descreve a maioria dos tensores e admite tensores 1D em outro tipo"
             if metadata.get("general.file_type") == 1 else ""
         ),
         "quantization_version": metadata.get("general.quantization_version"),
