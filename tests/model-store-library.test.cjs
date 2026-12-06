@@ -295,6 +295,7 @@ assert.match(libraryRenderer,/application\/x-ialocal-preview-script/,"Local Java
 assert.match(libraryRenderer,/runBundledScripts=\(\)=>/,"Fullscreen preview must activate bundled scripts after parsing the HTML document");
 assert.match(libraryRenderer,/placeholder\.replaceWith\(executable\)/,"Bundled scripts must execute as isolated script elements without HTML parser injection");
 assert.match(libraryRenderer,/function previewBackgroundCoverBootstrap\(\)/,"Fullscreen preview must extend large nested backgrounds to the root viewport");
+assert.match(libraryRenderer,/runBundledScripts\(\);apply\(\);const schedule=/,"Fullscreen preview must apply its background before deferred repaint scheduling");
 assert.match(libraryRenderer,/root\.style\.setProperty\('background-size','cover','important'\)/,"Detected page background must cover the complete viewport");
 assert.match(libraryRenderer,/script-src 'unsafe-inline'/,"Fullscreen preview must execute inline and bundled scripts");
 assert.match(libraryRenderer,/script-src-attr 'unsafe-inline'/,"Fullscreen preview must allow local DOM event handlers inside the sandbox");
