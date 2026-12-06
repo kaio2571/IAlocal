@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import html.parser
+import json
 import os
 import re
 import shutil
@@ -124,6 +125,18 @@ def validate_artifact(filename: str, language: str, content: str) -> dict[str, A
             findings.append({"severity": "warning", "code": warning})
         if re.search(r"(?i)lorem ipsum|coming soon|placeholder content|implement this function", content):
             findings.append({"severity": "warning", "code": "placeholder_content"})
+    elif lang in {"javascript", "js", "mjs", "cjs"} or suffix in {".js", ".mjs", ".cjs"}:
+        check = _js_syntax_check(content)
+        checks["syntax"] = check["status"]
+        if check["status"] == "failed":
+            findings.append({"severity": "error", "code": "javascript_syntax_error", "detail": check.get("message", "")})
+    elif lang == "json" or suffix == ".json":
+        try:
+            json.loads(content)
+            checks["syntax"] = "passed"
+        except json.JSONDecodeError as exc:
+            checks["syntax"] = "failed"
+            findings.append({"severity": "error", "code": "json_syntax_error", "detail": str(exc)[:500]})
     errors = sum(1 for item in findings if item["severity"] == "error")
     warnings = sum(1 for item in findings if item["severity"] == "warning")
     status = "failed" if errors else "passed_with_warnings" if warnings else "passed"
