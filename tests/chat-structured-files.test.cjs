@@ -72,7 +72,7 @@ assert.equal(classifier("edite o arquivo", []), false);
 const editContext = classifierApi.buildChatArtifactEditContext(
   "edite o arquivo jogo-da-velha.html",
   previousHtmlArtifact,
-  {filename:"jogo-da-velha.html"},
+  {filename:"jogo-da-velha.html",content:"<!doctype html><html></html>"},
   "<!doctype html><html><body>unsaved edit</body></html>"
 );
 assert.equal(editContext.length, 1);
