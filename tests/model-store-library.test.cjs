@@ -298,7 +298,7 @@ assert.match(libraryRenderer,/deleteGeneratedLibraryFile/,"single-file deletion 
 assert.match(libraryRenderer,/clearGeneratedLibrary/,"clear-library behavior must remain available");
 assert.match(css,/\.panel\{min-width:0;padding:20px 22px;border:1px solid var\(--line\)/,"library must inherit the shared panel surface");
 assert.match(css,/\.library-file-row\{position:relative;display:grid;grid-template-columns:minmax\(0,1fr\) auto/,"files must use an independent list row layout");
-assert.match(css,/\.library-file-list\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,"library files must use two columns on wide screens");
+assert.match(css,/\.library-file-list\{position:relative;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,"library files must use two columns on wide screens with a centered divider anchor");
 assert.match(css,/@media\(max-width:1024px\)\{\s*\.library-file-list\{grid-template-columns:minmax\(0,1fr\)\}/,"library must return to one column on narrower screens");
 assert.match(css,/\.library-action-delete/,"delete action must remain distinguishable");
 assert.match(css,/\.library-file-preview-canvas\{position:relative;container-type:inline-size;width:min\(266\.6667px,100%\);aspect-ratio:16\/9/,"HTML preview must be a compact 16:9 desktop thumbnail");
