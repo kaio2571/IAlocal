@@ -25,6 +25,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import uuid
 import urllib.error
 import urllib.request
@@ -1182,6 +1183,25 @@ def _safe_generated_filename(value: str, language: str, index: int) -> str:
     return raw
 
 
+def _single_file_requested(messages: list[dict[str, str]]) -> bool:
+    """Detect explicit one-file constraints in the latest user request."""
+    latest = next(
+        (item.get("content", "") for item in reversed(messages)
+         if isinstance(item, dict) and item.get("role") == "user"),
+        "",
+    )
+    normalized = unicodedata.normalize("NFKD", latest).casefold()
+    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
+    patterns = (
+        r"\b(?:um|uma|1)\s+unico\s+(?:arquivo|ficheiro|html|documento|file)\b",
+        r"\b(?:apenas|somente|so)\s+(?:um|uma|1)\s+(?:arquivo|ficheiro|file)\b",
+        r"\b(?:arquivo|ficheiro)\s+unico\b",
+        r"\b(?:single|one)[ -]file\b",
+        r"\bone\s+single\s+file\b",
+    )
+    return any(re.search(pattern, normalized) for pattern in patterns)
+
+
 def ollama_chat_files(
     model: str,
     messages: list[dict[str, str]],
@@ -1203,7 +1223,9 @@ def ollama_chat_files(
         "resumo, pseudocódigo, reticências ou placeholder. Nunca diga que o código está acima/abaixo: inclua-o "
         "integralmente em content. Para calculadoras, jogos e ferramentas web pequenas, prefira um único HTML "
         "autônomo com CSS e JavaScript embutidos, salvo quando o usuário pedir múltiplos arquivos. "
-        "Para projetos maiores, retorne um item por arquivo e inclua todos os arquivos necessários."
+        "Quando o pedido exigir explicitamente um único arquivo, retorne exatamente um item em files; não crie "
+        "versões alternativas nem nomes artificiais com sufixos como -2. Para projetos maiores, retorne um item "
+        "por arquivo, com nomes únicos, e inclua todos os arquivos necessários."
     )
     normalized_messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
     total_bytes = 0
@@ -1223,6 +1245,21 @@ def ollama_chat_files(
     if normalized_messages[-1]["role"] != "user":
         raise ValueError("last_message_must_be_user")
 
+    single_file_request = _single_file_requested(normalized_messages)
+    output_schema = FILE_OUTPUT_SCHEMA
+    if single_file_request:
+        output_schema = {
+            **FILE_OUTPUT_SCHEMA,
+            "properties": {
+                **FILE_OUTPUT_SCHEMA["properties"],
+                "files": {
+                    **FILE_OUTPUT_SCHEMA["properties"]["files"],
+                    "minItems": 1,
+                    "maxItems": 1,
+                },
+            },
+        }
+
     generation_guard_instance = guard or generation_guard.GenerationGuard()
     def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
         if not chunk:
@@ -1237,7 +1274,7 @@ def ollama_chat_files(
     result = ollama_chat(
         model,
         normalized_messages,
-        format_schema=FILE_OUTPUT_SCHEMA,
+        format_schema=output_schema,
         options=adaptive_token_manager.build_generation_options(
             context_tokens=ollama_attachment_context_window(model),
             output_tokens=4096,
@@ -1259,6 +1296,8 @@ def ollama_chat_files(
     summary, raw_files = payload.get("summary"), payload.get("files")
     if not isinstance(summary, str) or not isinstance(raw_files, list) or not 1 <= len(raw_files) <= 12:
         raise RuntimeError("ollama_invalid_file_payload")
+    if single_file_request and len(raw_files) != 1:
+        raise RuntimeError("ollama_single_file_limit_exceeded")
 
     files: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -1276,14 +1315,11 @@ def ollama_chat_files(
         if total_content_bytes > 6_000_000:
             raise RuntimeError("ollama_files_too_large")
         safe_name = _safe_generated_filename(filename, language, index)
-        candidate, suffix = safe_name, 2
-        while candidate.casefold() in seen:
-            stem, extension = os.path.splitext(safe_name)
-            candidate = f"{stem}-{suffix}{extension}"
-            suffix += 1
-        seen.add(candidate.casefold())
+        if safe_name.casefold() in seen:
+            raise RuntimeError("ollama_duplicate_file_name")
+        seen.add(safe_name.casefold())
         clean_language = re.sub(r"[^A-Za-z0-9_+#.-]", "", language.lower())[:24] or "text"
-        files.append({"filename": candidate, "language": clean_language, "content": content})
+        files.append({"filename": safe_name, "language": clean_language, "content": content})
 
     return {
         "model": model,
@@ -4091,7 +4127,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 allowed = {"ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
                            "ollama_invalid_stream", "ollama_stream_error", "ollama_http_error",
                            "ollama_think_unsupported", "ollama_output_context_limit",
-                           "ollama_invalid_file_json", "ollama_invalid_artifact_edit_json",
+                           "ollama_invalid_file_json", "ollama_invalid_artifact_edit_json", "ollama_single_file_limit_exceeded", "ollama_duplicate_file_name",
                            "artifact_edit_context_budget_exceeded", "generation_timeout", "generation_idle_timeout",
                            "generation_output_limit", "generation_loop_detected", "attachment_not_found", "attachment_expired", "attachment_integrity_mismatch", "attachment_context_budget_exceeded", "attachment_invalid_json", "attachment_invalid_csv", "attachment_invalid_encoding", "attachment_binary_content_not_supported", "attachment_processor_not_supported", "attachment_csv_row_limit", "attachment_large_structured_file_requires_streaming_validator", "attachment_index_corrupt", "attachment_index_storage_failed", "attachment_index_build_failed", "attachment_index_not_ready", "attachment_invalid_encoding", "unsafe_attachment_index", "attachment_index_integrity_mismatch", "invalid_attachment_references", "invalid_chat_messages", "invalid_conversation_id"}
                 if code.startswith(("ollama_stream_error:", "ollama_http_error:")):
