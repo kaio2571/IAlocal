@@ -91,11 +91,12 @@ class ArtifactEditingTests(unittest.TestCase):
 
     def test_rejects_edits_to_read_only_files(self):
         context = artifact_editing.normalize_artifact_context([
-            context_file(editable=False)
+            context_file("index.html", content="<h1>Editable</h1>"),
+            context_file("readonly.html", content="<h1>Old</h1>", editable=False),
         ])
         with self.assertRaisesRegex(artifact_editing.ArtifactEditError, "artifact_edit_target_not_allowed"):
             artifact_editing.apply_surgical_edits(context, [{
-                "filename": "index.html",
+                "filename": "readonly.html",
                 "operations": [{"find": "<h1>Old</h1>", "replace": "<h1>New</h1>"}],
             }])
 
