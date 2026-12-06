@@ -38,7 +38,7 @@ assert.match(html, /environment-provisioner-0\.2\.0/);
 assert.match(html, /id="environmentProvisionerPanel"/);
 assert.match(html, /Inventário read-only/);
 assert.match(css, /\.environment-provisioner-groups\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
-assert.match(css, /@media\(max-width:780px\)\{\.environment-provisioner-groups\{grid-template-columns:minmax\(0,1fr\)\}\}/);
+assert.match(css, /@media\(max-width:780px\)\{\.environment-provisioner-groups\{grid-template-columns:minmax\(0,1fr\);gap:14px\}\}/);
 assert.match(css, /\.environment-provisioner-command\{/);
 assert.match(html, /não executam sudo, apt, pacman ou dnf automaticamente/);
 
