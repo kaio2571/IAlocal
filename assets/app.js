@@ -6468,55 +6468,206 @@ load();
 
 function setupLibrary(){
   const list=$("generatedLibraryList"),search=$("generatedLibrarySearch"),filter=$("generatedLibraryFilter");
+  const sort=$("generatedLibrarySort");
   const count=$("generatedLibraryCount"),notice=$("generatedLibraryNotice"),clear=$("generatedLibraryClear");
+  const totalValue=$("generatedLibraryTotal"),bytesValue=$("generatedLibraryBytes");
+  const formatsValue=$("generatedLibraryFormats"),browserUsage=$("generatedLibraryBrowserUsage");
   if(!list)return;
   let files=[];
-  function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
+  const collator=new Intl.Collator("pt-BR",{numeric:true,sensitivity:"base"});
+  const fileName=file=>String(file.filename||"arquivo");
+  const extensionOf=file=>fileName(file).split(".").pop().toLowerCase();
+  const contentOf=file=>String(file.content??"");
+  const fileBytes=file=>new TextEncoder().encode(contentOf(file)).byteLength;
+  const dateValue=file=>{
+    const value=new Date(file.createdAt).getTime();
+    return Number.isFinite(value)?value:0;
+  };
+  const formatSize=bytes=>{
+    const value=Math.max(0,Number(bytes)||0);
+    if(value<1024)return value+" B";
+    const units=["KB","MB","GB","TB"];
+    let size=value/1024,index=0;
+    while(size>=1024&&index<units.length-1){size/=1024;index++;}
+    return size.toLocaleString("pt-BR",{maximumFractionDigits:1})+" "+units[index];
+  };
+  function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status library-notice"+(kind?" "+kind:"");}
+  function makeTag(label,title=""){
+    const tag=document.createElement("span");
+    tag.className="library-file-tag";
+    tag.textContent=label;
+    if(title)tag.title=title;
+    return tag;
+  }
   function render(){
-    const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR"),type=filter?.value||"all";
-    const visible=files.filter(file=>(type==="all"||file.filename.split(".").pop().toLowerCase()===type)&&
-      (file.filename+" "+file.conversationTitle+" "+file.model+" "+file.language).toLocaleLowerCase("pt-BR").includes(query));
+    const query=String(search?.value||"").trim().toLocaleLowerCase("pt-BR");
+    const type=filter?.value||"all";
+    const sortBy=sort?.value||"newest";
+    const visible=files.filter(file=>{
+      const extension=extensionOf(file);
+      const searchable=[fileName(file),file.conversationTitle,file.model,file.language,extension].filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
+      return (type==="all"||extension===type)&&searchable.includes(query);
+    });
+    const totalBytes=files.reduce((sum,file)=>sum+fileBytes(file),0);
+    const formatCount=new Set(files.map(extensionOf)).size;
+    visible.sort((a,b)=>{
+      if(sortBy==="oldest")return dateValue(a)-dateValue(b);
+      if(sortBy==="name")return collator.compare(fileName(a),fileName(b));
+      if(sortBy==="largest")return fileBytes(b)-fileBytes(a);
+      return dateValue(b)-dateValue(a);
+    });
     count.textContent=visible.length+" de "+files.length+" arquivo(s)";
+    if(totalValue)totalValue.textContent=String(files.length);
+    if(bytesValue)bytesValue.textContent=formatSize(totalBytes);
+    if(formatsValue)formatsValue.textContent=String(formatCount);
+    if(clear)clear.disabled=files.length===0;
     list.replaceChildren();
-    if(!visible.length){const empty=document.createElement("div");empty.className="empty-state";empty.textContent=files.length?"Nenhum arquivo corresponde aos filtros.":"Sua biblioteca está vazia. Os arquivos gerados no Chat serão salvos aqui automaticamente.";list.appendChild(empty);return;}
+    if(!visible.length){
+      const empty=document.createElement("div");
+      empty.className="library-empty-state";
+      const mark=document.createElement("span");
+      mark.className="library-empty-mark";
+      mark.setAttribute("aria-hidden","true");
+      mark.textContent=files.length?"⌕":"◇";
+      const title=document.createElement("strong");
+      title.textContent=files.length?"Nenhum arquivo encontrado":"Sua biblioteca está vazia";
+      const description=document.createElement("p");
+      description.textContent=files.length?"Ajuste a pesquisa ou escolha outro formato para encontrar seus arquivos.":"Os arquivos gerados nas conversas aparecerão aqui automaticamente.";
+      empty.append(mark,title,description);
+      list.appendChild(empty);
+      return;
+    }
     visible.forEach(file=>{
-      const card=document.createElement("article");card.className="library-file-card";
-      const head=document.createElement("div");head.className="library-file-head";
-      const meta=document.createElement("div");meta.className="library-file-meta";
-      const icon=document.createElement("span");icon.className="chat-generated-file-icon";icon.textContent=file.filename.split(".").pop().slice(0,4).toUpperCase()||"FILE";
-      const info=document.createElement("div");info.className="library-file-info";
-      const name=document.createElement("strong");name.textContent=file.filename;
-      const sub=document.createElement("span");sub.textContent=[file.language,file.model,file.conversationTitle,new Date(file.createdAt).toLocaleString("pt-BR")].filter(Boolean).join(" · ");
-      info.append(name,sub);meta.append(icon,info);
-      const actions=document.createElement("div");actions.className="library-file-actions";
-      const download=document.createElement("button");download.type="button";download.className="model-store-install";download.textContent="Baixar";
-      download.addEventListener("click",()=>downloadChatCodeFile(file.content,file.filename,parseChatCodeInfo(file.language,0).mimeType));
-      const remove=document.createElement("button");remove.type="button";remove.className="library-file-delete";remove.textContent="Excluir";
-      remove.addEventListener("click",async()=>{if(!window.confirm("Excluir "+file.filename+" da biblioteca local?"))return;try{await deleteGeneratedLibraryFile(file.id);files=files.filter(item=>item.id!==file.id);render();setNotice("Arquivo removido da biblioteca.");}catch(error){setNotice(error.message||"Não foi possível excluir o arquivo.","error");}});
-      actions.append(download,remove);head.append(meta,actions);
-      const details=document.createElement("details");details.className="library-file-source";
-      const summary=document.createElement("summary");summary.textContent="Visualizar conteúdo";
-      const pre=document.createElement("pre");const code=document.createElement("code");code.textContent=file.content;pre.appendChild(code);
-      details.append(summary,pre);card.append(head,details);list.appendChild(card);
+      const filename=fileName(file);
+      const extension=extensionOf(file);
+      const size=fileBytes(file);
+      const date=dateValue(file);
+      const card=document.createElement("article");
+      card.className="library-file-card";
+      card.dataset.extension=extension;
+      const head=document.createElement("div");
+      head.className="library-file-head";
+      const meta=document.createElement("div");
+      meta.className="library-file-meta";
+      const icon=document.createElement("span");
+      icon.className="library-file-type-icon";
+      icon.dataset.extension=extension;
+      icon.textContent=(extension||"file").slice(0,4).toUpperCase();
+      icon.setAttribute("aria-hidden","true");
+      const info=document.createElement("div");
+      info.className="library-file-info";
+      const name=document.createElement("strong");
+      name.textContent=filename;
+      name.title=filename;
+      const tags=document.createElement("div");
+      tags.className="library-file-tags";
+      const language=String(file.language||extension||"Arquivo").toUpperCase();
+      tags.appendChild(makeTag(language));
+      tags.appendChild(makeTag(formatSize(size)));
+      if(file.model)tags.appendChild(makeTag(String(file.model),"Modelo utilizado: "+String(file.model)));
+      if(file.conversationTitle)tags.appendChild(makeTag(String(file.conversationTitle),"Conversa: "+String(file.conversationTitle)));
+      if(date){
+        const dateLabel=new Date(date).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
+        tags.appendChild(makeTag(dateLabel,"Criado em "+new Date(date).toLocaleString("pt-BR")));
+      }
+      info.append(name,tags);
+      meta.append(icon,info);
+      const actions=document.createElement("div");
+      actions.className="library-file-actions";
+      const details=document.createElement("details");
+      details.className="library-file-source";
+      const summary=document.createElement("summary");
+      summary.textContent="Visualizar conteúdo";
+      const sourceMeta=document.createElement("span");
+      sourceMeta.className="library-file-source-meta";
+      sourceMeta.textContent=contentOf(file).split(/\r\n|\r|\n/).length.toLocaleString("pt-BR")+" linhas";
+      summary.appendChild(sourceMeta);
+      const pre=document.createElement("pre");
+      const code=document.createElement("code");
+      code.textContent=contentOf(file);
+      pre.appendChild(code);
+      details.append(summary,pre);
+      const preview=document.createElement("button");
+      preview.type="button";
+      preview.className="library-action library-action-preview";
+      preview.textContent="Visualizar";
+      preview.setAttribute("aria-expanded","false");
+      preview.addEventListener("click",()=>{
+        details.open=!details.open;
+        preview.textContent=details.open?"Ocultar":"Visualizar";
+        preview.setAttribute("aria-expanded",String(details.open));
+        if(details.open)details.scrollIntoView({block:"nearest",behavior:"smooth"});
+      });
+      const download=document.createElement("button");
+      download.type="button";
+      download.className="library-action library-action-download";
+      download.textContent="Baixar";
+      download.addEventListener("click",()=>{
+        downloadChatCodeFile(contentOf(file),filename,parseChatCodeInfo(file.language,0).mimeType);
+        download.textContent="Baixado";
+        download.disabled=true;
+        setTimeout(()=>{download.textContent="Baixar";download.disabled=false;},1400);
+      });
+      const remove=document.createElement("button");
+      remove.type="button";
+      remove.className="library-action library-action-delete";
+      remove.textContent="Excluir";
+      remove.addEventListener("click",async()=>{
+        if(!window.confirm("Excluir "+filename+" da biblioteca local?"))return;
+        remove.disabled=true;
+        try{
+          await deleteGeneratedLibraryFile(file.id);
+          files=files.filter(item=>item.id!==file.id);
+          render();
+          setNotice("Arquivo removido da biblioteca.");
+        }catch(error){
+          remove.disabled=false;
+          setNotice(error.message||"Não foi possível excluir o arquivo.","error");
+        }
+      });
+      actions.append(preview,download,remove);
+      head.append(meta,actions);
+      card.append(head,details);
+      list.appendChild(card);
     });
   }
   async function load(){
     setNotice("Reunindo arquivos das conversas salvas e da biblioteca local…");
     try{
       await migrateChatFilesToLibrary();
-      files=await listGeneratedLibraryFiles();render();
+      files=await listGeneratedLibraryFiles();
+      render();
       setNotice("Biblioteca local atualizada. Os arquivos permanecem neste navegador.");
       if(navigator.storage?.estimate){
         const estimate=await navigator.storage.estimate();
-        if(estimate.quota&&estimate.usage)setNotice("Biblioteca local · "+formatBytes(estimate.usage)+" usados no armazenamento do navegador.");
+        if(estimate.usage){
+          if(browserUsage)browserUsage.textContent=formatSize(estimate.usage);
+          setNotice("Biblioteca local · "+formatSize(estimate.usage)+" usados no armazenamento do navegador.");
+        }
       }
-    }catch(error){setNotice(error.message||"Não foi possível abrir a biblioteca local.","error");}
+    }catch(error){
+      setNotice(error.message||"Não foi possível abrir a biblioteca local.","error");
+    }
   }
-  search?.addEventListener("input",render);filter?.addEventListener("change",render);
-  clear?.addEventListener("click",async()=>{if(!files.length||!window.confirm("Excluir todos os arquivos da biblioteca local? Essa ação não remove os arquivos dos históricos do chat."))return;try{await clearGeneratedLibrary();files=[];render();setNotice("Biblioteca esvaziada.");}catch(error){setNotice(error.message||"Falha ao limpar a biblioteca.","error");}});
+  search?.addEventListener("input",render);
+  filter?.addEventListener("change",render);
+  sort?.addEventListener("change",render);
+  clear?.addEventListener("click",async()=>{
+    if(!files.length||!window.confirm("Excluir todos os arquivos da biblioteca local? Essa ação não remove os arquivos dos históricos do chat."))return;
+    clear.disabled=true;
+    try{
+      await clearGeneratedLibrary();
+      files=[];
+      render();
+      setNotice("Biblioteca esvaziada.");
+    }catch(error){
+      setNotice(error.message||"Falha ao limpar a biblioteca.","error");
+    }finally{
+      clear.disabled=files.length===0;
+    }
+  });
   load();
 }
-
 async function initialize(){
   applyReducedTransparencyPreference();
   await loadLocalSettings();
