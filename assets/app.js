@@ -6571,7 +6571,7 @@ function setupLibrary(){
       name.textContent=filename;
       name.title=filename;
       const meta=document.createElement("p");
-      meta.className="library-file-meta";
+      meta.className="library-file-subtitle";
       const metaParts=[extension.toUpperCase(),formatSize(size)];
       if(date)metaParts.push(new Date(date).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}));
       meta.textContent=metaParts.join(" · ");
