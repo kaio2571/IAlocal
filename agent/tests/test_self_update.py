@@ -1,3 +1,5 @@
+import datetime as dt
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,23 +11,27 @@ import self_update
 
 
 class SelfUpdateTests(unittest.TestCase):
+    def _write_marker(self, root: Path, commit: str) -> None:
+        state = root / "Agents" / "ialocal-agent" / "state"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "source_commit").write_text(commit + "\n", encoding="ascii")
+
     def test_check_reports_update_when_no_commit_marker_exists(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
             self_update, "latest_commit", return_value="a" * 40
         ):
-            result = self_update.check_update(Path(temp), "0.21.0")
+            result = self_update.check_update(Path(temp), "0.30.0")
         self.assertTrue(result["update_available"])
         self.assertIsNone(result["installed_commit"])
         self.assertEqual(result["latest_commit"], "a" * 40)
+        self.assertIn("automatic_updates", result)
 
     def test_check_reports_current_when_commit_matches(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
             self_update, "latest_commit", return_value="b" * 40
         ):
-            state = Path(temp) / "Agents" / "ialocal-agent" / "state"
-            state.mkdir(parents=True)
-            (state / "source_commit").write_text("b" * 40, encoding="ascii")
-            result = self_update.check_update(Path(temp), "0.21.0")
+            self._write_marker(Path(temp), "b" * 40)
+            result = self_update.check_update(Path(temp), "0.30.0")
         self.assertFalse(result["update_available"])
 
     def test_schedule_rejects_invalid_sha_before_network_or_process(self):
@@ -42,6 +48,54 @@ class SelfUpdateTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(RuntimeError, "github_main_moved"):
                 self_update.schedule_update(Path(temp), "d" * 40)
+
+    def test_automatic_check_does_not_bootstrap_untracked_installation(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+            self_update, "latest_commit"
+        ) as latest, mock.patch.object(self_update, "schedule_update") as schedule:
+            result = self_update.automatic_check(Path(temp))
+        self.assertEqual(result["status"], "bootstrap_required")
+        latest.assert_not_called()
+        schedule.assert_not_called()
+
+    def test_automatic_check_records_current_commit_without_scheduling(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+            self_update, "latest_commit", return_value="a" * 40
+        ), mock.patch.object(self_update, "schedule_update") as schedule:
+            self._write_marker(Path(temp), "a" * 40)
+            result = self_update.automatic_check(Path(temp))
+            status = self_update.read_status(Path(temp))
+        self.assertEqual(result["status"], "up_to_date")
+        self.assertEqual(status["commit"], "a" * 40)
+        schedule.assert_not_called()
+
+    def test_automatic_check_schedules_new_commit(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+            self_update, "latest_commit", return_value="b" * 40
+        ), mock.patch.object(
+            self_update, "schedule_update", return_value={
+                "status": "scheduled", "commit": "b" * 40, "unit": "ialocal-self-update-bbbbbbbb"
+            }
+        ) as schedule:
+            self._write_marker(Path(temp), "a" * 40)
+            result = self_update.automatic_check(Path(temp))
+        self.assertEqual(result["status"], "scheduled")
+        self.assertTrue(result["automatic"])
+        schedule.assert_called_once_with(Path(temp), "b" * 40)
+
+    def test_automatic_check_does_not_duplicate_recent_scheduled_update(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+            self_update, "latest_commit", return_value="b" * 40
+        ), mock.patch.object(self_update, "schedule_update") as schedule:
+            root = Path(temp)
+            self._write_marker(root, "a" * 40)
+            self_update._write_status(
+                root, "scheduled", commit="b" * 40,
+                updated_at=dt.datetime.now(dt.timezone.utc).isoformat(),
+            )
+            result = self_update.automatic_check(root)
+        self.assertEqual(result["status"], "scheduled")
+        schedule.assert_not_called()
 
     def test_status_defaults_to_idle(self):
         with tempfile.TemporaryDirectory() as temp:
