@@ -293,7 +293,7 @@ assert.match(libraryRenderer,/function buildPreviewAssetMap\(file,libraryFiles\)
 assert.match(libraryRenderer,/function inlineLocalPreviewAssets\(source,assets\)/,"Sibling CSS and JavaScript must be embedded without network requests");
 assert.match(libraryRenderer,/const deferredScripts=\[\]/,"Deferred local scripts must be staged separately");
 assert.match(libraryRenderer,/deferredScripts\.push\(scriptTag\)/,"Deferred local scripts must remain at global scope");
-assert.match(libraryRenderer,/prepared\.slice\(0,bodyClose\)\+deferredScripts\.join\(\)\+prepared\.slice\(bodyClose\)/,"Deferred local scripts must be appended after the page DOM is parsed");
+assert.match(libraryRenderer,/prepared\.slice\(0,bodyClose\)\+deferredScripts\.join\("?"?\)\+prepared\.slice\(bodyClose\)/,"Deferred local scripts must be appended after the page DOM is parsed");
 assert.match(libraryRenderer,/function previewBackgroundCoverBootstrap\(\)/,"Fullscreen preview must extend large nested backgrounds to the root viewport");
 assert.match(libraryRenderer,/root\.style\.setProperty\('background-size','cover','important'\)/,"Detected page background must cover the complete viewport");
 assert.match(libraryRenderer,/script-src 'unsafe-inline'/,"Fullscreen preview must execute inline and bundled scripts");
