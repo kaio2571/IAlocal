@@ -58,10 +58,11 @@ O servidor de inferência pode ser habilitado para o próximo login depois que o
 
 ## Modelos e compartilhamento
 
-O servidor recebe duas raízes de modelos:
+O servidor recebe três raízes de modelos:
 
-- \`AI/Models/ComfyUI\` — modelos ativados pelo bridge existente do catálogo;
-- \`AI/Models/StableDiffusionCpp\` — espaço local opcional para modelos adicionados diretamente.
+- AI/Models/ComfyUI — raiz convencional que mantém compatibilidade com arquivos locais já presentes no workspace;
+- AI/Models/StableDiffusionCpp — espaço privado opcional para modelos adicionados diretamente ao executor Vulkan;
+- AI/Models/Downloads/Image — raiz da biblioteca verificada do catálogo. Para checkpoints, o Agent cria checkpoints/<model-id>.<ext> por symlink relativo ao peso original, mantendo o destino canônico dentro dessa mesma raiz. O servidor enumera o arquivo sem relaxar a validação upstream contra links que escapem do --model-dir.
 
 Os pesos ativados pelo catálogo são compartilhados por symlink; não são duplicados para uma segunda pasta do executor. Para o índice nativo do stable-diffusion.cpp, o Agent mantém também `Models/Downloads/Image/checkpoints/` como categoria dentro da raiz `Models/Downloads/Image`; esse índice contém symlinks relativos cujos destinos permanecem dentro da própria raiz, respeitando a validação de contenção do catálogo upstream. O serviço recebe essa biblioteca como terceiro `--model-dir`, mantendo os caminhos do ComfyUI e do runtime privado separados. O ImageModelBridge classifica um pacote como checkpoint de arquivo único quando existe exatamente um `.safetensors` ou `.ckpt` diretamente na raiz do modelo. Pesos de componentes dentro de subdiretórios como `text_encoder/` e `safety_checker/` não são contados como checkpoints alternativos. Dois ou mais checkpoints na raiz continuam ambíguos e não são ativados automaticamente. O endpoint \`/sdcpp/v1/model-files\` fornece os IDs reais de arquivo ao Agent.
 
