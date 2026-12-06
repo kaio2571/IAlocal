@@ -291,6 +291,8 @@ assert.match(libraryRenderer,/HTML_PREVIEW_MAX_BYTES=256\*1024/,"HTML preview mu
 assert.match(libraryRenderer,/HTML_PREVIEW_ASSET_MAX_BYTES=256\*1024/,"Bundled local assets must have a separate byte budget");
 assert.match(libraryRenderer,/function buildPreviewAssetMap\(file,libraryFiles\)/,"Local assets must be scoped to the source conversation");
 assert.match(libraryRenderer,/function inlineLocalPreviewAssets\(source,assets\)/,"Sibling CSS and JavaScript must be embedded without network requests");
+assert.match(libraryRenderer,/function preparePreviewScript\(code,attributes\)/,"Bundled JavaScript must preserve defer/async startup semantics");
+assert.match(libraryRenderer,/document\.addEventListener\('DOMContentLoaded',run,\{once:true\}\)/,"Deferred bundled scripts must run after the DOM is ready");
 assert.match(libraryRenderer,/function previewBackgroundCoverBootstrap\(\)/,"Fullscreen preview must extend large nested backgrounds to the root viewport");
 assert.match(libraryRenderer,/root\.style\.setProperty\('background-size','cover','important'\)/,"Detected page background must cover the complete viewport");
 assert.match(libraryRenderer,/script-src 'unsafe-inline'/,"Fullscreen preview must execute inline and bundled scripts");
@@ -324,7 +326,6 @@ assert.match(css,/\.library-action-delete/,"delete action must remain distinguis
 assert.match(css,/\.library-file-preview-canvas\{position:relative;container-type:inline-size;width:min\(266\.6667px,100%\);aspect-ratio:16\/9/,"HTML preview must be a compact 16:9 desktop thumbnail");
 assert.match(css,/\.library-preview-dialog\{[\s\S]*?width:calc\(100vw - 24px\);height:calc\(100vh - 24px\)/,"Fullscreen preview dialog must fill the available viewport");
 assert.match(css,/\.library-preview-dialog-close\{[\s\S]*?min-height:34px/,"Fullscreen preview must have a visible close control");
-assert.match(css,/\.library-preview-dialog-frame\{[^}]*pointer-events:auto/,"Fullscreen iframe must accept pointer interaction");
 assert.match(css,/\.library-preview-dialog-frame\{[^}]*pointer-events:auto/,"Fullscreen iframe must accept pointer interaction");
 assert.match(css,/\.library-preview-dialog-canvas\{[\s\S]*?aspect-ratio:16\/9/,"Fullscreen preview must preserve the desktop viewport aspect ratio");
 assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*\.library-file-preview,.library-preview-dialog/,"Fullscreen transition must respect reduced motion");
