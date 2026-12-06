@@ -622,7 +622,29 @@ def main() -> int:
                 "() => document.querySelectorAll('#environmentProvisionerGroups .environment-provisioner-group').length === 4",
                 timeout=15000,
             )
-            assert "Base obrigatória: 5/5" in page.locator("#environmentProvisionerSummary").inner_text()
+            summary_text = page.locator("#environmentProvisionerSummary").inner_text()
+            assert "Base obrigatória: 5/5" in summary_text
+            optional_metric = page.locator("#environmentProvisionerSummary .environment-provisioner-summary-chip").nth(4).inner_text()
+            assert optional_metric.startswith("Ferramentas opcionais disponíveis: "), f"Optional tool readiness must remain visible: {optional_metric}"
+            assert __import__("re").search(r"[0-9]+/[0-9]+$", optional_metric), f"Optional tool readiness must retain its count: {optional_metric}"
+            assert page.locator("#environmentProvisionerSummary .environment-provisioner-summary-chip").count() == 5, "The provisioner must present five compact environment metrics"
+            assert page.locator("#environmentProvisionerGroups .environment-provisioner-group").count() == 4
+            diagnostic_rows = page.locator("#environmentProvisionerGroups .environment-provisioner-row")
+            group_item_counts = [
+                int(value.split()[0])
+                for value in page.locator("#environmentProvisionerGroups .environment-provisioner-group-count").all_inner_texts()
+            ]
+            expected_diagnostic_rows = sum(group_item_counts)
+            assert expected_diagnostic_rows > 0 and diagnostic_rows.count() == expected_diagnostic_rows, (
+                f"All provisioner checks must remain individually available: rows={diagnostic_rows.count()}, groups={group_item_counts}"
+            )
+            first_diagnostic = diagnostic_rows.first
+            assert first_diagnostic.evaluate("(node) => node.tagName === 'DETAILS' && !node.open"), "Technical descriptions must start collapsed to keep the inventory compact"
+            first_diagnostic.locator(":scope > summary").click()
+            assert first_diagnostic.evaluate("(node) => node.open"), "A diagnostic row must expand on demand"
+            assert first_diagnostic.locator(":scope > .environment-provisioner-row-detail").is_visible(), "Expanded technical detail must remain readable"
+            first_diagnostic.locator(":scope > summary").click()
+            assert not first_diagnostic.evaluate("(node) => node.open"), "A diagnostic row must collapse again"
             assert page.locator("#environmentProvisionerLanguages").get_by_text("Rust / Cargo", exact=True).count() == 1
             assert page.locator("#environmentProvisionerExecutors").get_by_text("ComfyUI", exact=False).count() == 1
             page.locator("#environmentProvisionerRecommendationsDetails > summary").click()

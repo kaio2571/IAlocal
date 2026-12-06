@@ -4363,21 +4363,25 @@ function setupSetupPage(){
   }
 
   function environmentStatusRow(parent,item){
-    const row=environmentNode("div","environment-provisioner-row");
+    const row=environmentNode("details","environment-provisioner-row");
+    const summary=environmentNode("summary","environment-provisioner-row-summary");
     const indicator=environmentNode("span","environment-provisioner-indicator "+environmentStateClass(item.state));
     indicator.setAttribute("aria-hidden","true");
     const copy=environmentNode("div","environment-provisioner-row-copy");
     const title=environmentNode("strong","",item.label||item.id||"Item");
-    const detail=environmentNode("span","",item.detail||environmentStateLabel(item.state));
-    const meta=environmentNode("small","",[
-      item.version?("Versão "+item.version):"",
-      item.required?"Obrigatório":"Opcional",
-      item.reason||""
+    const meta=environmentNode("small","environment-provisioner-row-meta",[
+      item.version||"",
+      item.required?"Obrigatório":"Opcional"
     ].filter(Boolean).join(" · "));
     const status=environmentNode("span","environment-provisioner-state "+environmentStateClass(item.state),environmentStateLabel(item.state));
-    copy.append(title,detail);
-    if(meta.textContent)copy.append(meta);
-    row.append(indicator,copy,status);
+    const toggle=environmentNode("span","environment-provisioner-row-toggle","Detalhes");
+    copy.append(title,meta);
+    summary.append(indicator,copy,status,toggle);
+
+    const detail=environmentNode("div","environment-provisioner-row-detail");
+    detail.append(environmentNode("p","",item.detail||environmentStateLabel(item.state)));
+    if(item.reason)detail.append(environmentNode("small","environment-provisioner-row-reason","Nota: "+item.reason));
+    row.append(summary,detail);
     parent.append(row);
   }
 
@@ -4387,21 +4391,45 @@ function setupSetupPage(){
     environmentBadge.className="status "+(report.status==="ready"?"ok":"warn");
     const platform=report.platform||{};
     const summary=report.summary||{};
-    environmentSummary.textContent=[
-      (platform.distribution||platform.system||"Linux")+" · "+(platform.machine||"arquitetura desconhecida"),
-      "Agent "+(report.agent_version||"versão desconhecida"),
-      "Manifesto "+(report.manifest_version||"desconhecido"),
-      "Base obrigatória: "+Number(summary.required_ready||0)+"/"+Number(summary.required_checks||0),
-      "Ferramentas opcionais disponíveis: "+Number(summary.optional_ready||0)+"/"+Number(summary.optional_checks||0)
-    ].join(" · ");
+    const requiredReady=Number(summary.required_ready||0);
+    const requiredChecks=Number(summary.required_checks||0);
+    const optionalReady=Number(summary.optional_ready||0);
+    const optionalChecks=Number(summary.optional_checks||0);
+    environmentSummary.replaceChildren();
+    const summaryMetrics=[
+      {
+        label:(platform.distribution||platform.system||"Linux")+" · "+(platform.machine||"arquitetura desconhecida"),
+        className:"environment-provisioner-summary-chip"
+      },
+      {
+        label:"Agent "+(report.agent_version||"versão desconhecida"),
+        className:"environment-provisioner-summary-chip"
+      },
+      {
+        label:"Manifesto "+(report.manifest_version||"desconhecido"),
+        className:"environment-provisioner-summary-chip"
+      },
+      {
+        label:"Base obrigatória: "+requiredReady+"/"+requiredChecks,
+        className:"environment-provisioner-summary-chip environment-provisioner-summary-chip-metric "+(requiredReady===requiredChecks?"ok":"warn")
+      },
+      {
+        label:"Ferramentas opcionais disponíveis: "+optionalReady+"/"+optionalChecks,
+        className:"environment-provisioner-summary-chip environment-provisioner-summary-chip-metric"
+      }
+    ];
+    for(const metric of summaryMetrics)environmentSummary.append(environmentNode("span",metric.className,metric.label));
 
     environmentGroups.replaceChildren();
     for(const group of report.groups||[]){
       const card=environmentNode("section","environment-provisioner-group");
       const heading=environmentNode("div","environment-provisioner-group-heading");
       const title=environmentNode("h4","",group.label||group.id);
+      const count=environmentNode("span","environment-provisioner-group-count",String((group.checks||[]).length)+" itens");
       const status=environmentNode("span","environment-provisioner-state "+environmentStateClass(group.state),environmentStateLabel(group.state));
-      heading.append(title,status);
+      const statusGroup=environmentNode("div","environment-provisioner-group-status");
+      statusGroup.append(count,status);
+      heading.append(title,statusGroup);
       card.append(heading);
       if(group.description)card.append(environmentNode("p","environment-provisioner-group-description",group.description));
       for(const check of group.checks||[])environmentStatusRow(card,check);
