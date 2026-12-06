@@ -3524,7 +3524,9 @@ function setupChat(){
     const selected=availableModels.find(item=>item.name===select.value);
     if(imageRequested){
       if(pendingFiles.length||existingAttachments.length){
-        setNotice("A geração texto-para-imagem pelo Chat não utiliza anexos. Remova-os ou use o Estúdio para fluxos de edição.");
+        setNotice(imageEditSource
+          ?"A edição da imagem de referência não aceita anexos adicionais nesta conversa. Remova os anexos e envie novamente."
+          :"A geração texto-para-imagem pelo Chat não utiliza anexos. Remova-os ou use o Estúdio para fluxos de edição.");
         return;
       }
       if(!imageGenerationReady&&!imageRuntimeCanStart&&!imageCppRuntimeCanStart){
@@ -3549,9 +3551,13 @@ function setupChat(){
     generationController=new AbortController();cancelGenerationButton.hidden=false;
     updateSendState();sendLabel.textContent="Gerando…";
     beginCognitivePanel();
-    setThinking(true,imageRequested?"Preparando a geração visual local…":fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
+    setThinking(true,imageRequested
+      ?(imageEditSource?"Preparando a edição da imagem anterior…":"Preparando a geração visual local…")
+      :fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
     setNotice(imageRequested
-      ?"Preparando o envio do prompt ao ComfyUI local…"
+      ?(imageEditSource
+        ?"Reconheci um pedido de edição visual. Vou usar a última imagem da conversa como referência."
+        :"Preparando o envio do prompt ao executor visual local…")
       :fileRequested
         ?"Preparando uma geração estruturada de arquivos no Ollama local…"
         :"Preparando sua solicitação para o modelo local…");
@@ -3698,22 +3704,31 @@ function setupChat(){
     }
     try{
     if(imageRequested){
-      const selectedImage=await ensureImageRuntime(imageModelSelection());
+      const selectedImage=await ensureImageRuntime(
+        imageEditSource?null:imageModelSelection(),
+        {preferComfyUi:Boolean(imageEditSource)}
+      );
       const imageLabel=selectedImage.label||selectedImage.name;
       const useVulkan=selectedImage.model_type==="stable-diffusion.cpp";
       const backendLabel=useVulkan?"stable-diffusion.cpp · Vulkan":"ComfyUI";
-      setThinking(true,"Enviando prompt ao executor visual · "+imageLabel);
-      setCognitiveStatus("Executor visual local",backendLabel+" · "+imageLabel,"active");
-      setNotice("Enviando o pedido ao "+backendLabel+" usando "+imageLabel+"…");
+      const imagePrompt=imageEditSource
+        ?"Preserve the original image's scene, composition, camera angle, lighting, colors and visual style. Keep all existing elements unless the requested change requires otherwise. Apply only this edit: "+effectiveContent
+        :effectiveContent;
+      setThinking(true,(imageEditSource?"Editando imagem com ":"Enviando prompt ao executor visual · ")+imageLabel);
+      setCognitiveStatus(imageEditSource?"Edição da imagem de referência":"Executor visual local",backendLabel+" · "+imageLabel,"active");
+      setNotice(imageEditSource
+        ?"Enviando a imagem anterior e as alterações solicitadas ao ComfyUI local…"
+        :"Enviando o pedido ao "+backendLabel+" usando "+imageLabel+"…");
       const generationPayload=useVulkan?{
         backend:"stable-diffusion.cpp",
         model:selectedImage.model,
-        prompt:effectiveContent,
+        prompt:imagePrompt,
         negative_prompt:"",
         width:512,height:512,steps:20,cfg:7,seed:-1
       }:{
         backend:"comfyui",
-        prompt:effectiveContent,
+        prompt:imagePrompt,
+        ...(imageEditSource?{source_image:imageEditSource}:{}),
         model_type:selectedImage.model_type,
         ...(selectedImage.model_type==="diffusers"?{model:selectedImage.model}:{checkpoint:selectedImage.name}),
         negative_prompt:"",
@@ -3725,8 +3740,8 @@ function setupChat(){
       if(typeof queued.prompt_id!=="string"||queued.status!=="queued"){
         throw new Error(backendLabel+" não confirmou o enfileiramento da geração.");
       }
-      setThinking(true,"Imagem na fila · "+imageLabel);
-      setCognitiveStatus("Geração visual em execução","Prompt aceito por "+backendLabel+" · aguardando saída.","active");
+      setThinking(true,(imageEditSource?"Edição na fila · ":"Imagem na fila · ")+imageLabel);
+      setCognitiveStatus(imageEditSource?"Edição visual em execução":"Geração visual em execução","Prompt aceito por "+backendLabel+" · aguardando saída.","active");
       let completedImage=null;
       const maxAttempts=useVulkan?900:180;
       for(let attempt=0;attempt<maxAttempts;attempt+=1){
@@ -3761,8 +3776,8 @@ function setupChat(){
         if(attempt%5===0){
           const elapsed=(attempt+1)*2;
           setThinking(true,backendLabel+" gerando imagem · "+elapsed+" s");
-          setCognitiveStatus("Geração visual em execução",elapsed+" s · "+imageLabel,"active");
-          setNotice(backendLabel+" está gerando a imagem · "+elapsed+" s.");
+          setCognitiveStatus(imageEditSource?"Edição visual em execução":"Geração visual em execução",elapsed+" s · "+imageLabel,"active");
+          setNotice(backendLabel+(imageEditSource?" está editando a imagem":" está gerando a imagem")+" · "+elapsed+" s.");
         }
       }
       if(!completedImage){
@@ -3770,12 +3785,15 @@ function setupChat(){
       }
       const assistant={
         role:"assistant",
-        content:"Imagem gerada localmente com "+imageLabel+" via "+backendLabel+".",
+        content:(imageEditSource?"Imagem editada localmente com ":"Imagem gerada localmente com ")+imageLabel+" via "+backendLabel+".",
         generatedAt:Date.now(),
         model:backendLabel+" · "+imageLabel,
-        image:{...completedImage,model:imageLabel,seed:Number(queued.seed)||0},
+        image:{
+          ...completedImage,model:imageLabel,seed:Number(queued.seed)||0,
+          backend:useVulkan?"stable-diffusion.cpp":"ComfyUI"
+        },
         activity:[...cognitiveEvents,{
-          label:"Geração de imagem concluída",
+          label:imageEditSource?"Edição de imagem concluída":"Geração de imagem concluída",
           detail:backendLabel+" · "+imageLabel+" · 512×512",
           kind:"done"
         }].slice(-12)
@@ -3783,8 +3801,8 @@ function setupChat(){
       state.messages.push(assistant);
       state.messages=state.messages.slice(-40);
       saveChatState(state);renderMessages();
-      finishCognitivePanel("Imagem gerada",backendLabel+" · "+imageLabel+" · 512×512.","done");
-      setNotice("Imagem gerada e adicionada à conversa · "+backendLabel+" · "+imageLabel+".");
+      finishCognitivePanel(imageEditSource?"Imagem editada":"Imagem gerada",backendLabel+" · "+imageLabel+" · 512×512.","done");
+      setNotice((imageEditSource?"Imagem editada":"Imagem gerada")+" e adicionada à conversa · "+backendLabel+" · "+imageLabel+".");
     }else if(fileRequested){
         setThinking(true,"Ollama está gerando os arquivos solicitados…");
         setNotice("O Ollama está trabalhando na geração dos arquivos. Isso pode levar alguns minutos…");
