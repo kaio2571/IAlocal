@@ -357,7 +357,6 @@ def main() -> int:
             page.set_viewport_size({"width": 1440, "height": 900})
             assert library_row.locator(".library-file-actions .library-action-download").is_visible()
             assert library_row.locator(".library-file-actions .library-action-delete").is_visible()
-            page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page-collapsed.png"), full_page=True, animations="disabled")
             details = library_row.locator(".library-file-details")
             assert not details.evaluate("(node) => node.open"), "Advanced file details must start collapsed"
             preview = library_row.locator(".library-file-preview")
@@ -374,9 +373,10 @@ def main() -> int:
             preview_document.get_by_role("heading", name="Prévia HTML isolada").wait_for(state="visible", timeout=10000)
             assert preview_document.locator("body").get_attribute("data-preview-script-executed") is None, "HTML preview scripts must not execute"
             assert blocked_preview_requests == [], f"HTML preview must not request external resources: {blocked_preview_requests}"
+            page.screenshot(path=str(ROOT / "artifacts" / "generated-library-page-collapsed.png"), full_page=True, animations="disabled")
             details.locator("summary").click()
             assert page.get_by_text("Validação visual da Biblioteca").is_visible()
-            assert page.locator(".library-file-content").inner_text() == "<main>Library layout validation</main>"
+            assert "Prévia HTML isolada" in page.locator(".library-file-content").inner_text(), "Full HTML source must remain available in Mostrar detalhes"
             with page.expect_download(timeout=10000) as download_info:
                 library_row.locator(".library-action-download").click()
             library_download = download_info.value
