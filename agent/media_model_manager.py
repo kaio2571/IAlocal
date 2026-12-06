@@ -167,12 +167,12 @@ MEDIA_MODELS: dict[str, dict[str, dict[str, Any]]] = {
                 {
                     "repo_id": "Comfy-Org/Chroma1-HD",
                     "allow_patterns": ["split_files/diffusion_models/Chroma1-HD-fp8mixed.safetensors"],
-                    "target_subdir": "diffusion-model",
+                    "target_subdir": "diffusion_models",
                 },
                 {
                     "repo_id": "comfyanonymous/flux_text_encoders",
                     "allow_patterns": ["t5xxl_fp8_e4m3fn_scaled.safetensors"],
-                    "target_subdir": "text-encoder",
+                    "target_subdir": "text_encoders",
                 },
                 {
                     "repo_id": "Comfy-Org/Lumina_Image_2.0_Repackaged",
