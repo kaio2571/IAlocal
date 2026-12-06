@@ -126,6 +126,14 @@ assert.equal(accentedTarget[0].editable,true);
 assert.equal(classifier("adicione um menu nela", previousHtmlArtifact), true);
 assert.equal(classifier("coloque uma tela de regras nesse jogo", previousHtmlArtifact), true);
 assert.equal(classifier("mude a cor do botão no arquivo anterior", previousHtmlArtifact), true);
+const flappyBirdHistory = [
+  {role:"user",content:"Crie um jogo estilo Flappy Bird completo em um único arquivo HTML."},
+  ...previousHtmlArtifact
+];
+assert.equal(classifier("o passarinho está caindo muito rápido",flappyBirdHistory),true);
+assert.equal(classifier("o botão não funciona",previousHtmlArtifact),true);
+assert.equal(classifier("por que o passarinho cai tão rápido?",flappyBirdHistory),false);
+assert.equal(classifier("como funciona a gravidade do jogo?",flappyBirdHistory),false);
 assert.equal(classifier("insira um placar no projeto", previousHtmlArtifact), true);
 assert.equal(classifier("me explique como esse jogo funciona", previousHtmlArtifact), false);
 assert.equal(classifier("adicione um menu nele"), false);
@@ -155,6 +163,9 @@ assert.ok(appSource.includes('event.type==="delta"'));
 assert.ok(agentSource.includes('route in {"/v1/chat/stream", "/v1/chat/files/stream"}'));
 assert.ok(appSource.includes("function renderGeneratedFiles"));
 assert.ok(appSource.includes("function isChatArtifactEditRequest"));
+assert.ok(appSource.includes("gameFeedbackIntent"));
+assert.ok(appSource.includes("ollama_duplicate_file_name"));
+assert.ok(appSource.includes("ollama_single_file_limit_exceeded"));
 assert.ok(appSource.includes("function buildChatArtifactEditContext"));
 assert.ok(appSource.includes("chat_artifact_edits"));
 assert.ok(appSource.includes("requestPayload.artifact_context=artifactEditContext"));
@@ -191,6 +202,10 @@ assert.ok(appSource.includes("ialocal:select-artifact"));
 
 
 assert.ok(agentSource.includes("FILE_OUTPUT_SCHEMA"));
+assert.ok(agentSource.includes("_single_file_requested(normalized_messages)"));
+assert.ok(agentSource.includes('"maxItems": 1'));
+assert.ok(agentSource.includes("ollama_duplicate_file_name"));
+assert.ok(agentSource.includes("ollama_single_file_limit_exceeded"));
 assert.ok(agentSource.includes('"required": ["summary", "files"]'));
 assert.ok(agentSource.includes('"required": ["filename", "language", "content"]'));
 assert.ok(agentSource.includes('request_body["format"] = format_schema'));
