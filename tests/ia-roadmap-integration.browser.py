@@ -364,11 +364,12 @@ def main() -> int:
             page.set_viewport_size({"width": 900, "height": 900})
             narrow_columns = page.locator("#generatedLibraryList").evaluate("(element) => getComputedStyle(element).gridTemplateColumns.trim().split(/\\s+/).length")
             assert narrow_columns == 1, "Narrow library layouts must return to one column"
-            narrow_divider = library_row.evaluate("(node) => getComputedStyle(node, '::after').content")
-            assert narrow_divider == "none", "The desktop column divider must disappear in the single-column layout"
+            narrow_divider = page.locator("#generatedLibraryList").evaluate("(node) => getComputedStyle(node, '::before').display")
+            assert narrow_divider == "none", "The center divider must disappear in the single-column layout"
             page.set_viewport_size({"width": 1440, "height": 900})
-            desktop_divider = library_row.evaluate("(node) => { const rule = getComputedStyle(node, '::after'); return {content: rule.content, width: rule.width}; }")
-            assert desktop_divider["content"] != "none" and desktop_divider["width"] == "1px", "Desktop file columns must be separated by a subtle vertical rule"
+            desktop_divider = page.locator("#generatedLibraryList").evaluate("(node) => { const rule = getComputedStyle(node, '::before'); return {content: rule.content, width: rule.width, left: rule.left, color: rule.backgroundColor, height: rule.height}; }")
+            assert desktop_divider["content"] != "none" and desktop_divider["width"] == "1px", "Desktop file columns must have a continuous grid-level center divider"
+            assert desktop_divider["color"] != "rgba(0, 0, 0, 0)" and float(desktop_divider["height"].replace("px", "")) > 100, "The center divider must be visible across the file grid"
             assert library_row.locator(".library-file-actions .library-action-download").is_visible()
             assert library_row.locator(".library-file-actions .library-action-delete").is_visible()
             details = library_row.locator(".library-file-details")
