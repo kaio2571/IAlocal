@@ -6543,14 +6543,16 @@ function setupLibrary(){
 
   const HTML_PREVIEW_MAX_BYTES=256*1024;
   const HTML_PREVIEW_ASSET_MAX_BYTES=256*1024;
+  const HTML_PREVIEW_VIEWPORT_WIDTH=1600;
+  const HTML_PREVIEW_VIEWPORT_HEIGHT=900;
   function sanitizePreviewCss(value){
     return String(value||"")
-      .replace(/@import\\b[^;]*;?/gi,"")
-      .replace(/(?:-webkit-)?image-set\\([^)]*\\)/gi,"none")
-      .replace(/url\\(\\s*[^)]*\\)/gi,"none");
+      .replace(/@import\b[^;]*;?/gi,"")
+      .replace(/(?:-webkit-)?image-set\([^)]*\)/gi,"none")
+      .replace(/url\(\s*[^)]*\)/gi,"none");
   }
   function previewAttribute(attributes,name){
-    const match=String(attributes||"").match(new RegExp("(?:^|\\\\s)"+name+"\\\\s*=\\\\s*(?:\\"([^\\"]*)\\"|'([^']*)'|([^\\\\s>]+))","i"));
+    const match=String(attributes||"").match(new RegExp("(?:^|\\s)"+name+"\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))","i"));
     return match?String(match[1]??match[2]??match[3]??"").trim():"";
   }
   function buildPreviewAssetMap(file,libraryFiles){
@@ -6558,8 +6560,8 @@ function setupLibrary(){
     if(!file?.conversationId)return assets;
     for(const candidate of libraryFiles||[]){
       if(!candidate||candidate.id===file.id||candidate.conversationId!==file.conversationId)continue;
-      const filename=String(candidate.filename||"").replace(/\\\\/g,"/").split("/").pop();
-      const extension=filename.match(/\\.([^.]+)$/)?.[1]?.toLowerCase()||"";
+      const filename=String(candidate.filename||"").replace(/\\/g,"/").split("/").pop();
+      const extension=filename.match(/\.([^.]+)$/)?.[1]?.toLowerCase()||"";
       if(!filename||!["css","js","mjs"].includes(extension))continue;
       const size=new TextEncoder().encode(contentOf(candidate)).byteLength;
       if(!size||size>HTML_PREVIEW_ASSET_MAX_BYTES)continue;
@@ -6570,10 +6572,10 @@ function setupLibrary(){
   }
   function resolvePreviewAsset(reference,assets,allowedExtensions){
     const raw=String(reference||"").trim();
-    if(!raw||/^(?:[a-z][a-z0-9+.-]*:|\\\\\\\\|\\/\\/)/i.test(raw))return null;
+    if(!raw||/^(?:[a-z][a-z0-9+.-]*:|\\\\|\/\/)/i.test(raw))return null;
     let decoded=raw;
     try{decoded=decodeURIComponent(raw);}catch{return null;}
-    const path=decoded.split(/[?#]/,1)[0].replace(/\\\\/g,"/");
+    const path=decoded.split(/[?#]/,1)[0].replace(/\\/g,"/");
     const filename=path.split("/").pop();
     if(!filename||filename==="."||filename==="..")return null;
     const asset=assets?.get(filename.toLocaleLowerCase("en-US"));
@@ -6587,8 +6589,8 @@ function setupLibrary(){
   }
   function inlineLocalPreviewAssets(source,assets){
     let remaining=HTML_PREVIEW_ASSET_MAX_BYTES;
-    let prepared=String(source||"").replace(/<link\\b([^>]*)>/gi,(_tag,attributes)=>{
-      const rel=previewAttribute(attributes,"rel").toLowerCase().split(/\\s+/);
+    let prepared=String(source||"").replace(/<link\b([^>]*)>/gi,(_tag,attributes)=>{
+      const rel=previewAttribute(attributes,"rel").toLowerCase().split(/\s+/);
       if(!rel.includes("stylesheet"))return "";
       const asset=resolvePreviewAsset(previewAttribute(attributes,"href"),assets,["css"]);
       if(!asset)return "";
@@ -6596,9 +6598,9 @@ function setupLibrary(){
       const size=new TextEncoder().encode(css).byteLength;
       if(size>remaining)return "";
       remaining-=size;
-      return "<style>"+sanitizePreviewCss(css).replace(/<\\/style/gi,"<\\\\/style")+"</style>";
+      return "<style>"+sanitizePreviewCss(css).replace(/<\/style/gi,"<\\/style")+"</style>";
     });
-    prepared=prepared.replace(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script\\s*>/gi,(_tag,attributes,inlineCode)=>{
+    prepared=prepared.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi,(_tag,attributes,inlineCode)=>{
       const src=previewAttribute(attributes,"src");
       const type=safePreviewScriptType(attributes);
       if(src){
@@ -6608,35 +6610,35 @@ function setupLibrary(){
         const size=new TextEncoder().encode(script).byteLength;
         if(size>remaining)return "";
         remaining-=size;
-        return "<script"+type+">"+script.replace(/<\\/script/gi,"<\\\\/script")+"</script>";
+        return "<script"+type+">"+script.replace(/<\/script/gi,"<\\/script")+"</script>";
       }
-      return "<script"+type+">"+String(inlineCode||"").replace(/<\\/script/gi,"<\\\\/script")+"</script>";
+      return "<script"+type+">"+String(inlineCode||"").replace(/<\/script/gi,"<\\/script")+"</script>";
     });
     return prepared;
   }
   function sanitizeHtmlPreviewSource(source,{interactive=false}={}){
     const activeElementPattern=interactive
-      ?/<(iframe|frame|fencedframe|portal|object|embed)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi
-      :/<(script|iframe|frame|fencedframe|portal|object|embed)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi;
+      ?/<(iframe|frame|fencedframe|portal|object|embed)\b[^>]*>[\s\S]*?<\/\1\s*>/gi
+      :/<(script|iframe|frame|fencedframe|portal|object|embed)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
     const activeTagPattern=interactive
-      ?/<(?:iframe|frame|fencedframe|portal|object|embed|link|base)\\b[^>]*\\/?>/gi
-      :/<(?:script|iframe|frame|fencedframe|portal|object|embed|link|base)\\b[^>]*\\/?>/gi;
+      ?/<(?:iframe|frame|fencedframe|portal|object|embed|link|base)\b[^>]*\/?>/gi
+      :/<(?:script|iframe|frame|fencedframe|portal|object|embed|link|base)\b[^>]*\/?>/gi;
     let safe=String(source||"")
       .replace(activeElementPattern,"")
       .replace(activeTagPattern,"")
-      .replace(/<meta\\b(?=[^>]*\\bhttp-equiv\\s*=\\s*(?:"refresh"|'refresh'|refresh\\b))[^>]*>/gi,"")
-      .replace(/<meta\\b(?=[^>]*\\bname\\s*=\\s*(?:"viewport"|'viewport'|viewport\\b))[^>]*>/gi,"");
-    if(!interactive)safe=safe.replace(/\\s+on[a-z][\\w:-]*\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+)/gi,"");
+      .replace(/<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(?:"refresh"|'refresh'|refresh\b))[^>]*>/gi,"")
+      .replace(/<meta\b(?=[^>]*\bname\s*=\s*(?:"viewport"|'viewport'|viewport\b))[^>]*>/gi,"");
+    if(!interactive)safe=safe.replace(/\s+on[a-z][\w:-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,"");
     return safe
-      .replace(/(<style\\b[^>]*>)([\\s\\S]*?)(<\\/style\\s*>)/gi,(_match,open,css,close)=>open+sanitizePreviewCss(css)+close)
-      .replace(/\\sstyle\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/gi,(_match,doubleQuoted,singleQuoted,unquoted)=>' style="'+sanitizePreviewCss(doubleQuoted??singleQuoted??unquoted??"")+'"')
-      .replace(/\\s+(src|srcset|href|xlink:href|poster|data|action|formaction|background|cite|longdesc|manifest|ping|imagesrcset|imagesizes)\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/gi,(attribute,name,doubleQuoted,singleQuoted,unquoted)=>{
+      .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi,(_match,open,css,close)=>open+sanitizePreviewCss(css)+close)
+      .replace(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,(_match,doubleQuoted,singleQuoted,unquoted)=>' style="'+sanitizePreviewCss(doubleQuoted??singleQuoted??unquoted??"")+'"')
+      .replace(/\s+(src|srcset|href|xlink:href|poster|data|action|formaction|background|cite|longdesc|manifest|ping|imagesrcset|imagesizes)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,(attribute,name,doubleQuoted,singleQuoted,unquoted)=>{
         const value=String(doubleQuoted??singleQuoted??unquoted??"").trim();
-        return name.toLowerCase()==="src"&&/^data:image\\/(?:png|jpeg|gif|webp);base64,/i.test(value)?attribute:"";
+        return name.toLowerCase()==="src"&&/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(value)?attribute:"";
       });
   }
   function previewBackgroundCoverBootstrap(){
-    return `(()=>{const apply=()=>{const root=document.documentElement,body=document.body;if(!root||!body)return;const nodes=[body,...body.querySelectorAll("*")].slice(0,1200);let winner=null,bestArea=0;const white=value=>/^rgba?\\(\\s*255\\s*,\\s*255\\s*,\\s*255(?:\\s*,\\s*1(?:\\.0*)?)?\\s*\\)$/i.test(value)||value==="white"||value==="transparent"||/^rgba?\\([^)]*,\\s*0\\s*\\)$/i.test(value);for(const node of nodes){if(!(node instanceof Element))continue;const style=getComputedStyle(node),image=style.backgroundImage,color=style.backgroundColor;if(image==="none"&&white(color))continue;const rect=node.getBoundingClientRect(),width=Math.max(0,Math.min(rect.right,innerWidth)-Math.max(0,rect.left)),height=Math.max(0,Math.min(rect.bottom,innerHeight)-Math.max(0,rect.top)),area=width*height;if(area<innerWidth*innerHeight*.3||area<=bestArea)continue;bestArea=area;winner={node,image,color};}if(!winner)return;root.style.backgroundImage=winner.image;root.style.backgroundColor=winner.color;root.style.backgroundSize="cover";root.style.backgroundPosition="center center";root.style.backgroundRepeat="no-repeat";root.style.backgroundAttachment="fixed";if(winner.node!==body){const bodyStyle=getComputedStyle(body);if(white(bodyStyle.backgroundColor)||bodyStyle.backgroundColor==="rgba(0, 0, 0, 0)")body.style.backgroundColor="transparent";if(bodyStyle.backgroundImage==="none")body.style.backgroundImage="none";}};const schedule=()=>requestAnimationFrame(()=>requestAnimationFrame(apply));if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",schedule,{once:true});else schedule();})();`;
+    return "(()=>{const apply=()=>{const root=document.documentElement,body=document.body;if(!root||!body)return;const nodes=[body,...body.querySelectorAll('*')].slice(0,1200);let winner=null,bestArea=0;const white=value=>{const normalized=String(value||'').replace(/\\s+/g,'').toLowerCase();return !normalized||normalized==='transparent'||normalized==='rgba(0,0,0,0)'||normalized==='rgb(255,255,255)'||normalized==='rgba(255,255,255,1)';};for(const node of nodes){if(!(node instanceof Element))continue;const style=getComputedStyle(node),image=style.backgroundImage,color=style.backgroundColor;if(image==='none'&&white(color))continue;const rect=node.getBoundingClientRect(),width=Math.max(0,Math.min(rect.right,innerWidth)-Math.max(0,rect.left)),height=Math.max(0,Math.min(rect.bottom,innerHeight)-Math.max(0,rect.top)),area=width*height;if(area<innerWidth*innerHeight*.3||area<=bestArea)continue;bestArea=area;winner={node,image,color};}if(!winner)return;root.style.backgroundImage=winner.image;root.style.backgroundColor=winner.color;root.style.backgroundSize='cover';root.style.backgroundPosition='center center';root.style.backgroundRepeat='no-repeat';root.style.backgroundAttachment='fixed';if(winner.node!==body){const bodyStyle=getComputedStyle(body);if(white(bodyStyle.backgroundColor))body.style.backgroundColor='transparent';if(bodyStyle.backgroundImage==='none')body.style.backgroundImage='none';}};const schedule=()=>requestAnimationFrame(()=>requestAnimationFrame(apply));if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule,{once:true});else schedule();})();";
   }
   function buildHtmlPreviewDocument(source,{interactive=false,assets=new Map()}={}){
     const policy=interactive
@@ -6647,13 +6649,13 @@ function setupLibrary(){
     const runtimeHead='<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="viewport" content="width=1600,initial-scale=1"><style>html{position:relative!important;box-sizing:border-box!important;width:1600px!important;height:900px!important;min-width:1600px!important;min-height:900px!important;margin:0!important;overflow:hidden!important}body{position:fixed!important;inset:0!important;box-sizing:border-box!important;width:100vw!important;height:100vh!important;min-width:100vw!important;min-height:100vh!important;margin:0!important;overflow:hidden!important;pointer-events:'+pointerPolicy+'!important;user-select:'+selectionPolicy+'!important;background-attachment:fixed!important;background-position:center center!important;background-size:cover!important;background-repeat:no-repeat!important}</style>';
     const prepared=inlineLocalPreviewAssets(source,assets);
     const safeSource=sanitizeHtmlPreviewSource(prepared,{interactive});
-    const headMatch=/<head\\b[^>]*>/i.exec(safeSource);
+    const headMatch=/<head\b[^>]*>/i.exec(safeSource);
     let documentSource;
     if(headMatch){
       const position=headMatch.index+headMatch[0].length;
       documentSource=safeSource.slice(0,position)+runtimeHead+safeSource.slice(position);
     }else{
-      const htmlMatch=/<html\\b[^>]*>/i.exec(safeSource);
+      const htmlMatch=/<html\b[^>]*>/i.exec(safeSource);
       if(htmlMatch){
         const position=htmlMatch.index+htmlMatch[0].length;
         documentSource=safeSource.slice(0,position)+"<head>"+runtimeHead+"</head>"+safeSource.slice(position);
@@ -6663,7 +6665,7 @@ function setupLibrary(){
     }
     if(interactive){
       const bootstrap="<script>"+previewBackgroundCoverBootstrap()+"</script>";
-      if(/<\\/body\\s*>/i.test(documentSource))documentSource=documentSource.replace(/<\\/body\\s*>/i,bootstrap+"</body>");
+      if(/<\/body\s*>/i.test(documentSource))documentSource=documentSource.replace(/<\/body\s*>/i,bootstrap+"</body>");
       else documentSource+=bootstrap;
     }
     return documentSource;
