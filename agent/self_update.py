@@ -162,35 +162,39 @@ def schedule_update(ai_root: Path, commit_sha: Any) -> dict[str, str]:
         raise RuntimeError("github_main_moved_refresh_check")
 
     ai_root = ai_root.expanduser().resolve()
-    _, _, _ = _paths(ai_root)
-    previous = read_status(ai_root)
-    if (
-        previous.get("status") in _PENDING_STATUSES
-        and previous.get("commit") == commit_sha
-        and _status_is_recent(previous)
-    ):
+    _, state_dir, _ = _paths(ai_root)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = state_dir / "update-schedule.lock"
+    with lock_path.open("a", encoding="ascii") as lock:
+        os.chmod(lock_path, 0o600)
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        previous = read_status(ai_root)
+        if (
+            previous.get("status") in _PENDING_STATUSES
+            and previous.get("commit") == commit_sha
+            and _status_is_recent(previous)
+        ):
+            unit = f"ialocal-self-update-{commit_sha[:8]}"
+            return {"status": str(previous["status"]), "commit": commit_sha, "unit": unit}
+
+        systemd_run = shutil.which("systemd-run")
+        if not systemd_run:
+            raise RuntimeError("systemd_user_update_unavailable")
         unit = f"ialocal-self-update-{commit_sha[:8]}"
-        return {"status": str(previous["status"]), "commit": commit_sha, "unit": unit}
-
-    systemd_run = shutil.which("systemd-run")
-    if not systemd_run:
-        raise RuntimeError("systemd_user_update_unavailable")
-    unit = f"ialocal-self-update-{commit_sha[:8]}"
-    command = [
-        systemd_run, "--user", "--unit=" + unit, "--collect", "--no-block",
-        "--setenv=IALOCAL_AI_ROOT=" + str(ai_root),
-        "--setenv=IALOCAL_UPDATE_COMMIT=" + commit_sha,
-        *(["--setenv=IALOCAL_SYSTEMD_USER_DIR=" + os.environ["IALOCAL_SYSTEMD_USER_DIR"]]
-          if os.environ.get("IALOCAL_SYSTEMD_USER_DIR") else []),
-        sys.executable, str(Path(__file__).resolve()), "--apply",
-    ]
-    _write_status(ai_root, "scheduled", commit=commit_sha, message="Atualização agendada")
-    result = subprocess.run(command, capture_output=True, text=True, timeout=8, check=False)
-    if result.returncode != 0:
-        _write_status(ai_root, "failed", commit=commit_sha, error="systemd_update_launch_failed")
-        raise RuntimeError("systemd_update_launch_failed")
-    return {"status": "scheduled", "commit": commit_sha, "unit": unit}
-
+        command = [
+            systemd_run, "--user", "--unit=" + unit, "--collect", "--no-block",
+            "--setenv=IALOCAL_AI_ROOT=" + str(ai_root),
+            "--setenv=IALOCAL_UPDATE_COMMIT=" + commit_sha,
+            *(["--setenv=IALOCAL_SYSTEMD_USER_DIR=" + os.environ["IALOCAL_SYSTEMD_USER_DIR"]]
+              if os.environ.get("IALOCAL_SYSTEMD_USER_DIR") else []),
+            sys.executable, str(Path(__file__).resolve()), "--apply",
+        ]
+        _write_status(ai_root, "scheduled", commit=commit_sha, message="Atualização agendada")
+        result = subprocess.run(command, capture_output=True, text=True, timeout=8, check=False)
+        if result.returncode != 0:
+            _write_status(ai_root, "failed", commit=commit_sha, error="systemd_update_launch_failed")
+            raise RuntimeError("systemd_update_launch_failed")
+        return {"status": "scheduled", "commit": commit_sha, "unit": unit}
 
 def automatic_check(ai_root: Path) -> dict[str, Any]:
     """Check the pinned main commit and schedule an update without user interaction."""
