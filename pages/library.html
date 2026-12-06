@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Biblioteca</title><link rel="stylesheet" href="../assets/app.css?v=sidebar-alignment-motion-0.1.0">
+<title>IAlocal — Biblioteca</title><link rel="stylesheet" href="../assets/app.css?v=generated-library-redesign-0.1.0">
 </head><body data-page="library">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -20,18 +20,52 @@
   <div><div class="eyebrow" id="pageEyebrow">ARQUIVOS / ACERVO LOCAL</div><h1 id="pageHeading">Biblioteca de arquivos</h1><p id="pageDescription" class="page-description">Todos os arquivos estruturados gerados nas conversas, reunidos em um único lugar.</p></div>
 </div>
 <div id="generatedLibraryNotice" class="page-status" role="status" aria-live="polite">Carregando biblioteca…</div>
-<section class="panel">
-  <div class="panel-heading"><div><h2>Seu acervo</h2><span id="generatedLibraryCount" class="section-meta">0 arquivos</span></div><button id="generatedLibraryClear" class="library-clear" type="button">Limpar biblioteca</button></div>
+<section class="panel library-panel">
+  <div class="panel-heading library-panel-heading">
+    <div><h2>Seu acervo</h2><span id="generatedLibraryCount" class="section-meta">Carregando arquivos…</span></div>
+    <button id="generatedLibraryClear" class="library-clear" type="button"><span aria-hidden="true">×</span> Limpar biblioteca</button>
+  </div>
+  <div class="library-overview" aria-label="Resumo da biblioteca">
+    <article class="library-stat">
+      <span class="library-stat-label">ARQUIVOS NO ACERVO</span>
+      <strong id="generatedLibraryTotal" class="library-stat-value">—</strong>
+      <span class="library-stat-hint">Arquivos gerados nas conversas</span>
+    </article>
+    <article class="library-stat">
+      <span class="library-stat-label">CONTEÚDO ARMAZENADO</span>
+      <strong id="generatedLibraryBytes" class="library-stat-value">—</strong>
+      <span id="generatedLibraryFormats" class="library-stat-hint">— formatos</span>
+    </article>
+    <article class="library-stat">
+      <span class="library-stat-label">ARMAZENAMENTO DO NAVEGADOR</span>
+      <strong id="generatedLibraryBrowserUsage" class="library-stat-value">—</strong>
+      <span class="library-stat-hint">Uso estimado deste site neste navegador</span>
+    </article>
+  </div>
   <div class="library-toolbar">
-    <input id="generatedLibrarySearch" type="search" aria-label="Buscar arquivos por nome, conversa ou modelo" placeholder="Buscar arquivo, conversa ou modelo…" autocomplete="off">
-    <select id="generatedLibraryFilter" aria-label="Filtrar extensão">
-      <option value="all">Todos os formatos</option><option value="html">HTML</option><option value="css">CSS</option><option value="js">JavaScript</option><option value="py">Python</option><option value="json">JSON</option><option value="md">Markdown</option><option value="svg">SVG</option><option value="txt">Texto</option>
-    </select>
+    <label class="library-search">
+      <span class="library-search-icon" aria-hidden="true">⌕</span>
+      <input id="generatedLibrarySearch" type="search" aria-label="Buscar arquivos por nome, conversa ou modelo" placeholder="Buscar por arquivo, conversa, modelo ou linguagem…" autocomplete="off">
+    </label>
+    <div class="library-toolbar-controls">
+      <label class="library-select">
+        <span>Formato</span>
+        <select id="generatedLibraryFilter" aria-label="Filtrar extensão">
+          <option value="all">Todos os formatos</option><option value="html">HTML</option><option value="css">CSS</option><option value="js">JavaScript</option><option value="py">Python</option><option value="json">JSON</option><option value="md">Markdown</option><option value="svg">SVG</option><option value="txt">Texto</option>
+        </select>
+      </label>
+      <label class="library-select">
+        <span>Ordenar</span>
+        <select id="generatedLibrarySort" aria-label="Ordenar arquivos">
+          <option value="newest">Mais recentes</option><option value="oldest">Mais antigos</option><option value="name">Nome (A–Z)</option><option value="largest">Maior tamanho</option>
+        </select>
+      </label>
+    </div>
   </div>
   <div id="generatedLibraryList" class="library-file-list" aria-live="polite"><div class="empty-state">Carregando arquivos…</div></div>
 </section>
 
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=ialocal-prompt-model-catalog-0.4.3&rev=image-generation-0.1.0" defer></script>
+<script src="../assets/app.js?v=generated-library-redesign-0.1.0&rev=image-generation-0.1.0" defer></script>
 </body></html>
