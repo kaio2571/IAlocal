@@ -55,6 +55,15 @@ class ImageModelBridgeTests(unittest.TestCase):
         )
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), checkpoint.resolve())
+        sd_cpp_link = self.downloads / "checkpoints" / "stable-diffusion-1-5.safetensors"
+        self.assertTrue(sd_cpp_link.is_symlink())
+        self.assertFalse(sd_cpp_link.readlink().is_absolute())
+        self.assertEqual(sd_cpp_link.resolve(), checkpoint.resolve())
+        self.assertTrue(image_model_bridge._inside(sd_cpp_link.resolve(), self.downloads))
+        listed = bridge.list_models()["models"][0]
+        self.assertTrue(listed["comfyui_activated"])
+        self.assertTrue(listed["sd_cpp_activated"])
+        self.assertTrue(listed["activated"])
 
     def test_multiple_root_checkpoints_remain_ambiguous(self):
         model = self.downloads / "ambiguous"
@@ -90,6 +99,8 @@ class ImageModelBridgeTests(unittest.TestCase):
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), model.resolve())
         self.assertFalse(result["weights_copied"])
+        self.assertTrue(bridge.list_models()["models"][0]["activated"])
+        self.assertFalse(bridge.list_models()["models"][0]["sd_cpp_activated"])
         self.assertIn("diffusers: diffusers", bridge.config_path.read_text(encoding="utf-8"))
 
     def test_discovers_single_checkpoint(self):
@@ -104,7 +115,35 @@ class ImageModelBridgeTests(unittest.TestCase):
         link = self.root / "Models" / "ComfyUI" / "checkpoints" / "sd15.safetensors"
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), (model / "model.safetensors").resolve())
+        sd_cpp_link = self.downloads / "checkpoints" / "sd15.safetensors"
+        self.assertTrue(sd_cpp_link.is_symlink())
+        self.assertEqual(sd_cpp_link.resolve(), (model / "model.safetensors").resolve())
         self.assertTrue(bridge.list_models()["models"][0]["activated"])
+
+    def test_reactivation_repairs_missing_sd_cpp_index_without_copying_weights(self):
+        model = self.downloads / "sd15"
+        model.mkdir()
+        checkpoint = model / "model.safetensors"
+        checkpoint.write_bytes(b"weights")
+        self.receipt("sd15", model)
+        bridge = image_model_bridge.ImageModelBridge(self.root)
+
+        bridge.activate("sd15")
+        sd_cpp_link = self.downloads / "checkpoints" / "sd15.safetensors"
+        sd_cpp_link.unlink()
+        partial = bridge.list_models()["models"][0]
+        self.assertTrue(partial["comfyui_activated"])
+        self.assertFalse(partial["sd_cpp_activated"])
+        self.assertFalse(partial["activated"])
+
+        bridge.activate("sd15")
+        repaired = bridge.list_models()["models"][0]
+        self.assertTrue(repaired["comfyui_activated"])
+        self.assertTrue(repaired["sd_cpp_activated"])
+        self.assertTrue(repaired["activated"])
+        self.assertTrue(sd_cpp_link.is_symlink())
+        self.assertEqual(sd_cpp_link.resolve(), checkpoint.resolve())
+        self.assertEqual(checkpoint.read_bytes(), b"weights")
 
     def test_rejects_unsupported_multi_component_directory(self):
         model = self.downloads / "flux"

@@ -368,6 +368,9 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("127.0.0.1", content)
         self.assertIn("--model-dir", content)
         self.assertIn(str(self.manager.shared_model_root), content)
+        self.assertIn(str(self.manager.private_model_root), content)
+        self.assertIn(str(self.manager.downloads_model_root), content)
+        self.assertEqual(content.count("--model-dir"), 3)
         self.assertIn("diffusion=Vulkan1", content)
         self.assertNotIn("diffusion=Vulkan0", content)
         self.assertIn("te=cpu", content)
@@ -379,6 +382,43 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("WorkingDirectory=" + str(self.manager.build_dir), content)
         self.assertNotIn('WorkingDirectory="', content)
         self.assertNotIn("0.0.0.0", content)
+
+    def test_runtime_unit_rejects_symlinked_download_checkpoint_category(self):
+        self.create_binary()
+        self.manager.downloads_model_root.mkdir(parents=True)
+        outside = self.home / "outside-checkpoint-index"
+        outside.mkdir()
+        (self.manager.downloads_model_root / "checkpoints").symlink_to(outside, target_is_directory=True)
+
+        with self.assertRaisesRegex(RuntimeError, "sd_cpp_runtime_path_unsafe"):
+            self.manager._write_unit([
+                {"name": "Vulkan0", "description": "AMD Radeon RX 5700 XT (RADV NAVI10)"}
+            ])
+        self.assertFalse(self.manager.unit_path.exists())
+
+    def test_restart_regenerates_owned_unit_and_reloads_new_model_roots(self):
+        self.create_binary()
+        self.manager.service_dir.mkdir(parents=True, exist_ok=True)
+        self.manager.unit_path.write_text(runtime.UNIT_MARKER + "\n[Service]\n", encoding="utf-8")
+        commands = []
+
+        def systemctl(*args, **kwargs):
+            commands.append(args)
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with mock.patch.object(self.manager, "_systemd_available", return_value=True), \
+             mock.patch.object(self.manager, "_list_devices", return_value=[
+                 {"name": "Vulkan1", "description": "AMD Radeon RX 5700 XT (RADV NAVI10)"}
+             ]), \
+             mock.patch.object(self.manager, "_systemctl", side_effect=systemctl), \
+             mock.patch.object(self.manager, "status", return_value={"state": "running", "available": True}):
+            result = self.manager.restart()
+
+        self.assertTrue(result["available"])
+        self.assertEqual(commands, [("daemon-reload",), ("restart", runtime.UNIT_NAME)])
+        unit = self.manager.unit_path.read_text(encoding="utf-8")
+        self.assertEqual(unit.count("--model-dir"), 3)
+        self.assertIn(str(self.manager.downloads_model_root), unit)
 
     def test_start_rejects_software_only_vulkan_devices(self):
         self.create_binary()

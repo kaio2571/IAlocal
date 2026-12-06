@@ -1,8 +1,8 @@
-"""Bridge between IAlocal's verified image downloads and ComfyUI model paths.
+"""Share verified image downloads with local image executors.
 
-The bridge never copies model weights. It creates managed symlinks and emits a
-ComfyUI extra_model_paths.yaml fragment. ComfyUI must be launched with that
-configuration (or the file merged into its existing configuration).
+The bridge never copies model weights. It creates a ComfyUI model symlink and,
+for single-file checkpoints, a relative in-workspace index link consumed by
+stable-diffusion.cpp. It also emits the ComfyUI extra_model_paths.yaml fragment.
 """
 from __future__ import annotations
 
@@ -82,6 +82,7 @@ class ImageModelBridge:
         self.downloads = self.root / "Models" / "Downloads" / "Image"
         self.registry = self.root / "Models" / "Registry" / "Image"
         self.managed = self.root / "Models" / "ComfyUI"
+        self.sd_cpp_checkpoint_dir = self.downloads / "checkpoints"
         self.config_path = self.managed / "extra_model_paths.yaml"
         self._assert_workspace_path(self.downloads)
         self._assert_workspace_path(self.registry)
@@ -149,6 +150,8 @@ class ImageModelBridge:
                 "extension": extension,
                 "supported": model_type in IMAGE_CATEGORIES,
                 "activated": False,
+                "comfyui_activated": False,
+                "sd_cpp_activated": False,
             })
         return models
 
@@ -156,10 +159,35 @@ class ImageModelBridge:
         models = self._receipt_models()
         for model in models:
             category = IMAGE_CATEGORIES.get(model["format"])
-            if category:
-                name = model["model_id"] + model["extension"] if category == "checkpoints" else model["model_id"]
-                link = self.managed / category / name
-                model["activated"] = link.is_symlink() and link.resolve() == Path(model["path"]).resolve()
+            if not category:
+                continue
+            name = model["model_id"] + model["extension"] if category == "checkpoints" else model["model_id"]
+            comfy_dir = self.managed / category
+            comfy_link = comfy_dir / name
+            try:
+                self._assert_workspace_path(comfy_dir)
+                model["comfyui_activated"] = (
+                    comfy_link.is_symlink()
+                    and comfy_link.resolve(strict=True) == Path(model["path"]).resolve(strict=True)
+                )
+            except (OSError, RuntimeError, ValueError):
+                model["comfyui_activated"] = False
+
+            if category == "checkpoints":
+                sd_cpp_link = self.sd_cpp_checkpoint_dir / name
+                try:
+                    self._assert_workspace_path(self.sd_cpp_checkpoint_dir)
+                    model["sd_cpp_activated"] = (
+                        sd_cpp_link.is_symlink()
+                        and sd_cpp_link.resolve(strict=True) == Path(model["path"]).resolve(strict=True)
+                        and _inside(sd_cpp_link.resolve(strict=True), self.downloads.resolve())
+                    )
+                except (OSError, RuntimeError, ValueError):
+                    model["sd_cpp_activated"] = False
+
+            model["activated"] = model["comfyui_activated"] and (
+                category != "checkpoints" or model["sd_cpp_activated"]
+            )
         public_models = [
             {key: value for key, value in model.items() if key not in {"path", "extension"}}
             for model in models
@@ -167,6 +195,7 @@ class ImageModelBridge:
         return {
             "models": public_models,
             "requires_comfyui_restart": True,
+            "requires_sd_cpp_restart": True,
             "supported_formats": ["diffusers-directory", "single-file-checkpoint"],
         }
 
@@ -194,39 +223,63 @@ class ImageModelBridge:
         category = IMAGE_CATEGORIES.get(model["format"])
         if not category:
             raise ValueError("image_model_format_not_supported")
-        source = Path(model["path"]).resolve()
-        allowed_root = self.downloads.resolve()
+        source = Path(model["path"]).resolve(strict=True)
+        allowed_root = self.downloads.resolve(strict=True)
         if not _inside(source, allowed_root):
             raise ValueError("image_model_path_outside_workspace")
-        destination_dir = self.managed / category
-        self._assert_workspace_path(destination_dir)
+
+        destination_name = model["model_id"] + model["extension"] if category == "checkpoints" else model["model_id"]
+        comfy_dir = self.managed / category
+        self._assert_workspace_path(comfy_dir)
         self._assert_config_writable()
-        destination_dir.mkdir(parents=True, exist_ok=True)
-        destination_name = model_id + model["extension"] if category == "checkpoints" else model_id
-        destination = destination_dir / destination_name
-        created_link = False
-        if destination.exists() or destination.is_symlink():
-            if destination.is_symlink() and destination.resolve() == source:
-                pass
+        comfy_dir.mkdir(parents=True, exist_ok=True)
+        comfy_destination = comfy_dir / destination_name
+        link_specs: list[tuple[Path, Path, Path, bool]] = [
+            (comfy_destination, source, source, source.is_dir())
+        ]
+
+        if category == "checkpoints":
+            self._assert_workspace_path(self.sd_cpp_checkpoint_dir)
+            self.sd_cpp_checkpoint_dir.mkdir(parents=True, exist_ok=True)
+            self._assert_workspace_path(self.sd_cpp_checkpoint_dir)
+            sd_cpp_destination = self.sd_cpp_checkpoint_dir / destination_name
+            relative_target = Path(os.path.relpath(source, self.sd_cpp_checkpoint_dir))
+            resolved_target = (self.sd_cpp_checkpoint_dir / relative_target).resolve(strict=True)
+            if resolved_target != source or not _inside(resolved_target, allowed_root):
+                raise ValueError("image_model_sd_cpp_link_target_outside_workspace")
+            link_specs.append((sd_cpp_destination, source, relative_target, False))
+
+        # Validate every destination before mutating either executor's index.
+        pending_links: list[tuple[Path, Path, bool]] = []
+        for destination, resolved_source, link_target, is_directory in link_specs:
+            if destination.exists() or destination.is_symlink():
+                if not destination.is_symlink() or destination.resolve(strict=True) != resolved_source:
+                    raise FileExistsError("image_model_activation_conflict")
             else:
-                raise FileExistsError("image_model_activation_conflict")
-        else:
-            destination.symlink_to(source, target_is_directory=source.is_dir())
-            created_link = True
+                pending_links.append((destination, link_target, is_directory))
+
+        created_links: list[Path] = []
         try:
+            for destination, link_target, is_directory in pending_links:
+                destination.symlink_to(link_target, target_is_directory=is_directory)
+                created_links.append(destination)
             self._write_config()
         except BaseException:
-            if created_link:
+            for destination in reversed(created_links):
                 try:
                     destination.unlink()
                 except OSError:
                     pass
             raise
+
         return {
             "model_id": model_id,
             "format": model["format"],
             "activated": True,
+            "comfyui_activated": True,
+            "sd_cpp_activated": category == "checkpoints",
             "requires_comfyui_restart": True,
+            "requires_sd_cpp_restart": category == "checkpoints",
             "weights_copied": False,
         }
 

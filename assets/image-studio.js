@@ -397,13 +397,30 @@
       const row = document.createElement("div");
       row.className = "image-model-row";
       const description = document.createElement("span");
-      description.textContent = item.name + " · " + item.format +
-        (item.activated ? " · compartilhado" : item.supported ? " · pronto para conectar" : " · formato não suportado");
+      let sharingStatus = " · formato não suportado";
+      if (item.supported) {
+        if (item.format === "checkpoints") {
+          if (item.comfyui_activated && item.sd_cpp_activated) {
+            sharingStatus = " · compartilhado com ComfyUI e Vulkan";
+          } else if (item.comfyui_activated) {
+            sharingStatus = " · ComfyUI conectado; falta índice Vulkan";
+          } else if (item.sd_cpp_activated) {
+            sharingStatus = " · Vulkan conectado; falta ComfyUI";
+          } else {
+            sharingStatus = " · pronto para conectar";
+          }
+        } else {
+          sharingStatus = item.comfyui_activated ? " · compartilhado com ComfyUI" : " · pronto para conectar";
+        }
+      }
+      description.textContent = item.name + " · " + item.format + sharingStatus;
       row.append(description);
       if (item.supported && !item.activated) {
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = "Compartilhar com os executores";
+        button.textContent = item.comfyui_activated || item.sd_cpp_activated
+          ? "Completar compartilhamento"
+          : "Compartilhar com os executores";
         button.dataset.modelId = item.model_id;
         row.append(button);
       }
