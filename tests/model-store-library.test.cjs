@@ -201,7 +201,7 @@ assert.match(agent, /"\/v1\/models\/pull"/);
 for (const id of ["modelStoreList", "modelStoreCustomForm", "modelPullProgress"]) {
   assert.ok(store.includes('id="' + id + '"'), "store page must contain " + id);
 }
-for (const id of ["generatedLibraryList", "generatedLibrarySearch", "generatedLibraryFilter", "generatedLibrarySort", "generatedLibraryClear", "generatedLibraryTotal", "generatedLibraryBytes", "generatedLibraryFormats", "generatedLibraryBrowserUsage"]) {
+for (const id of ["generatedLibraryList", "generatedLibrarySearch", "generatedLibraryFilter", "generatedLibrarySort", "generatedLibraryClear", "generatedLibraryCount", "generatedLibraryBytes"]) {
   assert.ok(library.includes('id="' + id + '"'), "library page must contain " + id);
 }
 for (const file of ["index.html", "pages/chat.html", "pages/models.html", "pages/setup.html"]) {
@@ -275,13 +275,18 @@ const libraryRenderer=app.slice(libraryRendererStart,libraryRendererEnd);
 assert.match(libraryRenderer,/generatedLibrarySort/,"library sorting control must be wired");
 assert.match(libraryRenderer,/sortBy==="largest"/,"library must support largest-first sorting");
 assert.match(libraryRenderer,/new TextEncoder\(\)\.encode/,"file size must use UTF-8 byte length");
-assert.match(libraryRenderer,/library-action-preview/,"file cards must expose a preview action");
+assert.match(libraryRenderer,/generatedLibrarySort/,"library sorting control must be wired");
+assert.match(libraryRenderer,/sortBy==="largest"/,"library must support largest-first sorting");
+assert.match(libraryRenderer,/new TextEncoder\(\)\.encode/,"file size must use UTF-8 byte length");
+assert.match(libraryRenderer,/library-file-details/,"file metadata and content must be progressively disclosed");
+assert.match(libraryRenderer,/summary\.textContent="Mostrar detalhes"/,"advanced details must use the Roadmap disclosure label");
 assert.match(libraryRenderer,/downloadChatCodeFile/,"download behavior must remain available");
 assert.match(libraryRenderer,/deleteGeneratedLibraryFile/,"single-file deletion must remain available");
 assert.match(libraryRenderer,/clearGeneratedLibrary/,"clear-library behavior must remain available");
-assert.match(css,/\.library-overview/,"library summary cards must have dedicated styling");
-assert.match(css,/\.library-file-tag/,"file metadata chips must have dedicated styling");
-assert.match(css,/\.library-action-download/,"download action must have a distinct visual treatment");
+assert.match(css,/\.panel\{min-width:0;padding:20px 22px;border:1px solid var\(--line\)/,"library must inherit the shared panel surface");
+assert.match(css,/\.library-file-row\{display:grid;grid-template-columns:minmax\(0,1fr\) auto/,"files must use a single-column list layout");
+assert.match(css,/\.library-action-delete/,"delete action must remain distinguishable");
+assert.doesNotMatch(css.slice(css.indexOf("/* Generated files library — aligned"),css.indexOf("/* Agents workspace visual refresh")),/radial-gradient|linear-gradient/,"library must not add decorative gradients");
 assert.match(css,/@media\(prefers-reduced-motion:reduce\)/,"library interactions must respect reduced-motion preference");
 
 console.log("Model store and generated-file library tests passed.");
