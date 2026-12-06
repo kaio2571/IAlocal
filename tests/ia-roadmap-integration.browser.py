@@ -311,6 +311,7 @@ def main() -> int:
             response = page.goto(f"{origin}/pages/library.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Generated library page failed to load"
             assert page.locator("h1#pageHeading").inner_text() == "Arquivos gerados"
+            page.locator("#generatedLibraryList .library-empty-state").wait_for(state="visible", timeout=10000)
             page.locator("#generatedLibraryNotice").wait_for(state="hidden", timeout=10000)
             page.evaluate("""async () => {
               const db = await new Promise((resolve, reject) => {
@@ -341,6 +342,7 @@ def main() -> int:
             }""")
             page.reload(wait_until="networkidle", timeout=30000)
             library_row = page.locator(".library-file-row")
+            library_row.wait_for(state="visible", timeout=10000)
             assert library_row.count() == 1, "Library must render one seeded file as a list row"
             assert page.locator("#generatedLibraryCount").inner_text() == "1 arquivo"
             assert page.locator("#generatedLibraryBytes").inner_text().endswith("no acervo")
