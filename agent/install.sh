@@ -12,6 +12,8 @@ CONFIG_BASE="$(printenv XDG_CONFIG_HOME 2>/dev/null || true)"
 APP_DIR=""
 SERVICE_DIR="$CONFIG_BASE/systemd/user"
 AGENT_SERVICE="$SERVICE_DIR/ialocal-agent.service"
+AUTO_UPDATE_SERVICE="$SERVICE_DIR/ialocal-agent-update.service"
+AUTO_UPDATE_TIMER="$SERVICE_DIR/ialocal-agent-update.timer"
 OLLAMA_USER_SERVICE="$SERVICE_DIR/ollama.service"
 AGENT_FILE="$APP_DIR/ialocal_agent.py"
 
@@ -61,7 +63,7 @@ resolve_source_sha() {
 
   [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 }
-EXPECTED_AGENT_VERSION="0.29.9"
+EXPECTED_AGENT_VERSION="0.30.0"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -115,6 +117,9 @@ log "Revisão do Agent fixada: $SOURCE_SHA"
 # The official installer may request administrator authorization and may create
 # a system-wide service. That service is detected and preserved below.
 if ! command -v ollama >/dev/null 2>&1; then
+  if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then
+    fail "O Ollama não foi encontrado. A atualização automática não instalará componentes do sistema nem solicitará privilégios; execute a recuperação do runtime separadamente."
+  fi
   log "Ollama não encontrado. Baixando o instalador oficial."
   OLLAMA_TMP="$(mktemp)"
   trap 'rm -f "$OLLAMA_TMP"' EXIT
@@ -136,6 +141,9 @@ if [[ -n "$SYSTEM_LOAD" && "$SYSTEM_LOAD" != "not-found" ]]; then
   MODEL_DIR="gerenciado pelo sistema"
   if ! systemctl is-active --quiet ollama.service; then
     log "O serviço global do Ollama existe, mas está parado."
+    if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then
+      fail "O serviço global do Ollama está parado. A atualização automática não solicitará privilégios administrativos."
+    fi
     if command -v sudo >/dev/null 2>&1 && sudo -v; then
       sudo systemctl enable --now ollama.service || fail "Não foi possível iniciar o serviço global do Ollama."
     else
@@ -398,6 +406,57 @@ if [[ "$AGENT_HEALTH_OK" != "1" ]]; then
   journalctl --user -u ialocal-agent.service -n 40 --no-pager || true
   fail "O IAlocal Agent iniciou, mas o endpoint HTTP de saúde não respondeu."
 fi
+
+# Register the exact commit that supplied the validated package. This allows
+# the automatic checker to compare installed and upstream revisions reliably.
+SOURCE_MARKER="$AGENT_ROOT/state/source_commit"
+SOURCE_MARKER_TMP="$(mktemp "$AGENT_ROOT/state/.source-commit.XXXXXX")" || fail "Não foi possível registrar a revisão instalada."
+printf '%s\n' "$SOURCE_SHA" > "$SOURCE_MARKER_TMP"
+chmod 0600 "$SOURCE_MARKER_TMP"
+mv -f "$SOURCE_MARKER_TMP" "$SOURCE_MARKER"
+
+# A small systemd user timer replaces repeated terminal curl invocations.
+# It performs a network check every 12 hours and delegates an update only when
+# main advances. The timer process runs unprivileged and never installs Ollama.
+PYTHON_BIN="$(command -v python3)"
+cat > "$AUTO_UPDATE_SERVICE" <<EOF
+[Unit]
+Description=IAlocal Agent automatic update check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart="$PYTHON_BIN" "$APP_DIR/self_update.py" --auto
+Environment="IALOCAL_AI_ROOT=$AI_ROOT"
+Environment="IALOCAL_SYSTEMD_USER_DIR=$SERVICE_DIR"
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths="$AGENT_ROOT/state"
+TimeoutStartSec=45
+EOF
+
+cat > "$AUTO_UPDATE_TIMER" <<'EOF'
+[Unit]
+Description=Periodic IAlocal Agent update check
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=12h
+RandomizedDelaySec=15min
+AccuracySec=1min
+Unit=ialocal-agent-update.service
+
+[Install]
+WantedBy=timers.target
+EOF
+
+systemctl --user daemon-reload
+systemctl --user enable --now ialocal-agent-update.timer || fail "Não foi possível ativar o verificador automático do Agent."
 
 
 printf '\n[OK] IAlocal preparado.\n'
