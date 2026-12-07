@@ -834,7 +834,8 @@ function llamaRuntimeErrorLabel(code){
     llama_build_in_progress:"A compilação já está em andamento",
     llama_runtime_start_in_progress:"O runtime ainda está inicializando ou encerrando; aguarde a estabilização antes de trocar de modelo",
     llama_runtime_busy:"O slot único de inferência já está ocupado",
-    llama_server_not_healthy:"O servidor não está saudável"
+    llama_server_not_healthy:"O servidor não está saudável",
+    llama_qwen3next_patch_rebuild_required:"Recompile o llama.cpp para ativar o carregamento sob demanda dos especialistas Qwen3-Next"
   };
   const value=String(code||"runtime_error");
   return labels[value]||value.replaceAll("_"," ");
@@ -886,9 +887,14 @@ function renderLlamaRuntimeStatus(status){
     "Modelo ativo: "+String(status.last_model||"nenhum"),
     "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
   ];
+  if(status.build_patch_version)lines.push("Patch local do loader: "+String(status.build_patch_version)+" · "+String(status.build_patch_sha256||"SHA-256 ausente"));
   if(status.build_error)lines.push("Falha registrada: "+llamaRuntimeErrorLabel(status.build_error));
   if(status.build_diagnostic)lines.push("Diagnóstico original do systemd: "+String(status.build_diagnostic).slice(0,1200));
   if(status.build_log_tail)lines.push("\nTrecho recente do log:\n"+String(status.build_log_tail).slice(-5000));
+  const selectedModelLabel=$("llamaModelSelect")?.selectedOptions?.[0]?.textContent||"";
+  const selectedQwen=/qwen3-coder-next/i.test(selectedModelLabel);
+  const qwenPatchReady=status.qwen3next_patch_ready===true;
+  if(selectedQwen&&!qwenPatchReady)lines.push("Qwen3-Next: é necessário recompilar o loader com o patch de especialistas sob demanda antes de carregar");
   details.textContent=lines.join("\n");
   const build=$("llamaRuntimeBuildButton"),start=$("llamaRuntimeStartButton");
   const stop=$("llamaRuntimeStopButton"),smoke=$("llamaRuntimeSmokeButton");
@@ -896,7 +902,7 @@ function renderLlamaRuntimeStatus(status){
   const hasModel=Boolean($("llamaModelSelect")?.value);
   const busy=Boolean(window.ialocalLlamaRuntimeBusy);
   if(build)build.disabled=busy||!status.can_build;
-  if(start)start.disabled=busy||!hasModel||!(status.can_start||status.can_switch_model);
+  if(start)start.disabled=busy||!hasModel||!(status.can_start||status.can_switch_model)||(selectedQwen&&!qwenPatchReady);
   if(stop)stop.disabled=busy||!status.can_stop;
   if(smoke)smoke.disabled=busy||!status.can_smoke_test;
   if(preflight)preflight.disabled=busy||!hasModel;
@@ -938,9 +944,11 @@ async function runLlamaRuntimeAction(action){
     }else if(action==="preflight"){
       result=await llamaRuntimeFetch("/preflight",{method:"POST",body});
       const capacity=result.capacity||{},prerequisites=result.prerequisites||{};
-      const qwenProfile=capacity.execution_profile==="qwen3next_mmap_cpu_moe";
+      const qwenProfile=capacity.execution_profile==="qwen3next_mmap_cpu_moe_demand_paged";
       const planLines=qwenProfile?[
-        "Perfil: Qwen3-Next · mmap + lazy loading · especialistas na CPU",
+        "Perfil: Qwen3-Next · mmap + especialistas CPU demand-paged",
+        "Leitura dos especialistas: lazy-mode on · páginas dos especialistas não são pré-carregadas integralmente",
+        "Patch do loader: "+String(capacity.source_patch_version||"não informado")+" · "+(capacity.source_patch_ready?"compilado":"recompilação necessária"),
         "Shards no armazenamento/mapeamento virtual: "+bytes(capacity.model_storage_bytes),
         "Pesos ativos estimados: "+bytes(capacity.system_ram_weight_estimate_bytes)+" · conjunto residente: "+bytes(capacity.resident_working_set_estimate_bytes),
         "RAM máxima do serviço: "+bytes(capacity.runtime_memory_max_bytes)+" · swap máximo: "+bytes(capacity.runtime_memory_swap_max_bytes),
