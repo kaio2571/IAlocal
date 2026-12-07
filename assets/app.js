@@ -1256,7 +1256,7 @@ async function inspectGgufModel(button){
       capacity("Pesos inteiros versus RAM",preflight.weights_fit_in_system_ram)+
       capacity("Pesos inteiros versus VRAM",preflight.weights_fit_in_vram)+
       '<div class="model-gguf-capacity-note '+(insufficient?"warn":"")+'">'+esc(insufficient?"Capacidade insuficiente para manter os pesos inteiros residentes na memória disponível.":preflight.status==="capacity_not_established"?"A capacidade prática ainda não foi estabelecida.":"A comparação é apenas um limite inferior; confirme KV cache e overhead antes de qualquer execução.")+' '+esc(capacityNote)+'</div></section>'+
-      '<div class="model-gguf-scope"><strong>Inspeção somente leitura</strong><span>Payloads dos tensores: não lidos · Pesos carregados: não · SHA-256: ação independente</span></div>';
+      '<div class="model-gguf-scope"><strong>Inspeção somente leitura</strong><span>Payloads dos tensores: não lidos · Pesos carregados: não · Checksums: não calculados automaticamente · SHA-256 disponível em ação independente</span></div>';
     button.textContent="Atualizar metadados";
   }catch(error){
     report.innerHTML='<div class="model-gguf-error">Não foi possível inspecionar este conjunto: '+esc(error.message||"erro desconhecido")+'</div>';
