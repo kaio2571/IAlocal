@@ -244,6 +244,14 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["prompt_eval_count"], 4)
         self.assertEqual(result["eval_count"], 2)
 
+    def test_model_identity_is_stable_for_same_root_and_distinct_between_roots(self):
+        first = self.manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        same = self.manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        other = self.manager.model_id_for(self.ai_root / "OtherModels", "tiny.gguf")
+        self.assertEqual(first, same)
+        self.assertNotEqual(first, other)
+        self.assertTrue(first.startswith("llama.cpp:"))
+
     def test_upstream_revision_is_immutable_and_versioned(self):
         self.assertEqual(runtime.UPSTREAM_TAG, "v1.1.1")
         self.assertEqual(runtime.UPSTREAM_COMMIT, "1579b02545274244eb159d204218d8dfab37baf0")
