@@ -129,6 +129,7 @@ class GGUFShardSetTests(unittest.TestCase):
         self.assertEqual(result["first_shard"], names[0])
         self.assertEqual(result["total_size_bytes"], sum(sizes))
         self.assertEqual([item["name"] for item in result["shards"]], names)
+        self.assertTrue(all(item["mtime_ns"] and item["ctime_ns"] for item in result["shards"]))
         self.assertEqual(result["header"]["architecture"], "qwen3next")
         self.assertFalse(result["inspection"]["tensor_payloads_read"])
         self.assertFalse(result["inspection"]["weights_loaded"])

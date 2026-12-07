@@ -315,13 +315,19 @@ def inspect_gguf_sharded_model(first_shard_path: str | Path, roots: list[Path]) 
     for shard in shard_paths:
         _, resolved_shard = _resolve_inside_roots(shard, roots)
         try:
-            size = resolved_shard.stat(follow_symlinks=False).st_size
+            stat_result = resolved_shard.stat(follow_symlinks=False)
+            size = stat_result.st_size
         except OSError as exc:
             raise GGUFInspectionError("gguf_shard_unreadable") from exc
         if size <= 0:
             raise GGUFInspectionError("gguf_shard_empty")
         total_size += size
-        shard_records.append({"name": resolved_shard.name, "size_bytes": int(size)})
+        shard_records.append({
+            "name": resolved_shard.name,
+            "size_bytes": int(size),
+            "mtime_ns": str(stat_result.st_mtime_ns),
+            "ctime_ns": str(stat_result.st_ctime_ns),
+        })
 
     header = read_gguf_header(first_shard)
     declared_shards = header["metadata"].get("split.count")

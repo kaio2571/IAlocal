@@ -2151,11 +2151,18 @@ def _other_model_files() -> list[dict[str, Any]]:
                     continue
                 remaining -= 1
                 try:
-                    size = path.stat(follow_symlinks=False).st_size
+                    stat_result = path.stat(follow_symlinks=False)
+                    size = stat_result.st_size
+                    mtime_ns = str(stat_result.st_mtime_ns)
+                    ctime_ns = str(stat_result.st_ctime_ns)
                 except OSError:
                     size = 0
-                found.append({"name": filename, "size_bytes": size, "family": "File model",
-                              "quantization": "", "source": "model-file", "path": str(path),
+                    mtime_ns = ""
+                    ctime_ns = ""
+                found.append({"name": filename, "size_bytes": size,
+                              "mtime_ns": mtime_ns, "ctime_ns": ctime_ns,
+                              "family": "File model", "quantization": "",
+                              "source": "model-file", "path": str(path),
                               "relative_path": path.relative_to(root).as_posix()})
                 if remaining <= 0:
                     break
