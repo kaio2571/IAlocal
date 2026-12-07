@@ -214,6 +214,7 @@ class LlamaCppRuntimeManager:
         for name, args in (
             ("git", ["--version"]),
             ("cmake", ["--version"]),
+            ("cc", ["--version"]),
             ("c++", ["--version"]),
         ):
             ok, detail = self._check_command(name, args)
@@ -222,7 +223,9 @@ class LlamaCppRuntimeManager:
                 if not match or (int(match.group(1)), int(match.group(2))) < (3, 14):
                     ok = False
             checks.append({"name": name, "ok": ok, "detail": detail[:240]})
-        build_tool = "ninja" if shutil.which("ninja", path=self.environ.get("PATH")) else "make"
+        has_ninja = bool(shutil.which("ninja", path=self.environ.get("PATH")))
+        build_tool = "ninja" if has_ninja else "make"
+        generator = "Ninja" if has_ninja else "Unix Makefiles"
         tool_ok, tool_detail = self._check_command(build_tool, ["--version"])
         checks.append({"name": build_tool, "ok": tool_ok, "detail": tool_detail[:240]})
         vulkan = self._vulkan_snapshot()
@@ -243,6 +246,7 @@ class LlamaCppRuntimeManager:
             "checks": checks,
             "missing": missing,
             "parallelism": BUILD_PARALLELISM,
+            "generator": generator,
             "package_hints": {
                 "arch": "base-devel git cmake vulkan-headers vulkan-icd-loader shaderc vulkan-tools",
                 "debian": "build-essential git cmake libvulkan-dev glslc vulkan-tools",
@@ -391,9 +395,11 @@ class LlamaCppRuntimeManager:
             "server_binary": str(self.server_binary) if binaries_ready else "",
             "cli_binary": str(self.cli_binary) if binaries_ready else "",
             "build_backend": state.get("build_backend", prerequisites["backend"]),
+            "build_generator": state.get("build_generator", prerequisites.get("generator", "")),
             "vulkan_devices": prerequisites["vulkan_devices"],
             "memory": self._memory_snapshot(),
             "can_build": prerequisites["ready"] and systemd and not build_active and not build_unit_conflict,
+            "can_start": binaries_ready and systemd and not service_active and not server_healthy and not unit_conflict,
             "can_stop": service_active and unit_owned,
             "can_smoke_test": server_healthy,
             "missing_dependencies": prerequisites["missing"],
@@ -502,6 +508,7 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_build_reset_failed")
         self._write_state(
             "queued", build_backend=prerequisites["backend"],
+            build_generator=prerequisites.get("generator", "Unix Makefiles"),
             message="Build enfileirado no systemd do usuário",
         )
         started = self._systemctl("--no-block", "start", BUILD_UNIT_NAME, timeout=8.0)
@@ -581,8 +588,12 @@ class LlamaCppRuntimeManager:
             backend = self._read_state().get("build_backend", "cpu")
             if backend not in {"cpu", "vulkan"}:
                 backend = "cpu"
+            generator = self._read_state().get("build_generator", "Unix Makefiles")
+            if generator not in {"Ninja", "Unix Makefiles"}:
+                raise RuntimeError("llama_build_generator_invalid")
             configure = [
                 "cmake", "-S", str(self.source_dir), "-B", str(self.build_dir),
+                "-G", generator,
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DLLAMA_BUILD_TOOLS=ON",
                 "-DLLAMA_BUILD_SERVER=ON",
@@ -636,6 +647,8 @@ class LlamaCppRuntimeManager:
         vram = self._vram_snapshot()
         estimated_gpu_bytes = 0
         if gpu_layers:
+            if gpu_layers > block_count:
+                raise ValueError("llama_gpu_layers_exceed_model_layers")
             if not prerequisites.get("vulkan_ready") or not block_count:
                 raise RuntimeError("llama_vulkan_gpu_unavailable")
             if not vram.get("available"):
@@ -667,8 +680,16 @@ class LlamaCppRuntimeManager:
             _reject_symlink_components(path, "llama_runtime_path_unsafe")
         self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.log_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        model_root = next((Path(root).resolve(strict=True) for root in model_roots
-                           if model_path.resolve(strict=True).is_relative_to(Path(root).resolve(strict=True))), None)
+        resolved_model = model_path.resolve(strict=True)
+        model_root = None
+        for root in model_roots:
+            try:
+                candidate = Path(root).resolve(strict=True)
+                resolved_model.relative_to(candidate)
+                model_root = candidate
+                break
+            except (OSError, ValueError):
+                continue
         if model_root is None:
             raise RuntimeError("llama_model_path_outside_roots")
         arguments = [
