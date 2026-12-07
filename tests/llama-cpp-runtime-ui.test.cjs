@@ -8,6 +8,7 @@ const chatHtml = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
 const appJs = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const appCss = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
+const llamaRuntime = fs.readFileSync(path.join(root, "agent", "llama_cpp_runtime.py"), "utf8");
 
 for (const id of [
   "llamaRuntimePanel", "llamaModelSelect", "llamaContextSize", "llamaGpuLayers",
@@ -23,6 +24,11 @@ assert.match(appJs, /GGUF_RUNTIME_URL/);
 assert.match(appJs, /item\.backend==="llama\.cpp"/);
 assert.match(appJs, /llamaModelSelect/);
 assert.match(appJs, /llamaRuntimeFetch\("\/smoke-test"/);
+assert.match(appJs, /let actionFeedback=""/, "runtime action feedback must be retained through the final status refresh");
+assert.match(appJs, /Resultado da ação \(/, "runtime panel must display action feedback after refreshing status");
+assert.match(appJs, /lastSmoke\.status==="failed"&&lastSmoke\.error/, "runtime panel must display persisted smoke-test failures");
+assert.match(llamaRuntime, /llama_smoke_test_http_/, "smoke-test failures must preserve HTTP status diagnostics");
+assert.match(llamaRuntime, /"status": "failed"/, "smoke-test failures must be persisted");
 assert.match(appJs, /selected\.backend==="llama\.cpp"/);
 assert.match(appJs, /status\.can_start\|\|status\.can_switch_model/);
 assert.match(appJs, /não oferece anexos nem modo de raciocínio/);

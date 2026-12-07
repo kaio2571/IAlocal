@@ -835,9 +835,14 @@ function llamaRuntimeErrorLabel(code){
     llama_runtime_start_in_progress:"O runtime ainda está inicializando ou encerrando; aguarde a estabilização antes de trocar de modelo",
     llama_runtime_busy:"O slot único de inferência já está ocupado",
     llama_server_not_healthy:"O servidor não está saudável",
-    llama_qwen3next_patch_rebuild_required:"Recompile o llama.cpp para ativar o carregamento sob demanda dos especialistas Qwen3-Next"
+    llama_qwen3next_patch_rebuild_required:"Recompile o llama.cpp para ativar o carregamento sob demanda dos especialistas Qwen3-Next",
+    llama_smoke_test_timeout:"O teste de inferência excedeu o tempo limite",
+    llama_smoke_test_connection_failed:"Não foi possível conectar ao servidor de inferência",
+    llama_smoke_test_response_invalid:"O servidor retornou uma resposta inválida",
+    llama_smoke_test_empty_response:"O servidor não gerou conteúdo"
   };
   const value=String(code||"runtime_error");
+  if(value.startsWith("llama_smoke_test_http_"))return "Servidor de inferência respondeu HTTP "+value.slice("llama_smoke_test_http_".length);
   return labels[value]||value.replaceAll("_"," ");
 }
 function populateLlamaRuntimeModels(models){
@@ -878,6 +883,7 @@ function renderLlamaRuntimeStatus(status){
   const memory=status.memory||{};
   const checks=Array.isArray(status.prerequisite_checks)?status.prerequisite_checks:[];
   const failed=checks.filter(item=>!item.ok);
+  const lastSmoke=status.last_smoke_test||{};
   const lines=[
     "Backend de compilação: "+String(status.build_backend||"não selecionado").toUpperCase(),
     "RAM disponível no momento: "+(Number(memory.available_bytes)>0?bytes(memory.available_bytes):"desconhecida"),
@@ -887,6 +893,7 @@ function renderLlamaRuntimeStatus(status){
     "Modelo ativo: "+String(status.last_model||"nenhum"),
     "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
   ];
+  if(lastSmoke.status==="failed"&&lastSmoke.error)lines.push("Falha no último teste de inferência: "+llamaRuntimeErrorLabel(lastSmoke.error));
   if(status.build_patch_version)lines.push("Patch local do loader: "+String(status.build_patch_version)+" · "+String(status.build_patch_sha256||"SHA-256 ausente"));
   if(status.build_error)lines.push("Falha registrada: "+llamaRuntimeErrorLabel(status.build_error));
   if(status.build_diagnostic)lines.push("Diagnóstico original do systemd: "+String(status.build_diagnostic).slice(0,1200));
@@ -933,14 +940,15 @@ async function runLlamaRuntimeAction(action){
     window.ialocalLlamaRuntimeBusy=Boolean(value);
     document.querySelectorAll("[data-llama-runtime-action]").forEach(button=>button.disabled=Boolean(value));
   };
+  let result;
+  let actionFeedback="";
   setBusy(true);
   if(state){state.textContent="Executando "+action+"…";state.className="llama-runtime-state";}
   if(report)report.textContent="Ação explícita solicitada. Nenhum pacote de sistema será instalado automaticamente.";
   try{
-    let result;
     if(action==="build"){
       result=await llamaRuntimeFetch("/build",{method:"POST",body:{}});
-      if(report)report.textContent="Build enfileirado no systemd do usuário. A compilação usa um único job, orçamento de RAM limitado e código upstream fixado. Use Atualizar estado para acompanhar.";
+      actionFeedback="Build enfileirado no systemd do usuário. A compilação usa um único job, orçamento de RAM limitado e código upstream fixado.";
     }else if(action==="preflight"){
       result=await llamaRuntimeFetch("/preflight",{method:"POST",body});
       const capacity=result.capacity||{},prerequisites=result.prerequisites||{};
@@ -970,6 +978,7 @@ async function runLlamaRuntimeAction(action){
         "Estimativas não substituem a medição durante a inferência.",
         "Vulkan: "+(prerequisites.vulkan_ready?"toolchain físico validado":"indisponível; CPU continua como fallback")
       ].join("\n");
+      actionFeedback=report?.textContent||"Pré-validação concluída.";
       if(state)state.textContent="Pré-validação concluída · "+String(capacity.status||"indefinida");
     }else if(action==="start"){
       result=await llamaRuntimeFetch("/start",{method:"POST",body});
@@ -984,23 +993,32 @@ async function runLlamaRuntimeAction(action){
       }
       if(ready){
         result=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
-        if(state)state.textContent="Inferência local validada";
-      }else if(state)state.textContent="Carregamento ainda em andamento · atualize o estado";
+        actionFeedback="Modelo: "+String(result.model||result.model_relative_path||"Qwen3-Coder-Next")+
+          "\nInferência local: "+String(result.status||"desconhecida")+
+          "\nPrompt de teste seguido: "+(result.instruction_followed?"sim":"não; uma resposta não vazia confirmou a execução");
+      }else{
+        actionFeedback="Carregamento ainda não foi confirmado. Atualize o estado e consulte o journal de ialocal-llama-cpp.service.";
+      }
     }else if(action==="stop"){
       result=await llamaRuntimeFetch("/stop",{method:"POST",body:{}});
+      actionFeedback="Runtime interrompido por solicitação.";
     }else if(action==="smoke-test"){
       result=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
+      actionFeedback="Inferência: "+String(result.status||"desconhecida")+
+        "\nModelo: "+String(result.model||result.model_relative_path||"")+
+        "\nPrompt de teste seguido: "+(result.instruction_followed?"sim":"não; uma resposta não vazia confirmou a execução");
     }
-    await refreshLlamaRuntimeStatus();
-    if(action==="smoke-test"&&report)report.textContent="Inferência: "+String(result.status||"desconhecida")+
-      "\nModelo: "+String(result.model||result.model_relative_path||"")+
-      "\nPrompt de teste seguido: "+(result.instruction_followed?"sim":"não; uma resposta não vazia confirmou a execução");
   }catch(error){
+    const reason=String(error?.message||"runtime_error");
+    actionFeedback="Falha: "+llamaRuntimeErrorLabel(reason)+" ["+reason+"]";
     if(state){state.textContent="Ação bloqueada/falhou";state.className="llama-runtime-state is-error";}
-    if(report)report.textContent=llamaRuntimeErrorLabel(error.message);
   }finally{
     setBusy(false);
     await refreshLlamaRuntimeStatus();
+    if(report&&actionFeedback){
+      report.textContent=[report.textContent,"Resultado da ação ("+action+"):",actionFeedback]
+        .filter(Boolean).join("\n\n");
+    }
   }
 }
 function setupLlamaRuntimePanel(){
