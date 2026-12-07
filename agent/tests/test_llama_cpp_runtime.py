@@ -240,7 +240,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             },
         }
         with mock.patch.object(self.manager, "_memory_snapshot", return_value={
-            "available_bytes": int(4.55 * gib),
+            "available_bytes": 3 * gib,
             "total_bytes": int(15.44 * gib),
             "swap_available_bytes": 4 * gib,
             "swap_total_bytes": 4 * gib,
@@ -254,6 +254,11 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["status"], "pressure")
         self.assertEqual(result["execution_profile"], "qwen3next_mmap_cpu_moe_demand_paged")
         self.assertEqual(result["active_parameter_estimate"], 3_000_000_000)
+        self.assertEqual(result["active_parameter_scope"], "whole_forward_pass_compute_volume_not_resident_memory")
+        self.assertEqual(result["active_weights_per_pass_estimate_bytes"], 6 * gib)
+        self.assertEqual(result["active_parameters_per_layer_estimate"], 62_500_000)
+        self.assertEqual(result["active_weights_per_layer_estimate_bytes"], 125_000_000)
+        self.assertGreater(result["page_cache_budget_target_bytes"], 0)
         self.assertEqual(result["weight_precision"], "F16")
         self.assertEqual(result["load_mode"], "mmap")
         self.assertEqual(result["lazy_mode"], "on")
@@ -281,6 +286,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "batch_size": 128,
             "ubatch_size": 32,
             "lazy_mode": "on",
+            "runtime_memory_high_bytes": 4 * 1024 ** 3,
             "runtime_memory_swap_max_bytes": 1024 * 1024 * 1024,
         }
         manager._write_runtime_unit(
