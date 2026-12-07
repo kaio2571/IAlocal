@@ -95,7 +95,7 @@
     if (!host.detected || !ramNeed || !finitePositive(host.totalRamGb)) {
       return {
         fit: "unknown", label: FIT_LABELS.unknown,
-        memory: "RAM ~" + (ramNeed || "—") + " GB" + (vramNeed ? " · VRAM alvo ~" + vramNeed + " GB" : ""),
+        memory: "RAM ~" + (ramNeed || "—") + " GiB" + (vramNeed ? " · VRAM alvo ~" + vramNeed + " GiB" : ""),
         reason: "Dados atuais de RAM/GPU ou requisitos do modelo insuficientes.",
         confidence: "none", executionMode: "unknown",
         evidence: "Sem snapshot de hardware atual; nenhuma execução foi comprovada."
@@ -188,7 +188,7 @@
 
     return {
       fit, label: FIT_LABELS[fit],
-      memory: "RAM ~" + ramNeed + " GB" + (vramNeed ? " · VRAM alvo ~" + vramNeed + " GB" : ""),
+      memory: "RAM ~" + ramNeed + " GiB" + (vramNeed ? " · VRAM alvo ~" + vramNeed + " GiB" : ""),
       reason, confidence: "estimated", executionMode, backendUnverified,
       evidence: "Elegibilidade estimada pela capacidade física instalada, com pressão de memória instantânea reportada separadamente; carregamento e inferência não testados pelo catálogo.",
       usableRamGb: Number(usableRam.toFixed(2)),
@@ -268,10 +268,10 @@
     const cpu = hardware.cpuName
       ? hardware.cpuName + (hardware.logicalThreads ? " · " + hardware.logicalThreads + " threads" : "")
       : "CPU não identificada";
-    const ram = "RAM " + hardware.totalRamGb.toFixed(1) + " GB (" + hardware.availableRamGb.toFixed(1) + " GB disponível)";
+    const ram = "RAM " + hardware.totalRamGb.toFixed(1) + " GiB (" + hardware.availableRamGb.toFixed(1) + " GiB disponível)";
     const gpu = hardware.gpus && hardware.gpus.length
-      ? hardware.gpus.map(item => item.name + (item.vramGb ? " · VRAM " + item.vramGb.toFixed(1) + " GB" : "")
-        + (item.vramFreeKnown ? " (" + item.vramFreeGb.toFixed(1) + " GB livre)" : "")
+      ? hardware.gpus.map(item => item.name + (item.vramGb ? " · VRAM " + item.vramGb.toFixed(1) + " GiB" : "")
+        + (item.vramFreeKnown ? " (" + item.vramFreeGb.toFixed(1) + " GiB livre)" : "")
         + (item.driver ? " · driver " + item.driver : "")).join(" + ")
       : "GPU não identificada";
     return cpu + " · " + ram + " · " + gpu;
