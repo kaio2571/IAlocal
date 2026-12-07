@@ -828,12 +828,13 @@ class LlamaCppRuntimeManager:
         self, inspection: dict[str, Any], context_size: int, gpu_layers: int,
         prerequisites: dict[str, Any], memory: dict[str, int], vram: dict[str, Any],
     ) -> dict[str, Any]:
-        """Plan Qwen3-Next sparse MoE execution without treating mapped file size as RSS."""
+        """Plan Qwen3-Next sparse MoE paging; active-per-pass is not resident RAM."""
         header = inspection.get("header") if isinstance(inspection.get("header"), dict) else {}
         total_bytes = int(inspection.get("total_size_bytes") or 0)
         total_parameters = int(header.get("parameter_count") or 80_000_000_000)
-        active_parameters = 3_000_000_000  # Qwen model card: 80B total, 3B activated.
-        if total_bytes <= 0 or total_parameters <= 0:
+        active_parameters_per_pass = 3_000_000_000  # Official model card: ~3B activated per token.
+        block_count = int(header.get("block_count") or 48)
+        if total_bytes <= 0 or total_parameters <= 0 or block_count <= 0:
             raise RuntimeError("llama_memory_capacity_unavailable")
 
         file_type_label = str(header.get("file_type_label") or "")
@@ -850,17 +851,23 @@ class LlamaCppRuntimeManager:
         if not 0.25 <= bytes_per_parameter <= 8.0:
             raise RuntimeError("llama_model_weight_precision_unknown")
 
-        active_weight_bytes = int(active_parameters * bytes_per_parameter)
+        # The activated parameter count covers the whole forward pass. The layers
+        # execute sequentially, so this is compute volume, not a simultaneous RSS
+        # requirement. Use a per-layer average only as a rough working-window proxy.
+        active_parameters_per_layer_estimate = (
+            active_parameters_per_pass + block_count - 1
+        ) // block_count
+        active_weights_per_pass_estimate = int(active_parameters_per_pass * bytes_per_parameter)
+        active_weights_per_layer_estimate = int(
+            active_parameters_per_layer_estimate * bytes_per_parameter
+        )
         kv_heads = int(header.get("attention_head_count_kv") or 2)
         head_dimension = 256  # Qwen3-Next gated-attention head dimension.
-        block_count = int(header.get("block_count") or 48)
         full_attention_layers = max(1, block_count // 4)
         kv_bytes_per_token = full_attention_layers * kv_heads * head_dimension * 4
         kv_total_bytes = int(kv_bytes_per_token * context_size * 1.15)
         recurrent_state_estimate = 128 * 1024 * 1024
         runtime_overhead_estimate = 512 * 1024 * 1024
-        resident_working_set = int(active_weight_bytes * 1.20) + kv_total_bytes
-        resident_working_set += recurrent_state_estimate + runtime_overhead_estimate
 
         reserve = SYSTEM_MEMORY_RESERVE_BYTES
         available_headroom = max(0, int(memory.get("available_bytes") or 0) - reserve)
@@ -868,23 +875,49 @@ class LlamaCppRuntimeManager:
             2 * 1024 * 1024 * 1024,
             max(0, int(memory.get("swap_available_bytes") or 0)),
         )
-        # Keep the cgroup RAM ceiling inside measured post-reserve headroom.
-        # Swap is a separate, explicitly bounded allowance; it is not counted as RAM.
-        runtime_budget = min(RUNTIME_MEMORY_MAX_BYTES, available_headroom)
-        runtime_budget = (runtime_budget // (128 * 1024 * 1024)) * (128 * 1024 * 1024)
-        if runtime_budget < 1536 * 1024 * 1024:
+
+        # Explicit cache target: a bounded policy target, not a model-size-derived
+        # RAM requirement. The kernel remains free to reclaim file-backed pages.
+        page_cache_budget_target = min(
+            1536 * 1024 * 1024,
+            max(256 * 1024 * 1024, available_headroom * 50 // 100),
+        )
+        resident_working_set = (
+            int(active_weights_per_layer_estimate * 1.20)
+            + kv_total_bytes
+            + recurrent_state_estimate
+            + runtime_overhead_estimate
+            + page_cache_budget_target
+        )
+
+        # High is the current soft headroom; Max is a separate host-bounded
+        # ceiling that permits controlled growth while memory.high reclaims first.
+        runtime_memory_high = min(
+            RUNTIME_MEMORY_HIGH_BYTES,
+            max(512 * 1024 * 1024, available_headroom),
+        )
+        runtime_memory_max = min(
+            RUNTIME_MEMORY_MAX_BYTES,
+            max(0, int(memory.get("total_bytes") or 0) - reserve),
+        )
+        runtime_memory_high = min(runtime_memory_high, runtime_memory_max)
+        runtime_memory_max = (
+            runtime_memory_max // (128 * 1024 * 1024)
+        ) * (128 * 1024 * 1024)
+        if runtime_memory_max < 1536 * 1024 * 1024 or runtime_memory_high <= 0:
             raise RuntimeError("llama_memory_budget_below_safe_minimum")
 
         estimated_gpu_bytes = 0
         if gpu_layers:
-            if not prerequisites.get("vulkan_ready") or not block_count:
+            if not prerequisites.get("vulkan_ready"):
                 raise RuntimeError("llama_vulkan_gpu_unavailable")
             if not vram.get("available"):
                 raise RuntimeError("llama_gpu_free_memory_unavailable")
-            # MoE experts stay on CPU. This bound is conservative for non-MoE layer
-            # placement until actual tensor-level GPU residency is measured.
-            estimated_gpu_bytes = int((active_weight_bytes / block_count) * gpu_layers * 1.35)
-            estimated_gpu_bytes += 768 * 1024 * 1024
+            # MoE experts stay on CPU. This is a coarse bound for non-MoE tensors;
+            # layer-wise Vulkan offload needs a later measured profile.
+            estimated_gpu_bytes = int(
+                active_weights_per_layer_estimate * gpu_layers * 1.35
+            ) + 768 * 1024 * 1024
             if estimated_gpu_bytes > int(vram.get("available_bytes") or 0):
                 raise RuntimeError("llama_insufficient_vram")
 
@@ -896,16 +929,23 @@ class LlamaCppRuntimeManager:
             "model_storage_bytes": total_bytes,
             "mapped_virtual_bytes": total_bytes,
             "parameter_count": total_parameters,
-            "active_parameter_estimate": active_parameters,
+            "active_parameter_estimate": active_parameters_per_pass,
+            "active_parameter_scope": "whole_forward_pass_compute_volume_not_resident_memory",
             "active_parameter_source": "official_qwen3_coder_next_model_card",
+            "active_weights_per_pass_estimate_bytes": active_weights_per_pass_estimate,
+            "active_parameters_per_layer_estimate": active_parameters_per_layer_estimate,
+            "active_weights_per_layer_estimate_bytes": active_weights_per_layer_estimate,
             "weight_precision": weight_precision,
             "bytes_per_parameter_estimate": bytes_per_parameter,
             "system_ram_available_bytes": int(memory.get("available_bytes") or 0),
             "system_ram_required_estimate_bytes": resident_working_set + reserve,
-            "system_ram_weight_estimate_bytes": int(active_weight_bytes * 1.20),
+            "system_ram_weight_estimate_bytes": int(active_weights_per_layer_estimate * 1.20),
             "system_ram_kv_estimate_bytes": kv_total_bytes + recurrent_state_estimate,
+            "page_cache_budget_target_bytes": page_cache_budget_target,
             "resident_working_set_estimate_bytes": resident_working_set,
+            "resident_working_set_basis": "average_active_layer_window_plus_bounded_page_cache_policy",
             "available_headroom_after_reserve_bytes": available_headroom,
+            "storage_paging_expected": active_weights_per_pass_estimate > page_cache_budget_target,
             "vram_available_bytes": int(vram.get("available_bytes") or 0),
             "gpu_memory_required_estimate_bytes": estimated_gpu_bytes,
             "gpu_weight_estimate_bytes": estimated_gpu_bytes,
@@ -915,7 +955,8 @@ class LlamaCppRuntimeManager:
             "attention_layers_estimate": full_attention_layers,
             "recurrent_layers_estimate": max(0, block_count - full_attention_layers),
             "memory_reserve_bytes": reserve,
-            "runtime_memory_max_bytes": runtime_budget,
+            "runtime_memory_high_bytes": runtime_memory_high,
+            "runtime_memory_max_bytes": runtime_memory_max,
             "runtime_memory_swap_max_bytes": swap_allowance,
             "load_mode": "mmap",
             "lazy_mode": "on",
@@ -925,14 +966,16 @@ class LlamaCppRuntimeManager:
             "batch_size": 128,
             "ubatch_size": 32,
             "kv_estimate_confidence": "architecture_profile",
+            "working_set_estimate_confidence": "low_average_layer_estimate",
             "resource_state": "pressure" if pressure else "available",
             "experimental": True,
             "estimate_only": True,
             "note": (
-                "Os shards permanecem integralmente no armazenamento e são mapeados por demanda. "
-                "A estimativa residente usa 3B parâmetros ativos, especialistas na CPU, contexto "
-                "limitado e margem para estado/runtime; não representa RSS medido nem garante tokens/s. "
-                "O limite cgroup e o swap são limitados; o page cache pode ser reclamado pelo kernel."
+                "Os shards permanecem no armazenamento e são mapeados por demanda. "
+                "Os ~3B parâmetros ativos representam o volume computacional de uma passagem, "
+                "não RAM residente simultânea. O working set usa uma média por camada e uma "
+                "meta explícita de page cache; deve ser calibrado com RSS/PSS, memory.current, "
+                "page faults e I/O no host. O kernel pode reclaimar páginas file-backed."
             ),
         }
 
@@ -1148,9 +1191,10 @@ class LlamaCppRuntimeManager:
             "Nice=5",
             "CPUQuota=" + str(min(500, max(100, (os.cpu_count() or 2) * 40))) + "%",
             "MemoryHigh=" + self._systemd_memory_value(
-                max(1024 * 1024 * 1024, min(
-                    RUNTIME_MEMORY_HIGH_BYTES if qwen3next_profile else memory_max_bytes,
-                    memory_max_bytes * 85 // 100,
+                max(128 * 1024 * 1024, min(
+                    int(profile.get("runtime_memory_high_bytes") or memory_max_bytes * 85 // 100)
+                    if qwen3next_profile else memory_max_bytes * 85 // 100,
+                    memory_max_bytes,
                 ))
             ),
             "MemoryMax=" + self._systemd_memory_value(memory_max_bytes),
