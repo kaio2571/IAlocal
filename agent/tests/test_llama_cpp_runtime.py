@@ -405,6 +405,60 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(verified.returncode, 0, verified.stderr + verified.stdout)
 
+    def test_status_migrates_legacy_starting_state_without_stale_build_error(self):
+        for binary in (self.manager.server_binary, self.manager.cli_binary):
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_text("test executable", encoding="utf-8")
+            binary.chmod(0o700)
+        self.manager.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.manager.state_path.write_text(json.dumps({
+            "status": "starting",
+            "error": "llama_build_start_failed",
+            "diagnostic": "Unit has a bad unit file setting.",
+            "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+        }), encoding="utf-8")
+
+        prerequisites = {
+            "ready": True, "backend": "cpu", "checks": [],
+            "vulkan_devices": [], "missing": [],
+        }
+        with mock.patch.object(self.manager, "build_prerequisites", return_value=prerequisites), \
+             mock.patch.object(self.manager, "_systemd_available", return_value=True), \
+             mock.patch.object(self.manager, "_unit_owned", side_effect=lambda path, marker: path == self.manager.unit_path), \
+             mock.patch.object(self.manager, "_unit_conflict", return_value=False), \
+             mock.patch.object(self.manager, "_systemd_state", return_value="active"), \
+             mock.patch.object(self.manager, "_server_health", return_value=True), \
+             mock.patch.object(self.manager, "_memory_snapshot", return_value={
+                 "available_bytes": 8 * 1024 ** 3, "total_bytes": 16 * 1024 ** 3,
+                 "swap_available_bytes": 4 * 1024 ** 3, "swap_total_bytes": 4 * 1024 ** 3,
+             }):
+            result = self.manager.status()
+
+        self.assertEqual(result["state"], "running")
+        self.assertTrue(result["available"])
+        self.assertTrue(result["can_smoke_test"])
+        self.assertEqual(result["build_status"], "built")
+        self.assertEqual(result["build_error"], "")
+        self.assertEqual(result["build_diagnostic"], "")
+
+    def test_runtime_transition_preserves_dedicated_build_status(self):
+        self.manager._write_state("built", build_patch_version=runtime.QWEN3NEXT_PATCH_VERSION)
+        self.manager._write_state("starting", model_relative_path="Model/model.gguf")
+        state = self.manager._read_state()
+        self.assertEqual(state["status"], "starting")
+        self.assertEqual(state["build_status"], "built")
+
+    def test_failed_build_status_keeps_its_diagnostic(self):
+        self.manager._write_state(
+            "failed",
+            error="llama_build_start_failed",
+            diagnostic="Unit has a bad unit file setting.",
+        )
+        state = self.manager._read_state()
+        self.assertEqual(state["build_status"], "failed")
+        self.assertEqual(state["error"], "llama_build_start_failed")
+        self.assertIn("bad unit file setting", state["diagnostic"])
+
     def test_local_smoke_test_records_nonempty_inference_and_prompt_adherence_separately(self):
         manager = self.manager
         manager._read_state = lambda: {}
