@@ -511,13 +511,25 @@ function saveGgufMetadata(relativePath,shards,header){
   safeSet(GGUF_METADATA_CACHE_KEY,JSON.stringify(Object.fromEntries(retained)));
   return label;
 }
-function ggufMetadataLabel(model){
+function ggufMetadataLabel(model,selectedArtifact){
   const declared=String(model?.quantization||"").trim();
   if(declared)return declared;
-  const relativePath=String(model?.relative_path||"");
+  const artifact=selectedArtifact||model;
+  const relativePath=String(artifact?.relative_path||"");
   if(!relativePath)return "Quantização não informada";
+  const available=Array.isArray(model?.artifacts)?model.artifacts:[artifact];
+  const filename=String(artifact?.name||"");
+  const split=filename.match(/^(.*)-(\d{5})-of-(\d{5})\.gguf$/i);
+  let inspectedArtifacts=[artifact];
+  if(split){
+    const prefix=split[1],count=Number(split[3]);
+    const expected=new Set(Array.from({length:count},(_,index)=>
+      prefix+"-"+String(index+1).padStart(5,"0")+"-of-"+String(count).padStart(5,"0")+".gguf"
+    ).map(name=>name.toLowerCase()));
+    inspectedArtifacts=available.filter(file=>expected.has(String(file?.name||"").toLowerCase()));
+  }
   const record=readGgufMetadataCache()[relativePath];
-  const fingerprint=ggufInventoryFingerprint(model?.artifacts||[model]);
+  const fingerprint=ggufInventoryFingerprint(inspectedArtifacts);
   return record&&fingerprint&&record.fingerprint===fingerprint&&record.label
     ?String(record.label):"Quantização não informada";
 }
@@ -811,7 +823,7 @@ function renderModels(data){
     const locationDetails=model.grouped_artifacts&&model.location_roots?.length?'<div class="model-location-list"><strong>Locais detectados</strong>'+model.location_roots.map(location=>'<div class="model-location-row"><span class="model-location-path" title="'+esc(location)+'">'+esc(location)+'</span><button class="uninstall-button" type="button" data-remove-id="'+esc(model.relative_path||"")+'" data-remove-source="model-file-location" data-remove-location="'+esc(location)+'" data-remove-label="'+esc(name)+'">Remover local</button></div>').join("")+'</div>':'';
     const ggufArtifact=model.grouped_artifacts?(model.artifacts||[]).find(file=>String(file.name||"").toLowerCase().endsWith(".gguf")):null;
     const ggufInspection=ggufArtifact?'<div class="model-gguf-inspection"><button class="uninstall-button model-gguf-inspect-button" type="button" data-inspect-gguf="true" data-relative-path="'+esc(ggufArtifact.relative_path||"")+'">Inspecionar metadados GGUF</button><div class="model-gguf-report" data-gguf-report hidden></div></div>':'';
-    const details='<details class="model-details"><summary>Detalhes</summary><div class="model-details-content">'+esc(bytes(model.size_bytes))+' · <span data-model-quantization>'+esc(ggufMetadataLabel(model))+'</span><br>Origem: '+esc(origin)+'<br>'+ggufInspection+locationDetails+artifactDetails+'</div></details>';
+    const details='<details class="model-details"><summary>Detalhes</summary><div class="model-details-content">'+esc(bytes(model.size_bytes))+' · <span data-model-quantization>'+esc(ggufMetadataLabel(model,ggufArtifact))+'</span><br>Origem: '+esc(origin)+'<br>'+ggufInspection+locationDetails+artifactDetails+'</div></details>';
     const supported=String(model.source||"").startsWith("ollama")||model.source==="huggingface-cache"||(model.source==="model-file"&&!model.grouped_artifacts);
     const id=model.source==="model-file"?(model.relative_path||""):model.name;
     const action=supported?'<button class="uninstall-button" type="button" data-remove-id="'+esc(id)+'" data-remove-source="'+esc(model.source)+'" data-remove-label="'+esc(name)+'">Remover</button>':'';
