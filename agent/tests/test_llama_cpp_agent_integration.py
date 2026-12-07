@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -11,7 +12,14 @@ import ialocal_agent
 
 class LlamaCppAgentIntegrationTests(unittest.TestCase):
     def setUp(self):
-        self.relative_path = "Models/tiny.gguf"
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.model_root = self.root / "Models"
+        self.model_root.mkdir()
+        self.other_root = self.root / "OtherModels"
+        self.other_root.mkdir()
+        self.relative_path = "tiny.gguf"
         self.shards = [{
             "name": "tiny.gguf",
             "size_bytes": 1024,
@@ -22,7 +30,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
             json.dumps(self.shards, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
         self.state = {
-            "model_root_path": "/tmp/ialocal-test/Models",
+            "model_root_path": str(self.model_root.resolve()),
             "model_relative_path": self.relative_path,
             "model_name": "Tiny test model",
             "model_architecture": "llama",
@@ -45,7 +53,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
             "source": "model-file",
             "name": "tiny.gguf",
             "relative_path": self.relative_path,
-            "path": "/tmp/ialocal-test/Models/tiny.gguf",
+            "path": str(self.model_root / "tiny.gguf"),
         }
         self.inspection = {
             "status": "ok",
@@ -61,7 +69,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
                 return_value=self.manager,
             ),
             mock.patch.object(ialocal_agent, "_other_model_files", return_value=[self.record]),
-            mock.patch.object(ialocal_agent, "_other_model_roots", return_value=[Path("/tmp/ialocal-test/Models")]),
+            mock.patch.object(ialocal_agent, "_other_model_roots", return_value=[self.model_root, self.other_root]),
             mock.patch.object(
                 ialocal_agent.gguf_inspector,
                 "inspect_gguf_sharded_model",
@@ -92,7 +100,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
         self.assertEqual(ialocal_agent.llama_cpp_chat_models(), [])
 
     def test_chat_hides_model_when_duplicate_relative_path_exists_in_another_root(self):
-        other_root = Path("/tmp/ialocal-test/OtherModels")
+        other_root = self.other_root
         other_record = dict(self.record, path=str(other_root / "tiny.gguf"))
         with mock.patch.object(
             ialocal_agent,
@@ -103,7 +111,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
             "_resolve_inside_roots",
             side_effect=[
                 (other_root, Path(other_record["path"])),
-                (Path("/tmp/ialocal-test/Models"), Path(self.record["path"])),
+                (self.model_root, Path(self.record["path"])),
             ],
         ):
             models = ialocal_agent.llama_cpp_chat_models()
