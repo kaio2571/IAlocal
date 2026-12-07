@@ -953,6 +953,47 @@ class LocalExecutionTests(unittest.TestCase):
 
 
 class HttpSecurityTests(unittest.TestCase):
+    def test_gguf_inspection_endpoint_returns_metadata_and_capacity_preflight(self):
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            shard = root / "Qwen3-Coder-Next-F16" / "Qwen3-Coder-Next-00001-of-00004.gguf"
+            shard.parent.mkdir(parents=True)
+            shard.write_bytes(b"fixture")
+            relative_path = "Qwen3-Coder-Next-F16/Qwen3-Coder-Next-00001-of-00004.gguf"
+            record = {"source": "model-file", "relative_path": relative_path, "path": str(shard),
+                      "name": shard.name}
+            inspected = {
+                "status": "metadata_inspected", "total_size_bytes": 148 * 1024 ** 3,
+                "shard_count": 4, "header": {"architecture": "qwen3next", "context_length": 262144},
+                "inspection": {"weights_loaded": False, "tensor_payloads_read": False},
+            }
+            with mock.patch.object(agent, "_other_model_files", return_value=[record]), \
+                 mock.patch.object(agent, "_other_model_roots", return_value=[root]), \
+                 mock.patch.object(agent.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspected) as inspect, \
+                 mock.patch.object(agent, "_memory_info", return_value={"total_bytes": 16 * 1024 ** 3, "available_bytes": 8 * 1024 ** 3}), \
+                 mock.patch.object(agent, "_gpu_info", return_value=[{"name": "Test GPU", "vram_bytes": 8 * 1024 ** 3}]):
+                status, _, body = self.request("POST", "/v1/models/gguf/inspect", headers,
+                                               {"relative_path": relative_path})
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["header"]["architecture"], "qwen3next")
+        self.assertFalse(result["inspection"]["weights_loaded"])
+        self.assertFalse(result["preflight"]["resident_weights_fit_anywhere"])
+        self.assertEqual(result["runtime"]["llama_cli"], "")
+        inspect.assert_called_once_with(str(shard), [root])
+
+    def test_gguf_inspection_endpoint_rejects_path_traversal(self):
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "_other_model_files") as scan:
+            status, _, body = self.request("POST", "/v1/models/gguf/inspect", headers,
+                                           {"relative_path": "../outside.gguf"})
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"], "invalid_gguf_relative_path")
+        scan.assert_not_called()
+
     def test_image_generation_status_route_uses_local_manager(self):
         expected = {"available": True, "backend": "ComfyUI"}
         with mock.patch.object(agent.image_generation, "ImageGenerationManager") as manager_class:

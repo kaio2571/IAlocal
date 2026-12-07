@@ -88,6 +88,7 @@ function setSidebarToggleIcon(name) {
 
 const AGENT_URL = "http://127.0.0.1:47653/v1/inventory";
 const UNINSTALL_URL = "http://127.0.0.1:47653/v1/models/uninstall";
+const GGUF_INSPECT_URL = "http://127.0.0.1:47653/v1/models/gguf/inspect";
 const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash";
 const INVENTORY_KEY = "ialocal.inventory.v1";
 const AUTO_INVENTORY_MAX_AGE_MS = 5 * 60 * 1000;
@@ -758,7 +759,9 @@ function renderModels(data){
     const origin=model.origin_label||"Origem não verificada";
     const artifactDetails=model.grouped_artifacts?'<div class="model-artifact-list">'+model.artifacts.map(file=>'<div class="model-artifact-row"><span>'+esc(file.name)+' · '+esc(bytes(file.size_bytes))+'</span><button class="uninstall-button" type="button" data-remove-id="'+esc(file.relative_path||"")+'" data-remove-source="model-file" data-remove-label="'+esc(file.name)+'">Remover arquivo</button></div>').join("")+'</div>':esc(copyCount)+'<br>'+esc(pathText).replace(/\n/g,"<br>");
     const locationDetails=model.grouped_artifacts&&model.location_roots?.length?'<div class="model-location-list"><strong>Locais detectados</strong>'+model.location_roots.map(location=>'<div class="model-location-row"><span class="model-location-path" title="'+esc(location)+'">'+esc(location)+'</span><button class="uninstall-button" type="button" data-remove-id="'+esc(model.relative_path||"")+'" data-remove-source="model-file-location" data-remove-location="'+esc(location)+'" data-remove-label="'+esc(name)+'">Remover local</button></div>').join("")+'</div>':'';
-    const details='<details class="model-details"><summary>Detalhes</summary><div class="model-details-content">'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>Origem: '+esc(origin)+'<br>'+locationDetails+artifactDetails+'</div></details>';
+    const ggufArtifact=model.grouped_artifacts?(model.artifacts||[]).find(file=>String(file.name||"").toLowerCase().endsWith(".gguf")):null;
+    const ggufInspection=ggufArtifact?'<div class="model-gguf-inspection"><button class="uninstall-button model-gguf-inspect-button" type="button" data-inspect-gguf="true" data-relative-path="'+esc(ggufArtifact.relative_path||"")+'">Inspecionar metadados GGUF</button><div class="model-gguf-report" data-gguf-report hidden></div></div>':'';
+    const details='<details class="model-details"><summary>Detalhes</summary><div class="model-details-content">'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>Origem: '+esc(origin)+'<br>'+ggufInspection+locationDetails+artifactDetails+'</div></details>';
     const supported=String(model.source||"").startsWith("ollama")||model.source==="huggingface-cache"||(model.source==="model-file"&&!model.grouped_artifacts);
     const id=model.source==="model-file"?(model.relative_path||""):model.name;
     const action=supported?'<button class="uninstall-button" type="button" data-remove-id="'+esc(id)+'" data-remove-source="'+esc(model.source)+'" data-remove-label="'+esc(name)+'">Remover</button>':'';
@@ -1050,6 +1053,70 @@ function showInventoryScanning(){
   if(target){target.hidden=false;target.textContent="Examinando este computador automaticamente. Os dados permanecem no dispositivo.";}
   setPageNotice("Leitura local em andamento…");
   setAgentScanningStatus();
+}
+function formatGgufValue(value){
+  if(value===null||value===undefined||value==="")return "Não informado";
+  return typeof value==="number"?new Intl.NumberFormat("pt-BR").format(value):String(value);
+}
+async function inspectGgufModel(button){
+  const container=button.closest(".model-gguf-inspection");
+  const report=container?.querySelector("[data-gguf-report]");
+  const relativePath=button.dataset.relativePath||"";
+  if(!report||!relativePath)return;
+  button.disabled=true;
+  button.textContent="Lendo cabeçalho…";
+  report.hidden=false;
+  report.innerHTML='<div class="model-gguf-state">Lendo somente cabeçalho e metadados GGUF; nenhum peso será carregado.</div>';
+  try{
+    const response=await fetch(GGUF_INSPECT_URL,{
+      method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+      headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+      targetAddressSpace:"loopback",
+      body:JSON.stringify({relative_path:relativePath})
+    });
+    let data={};try{data=await response.json();}catch{}
+    if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+    const header=data.header||{},runtime=data.runtime||{},preflight=data.preflight||{},shards=data.shards||[];
+    const metric=(label,value)=>'<div class="model-gguf-metric"><span>'+esc(label)+'</span><strong>'+esc(formatGgufValue(value))+'</strong></div>';
+    const availability=(label,path)=>'<div class="model-gguf-runtime-row"><span>'+esc(label)+'</span><strong class="'+(path?"ok":"warn")+'">'+(path?"Detectado":"Não detectado")+'</strong>'+(path?'<small>'+esc(path)+'</small>':'')+'</div>';
+    const capacity=(label,value)=>'<div class="model-gguf-runtime-row"><span>'+esc(label)+'</span><strong>'+esc(value===null||value===undefined?"Não informado":value?"Cabe no limite total":"Excede o limite total")+'</strong></div>';
+    const insufficient=preflight.status==="insufficient_capacity_for_full_resident_weights";
+    const ram=preflight.system_ram_total_bytes?bytes(preflight.system_ram_total_bytes):"Não informado";
+    const vram=preflight.gpu_vram_total_bytes?bytes(preflight.gpu_vram_total_bytes):"Não informado";
+    const metrics=[
+      metric("Arquitetura",header.architecture),
+      metric("Versão GGUF",header.version),
+      metric("Contexto nativo",header.context_length?formatGgufValue(header.context_length)+" tokens":null),
+      metric("Camadas",header.block_count),
+      metric("Dimensão de embedding",header.embedding_length),
+      metric("Especialistas totais / ativos",header.expert_count!==null&&header.expert_count!==undefined?formatGgufValue(header.expert_count)+" / "+formatGgufValue(header.expert_used_count):null),
+      metric("Cabeças de atenção",header.attention_head_count),
+      metric("Tensores no primeiro shard",header.tensor_count_in_first_shard),
+      metric("Tipo de arquivo GGUF",header.file_type_description||header.file_type_label||header.file_type),
+      metric("Parâmetros declarados",header.parameter_count?formatGgufValue(header.parameter_count):null),
+      metric("Bytes lidos no cabeçalho",bytes(header.header_bytes_read))
+    ].join("");
+    const shardRows=shards.map((shard,index)=>'<div class="model-gguf-shard-row"><span>'+esc(String(index+1).padStart(2,"0"))+' · '+esc(shard.name)+'</span><strong>'+esc(bytes(shard.size_bytes))+'</strong></div>').join("");
+    const capacityNote=preflight.note||"A comparação não estima cache KV, memória de runtime ou fragmentação.";
+    report.innerHTML=
+      '<section class="model-gguf-report-section"><h4>Metadados do modelo</h4><div class="model-gguf-grid">'+metrics+'</div></section>'+
+      '<section class="model-gguf-report-section"><h4>Conjunto de shards · '+esc(formatGgufValue(data.shard_count))+' arquivos · '+esc(bytes(data.total_size_bytes))+'</h4>'+shardRows+'</section>'+
+      '<section class="model-gguf-report-section"><h4>Runtime llama.cpp</h4>'+availability("llama-cli",runtime.llama_cli)+availability("llama-server",runtime.llama_server)+'</section>'+
+      '<section class="model-gguf-report-section"><h4>Pré-verificação de capacidade</h4>'+
+      '<div class="model-gguf-runtime-row"><span>RAM total reportada</span><strong>'+esc(ram)+'</strong></div>'+
+      '<div class="model-gguf-runtime-row"><span>RAM disponível</span><strong>'+esc(preflight.system_ram_available_bytes?bytes(preflight.system_ram_available_bytes):"Não informado")+'</strong></div>'+
+      '<div class="model-gguf-runtime-row"><span>VRAM total reportada</span><strong>'+esc(vram)+'</strong></div>'+
+      capacity("Pesos inteiros versus RAM",preflight.weights_fit_in_system_ram)+
+      capacity("Pesos inteiros versus VRAM",preflight.weights_fit_in_vram)+
+      '<div class="model-gguf-capacity-note '+(insufficient?"warn":"")+'">'+esc(insufficient?"Capacidade insuficiente para manter os pesos inteiros residentes na memória disponível.":preflight.status==="capacity_not_established"?"A capacidade prática ainda não foi estabelecida.":"A comparação é apenas um limite inferior; confirme KV cache e overhead antes de qualquer execução.")+' '+esc(capacityNote)+'</div></section>'+
+      '<div class="model-gguf-scope"><strong>Inspeção somente leitura</strong><span>Payloads dos tensores: não lidos · Pesos carregados: não · Checksums: não calculados</span></div>';
+    button.textContent="Atualizar metadados";
+  }catch(error){
+    report.innerHTML='<div class="model-gguf-error">Não foi possível inspecionar este conjunto: '+esc(error.message||"erro desconhecido")+'</div>';
+    button.textContent="Tentar novamente";
+  }finally{
+    button.disabled=false;
+  }
 }
 async function removeModel(modelId,source,displayName,button,location=null){
   let scope="somente o arquivo de pesos selecionado";
@@ -7025,6 +7092,8 @@ async function initialize(){
   startAutomaticInventoryScan(payload);
   const modelList=$("modelList");
   if(modelList)modelList.addEventListener("click",event=>{
+    const inspectButton=event.target.closest("[data-inspect-gguf]");
+    if(inspectButton){void inspectGgufModel(inspectButton);return;}
     const button=event.target.closest("[data-remove-id]");
     if(button)removeModel(button.dataset.removeId,button.dataset.removeSource,button.dataset.removeLabel,button,button.dataset.removeLocation||null);
   });
