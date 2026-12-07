@@ -186,7 +186,8 @@ class LlamaCppRuntimeManager:
         os.chmod(current, 0o700)
 
     def _check_command(
-        self, name: str, args: list[str], timeout: float = 5.0, max_output: int = 4096
+        self, name: str, args: list[str], timeout: float = 5.0, max_output: int = 4096,
+        *, cwd: str | Path | None = None,
     ) -> tuple[bool, str]:
         executable = shutil.which(name, path=self.environ.get("PATH"))
         if not executable:
@@ -194,12 +195,22 @@ class LlamaCppRuntimeManager:
         try:
             result = subprocess.run(
                 [executable, *args], capture_output=True, text=True, timeout=timeout,
-                check=False, env=self.environ,
+                check=False, env=self.environ, cwd=str(cwd) if cwd is not None else None,
             )
         except (OSError, subprocess.TimeoutExpired):
             return False, ""
         output = "\n".join(part for part in (result.stdout, result.stderr) if part).strip()
         return result.returncode == 0, output[:max_output]
+
+    def _cmake_probe_directory(self) -> Path:
+        """Return a private writable cwd for CMake's find-package probe."""
+        probe = self.state_path.parent / "cmake-probe"
+        _reject_symlink_components(probe, "llama_cmake_probe_path_unsafe")
+        probe.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if probe.is_symlink() or not probe.is_dir():
+            raise RuntimeError("llama_cmake_probe_path_unsafe")
+        os.chmod(probe, 0o700)
+        return probe
 
     def _vulkan_snapshot(self) -> dict[str, Any]:
         header = any(
@@ -213,11 +224,19 @@ class LlamaCppRuntimeManager:
         )
         # The pinned ggml-vulkan CMake target calls find_package(SPIRV-Headers CONFIG REQUIRED).
         # A Vulkan loader without this CMake package is not a buildable Vulkan toolchain.
-        spirv_headers_ok, _ = self._check_command(
-            "cmake",
-            ["--find-package", "-DNAME=SPIRV-Headers", "-DCOMPILER_ID=GNU", "-DLANGUAGE=CXX", "-DMODE=EXIST"],
-            timeout=8.0,
-        )
+        try:
+            cmake_probe_dir = self._cmake_probe_directory()
+            spirv_headers_ok, _ = self._check_command(
+                "cmake",
+                ["--find-package", "-DNAME=SPIRV-Headers", "-DCOMPILER_ID=GNU", "-DLANGUAGE=CXX", "-DMODE=EXIST"],
+                timeout=8.0,
+                cwd=cmake_probe_dir,
+            )
+        except (OSError, RuntimeError):
+            # The Agent runs with a read-only home; never let CMake's probe cwd
+            # default to WorkingDirectory=/home/<user>. If the private state
+            # probe cannot be prepared, report Vulkan as unavailable safely.
+            spirv_headers_ok = False
         devices = [
             line.split("=", 1)[1].strip()[:240]
             for line in summary.splitlines()
