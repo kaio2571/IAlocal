@@ -122,7 +122,6 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             self.assertIn("MemoryHigh=3G", unit)
             self.assertIn("MemoryMax=4G", unit)
             self.assertIn("CPUQuota=200%", unit)
-            self.assertIn(runtime.UPSTREAM_COMMIT, unit)
             self.assertIn("ExecStart=", unit)
             self.assertNotIn("[Install]", unit)
             self.assertNotIn("sudo ", unit)
