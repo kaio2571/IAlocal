@@ -86,6 +86,41 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(result["ready"])
         self.assertEqual(result["backend"], "cpu")
 
+    def test_qwen3next_loader_patch_marks_only_routed_expert_weights_lazy(self):
+        manager = self.manager
+        manager.source_dir.mkdir(parents=True, exist_ok=True)
+        source_path = manager.source_dir / "src" / "models" / "qwen3next.cpp"
+        source_path.parent.mkdir(parents=True)
+        original = (
+            '        layer.ffn_gate_inp  = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,  "weight", il), { n_embd, n_expert }, flags);\\n'
+            '        layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, flags);\\n'
+            '        create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, flags);'
+        )
+        source_path.write_text("void load_block() {\\n" + original + "\\n}\\n", encoding="utf-8")
+        completed = subprocess.CompletedProcess([], 0, stdout=original + "\\n", stderr="")
+        with mock.patch.object(runtime.subprocess, "run", return_value=completed):
+            first = manager._prepare_qwen3next_source_patch()
+            second = manager._prepare_qwen3next_source_patch()
+
+        patched = source_path.read_text(encoding="utf-8")
+        self.assertEqual(first, second)
+        self.assertEqual(first["version"], runtime.QWEN3NEXT_PATCH_VERSION)
+        self.assertIn("const int expert_flags = flags | TENSOR_READ_LAZY;", patched)
+        self.assertIn("n_ff_exp, n_embd, n_expert }, expert_flags", patched)
+        self.assertIn("create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, expert_flags)", patched)
+        self.assertIn("{ n_embd, n_expert }, flags)", patched)
+
+    def test_qwen3next_loader_patch_rejects_unrecognized_upstream_source(self):
+        manager = self.manager
+        manager.source_dir.mkdir(parents=True, exist_ok=True)
+        source_path = manager.source_dir / "src" / "models" / "qwen3next.cpp"
+        source_path.parent.mkdir(parents=True)
+        source_path.write_text("unexpected source", encoding="utf-8")
+        completed = subprocess.CompletedProcess([], 0, stdout="baseline without expected anchor", stderr="")
+        with mock.patch.object(runtime.subprocess, "run", return_value=completed):
+            with self.assertRaisesRegex(RuntimeError, "llama_qwen3next_upstream_patch_anchor_mismatch"):
+                manager._prepare_qwen3next_source_patch()
+
     def test_preflight_rejects_chroma_image_gguf(self):
         inspection = {
             "status": "metadata_inspected",
@@ -123,6 +158,38 @@ class LlamaCppRuntimeTests(unittest.TestCase):
                     self.ai_root / "Models" / "Qwen3-Coder-Next-00001-of-00004.gguf",
                     [self.ai_root / "Models"],
                 )
+
+    def test_start_requires_qwen3next_loader_patch_before_creating_unit(self):
+        model_root = self.ai_root / "Models"
+        model_root.mkdir(exist_ok=True)
+        model_path = model_root / "Qwen3-Coder-Next-00001-of-00004.gguf"
+        model_path.write_bytes(b"GGUF-fixture")
+        for binary in (self.manager.server_binary, self.manager.cli_binary):
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_text("#!/bin/sh\\n", encoding="utf-8")
+            binary.chmod(0o755)
+        inspection = {
+            "status": "metadata_inspected",
+            "first_shard": model_path.name,
+            "total_size_bytes": 148 * 1024 ** 3,
+            "header": {
+                "architecture": "qwen3next", "name": "Qwen3-Coder-Next",
+                "block_count": 48, "expert_count": 512, "expert_used_count": 10,
+            },
+            "shards": [{"name": model_path.name, "size_bytes": model_path.stat().st_size}],
+        }
+        with mock.patch.object(self.manager, "_systemd_available", return_value=True), \\
+             mock.patch.object(self.manager, "_unit_conflict", return_value=False), \\
+             mock.patch.object(self.manager, "_systemd_state", return_value="inactive"), \\
+             mock.patch.object(self.manager, "_server_health", return_value=False), \\
+             mock.patch.object(runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection), \\
+             mock.patch.object(self.manager, "_capacity_preflight", return_value={
+                 "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+                 "runtime_memory_max_bytes": 3 * 1024 ** 3,
+             }), mock.patch.object(self.manager, "_systemctl") as systemctl:
+            with self.assertRaisesRegex(RuntimeError, "llama_qwen3next_patch_rebuild_required"):
+                self.manager.start(model_path, [model_root], context_size=2048, gpu_layers=0)
+        systemctl.assert_not_called()
 
     def test_start_rejects_chroma_before_writing_or_starting_systemd_unit(self):
         model_root = self.ai_root / "Models"
@@ -181,11 +248,11 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             )
 
         self.assertEqual(result["status"], "pressure")
-        self.assertEqual(result["execution_profile"], "qwen3next_mmap_cpu_moe")
+        self.assertEqual(result["execution_profile"], "qwen3next_mmap_cpu_moe_demand_paged")
         self.assertEqual(result["active_parameter_estimate"], 3_000_000_000)
         self.assertEqual(result["weight_precision"], "F16")
         self.assertEqual(result["load_mode"], "mmap")
-        self.assertEqual(result["lazy_mode"], "auto")
+        self.assertEqual(result["lazy_mode"], "on")
         self.assertEqual(result["moe_placement"], "cpu")
         self.assertEqual(result["attention_layers_estimate"], 12)
         self.assertEqual(result["recurrent_layers_estimate"], 36)
@@ -209,7 +276,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "execution_profile": "qwen3next_mmap_cpu_moe",
             "batch_size": 128,
             "ubatch_size": 32,
-            "lazy_mode": "auto",
+            "lazy_mode": "on",
             "runtime_memory_swap_max_bytes": 1024 * 1024 * 1024,
         }
         manager._write_runtime_unit(
@@ -218,7 +285,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         unit = manager.unit_path.read_text(encoding="utf-8")
         for option in (
             '"--load-mode" "mmap"',
-            '"--lazy-mode" "auto"',
+            '"--lazy-mode" "on"',
             '"--cpu-moe"',
             '"--fit" "on"',
             '"--batch-size" "128"',
