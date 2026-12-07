@@ -135,9 +135,8 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
         self.manager.server_binary.write_text("#!/bin/sh\\n", encoding="utf-8")
         self.manager.server_binary.chmod(0o755)
-        with mock.patch.object(self.manager, "_validate_service_dir"), \
-             mock.patch.object(runtime, "_reject_symlink_components"):
-            self.manager._write_runtime_unit(model, roots, 2048, 0, 3 * 1024 ** 3)
+        self.manager._write_runtime_unit(model, roots, 2048, 0, 3 * 1024 ** 3)
+        self.assertTrue(self.manager.unit_path.parent.is_dir())
         unit = self.manager.unit_path.read_text(encoding="utf-8")
         self.assertIn("--host", unit)
         self.assertIn(runtime.SERVER_HOST, unit)
