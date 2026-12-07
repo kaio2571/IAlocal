@@ -89,6 +89,7 @@ function setSidebarToggleIcon(name) {
 const AGENT_URL = "http://127.0.0.1:47653/v1/inventory";
 const UNINSTALL_URL = "http://127.0.0.1:47653/v1/models/uninstall";
 const GGUF_INSPECT_URL = "http://127.0.0.1:47653/v1/models/gguf/inspect";
+const GGUF_METADATA_CACHE_KEY = "ialocal.gguf-metadata.v1";
 const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash";
 const INVENTORY_KEY = "ialocal.inventory.v1";
 const AUTO_INVENTORY_MAX_AGE_MS = 5 * 60 * 1000;
@@ -466,10 +467,71 @@ function getSavedInventory(){
 function saveInventory(payload){safeSet(INVENTORY_KEY,JSON.stringify(payload));}
 function esc(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function bytes(value){
-  if(!Number.isFinite(Number(value))||Number(value)<=0)return "—";
-  let n=Number(value),u=["B","KB","MB","GB","TB"],i=0;
+  const amount=Number(value);
+  if(!Number.isFinite(amount)||amount<=0)return "—";
+  let n=amount,u=["B","KiB","MiB","GiB","TiB"],i=0;
   while(n>=1024&&i<u.length-1){n/=1024;i++;}
-  return n.toFixed(i>=3?2:1)+" "+u[i];
+  return n.toFixed(i===0?0:i>=3?2:1)+" "+u[i];
+}
+function ggufInventoryFingerprint(artifacts){
+  const files=Array.isArray(artifacts)?artifacts:[];
+  if(!files.length||files.some(file=>!file||!file.mtime_ns||!file.ctime_ns))return "";
+  return files.map(file=>[
+    String(file.name||""),String(file.size_bytes??0),
+    String(file.mtime_ns),String(file.ctime_ns)
+  ].join("\u001f")).sort().join("\u001e");
+}
+function ggufQuantizationLabel(header){
+  const label=String(header?.file_type_label||"").trim();
+  if(label&&label!=="UNKNOWN_OR_UNDECLARED")return label;
+  if(header?.file_type!==null&&header?.file_type!==undefined&&header?.file_type!==""){
+    return "Tipo GGUF não mapeado (enum "+String(header.file_type)+")";
+  }
+  return "Quantização não informada";
+}
+function readGgufMetadataCache(){
+  try{
+    const value=JSON.parse(safeGet(GGUF_METADATA_CACHE_KEY)||"{}");
+    return value&&typeof value==="object"&&!Array.isArray(value)?value:{};
+  }catch{return {};}
+}
+function saveGgufMetadata(relativePath,shards,header){
+  const label=ggufQuantizationLabel(header);
+  const fingerprint=ggufInventoryFingerprint(shards);
+  if(!relativePath||!fingerprint)return label;
+  const cache=readGgufMetadataCache();
+  Object.defineProperty(cache,relativePath,{
+    value:{fingerprint,label,inspected_at:Date.now()},
+    enumerable:true,configurable:true,writable:true
+  });
+  const retained=Object.entries(cache)
+    .filter(([,record])=>record&&typeof record==="object"&&Number(record.inspected_at)>0)
+    .sort((a,b)=>Number(b[1].inspected_at)-Number(a[1].inspected_at))
+    .slice(0,96);
+  safeSet(GGUF_METADATA_CACHE_KEY,JSON.stringify(Object.fromEntries(retained)));
+  return label;
+}
+function ggufMetadataLabel(model,selectedArtifact){
+  const declared=String(model?.quantization||"").trim();
+  if(declared)return declared;
+  const artifact=selectedArtifact||model;
+  const relativePath=String(artifact?.relative_path||"");
+  if(!relativePath)return "Quantização não informada";
+  const available=Array.isArray(model?.artifacts)?model.artifacts:[artifact];
+  const filename=String(artifact?.name||"");
+  const split=filename.match(/^(.*)-(\d{5})-of-(\d{5})\.gguf$/i);
+  let inspectedArtifacts=[artifact];
+  if(split){
+    const prefix=split[1],count=Number(split[3]);
+    const expected=new Set(Array.from({length:count},(_,index)=>
+      prefix+"-"+String(index+1).padStart(5,"0")+"-of-"+String(count).padStart(5,"0")+".gguf"
+    ).map(name=>name.toLowerCase()));
+    inspectedArtifacts=available.filter(file=>expected.has(String(file?.name||"").toLowerCase()));
+  }
+  const record=readGgufMetadataCache()[relativePath];
+  const fingerprint=ggufInventoryFingerprint(inspectedArtifacts);
+  return record&&fingerprint&&record.fingerprint===fingerprint&&record.label
+    ?String(record.label):"Quantização não informada";
 }
 function modelName(model){
   if(model.display_name)return model.display_name;
@@ -761,7 +823,7 @@ function renderModels(data){
     const locationDetails=model.grouped_artifacts&&model.location_roots?.length?'<div class="model-location-list"><strong>Locais detectados</strong>'+model.location_roots.map(location=>'<div class="model-location-row"><span class="model-location-path" title="'+esc(location)+'">'+esc(location)+'</span><button class="uninstall-button" type="button" data-remove-id="'+esc(model.relative_path||"")+'" data-remove-source="model-file-location" data-remove-location="'+esc(location)+'" data-remove-label="'+esc(name)+'">Remover local</button></div>').join("")+'</div>':'';
     const ggufArtifact=model.grouped_artifacts?(model.artifacts||[]).find(file=>String(file.name||"").toLowerCase().endsWith(".gguf")):null;
     const ggufInspection=ggufArtifact?'<div class="model-gguf-inspection"><button class="uninstall-button model-gguf-inspect-button" type="button" data-inspect-gguf="true" data-relative-path="'+esc(ggufArtifact.relative_path||"")+'">Inspecionar metadados GGUF</button><div class="model-gguf-report" data-gguf-report hidden></div></div>':'';
-    const details='<details class="model-details"><summary>Detalhes</summary><div class="model-details-content">'+esc(bytes(model.size_bytes))+' · '+esc(model.quantization||"Quantização não informada")+'<br>Origem: '+esc(origin)+'<br>'+ggufInspection+locationDetails+artifactDetails+'</div></details>';
+    const details='<details class="model-details"><summary>Detalhes</summary><div class="model-details-content">'+esc(bytes(model.size_bytes))+' · <span data-model-quantization>'+esc(ggufMetadataLabel(model,ggufArtifact))+'</span><br>Origem: '+esc(origin)+'<br>'+ggufInspection+locationDetails+artifactDetails+'</div></details>';
     const supported=String(model.source||"").startsWith("ollama")||model.source==="huggingface-cache"||(model.source==="model-file"&&!model.grouped_artifacts);
     const id=model.source==="model-file"?(model.relative_path||""):model.name;
     const action=supported?'<button class="uninstall-button" type="button" data-remove-id="'+esc(id)+'" data-remove-source="'+esc(model.source)+'" data-remove-label="'+esc(name)+'">Remover</button>':'';
@@ -1077,6 +1139,10 @@ async function inspectGgufModel(button){
     let data={};try{data=await response.json();}catch{}
     if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
     const header=data.header||{},runtime=data.runtime||{},preflight=data.preflight||{},shards=data.shards||[];
+    const quantizationLabel=saveGgufMetadata(relativePath,shards,header);
+    const card=button.closest(".model-row");
+    const cardQuantization=card?.querySelector("[data-model-quantization]");
+    if(cardQuantization)cardQuantization.textContent=quantizationLabel;
     const metric=(label,value)=>'<div class="model-gguf-metric"><span>'+esc(label)+'</span><strong>'+esc(formatGgufValue(value))+'</strong></div>';
     const availability=(label,path)=>'<div class="model-gguf-runtime-row"><span>'+esc(label)+'</span><strong class="'+(path?"ok":"warn")+'">'+(path?"Detectado":"Não detectado")+'</strong>'+(path?'<small>'+esc(path)+'</small>':'')+'</div>';
     const capacity=(label,value)=>'<div class="model-gguf-runtime-row"><span>'+esc(label)+'</span><strong>'+esc(value===null||value===undefined?"Não informado":value?"Cabe no limite total":"Excede o limite total")+'</strong></div>';
@@ -2054,7 +2120,7 @@ function setupChat(){
     for(const item of stagedAttachments){
       const chip=document.createElement("span");chip.className="chat-attachment-chip";
       const name=document.createElement("span");name.className="chat-attachment-name";name.textContent=item.name;
-      const size=document.createElement("small");size.textContent=(item.size/1024).toLocaleString("pt-BR",{maximumFractionDigits:0})+" KB · aguardando envio";
+      const size=document.createElement("small");size.textContent=(item.size/1024).toLocaleString("pt-BR",{maximumFractionDigits:0})+" KiB · aguardando envio";
       const remove=document.createElement("button");remove.type="button";remove.className="chat-attachment-remove";
       remove.textContent="×";remove.setAttribute("aria-label","Remover arquivo "+item.name);remove.disabled=busy;
       remove.addEventListener("click",()=>{void cancelPendingUpload(item);stagedAttachments=stagedAttachments.filter(file=>file.key!==item.key);renderChatAttachments();updateSendState();});
@@ -5780,7 +5846,7 @@ let data={};try{data=await response.json();}catch{}
 if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
 return data;
 }
-function formatGb(value,estimated=false){const number=Number(value);return Number.isFinite(number)&&number>0?(estimated?"~":"")+number.toFixed(1)+" GB":"Não informado";}
+function formatGb(value,estimated=false){const number=Number(value);return Number.isFinite(number)&&number>0?(estimated?"~":"")+number.toFixed(1)+" GiB":"Não informado";}
 function renderItems(items,append=false){
  if(!append)list.replaceChildren();
  if(!items.length&&!append){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum modelo encontrado. Inicie uma atualização do catálogo ou altere os filtros.";list.appendChild(empty);}
@@ -6461,7 +6527,7 @@ const root=$("modelDetailRoot"),notice=$("modelDetailNotice");if(!root||!notice)
 const p=new URLSearchParams(location.search),kind=p.get("kind")||"universal",id=p.get("id")||"",source=p.get("source")||"",category=p.get("category")||"";
 const compat=window.IAlocalMediaCompatibility;let hardware=compat?compat.normalizeHardware(null):null,current=null,currentGuidance=null,detailPullController=null;
 const el=id=>document.getElementById(id),put=(id,value)=>{const n=el(id);if(n)n.textContent=value==null||value===""?"Não informado":String(value);};
-const gb=v=>Number(v)>0?Number(v).toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informado";
+const gb=v=>Number(v)>0?Number(v).toLocaleString("pt-BR",{maximumFractionDigits:1})+" GiB":"Não informado";
 const kv=(k,v)=>{const d=document.createElement("div");d.className="model-detail-kv-row";const a=document.createElement("span"),b=document.createElement("strong");a.textContent=k;b.textContent=v||"Não informado";d.append(a,b);return d;};
 function evaluate(item,req,confidence="unknown",runtimeMessage=""){
  const known=Number(req.ramGb)>0||Number(req.vramGb)>0;
@@ -6612,7 +6678,7 @@ function setupLibrary(){
   const formatSize=bytes=>{
     const value=Math.max(0,Number(bytes)||0);
     if(value<1024)return value+" B";
-    const units=["KB","MB","GB","TB"];
+    const units=["KiB","MiB","GiB","TiB"];
     let size=value/1024,index=0;
     while(size>=1024&&index<units.length-1){size/=1024;index++;}
     return size.toLocaleString("pt-BR",{maximumFractionDigits:1})+" "+units[index];

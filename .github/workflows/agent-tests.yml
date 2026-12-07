@@ -88,6 +88,8 @@ jobs:
         run: node tests/model-brand-icons.test.cjs
       - name: Test model location uninstall
         run: node tests/model-location-uninstall.test.cjs
+      - name: Test model inventory binary units and GGUF metadata sync
+        run: node tests/model-inventory-units.test.cjs
       - name: Test model store and generated-file library
         run: node tests/model-store-library.test.cjs
       - name: Test unified model card layout across Store catalogs
