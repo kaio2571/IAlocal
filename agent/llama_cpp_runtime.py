@@ -642,6 +642,11 @@ class LlamaCppRuntimeManager:
         if result.returncode != 0:
             raise RuntimeError("llama_build_step_failed:" + re.sub(r"[^a-z0-9_]+", "_", label.lower())[:80])
 
+    @staticmethod
+    def _version_output(result: subprocess.CompletedProcess[str]) -> str:
+        # llama.cpp emits --version to stderr on the pinned Linux build.
+        return (result.stdout or result.stderr or "").strip()[:180]
+
     def build_worker(self) -> int:
         for path in (self.executor_root, self.source_dir, self.build_dir, self.log_path.parent, self.state_path.parent):
             _reject_symlink_components(path, "llama_executor_path_unsafe")
@@ -734,7 +739,7 @@ class LlamaCppRuntimeManager:
                 capture_output=True, text=True, timeout=12, check=False, env=self.environ,
             )
             self._write_state(
-                "built", build_backend=backend, version=(version_text.stdout or "").strip()[:180],
+                "built", build_backend=backend, version=self._version_output(version_text),
                 message="llama-cli e llama-server compilados; inferência ainda não validada.",
                 binaries_ready=True,
             )
