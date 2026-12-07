@@ -41,7 +41,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         def check(name, args, timeout=5.0, max_output=4096):
             if name == "cmake":
                 return True, "cmake version 3.28.0"
-            return (name in {"git", "c++", "make"}, "tool present" if name in {"git", "c++", "make"} else "")
+            return (name in {"git", "cc", "c++", "make"}, "tool present" if name in {"git", "cc", "c++", "make"} else "")
         with mock.patch.object(self.manager, "_check_command", side_effect=check), \
              mock.patch.object(self.manager, "_vulkan_snapshot", return_value={
                  "ready": False, "headers": False, "loader": False, "glslc": False,
