@@ -35,6 +35,7 @@ BUILD_UNIT_NAME = "ialocal-llama-cpp-build.service"
 UNIT_MARKER = "# Managed by IAlocal llama.cpp Runtime. Do not edit directly."
 BUILD_UNIT_MARKER = "# Managed by IAlocal llama.cpp Builder. Do not edit directly."
 BUILD_PARALLELISM = 1
+QWEN3NEXT_PATCH_VERSION = "qwen3next-expert-demand-paging-v1"
 BUILD_MEMORY_HIGH = "3G"
 BUILD_MEMORY_MAX = "4G"
 RUNTIME_MEMORY_HIGH = "4G"
@@ -495,6 +496,9 @@ class LlamaCppRuntimeManager:
             "cli_binary": str(self.cli_binary) if binaries_ready else "",
             "build_backend": state.get("build_backend", prerequisites["backend"]),
             "build_generator": state.get("build_generator", prerequisites.get("generator", "")),
+            "build_patch_version": state.get("build_patch_version", ""),
+            "build_patch_sha256": state.get("build_patch_sha256", ""),
+            "qwen3next_patch_ready": state.get("build_patch_version") == QWEN3NEXT_PATCH_VERSION,
             "vulkan_devices": prerequisites["vulkan_devices"],
             "memory": self._memory_snapshot(),
             "can_build": prerequisites["ready"] and systemd and not build_active and not service_active and not server_healthy and not build_unit_conflict,
@@ -641,6 +645,67 @@ class LlamaCppRuntimeManager:
         if result.returncode != 0:
             raise RuntimeError("llama_build_step_failed:" + re.sub(r"[^a-z0-9_]+", "_", label.lower())[:80])
 
+    def _prepare_qwen3next_source_patch(self) -> dict[str, str]:
+        """Patch the pinned Qwen3-Next loader to demand-page routed expert tensors."""
+        relative = Path("src") / "models" / "qwen3next.cpp"
+        source_path = self.source_dir / relative
+        _reject_symlink_components(self.source_dir, "llama_executor_path_unsafe")
+        _reject_symlink_components(source_path, "llama_executor_path_unsafe")
+        if source_path.is_symlink() or not source_path.is_file():
+            raise RuntimeError("llama_qwen3next_source_missing")
+
+        baseline = subprocess.run(
+            ["git", "-C", str(self.source_dir), "show", UPSTREAM_COMMIT + ":" + relative.as_posix()],
+            capture_output=True, text=True, timeout=8, check=False, env=self.environ,
+        )
+        if baseline.returncode != 0:
+            raise RuntimeError("llama_qwen3next_upstream_source_unavailable")
+        original_text = baseline.stdout
+        original_block = (
+            '        layer.ffn_gate_inp  = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,  "weight", il), { n_embd, n_expert }, flags);\n'
+            '        layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, flags);\n'
+            '        create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, flags);'
+        )
+        patched_block = (
+            '        layer.ffn_gate_inp  = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,  "weight", il), { n_embd, n_expert }, flags);\n'
+            '        // Routed experts are selected sparsely per token. Keep their GGUF-backed\n'
+            '        // CPU tensors demand-paged instead of prefetching every expert at startup.\n'
+            '        const int expert_flags = flags | TENSOR_READ_LAZY;\n'
+            '        layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, expert_flags);\n'
+            '        create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, expert_flags);'
+        )
+        if original_text.count(original_block) != 1:
+            raise RuntimeError("llama_qwen3next_upstream_patch_anchor_mismatch")
+        expected_text = original_text.replace(original_block, patched_block, 1)
+        current_text = source_path.read_text(encoding="utf-8")
+        if current_text == original_text:
+            mode = source_path.stat().st_mode & 0o777
+            fd, temporary = tempfile.mkstemp(
+                prefix=".qwen3next-patch-", suffix=".cpp", dir=str(source_path.parent)
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+                    handle.write(expected_text)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.chmod(temporary, mode)
+                os.replace(temporary, source_path)
+            except Exception:
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
+                raise
+        elif current_text != expected_text:
+            raise RuntimeError("llama_qwen3next_source_patch_state_unknown")
+
+        return {
+            "version": QWEN3NEXT_PATCH_VERSION,
+            "base_sha256": hashlib.sha256(original_text.encode("utf-8")).hexdigest(),
+            "sha256": hashlib.sha256(expected_text.encode("utf-8")).hexdigest(),
+            "path": relative.as_posix(),
+        }
+
     def build_worker(self) -> int:
         for path in (self.executor_root, self.source_dir, self.build_dir, self.log_path.parent, self.state_path.parent):
             _reject_symlink_components(path, "llama_executor_path_unsafe")
@@ -688,12 +753,26 @@ class LlamaCppRuntimeManager:
             )
             if head.returncode != 0 or head.stdout.strip() != UPSTREAM_COMMIT:
                 raise RuntimeError("llama_pinned_commit_verification_failed")
+            patch_receipt = self._prepare_qwen3next_source_patch()
             worktree = subprocess.run(
                 ["git", "-C", str(self.source_dir), "status", "--porcelain", "--untracked-files=normal"],
                 capture_output=True, text=True, timeout=8, check=False, env=self.environ,
             )
-            if worktree.returncode != 0 or (worktree.stdout or "").strip():
+            expected_dirty = " M " + patch_receipt["path"]
+            if worktree.returncode != 0 or (worktree.stdout or "").splitlines() != [expected_dirty]:
                 raise RuntimeError("llama_source_tree_dirty")
+            diff_check = subprocess.run(
+                ["git", "-C", str(self.source_dir), "diff", "--check", "--", patch_receipt["path"]],
+                capture_output=True, text=True, timeout=8, check=False, env=self.environ,
+            )
+            if diff_check.returncode != 0:
+                raise RuntimeError("llama_qwen3next_source_patch_invalid")
+            with self.log_path.open("a", encoding="utf-8") as handle:
+                handle.write(
+                    "\\nApplied " + patch_receipt["version"]
+                    + " to " + patch_receipt["path"]
+                    + " (sha256=" + patch_receipt["sha256"] + ")\\n"
+                )
 
             backend = self._read_state().get("build_backend", "cpu")
             if backend not in {"cpu", "vulkan"}:
@@ -733,8 +812,11 @@ class LlamaCppRuntimeManager:
                 capture_output=True, text=True, timeout=12, check=False, env=self.environ,
             )
             self._write_state(
-                "built", build_backend=backend, version=(version_text.stdout or "").strip()[:180],
-                message="llama-cli e llama-server compilados; inferência ainda não validada.",
+                "built", build_backend=backend, version=(version_text.stdout or version_text.stderr or "").strip()[:180],
+                build_patch_version=patch_receipt["version"],
+                build_patch_base_sha256=patch_receipt["base_sha256"],
+                build_patch_sha256=patch_receipt["sha256"],
+                message="llama-cli e llama-server compilados com patch local Qwen3-Next; inferência ainda não validada.",
                 binaries_ready=True,
             )
             return 0
@@ -809,7 +891,7 @@ class LlamaCppRuntimeManager:
         pressure = resident_working_set > available_headroom
         return {
             "status": "pressure" if pressure else "pass",
-            "execution_profile": "qwen3next_mmap_cpu_moe",
+            "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
             "execution_mode": "demand_paged_sparse_moe",
             "model_storage_bytes": total_bytes,
             "mapped_virtual_bytes": total_bytes,
@@ -836,7 +918,8 @@ class LlamaCppRuntimeManager:
             "runtime_memory_max_bytes": runtime_budget,
             "runtime_memory_swap_max_bytes": swap_allowance,
             "load_mode": "mmap",
-            "lazy_mode": "auto",
+            "lazy_mode": "on",
+            "source_patch_version": QWEN3NEXT_PATCH_VERSION,
             "moe_placement": "cpu",
             "moe_gpu_cache_mib": 0,
             "batch_size": 128,
@@ -970,13 +1053,18 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_vulkan_build_required")
         if gpu_layers and not prerequisites.get("vulkan_ready"):
             raise RuntimeError("llama_vulkan_gpu_unavailable")
+        capacity = self._capacity_preflight(inspection, context_size, gpu_layers, prerequisites)
+        if capacity.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged":
+            capacity["source_patch_version"] = QWEN3NEXT_PATCH_VERSION
+            capacity["source_patch_ready"] = state.get("build_patch_version") == QWEN3NEXT_PATCH_VERSION
+            capacity["requires_rebuild"] = not capacity["source_patch_ready"]
         return {
             "inspection_status": inspection.get("status"),
             "model_name": (inspection.get("header") or {}).get("name") or Path(first_shard_path).name,
             "architecture": (inspection.get("header") or {}).get("architecture", ""),
             "total_size_bytes": int(inspection.get("total_size_bytes") or 0),
             "shard_count": int(inspection.get("shard_count") or 1),
-            "capacity": self._capacity_preflight(inspection, context_size, gpu_layers, prerequisites),
+            "capacity": capacity,
             "build_backend": prerequisites["backend"],
             "prerequisites": prerequisites,
         }
@@ -1008,7 +1096,7 @@ class LlamaCppRuntimeManager:
         if model_root is None:
             raise RuntimeError("llama_model_path_outside_roots")
         profile = execution_plan if isinstance(execution_plan, dict) else {}
-        qwen3next_profile = profile.get("execution_profile") == "qwen3next_mmap_cpu_moe"
+        qwen3next_profile = profile.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged"
         batch_size = int(profile.get("batch_size") or 128) if qwen3next_profile else 512
         ubatch_size = int(profile.get("ubatch_size") or 32) if qwen3next_profile else 128
         arguments = [
@@ -1027,7 +1115,7 @@ class LlamaCppRuntimeManager:
         if qwen3next_profile:
             arguments.extend([
                 "--load-mode", "mmap",
-                "--lazy-mode", str(profile.get("lazy_mode") or "auto"),
+                "--lazy-mode", str(profile.get("lazy_mode") or "on"),
                 "--cpu-moe",
                 "--fit", "on",
             ])
@@ -1153,6 +1241,9 @@ class LlamaCppRuntimeManager:
         if gpu_layers and build_backend != "vulkan":
             raise RuntimeError("llama_vulkan_build_required")
         preflight = self._capacity_preflight(inspection, context_size, gpu_layers, prerequisites)
+        if preflight.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged":
+            if state.get("build_patch_version") != QWEN3NEXT_PATCH_VERSION:
+                raise RuntimeError("llama_qwen3next_patch_rebuild_required")
         if switching_active_model:
             stopped = self._systemctl("stop", UNIT_NAME, timeout=35.0)
             if stopped.returncode != 0:
