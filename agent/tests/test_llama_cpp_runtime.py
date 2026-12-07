@@ -179,19 +179,23 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             },
             "shards": [{"name": model_path.name, "size_bytes": model_path.stat().st_size}],
         }
-        with mock.patch.object(self.manager, "_systemd_available", return_value=True), \\
-             mock.patch.object(self.manager, "_unit_conflict", return_value=False), \\
-             mock.patch.object(self.manager, "_systemd_state", return_value="inactive"), \\
-             mock.patch.object(self.manager, "_server_health", return_value=False), \\
-             mock.patch.object(runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection), \\
-             mock.patch.object(self.manager, "_capacity_preflight", return_value={
-                 "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
-                 "runtime_memory_max_bytes": 3 * 1024 ** 3,
-             }), mock.patch.object(self.manager, "_systemctl") as systemctl:
+        with (
+            mock.patch.object(self.manager, "_systemd_available", return_value=True),
+            mock.patch.object(self.manager, "_unit_conflict", return_value=False),
+            mock.patch.object(self.manager, "_systemd_state", return_value="inactive"),
+            mock.patch.object(self.manager, "_server_health", return_value=False),
+            mock.patch.object(runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection),
+            mock.patch.object(
+                self.manager, "_capacity_preflight", return_value={
+                    "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+                    "runtime_memory_max_bytes": 3 * 1024 ** 3,
+                }
+            ),
+            mock.patch.object(self.manager, "_systemctl") as systemctl,
+        ):
             with self.assertRaisesRegex(RuntimeError, "llama_qwen3next_patch_rebuild_required"):
                 self.manager.start(model_path, [model_root], context_size=2048, gpu_layers=0)
         systemctl.assert_not_called()
-
     def test_start_rejects_chroma_before_writing_or_starting_systemd_unit(self):
         model_root = self.ai_root / "Models"
         model_root.mkdir(exist_ok=True)
