@@ -268,6 +268,11 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertLess(result["resident_working_set_estimate_bytes"], result["model_storage_bytes"])
         self.assertLessEqual(result["runtime_memory_max_bytes"], 6 * gib)
         self.assertGreater(result["runtime_memory_swap_max_bytes"], 0)
+        self.assertLessEqual(
+            result["runtime_memory_high_bytes"], result["runtime_memory_max_bytes"]
+        )
+        self.assertGreater(result["runtime_memory_max_bytes"], result["runtime_memory_high_bytes"])
+        self.assertTrue(result["storage_paging_expected"])
         self.assertTrue(result["experimental"])
 
     def test_qwen3next_runtime_unit_uses_mmap_cpu_moe_and_bounded_swap(self):
