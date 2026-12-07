@@ -37,8 +37,8 @@ const helpers = new Function(
 );
 
 const shards = [
-  {name:"model-00001-of-00002.gguf",size_bytes:1024,mtime_ns:"1700000000000000001",ctime_ns:"1700000000000000002"},
-  {name:"model-00002-of-00002.gguf",size_bytes:2048,mtime_ns:"1700000000000000003",ctime_ns:"1700000000000000004"}
+  {name:"model-00001-of-00002.gguf",relative_path:"Qwen/model-00001-of-00002.gguf",size_bytes:1024,mtime_ns:"1700000000000000001",ctime_ns:"1700000000000000002"},
+  {name:"model-00002-of-00002.gguf",relative_path:"Qwen/model-00002-of-00002.gguf",size_bytes:2048,mtime_ns:"1700000000000000003",ctime_ns:"1700000000000000004"}
 ];
 const header = {file_type:1,file_type_label:"MOSTLY_F16"};
 assert.equal(helpers.ggufQuantizationLabel(header), "MOSTLY_F16");
