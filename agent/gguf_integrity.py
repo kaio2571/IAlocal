@@ -235,7 +235,7 @@ class GGUFIntegrityJobManager:
     def __init__(self, ai_root: str | Path):
         self.ai_root = Path(ai_root).expanduser().resolve()
         self.jobs_dir = self.ai_root / "Agents" / "ialocal-agent" / "state" / "gguf-integrity-jobs"
-        self.manifest_dir = self.ai_root / "Models" / "Registry" / "GGUF"
+        self.manifest_dir = self.ai_root / "Models" / "Integrity" / "GGUF"
 
     def _job_path(self, job_id: str) -> Path:
         if not isinstance(job_id, str) or not JOB_ID_RE.fullmatch(job_id):
@@ -252,7 +252,16 @@ class GGUFIntegrityJobManager:
         _atomic_json(self._job_path(str(state["job_id"])), state)
 
     def _active_job(self) -> dict[str, Any] | None:
-        for path in sorted(self.jobs_dir.glob("gguf_*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
+        job_paths: list[tuple[int, Path]] = []
+        for candidate in self.jobs_dir.glob("gguf_*.json"):
+            try:
+                metadata = candidate.lstat()
+            except OSError:
+                continue
+            if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+                continue
+            job_paths.append((int(metadata.st_mtime_ns), candidate))
+        for _, path in sorted(job_paths, key=lambda item: item[0], reverse=True):
             try:
                 state = _read_json(path)
             except GGUFIntegrityError:
