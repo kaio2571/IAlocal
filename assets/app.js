@@ -833,7 +833,7 @@ function llamaRuntimeErrorLabel(code){
     systemd_user_unavailable:"systemd --user indisponível nesta sessão",
     llama_build_in_progress:"A compilação já está em andamento",
     llama_runtime_start_in_progress:"O runtime ainda está inicializando ou encerrando; aguarde a estabilização antes de trocar de modelo",
-    llama_runtime_busy:"O slot único de inferência já está ocupado",
+    llama_runtime_busy:"A fila local está cheia ou expirou; há uma execução ativa e até duas solicitações aguardando.",
     llama_server_not_healthy:"O servidor não está saudável",
     llama_qwen3next_patch_rebuild_required:"Recompile o llama.cpp para ativar o carregamento sob demanda dos especialistas Qwen3-Next",
     llama_smoke_test_timeout:"O teste de inferência excedeu o tempo limite",

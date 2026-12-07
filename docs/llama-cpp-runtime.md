@@ -61,7 +61,7 @@ O planner agora expõe três grandezas separadas:
 O working set planejado soma a janela média por camada, KV/estado recorrente, overhead do runtime e a meta de page cache. É uma estimativa de baixa confiança e será calibrada por RSS/PSS, `memory.current`, `memory.stat`, page faults e I/O no host.
 
 Os limites systemd também têm funções diferentes:
-- `MemoryHigh`: limite soft baseado no headroom observado após a reserva do sistema; ao cruzá-lo, o kernel aplica reclaim/throttling.
+- `MemoryHigh`: limite soft baseado no headroom observado após a reserva do sistema, com teto de 5 GiB; ao cruzá-lo, o kernel aplica reclaim/throttling.
 - `MemoryMax`: teto hard separado, limitado a 6 GiB e à memória física total menos a reserva sistêmica; permite expansão controlada se o host conseguir recuperar cache/páginas.
 - `MemorySwapMax`: teto independente de até 2 GiB, nunca somado à RAM disponível.
 
@@ -76,8 +76,9 @@ A primeira execução permanece CPU-MoE, GPU layers zero. Vulkan, cache de espec
 O código fonte externo é clonado sob demanda, com tag e commit imutáveis:
 
 - Repositório: `ggml-org/llama.cpp`
-- Tag: `v1.1.1`
-- Commit: `1579b02545274244eb159d204218d8dfab37baf0`
+- Tag: `b13024` (pré-release upstream)
+- Commit imutável: `2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737`
+- Atualização upstream: 6 de dezembro de 2026; introduz leitura MoE com I/O direto em pipeline.
 - Alvos: `llama-cli` e `llama-server`
 - Backend: Vulkan somente quando loader, headers, `glslc`, pacote CMake `SPIRV-Headers`, CMake >= 3.19 e GPU física compatível forem confirmados. Caso contrário, o build pode seguir em CPU.
 
@@ -92,7 +93,7 @@ O pré-flight registra valores estimados separadamente dos valores medidos. O pl
 - Contexto entre 512 e 8192 tokens, sem exceder o limite nativo declarado no GGUF.
 - GPU offload começa em zero camadas e nunca é inferido automaticamente.
 - Build com um único job, limite de memória adaptado ao host e CPU quota limitada.
-- Runtime com uma única vaga de inferência. Requisições concorrentes recebem `llama_runtime_busy`; não há concorrência implícita nem oversubscription deliberada.
+- Runtime com uma vaga ativa e fila limitada de até duas solicitações aguardando. As solicitações aguardam até 180 segundos; pedidos acima da capacidade ou após o prazo recebem `llama_runtime_busy`. Não há inferências simultâneas.
 
 A estimativa não é uma garantia de memória. O pico real de RAM/VRAM, latência, tokens/s, energia e temperatura continuam desconhecidos até a medição durante uma execução no equipamento.
 
@@ -116,7 +117,7 @@ O gerenciador inclui o cache e a margem adicional na estimativa de VRAM antes de
 
 A configuração não quantiza os pesos e não altera o GGUF F16. `mmap`, `--lazy-mode on` e `--cpu-moe` continuam ativos. O cache mantém cópias dos especialistas selecionados em memória de dispositivo; os pesos de origem continuam no host. Com `moe_cache_mib=0`, os argumentos de cache não são emitidos e o perfil CPU-only anterior permanece inalterado.
 
-**Primeiro ensaio sugerido (não é uma garantia de capacidade):** depois de compilar com Vulkan e obter um pré-flight aprovado, testar `gpu_layers=4`, `moe_cache_mib=256` e `moe_cache_cpu_share=0.5`. Não altere ao mesmo tempo o contexto, batch, ubatch ou limites de memória.
+**Primeiro ensaio sugerido (não é uma garantia de capacidade):** depois de compilar com Vulkan e obter um pré-flight aprovado, testar `gpu_layers=4`, `moe_cache_mib=256` e `moe_cache_cpu_share=0.0`. O share zero mantém todos os misses no caminho de upload/cache GPU, necessário para medir o novo leitor direto. Não altere ao mesmo tempo o contexto, batch, ubatch ou limites de memória.
 
 Protocolo A/B no mesmo host:
 1. Executar baseline com `gpu_layers=0`, cache `0`, contexto 2048 e o prompt fixo do conjunto de testes.
@@ -125,7 +126,11 @@ Protocolo A/B no mesmo host:
 4. Repetir exatamente os prompts e comparar tempo total, TTFT, tokens/s e qualidade das respostas. Separar prefill de decode quando a telemetria permitir.
 5. Reverter para GPU layers/cache zero se houver OOM, queda de saúde, erro do Vulkan ou regressão material de qualidade.
 
-A primeira fase expõe o mecanismo nativo e seus gates; ela **não** implementa ainda prefetch preditivo baseado em rastros, nem altera automaticamente o tamanho do cache. A medição física do benefício continua pendente no Zyphon.
+A revisão upstream `b13024` acrescenta um caminho específico para o padrão medido no Zyphon: quando os especialistas mmap excedem aproximadamente 1,2× a memória efetiva disponível (menor entre RAM e orçamento do cgroup), as leituras dos especialistas destinados ao upload deixam de depender de major page faults sequenciais de 4 KiB. No Linux, o leitor usa `O_DIRECT` em 8 threads e um anel de buffers host fixados (64 MiB por GPU), sobrepondo leitura e upload. O mecanismo cobre cache misses e uploads de especialistas em batches grandes; o restante do modelo continua usando mmap. Exige cache MoE habilitado e backend GPU funcional.
+
+**Primeiro ensaio A/B após o build Vulkan:** usar `gpu_layers=4`, `moe_cache_mib=256` e `moe_cache_cpu_share=0.0`. Começar com share zero para que todos os misses percorram o caminho de upload/cache GPU e exercitem o leitor direto. Testar CPU share diferente de zero somente depois.
+
+A medição física no Zyphon continua necessária para confirmar o ganho no RX 5700 XT.
 
 Contrato da API: `POST /v1/models/gguf/runtime/preflight` e `POST /v1/models/gguf/runtime/start` também aceitam `moe_cache_mib` e `moe_cache_cpu_share`. A omissão dos campos equivale a cache desligado e CPU share zero.
 
