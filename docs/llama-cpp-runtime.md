@@ -40,6 +40,7 @@ Por isso, o IAlocal aplica um patch próprio, versionado e restrito a `src/model
 
 O perfil usa:
 - `--load-mode mmap` para mapear os arquivos GGUF;
+- `MemoryHigh` baseado no headroom observado, `MemoryMax` hard separado e `MemorySwapMax` independente;
 - `--lazy-mode on` para aplicar a leitura lazy às matrizes especialistas marcadas pelo patch, independentemente do limite de 4 GiB;
 - `--cpu-moe` para manter os especialistas em buffers CPU;
 - `--fit on` para ajustar parâmetros não fixados aos dispositivos detectados;
@@ -48,7 +49,23 @@ O perfil usa:
 
 No loader upstream, os intervalos lazy são excluídos da pré-busca ampla e recebem orientação de acesso aleatório; os outros tensores continuam elegíveis para pré-busca. Isso é mais direcionado que simplesmente desligar o mmap ou reduzir a memória estimada: os especialistas não selecionados por um token podem permanecer no armazenamento/page cache e ser buscados quando os respectivos tensores forem acessados.
 
-O planejamento continua experimental. A estimativa de 3B parâmetros ativos não é uma medição de RSS, não assegura que o conjunto de páginas mais utilizado caiba no limite do cgroup e não garante taxa de tokens. Sob pressão, o kernel pode recuperar páginas file-backed e relê-las do NVMe, elevando a latência. O limite de swap não é somado à RAM disponível.
+### Separação entre volume de computação, janela residente e orçamento
+
+Os ~3B parâmetros ativados representam o volume de pesos que participa de uma passagem/token ao longo das 48 camadas. As camadas são processadas sequencialmente; portanto, não se deve multiplicar esse total por dois bytes e tratá-lo como RAM simultânea obrigatória.
+
+O planner agora expõe três grandezas separadas:
+- **Volume ativo por passagem:** ~3B parâmetros × bytes por parâmetro (F16: ~6 GB de pesos visitados ao longo da passagem). É volume de computação/acesso, não RSS.
+- **Janela média ativa por camada:** média de parâmetros ativos por 48 camadas (F16: ~125 MB antes da margem). É uma aproximação média, não o maior layer medido; pode ocultar assimetrias.
+- **Meta de page cache:** orçamento de política limitado, separado da janela por camada. O kernel pode conservar ou recuperar páginas file-backed conforme a pressão e o padrão de acesso.
+
+O working set planejado soma a janela média por camada, KV/estado recorrente, overhead do runtime e a meta de page cache. É uma estimativa de baixa confiança e será calibrada por RSS/PSS, `memory.current`, `memory.stat`, page faults e I/O no host.
+
+Os limites systemd também têm funções diferentes:
+- `MemoryHigh`: limite soft baseado no headroom observado após a reserva do sistema; ao cruzá-lo, o kernel aplica reclaim/throttling.
+- `MemoryMax`: teto hard separado, limitado a 6 GiB e à memória física total menos a reserva sistêmica; permite expansão controlada se o host conseguir recuperar cache/páginas.
+- `MemorySwapMax`: teto independente de até 2 GiB, nunca somado à RAM disponível.
+
+Quando o volume ativo por passagem supera o orçamento de page cache, o plano sinaliza que paging/I/O pode dominar o tempo de geração. Isso não significa que os 6 GB precisam estar residentes ao mesmo tempo, nem garante que o NVMe consiga sustentar a taxa exigida. O desempenho pode degradar por major faults e releitura de páginas; só o ensaio no Zyphon determinará o limite útil.
 
 A primeira execução permanece CPU-MoE, GPU layers zero. Vulkan, cache de especialistas na GPU e ajuste de camadas são etapas posteriores, condicionadas à toolchain AMD real e a medições de VRAM. Nenhuma quantização ou conversão dos pesos F16 está incluída.
 
