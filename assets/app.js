@@ -938,10 +938,20 @@ async function runLlamaRuntimeAction(action){
     }else if(action==="preflight"){
       result=await llamaRuntimeFetch("/preflight",{method:"POST",body});
       const capacity=result.capacity||{},prerequisites=result.prerequisites||{};
+      const qwenProfile=capacity.execution_profile==="qwen3next_mmap_cpu_moe";
+      const planLines=qwenProfile?[
+        "Perfil: Qwen3-Next · mmap + lazy loading · especialistas na CPU",
+        "Shards no armazenamento/mapeamento virtual: "+bytes(capacity.model_storage_bytes),
+        "Pesos ativos estimados: "+bytes(capacity.system_ram_weight_estimate_bytes)+" · conjunto residente: "+bytes(capacity.resident_working_set_estimate_bytes),
+        "RAM máxima do serviço: "+bytes(capacity.runtime_memory_max_bytes)+" · swap máximo: "+bytes(capacity.runtime_memory_swap_max_bytes),
+        "Atenção convencional estimada: "+String(capacity.attention_layers_estimate)+" camadas · recorrentes: "+String(capacity.recurrent_layers_estimate),
+        "Estado ambiental: "+String(capacity.resource_state||capacity.status).toUpperCase()+" · a pressão não apaga nem desclassifica o modelo"
+      ]:[];
       if(report)report.textContent=[
         "Pré-validação: "+String(capacity.status||"indefinida").toUpperCase(),
         "Modelo: "+String(result.model_name||"GGUF"),
         "Backend planejado: "+String(result.build_backend||"CPU").toUpperCase(),
+        ...planLines,
         "RAM estimada: "+bytes(capacity.system_ram_required_estimate_bytes)+" · disponível: "+bytes(capacity.system_ram_available_bytes),
         "VRAM estimada: "+bytes(capacity.gpu_memory_required_estimate_bytes)+" · disponível: "+bytes(capacity.vram_available_bytes),
         "Contexto: "+String(capacity.context_size||body.context_size),
