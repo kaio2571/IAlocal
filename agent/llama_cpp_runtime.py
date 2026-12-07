@@ -900,10 +900,10 @@ class LlamaCppRuntimeManager:
             RUNTIME_MEMORY_MAX_BYTES,
             max(0, int(memory.get("total_bytes") or 0) - reserve),
         )
-        runtime_memory_high = min(runtime_memory_high, runtime_memory_max)
         runtime_memory_max = (
             runtime_memory_max // (128 * 1024 * 1024)
         ) * (128 * 1024 * 1024)
+        runtime_memory_high = min(runtime_memory_high, runtime_memory_max)
         if runtime_memory_max < 1536 * 1024 * 1024 or runtime_memory_high <= 0:
             raise RuntimeError("llama_memory_budget_below_safe_minimum")
 
