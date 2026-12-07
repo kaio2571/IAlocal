@@ -18,7 +18,7 @@ class EnvironmentManifestTests(unittest.TestCase):
         version_line = next((line for line in agent_source.splitlines() if line.startswith("VERSION = ")), "")
         self.assertTrue(version_line)
         self.assertEqual(manifest["agent_version"], version_line.split('"')[1])
-        self.assertEqual(manifest["manifest_version"], "1.0.10")
+        self.assertEqual(manifest["manifest_version"], "1.0.11")
         self.assertIn("environment_provisioner.py", manifest["agent_python_modules"])
         self.assertIn("image_model_compatibility.py", manifest["agent_python_modules"])
         self.assertIn("artifact_editing.py", manifest["agent_python_modules"])
@@ -73,7 +73,7 @@ class EnvironmentManifestTests(unittest.TestCase):
             root = Path(temporary)
             manifest = provisioner.load_manifest()
             (root / provisioner.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
-            (root / "ialocal_agent.py").write_text('import dependency_manager\nVERSION = "0.30.3"\n', encoding="utf-8")
+            (root / "ialocal_agent.py").write_text('import dependency_manager\nVERSION = "0.30.4"\n', encoding="utf-8")
             (root / "environment_provisioner.py").write_text("# provisioner\n", encoding="utf-8")
             for filename in manifest["agent_python_modules"]:
                 if filename != "dependency_manager.py":

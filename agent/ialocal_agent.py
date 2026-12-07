@@ -57,8 +57,9 @@ import comfyui_runtime
 import stable_diffusion_cpp_runtime
 import environment_provisioner
 import gguf_inspector
+import gguf_integrity
 
-VERSION = "0.30.3"
+VERSION = "0.30.4"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -143,6 +144,7 @@ _POST_ROUTES = frozenset({
     "/v1/catalog/scan",
     "/v1/models/uninstall",
     "/v1/models/gguf/inspect",
+    "/v1/models/gguf/integrity",
     "/v1/models/pull",
     "/v1/models/media/download",
     "/v1/models/media/cancel",
@@ -2281,7 +2283,10 @@ def _deduplicate_models(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _annotate_model_provenance(models: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Attach only evidence-backed origin labels; absence of a receipt is not proof of external origin."""
     ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-    registry_roots = [ai_root / "Models" / "Registry" / "TTS", ai_root / "Models" / "Registry" / "Image"]
+    registry_roots = [
+        ai_root / "Models" / "Registry" / "TTS",
+        ai_root / "Models" / "Registry" / "Image",
+    ]
     for model in models:
         source = str(model.get("source") or "")
         name = str(model.get("name") or "")
@@ -3394,7 +3399,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -4372,6 +4377,49 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(502, {"error": "ollama_generation_failed"})
             except Exception as exc:
                 self._json(500, {"error": "chat_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/models/gguf/integrity":
+            action = payload.get("action")
+            manager = gguf_integrity.GGUFIntegrityJobManager(
+                Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            )
+            try:
+                if action == "start":
+                    relative_path = payload.get("relative_path")
+                    if (not isinstance(relative_path, str) or not relative_path
+                            or len(relative_path) > 1200 or "\\" in relative_path
+                            or Path(relative_path).is_absolute()
+                            or any(part in {"", ".", ".."} for part in Path(relative_path).parts)):
+                        self._json(400, {"error": "invalid_gguf_relative_path"})
+                        return
+                    record = next((item for item in _other_model_files()
+                                   if item.get("source") == "model-file"
+                                   and item.get("relative_path") == relative_path
+                                   and str(item.get("name", "")).lower().endswith(".gguf")), None)
+                    if record is None:
+                        self._json(404, {"error": "gguf_model_not_found_in_inventory"})
+                        return
+                    provenance = _annotate_model_provenance([dict(record)])[0]
+                    state = manager.start(record["path"], _other_model_roots(), provenance=provenance)
+                    self._json(202, state)
+                elif action == "status":
+                    self._json(200, manager.status(payload.get("job_id")))
+                elif action == "cancel":
+                    self._json(200, manager.cancel(payload.get("job_id")))
+                else:
+                    self._json(400, {"error": "invalid_gguf_integrity_action"})
+            except gguf_integrity.GGUFIntegrityError as exc:
+                code = str(exc)
+                status = 404 if code == "gguf_integrity_job_not_found" else 409 if code in {
+                    "gguf_integrity_job_already_running", "gguf_file_changed_before_hash",
+                    "gguf_file_changed_during_hash", "gguf_path_outside_model_roots",
+                } else 400
+                self._json(status, {"error": code[:120]})
+            except gguf_inspector.GGUFInspectionError as exc:
+                self._json(409, {"error": str(exc)[:120]})
+            except Exception as exc:
+                self._json(500, {"error": "gguf_integrity_failed", "message": type(exc).__name__})
             return
 
         if route == "/v1/models/gguf/inspect":

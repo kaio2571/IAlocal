@@ -64,4 +64,10 @@ assert.match(app, /\["B","KiB","MiB","GiB","TiB"\]/);
 assert.match(app, /KiB · aguardando envio/);
 assert.match(app, /"KiB","MiB","GiB","TiB"/);
 
+assert.match(app, /data-hash-gguf/);
+assert.match(app, /action:"start",relative_path:relativePath/);
+assert.match(app, /action:"status",job_id:jobId/);
+assert.match(app, /Checksums: não calculados automaticamente/);
+assert.match(app, /SHA-256 disponível em ação independente/);
+
 console.log("Model inventory binary unit and GGUF metadata sync checks passed.");
