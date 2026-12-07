@@ -2286,7 +2286,6 @@ def _annotate_model_provenance(models: list[dict[str, Any]]) -> list[dict[str, A
     registry_roots = [
         ai_root / "Models" / "Registry" / "TTS",
         ai_root / "Models" / "Registry" / "Image",
-        ai_root / "Models" / "Registry" / "GGUF",
     ]
     for model in models:
         source = str(model.get("source") or "")
@@ -4389,7 +4388,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if action == "start":
                     relative_path = payload.get("relative_path")
                     if (not isinstance(relative_path, str) or not relative_path
-                            or len(relative_path) > 1200 or "\\\\" in relative_path
+                            or len(relative_path) > 1200 or "\\" in relative_path
                             or Path(relative_path).is_absolute()
                             or any(part in {"", ".", ".."} for part in Path(relative_path).parts)):
                         self._json(400, {"error": "invalid_gguf_relative_path"})
