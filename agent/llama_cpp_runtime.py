@@ -1343,6 +1343,25 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_runtime_not_managed")
         if not self._server_health():
             raise RuntimeError("llama_server_not_healthy")
+        current = self._read_state()
+        relative_path = str(current.get("model_relative_path") or "")
+        model_id = str(current.get("model_id") or "")
+        model_name = str(current.get("model_name") or relative_path)
+
+        def fail(reason: str) -> None:
+            current["last_smoke_test"] = {
+                "status": "failed",
+                "model_id": model_id,
+                "model_relative_path": relative_path,
+                "model": model_name,
+                "error": reason,
+                "validated_at": int(time.time()),
+                "backend": "llama.cpp",
+                "local_only": True,
+            }
+            _atomic_json(self.state_path, current)
+            raise RuntimeError(reason)
+
         payload = {
             "model": "local",
             "messages": [{
@@ -1362,23 +1381,27 @@ class LlamaCppRuntimeManager:
         try:
             with self._opener.open(request, timeout=timeout) as response:
                 result = json.loads(response.read(1024 * 1024).decode("utf-8"))
-        except (OSError, urllib.error.URLError, urllib.error.HTTPError, TimeoutError, UnicodeError, json.JSONDecodeError):
-            raise RuntimeError("llama_smoke_test_request_failed") from None
+        except urllib.error.HTTPError as exc:
+            fail("llama_smoke_test_http_" + str(int(exc.code)))
+        except TimeoutError:
+            fail("llama_smoke_test_timeout")
+        except (OSError, urllib.error.URLError):
+            fail("llama_smoke_test_connection_failed")
+        except (UnicodeError, json.JSONDecodeError):
+            fail("llama_smoke_test_response_invalid")
         try:
             content = result["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError):
-            raise RuntimeError("llama_smoke_test_response_invalid") from None
+            fail("llama_smoke_test_response_invalid")
         if not isinstance(content, str) or not content.strip():
-            raise RuntimeError("llama_smoke_test_empty_response")
-        current = self._read_state()
-        relative_path = str(current.get("model_relative_path") or "")
+            fail("llama_smoke_test_empty_response")
         # A valid non-empty completion proves the local inference path. Prompt adherence
         # is tracked separately and must not turn working inference into a false failure.
         state = {
             "status": "passed",
-            "model_id": current.get("model_id", ""),
+            "model_id": model_id,
             "model_relative_path": relative_path,
-            "model": current.get("model_name", relative_path),
+            "model": model_name,
             "response": content[:240],
             "instruction_followed": "IALOCAL-LOCAL-INFERENCE-OK" in content,
             "validated_at": int(time.time()),
@@ -1388,7 +1411,6 @@ class LlamaCppRuntimeManager:
         current["last_smoke_test"] = state
         _atomic_json(self.state_path, current)
         return state
-
 
     def chat_completion(
         self, model_id: str, messages: list[dict[str, str]], *,
