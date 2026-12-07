@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -36,6 +37,17 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn(chr(92) + chr(34), quoted)
         with self.assertRaisesRegex(ValueError, "llama_invalid_service_argument"):
             runtime._systemd_quote("bad" + chr(10) + "value")
+
+    def test_systemd_path_keeps_spaces_without_quotes_and_escapes_specifiers(self):
+        path = "/mnt/AI Workspace/Models 100% Ready"
+        self.assertEqual(runtime._systemd_path(path), "/mnt/AI Workspace/Models 100%% Ready")
+        self.assertFalse(runtime._systemd_path(path).startswith('"'))
+        with self.assertRaisesRegex(ValueError, "llama_invalid_service_path"):
+            runtime._systemd_path("relative/path")
+        with self.assertRaisesRegex(ValueError, "llama_invalid_service_path"):
+            runtime._systemd_path("/mnt/AI/../escape")
+        with self.assertRaisesRegex(ValueError, "llama_invalid_service_path"):
+            runtime._systemd_path("/mnt/AI/bad\npath")
 
     def test_build_prerequisites_accept_cpu_fallback_without_vulkan(self):
         def check(name, args, timeout=5.0, max_output=4096):
@@ -103,12 +115,14 @@ class LlamaCppRuntimeTests(unittest.TestCase):
     def test_build_unit_is_explicit_and_resource_bounded(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            ai_root = root / "AI Workspace"
             manager = runtime.LlamaCppRuntimeManager(
-                ai_root=root / "AI",
+                ai_root=ai_root,
                 environ={
                     **self.environ,
                     "HOME": str(root),
                     "XDG_CONFIG_HOME": str(root / ".config"),
+                    "IALOCAL_AI_ROOT": str(ai_root),
                 },
             )
             with mock.patch.object(manager, "build_prerequisites", return_value={
@@ -124,25 +138,47 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             self.assertIn("MemoryMax=2560M", unit)
             self.assertIn("CPUQuota=200%", unit)
             self.assertIn("ExecStart=", unit)
+            self.assertIn("WorkingDirectory=" + str(manager.executor_root), unit)
+            self.assertNotIn('WorkingDirectory="', unit)
             self.assertNotIn("[Install]", unit)
             self.assertNotIn("sudo ", unit)
+            if shutil.which("systemd-analyze"):
+                verified = subprocess.run(
+                    ["systemd-analyze", "verify", str(manager.build_unit_path)],
+                    capture_output=True, text=True, check=False, timeout=10,
+                )
+                self.assertEqual(verified.returncode, 0, verified.stderr + verified.stdout)
 
     def test_runtime_unit_binds_only_loopback_and_never_enables_autostart(self):
-        roots = [self.ai_root / "Models"]
+        ai_root = self.home / "AI Workspace"
+        ai_root.mkdir()
+        manager = runtime.LlamaCppRuntimeManager(
+            ai_root=ai_root,
+            environ={**self.environ, "IALOCAL_AI_ROOT": str(ai_root)},
+        )
+        roots = [ai_root / "Models"]
         roots[0].mkdir()
         model = roots[0] / "small.gguf"
         model.write_bytes(b"GGUF-fixture")
-        self.manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
-        self.manager.server_binary.write_text("#!/bin/sh\\n", encoding="utf-8")
-        self.manager.server_binary.chmod(0o755)
-        self.manager._write_runtime_unit(model, roots, 2048, 0, 3 * 1024 ** 3)
-        self.assertTrue(self.manager.unit_path.parent.is_dir())
-        unit = self.manager.unit_path.read_text(encoding="utf-8")
+        manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
+        manager.server_binary.write_text("#!/bin/sh\\n", encoding="utf-8")
+        manager.server_binary.chmod(0o755)
+        manager._write_runtime_unit(model, roots, 2048, 0, 3 * 1024 ** 3)
+        self.assertTrue(manager.unit_path.parent.is_dir())
+        unit = manager.unit_path.read_text(encoding="utf-8")
         self.assertIn("--host", unit)
         self.assertIn(runtime.SERVER_HOST, unit)
         self.assertIn("Restart=no", unit)
+        self.assertIn("WorkingDirectory=" + str(manager.build_dir), unit)
+        self.assertNotIn('WorkingDirectory="', unit)
         self.assertNotIn("[Install]", unit)
         self.assertNotIn("--host 0.0.0.0", unit)
+        if shutil.which("systemd-analyze"):
+            verified = subprocess.run(
+                ["systemd-analyze", "verify", str(manager.unit_path)],
+                capture_output=True, text=True, check=False, timeout=10,
+            )
+            self.assertEqual(verified.returncode, 0, verified.stderr + verified.stdout)
 
     def test_local_smoke_test_records_nonempty_inference_and_prompt_adherence_separately(self):
         manager = self.manager
