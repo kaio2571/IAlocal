@@ -7,6 +7,7 @@ import ast
 import codecs
 import datetime as dt
 import glob
+import hashlib
 import json
 import logging
 import math
@@ -58,8 +59,9 @@ import stable_diffusion_cpp_runtime
 import environment_provisioner
 import gguf_inspector
 import gguf_integrity
+import llama_cpp_runtime
 
-VERSION = "0.30.4"
+VERSION = "0.31.0"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -145,6 +147,11 @@ _POST_ROUTES = frozenset({
     "/v1/models/uninstall",
     "/v1/models/gguf/inspect",
     "/v1/models/gguf/integrity",
+    "/v1/models/gguf/runtime/build",
+    "/v1/models/gguf/runtime/preflight",
+    "/v1/models/gguf/runtime/start",
+    "/v1/models/gguf/runtime/stop",
+    "/v1/models/gguf/runtime/smoke-test",
     "/v1/models/pull",
     "/v1/models/media/download",
     "/v1/models/media/cancel",
@@ -851,9 +858,13 @@ def ollama_chat_models() -> dict[str, Any]:
                 "family": str(item.get("family") or ""),
                 "ready": online,
             }
-    models = sorted(_annotate_model_provenance(list(by_name.values())), key=lambda item: item["name"].lower())
+    models = _annotate_model_provenance(list(by_name.values()))
+    local_gguf_models = llama_cpp_chat_models()
+    models.extend(local_gguf_models)
+    models = sorted(models, key=lambda item: item["name"].lower())
     return {
         "online": online,
+        "llama_cpp_online": bool(local_gguf_models),
         "models": models,
         "agent": {"name": "IAlocal Agent", "version": VERSION, "platform": platform.platform()},
         "capabilities": {
@@ -862,8 +873,58 @@ def ollama_chat_models() -> dict[str, Any]:
             "chat_binary_uploads": True,
             "chat_deep_inspection": True,
             "chat_artifact_edits": True,
+            "llama_cpp_chat": True,
         },
     }
+
+
+
+def llama_cpp_chat_models() -> list[dict[str, Any]]:
+    """Expose a GGUF to Chat only after a successful local inference test and unchanged shard set."""
+    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+    manager = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root)
+    state = manager._read_state()
+    relative_path = state.get("model_relative_path")
+    smoke = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
+    if not isinstance(relative_path, str) or not relative_path or smoke.get("status") != "passed":
+        return []
+    if smoke.get("model_relative_path") != relative_path or not manager._server_health():
+        return []
+    record = next((
+        item for item in _other_model_files()
+        if item.get("source") == "model-file"
+        and item.get("relative_path") == relative_path
+        and str(item.get("name") or "").lower().endswith(".gguf")
+    ), None)
+    if record is None:
+        return []
+    try:
+        inspection = gguf_inspector.inspect_gguf_sharded_model(record["path"], _other_model_roots())
+    except (gguf_inspector.GGUFInspectionError, OSError, ValueError):
+        return []
+    shards = inspection.get("shards") or []
+    if not shards or shards != state.get("model_shards"):
+        return []
+    expected_fingerprint = hashlib.sha256(
+        json.dumps(shards, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    if expected_fingerprint != state.get("inventory_fingerprint"):
+        return []
+    header = inspection.get("header") or {}
+    model_id = "llama.cpp:" + relative_path
+    return [{
+        "name": model_id,
+        "label": str(header.get("name") or state.get("model_name") or Path(relative_path).stem),
+        "size_bytes": int(inspection.get("total_size_bytes") or 0),
+        "family": str(header.get("architecture") or ""),
+        "ready": True,
+        "backend": "llama.cpp",
+        "source": "model-file",
+        "runtime": "llama.cpp",
+        "context_size": int(state.get("context_size") or 0),
+        "gpu_layers": int(state.get("gpu_layers") or 0),
+        "inference_validated": True,
+    }]
 
 
 def ollama_chat(
@@ -3213,6 +3274,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, collect_inventory())
             except Exception as exc:  # Keep diagnostics local; never expose stack traces.
                 self._json(500, {"error": "inventory_failed", "message": type(exc).__name__})
+        elif route == "/v1/models/gguf/runtime":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, llama_cpp_runtime.LlamaCppRuntimeManager(ai_root).status())
+            except Exception as exc:
+                self._json(503, {"error": "llama_runtime_status_failed", "message": type(exc).__name__})
         elif route == "/v1/chat/models":
             try:
                 self._json(200, ollama_chat_models())
@@ -3399,7 +3466,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -3412,6 +3479,71 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid_request"})
             return
 
+
+
+        if route.startswith("/v1/models/gguf/runtime/"):
+            action = route.rsplit("/", 1)[-1]
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            manager = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root)
+            try:
+                if action == "build":
+                    result = manager.start_build()
+                    self._json(202, result)
+                    return
+                if action in {"preflight", "start"}:
+                    relative_path = payload.get("relative_path")
+                    if (not isinstance(relative_path, str) or not relative_path
+                            or len(relative_path) > 1200 or "\\" in relative_path
+                            or Path(relative_path).is_absolute()
+                            or any(part in {"", ".", ".."} for part in Path(relative_path).parts)):
+                        self._json(400, {"error": "invalid_gguf_relative_path"})
+                        return
+                    record = next((
+                        item for item in _other_model_files()
+                        if item.get("source") == "model-file"
+                        and item.get("relative_path") == relative_path
+                        and str(item.get("name") or "").lower().endswith(".gguf")
+                    ), None)
+                    if record is None:
+                        self._json(404, {"error": "gguf_model_not_found_in_inventory"})
+                        return
+                    context_size = payload.get("context_size", 4096)
+                    gpu_layers = payload.get("gpu_layers", 0)
+                    if (isinstance(context_size, bool) or not isinstance(context_size, int)
+                            or isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int)):
+                        self._json(400, {"error": "invalid_runtime_capacity_parameters"})
+                        return
+                    roots = _other_model_roots()
+                    if action == "preflight":
+                        self._json(200, manager.preflight(
+                            record["path"], roots, context_size=context_size, gpu_layers=gpu_layers
+                        ))
+                    else:
+                        self._json(202, manager.start(
+                            record["path"], roots, context_size=context_size, gpu_layers=gpu_layers
+                        ))
+                    return
+                if action == "stop":
+                    self._json(200, manager.stop())
+                    return
+                if action == "smoke-test":
+                    self._json(200, manager.smoke_test())
+                    return
+                self._json(404, {"error": "unknown_llama_runtime_action"})
+            except gguf_inspector.GGUFInspectionError as exc:
+                self._json(409, {"error": str(exc)[:120]})
+            except FileNotFoundError as exc:
+                self._json(404, {"error": str(exc)[:120] or "llama_model_not_found"})
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)[:120] or "invalid_llama_runtime_request"})
+            except ConnectionError as exc:
+                self._json(503, {"error": str(exc)[:120] or "llama_runtime_unavailable"})
+            except RuntimeError as exc:
+                self._json(409, {"error": str(exc)[:180] or "llama_runtime_action_failed"})
+            except Exception as exc:
+                logging.getLogger("ialocal.runtime").exception("llama.cpp runtime action failed")
+                self._json(500, {"error": "llama_runtime_action_failed", "message": type(exc).__name__})
+            return
 
         if route == "/v1/chat/uploads/init":
             try:
@@ -4013,10 +4145,23 @@ class AgentHandler(BaseHTTPRequestHandler):
                     emit({"type": "error", "error": "invalid_avatar_control"})
                     return
                 model, messages = payload.get("model"), payload.get("messages")
+                is_llama_cpp = isinstance(model, str) and model.startswith("llama.cpp:")
+                if is_llama_cpp and is_files:
+                    emit({"type": "error", "error": "llama_file_generation_unsupported"})
+                    return
+                if is_llama_cpp and think:
+                    emit({"type": "error", "error": "llama_think_unsupported"})
+                    return
                 attachment_options = None
                 attachment_ids = payload.get("attachments", [])
                 if not isinstance(attachment_ids, list):
                     emit({"type": "error", "error": "invalid_attachment_references"})
+                    return
+                if is_llama_cpp and attachment_ids:
+                    emit({"type": "error", "error": "llama_attachments_unsupported"})
+                    return
+                if is_llama_cpp and not any(item.get("name") == model for item in llama_cpp_chat_models()):
+                    emit({"type": "error", "error": "llama_model_not_ready"})
                     return
                 if attachment_ids:
                     if is_files:
@@ -4102,7 +4247,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                             emit({"type": "metrics", "eval_count": int(metadata.get("eval_count") or 0),
                                   "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
                                   "total_duration_ns": int(metadata.get("total_duration") or 0)})
-                    if attachment_options is None:
+                    if is_llama_cpp:
+                        ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                        result = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root).chat_completion(
+                            model, messages, think=think, on_chunk=chunk, timeout=180
+                        )
+                    elif attachment_options is None:
                         result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
                     else:
                         result = ollama_chat(model, messages, options=attachment_options, timeout=90, think=think, on_chunk=chunk)
@@ -4110,7 +4260,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                         _ATTACHMENT_CONTEXT_SEMAPHORE.release()
                         attachment_context_acquired = False
                     emit({"type": "complete", "result": result})
-                    if avatar_control and isinstance(result, dict):
+                    if avatar_control and not is_llama_cpp and isinstance(result, dict):
                         try:
                             expression = ollama_avatar_expression(
                                 model, str(result.get("content") or "")
@@ -4141,24 +4291,30 @@ class AgentHandler(BaseHTTPRequestHandler):
             except ValueError:
                 emit({"type": "error", "error": "invalid_file_request" if is_files else "invalid_chat_request"})
             except FileNotFoundError:
-                emit({"type": "error", "error": "ollama_model_not_available"})
+                emit({"type": "error", "error": "llama_model_not_ready" if isinstance(locals().get("model"), str) and model.startswith("llama.cpp:") else "ollama_model_not_available"})
             except (BrokenPipeError, ConnectionResetError):
                 return
             except ConnectionError:
-                emit({"type": "error", "error": "ollama_unavailable"})
+                emit({"type": "error", "error": "llama_runtime_unavailable" if isinstance(locals().get("model"), str) and model.startswith("llama.cpp:") else "ollama_unavailable"})
             except attachment_processor.AttachmentProcessingError as exc:
                 emit({"type": "error", "error": exc.code, "details": exc.details})
             except attachment_intelligence.IntelligenceIndexError as exc:
                 emit({"type": "error", "error": exc.code})
             except RuntimeError as exc:
                 code = str(exc)
-                allowed = {"ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
+                allowed = {"llama_model_not_validated", "llama_runtime_unavailable", "llama_chat_request_failed",
+                           "llama_chat_stream_incomplete", "llama_chat_empty_response", "llama_chat_invalid_stream",
+                           "llama_chat_response_too_large", "llama_chat_stream_line_too_large", "llama_think_unsupported",
+                           "llama_attachments_unsupported", "llama_file_generation_unsupported", "llama_model_not_ready",
+                           "ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
                            "ollama_invalid_stream", "ollama_stream_error", "ollama_http_error",
                            "ollama_think_unsupported", "ollama_output_context_limit",
                            "ollama_invalid_file_json", "ollama_invalid_artifact_edit_json", "ollama_single_file_limit_exceeded", "ollama_duplicate_file_name",
                            "artifact_edit_context_budget_exceeded", "generation_timeout", "generation_idle_timeout",
                            "generation_output_limit", "generation_loop_detected", "attachment_not_found", "attachment_expired", "attachment_integrity_mismatch", "attachment_context_budget_exceeded", "attachment_invalid_json", "attachment_invalid_csv", "attachment_invalid_encoding", "attachment_binary_content_not_supported", "attachment_processor_not_supported", "attachment_csv_row_limit", "attachment_large_structured_file_requires_streaming_validator", "attachment_index_corrupt", "attachment_index_storage_failed", "attachment_index_build_failed", "attachment_index_not_ready", "attachment_invalid_encoding", "unsafe_attachment_index", "attachment_index_integrity_mismatch", "invalid_attachment_references", "invalid_chat_messages", "invalid_conversation_id"}
-                if code.startswith(("ollama_stream_error:", "ollama_http_error:")):
+                if code.startswith("llama_chat_http_error:"):
+                    emit({"type": "error", "error": "llama_chat_http_error", "detail": code.split(":", 1)[1].strip()[:160]})
+                elif code.startswith(("ollama_stream_error:", "ollama_http_error:")):
                     detail = code.split(":", 1)[1].strip()[:240]
                     if think and re.search(r"think|thinking|reason", detail, re.IGNORECASE):
                         emit({"type": "error", "error": "ollama_think_unsupported", "detail": detail})
@@ -4510,7 +4666,7 @@ def serve() -> None:
     server = ThreadingHTTPServer((HOST, PORT), AgentHandler)
     server.daemon_threads = True
     print(f"IAlocal Agent {VERSION} listening on http://{HOST}:{PORT}", flush=True)
-    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/chat/files, /v1/setup/status, /v1/images/runtime, /v1/images/runtime/start, /v1/images/runtime/stop, /v1/images/runtime/restart, /v1/update/check, /v1/update/apply, /v1/runtime, /v1/models/uninstall", flush=True)
+    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/chat/files, /v1/setup/status, /v1/images/runtime, /v1/images/runtime/start, /v1/images/runtime/stop, /v1/images/runtime/restart, /v1/models/gguf/runtime, /v1/models/gguf/runtime/build, /v1/models/gguf/runtime/preflight, /v1/models/gguf/runtime/start, /v1/models/gguf/runtime/stop, /v1/models/gguf/runtime/smoke-test, /v1/update/check, /v1/update/apply, /v1/runtime, /v1/models/uninstall", flush=True)
     server.serve_forever(poll_interval=0.5)
 
 

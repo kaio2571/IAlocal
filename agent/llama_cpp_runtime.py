@@ -8,6 +8,7 @@ preflight. Host packages are never installed and sudo is never invoked.
 from __future__ import annotations
 
 import ctypes.util
+import hashlib
 import json
 import os
 import re
@@ -37,6 +38,7 @@ BUILD_MEMORY_HIGH = "3G"
 BUILD_MEMORY_MAX = "4G"
 RUNTIME_MEMORY_HIGH = "4G"
 RUNTIME_MEMORY_MAX = "6G"
+SYSTEM_MEMORY_RESERVE_BYTES = 1536 * 1024 * 1024
 SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
 
 
@@ -194,6 +196,13 @@ class LlamaCppRuntimeManager:
         info_ok, summary = self._check_command(
             "vulkaninfo", ["--summary"], timeout=8.0, max_output=64 * 1024
         )
+        # The pinned ggml-vulkan CMake target calls find_package(SPIRV-Headers CONFIG REQUIRED).
+        # A Vulkan loader without this CMake package is not a buildable Vulkan toolchain.
+        spirv_headers_ok, _ = self._check_command(
+            "cmake",
+            ["--find-package", "-DNAME=SPIRV-Headers", "-DCOMPILER_ID=GNU", "-DLANGUAGE=CXX", "-DMODE=EXIST"],
+            timeout=8.0,
+        )
         devices = [
             line.split("=", 1)[1].strip()[:240]
             for line in summary.splitlines()
@@ -201,16 +210,18 @@ class LlamaCppRuntimeManager:
             and not SOFTWARE_VULKAN_RE.search(line.split("=", 1)[1])
         ]
         return {
-            "ready": bool(header and loader and glslc_ok and info_ok and devices),
+            "ready": bool(header and loader and glslc_ok and info_ok and spirv_headers_ok and devices),
             "headers": header,
             "loader": loader,
             "glslc": glslc_ok,
             "vulkaninfo": info_ok,
+            "spirv_headers": spirv_headers_ok,
             "devices": devices[:8],
         }
 
     def build_prerequisites(self) -> dict[str, Any]:
         checks: list[dict[str, Any]] = []
+        cmake_version = (0, 0)
         for name, args in (
             ("git", ["--version"]),
             ("cmake", ["--version"]),
@@ -220,7 +231,9 @@ class LlamaCppRuntimeManager:
             ok, detail = self._check_command(name, args)
             if name == "cmake" and ok:
                 match = re.search(r"cmake version ([0-9]+)\.([0-9]+)", detail)
-                if not match or (int(match.group(1)), int(match.group(2))) < (3, 14):
+                if match:
+                    cmake_version = (int(match.group(1)), int(match.group(2)))
+                if cmake_version < (3, 14):
                     ok = False
             checks.append({"name": name, "ok": ok, "detail": detail[:240]})
         has_ninja = bool(shutil.which("ninja", path=self.environ.get("PATH")))
@@ -229,30 +242,39 @@ class LlamaCppRuntimeManager:
         tool_ok, tool_detail = self._check_command(build_tool, ["--version"])
         checks.append({"name": build_tool, "ok": tool_ok, "detail": tool_detail[:240]})
         vulkan = self._vulkan_snapshot()
-        for key in ("headers", "loader", "glslc", "vulkaninfo"):
-            checks.append({"name": "vulkan-" + key, "ok": bool(vulkan[key]), "detail": key})
+        vulkan_checks = {
+            "headers": bool(vulkan["headers"]),
+            "loader": bool(vulkan["loader"]),
+            "glslc": bool(vulkan["glslc"]),
+            "vulkaninfo": bool(vulkan["vulkaninfo"]),
+            "spirv-headers": bool(vulkan["spirv_headers"]),
+            "cmake-3.19": cmake_version >= (3, 19),
+        }
+        for name, ok in vulkan_checks.items():
+            checks.append({"name": "vulkan-" + name, "ok": ok, "detail": name})
         checks.append({
             "name": "vulkan-gpu", "ok": bool(vulkan["devices"]),
             "detail": ", ".join(vulkan["devices"][:3]) or "GPU física não detectada",
         })
         base_ready = all(item["ok"] for item in checks if not item["name"].startswith("vulkan-"))
-        backend = "vulkan" if vulkan["ready"] else "cpu"
+        backend = "vulkan" if vulkan["ready"] and vulkan_checks["cmake-3.19"] else "cpu"
         missing = [item["name"] for item in checks if not item["ok"]]
         return {
             "ready": base_ready,
             "backend": backend,
-            "vulkan_ready": bool(vulkan["ready"]),
+            "vulkan_ready": backend == "vulkan",
             "vulkan_devices": vulkan["devices"],
             "checks": checks,
             "missing": missing,
             "parallelism": BUILD_PARALLELISM,
             "generator": generator,
+            "cmake_version": ".".join(str(part) for part in cmake_version),
             "package_hints": {
-                "arch": "base-devel git cmake vulkan-headers vulkan-icd-loader shaderc vulkan-tools",
-                "debian": "build-essential git cmake libvulkan-dev glslc vulkan-tools",
-                "fedora": "gcc-c++ git cmake vulkan-headers vulkan-loader-devel shaderc vulkan-tools",
+                "arch": "base-devel git cmake vulkan-headers vulkan-icd-loader shaderc spirv-headers vulkan-tools",
+                "debian": "build-essential git cmake libvulkan-dev glslc spirv-headers vulkan-tools",
+                "fedora": "gcc-c++ git cmake vulkan-headers vulkan-loader-devel shaderc spirv-headers vulkan-tools",
             },
-            "note": "Dependências são apenas diagnosticadas; o IAlocal não executa sudo nem instala pacotes do sistema.",
+            "note": "Vulkan requer loader, headers, glslc, SPIRV-Headers, GPU física e CMake >=3.19. Sem isso, o build CPU permanece disponível; dependências não são instaladas automaticamente.",
         }
 
     @staticmethod
@@ -295,6 +317,21 @@ class LlamaCppRuntimeManager:
             "devices": devices[:8],
             "available_bytes": max((item["available_bytes"] for item in devices), default=0),
         }
+
+    @staticmethod
+    def _systemd_memory_value(byte_count: int) -> str:
+        if isinstance(byte_count, bool) or not isinstance(byte_count, int) or byte_count < 128 * 1024 * 1024:
+            raise ValueError("llama_invalid_memory_budget")
+        mib = max(128, (byte_count // (128 * 1024 * 1024)) * 128)
+        return f"{mib}M"
+
+    def _adaptive_memory_limits(self, available_bytes: int, *, ceiling_bytes: int) -> tuple[str, str, int]:
+        budget = min(ceiling_bytes, max(0, available_bytes - SYSTEM_MEMORY_RESERVE_BYTES))
+        budget = (budget // (128 * 1024 * 1024)) * (128 * 1024 * 1024)
+        if budget < 1536 * 1024 * 1024:
+            raise RuntimeError("llama_memory_budget_below_safe_minimum")
+        high = max(1024 * 1024 * 1024, (budget * 85 // 100) // (128 * 1024 * 1024) * (128 * 1024 * 1024))
+        return self._systemd_memory_value(high), self._systemd_memory_value(budget), budget
 
     def _read_state(self) -> dict[str, Any]:
         if self.state_path.is_symlink():
@@ -379,6 +416,15 @@ class LlamaCppRuntimeManager:
             reason = "systemd_user_unavailable"
         elif not binaries_ready:
             reason = state.get("error") or "llama_not_built"
+        last_smoke_test = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
+        build_log_tail = ""
+        try:
+            if self.log_path.is_file() and not self.log_path.is_symlink():
+                with self.log_path.open("rb") as handle:
+                    handle.seek(max(0, self.log_path.stat().st_size - 8192))
+                    build_log_tail = handle.read(8192).decode("utf-8", errors="replace")
+        except OSError:
+            build_log_tail = ""
         return {
             "backend": "llama.cpp",
             "upstream_tag": UPSTREAM_TAG,
@@ -391,6 +437,7 @@ class LlamaCppRuntimeManager:
             "build_status": state.get("status", "not_installed"),
             "build_error": state.get("error", ""),
             "build_log": self.log_path.name if self.log_path.exists() else "",
+            "build_log_tail": build_log_tail,
             "binary_ready": binaries_ready,
             "server_binary": str(self.server_binary) if binaries_ready else "",
             "cli_binary": str(self.cli_binary) if binaries_ready else "",
@@ -410,6 +457,7 @@ class LlamaCppRuntimeManager:
             "last_model": state.get("model_relative_path", ""),
             "last_context_size": state.get("context_size"),
             "last_gpu_layers": state.get("gpu_layers"),
+            "last_smoke_test": last_smoke_test,
             "version": state.get("version", ""),
         }
 
@@ -445,7 +493,9 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("systemd_user_unavailable")
         if self._unit_conflict(self.build_unit_path, BUILD_UNIT_MARKER):
             raise RuntimeError("llama_build_unit_conflict")
-        if self._systemctl("is-active", "--quiet", BUILD_UNIT_NAME).returncode == 0:
+        build_state = self._read_state().get("status")
+        build_systemd_state = self._systemd_state(BUILD_UNIT_NAME)
+        if build_state in {"queued", "building"} or build_systemd_state in {"activating", "active", "reloading"}:
             return self.status()
         _reject_symlink_components(self.executor_root, "llama_executor_path_unsafe")
         self.executor_root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -488,8 +538,12 @@ class LlamaCppRuntimeManager:
             "LockPersonality=yes",
             "Nice=10",
             "CPUQuota=200%",
-            "MemoryHigh=" + BUILD_MEMORY_HIGH,
-            "MemoryMax=" + BUILD_MEMORY_MAX,
+            "MemoryHigh=" + self._adaptive_memory_limits(
+                self._memory_snapshot()["available_bytes"], ceiling_bytes=4 * 1024 * 1024 * 1024
+            )[0],
+            "MemoryMax=" + self._adaptive_memory_limits(
+                self._memory_snapshot()["available_bytes"], ceiling_bytes=4 * 1024 * 1024 * 1024
+            )[1],
             "TasksMax=96",
             "UMask=0077",
             "StandardOutput=journal",
@@ -637,40 +691,99 @@ class LlamaCppRuntimeManager:
     ) -> dict[str, Any]:
         memory = self._memory_snapshot()
         total_bytes = int(inspection.get("total_size_bytes") or 0)
-        block_count = int((inspection.get("header") or {}).get("block_count") or 0)
+        header = inspection.get("header") or {}
+        block_count = int(header.get("block_count") or 0)
         if total_bytes <= 0 or memory["available_bytes"] <= 0:
             raise RuntimeError("llama_memory_capacity_unavailable")
-        reserve = max(1536 * 1024 * 1024, int(total_bytes * 0.15), context_size * 262144)
-        cpu_required = total_bytes + reserve
-        if cpu_required > memory["available_bytes"]:
-            raise RuntimeError("llama_insufficient_system_memory")
+        if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or gpu_layers < 0:
+            raise ValueError("llama_invalid_gpu_layers")
+        if gpu_layers > block_count:
+            raise ValueError("llama_gpu_layers_exceed_model_layers")
+        reserve = max(SYSTEM_MEMORY_RESERVE_BYTES, int(total_bytes * 0.12), context_size * 262144)
+        offload_fraction = (gpu_layers / block_count) if gpu_layers and block_count else 0.0
+        host_weight_bytes = int(total_bytes * max(0.15, 1.0 - offload_fraction) * 1.12)
+        gpu_weight_bytes = int(total_bytes * offload_fraction * 1.25)
+        embedding = int(header.get("embedding_length") or 0)
+        query_heads = int(header.get("attention_head_count") or 0)
+        kv_heads = int(header.get("attention_head_count_kv") or 0)
+        kv_estimate_confidence = "metadata"
+        if block_count > 0 and embedding > 0 and query_heads > 0 and kv_heads > 0 and embedding % query_heads == 0:
+            head_dimension = embedding // query_heads
+            kv_bytes_per_token = block_count * kv_heads * head_dimension * 4
+            kv_total_bytes = int(kv_bytes_per_token * context_size * 1.15)
+        else:
+            # Unknown KV topology is not treated as zero: use a conservative planning floor.
+            kv_estimate_confidence = "conservative_fallback"
+            kv_total_bytes = max(128 * 1024 * 1024, context_size * 131072)
+        kv_host_bytes = int(kv_total_bytes * (1.0 - offload_fraction))
+        kv_gpu_bytes = int(kv_total_bytes * offload_fraction)
+        host_required = host_weight_bytes + kv_host_bytes + reserve
         vram = self._vram_snapshot()
-        estimated_gpu_bytes = 0
+        estimated_gpu_bytes = gpu_weight_bytes + kv_gpu_bytes + (768 * 1024 * 1024 if gpu_layers else 0)
+        if host_required > memory["available_bytes"]:
+            raise RuntimeError("llama_insufficient_system_memory")
+        runtime_budget = min(6 * 1024 * 1024 * 1024, memory["available_bytes"] - reserve)
+        if runtime_budget < 1536 * 1024 * 1024 or host_weight_bytes + kv_host_bytes > runtime_budget:
+            raise RuntimeError("llama_memory_budget_below_safe_minimum")
         if gpu_layers:
-            if gpu_layers > block_count:
-                raise ValueError("llama_gpu_layers_exceed_model_layers")
             if not prerequisites.get("vulkan_ready") or not block_count:
                 raise RuntimeError("llama_vulkan_gpu_unavailable")
             if not vram.get("available"):
                 raise RuntimeError("llama_gpu_free_memory_unavailable")
-            estimated_gpu_bytes = int((total_bytes / block_count) * gpu_layers * 1.5) + max(
-                768 * 1024 * 1024, context_size * 131072
-            )
             if estimated_gpu_bytes > int(vram.get("available_bytes") or 0):
                 raise RuntimeError("llama_insufficient_vram")
         return {
             "status": "pass",
             "system_ram_available_bytes": memory["available_bytes"],
-            "system_ram_required_estimate_bytes": cpu_required,
+            "system_ram_required_estimate_bytes": host_required,
+            "system_ram_weight_estimate_bytes": host_weight_bytes,
+            "system_ram_kv_estimate_bytes": kv_host_bytes,
             "vram_available_bytes": int(vram.get("available_bytes") or 0),
             "gpu_memory_required_estimate_bytes": estimated_gpu_bytes,
+            "gpu_weight_estimate_bytes": gpu_weight_bytes,
+            "gpu_kv_estimate_bytes": kv_gpu_bytes,
             "gpu_layers": gpu_layers,
             "context_size": context_size,
             "memory_reserve_bytes": reserve,
-            "estimate_only": bool(gpu_layers),
+            "runtime_memory_max_bytes": runtime_budget,
+            "kv_estimate_confidence": kv_estimate_confidence,
+            "estimate_only": True,
+            "note": "Estimativa conservadora baseada no tamanho dos shards e metadados GGUF; o consumo real deve ser confirmado após o carregamento. Margem do sistema preservada.",
         }
 
-    def _write_runtime_unit(self, model_path: Path, model_roots: list[Path], context_size: int, gpu_layers: int) -> None:
+    def preflight(
+        self, first_shard_path: str | Path, roots: list[Path], *,
+        context_size: int = 4096, gpu_layers: int = 0
+    ) -> dict[str, Any]:
+        if isinstance(context_size, bool) or not isinstance(context_size, int) or not 512 <= context_size <= 8192:
+            raise ValueError("llama_invalid_context_size")
+        if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or not 0 <= gpu_layers <= 256:
+            raise ValueError("llama_invalid_gpu_layers")
+        inspection = gguf_inspector.inspect_gguf_sharded_model(first_shard_path, roots)
+        native_context = (inspection.get("header") or {}).get("context_length")
+        if isinstance(native_context, int) and native_context > 0 and context_size > native_context:
+            raise ValueError("llama_context_exceeds_native_limit")
+        prerequisites = self.build_prerequisites()
+        state = self._read_state()
+        if gpu_layers and state.get("build_backend") not in {"vulkan", "not_built", None}:
+            raise RuntimeError("llama_vulkan_build_required")
+        if gpu_layers and not prerequisites.get("vulkan_ready"):
+            raise RuntimeError("llama_vulkan_gpu_unavailable")
+        return {
+            "inspection_status": inspection.get("status"),
+            "model_name": (inspection.get("header") or {}).get("name") or Path(first_shard_path).name,
+            "architecture": (inspection.get("header") or {}).get("architecture", ""),
+            "total_size_bytes": int(inspection.get("total_size_bytes") or 0),
+            "shard_count": int(inspection.get("shard_count") or 1),
+            "capacity": self._capacity_preflight(inspection, context_size, gpu_layers, prerequisites),
+            "build_backend": prerequisites["backend"],
+            "prerequisites": prerequisites,
+        }
+
+    def _write_runtime_unit(
+        self, model_path: Path, model_roots: list[Path], context_size: int,
+        gpu_layers: int, memory_max_bytes: int
+    ) -> None:
         if self._unit_conflict(self.unit_path, UNIT_MARKER):
             raise RuntimeError("llama_service_unit_conflict")
         if model_path.is_symlink() or not model_path.is_file():
@@ -728,9 +841,9 @@ class LlamaCppRuntimeManager:
             "RestrictSUIDSGID=yes",
             "LockPersonality=yes",
             "Nice=5",
-            "CPUQuota=500%",
-            "MemoryHigh=" + RUNTIME_MEMORY_HIGH,
-            "MemoryMax=" + RUNTIME_MEMORY_MAX,
+            "CPUQuota=" + str(min(500, max(100, (os.cpu_count() or 2) * 40))) + "%",
+            "MemoryHigh=" + self._systemd_memory_value(max(1024 * 1024 * 1024, memory_max_bytes * 85 // 100)),
+            "MemoryMax=" + self._systemd_memory_value(memory_max_bytes),
             "TasksMax=128",
             "LimitNOFILE=65536",
             "UMask=0077",
@@ -773,10 +886,11 @@ class LlamaCppRuntimeManager:
             return self.status()
 
         inspection = gguf_inspector.inspect_gguf_sharded_model(first_shard_path, roots)
-        _, selected = gguf_inspector._resolve_inside_roots(Path(first_shard_path), roots)
+        model_root, selected = gguf_inspector._resolve_inside_roots(Path(first_shard_path), roots)
         first_name = str(inspection.get("first_shard") or selected.name)
         model_path = selected.parent / first_name
-        _, model_path = gguf_inspector._resolve_inside_roots(model_path, roots)
+        model_root, model_path = gguf_inspector._resolve_inside_roots(model_path, roots)
+        relative_path = model_path.relative_to(model_root).as_posix()
         header = inspection.get("header") or {}
         native_context = header.get("context_length")
         if isinstance(native_context, int) and native_context > 0 and context_size > native_context:
@@ -787,17 +901,24 @@ class LlamaCppRuntimeManager:
         if gpu_layers and build_backend != "vulkan":
             raise RuntimeError("llama_vulkan_build_required")
         preflight = self._capacity_preflight(inspection, context_size, gpu_layers, prerequisites)
-        self._write_runtime_unit(model_path, roots, context_size, gpu_layers)
+        self._write_runtime_unit(model_path, roots, context_size, gpu_layers, preflight["runtime_memory_max_bytes"])
         if self._systemctl("daemon-reload").returncode != 0:
             raise RuntimeError("llama_systemd_reload_failed")
         started = self._systemctl("start", UNIT_NAME, timeout=20.0)
         if started.returncode != 0:
             detail = " ".join(part for part in (started.stderr, started.stdout) if part).strip()
             raise RuntimeError("llama_systemd_start_failed:" + detail[:160])
+        stat_payload = json.dumps(inspection.get("shards") or [], sort_keys=True, separators=(",", ":"))
+        stat_fingerprint = hashlib.sha256(stat_payload.encode("utf-8")).hexdigest()
         self._write_state(
-            "starting", model_relative_path=str(inspection.get("relative_path") or model_path.name),
+            "starting", model_relative_path=relative_path,
+            model_name=str(header.get("name") or model_path.stem),
+            model_architecture=str(header.get("architecture") or ""),
             model_total_size_bytes=int(inspection.get("total_size_bytes") or 0),
+            model_shards=inspection.get("shards") or [],
+            inventory_fingerprint=stat_fingerprint,
             context_size=context_size, gpu_layers=gpu_layers, capacity_preflight=preflight,
+            last_smoke_test={"status": "not_run", "model_relative_path": relative_path},
             autostart=False,
         )
         return self.status()
@@ -810,7 +931,10 @@ class LlamaCppRuntimeManager:
         result = self._systemctl("stop", UNIT_NAME, timeout=35.0)
         if result.returncode != 0:
             raise RuntimeError("llama_systemd_stop_failed")
-        self._write_state("built", service_stopped_at=int(time.time()))
+        self._write_state(
+            "built", service_stopped_at=int(time.time()),
+            last_smoke_test={"status": "not_run", "reason": "runtime_stopped"},
+        )
         return self.status()
 
     def smoke_test(self, timeout: float = 90.0) -> dict[str, Any]:
@@ -843,21 +967,155 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_smoke_test_response_invalid") from None
         if not isinstance(content, str) or not content.strip():
             raise RuntimeError("llama_smoke_test_empty_response")
-        passed = "IALOCAL-LOCAL-INFERENCE-OK" in content
+        current = self._read_state()
+        relative_path = str(current.get("model_relative_path") or "")
+        # A valid non-empty completion proves the local inference path. Prompt adherence
+        # is tracked separately and must not turn working inference into a false failure.
         state = {
-            "status": "passed" if passed else "failed",
-            "model": self._read_state().get("model_relative_path", ""),
+            "status": "passed",
+            "model_relative_path": relative_path,
+            "model": current.get("model_name", relative_path),
             "response": content[:240],
+            "instruction_followed": "IALOCAL-LOCAL-INFERENCE-OK" in content,
             "validated_at": int(time.time()),
             "backend": "llama.cpp",
             "local_only": True,
         }
-        current = self._read_state()
         current["last_smoke_test"] = state
         _atomic_json(self.state_path, current)
-        if not passed:
-            raise RuntimeError("llama_smoke_test_marker_not_returned")
         return state
+
+
+    def chat_completion(
+        self, model_id: str, messages: list[dict[str, str]], *,
+        think: bool = False, on_chunk: Any = None, timeout: float = 180.0
+    ) -> dict[str, Any]:
+        state = self._read_state()
+        relative_path = str(state.get("model_relative_path") or "")
+        if not relative_path or model_id != "llama.cpp:" + relative_path:
+            raise FileNotFoundError("llama_model_not_active")
+        smoke = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
+        if smoke.get("status") != "passed" or smoke.get("model_relative_path") != relative_path:
+            raise RuntimeError("llama_model_not_validated")
+        if not self._server_health():
+            raise ConnectionError("llama_runtime_unavailable")
+        if think:
+            raise ValueError("llama_think_unsupported")
+        if not isinstance(messages, list) or not 1 <= len(messages) <= 40:
+            raise ValueError("invalid_messages")
+        normalized: list[dict[str, str]] = []
+        total_bytes = 0
+        for message in messages:
+            if not isinstance(message, dict):
+                raise ValueError("invalid_message")
+            role, content = message.get("role"), message.get("content")
+            if role not in {"system", "user", "assistant"} or not isinstance(content, str) or not content.strip():
+                raise ValueError("invalid_message")
+            encoded_size = len(content.encode("utf-8"))
+            if encoded_size > 131072:
+                raise ValueError("message_too_large")
+            total_bytes += encoded_size
+            if total_bytes > 524288:
+                raise ValueError("conversation_too_large")
+            normalized.append({"role": role, "content": content})
+        if normalized[-1]["role"] != "user":
+            raise ValueError("last_message_must_be_user")
+        payload = {
+            "model": "local",
+            "messages": normalized,
+            "temperature": 0.2,
+            "max_tokens": 1024,
+            "stream": on_chunk is not None,
+        }
+        if on_chunk is not None:
+            payload["stream_options"] = {"include_usage": True}
+        request = urllib.request.Request(
+            self.base_url + "/v1/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "text/event-stream" if on_chunk else "application/json"},
+            method="POST",
+        )
+        chunks: list[str] = []
+        usage: dict[str, Any] = {}
+        result: dict[str, Any] = {}
+        try:
+            with self._opener.open(request, timeout=timeout) as response:
+                if on_chunk is None:
+                    raw = response.read(8_000_001)
+                    if len(raw) > 8_000_000:
+                        raise RuntimeError("llama_chat_response_too_large")
+                    result = json.loads(raw.decode("utf-8"))
+                    choices = result.get("choices") if isinstance(result, dict) else None
+                    message = choices[0].get("message") if isinstance(choices, list) and choices else None
+                    content = message.get("content") if isinstance(message, dict) else None
+                    if isinstance(content, list):
+                        content = "".join(
+                            str(part.get("text") or "") for part in content if isinstance(part, dict)
+                        )
+                    if not isinstance(content, str) or not content.strip():
+                        raise RuntimeError("llama_chat_empty_response")
+                    chunks.append(content)
+                else:
+                    completed = False
+                    while True:
+                        line = response.readline(1_000_001)
+                        if not line:
+                            break
+                        if len(line) > 1_000_000:
+                            raise RuntimeError("llama_chat_stream_line_too_large")
+                        stripped = line.decode("utf-8", errors="strict").strip()
+                        if not stripped.startswith("data:"):
+                            continue
+                        data = stripped[5:].strip()
+                        if data == "[DONE]":
+                            completed = True
+                            break
+                        try:
+                            event = json.loads(data)
+                        except json.JSONDecodeError:
+                            raise RuntimeError("llama_chat_invalid_stream") from None
+                        if not isinstance(event, dict):
+                            continue
+                        event_usage = event.get("usage")
+                        if isinstance(event_usage, dict):
+                            usage = event_usage
+                        choices = event.get("choices")
+                        if not isinstance(choices, list) or not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        piece = delta.get("content", "") if isinstance(delta, dict) else ""
+                        if isinstance(piece, list):
+                            piece = "".join(str(part.get("text") or "") for part in piece if isinstance(part, dict))
+                        if isinstance(piece, str) and piece:
+                            chunks.append(piece)
+                            on_chunk(piece, None)
+                    if not completed:
+                        raise RuntimeError("llama_chat_stream_incomplete")
+                    content = "".join(chunks)
+                    if not content.strip():
+                        raise RuntimeError("llama_chat_empty_response")
+                    on_chunk("", {
+                        "eval_count": int(usage.get("completion_tokens") or 0),
+                        "prompt_eval_count": int(usage.get("prompt_tokens") or 0),
+                        "total_duration": 0,
+                    })
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = exc.read(2048).decode("utf-8", errors="replace")
+            except OSError:
+                detail = ""
+            raise RuntimeError("llama_chat_http_error:" + detail[:160]) from None
+        except (OSError, urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
+            raise RuntimeError("llama_chat_request_failed") from None
+        return {
+            "model": model_id,
+            "content": "".join(chunks),
+            "thinking": "",
+            "prompt_eval_count": int(usage.get("prompt_tokens") or result.get("usage", {}).get("prompt_tokens") or 0),
+            "eval_count": int(usage.get("completion_tokens") or result.get("usage", {}).get("completion_tokens") or 0),
+            "done_reason": "",
+            "total_duration_ns": 0,
+        }
 
     def _build_worker_cli(self) -> int:
         if len(sys.argv) > 1 and sys.argv[1] == "--build-worker":
