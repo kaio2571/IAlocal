@@ -38,6 +38,8 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
         self.manager = mock.Mock()
         self.manager._read_state.return_value = self.state
         self.manager._server_health.return_value = True
+        self.manager._unit_owned.return_value = True
+        self.manager._systemd_state.return_value = "active"
         self.record = {
             "source": "model-file",
             "name": "tiny.gguf",

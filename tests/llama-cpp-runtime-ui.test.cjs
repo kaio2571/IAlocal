@@ -17,6 +17,7 @@ for (const id of [
   assert.match(modelsHtml, new RegExp('id="' + id + '"'), "Modelos page must expose " + id);
 }
 assert.match(modelsHtml, /app\.js\?v=llama-cpp-runtime-0\.1\.0/);
+assert.match(modelsHtml, /<section class="panel">[\s\S]*id="modelList"/);
 assert.match(chatHtml, /app\.js\?v=llama-cpp-runtime-0\.1\.0/);
 assert.match(appJs, /GGUF_RUNTIME_URL/);
 assert.match(appJs, /item\.backend==="llama\.cpp"/);

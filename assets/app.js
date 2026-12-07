@@ -3554,9 +3554,9 @@ function setupChat(){
     const localModelSelected=selected?.backend==="llama.cpp";
     const chatModelReady=Boolean(selected&&selected.ready&&(localModelSelected||(ollamaOnline&&agentStreamingReady)));
     const hasAttachments=stagedAttachments.length>0||normalizeChatAttachmentReferences(activeConversation.attachments).length>0;
-    const localRuntimeRestriction=Boolean(localModelSelected&&(hasAttachments||thinkEnabled));
     const attachmentGateBlocked=hasAttachments&&!attachmentSupportReady;
     const imageRequested=isImageGenerationRequest(input.value,state.messages);
+    const localRuntimeRestriction=Boolean(!imageRequested&&localModelSelected&&(hasAttachments||thinkEnabled));
     const contentReady=Boolean(input.value.trim()||hasAttachments);
     const imageAttachmentBlocked=imageRequested&&hasAttachments;
     send.disabled=busy||attachmentGateBlocked||!contentReady||
@@ -4070,10 +4070,10 @@ function setupChat(){
       setNotice("Selecione um modelo de conversa com runtime local validado.");return;
     }
     const localModelSelected=selected?.backend==="llama.cpp";
-    if(localModelSelected&&(pendingFiles.length||existingAttachments.length)){
+    if(!imageRequested&&localModelSelected&&(pendingFiles.length||existingAttachments.length)){
       setNotice("Este adaptador llama.cpp ainda não aceita anexos. Selecione Ollama para análise de arquivos.");return;
     }
-    if(localModelSelected&&thinkEnabled){
+    if(!imageRequested&&localModelSelected&&thinkEnabled){
       setNotice("O adaptador llama.cpp ainda não implementa modo de raciocínio. Desative essa opção ou selecione Ollama.");return;
     }
     if(!imageRequested)state.model=selected.name;

@@ -149,6 +149,8 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         manager = self.manager
         manager._read_state = lambda: {}
         manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
         fake_result = {"choices": [{"message": {"content": "IALOCAL-LOCAL-INFERENCE-OK"}}]}
         class Response:
             def __enter__(self):
@@ -163,9 +165,19 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(result["local_only"])
         self.assertTrue(result["instruction_followed"])
 
+    def test_smoke_test_refuses_an_unmanaged_server_on_the_loopback_port(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: False
+        manager._systemd_state = lambda *_args: "active"
+        with self.assertRaisesRegex(RuntimeError, "llama_runtime_not_managed"):
+            manager.smoke_test()
+
     def test_local_smoke_test_passes_valid_nonempty_response_without_prompt_echo(self):
         manager = self.manager
         manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
         fake_result = {"choices": [{"message": {"content": "Resposta local válida."}}]}
         class Response:
             def __enter__(self):
@@ -194,6 +206,8 @@ class LlamaCppRuntimeTests(unittest.TestCase):
     def test_chat_completion_parses_openai_sse_stream(self):
         manager = self.manager
         manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
         manager._read_state = lambda: {
             "model_relative_path": "tiny.gguf",
             "last_smoke_test": {"status": "passed", "model_relative_path": "tiny.gguf"},
