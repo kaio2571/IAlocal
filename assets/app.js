@@ -89,6 +89,7 @@ function setSidebarToggleIcon(name) {
 const AGENT_URL = "http://127.0.0.1:47653/v1/inventory";
 const UNINSTALL_URL = "http://127.0.0.1:47653/v1/models/uninstall";
 const GGUF_INSPECT_URL = "http://127.0.0.1:47653/v1/models/gguf/inspect";
+const GGUF_INTEGRITY_URL = "http://127.0.0.1:47653/v1/models/gguf/integrity";
 const GGUF_METADATA_CACHE_KEY = "ialocal.gguf-metadata.v1";
 const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash";
 const INVENTORY_KEY = "ialocal.inventory.v1";
@@ -822,7 +823,7 @@ function renderModels(data){
     const artifactDetails=model.grouped_artifacts?'<div class="model-artifact-list">'+model.artifacts.map(file=>'<div class="model-artifact-row"><span>'+esc(file.name)+' · '+esc(bytes(file.size_bytes))+'</span><button class="uninstall-button" type="button" data-remove-id="'+esc(file.relative_path||"")+'" data-remove-source="model-file" data-remove-label="'+esc(file.name)+'">Remover arquivo</button></div>').join("")+'</div>':esc(copyCount)+'<br>'+esc(pathText).replace(/\n/g,"<br>");
     const locationDetails=model.grouped_artifacts&&model.location_roots?.length?'<div class="model-location-list"><strong>Locais detectados</strong>'+model.location_roots.map(location=>'<div class="model-location-row"><span class="model-location-path" title="'+esc(location)+'">'+esc(location)+'</span><button class="uninstall-button" type="button" data-remove-id="'+esc(model.relative_path||"")+'" data-remove-source="model-file-location" data-remove-location="'+esc(location)+'" data-remove-label="'+esc(name)+'">Remover local</button></div>').join("")+'</div>':'';
     const ggufArtifact=model.grouped_artifacts?(model.artifacts||[]).find(file=>String(file.name||"").toLowerCase().endsWith(".gguf")):null;
-    const ggufInspection=ggufArtifact?'<div class="model-gguf-inspection"><button class="uninstall-button model-gguf-inspect-button" type="button" data-inspect-gguf="true" data-relative-path="'+esc(ggufArtifact.relative_path||"")+'">Inspecionar metadados GGUF</button><div class="model-gguf-report" data-gguf-report hidden></div></div>':'';
+    const ggufInspection=ggufArtifact?'<div class="model-gguf-inspection"><div class="model-gguf-actions"><button class="uninstall-button model-gguf-inspect-button" type="button" data-inspect-gguf="true" data-relative-path="'+esc(ggufArtifact.relative_path||"")+'">Inspecionar metadados GGUF</button><button class="uninstall-button model-gguf-hash-button" type="button" data-hash-gguf="true" data-relative-path="'+esc(ggufArtifact.relative_path||"")+'">Calcular SHA-256</button></div><div class="model-gguf-report" data-gguf-report hidden></div><div class="model-gguf-integrity" data-gguf-integrity hidden></div></div>':'';
     const details='<details class="model-details"><summary>Detalhes</summary><div class="model-details-content">'+esc(bytes(model.size_bytes))+' · <span data-model-quantization>'+esc(ggufMetadataLabel(model,ggufArtifact))+'</span><br>Origem: '+esc(origin)+'<br>'+ggufInspection+locationDetails+artifactDetails+'</div></details>';
     const supported=String(model.source||"").startsWith("ollama")||model.source==="huggingface-cache"||(model.source==="model-file"&&!model.grouped_artifacts);
     const id=model.source==="model-file"?(model.relative_path||""):model.name;
@@ -1120,6 +1121,86 @@ function formatGgufValue(value){
   if(value===null||value===undefined||value==="")return "Não informado";
   return typeof value==="number"?new Intl.NumberFormat("pt-BR").format(value):String(value);
 }
+
+async function hashGgufModel(button){
+  const container=button.closest(".model-gguf-inspection");
+  const panel=container?.querySelector("[data-gguf-integrity]");
+  const relativePath=button.dataset.relativePath||"";
+  if(!panel||!relativePath)return;
+  button.disabled=true;
+  panel.hidden=false;
+  panel.textContent="Preparando cálculo SHA-256… Os arquivos serão lidos sequencialmente, sem carregar pesos na memória.";
+  const requestIntegrity=async payload=>{
+    const response=await fetch(GGUF_INTEGRITY_URL,{
+      method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+      headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+      targetAddressSpace:"loopback",
+      body:JSON.stringify(payload)
+    });
+    let data={};try{data=await response.json();}catch{}
+    if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+    return data;
+  };
+  try{
+    let state=await requestIntegrity({action:"start",relative_path:relativePath});
+    const jobId=state.job_id||"";
+    if(!jobId)throw new Error("gguf_integrity_job_id_missing");
+    const cancel=document.createElement("button");
+    cancel.type="button";cancel.className="uninstall-button";cancel.textContent="Cancelar cálculo";
+    cancel.addEventListener("click",async()=>{
+      cancel.disabled=true;
+      try{await requestIntegrity({action:"cancel",job_id:jobId});}
+      catch(error){panel.dataset.cancelError=String(error.message||error);}
+    },{once:true});
+    panel.replaceChildren();
+    const status=document.createElement("div");status.className="model-gguf-state";
+    const progress=document.createElement("progress");progress.max=100;progress.value=0;
+    const details=document.createElement("div");details.className="model-gguf-state";
+    panel.append(status,progress,details,cancel);
+    while(["queued","running","cancelling"].includes(state.status)){
+      status.textContent=state.status==="cancelling"?"Cancelando leitura…":"Calculando SHA-256 · "+Number(state.progress_percent||0).toFixed(1)+"%";
+      progress.value=Number(state.progress_percent||0);
+      details.textContent=bytes(state.progress_bytes||0)+" de "+bytes(state.total_bytes||0)+(state.current_shard?" · "+state.current_shard:"");
+      await new Promise(resolve=>setTimeout(resolve,900));
+      state=await requestIntegrity({action:"status",job_id:jobId});
+    }
+    panel.replaceChildren();
+    if(state.status==="completed"&&state.result){
+      const result=state.result;
+      const labels={
+        baseline_created:"Primeira referência local criada",
+        matches_previous_baseline:"SHA-256 coincide com a referência local anterior",
+        different_from_previous_baseline:"Divergência em relação à referência local anterior"
+      };
+      const heading=document.createElement("strong");heading.textContent=labels[result.integrity_status]||"Hash calculado";
+      const note=document.createElement("div");note.className="model-gguf-state";
+      note.textContent=result.integrity_status==="baseline_created"
+        ?"Esta referência registra os bytes observados agora. Ela não autentica a origem do modelo."
+        :result.integrity_status==="matches_previous_baseline"
+          ?"Os bytes coincidem com o baseline local preservado. Isso não comprova a origem do arquivo."
+          :"O baseline anterior foi preservado. Investigue a alteração antes de aceitar uma nova referência.";
+      const aggregate=document.createElement("code");aggregate.textContent="SHA-256 do conjunto: "+result.aggregate_sha256;
+      panel.append(heading,note,aggregate);
+      for(const file of result.files||[]){
+        const row=document.createElement("div");row.className="model-gguf-state";
+        row.textContent=file.name+" · "+bytes(file.size_bytes)+" · SHA-256 "+file.sha256;
+        panel.append(row);
+      }
+      const origin=document.createElement("div");origin.className="model-gguf-state";
+      origin.textContent=(result.origin?.label||"Origem não verificada")+" · "+(result.origin?.meaning||"Hash local não comprova procedência.");
+      panel.append(origin);
+    }else{
+      const error=document.createElement("div");error.className="model-gguf-error";
+      error.textContent=state.status==="cancelled"?"Cálculo cancelado; nenhum novo baseline foi gravado.":("Cálculo não concluído: "+(state.error||state.status||"estado desconhecido"));
+      panel.append(error);
+    }
+  }catch(error){
+    panel.textContent="Não foi possível calcular a integridade: "+(error.message||"erro desconhecido");
+  }finally{
+    button.disabled=false;
+  }
+}
+
 async function inspectGgufModel(button){
   const container=button.closest(".model-gguf-inspection");
   const report=container?.querySelector("[data-gguf-report]");
@@ -1175,7 +1256,7 @@ async function inspectGgufModel(button){
       capacity("Pesos inteiros versus RAM",preflight.weights_fit_in_system_ram)+
       capacity("Pesos inteiros versus VRAM",preflight.weights_fit_in_vram)+
       '<div class="model-gguf-capacity-note '+(insufficient?"warn":"")+'">'+esc(insufficient?"Capacidade insuficiente para manter os pesos inteiros residentes na memória disponível.":preflight.status==="capacity_not_established"?"A capacidade prática ainda não foi estabelecida.":"A comparação é apenas um limite inferior; confirme KV cache e overhead antes de qualquer execução.")+' '+esc(capacityNote)+'</div></section>'+
-      '<div class="model-gguf-scope"><strong>Inspeção somente leitura</strong><span>Payloads dos tensores: não lidos · Pesos carregados: não · Checksums: não calculados</span></div>';
+      '<div class="model-gguf-scope"><strong>Inspeção somente leitura</strong><span>Payloads dos tensores: não lidos · Pesos carregados: não · SHA-256: ação independente</span></div>';
     button.textContent="Atualizar metadados";
   }catch(error){
     report.innerHTML='<div class="model-gguf-error">Não foi possível inspecionar este conjunto: '+esc(error.message||"erro desconhecido")+'</div>';
@@ -7160,6 +7241,8 @@ async function initialize(){
   if(modelList)modelList.addEventListener("click",event=>{
     const inspectButton=event.target.closest("[data-inspect-gguf]");
     if(inspectButton){void inspectGgufModel(inspectButton);return;}
+    const hashButton=event.target.closest("[data-hash-gguf]");
+    if(hashButton){void hashGgufModel(hashButton);return;}
     const button=event.target.closest("[data-remove-id]");
     if(button)removeModel(button.dataset.removeId,button.dataset.removeSource,button.dataset.removeLabel,button,button.dataset.removeLocation||null);
   });

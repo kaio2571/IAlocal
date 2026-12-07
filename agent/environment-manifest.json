@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.10",
-  "agent_version": "0.30.3",
+  "manifest_version": "1.0.11",
+  "agent_version": "0.30.4",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -33,7 +33,8 @@
     "voice_piper_optimizer.py",
     "voice_runtime_server.py",
     "environment_provisioner.py",
-    "gguf_inspector.py"
+    "gguf_inspector.py",
+    "gguf_integrity.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh"

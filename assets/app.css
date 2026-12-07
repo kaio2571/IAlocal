@@ -105,7 +105,7 @@ h2{margin:0;font-size:.9rem;font-weight:650;letter-spacing:-.015em}
 .model-details p,.model-details-content{margin:7px 0 0;color:var(--muted);font-size:.65rem;line-height:1.55;overflow-wrap:anywhere}
 .model-gguf-inspection{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:5px;background:#0a0a0a}
 .model-gguf-inspect-button{margin-bottom:8px}
-.model-gguf-report{display:grid;gap:12px;margin-top:8px}
+.model-gguf-actions{display:flex;gap:8px;flex-wrap:wrap}.model-gguf-integrity{display:grid;gap:8px;margin-top:10px}.model-gguf-integrity code{display:block;overflow-wrap:anywhere;white-space:pre-wrap}.model-gguf-report{display:grid;gap:12px;margin-top:8px}
 .model-gguf-report-section{min-width:0}
 .model-gguf-report-section h4{margin:0 0 8px;color:#eee;font-size:.68rem;font-weight:650}
 .model-gguf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
