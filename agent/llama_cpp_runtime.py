@@ -520,6 +520,11 @@ class LlamaCppRuntimeManager:
         prerequisites = self.build_prerequisites()
         if not prerequisites["ready"]:
             raise RuntimeError("llama_build_prerequisites_missing")
+        build_memory_high, build_memory_max, build_memory_budget = self._adaptive_memory_limits(
+            self._memory_snapshot()["available_bytes"], ceiling_bytes=4 * 1024 * 1024 * 1024
+        )
+        if self._server_health() or self._systemd_state(UNIT_NAME) in {"activating", "active", "reloading"}:
+            raise RuntimeError("llama_runtime_active")
         if not self._systemd_available():
             raise RuntimeError("systemd_user_unavailable")
         if self._unit_conflict(self.build_unit_path, BUILD_UNIT_MARKER):
@@ -546,9 +551,6 @@ class LlamaCppRuntimeManager:
         self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         script = Path(__file__).resolve()
         arguments = [sys.executable, str(script), "--build-worker"]
-        build_memory_high, build_memory_max, build_memory_budget = self._adaptive_memory_limits(
-            self._memory_snapshot()["available_bytes"], ceiling_bytes=4 * 1024 * 1024 * 1024
-        )
         content = "\n".join([
             BUILD_UNIT_MARKER,
             "[Unit]",
@@ -1063,16 +1065,16 @@ class LlamaCppRuntimeManager:
             payload["stream_options"] = {"include_usage": True}
         if not _CHAT_SLOT.acquire(blocking=False):
             raise RuntimeError("llama_runtime_busy")
-        request = urllib.request.Request(
-            self.base_url + "/v1/chat/completions",
-            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Accept": "text/event-stream" if on_chunk else "application/json"},
-            method="POST",
-        )
         chunks: list[str] = []
         usage: dict[str, Any] = {}
         result: dict[str, Any] = {}
         try:
+            request = urllib.request.Request(
+                self.base_url + "/v1/chat/completions",
+                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Accept": "text/event-stream" if on_chunk else "application/json"},
+                method="POST",
+            )
             with self._opener.open(request, timeout=timeout) as response:
                 if on_chunk is None:
                     raw = response.read(8_000_001)
@@ -1143,12 +1145,13 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_chat_request_failed") from None
         finally:
             _CHAT_SLOT.release()
+        result_usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
         return {
             "model": model_id,
             "content": "".join(chunks),
             "thinking": "",
-            "prompt_eval_count": int(usage.get("prompt_tokens") or result.get("usage", {}).get("prompt_tokens") or 0),
-            "eval_count": int(usage.get("completion_tokens") or result.get("usage", {}).get("completion_tokens") or 0),
+            "prompt_eval_count": int(usage.get("prompt_tokens") or result_usage.get("prompt_tokens") or 0),
+            "eval_count": int(usage.get("completion_tokens") or result_usage.get("completion_tokens") or 0),
             "done_reason": "",
             "total_duration_ns": 0,
         }
