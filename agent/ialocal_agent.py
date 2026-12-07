@@ -883,12 +883,20 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
     """Expose a GGUF to Chat only after a successful local inference test and unchanged shard set."""
     ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
     manager = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root)
-    state = manager._read_state()
+    try:
+        state = manager._read_state()
+    except RuntimeError:
+        return []
     relative_path = state.get("model_relative_path")
     smoke = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
     if not isinstance(relative_path, str) or not relative_path or smoke.get("status") != "passed":
         return []
-    if smoke.get("model_relative_path") != relative_path or not manager._server_health():
+    if (
+        smoke.get("model_relative_path") != relative_path
+        or not manager._server_health()
+        or not manager._unit_owned(manager.unit_path, llama_cpp_runtime.UNIT_MARKER)
+        or manager._systemd_state(llama_cpp_runtime.UNIT_NAME) != "active"
+    ):
         return []
     record = next((
         item for item in _other_model_files()

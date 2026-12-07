@@ -393,6 +393,7 @@ class LlamaCppRuntimeManager:
             build_active = build_active or self._systemd_state(BUILD_UNIT_NAME) in {"activating", "active", "reloading"}
         service_active = bool(systemd and unit_owned and self._systemd_state(UNIT_NAME) in {"activating", "active", "reloading"})
         server_healthy = self._server_health()
+        managed_available = bool(server_healthy and service_active and unit_owned)
         binaries_ready = all(
             path.is_file() and os.access(path, os.X_OK)
             for path in (self.server_binary, self.cli_binary)
@@ -410,6 +411,8 @@ class LlamaCppRuntimeManager:
         reason = ""
         if unit_conflict:
             reason = "llama_service_unit_conflict"
+        elif server_healthy and not managed_available:
+            reason = "llama_external_server_not_managed"
         elif build_unit_conflict:
             reason = "llama_build_unit_conflict"
         elif not prerequisites["ready"]:
@@ -461,7 +464,8 @@ class LlamaCppRuntimeManager:
             "upstream_tag": UPSTREAM_TAG,
             "upstream_commit": UPSTREAM_COMMIT,
             "server_url": self.base_url,
-            "available": server_healthy,
+            "available": managed_available,
+            "server_healthy": server_healthy,
             "managed": unit_owned,
             "service_active": service_active,
             "build_active": build_active,
@@ -479,7 +483,7 @@ class LlamaCppRuntimeManager:
             "can_build": prerequisites["ready"] and systemd and not build_active and not service_active and not server_healthy and not build_unit_conflict,
             "can_start": binaries_ready and systemd and not build_active and not service_active and not server_healthy and not unit_conflict,
             "can_stop": service_active and unit_owned,
-            "can_smoke_test": server_healthy,
+            "can_smoke_test": managed_available,
             "missing_dependencies": prerequisites["missing"],
             "prerequisite_checks": prerequisites["checks"],
             "parallelism": BUILD_PARALLELISM,
@@ -844,6 +848,10 @@ class LlamaCppRuntimeManager:
             "--port", str(SERVER_PORT),
             "--ctx-size", str(context_size),
             "--parallel", "1",
+            "--threads", str(max(1, min(8, (os.cpu_count() or 2) // 2))),
+            "--threads-batch", str(max(1, min(8, (os.cpu_count() or 2) // 2))),
+            "--batch-size", "512",
+            "--ubatch-size", "128",
             "--n-gpu-layers", str(gpu_layers),
         ]
         content = "\n".join([
@@ -972,6 +980,8 @@ class LlamaCppRuntimeManager:
         return self.status()
 
     def smoke_test(self, timeout: float = 90.0) -> dict[str, Any]:
+        if not self._unit_owned(self.unit_path, UNIT_MARKER) or self._systemd_state(UNIT_NAME) != "active":
+            raise RuntimeError("llama_runtime_not_managed")
         if not self._server_health():
             raise RuntimeError("llama_server_not_healthy")
         payload = {
@@ -1031,6 +1041,8 @@ class LlamaCppRuntimeManager:
         smoke = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
         if smoke.get("status") != "passed" or smoke.get("model_relative_path") != relative_path:
             raise RuntimeError("llama_model_not_validated")
+        if not self._unit_owned(self.unit_path, UNIT_MARKER) or self._systemd_state(UNIT_NAME) != "active":
+            raise ConnectionError("llama_runtime_unavailable")
         if not self._server_health():
             raise ConnectionError("llama_runtime_unavailable")
         if think:
