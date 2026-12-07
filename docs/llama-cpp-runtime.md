@@ -96,6 +96,39 @@ O pré-flight registra valores estimados separadamente dos valores medidos. O pl
 
 A estimativa não é uma garantia de memória. O pico real de RAM/VRAM, latência, tokens/s, energia e temperatura continuam desconhecidos até a medição durante uma execução no equipamento.
 
+### Etapa experimental — cache GPU de especialistas MoE
+
+O cache nativo do `llama.cpp` v1.1.1 foi exposto no IAlocal como opção **desligada por padrão**. Nesta primeira etapa, o recurso é restrito ao perfil Qwen3Next validado pelo inventário (48 camadas, 512 especialistas, 10 selecionados por token). Não é aplicado a outros GGUFs.
+
+Controles disponíveis no painel Modelos e na API local:
+
+- `moe_cache_mib`: tamanho do cache na GPU, em MiB. `0` desativa; valores positivos aceitos de 64 a 4096 MiB.
+- `moe_cache_cpu_share`: proporção das faltas do cache que são calculadas pela CPU, entre `0.0` e `1.0`. `0.0` envia todas as faltas para o caminho de cópia/upload; `1.0` mantém todas as faltas no cálculo CPU. O parâmetro só é aceito quando o cache está habilitado.
+
+O cache exige simultaneamente:
+- build do llama.cpp com Vulkan e dispositivo físico identificado;
+- leitura de VRAM livre em sysfs;
+- pelo menos uma camada GPU (`gpu_layers > 0`);
+- orçamento de VRAM suficiente para as camadas, o cache e uma margem adicional de 256 MiB;
+- modelo compatível com o perfil Qwen3Next acima.
+
+O gerenciador inclui o cache e a margem adicional na estimativa de VRAM antes de escrever ou iniciar a unit. A estimativa não garante a alocação real: o servidor ainda pode recusar buffers ao inicializar. Nessa situação, o runtime deve permanecer em falha, sem degradar silenciosamente para um perfil diferente.
+
+A configuração não quantiza os pesos e não altera o GGUF F16. `mmap`, `--lazy-mode on` e `--cpu-moe` continuam ativos. O cache mantém cópias dos especialistas selecionados em memória de dispositivo; os pesos de origem continuam no host. Com `moe_cache_mib=0`, os argumentos de cache não são emitidos e o perfil CPU-only anterior permanece inalterado.
+
+**Primeiro ensaio sugerido (não é uma garantia de capacidade):** depois de compilar com Vulkan e obter um pré-flight aprovado, testar `gpu_layers=4`, `moe_cache_mib=256` e `moe_cache_cpu_share=0.5`. Não altere ao mesmo tempo o contexto, batch, ubatch ou limites de memória.
+
+Protocolo A/B no mesmo host:
+1. Executar baseline com `gpu_layers=0`, cache `0`, contexto 2048 e o prompt fixo do conjunto de testes.
+2. Registrar tempo de carregamento, TTFT, tokens/s, VRAM livre/ocupada, RAM/cgroup, RSS, I/O PSI, major faults, `workingset_refault_file` e leituras do processo.
+3. Parar o runtime, executar pré-flight da configuração experimental e só iniciar se a VRAM estimada passar.
+4. Repetir exatamente os prompts e comparar tempo total, TTFT, tokens/s e qualidade das respostas. Separar prefill de decode quando a telemetria permitir.
+5. Reverter para GPU layers/cache zero se houver OOM, queda de saúde, erro do Vulkan ou regressão material de qualidade.
+
+A primeira fase expõe o mecanismo nativo e seus gates; ela **não** implementa ainda prefetch preditivo baseado em rastros, nem altera automaticamente o tamanho do cache. A medição física do benefício continua pendente no Zyphon.
+
+Contrato da API: `POST /v1/models/gguf/runtime/preflight` e `POST /v1/models/gguf/runtime/start` também aceitam `moe_cache_mib` e `moe_cache_cpu_share`. A omissão dos campos equivale a cache desligado e CPU share zero.
+
 ## Estados e gates
 
 | Estado/prova | Significado |

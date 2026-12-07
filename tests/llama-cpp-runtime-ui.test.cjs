@@ -12,17 +12,22 @@ const llamaRuntime = fs.readFileSync(path.join(root, "agent", "llama_cpp_runtime
 
 for (const id of [
   "llamaRuntimePanel", "llamaModelSelect", "llamaContextSize", "llamaGpuLayers",
+  "llamaMoeCacheMiB", "llamaMoeCacheCpuShare",
   "llamaRuntimeBuildButton", "llamaRuntimePreflightButton", "llamaRuntimeStartButton",
   "llamaRuntimeSmokeButton", "llamaRuntimeStopButton", "llamaRuntimeState", "llamaRuntimeDetails"
 ]) {
   assert.match(modelsHtml, new RegExp('id="' + id + '"'), "Modelos page must expose " + id);
 }
-assert.match(modelsHtml, /app\.js\?v=llama-cpp-runtime-0\.1\.0/);
+assert.match(modelsHtml, /app\.js\?v=llama-cpp-runtime-0\.2\.0/);
 assert.match(modelsHtml, /<section class="panel">[\s\S]*id="modelList"/);
-assert.match(chatHtml, /app\.js\?v=llama-cpp-runtime-0\.1\.0/);
+assert.match(chatHtml, /app\.js\?v=llama-cpp-runtime-0\.2\.0/);
 assert.match(appJs, /GGUF_RUNTIME_URL/);
 assert.match(appJs, /item\.backend==="llama\.cpp"/);
 assert.match(appJs, /llamaModelSelect/);
+assert.match(appJs, /moe_cache_mib/);
+assert.match(appJs, /moe_cache_cpu_share/);
+assert.match(llamaRuntime, /--moe-cache-mib/);
+assert.match(llamaRuntime, /--moe-cache-cpu-share/);
 assert.match(appJs, /llamaRuntimeFetch\("\/smoke-test"/);
 assert.match(appJs, /let actionFeedback=""/, "runtime action feedback must be retained through the final status refresh");
 assert.match(appJs, /Resultado da ação \(/, "runtime panel must display action feedback after refreshing status");
