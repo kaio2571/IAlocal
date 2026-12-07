@@ -786,10 +786,9 @@ class LlamaCppRuntimeManager:
             2 * 1024 * 1024 * 1024,
             max(0, int(memory.get("swap_available_bytes") or 0)),
         )
-        runtime_budget = min(
-            RUNTIME_MEMORY_MAX_BYTES,
-            available_headroom + swap_allowance,
-        )
+        # Keep the cgroup RAM ceiling inside measured post-reserve headroom.
+        # Swap is a separate, explicitly bounded allowance; it is not counted as RAM.
+        runtime_budget = min(RUNTIME_MEMORY_MAX_BYTES, available_headroom)
         runtime_budget = (runtime_budget // (128 * 1024 * 1024)) * (128 * 1024 * 1024)
         if runtime_budget < 1536 * 1024 * 1024:
             raise RuntimeError("llama_memory_budget_below_safe_minimum")
