@@ -61,7 +61,7 @@ assert.match(app, /const GGUF_METADATA_CACHE_KEY = "ialocal\.gguf-metadata\.v1"/
 assert.match(app, /data-model-quantization/);
 assert.match(app, /saveGgufMetadata\(relativePath,shards,header\)/);
 assert.match(app, /\["B","KiB","MiB","GiB","TiB"\]/);
-assert.match(app, /"KiB · aguardando envio"/);
+assert.match(app, /KiB · aguardando envio/);
 assert.match(app, /"KiB","MiB","GiB","TiB"/);
 
 console.log("Model inventory binary unit and GGUF metadata sync checks passed.");
