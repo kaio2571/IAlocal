@@ -63,7 +63,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             manager._read_executor_marker()
 
     def test_build_prerequisites_accept_cpu_fallback_without_vulkan(self):
-        def check(name, args, timeout=5.0, max_output=4096):
+        def check(name, args, timeout=5.0, max_output=4096, cwd=None):
             if name == "cmake":
                 return True, "cmake version 3.28.0"
             return (name in {"git", "cc", "c++", "make"}, "tool present" if name in {"git", "cc", "c++", "make"} else "")
@@ -88,6 +88,38 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(result["ready"])
         self.assertEqual(result["backend"], "vulkan")
         self.assertEqual(result["vulkan_devices"], ["AMD Radeon RX 5700 XT"])
+
+    def test_check_command_forwards_explicit_working_directory(self):
+        probe = self.ai_root / "state" / "cmake-probe"
+        completed = subprocess.CompletedProcess([], 0, stdout="ok", stderr="")
+        with mock.patch.object(runtime.shutil, "which", return_value="/usr/bin/cmake"), \
+             mock.patch.object(runtime.subprocess, "run", return_value=completed) as run:
+            result = self.manager._check_command("cmake", ["--version"], cwd=probe)
+
+        self.assertEqual(result, (True, "ok"))
+        self.assertEqual(run.call_args.kwargs["cwd"], str(probe))
+
+    def test_vulkan_snapshot_uses_private_writable_cwd_for_cmake_probe(self):
+        observed_cmake_cwds = []
+
+        def check(name, args, timeout=5.0, max_output=4096, cwd=None):
+            if name == "cmake":
+                observed_cmake_cwds.append(Path(cwd))
+            if name == "vulkaninfo":
+                return True, "deviceName = AMD Radeon RX 5700 XT"
+            return True, "tool present"
+
+        with mock.patch.object(runtime.Path, "is_file", return_value=True), \
+             mock.patch.object(runtime.ctypes.util, "find_library", return_value="libvulkan.so"), \
+             mock.patch.object(self.manager, "_check_command", side_effect=check):
+            snapshot = self.manager._vulkan_snapshot()
+
+        expected = self.manager.state_path.parent / "cmake-probe"
+        self.assertEqual(observed_cmake_cwds, [expected])
+        self.assertTrue(expected.is_dir())
+        self.assertEqual(expected.stat().st_mode & 0o777, 0o700)
+        self.assertTrue(snapshot["spirv_headers"])
+        self.assertTrue(snapshot["ready"])
 
     def test_build_prerequisites_reject_software_vulkan_device(self):
         with mock.patch.object(self.manager, "_check_command", return_value=(True, "cmake version 3.28.0")), \
