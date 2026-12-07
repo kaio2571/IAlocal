@@ -794,6 +794,24 @@ class LlamaCppRuntimeManager:
             "note": "Estimativa conservadora baseada no tamanho dos shards e metadados GGUF; o consumo real deve ser confirmado após o carregamento. Margem do sistema preservada.",
         }
 
+    @staticmethod
+    def _assert_chat_compatible_gguf(inspection: dict[str, Any], model_path: str | Path) -> None:
+        """Keep image/video diffusion weights out of the conversational llama.cpp runtime."""
+        header = inspection.get("header") if isinstance(inspection, dict) else {}
+        header = header if isinstance(header, dict) else {}
+        architecture = str(header.get("architecture") or "").strip().casefold()
+        model_name = str(header.get("name") or "").strip().casefold()
+        identity = re.sub(r"[_\\-.]+", " ", architecture + " " + model_name)
+        visual_markers = (
+            "chroma", "flux", "stable diffusion", "sdxl", "pixart",
+            "hunyuan video", "wan video", "ltx video",
+        )
+        path_modalities = {part.casefold() for part in Path(model_path).parts}
+        if any(marker in identity for marker in visual_markers) or path_modalities.intersection(
+            {"image", "images", "video", "videos"}
+        ):
+            raise RuntimeError("llama_model_not_chat_compatible")
+
     def preflight(
         self, first_shard_path: str | Path, roots: list[Path], *,
         context_size: int = 4096, gpu_layers: int = 0
@@ -803,6 +821,7 @@ class LlamaCppRuntimeManager:
         if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or not 0 <= gpu_layers <= 256:
             raise ValueError("llama_invalid_gpu_layers")
         inspection = gguf_inspector.inspect_gguf_sharded_model(first_shard_path, roots)
+        self._assert_chat_compatible_gguf(inspection, first_shard_path)
         native_context = (inspection.get("header") or {}).get("context_length")
         if isinstance(native_context, int) and native_context > 0 and context_size > native_context:
             raise ValueError("llama_context_exceeds_native_limit")
@@ -938,6 +957,7 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_runtime_start_in_progress")
 
         inspection = gguf_inspector.inspect_gguf_sharded_model(first_shard_path, roots)
+        self._assert_chat_compatible_gguf(inspection, first_shard_path)
         model_root, selected = gguf_inspector._resolve_inside_roots(Path(first_shard_path), roots)
         first_name = str(inspection.get("first_shard") or selected.name)
         model_path = selected.parent / first_name
