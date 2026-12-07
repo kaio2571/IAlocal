@@ -32,14 +32,15 @@ class LlamaCppRuntimeTests(unittest.TestCase):
     def test_version_output_reads_stderr_when_stdout_is_empty(self):
         result = subprocess.CompletedProcess(
             ["llama-server", "--version"], 0, "",
-            "version: 1.1.1-dev (build 1, commit 1579b0254)\\nbuilt with GNU 16.2.1 for Linux x86_64\\n",
+            "version: 1.1.1-dev (build 1, commit 1579b0254)" + chr(10)
+            + "built with GNU 16.2.1 for Linux x86_64" + chr(10),
         )
         self.assertTrue(self.manager._version_output(result).startswith("version: 1.1.1-dev"))
         self.assertIn("GNU 16.2.1", self.manager._version_output(result))
 
     def test_version_output_prefers_stdout_when_available(self):
         result = subprocess.CompletedProcess(
-            ["llama-server", "--version"], 0, "version: test-build\\n", "diagnostic on stderr",
+            ["llama-server", "--version"], 0, "version: test-build" + chr(10), "diagnostic on stderr",
         )
         self.assertEqual(self.manager._version_output(result), "version: test-build")
 
