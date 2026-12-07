@@ -38,6 +38,7 @@ SCALAR_TYPES: dict[int, tuple[str, int]] = {
 }
 STRING_TYPE = 8
 ARRAY_TYPE = 9
+# Values documented for GGUF general.file_type; unknown/future enums remain unknown.
 FILE_TYPE_LABELS = {
     0: "MOSTLY_F32",
     1: "MOSTLY_F16",
@@ -56,17 +57,6 @@ FILE_TYPE_LABELS = {
     16: "MOSTLY_Q5_K_S",
     17: "MOSTLY_Q5_K_M",
     18: "MOSTLY_Q6_K",
-    19: "MOSTLY_IQ4_NL",
-    20: "MOSTLY_IQ3_S",
-    21: "MOSTLY_IQ2_S",
-    22: "MOSTLY_IQ4_XS",
-    23: "MOSTLY_IQ1_M",
-    24: "MOSTLY_BF16",
-    25: "MOSTLY_MXFP4",
-    26: "MOSTLY_NVFP4",
-    27: "MOSTLY_Q1_0",
-    28: "MOSTLY_Q2_0",
-    29: "MOSTLY_F8_E4M3",
 }
 
 CAPTURE_EXACT = {
