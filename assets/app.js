@@ -5846,7 +5846,7 @@ let data={};try{data=await response.json();}catch{}
 if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
 return data;
 }
-function formatGb(value,estimated=false){const number=Number(value);return Number.isFinite(number)&&number>0?(estimated?"~":"")+number.toFixed(1)+" GB":"Não informado";}
+function formatGb(value,estimated=false){const number=Number(value);return Number.isFinite(number)&&number>0?(estimated?"~":"")+number.toFixed(1)+" GiB":"Não informado";}
 function renderItems(items,append=false){
  if(!append)list.replaceChildren();
  if(!items.length&&!append){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum modelo encontrado. Inicie uma atualização do catálogo ou altere os filtros.";list.appendChild(empty);}
@@ -6527,7 +6527,7 @@ const root=$("modelDetailRoot"),notice=$("modelDetailNotice");if(!root||!notice)
 const p=new URLSearchParams(location.search),kind=p.get("kind")||"universal",id=p.get("id")||"",source=p.get("source")||"",category=p.get("category")||"";
 const compat=window.IAlocalMediaCompatibility;let hardware=compat?compat.normalizeHardware(null):null,current=null,currentGuidance=null,detailPullController=null;
 const el=id=>document.getElementById(id),put=(id,value)=>{const n=el(id);if(n)n.textContent=value==null||value===""?"Não informado":String(value);};
-const gb=v=>Number(v)>0?Number(v).toLocaleString("pt-BR",{maximumFractionDigits:1})+" GB":"Não informado";
+const gb=v=>Number(v)>0?Number(v).toLocaleString("pt-BR",{maximumFractionDigits:1})+" GiB":"Não informado";
 const kv=(k,v)=>{const d=document.createElement("div");d.className="model-detail-kv-row";const a=document.createElement("span"),b=document.createElement("strong");a.textContent=k;b.textContent=v||"Não informado";d.append(a,b);return d;};
 function evaluate(item,req,confidence="unknown",runtimeMessage=""){
  const known=Number(req.ramGb)>0||Number(req.vramGb)>0;
