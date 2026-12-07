@@ -1,0 +1,89 @@
+# Runtime local llama.cpp / GGUF
+
+**Estado:** integração de software em desenvolvimento; validação física no Zyphon permanece pendente.  
+**Escopo:** IAlocal Agent, inventário GGUF, serviço systemd do usuário e Chat local.
+
+## Objetivo e fronteiras
+
+O runtime fecha o caminho entre o arquivo reconhecido no inventário e o uso real no Chat:
+
+1. O inventário identifica o GGUF e seus shards.
+2. O usuário solicita a pré-validação de contexto, RAM, VRAM e toolchain.
+3. O usuário solicita a compilação do llama.cpp fixado.
+4. O usuário carrega explicitamente um arquivo GGUF elegível.
+5. O Agent verifica a saúde do servidor e executa um smoke-test de inferência.
+6. O Chat só lista o modelo enquanto a prova de inferência permanece válida e os metadados dos shards não mudam. A identidade também inclui uma chave derivada da raiz de armazenamento, evitando colisões entre caminhos relativos idênticos.
+
+Reconhecimento, SHA-256, proveniência, capacidade e inferência são provas distintas. Um hash não autentica fornecedor; um binário compilado não prova que o modelo carregou; um servidor saudável não prova que a inferência gerou resposta.
+
+## Implementação upstream
+
+O código fonte externo é clonado sob demanda, com tag e commit imutáveis:
+
+- Repositório: `ggml-org/llama.cpp`
+- Tag: `v1.1.1`
+- Commit: `1579b02545274244eb159d204218d8dfab37baf0`
+- Alvos: `llama-cli` e `llama-server`
+- Backend: Vulkan somente quando loader, headers, `glslc`, pacote CMake `SPIRV-Headers`, CMake >= 3.19 e GPU física compatível forem confirmados. Caso contrário, o build pode seguir em CPU.
+
+A compilação é iniciada por ação explícita, com um único job, systemd --user, orçamento adaptado à RAM disponível e sem `sudo` ou instalação automática de pacotes do sistema. A árvore fonte externa preserva sua própria licença upstream.
+
+## Recursos e adaptação
+
+O pré-flight registra valores estimados separadamente dos valores medidos. O planejamento inclui:
+
+- RAM disponível, pesos estimados, KV cache quando os metadados GGUF permitem calculá-lo e reserva mínima de 1,5 GiB para o sistema.
+- VRAM livre medida em sysfs; offload é recusado quando a leitura não existe ou não comporta a estimativa.
+- Contexto entre 512 e 8192 tokens, sem exceder o limite nativo declarado no GGUF.
+- GPU offload começa em zero camadas e nunca é inferido automaticamente.
+- Build com um único job, limite de memória adaptado ao host e CPU quota limitada.
+- Runtime com uma única vaga de inferência. Requisições concorrentes recebem `llama_runtime_busy`; não há concorrência implícita nem oversubscription deliberada.
+
+A estimativa não é uma garantia de memória. O pico real de RAM/VRAM, latência, tokens/s, energia e temperatura continuam desconhecidos até a medição durante uma execução no equipamento.
+
+## Estados e gates
+
+| Estado/prova | Significado |
+|---|---|
+| `not_built` | binários ainda não existem |
+| `building` / `queued` | compilação supervisionada em andamento |
+| `built` / `stopped` | binários compilados; nenhum modelo carregado |
+| `starting` | unit iniciou; saúde ainda não confirmada |
+| `running` | API loopback saudável |
+| smoke-test `passed` | endpoint de inferência retornou conteúdo não vazio |
+| modelo visível no Chat | smoke-test aprovado, servidor saudável e shards sem alteração estatística |
+
+A aderência ao texto do prompt de teste é registrada separadamente; não é confundida com o fato de a inferência ter ocorrido.
+
+## API local
+
+- `GET /v1/models/gguf/runtime` — estado, dependências, recursos e Capability Report.
+- `POST /v1/models/gguf/runtime/build` — enfileira build.
+- `POST /v1/models/gguf/runtime/preflight` — valida arquivo, contexto e orçamento.
+- `POST /v1/models/gguf/runtime/start` — cria e inicia a unit para o GGUF escolhido.
+- `POST /v1/models/gguf/runtime/smoke-test` — prova uma resposta local não vazia.
+- `POST /v1/models/gguf/runtime/stop` — descarrega o servidor gerenciado.
+- `GET /v1/chat/models` — inclui um modelo llama.cpp somente quando os gates forem aprovados.
+- `POST /v1/chat/stream` — usa o adaptador local OpenAI-compatible quando o ID selecionado começa com `llama.cpp:`.
+
+O servidor escuta apenas em `127.0.0.1`, porta `8085`. A unit não possui seção de autostart e não carrega modelos durante a inicialização do sistema.
+
+## Capacidades e limitações declaradas
+
+O Capability Report não presume recursos sem evidência. Streaming está implementado no adaptador, mas depende de validação física. Tool calling, structured output e cancelamento não são anunciados como disponíveis. Anexos, geração/edição estruturada de arquivos e modo de raciocínio permanecem bloqueados no adaptador llama.cpp desta versão; esses fluxos continuam disponíveis pelos caminhos já suportados do Ollama.
+
+## Procedimento de validação no host
+
+1. Atualizar o IAlocal Agent para a versão que contém o gerenciador.
+2. Abrir **Modelos**, selecionar um GGUF pequeno e executar **Verificar capacidade**.
+3. Preparar o llama.cpp, acompanhando o estado e o log.
+4. Manter GPU layers em zero na primeira execução; carregar o modelo.
+5. Aguardar o smoke-test e confirmar que o modelo aparece no seletor do Chat.
+6. Enviar uma pergunta curta e verificar resposta, logs e telemetria local.
+7. Somente depois comparar CPU com Vulkan e ajustar camadas/contexto, uma variável por vez.
+
+Não usar o Qwen3-Coder-Next F16 de aproximadamente 148,5 GiB no Zyphon atual (~15 GiB RAM e ~8 GiB VRAM). O pré-flight deve bloqueá-lo antes da inicialização. A aprovação de testes automatizados não substitui esse teste físico.
+
+## Licença
+
+A integração do IAlocal segue a licença indicada no arquivo `LICENSE` deste repositório (atualmente GNU GPL v2). A fonte externa do llama.cpp mantém a licença declarada em seu próprio repositório/tag; esta documentação não altera nem substitui essa licença.

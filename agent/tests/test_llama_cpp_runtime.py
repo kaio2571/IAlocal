@@ -1,0 +1,289 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import llama_cpp_runtime as runtime
+
+
+class LlamaCppRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.home = Path(self.temporary.name)
+        self.ai_root = self.home / "AI"
+        self.ai_root.mkdir()
+        self.environ = {
+            "HOME": str(self.home),
+            "XDG_CONFIG_HOME": str(self.home / ".config"),
+            "IALOCAL_AI_ROOT": str(self.ai_root),
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        }
+        self.manager = runtime.LlamaCppRuntimeManager(ai_root=self.ai_root, environ=self.environ)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_systemd_quote_escapes_paths_and_rejects_controls(self):
+        value = 'path with space/"value"%/model'
+        quoted = runtime._systemd_quote(value)
+        self.assertTrue(quoted.startswith('"') and quoted.endswith('"'))
+        self.assertIn("%%", quoted)
+        self.assertIn(chr(92) + chr(34), quoted)
+        with self.assertRaisesRegex(ValueError, "llama_invalid_service_argument"):
+            runtime._systemd_quote("bad" + chr(10) + "value")
+
+    def test_build_prerequisites_accept_cpu_fallback_without_vulkan(self):
+        def check(name, args, timeout=5.0, max_output=4096):
+            if name == "cmake":
+                return True, "cmake version 3.28.0"
+            return (name in {"git", "cc", "c++", "make"}, "tool present" if name in {"git", "cc", "c++", "make"} else "")
+        with mock.patch.object(self.manager, "_check_command", side_effect=check), \
+             mock.patch.object(self.manager, "_vulkan_snapshot", return_value={
+                 "ready": False, "headers": False, "loader": False, "glslc": False,
+                 "vulkaninfo": False, "spirv_headers": False, "devices": [],
+             }), \
+             mock.patch.object(runtime.shutil, "which", return_value=None):
+            result = self.manager.build_prerequisites()
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["backend"], "cpu")
+        self.assertFalse(result["vulkan_ready"])
+
+    def test_build_prerequisites_select_vulkan_only_for_physical_device_and_toolchain(self):
+        with mock.patch.object(self.manager, "_check_command", return_value=(True, "cmake version 3.28.0")), \
+             mock.patch.object(self.manager, "_vulkan_snapshot", return_value={
+                 "ready": True, "headers": True, "loader": True, "glslc": True,
+                 "vulkaninfo": True, "spirv_headers": True, "devices": ["AMD Radeon RX 5700 XT"],
+             }):
+            result = self.manager.build_prerequisites()
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["backend"], "vulkan")
+        self.assertEqual(result["vulkan_devices"], ["AMD Radeon RX 5700 XT"])
+
+    def test_build_prerequisites_reject_software_vulkan_device(self):
+        with mock.patch.object(self.manager, "_check_command", return_value=(True, "cmake version 3.28.0")), \
+             mock.patch.object(self.manager, "_vulkan_snapshot", return_value={
+                 "ready": False, "headers": True, "loader": True, "glslc": True,
+                 "vulkaninfo": True, "spirv_headers": False, "devices": [],
+             }):
+            result = self.manager.build_prerequisites()
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["backend"], "cpu")
+
+    def test_model_capacity_preflight_blocks_qwen_sized_weights(self):
+        manager = self.manager
+        inspection = {"total_size_bytes": int(148.51 * (1024 ** 3)), "header": {"block_count": 48}}
+        with mock.patch.object(manager, "_memory_snapshot", return_value={
+            "available_bytes": int(4.55 * (1024 ** 3)), "total_bytes": int(15.44 * (1024 ** 3))
+        }):
+            with self.assertRaisesRegex(RuntimeError, "llama_insufficient_system_memory"):
+                manager._capacity_preflight(inspection, 4096, 0, {"vulkan_ready": False})
+
+    def test_capacity_preflight_passes_small_cpu_model(self):
+        inspection = {"total_size_bytes": 400 * 1024 ** 2, "header": {"block_count": 24}}
+        with mock.patch.object(self.manager, "_memory_snapshot", return_value={
+            "available_bytes": 4 * 1024 ** 3, "total_bytes": 15 * 1024 ** 3
+        }), mock.patch.object(self.manager, "_vram_snapshot", return_value={"available": False, "available_bytes": 0}):
+            result = self.manager._capacity_preflight(inspection, 2048, 0, {"vulkan_ready": False})
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["gpu_layers"], 0)
+
+    def test_capacity_preflight_requires_measured_vram_for_gpu_offload(self):
+        inspection = {"total_size_bytes": 500 * 1024 ** 2, "header": {"block_count": 24}}
+        with mock.patch.object(self.manager, "_memory_snapshot", return_value={
+            "available_bytes": 4 * 1024 ** 3, "total_bytes": 15 * 1024 ** 3
+        }), mock.patch.object(self.manager, "_vram_snapshot", return_value={"available": False, "available_bytes": 0}):
+            with self.assertRaisesRegex(RuntimeError, "llama_gpu_free_memory_unavailable"):
+                self.manager._capacity_preflight(inspection, 2048, 12, {"vulkan_ready": True})
+
+    def test_build_unit_is_explicit_and_resource_bounded(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manager = runtime.LlamaCppRuntimeManager(
+                ai_root=root / "AI",
+                environ={
+                    **self.environ,
+                    "HOME": str(root),
+                    "XDG_CONFIG_HOME": str(root / ".config"),
+                },
+            )
+            with mock.patch.object(manager, "build_prerequisites", return_value={
+                "ready": True, "backend": "cpu", "missing": [], "checks": [], "generator": "Unix Makefiles"
+            }), \
+                 mock.patch.object(manager, "_memory_snapshot", return_value={"available_bytes": 4 * 1024 ** 3, "total_bytes": 15 * 1024 ** 3}), \
+                 mock.patch.object(manager, "_systemd_available", return_value=True), \
+                 mock.patch.object(manager, "_systemctl", side_effect=lambda *args, **kwargs: subprocess.CompletedProcess([], 3 if args and args[0] == "is-active" else 0, "", "")), \
+                 mock.patch.object(manager, "status", return_value={"build_status": "queued"}):
+                manager.start_build()
+            unit = manager.build_unit_path.read_text(encoding="utf-8")
+            self.assertIn("MemoryHigh=2176M", unit)
+            self.assertIn("MemoryMax=2560M", unit)
+            self.assertIn("CPUQuota=200%", unit)
+            self.assertIn("ExecStart=", unit)
+            self.assertNotIn("[Install]", unit)
+            self.assertNotIn("sudo ", unit)
+
+    def test_runtime_unit_binds_only_loopback_and_never_enables_autostart(self):
+        roots = [self.ai_root / "Models"]
+        roots[0].mkdir()
+        model = roots[0] / "small.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        self.manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
+        self.manager.server_binary.write_text("#!/bin/sh\\n", encoding="utf-8")
+        self.manager.server_binary.chmod(0o755)
+        self.manager._write_runtime_unit(model, roots, 2048, 0, 3 * 1024 ** 3)
+        self.assertTrue(self.manager.unit_path.parent.is_dir())
+        unit = self.manager.unit_path.read_text(encoding="utf-8")
+        self.assertIn("--host", unit)
+        self.assertIn(runtime.SERVER_HOST, unit)
+        self.assertIn("Restart=no", unit)
+        self.assertNotIn("[Install]", unit)
+        self.assertNotIn("--host 0.0.0.0", unit)
+
+    def test_local_smoke_test_records_nonempty_inference_and_prompt_adherence_separately(self):
+        manager = self.manager
+        manager._read_state = lambda: {}
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
+        fake_result = {"choices": [{"message": {"content": "IALOCAL-LOCAL-INFERENCE-OK"}}]}
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def read(self, _limit):
+                return json.dumps(fake_result).encode()
+        manager._opener = type("Opener", (), {"open": lambda *_args, **_kwargs: Response()})()
+        result = manager.smoke_test()
+        self.assertEqual(result["status"], "passed")
+        self.assertTrue(result["local_only"])
+        self.assertTrue(result["instruction_followed"])
+
+    def test_smoke_test_refuses_an_unmanaged_server_on_the_loopback_port(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: False
+        manager._systemd_state = lambda *_args: "active"
+        with self.assertRaisesRegex(RuntimeError, "llama_runtime_not_managed"):
+            manager.smoke_test()
+
+    def test_local_smoke_test_passes_valid_nonempty_response_without_prompt_echo(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
+        fake_result = {"choices": [{"message": {"content": "Resposta local válida."}}]}
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def read(self, _limit):
+                return json.dumps(fake_result).encode()
+        manager._opener = type("Opener", (), {"open": lambda *_args, **_kwargs: Response()})()
+        manager.state_path.parent.mkdir(parents=True, exist_ok=True)
+        manager.state_path.write_text(json.dumps({"model_relative_path": "tiny.gguf", "model_name": "Tiny"}), encoding="utf-8")
+        result = manager.smoke_test()
+        self.assertEqual(result["status"], "passed")
+        self.assertFalse(result["instruction_followed"])
+
+    def test_chat_completion_requires_a_current_passed_smoke_test(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._read_state = lambda: {
+            "model_relative_path": "tiny.gguf",
+            "last_smoke_test": {"status": "not_run", "model_relative_path": "tiny.gguf"},
+        }
+        model_id = manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        manager._read_state = lambda: {
+            "model_id": model_id,
+            "model_relative_path": "tiny.gguf",
+            "last_smoke_test": {"status": "not_run", "model_relative_path": "tiny.gguf", "model_id": model_id},
+        }
+        with self.assertRaisesRegex(RuntimeError, "llama_model_not_validated"):
+            manager.chat_completion(model_id, [{"role": "user", "content": "oi"}])
+
+    def test_chat_completion_parses_openai_sse_stream(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
+        model_id = manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        manager._read_state = lambda: {
+            "model_id": model_id,
+            "model_relative_path": "tiny.gguf",
+            "last_smoke_test": {"status": "passed", "model_relative_path": "tiny.gguf", "model_id": model_id},
+        }
+        events = [
+            b'data: {"choices":[{"delta":{"content":"Ol\xc3\xa1"}}]}\n',
+            b'data: {"choices":[{"delta":{"content":" mundo"}}]}\n',
+            b'data: {"choices":[],"usage":{"prompt_tokens":4,"completion_tokens":2}}\n',
+            b'data: [DONE]\n',
+        ]
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def readline(self, _limit):
+                return events.pop(0) if events else b""
+        manager._opener = type("Opener", (), {"open": lambda *_args, **_kwargs: Response()})()
+        chunks = []
+        result = manager.chat_completion(
+            model_id, [{"role": "user", "content": "oi"}],
+            on_chunk=lambda chunk, metadata: chunks.append((chunk, metadata)),
+        )
+        self.assertEqual(result["content"], "Olá mundo")
+        self.assertEqual([item[0] for item in chunks if item[0]], ["Olá", " mundo"])
+        self.assertEqual(result["prompt_eval_count"], 4)
+        self.assertEqual(result["eval_count"], 2)
+
+    def test_chat_stream_propagates_client_disconnect_and_releases_slot(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
+        model_id = manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        manager._read_state = lambda: {
+            "model_id": model_id,
+            "model_relative_path": "tiny.gguf",
+            "last_smoke_test": {"status": "passed", "model_relative_path": "tiny.gguf", "model_id": model_id},
+        }
+        events = [b'data: {"choices":[{"delta":{"content":"Oi"}}]}\n']
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def readline(self, _limit):
+                return events.pop(0) if events else b""
+        manager._opener = type("Opener", (), {"open": lambda *_args, **_kwargs: Response()})()
+        with self.assertRaises(BrokenPipeError):
+            manager.chat_completion(
+                model_id, [{"role": "user", "content": "oi"}],
+                on_chunk=lambda _chunk, _metadata: (_ for _ in ()).throw(BrokenPipeError()),
+            )
+        self.assertTrue(runtime._CHAT_SLOT.acquire(blocking=False))
+        runtime._CHAT_SLOT.release()
+
+    def test_model_identity_is_stable_for_same_root_and_distinct_between_roots(self):
+        first = self.manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        same = self.manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        other = self.manager.model_id_for(self.ai_root / "OtherModels", "tiny.gguf")
+        self.assertEqual(first, same)
+        self.assertNotEqual(first, other)
+        self.assertTrue(first.startswith("llama.cpp:"))
+
+    def test_upstream_revision_is_immutable_and_versioned(self):
+        self.assertEqual(runtime.UPSTREAM_TAG, "v1.1.1")
+        self.assertEqual(runtime.UPSTREAM_COMMIT, "1579b02545274244eb159d204218d8dfab37baf0")
+        self.assertRegex(runtime.UPSTREAM_COMMIT, r"^[0-9a-f]{40}$")
+
+
+if __name__ == "__main__":
+    unittest.main()

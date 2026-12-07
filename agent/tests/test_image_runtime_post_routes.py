@@ -18,6 +18,11 @@ class ImageRuntimePostRouteTests(unittest.TestCase):
             "/v1/images/sd-cpp/start",
             "/v1/images/sd-cpp/stop",
             "/v1/images/sd-cpp/restart",
+            "/v1/models/gguf/runtime/build",
+            "/v1/models/gguf/runtime/preflight",
+            "/v1/models/gguf/runtime/start",
+            "/v1/models/gguf/runtime/stop",
+            "/v1/models/gguf/runtime/smoke-test",
         }
         self.assertTrue(expected.issubset(ialocal_agent._POST_ROUTES))
         for route in sorted(expected):
