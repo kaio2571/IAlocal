@@ -86,6 +86,231 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(result["ready"])
         self.assertEqual(result["backend"], "cpu")
 
+    def test_qwen3next_loader_patch_marks_only_routed_expert_weights_lazy(self):
+        manager = self.manager
+        manager.source_dir.mkdir(parents=True, exist_ok=True)
+        source_path = manager.source_dir / "src" / "models" / "qwen3next.cpp"
+        source_path.parent.mkdir(parents=True)
+        original = chr(10).join([
+            '        layer.ffn_gate_inp  = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,  "weight", il), { n_embd, n_expert }, flags);',
+            '        layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, flags);',
+            '        create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, flags);',
+        ])
+        baseline_text = "void load_block() {" + chr(10) + original + chr(10) + "}" + chr(10)
+        source_path.write_text(baseline_text, encoding="utf-8")
+        completed = subprocess.CompletedProcess([], 0, stdout=baseline_text, stderr="")
+        with mock.patch.object(runtime.subprocess, "run", return_value=completed):
+            first = manager._prepare_qwen3next_source_patch()
+            second = manager._prepare_qwen3next_source_patch()
+
+        patched = source_path.read_text(encoding="utf-8")
+        self.assertEqual(first, second)
+        self.assertEqual(first["version"], runtime.QWEN3NEXT_PATCH_VERSION)
+        self.assertIn("const int expert_flags = flags | TENSOR_READ_LAZY;", patched)
+        self.assertIn("n_ff_exp, n_embd, n_expert }, expert_flags", patched)
+        self.assertIn("create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, expert_flags)", patched)
+        self.assertIn("{ n_embd, n_expert }, flags)", patched)
+    def test_qwen3next_loader_patch_rejects_unrecognized_upstream_source(self):
+        manager = self.manager
+        manager.source_dir.mkdir(parents=True, exist_ok=True)
+        source_path = manager.source_dir / "src" / "models" / "qwen3next.cpp"
+        source_path.parent.mkdir(parents=True)
+        source_path.write_text("unexpected source", encoding="utf-8")
+        completed = subprocess.CompletedProcess([], 0, stdout="baseline without expected anchor", stderr="")
+        with mock.patch.object(runtime.subprocess, "run", return_value=completed):
+            with self.assertRaisesRegex(RuntimeError, "llama_qwen3next_upstream_patch_anchor_mismatch"):
+                manager._prepare_qwen3next_source_patch()
+
+    def test_preflight_rejects_chroma_image_gguf(self):
+        inspection = {
+            "status": "metadata_inspected",
+            "total_size_bytes": 5 * 1024 ** 3,
+            "header": {"architecture": "flux", "name": "Chroma1-HD"},
+        }
+        with mock.patch.object(
+            runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection
+        ):
+            with self.assertRaisesRegex(RuntimeError, "llama_model_not_chat_compatible"):
+                self.manager.preflight(
+                    self.ai_root / "Models" / "Chroma1-HD.gguf",
+                    [self.ai_root / "Models"],
+                )
+
+    def test_preflight_keeps_qwen_text_architecture_eligible_for_capacity_check(self):
+        self.manager.build_prerequisites = lambda: {
+            "ready": True, "backend": "cpu", "vulkan_ready": False,
+            "missing": [], "checks": [],
+        }
+        self.manager._read_state = lambda: {"build_backend": "cpu"}
+        inspection = {
+            "status": "metadata_inspected",
+            "total_size_bytes": 148 * 1024 ** 3,
+            "header": {"architecture": "qwen3next", "name": "Qwen3-Coder-Next"},
+        }
+        with mock.patch.object(
+            runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection
+        ), mock.patch.object(
+            self.manager, "_capacity_preflight",
+            side_effect=RuntimeError("llama_insufficient_system_memory"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "llama_insufficient_system_memory"):
+                self.manager.preflight(
+                    self.ai_root / "Models" / "Qwen3-Coder-Next-00001-of-00004.gguf",
+                    [self.ai_root / "Models"],
+                )
+
+    def test_start_requires_qwen3next_loader_patch_before_creating_unit(self):
+        model_root = self.ai_root / "Models"
+        model_root.mkdir(exist_ok=True)
+        model_path = model_root / "Qwen3-Coder-Next-00001-of-00004.gguf"
+        model_path.write_bytes(b"GGUF-fixture")
+        for binary in (self.manager.server_binary, self.manager.cli_binary):
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
+            binary.chmod(0o755)
+        inspection = {
+            "status": "metadata_inspected",
+            "first_shard": model_path.name,
+            "total_size_bytes": 148 * 1024 ** 3,
+            "header": {
+                "architecture": "qwen3next", "name": "Qwen3-Coder-Next",
+                "block_count": 48, "expert_count": 512, "expert_used_count": 10,
+            },
+            "shards": [{"name": model_path.name, "size_bytes": model_path.stat().st_size}],
+        }
+        with (
+            mock.patch.object(self.manager, "_systemd_available", return_value=True),
+            mock.patch.object(self.manager, "_unit_conflict", return_value=False),
+            mock.patch.object(self.manager, "_systemd_state", return_value="inactive"),
+            mock.patch.object(self.manager, "_server_health", return_value=False),
+            mock.patch.object(runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection),
+            mock.patch.object(
+                self.manager, "_capacity_preflight", return_value={
+                    "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+                    "runtime_memory_max_bytes": 3 * 1024 ** 3,
+                }
+            ),
+            mock.patch.object(self.manager, "_systemctl") as systemctl,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "llama_qwen3next_patch_rebuild_required"):
+                self.manager.start(model_path, [model_root], context_size=2048, gpu_layers=0)
+        systemctl.assert_not_called()
+    def test_start_rejects_chroma_before_writing_or_starting_systemd_unit(self):
+        model_root = self.ai_root / "Models"
+        model_root.mkdir(exist_ok=True)
+        image_path = model_root / "Downloads" / "Image" / "chroma1-hd-gguf-q4-ks" / "Chroma1-HD-Q4_K_S.gguf"
+        image_path.parent.mkdir(parents=True)
+        inspection = {
+            "status": "metadata_inspected",
+            "total_size_bytes": 5 * 1024 ** 3,
+            "header": {"architecture": "flux", "name": "Chroma1-HD"},
+        }
+        for binary in (self.manager.server_binary, self.manager.cli_binary):
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
+            binary.chmod(0o755)
+        with (
+            mock.patch.object(self.manager, "_systemd_available", return_value=True),
+            mock.patch.object(self.manager, "_unit_conflict", return_value=False),
+            mock.patch.object(self.manager, "_systemd_state", return_value="inactive"),
+            mock.patch.object(self.manager, "_server_health", return_value=False),
+            mock.patch.object(
+                runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection
+            ),
+            mock.patch.object(self.manager, "_systemctl") as systemctl,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "llama_model_not_chat_compatible"):
+                self.manager.start(image_path, [model_root])
+        systemctl.assert_not_called()
+
+    def test_qwen3next_preflight_uses_sparse_mmap_plan_and_reports_pressure(self):
+        gib = 1024 ** 3
+        inspection = {
+            "status": "metadata_inspected",
+            "total_size_bytes": int(148.51 * gib),
+            "header": {
+                "architecture": "qwen3next",
+                "name": "Qwen3-Coder-Next-F16",
+                "parameter_count": 80_000_000_000,
+                "file_type_label": "MOSTLY_F16",
+                "block_count": 48,
+                "expert_count": 512,
+                "expert_used_count": 10,
+                "attention_head_count_kv": 2,
+            },
+        }
+        with mock.patch.object(self.manager, "_memory_snapshot", return_value={
+            "available_bytes": 3 * gib,
+            "total_bytes": int(15.44 * gib),
+            "swap_available_bytes": 4 * gib,
+            "swap_total_bytes": 4 * gib,
+        }), mock.patch.object(self.manager, "_vram_snapshot", return_value={
+            "available": False, "available_bytes": 0
+        }):
+            result = self.manager._capacity_preflight(
+                inspection, 2048, 0, {"vulkan_ready": False}
+            )
+
+        self.assertEqual(result["status"], "pressure")
+        self.assertEqual(result["execution_profile"], "qwen3next_mmap_cpu_moe_demand_paged")
+        self.assertEqual(result["active_parameter_estimate"], 3_000_000_000)
+        self.assertEqual(result["active_parameter_scope"], "whole_forward_pass_compute_volume_not_resident_memory")
+        self.assertEqual(result["active_weights_per_pass_estimate_bytes"], 3_000_000_000 * 2)
+        self.assertEqual(result["active_parameters_per_layer_estimate"], 62_500_000)
+        self.assertEqual(result["active_weights_per_layer_estimate_bytes"], 125_000_000)
+        self.assertGreater(result["page_cache_budget_target_bytes"], 0)
+        self.assertEqual(result["weight_precision"], "F16")
+        self.assertEqual(result["load_mode"], "mmap")
+        self.assertEqual(result["lazy_mode"], "on")
+        self.assertEqual(result["moe_placement"], "cpu")
+        self.assertEqual(result["attention_layers_estimate"], 12)
+        self.assertEqual(result["recurrent_layers_estimate"], 36)
+        self.assertLess(result["resident_working_set_estimate_bytes"], result["model_storage_bytes"])
+        self.assertLessEqual(result["runtime_memory_max_bytes"], 6 * gib)
+        self.assertGreater(result["runtime_memory_swap_max_bytes"], 0)
+        self.assertLessEqual(
+            result["runtime_memory_high_bytes"], result["runtime_memory_max_bytes"]
+        )
+        self.assertGreater(result["runtime_memory_max_bytes"], result["runtime_memory_high_bytes"])
+        self.assertTrue(result["storage_paging_expected"])
+        self.assertTrue(result["experimental"])
+
+    def test_qwen3next_runtime_unit_uses_mmap_cpu_moe_and_bounded_swap(self):
+        ai_root = self.home / "AI Workspace"
+        ai_root.mkdir()
+        manager = runtime.LlamaCppRuntimeManager(
+            ai_root=ai_root,
+            environ={**self.environ, "IALOCAL_AI_ROOT": str(ai_root)},
+        )
+        roots = [ai_root / "Models"]
+        roots[0].mkdir()
+        model = roots[0] / "Qwen3-Coder-Next-00001-of-00004.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        plan = {
+            "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+            "batch_size": 128,
+            "ubatch_size": 32,
+            "lazy_mode": "on",
+            "runtime_memory_high_bytes": 4 * 1024 ** 3,
+            "runtime_memory_swap_max_bytes": 1024 * 1024 * 1024,
+        }
+        manager._write_runtime_unit(
+            model, roots, 2048, 0, 5 * 1024 ** 3, execution_plan=plan
+        )
+        unit = manager.unit_path.read_text(encoding="utf-8")
+        for option in (
+            '"--load-mode" "mmap"',
+            '"--lazy-mode" "on"',
+            '"--cpu-moe"',
+            '"--fit" "on"',
+            '"--batch-size" "128"',
+            '"--ubatch-size" "32"',
+        ):
+            self.assertIn(option, unit)
+        self.assertIn("MemoryHigh=4096M", unit)
+        self.assertIn("MemoryMax=5120M", unit)
+        self.assertIn("MemorySwapMax=1024M", unit)
+
     def test_model_capacity_preflight_blocks_qwen_sized_weights(self):
         manager = self.manager
         inspection = {"total_size_bytes": int(148.51 * (1024 ** 3)), "header": {"block_count": 48}}
@@ -161,7 +386,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         model = roots[0] / "small.gguf"
         model.write_bytes(b"GGUF-fixture")
         manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
-        manager.server_binary.write_text("#!/bin/sh\\n", encoding="utf-8")
+        manager.server_binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
         manager.server_binary.chmod(0o755)
         manager._write_runtime_unit(model, roots, 2048, 0, 3 * 1024 ** 3)
         self.assertTrue(manager.unit_path.parent.is_dir())

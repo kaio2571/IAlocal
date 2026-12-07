@@ -35,10 +35,13 @@ BUILD_UNIT_NAME = "ialocal-llama-cpp-build.service"
 UNIT_MARKER = "# Managed by IAlocal llama.cpp Runtime. Do not edit directly."
 BUILD_UNIT_MARKER = "# Managed by IAlocal llama.cpp Builder. Do not edit directly."
 BUILD_PARALLELISM = 1
+QWEN3NEXT_PATCH_VERSION = "qwen3next-expert-demand-paging-v1"
 BUILD_MEMORY_HIGH = "3G"
 BUILD_MEMORY_MAX = "4G"
 RUNTIME_MEMORY_HIGH = "4G"
 RUNTIME_MEMORY_MAX = "6G"
+RUNTIME_MEMORY_MAX_BYTES = 6 * 1024 * 1024 * 1024
+RUNTIME_MEMORY_HIGH_BYTES = 4 * 1024 * 1024 * 1024
 SYSTEM_MEMORY_RESERVE_BYTES = 1536 * 1024 * 1024
 _CHAT_SLOT = threading.BoundedSemaphore(value=1)
 SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
@@ -281,13 +284,17 @@ class LlamaCppRuntimeManager:
 
     @staticmethod
     def _memory_snapshot() -> dict[str, int]:
-        available = total = 0
+        available = total = swap_available = swap_total = 0
         try:
             for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
                 if line.startswith("MemAvailable:"):
                     available = int(line.split()[1]) * 1024
                 elif line.startswith("MemTotal:"):
                     total = int(line.split()[1]) * 1024
+                elif line.startswith("SwapFree:"):
+                    swap_available = int(line.split()[1]) * 1024
+                elif line.startswith("SwapTotal:"):
+                    swap_total = int(line.split()[1]) * 1024
         except (OSError, ValueError, IndexError):
             try:
                 page = os.sysconf("SC_PAGE_SIZE")
@@ -295,7 +302,12 @@ class LlamaCppRuntimeManager:
                 total = int(os.sysconf("SC_PHYS_PAGES")) * int(page)
             except (ValueError, OSError, AttributeError):
                 pass
-        return {"available_bytes": available, "total_bytes": total}
+        return {
+            "available_bytes": available,
+            "total_bytes": total,
+            "swap_available_bytes": swap_available,
+            "swap_total_bytes": swap_total,
+        }
 
     @staticmethod
     def _vram_snapshot() -> dict[str, Any]:
@@ -484,6 +496,9 @@ class LlamaCppRuntimeManager:
             "cli_binary": str(self.cli_binary) if binaries_ready else "",
             "build_backend": state.get("build_backend", prerequisites["backend"]),
             "build_generator": state.get("build_generator", prerequisites.get("generator", "")),
+            "build_patch_version": state.get("build_patch_version", ""),
+            "build_patch_sha256": state.get("build_patch_sha256", ""),
+            "qwen3next_patch_ready": state.get("build_patch_version") == QWEN3NEXT_PATCH_VERSION,
             "vulkan_devices": prerequisites["vulkan_devices"],
             "memory": self._memory_snapshot(),
             "can_build": prerequisites["ready"] and systemd and not build_active and not service_active and not server_healthy and not build_unit_conflict,
@@ -500,6 +515,8 @@ class LlamaCppRuntimeManager:
             "last_context_size": state.get("context_size"),
             "last_gpu_layers": state.get("gpu_layers"),
             "last_smoke_test": last_smoke_test,
+            "capacity_preflight": state.get("capacity_preflight", {}),
+            "execution_profile": state.get("execution_profile", ""),
             "version": state.get("version", ""),
         }
 
@@ -628,6 +645,67 @@ class LlamaCppRuntimeManager:
         if result.returncode != 0:
             raise RuntimeError("llama_build_step_failed:" + re.sub(r"[^a-z0-9_]+", "_", label.lower())[:80])
 
+    def _prepare_qwen3next_source_patch(self) -> dict[str, str]:
+        """Patch the pinned Qwen3-Next loader to demand-page routed expert tensors."""
+        relative = Path("src") / "models" / "qwen3next.cpp"
+        source_path = self.source_dir / relative
+        _reject_symlink_components(self.source_dir, "llama_executor_path_unsafe")
+        _reject_symlink_components(source_path, "llama_executor_path_unsafe")
+        if source_path.is_symlink() or not source_path.is_file():
+            raise RuntimeError("llama_qwen3next_source_missing")
+
+        baseline = subprocess.run(
+            ["git", "-C", str(self.source_dir), "show", UPSTREAM_COMMIT + ":" + relative.as_posix()],
+            capture_output=True, text=True, timeout=8, check=False, env=self.environ,
+        )
+        if baseline.returncode != 0:
+            raise RuntimeError("llama_qwen3next_upstream_source_unavailable")
+        original_text = baseline.stdout
+        original_block = (
+            '        layer.ffn_gate_inp  = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,  "weight", il), { n_embd, n_expert }, flags);\n'
+            '        layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, flags);\n'
+            '        create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, flags);'
+        )
+        patched_block = (
+            '        layer.ffn_gate_inp  = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,  "weight", il), { n_embd, n_expert }, flags);\n'
+            '        // Routed experts are selected sparsely per token. Keep their GGUF-backed\n'
+            '        // CPU tensors demand-paged instead of prefetching every expert at startup.\n'
+            '        const int expert_flags = flags | TENSOR_READ_LAZY;\n'
+            '        layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, expert_flags);\n'
+            '        create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, expert_flags);'
+        )
+        if original_text.count(original_block) != 1:
+            raise RuntimeError("llama_qwen3next_upstream_patch_anchor_mismatch")
+        expected_text = original_text.replace(original_block, patched_block, 1)
+        current_text = source_path.read_text(encoding="utf-8")
+        if current_text == original_text:
+            mode = source_path.stat().st_mode & 0o777
+            fd, temporary = tempfile.mkstemp(
+                prefix=".qwen3next-patch-", suffix=".cpp", dir=str(source_path.parent)
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+                    handle.write(expected_text)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.chmod(temporary, mode)
+                os.replace(temporary, source_path)
+            except Exception:
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
+                raise
+        elif current_text != expected_text:
+            raise RuntimeError("llama_qwen3next_source_patch_state_unknown")
+
+        return {
+            "version": QWEN3NEXT_PATCH_VERSION,
+            "base_sha256": hashlib.sha256(original_text.encode("utf-8")).hexdigest(),
+            "sha256": hashlib.sha256(expected_text.encode("utf-8")).hexdigest(),
+            "path": relative.as_posix(),
+        }
+
     def build_worker(self) -> int:
         for path in (self.executor_root, self.source_dir, self.build_dir, self.log_path.parent, self.state_path.parent):
             _reject_symlink_components(path, "llama_executor_path_unsafe")
@@ -675,12 +753,26 @@ class LlamaCppRuntimeManager:
             )
             if head.returncode != 0 or head.stdout.strip() != UPSTREAM_COMMIT:
                 raise RuntimeError("llama_pinned_commit_verification_failed")
+            patch_receipt = self._prepare_qwen3next_source_patch()
             worktree = subprocess.run(
                 ["git", "-C", str(self.source_dir), "status", "--porcelain", "--untracked-files=normal"],
                 capture_output=True, text=True, timeout=8, check=False, env=self.environ,
             )
-            if worktree.returncode != 0 or (worktree.stdout or "").strip():
+            expected_dirty = " M " + patch_receipt["path"]
+            if worktree.returncode != 0 or (worktree.stdout or "").splitlines() != [expected_dirty]:
                 raise RuntimeError("llama_source_tree_dirty")
+            diff_check = subprocess.run(
+                ["git", "-C", str(self.source_dir), "diff", "--check", "--", patch_receipt["path"]],
+                capture_output=True, text=True, timeout=8, check=False, env=self.environ,
+            )
+            if diff_check.returncode != 0:
+                raise RuntimeError("llama_qwen3next_source_patch_invalid")
+            with self.log_path.open("a", encoding="utf-8") as handle:
+                handle.write(
+                    "\\nApplied " + patch_receipt["version"]
+                    + " to " + patch_receipt["path"]
+                    + " (sha256=" + patch_receipt["sha256"] + ")\\n"
+                )
 
             backend = self._read_state().get("build_backend", "cpu")
             if backend not in {"cpu", "vulkan"}:
@@ -720,8 +812,11 @@ class LlamaCppRuntimeManager:
                 capture_output=True, text=True, timeout=12, check=False, env=self.environ,
             )
             self._write_state(
-                "built", build_backend=backend, version=(version_text.stdout or "").strip()[:180],
-                message="llama-cli e llama-server compilados; inferência ainda não validada.",
+                "built", build_backend=backend, version=(version_text.stdout or version_text.stderr or "").strip()[:180],
+                build_patch_version=patch_receipt["version"],
+                build_patch_base_sha256=patch_receipt["base_sha256"],
+                build_patch_sha256=patch_receipt["sha256"],
+                message="llama-cli e llama-server compilados com patch local Qwen3-Next; inferência ainda não validada.",
                 binaries_ready=True,
             )
             return 0
@@ -729,12 +824,167 @@ class LlamaCppRuntimeManager:
             self._write_state("failed", error=str(exc)[:220], binaries_ready=False)
             return 1
 
+    def _qwen3next_capacity_plan(
+        self, inspection: dict[str, Any], context_size: int, gpu_layers: int,
+        prerequisites: dict[str, Any], memory: dict[str, int], vram: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Plan Qwen3-Next sparse MoE paging; active-per-pass is not resident RAM."""
+        header = inspection.get("header") if isinstance(inspection.get("header"), dict) else {}
+        total_bytes = int(inspection.get("total_size_bytes") or 0)
+        total_parameters = int(header.get("parameter_count") or 80_000_000_000)
+        active_parameters_per_pass = 3_000_000_000  # Official model card: ~3B activated per token.
+        block_count = int(header.get("block_count") or 48)
+        if total_bytes <= 0 or total_parameters <= 0 or block_count <= 0:
+            raise RuntimeError("llama_memory_capacity_unavailable")
+
+        file_type_label = str(header.get("file_type_label") or "")
+        if file_type_label == "MOSTLY_F16":
+            bytes_per_parameter = 2.0
+            weight_precision = "F16"
+        elif file_type_label == "MOSTLY_F32":
+            bytes_per_parameter = 4.0
+            weight_precision = "F32"
+        else:
+            # Actual shard bytes include tensor alignment and mixed tensor types.
+            bytes_per_parameter = total_bytes / total_parameters
+            weight_precision = file_type_label or "mixed_or_unknown"
+        if not 0.25 <= bytes_per_parameter <= 8.0:
+            raise RuntimeError("llama_model_weight_precision_unknown")
+
+        # The activated parameter count covers the whole forward pass. The layers
+        # execute sequentially, so this is compute volume, not a simultaneous RSS
+        # requirement. Use a per-layer average only as a rough working-window proxy.
+        active_parameters_per_layer_estimate = (
+            active_parameters_per_pass + block_count - 1
+        ) // block_count
+        active_weights_per_pass_estimate = int(active_parameters_per_pass * bytes_per_parameter)
+        active_weights_per_layer_estimate = int(
+            active_parameters_per_layer_estimate * bytes_per_parameter
+        )
+        kv_heads = int(header.get("attention_head_count_kv") or 2)
+        head_dimension = 256  # Qwen3-Next gated-attention head dimension.
+        full_attention_layers = max(1, block_count // 4)
+        kv_bytes_per_token = full_attention_layers * kv_heads * head_dimension * 4
+        kv_total_bytes = int(kv_bytes_per_token * context_size * 1.15)
+        recurrent_state_estimate = 128 * 1024 * 1024
+        runtime_overhead_estimate = 512 * 1024 * 1024
+
+        reserve = SYSTEM_MEMORY_RESERVE_BYTES
+        available_headroom = max(0, int(memory.get("available_bytes") or 0) - reserve)
+        swap_allowance = min(
+            2 * 1024 * 1024 * 1024,
+            max(0, int(memory.get("swap_available_bytes") or 0)),
+        )
+
+        # Explicit cache target: a bounded policy target, not a model-size-derived
+        # RAM requirement. The kernel remains free to reclaim file-backed pages.
+        page_cache_budget_target = min(
+            1536 * 1024 * 1024,
+            max(256 * 1024 * 1024, available_headroom * 50 // 100),
+        )
+        resident_working_set = (
+            int(active_weights_per_layer_estimate * 1.20)
+            + kv_total_bytes
+            + recurrent_state_estimate
+            + runtime_overhead_estimate
+            + page_cache_budget_target
+        )
+
+        # High is the current soft headroom; Max is a separate host-bounded
+        # ceiling that permits controlled growth while memory.high reclaims first.
+        runtime_memory_high = min(
+            RUNTIME_MEMORY_HIGH_BYTES,
+            max(512 * 1024 * 1024, available_headroom),
+        )
+        runtime_memory_max = min(
+            RUNTIME_MEMORY_MAX_BYTES,
+            max(0, int(memory.get("total_bytes") or 0) - reserve),
+        )
+        runtime_memory_max = (
+            runtime_memory_max // (128 * 1024 * 1024)
+        ) * (128 * 1024 * 1024)
+        runtime_memory_high = min(runtime_memory_high, runtime_memory_max)
+        if runtime_memory_max < 1536 * 1024 * 1024 or runtime_memory_high <= 0:
+            raise RuntimeError("llama_memory_budget_below_safe_minimum")
+
+        estimated_gpu_bytes = 0
+        if gpu_layers:
+            if not prerequisites.get("vulkan_ready"):
+                raise RuntimeError("llama_vulkan_gpu_unavailable")
+            if not vram.get("available"):
+                raise RuntimeError("llama_gpu_free_memory_unavailable")
+            # MoE experts stay on CPU. This is a coarse bound for non-MoE tensors;
+            # layer-wise Vulkan offload needs a later measured profile.
+            estimated_gpu_bytes = int(
+                active_weights_per_layer_estimate * gpu_layers * 1.35
+            ) + 768 * 1024 * 1024
+            if estimated_gpu_bytes > int(vram.get("available_bytes") or 0):
+                raise RuntimeError("llama_insufficient_vram")
+
+        pressure = resident_working_set > available_headroom
+        return {
+            "status": "pressure" if pressure else "pass",
+            "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+            "execution_mode": "demand_paged_sparse_moe",
+            "model_storage_bytes": total_bytes,
+            "mapped_virtual_bytes": total_bytes,
+            "parameter_count": total_parameters,
+            "active_parameter_estimate": active_parameters_per_pass,
+            "active_parameter_scope": "whole_forward_pass_compute_volume_not_resident_memory",
+            "active_parameter_source": "official_qwen3_coder_next_model_card",
+            "active_weights_per_pass_estimate_bytes": active_weights_per_pass_estimate,
+            "active_parameters_per_layer_estimate": active_parameters_per_layer_estimate,
+            "active_weights_per_layer_estimate_bytes": active_weights_per_layer_estimate,
+            "weight_precision": weight_precision,
+            "bytes_per_parameter_estimate": bytes_per_parameter,
+            "system_ram_available_bytes": int(memory.get("available_bytes") or 0),
+            "system_ram_required_estimate_bytes": resident_working_set + reserve,
+            "system_ram_weight_estimate_bytes": int(active_weights_per_layer_estimate * 1.20),
+            "system_ram_kv_estimate_bytes": kv_total_bytes + recurrent_state_estimate,
+            "page_cache_budget_target_bytes": page_cache_budget_target,
+            "resident_working_set_estimate_bytes": resident_working_set,
+            "resident_working_set_basis": "average_active_layer_window_plus_bounded_page_cache_policy",
+            "available_headroom_after_reserve_bytes": available_headroom,
+            "storage_paging_expected": active_weights_per_pass_estimate > page_cache_budget_target,
+            "vram_available_bytes": int(vram.get("available_bytes") or 0),
+            "gpu_memory_required_estimate_bytes": estimated_gpu_bytes,
+            "gpu_weight_estimate_bytes": estimated_gpu_bytes,
+            "gpu_kv_estimate_bytes": 0,
+            "gpu_layers": gpu_layers,
+            "context_size": context_size,
+            "attention_layers_estimate": full_attention_layers,
+            "recurrent_layers_estimate": max(0, block_count - full_attention_layers),
+            "memory_reserve_bytes": reserve,
+            "runtime_memory_high_bytes": runtime_memory_high,
+            "runtime_memory_max_bytes": runtime_memory_max,
+            "runtime_memory_swap_max_bytes": swap_allowance,
+            "load_mode": "mmap",
+            "lazy_mode": "on",
+            "source_patch_version": QWEN3NEXT_PATCH_VERSION,
+            "moe_placement": "cpu",
+            "moe_gpu_cache_mib": 0,
+            "batch_size": 128,
+            "ubatch_size": 32,
+            "kv_estimate_confidence": "architecture_profile",
+            "working_set_estimate_confidence": "low_average_layer_estimate",
+            "resource_state": "pressure" if pressure else "available",
+            "experimental": True,
+            "estimate_only": True,
+            "note": (
+                "Os shards permanecem no armazenamento e são mapeados por demanda. "
+                "Os ~3B parâmetros ativos representam o volume computacional de uma passagem, "
+                "não RAM residente simultânea. O working set usa uma média por camada e uma "
+                "meta explícita de page cache; deve ser calibrado com RSS/PSS, memory.current, "
+                "page faults e I/O no host. O kernel pode reclaimar páginas file-backed."
+            ),
+        }
+
     def _capacity_preflight(
         self, inspection: dict[str, Any], context_size: int, gpu_layers: int, prerequisites: dict[str, Any]
     ) -> dict[str, Any]:
         memory = self._memory_snapshot()
         total_bytes = int(inspection.get("total_size_bytes") or 0)
-        header = inspection.get("header") or {}
+        header = inspection.get("header") if isinstance(inspection.get("header"), dict) else {}
         block_count = int(header.get("block_count") or 0)
         if total_bytes <= 0 or memory["available_bytes"] <= 0:
             raise RuntimeError("llama_memory_capacity_unavailable")
@@ -742,6 +992,19 @@ class LlamaCppRuntimeManager:
             raise ValueError("llama_invalid_gpu_layers")
         if gpu_layers > block_count:
             raise ValueError("llama_gpu_layers_exceed_model_layers")
+
+        vram = self._vram_snapshot()
+        architecture = str(header.get("architecture") or "").strip().casefold()
+        if (
+            architecture == "qwen3next"
+            and int(header.get("expert_count") or 0) == 512
+            and int(header.get("expert_used_count") or 0) == 10
+            and block_count == 48
+        ):
+            return self._qwen3next_capacity_plan(
+                inspection, context_size, gpu_layers, prerequisites, memory, vram
+            )
+
         reserve = max(SYSTEM_MEMORY_RESERVE_BYTES, int(total_bytes * 0.12), context_size * 262144)
         offload_fraction = (gpu_layers / block_count) if gpu_layers and block_count else 0.0
         host_weight_bytes = int(total_bytes * max(0.15, 1.0 - offload_fraction) * 1.12)
@@ -761,11 +1024,10 @@ class LlamaCppRuntimeManager:
         kv_host_bytes = int(kv_total_bytes * (1.0 - offload_fraction))
         kv_gpu_bytes = int(kv_total_bytes * offload_fraction)
         host_required = host_weight_bytes + kv_host_bytes + reserve
-        vram = self._vram_snapshot()
         estimated_gpu_bytes = gpu_weight_bytes + kv_gpu_bytes + (768 * 1024 * 1024 if gpu_layers else 0)
         if host_required > memory["available_bytes"]:
             raise RuntimeError("llama_insufficient_system_memory")
-        runtime_budget = min(6 * 1024 * 1024 * 1024, memory["available_bytes"] - reserve)
+        runtime_budget = min(RUNTIME_MEMORY_MAX_BYTES, memory["available_bytes"] - reserve)
         if runtime_budget < 1536 * 1024 * 1024 or host_weight_bytes + kv_host_bytes > runtime_budget:
             raise RuntimeError("llama_memory_budget_below_safe_minimum")
         if gpu_layers:
@@ -777,10 +1039,12 @@ class LlamaCppRuntimeManager:
                 raise RuntimeError("llama_insufficient_vram")
         return {
             "status": "pass",
+            "execution_profile": "generic_gguf_resident",
             "system_ram_available_bytes": memory["available_bytes"],
             "system_ram_required_estimate_bytes": host_required,
             "system_ram_weight_estimate_bytes": host_weight_bytes,
             "system_ram_kv_estimate_bytes": kv_host_bytes,
+            "resident_working_set_estimate_bytes": host_weight_bytes + kv_host_bytes,
             "vram_available_bytes": int(vram.get("available_bytes") or 0),
             "gpu_memory_required_estimate_bytes": estimated_gpu_bytes,
             "gpu_weight_estimate_bytes": gpu_weight_bytes,
@@ -789,10 +1053,29 @@ class LlamaCppRuntimeManager:
             "context_size": context_size,
             "memory_reserve_bytes": reserve,
             "runtime_memory_max_bytes": runtime_budget,
+            "runtime_memory_swap_max_bytes": 0,
             "kv_estimate_confidence": kv_estimate_confidence,
             "estimate_only": True,
             "note": "Estimativa conservadora baseada no tamanho dos shards e metadados GGUF; o consumo real deve ser confirmado após o carregamento. Margem do sistema preservada.",
         }
+
+    @staticmethod
+    def _assert_chat_compatible_gguf(inspection: dict[str, Any], model_path: str | Path) -> None:
+        """Keep image/video diffusion weights out of the conversational llama.cpp runtime."""
+        header = inspection.get("header") if isinstance(inspection, dict) else {}
+        header = header if isinstance(header, dict) else {}
+        architecture = str(header.get("architecture") or "").strip().casefold()
+        model_name = str(header.get("name") or "").strip().casefold()
+        identity = (architecture + " " + model_name).replace("_", " ").replace("-", " ").replace(".", " ")
+        visual_markers = (
+            "chroma", "flux", "stable diffusion", "sdxl", "pixart",
+            "hunyuan video", "wan video", "ltx video",
+        )
+        path_modalities = {part.casefold() for part in Path(model_path).parts}
+        if any(marker in identity for marker in visual_markers) or path_modalities.intersection(
+            {"image", "images", "video", "videos"}
+        ):
+            raise RuntimeError("llama_model_not_chat_compatible")
 
     def preflight(
         self, first_shard_path: str | Path, roots: list[Path], *,
@@ -803,6 +1086,7 @@ class LlamaCppRuntimeManager:
         if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or not 0 <= gpu_layers <= 256:
             raise ValueError("llama_invalid_gpu_layers")
         inspection = gguf_inspector.inspect_gguf_sharded_model(first_shard_path, roots)
+        self._assert_chat_compatible_gguf(inspection, first_shard_path)
         native_context = (inspection.get("header") or {}).get("context_length")
         if isinstance(native_context, int) and native_context > 0 and context_size > native_context:
             raise ValueError("llama_context_exceeds_native_limit")
@@ -812,20 +1096,26 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_vulkan_build_required")
         if gpu_layers and not prerequisites.get("vulkan_ready"):
             raise RuntimeError("llama_vulkan_gpu_unavailable")
+        capacity = self._capacity_preflight(inspection, context_size, gpu_layers, prerequisites)
+        if capacity.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged":
+            capacity["source_patch_version"] = QWEN3NEXT_PATCH_VERSION
+            capacity["source_patch_ready"] = state.get("build_patch_version") == QWEN3NEXT_PATCH_VERSION
+            capacity["requires_rebuild"] = not capacity["source_patch_ready"]
         return {
             "inspection_status": inspection.get("status"),
             "model_name": (inspection.get("header") or {}).get("name") or Path(first_shard_path).name,
             "architecture": (inspection.get("header") or {}).get("architecture", ""),
             "total_size_bytes": int(inspection.get("total_size_bytes") or 0),
             "shard_count": int(inspection.get("shard_count") or 1),
-            "capacity": self._capacity_preflight(inspection, context_size, gpu_layers, prerequisites),
+            "capacity": capacity,
             "build_backend": prerequisites["backend"],
             "prerequisites": prerequisites,
         }
 
     def _write_runtime_unit(
         self, model_path: Path, model_roots: list[Path], context_size: int,
-        gpu_layers: int, memory_max_bytes: int
+        gpu_layers: int, memory_max_bytes: int, *,
+        execution_plan: dict[str, Any] | None = None,
     ) -> None:
         if self._unit_conflict(self.unit_path, UNIT_MARKER):
             raise RuntimeError("llama_service_unit_conflict")
@@ -848,6 +1138,10 @@ class LlamaCppRuntimeManager:
                 continue
         if model_root is None:
             raise RuntimeError("llama_model_path_outside_roots")
+        profile = execution_plan if isinstance(execution_plan, dict) else {}
+        qwen3next_profile = profile.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged"
+        batch_size = int(profile.get("batch_size") or 128) if qwen3next_profile else 512
+        ubatch_size = int(profile.get("ubatch_size") or 32) if qwen3next_profile else 128
         arguments = [
             str(self.server_binary),
             "--model", str(model_path.resolve(strict=True)),
@@ -857,10 +1151,17 @@ class LlamaCppRuntimeManager:
             "--parallel", "1",
             "--threads", str(max(1, min(8, (os.cpu_count() or 2) // 2))),
             "--threads-batch", str(max(1, min(8, (os.cpu_count() or 2) // 2))),
-            "--batch-size", "512",
-            "--ubatch-size", "128",
+            "--batch-size", str(batch_size),
+            "--ubatch-size", str(ubatch_size),
             "--n-gpu-layers", str(gpu_layers),
         ]
+        if qwen3next_profile:
+            arguments.extend([
+                "--load-mode", "mmap",
+                "--lazy-mode", str(profile.get("lazy_mode") or "on"),
+                "--cpu-moe",
+                "--fit", "on",
+            ])
         content = "\n".join([
             UNIT_MARKER,
             "[Unit]",
@@ -889,8 +1190,21 @@ class LlamaCppRuntimeManager:
             "LockPersonality=yes",
             "Nice=5",
             "CPUQuota=" + str(min(500, max(100, (os.cpu_count() or 2) * 40))) + "%",
-            "MemoryHigh=" + self._systemd_memory_value(max(1024 * 1024 * 1024, memory_max_bytes * 85 // 100)),
+            "MemoryHigh=" + self._systemd_memory_value(
+                max(128 * 1024 * 1024, min(
+                    int(profile.get("runtime_memory_high_bytes") or memory_max_bytes * 85 // 100)
+                    if qwen3next_profile else memory_max_bytes * 85 // 100,
+                    memory_max_bytes,
+                ))
+            ),
             "MemoryMax=" + self._systemd_memory_value(memory_max_bytes),
+            *(
+                ["MemorySwapMax=" + (
+                    self._systemd_memory_value(int(profile.get("runtime_memory_swap_max_bytes") or 0))
+                    if int(profile.get("runtime_memory_swap_max_bytes") or 0) >= 128 * 1024 * 1024 else "0"
+                )]
+                if qwen3next_profile else []
+            ),
             "TasksMax=128",
             "LimitNOFILE=65536",
             "UMask=0077",
@@ -938,6 +1252,7 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_runtime_start_in_progress")
 
         inspection = gguf_inspector.inspect_gguf_sharded_model(first_shard_path, roots)
+        self._assert_chat_compatible_gguf(inspection, first_shard_path)
         model_root, selected = gguf_inspector._resolve_inside_roots(Path(first_shard_path), roots)
         first_name = str(inspection.get("first_shard") or selected.name)
         model_path = selected.parent / first_name
@@ -970,6 +1285,9 @@ class LlamaCppRuntimeManager:
         if gpu_layers and build_backend != "vulkan":
             raise RuntimeError("llama_vulkan_build_required")
         preflight = self._capacity_preflight(inspection, context_size, gpu_layers, prerequisites)
+        if preflight.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged":
+            if state.get("build_patch_version") != QWEN3NEXT_PATCH_VERSION:
+                raise RuntimeError("llama_qwen3next_patch_rebuild_required")
         if switching_active_model:
             stopped = self._systemctl("stop", UNIT_NAME, timeout=35.0)
             if stopped.returncode != 0:
@@ -978,7 +1296,10 @@ class LlamaCppRuntimeManager:
                 "built",
                 last_smoke_test={"status": "not_run", "reason": "model_identity_or_configuration_changed"},
             )
-        self._write_runtime_unit(model_path, roots, context_size, gpu_layers, preflight["runtime_memory_max_bytes"])
+        self._write_runtime_unit(
+            model_path, roots, context_size, gpu_layers,
+            preflight["runtime_memory_max_bytes"], execution_plan=preflight,
+        )
         if self._systemctl("daemon-reload").returncode != 0:
             raise RuntimeError("llama_systemd_reload_failed")
         started = self._systemctl("start", UNIT_NAME, timeout=20.0)
@@ -997,6 +1318,7 @@ class LlamaCppRuntimeManager:
             model_shards=inspection.get("shards") or [],
             inventory_fingerprint=stat_fingerprint,
             context_size=context_size, gpu_layers=gpu_layers, capacity_preflight=preflight,
+            execution_profile=str(preflight.get("execution_profile") or "generic_gguf_resident"),
             last_smoke_test={"status": "not_run", "model_relative_path": relative_path},
             autostart=False,
         )

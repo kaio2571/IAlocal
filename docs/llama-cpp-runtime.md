@@ -16,6 +16,61 @@ O runtime fecha o caminho entre o arquivo reconhecido no inventário e o uso rea
 
 Reconhecimento, SHA-256, proveniência, capacidade e inferência são provas distintas. Um hash não autentica fornecedor; um binário compilado não prova que o modelo carregou; um servidor saudável não prova que a inferência gerou resposta.
 
+## Perfil experimental: Qwen3-Coder-Next F16
+
+O perfil é específico da arquitetura `qwen3next` com 48 camadas, 512 especialistas e 10 especialistas ativados. O model card oficial descreve 80B parâmetros totais e aproximadamente 3B parâmetros ativados por passagem, com 36 camadas Gated DeltaNet e 12 camadas de atenção convencional.
+
+O tamanho dos quatro shards F16 (~148,5 GiB) representa armazenamento e espaço virtual mapeado, não uma exigência de manter todos os bytes residentes em RAM. O perfil separa:
+- tamanho total armazenado/mapeado;
+- estimativa do conjunto ativo por passagem;
+- cache de atenção e estado recorrente;
+- memória disponível, margem do sistema e limite de swap;
+- pressão prevista versus disponibilidade observada.
+
+### Patch local do loader para especialistas sob demanda
+
+A auditoria do commit fixado mostrou que `--load-mode mmap` por si só não impede a pré-busca dos pesos. No upstream, `init_mappings(true)` pode usar `MAP_POPULATE` quando não existem intervalos lazy. O modo `--lazy-mode auto` só seleciona tensores que já foram declarados com `TENSOR_READ_LAZY` e que superam 4 GiB; os tensores especialistas do Qwen3-Next não tinham essa marcação no commit fixado.
+
+Por isso, o IAlocal aplica um patch próprio, versionado e restrito a `src/models/qwen3next.cpp`:
+- o roteador `ffn_gate_inp` e os especialistas compartilhados continuam no caminho normal;
+- os pesos roteados `ffn_down_exps`, `ffn_gate_exps`, `ffn_up_exps` (ou seu tensor combinado `ffn_gate_up_exps`) recebem `TENSOR_READ_LAZY`;
+- o patch mantém o commit upstream original e só aceita o bloco de código esperado; diferenças inesperadas interrompem o build;
+- o Agent registra versão e SHA-256 do arquivo-fonte alterado;
+- a inicialização do Qwen é bloqueada até que os binários tenham sido recompilados com essa versão do patch.
+
+O perfil usa:
+- `--load-mode mmap` para mapear os arquivos GGUF;
+- `MemoryHigh` baseado no headroom observado, `MemoryMax` hard separado e `MemorySwapMax` independente;
+- `--lazy-mode on` para aplicar a leitura lazy às matrizes especialistas marcadas pelo patch, independentemente do limite de 4 GiB;
+- `--cpu-moe` para manter os especialistas em buffers CPU;
+- `--fit on` para ajustar parâmetros não fixados aos dispositivos detectados;
+- contexto inicial de 2.048 tokens, batch 128, ubatch 32 e uma sequência concorrente;
+- limite systemd de RAM derivado do headroom observado depois da reserva do sistema e limite de swap separado, limitado ao menor valor entre o swap livre e 2 GiB.
+
+No loader upstream, os intervalos lazy são excluídos da pré-busca ampla e recebem orientação de acesso aleatório; os outros tensores continuam elegíveis para pré-busca. Isso é mais direcionado que simplesmente desligar o mmap ou reduzir a memória estimada: os especialistas não selecionados por um token podem permanecer no armazenamento/page cache e ser buscados quando os respectivos tensores forem acessados.
+
+### Separação entre volume de computação, janela residente e orçamento
+
+Os ~3B parâmetros ativados representam o volume de pesos que participa de uma passagem/token ao longo das 48 camadas. As camadas são processadas sequencialmente; portanto, não se deve multiplicar esse total por dois bytes e tratá-lo como RAM simultânea obrigatória.
+
+O planner agora expõe três grandezas separadas:
+- **Volume ativo por passagem:** ~3B parâmetros × bytes por parâmetro (F16: ~6 GB de pesos visitados ao longo da passagem). É volume de computação/acesso, não RSS.
+- **Janela média ativa por camada:** média de parâmetros ativos por 48 camadas (F16: ~125 MB antes da margem). É uma aproximação média, não o maior layer medido; pode ocultar assimetrias.
+- **Meta de page cache:** orçamento de política limitado, separado da janela por camada. O kernel pode conservar ou recuperar páginas file-backed conforme a pressão e o padrão de acesso.
+
+O working set planejado soma a janela média por camada, KV/estado recorrente, overhead do runtime e a meta de page cache. É uma estimativa de baixa confiança e será calibrada por RSS/PSS, `memory.current`, `memory.stat`, page faults e I/O no host.
+
+Os limites systemd também têm funções diferentes:
+- `MemoryHigh`: limite soft baseado no headroom observado após a reserva do sistema; ao cruzá-lo, o kernel aplica reclaim/throttling.
+- `MemoryMax`: teto hard separado, limitado a 6 GiB e à memória física total menos a reserva sistêmica; permite expansão controlada se o host conseguir recuperar cache/páginas.
+- `MemorySwapMax`: teto independente de até 2 GiB, nunca somado à RAM disponível.
+
+Quando o volume ativo por passagem supera o orçamento de page cache, o plano sinaliza que paging/I/O pode dominar o tempo de geração. Isso não significa que os 6 GB precisam estar residentes ao mesmo tempo, nem garante que o NVMe consiga sustentar a taxa exigida. O desempenho pode degradar por major faults e releitura de páginas; só o ensaio no Zyphon determinará o limite útil.
+
+A primeira execução permanece CPU-MoE, GPU layers zero. Vulkan, cache de especialistas na GPU e ajuste de camadas são etapas posteriores, condicionadas à toolchain AMD real e a medições de VRAM. Nenhuma quantização ou conversão dos pesos F16 está incluída.
+
+**Evidência:** [Qwen3-Coder-Next model card](https://huggingface.co/Qwen/Qwen3-Coder-Next), [Qwen3-Next no commit llama.cpp fixado](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/src/models/qwen3next.cpp), [lazy tensor flags e loader](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/src/llama-model-loader.cpp) e [mmap/prefetch](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/src/llama-mmap.cpp). A alteração do loader é específica do IAlocal; CI valida sua aplicação idempotente e os argumentos gerados, enquanto a eficácia física deve ser medida no Zyphon.
+
 ## Implementação upstream
 
 O código fonte externo é clonado sob demanda, com tag e commit imutáveis:
@@ -84,7 +139,7 @@ O Capability Report não presume recursos sem evidência. Streaming está implem
 6. Enviar uma pergunta curta e verificar resposta, logs e telemetria local.
 7. Somente depois comparar CPU com Vulkan e ajustar camadas/contexto, uma variável por vez.
 
-Não usar o Qwen3-Coder-Next F16 de aproximadamente 148,5 GiB no Zyphon atual (~15 GiB RAM e ~8 GiB VRAM). O pré-flight deve bloqueá-lo antes da inicialização. A aprovação de testes automatizados não substitui esse teste físico.
+O perfil Qwen3-Coder-Next F16 não declara compatibilidade física antecipada com o Zyphon. A validação automatizada prova apenas a seleção das estratégias e os limites configurados; a inicialização e a inferência precisam ser medidas no host. Uma falha de carregamento deve gerar evidência para ajustar o perfil, não remover ou desclassificar a identidade do modelo.
 
 ## Licença
 
