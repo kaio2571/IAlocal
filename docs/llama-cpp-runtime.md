@@ -16,6 +16,33 @@ O runtime fecha o caminho entre o arquivo reconhecido no inventário e o uso rea
 
 Reconhecimento, SHA-256, proveniência, capacidade e inferência são provas distintas. Um hash não autentica fornecedor; um binário compilado não prova que o modelo carregou; um servidor saudável não prova que a inferência gerou resposta.
 
+## Perfil experimental: Qwen3-Coder-Next F16
+
+O perfil é específico da arquitetura `qwen3next` com 48 camadas, 512 especialistas e 10 especialistas ativados. O model card oficial descreve 80B parâmetros totais e aproximadamente 3B parâmetros ativados por passagem, com 36 camadas Gated DeltaNet e 12 camadas de atenção convencional.
+
+O tamanho total dos quatro shards F16 (~148,5 GiB) representa o armazenamento e o espaço virtual mapeado, não uma exigência de manter todos os bytes residentes em RAM. O perfil separa:
+
+- tamanho total armazenado/mapeado;
+- estimativa do conjunto de pesos ativos por passagem;
+- cache de atenção e estado recorrente;
+- memória disponível, margem do sistema e limite de swap;
+- pressão prevista versus disponibilidade observada.
+
+A estratégia inicial usa os controles existentes no commit fixado do llama.cpp:
+
+- `--load-mode mmap`: mapeamento dos shards;
+- `--lazy-mode auto`: carregamento sob demanda dos tensores elegíveis;
+- `--cpu-moe`: especialistas mantidos em buffers CPU;
+- `--fit on`: ajuste dos parâmetros não fixados para os dispositivos detectados;
+- contexto inicial de 2.048 tokens, batch 128, ubatch 32 e uma sequência concorrente;
+- limite systemd de RAM derivado do headroom observado depois da reserva do sistema e limite de swap separado, limitado ao menor valor entre o swap livre e 2 GiB.
+
+A pressão de memória não apaga o modelo do inventário nem é tratada como incompatibilidade estrutural. O pré-flight pode retornar `pressure` e permitir uma tentativa explicitamente solicitada dentro dos limites cgroup. Isso não garante inicialização, estabilidade ou desempenho: o kernel pode precisar recuperar páginas do page cache e relê-las do armazenamento, aumentando drasticamente a latência. O limite de swap não é somado à RAM disponível.
+
+A primeira execução permanece CPU-MoE, GPU layers zero. Vulkan e cache de especialistas na GPU serão uma etapa posterior, condicionada à toolchain AMD efetivamente detectada e a medições de VRAM. Nenhuma quantização ou conversão dos pesos F16 está incluída nesse perfil.
+
+**Evidência:** [Qwen3-Coder-Next model card](https://huggingface.co/Qwen/Qwen3-Coder-Next) e [llama.cpp no commit fixado](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). O perfil é uma hipótese de execução fundamentada nesses contratos; ainda requer ensaio físico no Zyphon com RSS, memory.current, memory.events, PSI, swap, I/O, TTFT, tokens/s, temperatura e energia.
+
 O runtime llama.cpp deste fluxo é exclusivo para modelos conversacionais GGUF. Arquivos de difusão/imagem (incluindo FLUX e Chroma) e modelos de vídeo são recusados antes do pré-flight e da criação da unit systemd. Eles pertencem aos executores de mídia, não ao seletor de Chat. Um GGUF de linguagem, como Qwen3-Coder-Next, continua sujeito ao pré-flight de memória; ser reconhecido no inventário não significa que caiba no hardware nem que esteja pronto para inferência.
 
 ## Implementação upstream
@@ -86,7 +113,7 @@ O Capability Report não presume recursos sem evidência. Streaming está implem
 6. Enviar uma pergunta curta e verificar resposta, logs e telemetria local.
 7. Somente depois comparar CPU com Vulkan e ajustar camadas/contexto, uma variável por vez.
 
-Não usar o Qwen3-Coder-Next F16 de aproximadamente 148,5 GiB no Zyphon atual (~15 GiB RAM e ~8 GiB VRAM). O pré-flight deve bloqueá-lo antes da inicialização. A aprovação de testes automatizados não substitui esse teste físico.
+O perfil Qwen3-Coder-Next F16 não declara compatibilidade física antecipada com o Zyphon. A validação automatizada prova apenas a seleção das estratégias e os limites configurados; a inicialização e a inferência precisam ser medidas no host. Uma falha de carregamento deve gerar evidência para ajustar o perfil, não remover ou desclassificar a identidade do modelo.
 
 ## Licença
 
