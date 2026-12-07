@@ -487,6 +487,7 @@ class LlamaCppRuntimeManager:
             "memory": self._memory_snapshot(),
             "can_build": prerequisites["ready"] and systemd and not build_active and not service_active and not server_healthy and not build_unit_conflict,
             "can_start": binaries_ready and systemd and not build_active and not service_active and not server_healthy and not unit_conflict,
+            "can_switch_model": binaries_ready and systemd and not build_active and managed_available and not unit_conflict,
             "can_stop": service_active and unit_owned,
             "can_smoke_test": managed_available,
             "missing_dependencies": prerequisites["missing"],
@@ -955,13 +956,9 @@ class LlamaCppRuntimeManager:
             )
             if same_model:
                 return self.status()
-            stopped = self._systemctl("stop", UNIT_NAME, timeout=35.0)
-            if stopped.returncode != 0:
-                raise RuntimeError("llama_systemd_stop_failed")
-            self._write_state(
-                "built",
-                last_smoke_test={"status": "not_run", "reason": "model_identity_or_configuration_changed"},
-            )
+            switching_active_model = True
+        else:
+            switching_active_model = False
         header = inspection.get("header") or {}
         native_context = header.get("context_length")
         if isinstance(native_context, int) and native_context > 0 and context_size > native_context:
@@ -972,6 +969,14 @@ class LlamaCppRuntimeManager:
         if gpu_layers and build_backend != "vulkan":
             raise RuntimeError("llama_vulkan_build_required")
         preflight = self._capacity_preflight(inspection, context_size, gpu_layers, prerequisites)
+        if switching_active_model:
+            stopped = self._systemctl("stop", UNIT_NAME, timeout=35.0)
+            if stopped.returncode != 0:
+                raise RuntimeError("llama_systemd_stop_failed")
+            self._write_state(
+                "built",
+                last_smoke_test={"status": "not_run", "reason": "model_identity_or_configuration_changed"},
+            )
         self._write_runtime_unit(model_path, roots, context_size, gpu_layers, preflight["runtime_memory_max_bytes"])
         if self._systemctl("daemon-reload").returncode != 0:
             raise RuntimeError("llama_systemd_reload_failed")

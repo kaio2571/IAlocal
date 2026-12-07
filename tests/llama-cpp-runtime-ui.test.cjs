@@ -24,6 +24,7 @@ assert.match(appJs, /item\.backend==="llama\.cpp"/);
 assert.match(appJs, /llamaModelSelect/);
 assert.match(appJs, /llamaRuntimeFetch\("\/smoke-test"/);
 assert.match(appJs, /selected\.backend==="llama\.cpp"/);
+assert.match(appJs, /status\.can_start\|\|status\.can_switch_model/);
 assert.match(appJs, /não oferece anexos nem modo de raciocínio/);
 assert.match(appCss, /\.llama-runtime-panel/);
 assert.match(agent, /def llama_cpp_chat_models\(/);

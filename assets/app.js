@@ -895,7 +895,7 @@ function renderLlamaRuntimeStatus(status){
   const hasModel=Boolean($("llamaModelSelect")?.value);
   const busy=Boolean(window.ialocalLlamaRuntimeBusy);
   if(build)build.disabled=busy||!status.can_build;
-  if(start)start.disabled=busy||!hasModel||!status.can_start;
+  if(start)start.disabled=busy||!hasModel||!(status.can_start||status.can_switch_model);
   if(stop)stop.disabled=busy||!status.can_stop;
   if(smoke)smoke.disabled=busy||!status.can_smoke_test;
   if(preflight)preflight.disabled=busy||!hasModel;
