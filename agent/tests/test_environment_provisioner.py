@@ -73,7 +73,7 @@ class EnvironmentManifestTests(unittest.TestCase):
             root = Path(temporary)
             manifest = provisioner.load_manifest()
             (root / provisioner.MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
-            (root / "ialocal_agent.py").write_text(f'import dependency_manager\\nVERSION = "{manifest["agent_version"]}"\\n', encoding="utf-8")
+            (root / "ialocal_agent.py").write_text(f'import dependency_manager\nVERSION = "{manifest["agent_version"]}"\n', encoding="utf-8")
             (root / "environment_provisioner.py").write_text("# provisioner\n", encoding="utf-8")
             for filename in manifest["agent_python_modules"]:
                 if filename != "dependency_manager.py":
