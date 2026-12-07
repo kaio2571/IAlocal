@@ -42,6 +42,8 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
             "inventory_fingerprint": self.fingerprint,
             "context_size": 2048,
             "gpu_layers": 0,
+            "moe_cache_mib": 256,
+            "moe_cache_cpu_share": 0.5,
             "last_smoke_test": {
                 "status": "passed",
                 "model_id": "llama.cpp:" + hashlib.sha256(str(self.model_root.resolve()).encode("utf-8")).hexdigest()[:16] + ":" + self.relative_path,
@@ -93,6 +95,8 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
         self.assertEqual(models[0]["name"], self.state["model_id"])
         self.assertEqual(models[0]["backend"], "llama.cpp")
         self.assertTrue(models[0]["inference_validated"])
+        self.assertEqual(models[0]["moe_cache_mib"], 256)
+        self.assertEqual(models[0]["moe_cache_cpu_share"], 0.5)
         self.assertTrue(models[0]["ready"])
 
     def test_chat_hides_model_when_smoke_test_is_missing_or_for_another_file(self):

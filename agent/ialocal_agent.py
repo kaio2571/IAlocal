@@ -942,6 +942,8 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
         "runtime": "llama.cpp",
         "context_size": int(state.get("context_size") or 0),
         "gpu_layers": int(state.get("gpu_layers") or 0),
+        "moe_cache_mib": int(state.get("moe_cache_mib") or 0),
+        "moe_cache_cpu_share": float(state.get("moe_cache_cpu_share") or 0.0),
         "inference_validated": True,
     }]
 
@@ -3529,18 +3531,27 @@ class AgentHandler(BaseHTTPRequestHandler):
                         return
                     context_size = payload.get("context_size", 4096)
                     gpu_layers = payload.get("gpu_layers", 0)
-                    if (isinstance(context_size, bool) or not isinstance(context_size, int)
-                            or isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int)):
+                    moe_cache_mib = payload.get("moe_cache_mib", 0)
+                    moe_cache_cpu_share = payload.get("moe_cache_cpu_share", 0.0)
+                    if (
+                        isinstance(context_size, bool) or not isinstance(context_size, int)
+                        or isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int)
+                        or isinstance(moe_cache_mib, bool) or not isinstance(moe_cache_mib, int)
+                        or isinstance(moe_cache_cpu_share, bool)
+                        or not isinstance(moe_cache_cpu_share, (int, float))
+                    ):
                         self._json(400, {"error": "invalid_runtime_capacity_parameters"})
                         return
                     roots = _other_model_roots()
                     if action == "preflight":
                         self._json(200, manager.preflight(
-                            record["path"], roots, context_size=context_size, gpu_layers=gpu_layers
+                            record["path"], roots, context_size=context_size, gpu_layers=gpu_layers,
+                            moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
                         ))
                     else:
                         self._json(202, manager.start(
-                            record["path"], roots, context_size=context_size, gpu_layers=gpu_layers
+                            record["path"], roots, context_size=context_size, gpu_layers=gpu_layers,
+                            moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
                         ))
                     return
                 if action == "stop":

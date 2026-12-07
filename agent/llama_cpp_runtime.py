@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes.util
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -46,6 +47,9 @@ RUNTIME_MEMORY_HIGH_BYTES = 4 * 1024 * 1024 * 1024
 SMOKE_TEST_DEFAULT_TIMEOUT_SECONDS = 90.0
 QWEN3NEXT_SMOKE_TEST_TIMEOUT_SECONDS = 360.0
 SYSTEM_MEMORY_RESERVE_BYTES = 1536 * 1024 * 1024
+MOE_CACHE_MIN_MIB = 64
+MOE_CACHE_MAX_MIB = 4096
+MOE_CACHE_VRAM_GUARD_BYTES = 256 * 1024 * 1024
 _CHAT_SLOT = threading.BoundedSemaphore(value=1)
 SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
 
@@ -486,6 +490,8 @@ class LlamaCppRuntimeManager:
                 "kv_cache": "backend_default",
                 "batching": "single_parallel_slot",
                 "gpu_offload_layers": state.get("gpu_layers", 0),
+                "moe_gpu_cache_mib": state.get("moe_cache_mib", 0),
+                "moe_cache_cpu_share": state.get("moe_cache_cpu_share", 0.0),
                 "model_loading": "explicit_user_action",
                 "automatic_unload": "not_implemented",
             },
@@ -534,6 +540,8 @@ class LlamaCppRuntimeManager:
             "last_model": state.get("model_relative_path", ""),
             "last_context_size": state.get("context_size"),
             "last_gpu_layers": state.get("gpu_layers"),
+            "last_moe_cache_mib": state.get("moe_cache_mib", 0),
+            "last_moe_cache_cpu_share": state.get("moe_cache_cpu_share", 0.0),
             "last_smoke_test": last_smoke_test,
             "capacity_preflight": state.get("capacity_preflight", {}),
             "execution_profile": state.get("execution_profile", ""),
@@ -846,9 +854,37 @@ class LlamaCppRuntimeManager:
             self._write_state("failed", error=str(exc)[:220], binaries_ready=False)
             return 1
 
+    @staticmethod
+    def _validate_moe_cache_options(
+        moe_cache_mib: int, moe_cache_cpu_share: float, gpu_layers: int,
+    ) -> tuple[int, float]:
+        """Validate opt-in MoE cache settings before preflight or service mutation."""
+        if (
+            isinstance(moe_cache_mib, bool)
+            or not isinstance(moe_cache_mib, int)
+            or not 0 <= moe_cache_mib <= MOE_CACHE_MAX_MIB
+        ):
+            raise ValueError("llama_invalid_moe_cache_mib")
+        if moe_cache_mib and moe_cache_mib < MOE_CACHE_MIN_MIB:
+            raise ValueError("llama_moe_cache_mib_below_minimum")
+        if (
+            isinstance(moe_cache_cpu_share, bool)
+            or not isinstance(moe_cache_cpu_share, (int, float))
+            or not math.isfinite(float(moe_cache_cpu_share))
+            or not 0.0 <= float(moe_cache_cpu_share) <= 1.0
+        ):
+            raise ValueError("llama_invalid_moe_cache_cpu_share")
+        cpu_share = float(moe_cache_cpu_share)
+        if not moe_cache_mib and cpu_share != 0.0:
+            raise ValueError("llama_moe_cache_share_requires_cache")
+        if moe_cache_mib and gpu_layers <= 0:
+            raise ValueError("llama_moe_cache_requires_gpu_layers")
+        return moe_cache_mib, cpu_share
+
     def _qwen3next_capacity_plan(
         self, inspection: dict[str, Any], context_size: int, gpu_layers: int,
         prerequisites: dict[str, Any], memory: dict[str, int], vram: dict[str, Any],
+        moe_cache_mib: int = 0, moe_cache_cpu_share: float = 0.0,
     ) -> dict[str, Any]:
         """Plan Qwen3-Next sparse MoE paging; active-per-pass is not resident RAM."""
         header = inspection.get("header") if isinstance(inspection.get("header"), dict) else {}
@@ -929,17 +965,23 @@ class LlamaCppRuntimeManager:
         if runtime_memory_max < 1536 * 1024 * 1024 or runtime_memory_high <= 0:
             raise RuntimeError("llama_memory_budget_below_safe_minimum")
 
+        estimated_gpu_weight_bytes = 0
+        moe_cache_gpu_bytes = moe_cache_mib * 1024 * 1024
+        moe_cache_vram_guard_bytes = MOE_CACHE_VRAM_GUARD_BYTES if moe_cache_mib else 0
         estimated_gpu_bytes = 0
         if gpu_layers:
             if not prerequisites.get("vulkan_ready"):
                 raise RuntimeError("llama_vulkan_gpu_unavailable")
             if not vram.get("available"):
                 raise RuntimeError("llama_gpu_free_memory_unavailable")
-            # MoE experts stay on CPU. This is a coarse bound for non-MoE tensors;
-            # layer-wise Vulkan offload needs a later measured profile.
-            estimated_gpu_bytes = int(
+            # MoE experts stay in CPU memory. This estimate covers non-MoE
+            # tensors; cache storage and a separate fragmentation guard are added.
+            estimated_gpu_weight_bytes = int(
                 active_weights_per_layer_estimate * gpu_layers * 1.35
             ) + 768 * 1024 * 1024
+            estimated_gpu_bytes = (
+                estimated_gpu_weight_bytes + moe_cache_gpu_bytes + moe_cache_vram_guard_bytes
+            )
             if estimated_gpu_bytes > int(vram.get("available_bytes") or 0):
                 raise RuntimeError("llama_insufficient_vram")
 
@@ -970,8 +1012,14 @@ class LlamaCppRuntimeManager:
             "storage_paging_expected": active_weights_per_pass_estimate > page_cache_budget_target,
             "vram_available_bytes": int(vram.get("available_bytes") or 0),
             "gpu_memory_required_estimate_bytes": estimated_gpu_bytes,
-            "gpu_weight_estimate_bytes": estimated_gpu_bytes,
+            "gpu_weight_estimate_bytes": estimated_gpu_weight_bytes,
             "gpu_kv_estimate_bytes": 0,
+            "moe_cache_enabled": moe_cache_mib > 0,
+            "moe_cache_mib": moe_cache_mib,
+            "moe_cache_cpu_share": moe_cache_cpu_share,
+            "moe_cache_gpu_bytes": moe_cache_gpu_bytes,
+            "moe_cache_vram_guard_bytes": moe_cache_vram_guard_bytes,
+            "moe_gpu_cache_mib": moe_cache_mib,
             "gpu_layers": gpu_layers,
             "context_size": context_size,
             "attention_layers_estimate": full_attention_layers,
@@ -984,7 +1032,6 @@ class LlamaCppRuntimeManager:
             "lazy_mode": "on",
             "source_patch_version": QWEN3NEXT_PATCH_VERSION,
             "moe_placement": "cpu",
-            "moe_gpu_cache_mib": 0,
             "batch_size": 128,
             "ubatch_size": 32,
             "kv_estimate_confidence": "architecture_profile",
@@ -1002,8 +1049,12 @@ class LlamaCppRuntimeManager:
         }
 
     def _capacity_preflight(
-        self, inspection: dict[str, Any], context_size: int, gpu_layers: int, prerequisites: dict[str, Any]
+        self, inspection: dict[str, Any], context_size: int, gpu_layers: int, prerequisites: dict[str, Any],
+        *, moe_cache_mib: int = 0, moe_cache_cpu_share: float = 0.0,
     ) -> dict[str, Any]:
+        moe_cache_mib, moe_cache_cpu_share = self._validate_moe_cache_options(
+            moe_cache_mib, moe_cache_cpu_share, gpu_layers
+        )
         memory = self._memory_snapshot()
         total_bytes = int(inspection.get("total_size_bytes") or 0)
         header = inspection.get("header") if isinstance(inspection.get("header"), dict) else {}
@@ -1017,14 +1068,18 @@ class LlamaCppRuntimeManager:
 
         vram = self._vram_snapshot()
         architecture = str(header.get("architecture") or "").strip().casefold()
-        if (
+        qwen3next_moe = (
             architecture == "qwen3next"
             and int(header.get("expert_count") or 0) == 512
             and int(header.get("expert_used_count") or 0) == 10
             and block_count == 48
-        ):
+        )
+        if moe_cache_mib and not qwen3next_moe:
+            raise RuntimeError("llama_moe_cache_model_unsupported")
+        if qwen3next_moe:
             return self._qwen3next_capacity_plan(
-                inspection, context_size, gpu_layers, prerequisites, memory, vram
+                inspection, context_size, gpu_layers, prerequisites, memory, vram,
+                moe_cache_mib, moe_cache_cpu_share,
             )
 
         reserve = max(SYSTEM_MEMORY_RESERVE_BYTES, int(total_bytes * 0.12), context_size * 262144)
@@ -1062,6 +1117,10 @@ class LlamaCppRuntimeManager:
         return {
             "status": "pass",
             "execution_profile": "generic_gguf_resident",
+            "moe_cache_enabled": False,
+            "moe_cache_mib": 0,
+            "moe_cache_cpu_share": 0.0,
+            "moe_gpu_cache_mib": 0,
             "system_ram_available_bytes": memory["available_bytes"],
             "system_ram_required_estimate_bytes": host_required,
             "system_ram_weight_estimate_bytes": host_weight_bytes,
@@ -1101,12 +1160,16 @@ class LlamaCppRuntimeManager:
 
     def preflight(
         self, first_shard_path: str | Path, roots: list[Path], *,
-        context_size: int = 4096, gpu_layers: int = 0
+        context_size: int = 4096, gpu_layers: int = 0,
+        moe_cache_mib: int = 0, moe_cache_cpu_share: float = 0.0,
     ) -> dict[str, Any]:
         if isinstance(context_size, bool) or not isinstance(context_size, int) or not 512 <= context_size <= 8192:
             raise ValueError("llama_invalid_context_size")
         if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or not 0 <= gpu_layers <= 256:
             raise ValueError("llama_invalid_gpu_layers")
+        moe_cache_mib, moe_cache_cpu_share = self._validate_moe_cache_options(
+            moe_cache_mib, moe_cache_cpu_share, gpu_layers
+        )
         inspection = gguf_inspector.inspect_gguf_sharded_model(first_shard_path, roots)
         self._assert_chat_compatible_gguf(inspection, first_shard_path)
         native_context = (inspection.get("header") or {}).get("context_length")
@@ -1118,7 +1181,10 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_vulkan_build_required")
         if gpu_layers and not prerequisites.get("vulkan_ready"):
             raise RuntimeError("llama_vulkan_gpu_unavailable")
-        capacity = self._capacity_preflight(inspection, context_size, gpu_layers, prerequisites)
+        capacity = self._capacity_preflight(
+            inspection, context_size, gpu_layers, prerequisites,
+            moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
+        )
         if capacity.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged":
             capacity["source_patch_version"] = QWEN3NEXT_PATCH_VERSION
             capacity["source_patch_ready"] = state.get("build_patch_version") == QWEN3NEXT_PATCH_VERSION
@@ -1162,6 +1228,13 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_model_path_outside_roots")
         profile = execution_plan if isinstance(execution_plan, dict) else {}
         qwen3next_profile = profile.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged"
+        moe_cache_mib, moe_cache_cpu_share = self._validate_moe_cache_options(
+            profile.get("moe_cache_mib", 0),
+            profile.get("moe_cache_cpu_share", 0.0),
+            gpu_layers,
+        )
+        if moe_cache_mib and not qwen3next_profile:
+            raise RuntimeError("llama_moe_cache_model_unsupported")
         batch_size = int(profile.get("batch_size") or 128) if qwen3next_profile else 512
         ubatch_size = int(profile.get("ubatch_size") or 32) if qwen3next_profile else 128
         arguments = [
@@ -1184,6 +1257,11 @@ class LlamaCppRuntimeManager:
                 "--cpu-moe",
                 "--fit", "on",
             ])
+            if moe_cache_mib:
+                arguments.extend([
+                    "--moe-cache-mib", str(moe_cache_mib),
+                    "--moe-cache-cpu-share", str(moe_cache_cpu_share),
+                ])
         content = "\n".join([
             UNIT_MARKER,
             "[Unit]",
@@ -1248,11 +1326,16 @@ class LlamaCppRuntimeManager:
         *,
         context_size: int = 4096,
         gpu_layers: int = 0,
+        moe_cache_mib: int = 0,
+        moe_cache_cpu_share: float = 0.0,
     ) -> dict[str, Any]:
         if isinstance(context_size, bool) or not isinstance(context_size, int) or not 512 <= context_size <= 8192:
             raise ValueError("llama_invalid_context_size")
         if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or not 0 <= gpu_layers <= 256:
             raise ValueError("llama_invalid_gpu_layers")
+        moe_cache_mib, moe_cache_cpu_share = self._validate_moe_cache_options(
+            moe_cache_mib, moe_cache_cpu_share, gpu_layers
+        )
         if not self.server_binary.is_file() or not os.access(self.server_binary, os.X_OK):
             raise RuntimeError("llama_not_built")
         if not self.cli_binary.is_file() or not os.access(self.cli_binary, os.X_OK):
@@ -1289,6 +1372,8 @@ class LlamaCppRuntimeManager:
                 and current.get("model_relative_path") == relative_path
                 and current.get("context_size") == context_size
                 and current.get("gpu_layers") == gpu_layers
+                and int(current.get("moe_cache_mib") or 0) == moe_cache_mib
+                and float(current.get("moe_cache_cpu_share") or 0.0) == moe_cache_cpu_share
                 and current.get("inventory_fingerprint") == requested_fingerprint
                 and current.get("model_shards") == (inspection.get("shards") or [])
             )
@@ -1306,7 +1391,10 @@ class LlamaCppRuntimeManager:
         build_backend = state.get("build_backend", prerequisites["backend"])
         if gpu_layers and build_backend != "vulkan":
             raise RuntimeError("llama_vulkan_build_required")
-        preflight = self._capacity_preflight(inspection, context_size, gpu_layers, prerequisites)
+        preflight = self._capacity_preflight(
+            inspection, context_size, gpu_layers, prerequisites,
+            moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
+        )
         if preflight.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged":
             if state.get("build_patch_version") != QWEN3NEXT_PATCH_VERSION:
                 raise RuntimeError("llama_qwen3next_patch_rebuild_required")
@@ -1339,7 +1427,9 @@ class LlamaCppRuntimeManager:
             model_total_size_bytes=int(inspection.get("total_size_bytes") or 0),
             model_shards=inspection.get("shards") or [],
             inventory_fingerprint=stat_fingerprint,
-            context_size=context_size, gpu_layers=gpu_layers, capacity_preflight=preflight,
+            context_size=context_size, gpu_layers=gpu_layers,
+            moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
+            capacity_preflight=preflight,
             execution_profile=str(preflight.get("execution_profile") or "generic_gguf_resident"),
             last_smoke_test={"status": "not_run", "model_relative_path": relative_path},
             autostart=False,

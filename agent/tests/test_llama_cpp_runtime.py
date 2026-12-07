@@ -310,6 +310,148 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("MemoryHigh=4096M", unit)
         self.assertIn("MemoryMax=5120M", unit)
         self.assertIn("MemorySwapMax=1024M", unit)
+        self.assertNotIn('"--moe-cache-mib"', unit)
+        self.assertNotIn('"--moe-cache-cpu-share"', unit)
+
+    def test_moe_cache_options_are_opt_in_bounded_and_require_gpu_layers(self):
+        self.assertEqual(
+            self.manager._validate_moe_cache_options(0, 0.0, 0),
+            (0, 0.0),
+        )
+        self.assertEqual(
+            self.manager._validate_moe_cache_options(256, 0.5, 4),
+            (256, 0.5),
+        )
+        for value in (True, -1, 4097, 1.5):
+            with self.subTest(moe_cache_mib=value):
+                with self.assertRaises(ValueError):
+                    self.manager._validate_moe_cache_options(value, 0.0, 4)
+        for value in (True, float("nan"), float("inf"), -0.1, 1.1, "0.5"):
+            with self.subTest(moe_cache_cpu_share=value):
+                with self.assertRaisesRegex(ValueError, "llama_invalid_moe_cache_cpu_share"):
+                    self.manager._validate_moe_cache_options(256, value, 4)
+        with self.assertRaisesRegex(ValueError, "llama_moe_cache_requires_gpu_layers"):
+            self.manager._validate_moe_cache_options(256, 0.0, 0)
+        with self.assertRaisesRegex(ValueError, "llama_moe_cache_share_requires_cache"):
+            self.manager._validate_moe_cache_options(0, 0.5, 4)
+        with self.assertRaisesRegex(ValueError, "llama_moe_cache_mib_below_minimum"):
+            self.manager._validate_moe_cache_options(32, 0.0, 4)
+
+    def test_qwen3next_preflight_accounts_for_moe_cache_and_vram_guard(self):
+        gib = 1024 ** 3
+        inspection = {
+            "total_size_bytes": int(148.51 * gib),
+            "header": {
+                "architecture": "qwen3next",
+                "name": "Qwen3-Coder-Next-F16",
+                "parameter_count": 80_000_000_000,
+                "file_type_label": "MOSTLY_F16",
+                "block_count": 48,
+                "expert_count": 512,
+                "expert_used_count": 10,
+                "attention_head_count_kv": 2,
+            },
+        }
+        with mock.patch.object(self.manager, "_memory_snapshot", return_value={
+            "available_bytes": 8 * gib,
+            "total_bytes": 15 * gib,
+            "swap_available_bytes": 4 * gib,
+            "swap_total_bytes": 4 * gib,
+        }), mock.patch.object(self.manager, "_vram_snapshot", return_value={
+            "available": True, "available_bytes": 6 * gib,
+        }):
+            result = self.manager._capacity_preflight(
+                inspection, 2048, 4, {"vulkan_ready": True},
+                moe_cache_mib=256, moe_cache_cpu_share=0.5,
+            )
+        self.assertTrue(result["moe_cache_enabled"])
+        self.assertEqual(result["moe_cache_mib"], 256)
+        self.assertEqual(result["moe_cache_cpu_share"], 0.5)
+        self.assertEqual(result["moe_cache_gpu_bytes"], 256 * 1024 ** 2)
+        self.assertEqual(
+            result["moe_cache_vram_guard_bytes"],
+            runtime.MOE_CACHE_VRAM_GUARD_BYTES,
+        )
+        self.assertEqual(
+            result["gpu_memory_required_estimate_bytes"],
+            result["gpu_weight_estimate_bytes"]
+            + result["moe_cache_gpu_bytes"]
+            + result["moe_cache_vram_guard_bytes"],
+        )
+
+    def test_qwen3next_preflight_rejects_moe_cache_when_vram_is_insufficient(self):
+        gib = 1024 ** 3
+        inspection = {
+            "total_size_bytes": int(148.51 * gib),
+            "header": {
+                "architecture": "qwen3next",
+                "parameter_count": 80_000_000_000,
+                "file_type_label": "MOSTLY_F16",
+                "block_count": 48,
+                "expert_count": 512,
+                "expert_used_count": 10,
+                "attention_head_count_kv": 2,
+            },
+        }
+        with mock.patch.object(self.manager, "_memory_snapshot", return_value={
+            "available_bytes": 8 * gib,
+            "total_bytes": 15 * gib,
+            "swap_available_bytes": 4 * gib,
+            "swap_total_bytes": 4 * gib,
+        }), mock.patch.object(self.manager, "_vram_snapshot", return_value={
+            "available": True, "available_bytes": 512 * 1024 ** 2,
+        }):
+            with self.assertRaisesRegex(RuntimeError, "llama_insufficient_vram"):
+                self.manager._capacity_preflight(
+                    inspection, 2048, 4, {"vulkan_ready": True},
+                    moe_cache_mib=256, moe_cache_cpu_share=0.5,
+                )
+
+    def test_moe_cache_is_rejected_for_models_outside_qwen3next_profile(self):
+        inspection = {
+            "total_size_bytes": 400 * 1024 ** 2,
+            "header": {"architecture": "llama", "block_count": 24},
+        }
+        with mock.patch.object(self.manager, "_memory_snapshot", return_value={
+            "available_bytes": 8 * 1024 ** 3,
+            "total_bytes": 16 * 1024 ** 3,
+        }), mock.patch.object(self.manager, "_vram_snapshot", return_value={
+            "available": True, "available_bytes": 6 * 1024 ** 3,
+        }):
+            with self.assertRaisesRegex(RuntimeError, "llama_moe_cache_model_unsupported"):
+                self.manager._capacity_preflight(
+                    inspection, 2048, 4, {"vulkan_ready": True},
+                    moe_cache_mib=256, moe_cache_cpu_share=0.5,
+                )
+
+    def test_qwen3next_runtime_unit_adds_cache_flags_only_when_enabled(self):
+        ai_root = self.home / "AI Workspace"
+        ai_root.mkdir()
+        manager = runtime.LlamaCppRuntimeManager(
+            ai_root=ai_root,
+            environ={**self.environ, "IALOCAL_AI_ROOT": str(ai_root)},
+        )
+        roots = [ai_root / "Models"]
+        roots[0].mkdir()
+        model = roots[0] / "Qwen3-Coder-Next-00001-of-00004.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        plan = {
+            "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+            "batch_size": 128,
+            "ubatch_size": 32,
+            "lazy_mode": "on",
+            "moe_cache_mib": 256,
+            "moe_cache_cpu_share": 0.5,
+            "runtime_memory_high_bytes": 4 * 1024 ** 3,
+            "runtime_memory_swap_max_bytes": 1024 * 1024 ** 3,
+        }
+        manager._write_runtime_unit(
+            model, roots, 2048, 4, 5 * 1024 ** 3, execution_plan=plan
+        )
+        unit = manager.unit_path.read_text(encoding="utf-8")
+        self.assertIn('"--moe-cache-mib" "256"', unit)
+        self.assertIn('"--moe-cache-cpu-share" "0.5"', unit)
+        self.assertIn('"--n-gpu-layers" "4"', unit)
 
     def test_model_capacity_preflight_blocks_qwen_sized_weights(self):
         manager = self.manager

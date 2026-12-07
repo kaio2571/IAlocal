@@ -839,7 +839,13 @@ function llamaRuntimeErrorLabel(code){
     llama_smoke_test_timeout:"O teste de inferência excedeu o tempo limite",
     llama_smoke_test_connection_failed:"Não foi possível conectar ao servidor de inferência",
     llama_smoke_test_response_invalid:"O servidor retornou uma resposta inválida",
-    llama_smoke_test_empty_response:"O servidor não gerou conteúdo"
+    llama_smoke_test_empty_response:"O servidor não gerou conteúdo",
+    llama_invalid_moe_cache_mib:"O tamanho do cache MoE deve ser 0 ou entre 64 e 4096 MiB",
+    llama_moe_cache_mib_below_minimum:"O cache MoE mínimo é de 64 MiB",
+    llama_invalid_moe_cache_cpu_share:"A proporção de faltas calculadas pela CPU deve estar entre 0 e 1",
+    llama_moe_cache_share_requires_cache:"A proporção de CPU só pode ser definida com o cache MoE habilitado",
+    llama_moe_cache_requires_gpu_layers:"O cache MoE exige pelo menos uma camada na GPU",
+    llama_moe_cache_model_unsupported:"O cache experimental desta etapa só aceita Qwen3-Coder-Next/Qwen3Next com 512 especialistas",
   };
   const value=String(code||"runtime_error");
   if(value.startsWith("llama_smoke_test_http_"))return "Servidor de inferência respondeu HTTP "+value.slice("llama_smoke_test_http_".length);
@@ -935,7 +941,9 @@ async function runLlamaRuntimeAction(action){
   const modelSelect=$("llamaModelSelect");
   const body={model_path:modelSelect?.value||"",
     context_size:Number($("llamaContextSize")?.value||2048),
-    gpu_layers:Number($("llamaGpuLayers")?.value||0)};
+    gpu_layers:Number($("llamaGpuLayers")?.value||0),
+    moe_cache_mib:Number($("llamaMoeCacheMiB")?.value||0),
+    moe_cache_cpu_share:Number($("llamaMoeCacheCpuShare")?.value||0)};
   const setBusy=value=>{
     window.ialocalLlamaRuntimeBusy=Boolean(value);
     document.querySelectorAll("[data-llama-runtime-action]").forEach(button=>button.disabled=Boolean(value));
@@ -955,6 +963,9 @@ async function runLlamaRuntimeAction(action){
       const qwenProfile=capacity.execution_profile==="qwen3next_mmap_cpu_moe_demand_paged";
       const planLines=qwenProfile?[
         "Perfil: Qwen3-Next · mmap + especialistas CPU demand-paged",
+        "Cache MoE GPU: "+(capacity.moe_cache_enabled?String(capacity.moe_cache_mib)+" MiB":"desativado"),
+        "Faltas do cache calculadas pela CPU: "+(Number(capacity.moe_cache_cpu_share||0)*100).toFixed(0)+"%",
+        "Margem adicional de VRAM do cache: "+bytes(capacity.moe_cache_vram_guard_bytes||0),
         "Leitura dos especialistas: lazy-mode on · páginas dos especialistas não são pré-carregadas integralmente",
         "Patch do loader: "+String(capacity.source_patch_version||"não informado")+" · "+(capacity.source_patch_ready?"compilado":"recompilação necessária"),
         "Shards no armazenamento/mapeamento virtual: "+bytes(capacity.model_storage_bytes),

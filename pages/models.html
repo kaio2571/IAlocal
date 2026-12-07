@@ -26,7 +26,10 @@
     <label class="llama-runtime-field">Modelo GGUF<select id="llamaModelSelect"><option value="">Examinando inventário…</option></select></label>
     <label class="llama-runtime-field">Contexto (tokens)<input id="llamaContextSize" type="number" min="512" max="8192" step="256" value="2048"></label>
     <label class="llama-runtime-field">Camadas GPU<input id="llamaGpuLayers" type="number" min="0" max="256" step="1" value="0"></label>
+    <label class="llama-runtime-field">Cache MoE GPU (MiB)<input id="llamaMoeCacheMiB" type="number" min="0" max="4096" step="64" value="0"></label>
+    <label class="llama-runtime-field">Faltas do cache na CPU<input id="llamaMoeCacheCpuShare" type="number" min="0" max="1" step="0.05" value="0"></label>
   </div>
+  <p class="note">Cache MoE desligado por padrão. Para o ensaio Qwen3-Next, exige build Vulkan, VRAM mensurável e pelo menos uma camada GPU. Ponto de partida experimental: 4 camadas GPU · 256 MiB · 0,50 CPU share; confirme o pré-flight antes de carregar.</p>
   <div class="llama-runtime-actions">
     <button id="llamaRuntimeBuildButton" class="uninstall-button" type="button" data-llama-runtime-action>Preparar llama.cpp</button>
     <button id="llamaRuntimePreflightButton" class="uninstall-button" type="button" data-llama-runtime-action>Verificar capacidade</button>
@@ -40,5 +43,5 @@
 </div>
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=llama-cpp-runtime-0.1.0" defer></script>
+<script src="../assets/app.js?v=llama-cpp-runtime-0.2.0" defer></script>
 </body></html>
