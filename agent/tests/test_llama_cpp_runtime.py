@@ -217,8 +217,12 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         )
         unit = manager.unit_path.read_text(encoding="utf-8")
         for option in (
-            "--load-mode mmap", "--lazy-mode auto", "--cpu-moe", "--fit on",
-            "--batch-size 128", "--ubatch-size 32",
+            '"--load-mode" "mmap"',
+            '"--lazy-mode" "auto"',
+            '"--cpu-moe"',
+            '"--fit" "on"',
+            '"--batch-size" "128"',
+            '"--ubatch-size" "32"',
         ):
             self.assertIn(option, unit)
         self.assertIn("MemoryHigh=4096M", unit)
