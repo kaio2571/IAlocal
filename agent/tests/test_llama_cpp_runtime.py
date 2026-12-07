@@ -29,6 +29,57 @@ class LlamaCppRuntimeTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_write_state_clears_failure_details_when_a_new_build_attempt_starts(self):
+        self.manager._write_state(
+            "failed",
+            error="llama_build_start_failed",
+            diagnostic="old systemd bad unit setting",
+        )
+        self.manager._write_state("queued", message="Retry queued")
+        state = self.manager._read_state()
+        self.assertEqual(state["status"], "queued")
+        self.assertNotIn("error", state)
+        self.assertNotIn("diagnostic", state)
+
+    def test_new_failure_without_diagnostic_does_not_reuse_old_diagnostic(self):
+        self.manager._write_state(
+            "failed",
+            error="old_failure",
+            diagnostic="stale diagnostic",
+        )
+        self.manager._write_state("failed", error="new_failure")
+        state = self.manager._read_state()
+        self.assertEqual(state["error"], "new_failure")
+        self.assertNotIn("diagnostic", state)
+
+    def test_status_hides_old_failure_when_systemd_reports_build_active(self):
+        self.manager._write_state(
+            "queued",
+            error="llama_build_start_failed",
+            diagnostic="old systemd bad unit setting",
+        )
+        self.manager.build_prerequisites = lambda: {
+            "ready": True, "backend": "cpu", "vulkan_devices": [],
+            "checks": [], "missing": [], "generator": "Ninja",
+        }
+        self.manager._systemd_available = lambda: True
+        self.manager._unit_owned = lambda *_args: False
+        self.manager._unit_conflict = lambda *_args: False
+        self.manager._systemd_state = lambda name: (
+            "active" if name == runtime.BUILD_UNIT_NAME else "inactive"
+        )
+        self.manager._server_health = lambda: False
+        self.manager._memory_snapshot = lambda: {
+            "available_bytes": 2 * 1024 ** 3, "total_bytes": 8 * 1024 ** 3,
+        }
+
+        result = self.manager.status()
+        self.assertTrue(result["build_active"])
+        self.assertEqual(result["state"], "building")
+        self.assertEqual(result["build_error"], "")
+        self.assertEqual(result["build_diagnostic"], "")
+        self.assertEqual(result["reason"], "")
+
     def test_systemd_quote_escapes_paths_and_rejects_controls(self):
         value = 'path with space/"value"%/model'
         quoted = runtime._systemd_quote(value)
