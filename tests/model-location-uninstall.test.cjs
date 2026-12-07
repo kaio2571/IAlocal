@@ -9,6 +9,8 @@ const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const ggufInspector = fs.readFileSync(path.join(root, "agent", "gguf_inspector.py"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const installer = fs.readFileSync(path.join(root, "agent", "install.sh"), "utf8");
+const manifest = JSON.parse(fs.readFileSync(path.join(root, "agent", "environment-manifest.json"), "utf8"));
 
 const start = app.indexOf("function groupInventoryModels(models){");
 const end = app.indexOf("\nfunction renderModels(data){", start);
@@ -52,7 +54,12 @@ assert.match(app, /Payloads dos tensores: não lidos · Pesos carregados: não �
 assert.match(agent, /Path\("\/mnt\/AILocal\/AI\/Models"\)/, "canonical IAlocal model store must be scanned");
 assert.match(agent, /max_model_files_per_root = 2500/, "model-file scan budget must be independent for each root");
 assert.match(agent, /path\.suffix\.lower\(\) not in MODEL_EXTENSIONS/, "non-model files must not consume model scan budget");
-assert.match(agent, /VERSION = "0\.31\.0"/, "Agent version must include the llama.cpp runtime integration");
+const agentVersion = agent.match(/^VERSION = "([^"]+)"$/m)?.[1];
+const installerVersion = installer.match(/^EXPECTED_AGENT_VERSION="([^"]+)"$/m)?.[1];
+assert.ok(agentVersion, "Agent version must be declared");
+assert.equal(installerVersion, agentVersion, "Installer expected version must match the Agent package version");
+assert.equal(manifest.agent_version, agentVersion, "Environment manifest version must match the Agent package version");
+assert.match(agent, /import llama_cpp_runtime/, "Agent must include the llama.cpp runtime integration");
 const modelsPage = fs.readFileSync(path.join(root, "pages", "models.html"), "utf8");
 assert.match(modelsPage, /id="modelsRefreshButton"/, "Models page must expose a manual inventory refresh");
 assert.match(app, /page==="models"\?"modelsRefreshButton":"scanButton"/, "manual Models refresh must reuse the shared inventory scan");
