@@ -63,6 +63,7 @@ class GGUFIntegrityTests(unittest.TestCase):
         third = self.manager.start(self.model, [self.root])
         third_done = self._wait(third["job_id"])
         self.assertEqual(third_done["result"]["integrity_status"], "different_from_previous_baseline")
+        self.assertTrue(self.manager.manifest_dir.is_relative_to(self.ai_root / "Models" / "Integrity"))
         manifest = next(self.manager.manifest_dir.glob("*.json"))
         record = gguf_integrity._read_json(manifest)
         self.assertEqual(record["baseline"]["aggregate_sha256"], completed["result"]["aggregate_sha256"])
