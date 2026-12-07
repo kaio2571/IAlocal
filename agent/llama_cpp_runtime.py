@@ -39,6 +39,8 @@ BUILD_MEMORY_HIGH = "3G"
 BUILD_MEMORY_MAX = "4G"
 RUNTIME_MEMORY_HIGH = "4G"
 RUNTIME_MEMORY_MAX = "6G"
+RUNTIME_MEMORY_MAX_BYTES = 6 * 1024 * 1024 * 1024
+RUNTIME_MEMORY_HIGH_BYTES = 4 * 1024 * 1024 * 1024
 SYSTEM_MEMORY_RESERVE_BYTES = 1536 * 1024 * 1024
 _CHAT_SLOT = threading.BoundedSemaphore(value=1)
 SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
@@ -281,13 +283,17 @@ class LlamaCppRuntimeManager:
 
     @staticmethod
     def _memory_snapshot() -> dict[str, int]:
-        available = total = 0
+        available = total = swap_available = swap_total = 0
         try:
             for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
                 if line.startswith("MemAvailable:"):
                     available = int(line.split()[1]) * 1024
                 elif line.startswith("MemTotal:"):
                     total = int(line.split()[1]) * 1024
+                elif line.startswith("SwapFree:"):
+                    swap_available = int(line.split()[1]) * 1024
+                elif line.startswith("SwapTotal:"):
+                    swap_total = int(line.split()[1]) * 1024
         except (OSError, ValueError, IndexError):
             try:
                 page = os.sysconf("SC_PAGE_SIZE")
@@ -295,7 +301,12 @@ class LlamaCppRuntimeManager:
                 total = int(os.sysconf("SC_PHYS_PAGES")) * int(page)
             except (ValueError, OSError, AttributeError):
                 pass
-        return {"available_bytes": available, "total_bytes": total}
+        return {
+            "available_bytes": available,
+            "total_bytes": total,
+            "swap_available_bytes": swap_available,
+            "swap_total_bytes": swap_total,
+        }
 
     @staticmethod
     def _vram_snapshot() -> dict[str, Any]:
@@ -729,12 +740,124 @@ class LlamaCppRuntimeManager:
             self._write_state("failed", error=str(exc)[:220], binaries_ready=False)
             return 1
 
+    def _qwen3next_capacity_plan(
+        self, inspection: dict[str, Any], context_size: int, gpu_layers: int,
+        prerequisites: dict[str, Any], memory: dict[str, int], vram: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Plan Qwen3-Next sparse MoE execution without treating mapped file size as RSS."""
+        header = inspection.get("header") if isinstance(inspection.get("header"), dict) else {}
+        total_bytes = int(inspection.get("total_size_bytes") or 0)
+        total_parameters = int(header.get("parameter_count") or 80_000_000_000)
+        active_parameters = 3_000_000_000  # Qwen model card: 80B total, 3B activated.
+        if total_bytes <= 0 or total_parameters <= 0:
+            raise RuntimeError("llama_memory_capacity_unavailable")
+
+        file_type_label = str(header.get("file_type_label") or "")
+        if file_type_label == "MOSTLY_F16":
+            bytes_per_parameter = 2.0
+            weight_precision = "F16"
+        elif file_type_label == "MOSTLY_F32":
+            bytes_per_parameter = 4.0
+            weight_precision = "F32"
+        else:
+            # Actual shard bytes include tensor alignment and mixed tensor types.
+            bytes_per_parameter = total_bytes / total_parameters
+            weight_precision = file_type_label or "mixed_or_unknown"
+        if not 0.25 <= bytes_per_parameter <= 8.0:
+            raise RuntimeError("llama_model_weight_precision_unknown")
+
+        active_weight_bytes = int(active_parameters * bytes_per_parameter)
+        kv_heads = int(header.get("attention_head_count_kv") or 2)
+        head_dimension = 256  # Qwen3-Next gated-attention head dimension.
+        block_count = int(header.get("block_count") or 48)
+        full_attention_layers = max(1, block_count // 4)
+        kv_bytes_per_token = full_attention_layers * kv_heads * head_dimension * 4
+        kv_total_bytes = int(kv_bytes_per_token * context_size * 1.15)
+        recurrent_state_estimate = 128 * 1024 * 1024
+        runtime_overhead_estimate = 512 * 1024 * 1024
+        resident_working_set = int(active_weight_bytes * 1.20) + kv_total_bytes
+        resident_working_set += recurrent_state_estimate + runtime_overhead_estimate
+
+        reserve = SYSTEM_MEMORY_RESERVE_BYTES
+        available_headroom = max(0, int(memory.get("available_bytes") or 0) - reserve)
+        swap_allowance = min(
+            2 * 1024 * 1024 * 1024,
+            max(0, int(memory.get("swap_available_bytes") or 0)),
+        )
+        runtime_budget = min(
+            RUNTIME_MEMORY_MAX_BYTES,
+            available_headroom + swap_allowance,
+        )
+        runtime_budget = (runtime_budget // (128 * 1024 * 1024)) * (128 * 1024 * 1024)
+        if runtime_budget < 1536 * 1024 * 1024:
+            raise RuntimeError("llama_memory_budget_below_safe_minimum")
+
+        estimated_gpu_bytes = 0
+        if gpu_layers:
+            if not prerequisites.get("vulkan_ready") or not block_count:
+                raise RuntimeError("llama_vulkan_gpu_unavailable")
+            if not vram.get("available"):
+                raise RuntimeError("llama_gpu_free_memory_unavailable")
+            # MoE experts stay on CPU. This bound is conservative for non-MoE layer
+            # placement until actual tensor-level GPU residency is measured.
+            estimated_gpu_bytes = int((active_weight_bytes / block_count) * gpu_layers * 1.35)
+            estimated_gpu_bytes += 768 * 1024 * 1024
+            if estimated_gpu_bytes > int(vram.get("available_bytes") or 0):
+                raise RuntimeError("llama_insufficient_vram")
+
+        pressure = resident_working_set > available_headroom
+        return {
+            "status": "pressure" if pressure else "pass",
+            "execution_profile": "qwen3next_mmap_cpu_moe",
+            "execution_mode": "demand_paged_sparse_moe",
+            "model_storage_bytes": total_bytes,
+            "mapped_virtual_bytes": total_bytes,
+            "parameter_count": total_parameters,
+            "active_parameter_estimate": active_parameters,
+            "active_parameter_source": "official_qwen3_coder_next_model_card",
+            "weight_precision": weight_precision,
+            "bytes_per_parameter_estimate": bytes_per_parameter,
+            "system_ram_available_bytes": int(memory.get("available_bytes") or 0),
+            "system_ram_required_estimate_bytes": resident_working_set + reserve,
+            "system_ram_weight_estimate_bytes": int(active_weight_bytes * 1.20),
+            "system_ram_kv_estimate_bytes": kv_total_bytes + recurrent_state_estimate,
+            "resident_working_set_estimate_bytes": resident_working_set,
+            "available_headroom_after_reserve_bytes": available_headroom,
+            "vram_available_bytes": int(vram.get("available_bytes") or 0),
+            "gpu_memory_required_estimate_bytes": estimated_gpu_bytes,
+            "gpu_weight_estimate_bytes": estimated_gpu_bytes,
+            "gpu_kv_estimate_bytes": 0,
+            "gpu_layers": gpu_layers,
+            "context_size": context_size,
+            "attention_layers_estimate": full_attention_layers,
+            "recurrent_layers_estimate": max(0, block_count - full_attention_layers),
+            "memory_reserve_bytes": reserve,
+            "runtime_memory_max_bytes": runtime_budget,
+            "runtime_memory_swap_max_bytes": swap_allowance,
+            "load_mode": "mmap",
+            "lazy_mode": "auto",
+            "moe_placement": "cpu",
+            "moe_gpu_cache_mib": 0,
+            "batch_size": 128,
+            "ubatch_size": 32,
+            "kv_estimate_confidence": "architecture_profile",
+            "resource_state": "pressure" if pressure else "available",
+            "experimental": True,
+            "estimate_only": True,
+            "note": (
+                "Os shards permanecem integralmente no armazenamento e são mapeados por demanda. "
+                "A estimativa residente usa 3B parâmetros ativos, especialistas na CPU, contexto "
+                "limitado e margem para estado/runtime; não representa RSS medido nem garante tokens/s. "
+                "O limite cgroup e o swap são limitados; o page cache pode ser reclamado pelo kernel."
+            ),
+        }
+
     def _capacity_preflight(
         self, inspection: dict[str, Any], context_size: int, gpu_layers: int, prerequisites: dict[str, Any]
     ) -> dict[str, Any]:
         memory = self._memory_snapshot()
         total_bytes = int(inspection.get("total_size_bytes") or 0)
-        header = inspection.get("header") or {}
+        header = inspection.get("header") if isinstance(inspection.get("header"), dict) else {}
         block_count = int(header.get("block_count") or 0)
         if total_bytes <= 0 or memory["available_bytes"] <= 0:
             raise RuntimeError("llama_memory_capacity_unavailable")
@@ -742,6 +865,19 @@ class LlamaCppRuntimeManager:
             raise ValueError("llama_invalid_gpu_layers")
         if gpu_layers > block_count:
             raise ValueError("llama_gpu_layers_exceed_model_layers")
+
+        vram = self._vram_snapshot()
+        architecture = str(header.get("architecture") or "").strip().casefold()
+        if (
+            architecture == "qwen3next"
+            and int(header.get("expert_count") or 0) == 512
+            and int(header.get("expert_used_count") or 0) == 10
+            and block_count == 48
+        ):
+            return self._qwen3next_capacity_plan(
+                inspection, context_size, gpu_layers, prerequisites, memory, vram
+            )
+
         reserve = max(SYSTEM_MEMORY_RESERVE_BYTES, int(total_bytes * 0.12), context_size * 262144)
         offload_fraction = (gpu_layers / block_count) if gpu_layers and block_count else 0.0
         host_weight_bytes = int(total_bytes * max(0.15, 1.0 - offload_fraction) * 1.12)
@@ -761,11 +897,10 @@ class LlamaCppRuntimeManager:
         kv_host_bytes = int(kv_total_bytes * (1.0 - offload_fraction))
         kv_gpu_bytes = int(kv_total_bytes * offload_fraction)
         host_required = host_weight_bytes + kv_host_bytes + reserve
-        vram = self._vram_snapshot()
         estimated_gpu_bytes = gpu_weight_bytes + kv_gpu_bytes + (768 * 1024 * 1024 if gpu_layers else 0)
         if host_required > memory["available_bytes"]:
             raise RuntimeError("llama_insufficient_system_memory")
-        runtime_budget = min(6 * 1024 * 1024 * 1024, memory["available_bytes"] - reserve)
+        runtime_budget = min(RUNTIME_MEMORY_MAX_BYTES, memory["available_bytes"] - reserve)
         if runtime_budget < 1536 * 1024 * 1024 or host_weight_bytes + kv_host_bytes > runtime_budget:
             raise RuntimeError("llama_memory_budget_below_safe_minimum")
         if gpu_layers:
@@ -777,10 +912,12 @@ class LlamaCppRuntimeManager:
                 raise RuntimeError("llama_insufficient_vram")
         return {
             "status": "pass",
+            "execution_profile": "generic_gguf_resident",
             "system_ram_available_bytes": memory["available_bytes"],
             "system_ram_required_estimate_bytes": host_required,
             "system_ram_weight_estimate_bytes": host_weight_bytes,
             "system_ram_kv_estimate_bytes": kv_host_bytes,
+            "resident_working_set_estimate_bytes": host_weight_bytes + kv_host_bytes,
             "vram_available_bytes": int(vram.get("available_bytes") or 0),
             "gpu_memory_required_estimate_bytes": estimated_gpu_bytes,
             "gpu_weight_estimate_bytes": gpu_weight_bytes,
@@ -789,6 +926,7 @@ class LlamaCppRuntimeManager:
             "context_size": context_size,
             "memory_reserve_bytes": reserve,
             "runtime_memory_max_bytes": runtime_budget,
+            "runtime_memory_swap_max_bytes": 0,
             "kv_estimate_confidence": kv_estimate_confidence,
             "estimate_only": True,
             "note": "Estimativa conservadora baseada no tamanho dos shards e metadados GGUF; o consumo real deve ser confirmado após o carregamento. Margem do sistema preservada.",
