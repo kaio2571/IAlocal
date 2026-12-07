@@ -37,8 +37,7 @@ BUILD_MEMORY_HIGH = "3G"
 BUILD_MEMORY_MAX = "4G"
 RUNTIME_MEMORY_HIGH = "4G"
 RUNTIME_MEMORY_MAX = "6G"
-SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\\s+rasterizer)?", re.I)
-MODEL_RELATIVE_RE = re.compile(r"^[^\\x00-\\x1f]{1,1200}$")
+SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
 
 
 def _systemd_quote(value: str) -> str:
@@ -76,7 +75,7 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            handle.write("\\n")
+            handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, path)
@@ -182,7 +181,7 @@ class LlamaCppRuntimeManager:
             )
         except (OSError, subprocess.TimeoutExpired):
             return False, ""
-        output = "\\n".join(part for part in (result.stdout, result.stderr) if part).strip()
+        output = "\n".join(part for part in (result.stdout, result.stderr) if part).strip()
         return result.returncode == 0, output[:max_output]
 
     def _vulkan_snapshot(self) -> dict[str, Any]:
@@ -219,7 +218,7 @@ class LlamaCppRuntimeManager:
         ):
             ok, detail = self._check_command(name, args)
             if name == "cmake" and ok:
-                match = re.search(r"cmake version ([0-9]+)\\.([0-9]+)", detail)
+                match = re.search(r"cmake version ([0-9]+)\.([0-9]+)", detail)
                 if not match or (int(match.group(1)), int(match.group(2))) < (3, 14):
                     ok = False
             checks.append({"name": name, "ok": ok, "detail": detail[:240]})
@@ -449,7 +448,7 @@ class LlamaCppRuntimeManager:
                 raise RuntimeError("llama_executor_directory_not_empty")
             fd = os.open(self.marker_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w", encoding="ascii") as handle:
-                handle.write(UPSTREAM_COMMIT + "\\n")
+                handle.write(UPSTREAM_COMMIT + "\n")
         elif self.marker_path.is_symlink() or not self.marker_path.is_file():
             raise RuntimeError("llama_executor_marker_unsafe")
         elif self.marker_path.read_text(encoding="ascii").strip() != UPSTREAM_COMMIT:
@@ -460,7 +459,7 @@ class LlamaCppRuntimeManager:
         self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         script = Path(__file__).resolve()
         arguments = [sys.executable, str(script), "--build-worker"]
-        content = "\\n".join([
+        content = "\n".join([
             BUILD_UNIT_MARKER,
             "[Unit]",
             "Description=Build pinned llama.cpp executors for IAlocal",
@@ -515,8 +514,8 @@ class LlamaCppRuntimeManager:
     @staticmethod
     def _run_build_command(command: list[str], log_path: Path, label: str, env: dict[str, str]) -> None:
         with log_path.open("a", encoding="utf-8") as log:
-            log.write("\\n\\n===== " + label + " =====\\n")
-            log.write("$ " + " ".join(command) + "\\n")
+            log.write("\n\n===== " + label + " =====\n")
+            log.write("$ " + " ".join(command) + "\n")
             log.flush()
             result = subprocess.run(
                 command, stdout=log, stderr=subprocess.STDOUT,
@@ -681,7 +680,7 @@ class LlamaCppRuntimeManager:
             "--parallel", "1",
             "--n-gpu-layers", str(gpu_layers),
         ]
-        content = "\\n".join([
+        content = "\n".join([
             UNIT_MARKER,
             "[Unit]",
             "Description=Local llama.cpp inference server (IAlocal)",
