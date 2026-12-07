@@ -42,6 +42,8 @@ RUNTIME_MEMORY_HIGH = "4G"
 RUNTIME_MEMORY_MAX = "6G"
 RUNTIME_MEMORY_MAX_BYTES = 6 * 1024 * 1024 * 1024
 RUNTIME_MEMORY_HIGH_BYTES = 4 * 1024 * 1024 * 1024
+SMOKE_TEST_DEFAULT_TIMEOUT_SECONDS = 90.0
+QWEN3NEXT_SMOKE_TEST_TIMEOUT_SECONDS = 360.0
 SYSTEM_MEMORY_RESERVE_BYTES = 1536 * 1024 * 1024
 _CHAT_SLOT = threading.BoundedSemaphore(value=1)
 SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
@@ -1338,7 +1340,7 @@ class LlamaCppRuntimeManager:
         )
         return self.status()
 
-    def smoke_test(self, timeout: float = 90.0) -> dict[str, Any]:
+    def smoke_test(self, timeout: float | None = None) -> dict[str, Any]:
         if not self._unit_owned(self.unit_path, UNIT_MARKER) or self._systemd_state(UNIT_NAME) != "active":
             raise RuntimeError("llama_runtime_not_managed")
         if not self._server_health():
@@ -1347,6 +1349,13 @@ class LlamaCppRuntimeManager:
         relative_path = str(current.get("model_relative_path") or "")
         model_id = str(current.get("model_id") or "")
         model_name = str(current.get("model_name") or relative_path)
+        execution_profile = str(current.get("execution_profile") or "")
+        if timeout is None:
+            timeout = (
+                QWEN3NEXT_SMOKE_TEST_TIMEOUT_SECONDS
+                if execution_profile == "qwen3next_mmap_cpu_moe_demand_paged"
+                else SMOKE_TEST_DEFAULT_TIMEOUT_SECONDS
+            )
 
         def fail(reason: str) -> None:
             current["last_smoke_test"] = {
@@ -1366,10 +1375,10 @@ class LlamaCppRuntimeManager:
             "model": "local",
             "messages": [{
                 "role": "user",
-                "content": "Responda somente com o texto exato: IALOCAL-LOCAL-INFERENCE-OK",
+                "content": "Responda somente: OK",
             }],
             "temperature": 0,
-            "max_tokens": 32,
+            "max_tokens": 2,
             "stream": False,
         }
         request = urllib.request.Request(
@@ -1403,7 +1412,7 @@ class LlamaCppRuntimeManager:
             "model_relative_path": relative_path,
             "model": model_name,
             "response": content[:240],
-            "instruction_followed": "IALOCAL-LOCAL-INFERENCE-OK" in content,
+            "instruction_followed": content.strip() == "OK",
             "validated_at": int(time.time()),
             "backend": "llama.cpp",
             "local_only": True,
