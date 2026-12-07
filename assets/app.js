@@ -950,8 +950,11 @@ async function runLlamaRuntimeAction(action){
         "Leitura dos especialistas: lazy-mode on · páginas dos especialistas não são pré-carregadas integralmente",
         "Patch do loader: "+String(capacity.source_patch_version||"não informado")+" · "+(capacity.source_patch_ready?"compilado":"recompilação necessária"),
         "Shards no armazenamento/mapeamento virtual: "+bytes(capacity.model_storage_bytes),
-        "Pesos ativos estimados: "+bytes(capacity.system_ram_weight_estimate_bytes)+" · conjunto residente: "+bytes(capacity.resident_working_set_estimate_bytes),
-        "RAM máxima do serviço: "+bytes(capacity.runtime_memory_max_bytes)+" · swap máximo: "+bytes(capacity.runtime_memory_swap_max_bytes),
+        "Volume ativo por passagem (computação total, não RAM simultânea): "+bytes(capacity.active_weights_per_pass_estimate_bytes),
+        "Janela média ativa por camada: "+bytes(capacity.active_weights_per_layer_estimate_bytes),
+        "Meta de page cache: "+bytes(capacity.page_cache_budget_target_bytes)+" · conjunto residente planejado: "+bytes(capacity.resident_working_set_estimate_bytes),
+        "RAM High (pressão/reclaim): "+bytes(capacity.runtime_memory_high_bytes)+" · RAM Max: "+bytes(capacity.runtime_memory_max_bytes)+" · swap Max: "+bytes(capacity.runtime_memory_swap_max_bytes),
+        "Leitura via armazenamento esperada: "+(capacity.storage_paging_expected?"sim; working set paginado entre camadas":"não prevista pelo orçamento atual"),
         "Atenção convencional estimada: "+String(capacity.attention_layers_estimate)+" camadas · recorrentes: "+String(capacity.recurrent_layers_estimate),
         "Estado ambiental: "+String(capacity.resource_state||capacity.status).toUpperCase()+" · a pressão não apaga nem desclassifica o modelo"
       ]:[];
