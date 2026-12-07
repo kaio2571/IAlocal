@@ -511,6 +511,8 @@ class LlamaCppRuntimeManager:
             "last_context_size": state.get("context_size"),
             "last_gpu_layers": state.get("gpu_layers"),
             "last_smoke_test": last_smoke_test,
+            "capacity_preflight": state.get("capacity_preflight", {}),
+            "execution_profile": state.get("execution_profile", ""),
             "version": state.get("version", ""),
         }
 
@@ -982,7 +984,8 @@ class LlamaCppRuntimeManager:
 
     def _write_runtime_unit(
         self, model_path: Path, model_roots: list[Path], context_size: int,
-        gpu_layers: int, memory_max_bytes: int
+        gpu_layers: int, memory_max_bytes: int, *,
+        execution_plan: dict[str, Any] | None = None,
     ) -> None:
         if self._unit_conflict(self.unit_path, UNIT_MARKER):
             raise RuntimeError("llama_service_unit_conflict")
@@ -1005,6 +1008,10 @@ class LlamaCppRuntimeManager:
                 continue
         if model_root is None:
             raise RuntimeError("llama_model_path_outside_roots")
+        profile = execution_plan if isinstance(execution_plan, dict) else {}
+        qwen3next_profile = profile.get("execution_profile") == "qwen3next_mmap_cpu_moe"
+        batch_size = int(profile.get("batch_size") or 128) if qwen3next_profile else 512
+        ubatch_size = int(profile.get("ubatch_size") or 32) if qwen3next_profile else 128
         arguments = [
             str(self.server_binary),
             "--model", str(model_path.resolve(strict=True)),
@@ -1014,10 +1021,17 @@ class LlamaCppRuntimeManager:
             "--parallel", "1",
             "--threads", str(max(1, min(8, (os.cpu_count() or 2) // 2))),
             "--threads-batch", str(max(1, min(8, (os.cpu_count() or 2) // 2))),
-            "--batch-size", "512",
-            "--ubatch-size", "128",
+            "--batch-size", str(batch_size),
+            "--ubatch-size", str(ubatch_size),
             "--n-gpu-layers", str(gpu_layers),
         ]
+        if qwen3next_profile:
+            arguments.extend([
+                "--load-mode", "mmap",
+                "--lazy-mode", str(profile.get("lazy_mode") or "auto"),
+                "--cpu-moe",
+                "--fit", "on",
+            ])
         content = "\n".join([
             UNIT_MARKER,
             "[Unit]",
@@ -1046,8 +1060,20 @@ class LlamaCppRuntimeManager:
             "LockPersonality=yes",
             "Nice=5",
             "CPUQuota=" + str(min(500, max(100, (os.cpu_count() or 2) * 40))) + "%",
-            "MemoryHigh=" + self._systemd_memory_value(max(1024 * 1024 * 1024, memory_max_bytes * 85 // 100)),
+            "MemoryHigh=" + self._systemd_memory_value(
+                max(1024 * 1024 * 1024, min(
+                    RUNTIME_MEMORY_HIGH_BYTES if qwen3next_profile else memory_max_bytes,
+                    memory_max_bytes * 85 // 100,
+                ))
+            ),
             "MemoryMax=" + self._systemd_memory_value(memory_max_bytes),
+            *(
+                ["MemorySwapMax=" + (
+                    self._systemd_memory_value(int(profile.get("runtime_memory_swap_max_bytes") or 0))
+                    if int(profile.get("runtime_memory_swap_max_bytes") or 0) >= 128 * 1024 * 1024 else "0"
+                )]
+                if qwen3next_profile else []
+            ),
             "TasksMax=128",
             "LimitNOFILE=65536",
             "UMask=0077",
@@ -1136,7 +1162,10 @@ class LlamaCppRuntimeManager:
                 "built",
                 last_smoke_test={"status": "not_run", "reason": "model_identity_or_configuration_changed"},
             )
-        self._write_runtime_unit(model_path, roots, context_size, gpu_layers, preflight["runtime_memory_max_bytes"])
+        self._write_runtime_unit(
+            model_path, roots, context_size, gpu_layers,
+            preflight["runtime_memory_max_bytes"], execution_plan=preflight,
+        )
         if self._systemctl("daemon-reload").returncode != 0:
             raise RuntimeError("llama_systemd_reload_failed")
         started = self._systemctl("start", UNIT_NAME, timeout=20.0)
@@ -1155,6 +1184,7 @@ class LlamaCppRuntimeManager:
             model_shards=inspection.get("shards") or [],
             inventory_fingerprint=stat_fingerprint,
             context_size=context_size, gpu_layers=gpu_layers, capacity_preflight=preflight,
+            execution_profile=str(preflight.get("execution_profile") or "generic_gguf_resident"),
             last_smoke_test={"status": "not_run", "model_relative_path": relative_path},
             autostart=False,
         )
