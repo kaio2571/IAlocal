@@ -33,20 +33,20 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         quoted = runtime._systemd_quote(value)
         self.assertTrue(quoted.startswith('"') and quoted.endswith('"'))
         self.assertIn("%%", quoted)
-        self.assertIn('\\\\"', quoted)
+        self.assertIn(chr(92) + chr(34), quoted)
         with self.assertRaisesRegex(ValueError, "llama_invalid_service_argument"):
-            runtime._systemd_quote("bad\\nvalue")
+            runtime._systemd_quote("bad" + chr(10) + "value")
 
     def test_build_prerequisites_accept_cpu_fallback_without_vulkan(self):
         def check(name, args, timeout=5.0, max_output=4096):
             if name == "cmake":
                 return True, "cmake version 3.28.0"
             return (name in {"git", "c++", "make"}, "tool present" if name in {"git", "c++", "make"} else "")
-        with mock.patch.object(self.manager, "_check_command", side_effect=check), \\
+        with mock.patch.object(self.manager, "_check_command", side_effect=check), \
              mock.patch.object(self.manager, "_vulkan_snapshot", return_value={
                  "ready": False, "headers": False, "loader": False, "glslc": False,
                  "vulkaninfo": False, "devices": [],
-             }), \\
+             }), \
              mock.patch.object(runtime.shutil, "which", return_value=None):
             result = self.manager.build_prerequisites()
         self.assertTrue(result["ready"])
@@ -54,7 +54,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertFalse(result["vulkan_ready"])
 
     def test_build_prerequisites_select_vulkan_only_for_physical_device_and_toolchain(self):
-        with mock.patch.object(self.manager, "_check_command", return_value=(True, "cmake version 3.28.0")), \\
+        with mock.patch.object(self.manager, "_check_command", return_value=(True, "cmake version 3.28.0")), \
              mock.patch.object(self.manager, "_vulkan_snapshot", return_value={
                  "ready": True, "headers": True, "loader": True, "glslc": True,
                  "vulkaninfo": True, "devices": ["AMD Radeon RX 5700 XT"],
@@ -65,7 +65,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["vulkan_devices"], ["AMD Radeon RX 5700 XT"])
 
     def test_build_prerequisites_reject_software_vulkan_device(self):
-        with mock.patch.object(self.manager, "_check_command", return_value=(True, "cmake version 3.28.0")), \\
+        with mock.patch.object(self.manager, "_check_command", return_value=(True, "cmake version 3.28.0")), \
              mock.patch.object(self.manager, "_vulkan_snapshot", return_value={
                  "ready": False, "headers": True, "loader": True, "glslc": True,
                  "vulkaninfo": True, "devices": [],
@@ -113,16 +113,17 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             )
             with mock.patch.object(manager, "build_prerequisites", return_value={
                 "ready": True, "backend": "cpu", "missing": [], "checks": []
-            }), \\
-                 mock.patch.object(manager, "_systemd_available", return_value=True), \\
-                 mock.patch.object(manager, "_systemctl", return_value=subprocess.CompletedProcess([], 0, "", "")), \\
+            }), \
+                 mock.patch.object(manager, "_systemd_available", return_value=True), \
+                 mock.patch.object(manager, "_systemctl", side_effect=lambda *args, **kwargs: subprocess.CompletedProcess([], 3 if args and args[0] == "is-active" else 0, "", "")), \
                  mock.patch.object(manager, "status", return_value={"build_status": "queued"}):
                 manager.start_build()
             unit = manager.build_unit_path.read_text(encoding="utf-8")
             self.assertIn("MemoryHigh=3G", unit)
             self.assertIn("MemoryMax=4G", unit)
             self.assertIn("CPUQuota=200%", unit)
-            self.assertIn(UPSTREAM_COMMIT if False else runtime.UPSTREAM_COMMIT, unit) if False else None
+            self.assertIn(runtime.UPSTREAM_COMMIT, unit)
+            self.assertIn("ExecStart=", unit)
             self.assertNotIn("[Install]", unit)
             self.assertNotIn("sudo ", unit)
 
@@ -134,7 +135,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
         self.manager.server_binary.write_text("#!/bin/sh\\n", encoding="utf-8")
         self.manager.server_binary.chmod(0o755)
-        with mock.patch.object(self.manager, "_validate_service_dir"), \\
+        with mock.patch.object(self.manager, "_validate_service_dir"), \
              mock.patch.object(runtime, "_reject_symlink_components"):
             self.manager._write_runtime_unit(model, roots, 2048, 0)
         unit = self.manager.unit_path.read_text(encoding="utf-8")
