@@ -4280,7 +4280,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                         _ATTACHMENT_CONTEXT_SEMAPHORE.release()
                         attachment_context_acquired = False
                     emit({"type": "complete", "result": result})
-                    if avatar_control and not is_llama_cpp and isinstance(result, dict):
+                    if avatar_control and isinstance(result, dict) and not is_llama_cpp:
                         try:
                             expression = ollama_avatar_expression(
                                 model, str(result.get("content") or "")
