@@ -152,6 +152,79 @@ class LlamaCppRuntimeTests(unittest.TestCase):
                 self.manager.start(image_path, [model_root])
         systemctl.assert_not_called()
 
+    def test_qwen3next_preflight_uses_sparse_mmap_plan_and_reports_pressure(self):
+        gib = 1024 ** 3
+        inspection = {
+            "status": "metadata_inspected",
+            "total_size_bytes": int(148.51 * gib),
+            "header": {
+                "architecture": "qwen3next",
+                "name": "Qwen3-Coder-Next-F16",
+                "parameter_count": 80_000_000_000,
+                "file_type_label": "MOSTLY_F16",
+                "block_count": 48,
+                "expert_count": 512,
+                "expert_used_count": 10,
+                "attention_head_count_kv": 2,
+            },
+        }
+        with mock.patch.object(self.manager, "_memory_snapshot", return_value={
+            "available_bytes": int(4.55 * gib),
+            "total_bytes": int(15.44 * gib),
+            "swap_available_bytes": 4 * gib,
+            "swap_total_bytes": 4 * gib,
+        }), mock.patch.object(self.manager, "_vram_snapshot", return_value={
+            "available": False, "available_bytes": 0
+        }):
+            result = self.manager._capacity_preflight(
+                inspection, 2048, 0, {"vulkan_ready": False}
+            )
+
+        self.assertEqual(result["status"], "pressure")
+        self.assertEqual(result["execution_profile"], "qwen3next_mmap_cpu_moe")
+        self.assertEqual(result["active_parameter_estimate"], 3_000_000_000)
+        self.assertEqual(result["weight_precision"], "F16")
+        self.assertEqual(result["load_mode"], "mmap")
+        self.assertEqual(result["lazy_mode"], "auto")
+        self.assertEqual(result["moe_placement"], "cpu")
+        self.assertEqual(result["attention_layers_estimate"], 12)
+        self.assertEqual(result["recurrent_layers_estimate"], 36)
+        self.assertLess(result["resident_working_set_estimate_bytes"], result["model_storage_bytes"])
+        self.assertLessEqual(result["runtime_memory_max_bytes"], 6 * gib)
+        self.assertGreater(result["runtime_memory_swap_max_bytes"], 0)
+        self.assertTrue(result["experimental"])
+
+    def test_qwen3next_runtime_unit_uses_mmap_cpu_moe_and_bounded_swap(self):
+        ai_root = self.home / "AI Workspace"
+        ai_root.mkdir()
+        manager = runtime.LlamaCppRuntimeManager(
+            ai_root=ai_root,
+            environ={**self.environ, "IALOCAL_AI_ROOT": str(ai_root)},
+        )
+        roots = [ai_root / "Models"]
+        roots[0].mkdir()
+        model = roots[0] / "Qwen3-Coder-Next-00001-of-00004.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        plan = {
+            "execution_profile": "qwen3next_mmap_cpu_moe",
+            "batch_size": 128,
+            "ubatch_size": 32,
+            "lazy_mode": "auto",
+            "runtime_memory_swap_max_bytes": 1024 * 1024 * 1024,
+        }
+        manager._write_runtime_unit(
+            model, roots, 2048, 0, 5 * 1024 ** 3, execution_plan=plan
+        )
+        unit = manager.unit_path.read_text(encoding="utf-8")
+        for option in (
+            "--load-mode mmap", "--lazy-mode auto", "--cpu-moe", "--fit on",
+            "--batch-size 128", "--ubatch-size 32",
+        ):
+            self.assertIn(option, unit)
+        self.assertIn("MemoryHigh=4096M", unit)
+        self.assertIn("MemoryMax=5120M", unit)
+        self.assertIn("MemorySwapMax=1024M", unit)
+
     def test_model_capacity_preflight_blocks_qwen_sized_weights(self):
         manager = self.manager
         inspection = {"total_size_bytes": int(148.51 * (1024 ** 3)), "header": {"block_count": 48}}
