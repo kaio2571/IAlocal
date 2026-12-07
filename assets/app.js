@@ -870,7 +870,7 @@ function renderLlamaRuntimeStatus(status){
     state_unreadable:"Estado local ilegível"};
   stateNode.textContent=(states[status.state]||status.state||"Estado desconhecido")+
     (status.available?" · API local saudável":"")+
-    (status.last_smoke_test?.status==="passed"?" · inferência validada":"");
+    (status.available&&status.last_smoke_test?.status==="passed"?" · inferência validada":"");
   stateNode.className="llama-runtime-state"+(status.available?" is-ready":status.state==="failed"?" is-error":"");
   const memory=status.memory||{};
   const checks=Array.isArray(status.prerequisite_checks)?status.prerequisite_checks:[];

@@ -87,8 +87,8 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         inspection = {"total_size_bytes": 400 * 1024 ** 2, "header": {"block_count": 24}}
         with mock.patch.object(self.manager, "_memory_snapshot", return_value={
             "available_bytes": 4 * 1024 ** 3, "total_bytes": 15 * 1024 ** 3
-        }), mock.patch.object(manager, "_vram_snapshot", return_value={"available": False, "available_bytes": 0}):
-            result = manager._capacity_preflight(inspection, 2048, 0, {"vulkan_ready": False})
+        }), mock.patch.object(self.manager, "_vram_snapshot", return_value={"available": False, "available_bytes": 0}):
+            result = self.manager._capacity_preflight(inspection, 2048, 0, {"vulkan_ready": False})
         self.assertEqual(result["status"], "pass")
         self.assertEqual(result["gpu_layers"], 0)
 

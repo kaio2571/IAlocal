@@ -898,17 +898,26 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
         or manager._systemd_state(llama_cpp_runtime.UNIT_NAME) != "active"
     ):
         return []
-    record = next((
-        item for item in _other_model_files()
-        if item.get("source") == "model-file"
-        and item.get("relative_path") == relative_path
-        and str(item.get("name") or "").lower().endswith(".gguf")
-    ), None)
-    if record is None:
-        return []
     try:
-        inspection = gguf_inspector.inspect_gguf_sharded_model(record["path"], _other_model_roots())
-    except (gguf_inspector.GGUFInspectionError, OSError, ValueError):
+        roots = _other_model_roots()
+        model_files = _other_model_files()
+        expected_root = Path(str(state.get("model_root_path") or "")).resolve(strict=True)
+        record = None
+        for item in model_files:
+            if (
+                item.get("source") != "model-file"
+                or item.get("relative_path") != relative_path
+                or not str(item.get("name") or "").lower().endswith(".gguf")
+            ):
+                continue
+            resolved_root, _selected = gguf_inspector._resolve_inside_roots(Path(item["path"]), roots)
+            if resolved_root.resolve(strict=True) == expected_root:
+                record = item
+                break
+        if record is None:
+            return []
+        inspection = gguf_inspector.inspect_gguf_sharded_model(record["path"], roots)
+    except (gguf_inspector.GGUFInspectionError, OSError, RuntimeError, ValueError, TypeError):
         return []
     shards = inspection.get("shards") or []
     if not shards or shards != state.get("model_shards"):

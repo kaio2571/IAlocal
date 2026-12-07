@@ -920,12 +920,12 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_service_unit_conflict")
         if self._systemd_state(BUILD_UNIT_NAME) in {"activating", "active", "reloading"}:
             raise RuntimeError("llama_build_in_progress")
-        if self._server_health():
+        server_healthy = self._server_health()
+        if server_healthy:
             if not self._unit_owned(self.unit_path, UNIT_MARKER):
                 raise RuntimeError("llama_external_server_not_managed")
-            if self._systemd_state(UNIT_NAME) not in {"active", "activating"}:
+            if self._systemd_state(UNIT_NAME) != "active":
                 raise RuntimeError("llama_external_server_not_managed")
-            return self.status()
 
         inspection = gguf_inspector.inspect_gguf_sharded_model(first_shard_path, roots)
         model_root, selected = gguf_inspector._resolve_inside_roots(Path(first_shard_path), roots)
@@ -933,6 +933,27 @@ class LlamaCppRuntimeManager:
         model_path = selected.parent / first_name
         model_root, model_path = gguf_inspector._resolve_inside_roots(model_path, roots)
         relative_path = model_path.relative_to(model_root).as_posix()
+        if server_healthy:
+            current = self._read_state()
+            stat_payload = json.dumps(inspection.get("shards") or [], sort_keys=True, separators=(",", ":"))
+            requested_fingerprint = hashlib.sha256(stat_payload.encode("utf-8")).hexdigest()
+            same_model = (
+                current.get("model_root_path") == str(model_root.resolve())
+                and current.get("model_relative_path") == relative_path
+                and current.get("context_size") == context_size
+                and current.get("gpu_layers") == gpu_layers
+                and current.get("inventory_fingerprint") == requested_fingerprint
+                and current.get("model_shards") == (inspection.get("shards") or [])
+            )
+            if same_model:
+                return self.status()
+            stopped = self._systemctl("stop", UNIT_NAME, timeout=35.0)
+            if stopped.returncode != 0:
+                raise RuntimeError("llama_systemd_stop_failed")
+            self._write_state(
+                "built",
+                last_smoke_test={"status": "not_run", "reason": "model_identity_or_configuration_changed"},
+            )
         header = inspection.get("header") or {}
         native_context = header.get("context_length")
         if isinstance(native_context, int) and native_context > 0 and context_size > native_context:
@@ -953,7 +974,8 @@ class LlamaCppRuntimeManager:
         stat_payload = json.dumps(inspection.get("shards") or [], sort_keys=True, separators=(",", ":"))
         stat_fingerprint = hashlib.sha256(stat_payload.encode("utf-8")).hexdigest()
         self._write_state(
-            "starting", model_relative_path=relative_path,
+            "starting", model_root_path=str(model_root.resolve()),
+            model_relative_path=relative_path,
             model_name=str(header.get("name") or model_path.stem),
             model_architecture=str(header.get("architecture") or ""),
             model_total_size_bytes=int(inspection.get("total_size_bytes") or 0),

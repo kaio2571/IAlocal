@@ -22,6 +22,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
             json.dumps(self.shards, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
         self.state = {
+            "model_root_path": "/tmp/ialocal-test/Models",
             "model_relative_path": self.relative_path,
             "model_name": "Tiny test model",
             "model_architecture": "llama",
@@ -89,6 +90,29 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
     def test_chat_hides_model_when_runtime_health_is_lost(self):
         self.manager._server_health.return_value = False
         self.assertEqual(ialocal_agent.llama_cpp_chat_models(), [])
+
+    def test_chat_hides_model_when_duplicate_relative_path_exists_in_another_root(self):
+        other_root = Path("/tmp/ialocal-test/OtherModels")
+        other_record = dict(self.record, path=str(other_root / "tiny.gguf"))
+        with mock.patch.object(
+            ialocal_agent,
+            "_other_model_files",
+            return_value=[other_record, self.record],
+        ), mock.patch.object(
+            ialocal_agent.gguf_inspector,
+            "_resolve_inside_roots",
+            side_effect=[
+                (other_root, Path(other_record["path"])),
+                (Path("/tmp/ialocal-test/Models"), Path(self.record["path"])),
+            ],
+        ):
+            models = ialocal_agent.llama_cpp_chat_models()
+        self.assertEqual(len(models), 1)
+        self.assertEqual(models[0]["name"], "llama.cpp:" + self.relative_path)
+
+    def test_chat_hides_model_when_inventory_walk_fails(self):
+        with mock.patch.object(ialocal_agent, "_other_model_files", side_effect=OSError("scan failed")):
+            self.assertEqual(ialocal_agent.llama_cpp_chat_models(), [])
 
     def test_chat_hides_model_when_any_shard_stat_changes(self):
         changed = [dict(self.shards[0], size_bytes=2048)]
