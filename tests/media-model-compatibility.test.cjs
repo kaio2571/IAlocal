@@ -15,6 +15,8 @@ const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8"
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
+assert.match(app, /function formatGb\(value,estimated=false\)[^\n]*GiB/);
+assert.match(app, /const gb=v=>[^\n]*GiB/);
 assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
@@ -263,7 +265,9 @@ assert.equal(busyHost.vramFreeKnown, true);
 assert.equal(busyHost.vramFreeGb, 1);
 assert.equal(busyHost.gpuUtilizationPercent, 92);
 assert.match(compatibility.describeHardware(busyHost), /Test CPU/);
-assert.match(compatibility.describeHardware(busyHost), /1\.0 GB livre/);
+assert.match(compatibility.describeHardware(busyHost), /1\.0 GiB livre/);
+assert.match(compatibility.describeHardware(busyHost), /RAM 4\.0 GiB/);
+assert.match(compatibility.evaluateModelFit({vramGb:2,ramGb:3,cpuFallback:false},busyHost).memory,/GiB/);
 assert.equal(compatibility.evaluateModelFit({ vramGb: 2, ramGb: 3, cpuFallback: false }, busyHost).fit, "red");
 const ampleHost = compatibility.normalizeHardware({
   memory: { total_bytes: 64 * gib, available_bytes: 52 * gib },
