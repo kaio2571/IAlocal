@@ -134,6 +134,20 @@ class GGUFShardSetTests(unittest.TestCase):
         self.assertFalse(result["inspection"]["weights_loaded"])
         self.assertFalse(result["inspection"]["checksums_computed"])
 
+    def test_rejects_shard_index_outside_declared_count(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            model = root / "split"
+            model.mkdir()
+            for index in range(1, 5):
+                (model / f"split-{index:05d}-of-00004.gguf").write_bytes(
+                    make_gguf(split_count=4) if index == 1 else b"shard"
+                )
+            extra = model / "split-00005-of-00004.gguf"
+            extra.write_bytes(b"unexpected")
+            with self.assertRaisesRegex(gguf_inspector.GGUFInspectionError, "gguf_shard_index_out_of_range"):
+                gguf_inspector.inspect_gguf_sharded_model(extra, [root])
+
     def test_rejects_missing_shard(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
