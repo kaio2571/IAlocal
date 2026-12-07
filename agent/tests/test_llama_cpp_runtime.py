@@ -425,6 +425,46 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(result["local_only"])
         self.assertTrue(result["instruction_followed"])
 
+    def test_qwen_smoke_test_uses_extended_timeout_and_minimal_prompt(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
+        manager.state_path.parent.mkdir(parents=True, exist_ok=True)
+        manager.state_path.write_text(json.dumps({
+            "model_id": "qwen-model-id",
+            "model_relative_path": "Qwen3-Coder-Next-F16/00001.gguf",
+            "model_name": "Qwen3-Coder-Next-F16",
+            "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+        }), encoding="utf-8")
+
+        captured = {}
+
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def read(self, _limit):
+                return json.dumps({
+                    "choices": [{"message": {"content": "OK"}}]
+                }).encode()
+
+        class CapturingOpener:
+            def open(self, request, timeout):
+                captured["timeout"] = timeout
+                captured["payload"] = json.loads(request.data.decode("utf-8"))
+                return Response()
+
+        manager._opener = CapturingOpener()
+        result = manager.smoke_test()
+
+        self.assertEqual(result["status"], "passed")
+        self.assertTrue(result["instruction_followed"])
+        self.assertEqual(captured["timeout"], runtime.QWEN3NEXT_SMOKE_TEST_TIMEOUT_SECONDS)
+        self.assertEqual(captured["payload"]["messages"][0]["content"], "Responda somente: OK")
+        self.assertEqual(captured["payload"]["max_tokens"], 2)
+
     def test_smoke_test_persists_http_failure_code_for_diagnostics(self):
         import io
 
