@@ -801,7 +801,7 @@ class LlamaCppRuntimeManager:
         header = header if isinstance(header, dict) else {}
         architecture = str(header.get("architecture") or "").strip().casefold()
         model_name = str(header.get("name") or "").strip().casefold()
-        identity = re.sub(r"[_\\-.]+", " ", architecture + " " + model_name)
+        identity = (architecture + " " + model_name).replace("_", " ").replace("-", " ").replace(".", " ")
         visual_markers = (
             "chroma", "flux", "stable diffusion", "sdxl", "pixart",
             "hunyuan video", "wan video", "ltx video",
