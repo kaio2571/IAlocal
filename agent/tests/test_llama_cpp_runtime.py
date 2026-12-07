@@ -200,17 +200,25 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "model_relative_path": "tiny.gguf",
             "last_smoke_test": {"status": "not_run", "model_relative_path": "tiny.gguf"},
         }
+        model_id = manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        manager._read_state = lambda: {
+            "model_id": model_id,
+            "model_relative_path": "tiny.gguf",
+            "last_smoke_test": {"status": "not_run", "model_relative_path": "tiny.gguf", "model_id": model_id},
+        }
         with self.assertRaisesRegex(RuntimeError, "llama_model_not_validated"):
-            manager.chat_completion("llama.cpp:tiny.gguf", [{"role": "user", "content": "oi"}])
+            manager.chat_completion(model_id, [{"role": "user", "content": "oi"}])
 
     def test_chat_completion_parses_openai_sse_stream(self):
         manager = self.manager
         manager._server_health = lambda: True
         manager._unit_owned = lambda *_args: True
         manager._systemd_state = lambda *_args: "active"
+        model_id = manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
         manager._read_state = lambda: {
+            "model_id": model_id,
             "model_relative_path": "tiny.gguf",
-            "last_smoke_test": {"status": "passed", "model_relative_path": "tiny.gguf"},
+            "last_smoke_test": {"status": "passed", "model_relative_path": "tiny.gguf", "model_id": model_id},
         }
         events = [
             b'data: {"choices":[{"delta":{"content":"Ol\xc3\xa1"}}]}\n',
@@ -228,7 +236,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         manager._opener = type("Opener", (), {"open": lambda *_args, **_kwargs: Response()})()
         chunks = []
         result = manager.chat_completion(
-            "llama.cpp:tiny.gguf", [{"role": "user", "content": "oi"}],
+            model_id, [{"role": "user", "content": "oi"}],
             on_chunk=lambda chunk, metadata: chunks.append((chunk, metadata)),
         )
         self.assertEqual(result["content"], "Olá mundo")

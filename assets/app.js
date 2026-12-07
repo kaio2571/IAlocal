@@ -842,7 +842,7 @@ function populateLlamaRuntimeModels(models){
   const select=$("llamaModelSelect");if(!select)return;
   const previous=select.value;
   const candidates=(Array.isArray(models)?models:[]).filter(item=>{
-    if(item?.source!=="model-file"||typeof item.relative_path!=="string"||!String(item.name||"").toLowerCase().endsWith(".gguf"))return false;
+    if(item?.source!=="model-file"||typeof item.path!=="string"||typeof item.relative_path!=="string"||!String(item.name||"").toLowerCase().endsWith(".gguf"))return false;
     const shard=String(item.name).match(/-(\d{5})-of-(\d{5})\.gguf$/i);
     return !shard||shard[1]==="00001";
   }).sort((a,b)=>String(a.name).localeCompare(String(b.name),"pt-BR"));
@@ -853,13 +853,14 @@ function populateLlamaRuntimeModels(models){
   }
   candidates.forEach(item=>{
     const option=document.createElement("option");
-    option.value=item.relative_path;
+    option.value=item.path;
+    option.dataset.relativePath=item.relative_path;
     option.textContent=String(item.name)+" · "+bytes(item.size_bytes);
     option.title=item.relative_path;
     select.appendChild(option);
   });
   select.disabled=false;
-  select.value=candidates.some(item=>item.relative_path===previous)?previous:candidates[0].relative_path;
+  select.value=candidates.some(item=>item.path===previous)?previous:candidates[0].path;
 }
 function renderLlamaRuntimeStatus(status){
   const stateNode=$("llamaRuntimeState"),details=$("llamaRuntimeDetails");
@@ -917,7 +918,7 @@ async function refreshLlamaRuntimeStatus(){
 async function runLlamaRuntimeAction(action){
   const report=$("llamaRuntimeDetails"),state=$("llamaRuntimeState");
   const modelSelect=$("llamaModelSelect");
-  const body={relative_path:modelSelect?.value||"",
+  const body={model_path:modelSelect?.value||"",
     context_size:Number($("llamaContextSize")?.value||2048),
     gpu_layers:Number($("llamaGpuLayers")?.value||0)};
   const setBusy=value=>{

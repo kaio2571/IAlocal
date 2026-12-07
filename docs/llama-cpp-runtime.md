@@ -12,7 +12,7 @@ O runtime fecha o caminho entre o arquivo reconhecido no inventário e o uso rea
 3. O usuário solicita a compilação do llama.cpp fixado.
 4. O usuário carrega explicitamente um arquivo GGUF elegível.
 5. O Agent verifica a saúde do servidor e executa um smoke-test de inferência.
-6. O Chat só lista o modelo enquanto a prova de inferência permanece válida e os metadados dos shards não mudam.
+6. O Chat só lista o modelo enquanto a prova de inferência permanece válida e os metadados dos shards não mudam. A identidade também inclui uma chave derivada da raiz de armazenamento, evitando colisões entre caminhos relativos idênticos.
 
 Reconhecimento, SHA-256, proveniência, capacidade e inferência são provas distintas. Um hash não autentica fornecedor; um binário compilado não prova que o modelo carregou; um servidor saudável não prova que a inferência gerou resposta.
 

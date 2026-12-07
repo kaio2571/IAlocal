@@ -31,6 +31,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
         ).hexdigest()
         self.state = {
             "model_root_path": str(self.model_root.resolve()),
+            "model_id": "llama.cpp:" + hashlib.sha256(str(self.model_root.resolve()).encode("utf-8")).hexdigest()[:16] + ":" + self.relative_path,
             "model_relative_path": self.relative_path,
             "model_name": "Tiny test model",
             "model_architecture": "llama",
@@ -83,7 +84,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
     def test_chat_exposes_only_a_smoke_tested_unchanged_gguf(self):
         models = ialocal_agent.llama_cpp_chat_models()
         self.assertEqual(len(models), 1)
-        self.assertEqual(models[0]["name"], "llama.cpp:" + self.relative_path)
+        self.assertEqual(models[0]["name"], self.state["model_id"])
         self.assertEqual(models[0]["backend"], "llama.cpp")
         self.assertTrue(models[0]["inference_validated"])
         self.assertTrue(models[0]["ready"])
@@ -116,7 +117,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
         ):
             models = ialocal_agent.llama_cpp_chat_models()
         self.assertEqual(len(models), 1)
-        self.assertEqual(models[0]["name"], "llama.cpp:" + self.relative_path)
+        self.assertEqual(models[0]["name"], self.state["model_id"])
 
     def test_chat_hides_model_when_inventory_walk_fails(self):
         with mock.patch.object(ialocal_agent, "_other_model_files", side_effect=OSError("scan failed")):

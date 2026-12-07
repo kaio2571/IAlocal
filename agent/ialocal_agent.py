@@ -928,7 +928,9 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
     if expected_fingerprint != state.get("inventory_fingerprint"):
         return []
     header = inspection.get("header") or {}
-    model_id = "llama.cpp:" + relative_path
+    model_id = manager.model_id_for(expected_root, relative_path)
+    if state.get("model_id") != model_id:
+        return []
     return [{
         "name": model_id,
         "label": str(header.get("name") or state.get("model_name") or Path(relative_path).stem),
@@ -3508,17 +3510,18 @@ class AgentHandler(BaseHTTPRequestHandler):
                     self._json(202, result)
                     return
                 if action in {"preflight", "start"}:
-                    relative_path = payload.get("relative_path")
-                    if (not isinstance(relative_path, str) or not relative_path
-                            or len(relative_path) > 1200 or "\\" in relative_path
-                            or Path(relative_path).is_absolute()
-                            or any(part in {"", ".", ".."} for part in Path(relative_path).parts)):
-                        self._json(400, {"error": "invalid_gguf_relative_path"})
+                    model_path = payload.get("model_path")
+                    if (
+                        not isinstance(model_path, str) or not model_path
+                        or len(model_path) > 4096 or "\x00" in model_path
+                        or not Path(model_path).is_absolute()
+                    ):
+                        self._json(400, {"error": "invalid_gguf_model_path"})
                         return
                     record = next((
                         item for item in _other_model_files()
                         if item.get("source") == "model-file"
-                        and item.get("relative_path") == relative_path
+                        and item.get("path") == model_path
                         and str(item.get("name") or "").lower().endswith(".gguf")
                     ), None)
                     if record is None:

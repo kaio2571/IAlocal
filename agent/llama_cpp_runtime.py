@@ -335,6 +335,11 @@ class LlamaCppRuntimeManager:
         high = max(1024 * 1024 * 1024, (budget * 85 // 100) // (128 * 1024 * 1024) * (128 * 1024 * 1024))
         return self._systemd_memory_value(high), self._systemd_memory_value(budget), budget
 
+    @staticmethod
+    def model_id_for(model_root: str | Path, relative_path: str) -> str:
+        root_identity = hashlib.sha256(str(Path(model_root).resolve()).encode("utf-8")).hexdigest()[:16]
+        return "llama.cpp:" + root_identity + ":" + relative_path
+
     def _read_state(self) -> dict[str, Any]:
         if self.state_path.is_symlink():
             raise RuntimeError("llama_state_path_unsafe")
@@ -973,9 +978,10 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_systemd_start_failed:" + detail[:160])
         stat_payload = json.dumps(inspection.get("shards") or [], sort_keys=True, separators=(",", ":"))
         stat_fingerprint = hashlib.sha256(stat_payload.encode("utf-8")).hexdigest()
+        model_id = self.model_id_for(model_root, relative_path)
         self._write_state(
             "starting", model_root_path=str(model_root.resolve()),
-            model_relative_path=relative_path,
+            model_relative_path=relative_path, model_id=model_id,
             model_name=str(header.get("name") or model_path.stem),
             model_architecture=str(header.get("architecture") or ""),
             model_total_size_bytes=int(inspection.get("total_size_bytes") or 0),
@@ -1039,6 +1045,7 @@ class LlamaCppRuntimeManager:
         # is tracked separately and must not turn working inference into a false failure.
         state = {
             "status": "passed",
+            "model_id": current.get("model_id", ""),
             "model_relative_path": relative_path,
             "model": current.get("model_name", relative_path),
             "response": content[:240],
@@ -1058,10 +1065,15 @@ class LlamaCppRuntimeManager:
     ) -> dict[str, Any]:
         state = self._read_state()
         relative_path = str(state.get("model_relative_path") or "")
-        if not relative_path or model_id != "llama.cpp:" + relative_path:
+        expected_model_id = str(state.get("model_id") or "")
+        if not relative_path or not expected_model_id or model_id != expected_model_id:
             raise FileNotFoundError("llama_model_not_active")
         smoke = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
-        if smoke.get("status") != "passed" or smoke.get("model_relative_path") != relative_path:
+        if (
+            smoke.get("status") != "passed"
+            or smoke.get("model_relative_path") != relative_path
+            or smoke.get("model_id") != expected_model_id
+        ):
             raise RuntimeError("llama_model_not_validated")
         if not self._unit_owned(self.unit_path, UNIT_MARKER) or self._systemd_state(UNIT_NAME) != "active":
             raise ConnectionError("llama_runtime_unavailable")
