@@ -353,6 +353,16 @@ class LlamaCppRuntimeManager:
 
     def _write_state(self, status: str, **values: Any) -> None:
         state = self._read_state()
+        # Failure details describe one specific attempt. Never carry them into a
+        # later queued/building/built state, or into a different failure.
+        if status != "failed":
+            state.pop("error", None)
+            state.pop("diagnostic", None)
+        else:
+            if "error" not in values:
+                state.pop("error", None)
+            if "diagnostic" not in values:
+                state.pop("diagnostic", None)
         state.update(values)
         state.update({
             "status": status,
@@ -420,12 +430,16 @@ class LlamaCppRuntimeManager:
             reason = "llama_external_server_not_managed"
         elif build_unit_conflict:
             reason = "llama_build_unit_conflict"
+        elif build_active:
+            # An active systemd build supersedes any failure left by an older attempt.
+            reason = ""
         elif not prerequisites["ready"]:
             reason = "llama_build_prerequisites_missing"
         elif not systemd:
             reason = "systemd_user_unavailable"
         elif not binaries_ready:
             reason = state.get("error") or "llama_not_built"
+        failure_is_current = state.get("status") == "failed" and not build_active
         last_smoke_test = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
         build_log_tail = ""
         try:
@@ -475,8 +489,8 @@ class LlamaCppRuntimeManager:
             "service_active": service_active,
             "build_active": build_active,
             "build_status": state.get("status", "not_installed"),
-            "build_error": state.get("error", ""),
-            "build_diagnostic": state.get("diagnostic", ""),
+            "build_error": state.get("error", "") if failure_is_current else "",
+            "build_diagnostic": state.get("diagnostic", "") if failure_is_current else "",
             "build_log": self.log_path.name if self.log_path.exists() else "",
             "build_log_tail": build_log_tail,
             "binary_ready": binaries_ready,
