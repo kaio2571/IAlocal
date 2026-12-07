@@ -27,8 +27,9 @@ from typing import Any
 import gguf_inspector
 
 UPSTREAM_REPOSITORY = "https://github.com/ggml-org/llama.cpp.git"
-UPSTREAM_TAG = "v1.1.1"
-UPSTREAM_COMMIT = "1579b02545274244eb159d204218d8dfab37baf0"
+UPSTREAM_TAG = "b13024"
+UPSTREAM_COMMIT = "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737"
+LEGACY_UPSTREAM_COMMITS = frozenset({"1579b02545274244eb159d204218d8dfab37baf0"})
 SERVER_HOST = "127.0.0.1"
 SERVER_PORT = 8085
 UNIT_NAME = "ialocal-llama-cpp.service"
@@ -37,13 +38,13 @@ UNIT_MARKER = "# Managed by IAlocal llama.cpp Runtime. Do not edit directly."
 BUILD_UNIT_MARKER = "# Managed by IAlocal llama.cpp Builder. Do not edit directly."
 BUILD_PARALLELISM = 1
 BUILD_STATUS_VALUES = {"queued", "building", "built", "failed", "not_built"}
-QWEN3NEXT_PATCH_VERSION = "qwen3next-expert-demand-paging-v1"
+QWEN3NEXT_PATCH_VERSION = "qwen3next-expert-demand-paging-v2-moe-direct-io"
 BUILD_MEMORY_HIGH = "3G"
 BUILD_MEMORY_MAX = "4G"
-RUNTIME_MEMORY_HIGH = "4G"
+RUNTIME_MEMORY_HIGH = "5G"
 RUNTIME_MEMORY_MAX = "6G"
 RUNTIME_MEMORY_MAX_BYTES = 6 * 1024 * 1024 * 1024
-RUNTIME_MEMORY_HIGH_BYTES = 4 * 1024 * 1024 * 1024
+RUNTIME_MEMORY_HIGH_BYTES = 5 * 1024 * 1024 * 1024
 SMOKE_TEST_DEFAULT_TIMEOUT_SECONDS = 90.0
 QWEN3NEXT_SMOKE_TEST_TIMEOUT_SECONDS = 360.0
 SYSTEM_MEMORY_RESERVE_BYTES = 1536 * 1024 * 1024
@@ -51,6 +52,8 @@ MOE_CACHE_MIN_MIB = 64
 MOE_CACHE_MAX_MIB = 4096
 MOE_CACHE_VRAM_GUARD_BYTES = 256 * 1024 * 1024
 _CHAT_SLOT = threading.BoundedSemaphore(value=1)
+_CHAT_ADMISSION = threading.BoundedSemaphore(value=3)  # one active request plus two queued
+_CHAT_QUEUE_WAIT_SECONDS = 180.0
 SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
 
 
@@ -488,7 +491,7 @@ class LlamaCppRuntimeManager:
             "usage_telemetry": "reported_when_server_supplies_usage",
             "local_engine_controls": {
                 "kv_cache": "backend_default",
-                "batching": "single_parallel_slot",
+                "batching": "one_active_request_two_waiting_slots",
                 "gpu_offload_layers": state.get("gpu_layers", 0),
                 "moe_gpu_cache_mib": state.get("moe_cache_mib", 0),
                 "moe_cache_cpu_share": state.get("moe_cache_cpu_share", 0.0),
@@ -548,6 +551,43 @@ class LlamaCppRuntimeManager:
             "version": state.get("version", ""),
         }
 
+    def _read_executor_marker(self) -> str:
+        if self.marker_path.is_symlink() or not self.marker_path.is_file():
+            raise RuntimeError("llama_executor_marker_unsafe")
+        try:
+            marker = self.marker_path.read_text(encoding="ascii").strip()
+        except (OSError, UnicodeError):
+            raise RuntimeError("llama_executor_marker_unsafe") from None
+        if marker != UPSTREAM_COMMIT and marker not in LEGACY_UPSTREAM_COMMITS:
+            raise RuntimeError("llama_executor_marker_mismatch")
+        return marker
+
+    def _write_executor_marker(self) -> None:
+        _reject_symlink_components(self.executor_root, "llama_executor_path_unsafe")
+        if self.marker_path.is_symlink():
+            raise RuntimeError("llama_executor_marker_unsafe")
+        fd, temporary = tempfile.mkstemp(
+            prefix=".llama-upstream-", dir=str(self.executor_root), text=True
+        )
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as handle:
+                handle.write(UPSTREAM_COMMIT + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, self.marker_path)
+            os.chmod(self.marker_path, 0o600)
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+
     def _write_unit_file(self, path: Path, content: str, marker: str) -> None:
         if self._unit_conflict(path, marker):
             raise RuntimeError("llama_service_unit_conflict")
@@ -599,8 +639,10 @@ class LlamaCppRuntimeManager:
                 handle.write(UPSTREAM_COMMIT + "\n")
         elif self.marker_path.is_symlink() or not self.marker_path.is_file():
             raise RuntimeError("llama_executor_marker_unsafe")
-        elif self.marker_path.read_text(encoding="ascii").strip() != UPSTREAM_COMMIT:
-            raise RuntimeError("llama_executor_marker_mismatch")
+        else:
+            # Accept only the known previous pin; the worker still verifies the
+            # remote, checks out the new immutable commit and validates the local patch.
+            self._read_executor_marker()
         for path in (self.source_dir, self.build_dir, self.log_path.parent, self.state_path.parent):
             _reject_symlink_components(path, "llama_executor_path_unsafe")
         self.log_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -741,10 +783,7 @@ class LlamaCppRuntimeManager:
         self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._write_state("building", log_file=str(self.log_path))
         try:
-            if not self.marker_path.is_file() or self.marker_path.is_symlink():
-                raise RuntimeError("llama_executor_marker_unsafe")
-            if self.marker_path.read_text(encoding="ascii").strip() != UPSTREAM_COMMIT:
-                raise RuntimeError("llama_executor_marker_mismatch")
+            self._read_executor_marker()
             if self.source_dir.exists():
                 if self.source_dir.is_symlink() or not (self.source_dir / ".git").is_dir():
                     raise RuntimeError("llama_source_path_conflict")
@@ -839,6 +878,7 @@ class LlamaCppRuntimeManager:
                 [str(self.server_binary), "--version"], cwd=str(self.build_dir),
                 capture_output=True, text=True, timeout=12, check=False, env=self.environ,
             )
+            self._write_executor_marker()
             self._write_state(
                 "built", build_backend=backend, version=(version_text.stdout or version_text.stderr or "").strip()[:180],
                 build_patch_version=patch_receipt["version"],
@@ -1533,7 +1573,8 @@ class LlamaCppRuntimeManager:
 
     def chat_completion(
         self, model_id: str, messages: list[dict[str, str]], *,
-        think: bool = False, on_chunk: Any = None, timeout: float = 180.0
+        think: bool = False, on_chunk: Any = None, on_wait: Any = None,
+        timeout: float = 180.0
     ) -> dict[str, Any]:
         state = self._read_state()
         relative_path = str(state.get("model_relative_path") or "")
@@ -1581,12 +1622,20 @@ class LlamaCppRuntimeManager:
         }
         if on_chunk is not None:
             payload["stream_options"] = {"include_usage": True}
-        if not _CHAT_SLOT.acquire(blocking=False):
+        if not _CHAT_ADMISSION.acquire(blocking=False):
             raise RuntimeError("llama_runtime_busy")
+        slot_acquired = False
         chunks: list[str] = []
         usage: dict[str, Any] = {}
         result: dict[str, Any] = {}
         try:
+            slot_acquired = _CHAT_SLOT.acquire(blocking=False)
+            if not slot_acquired:
+                if on_wait is not None:
+                    on_wait()
+                slot_acquired = _CHAT_SLOT.acquire(timeout=_CHAT_QUEUE_WAIT_SECONDS)
+                if not slot_acquired:
+                    raise RuntimeError("llama_runtime_busy")
             request = urllib.request.Request(
                 self.base_url + "/v1/chat/completions",
                 data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -1664,7 +1713,9 @@ class LlamaCppRuntimeManager:
         except (OSError, urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
             raise RuntimeError("llama_chat_request_failed") from None
         finally:
-            _CHAT_SLOT.release()
+            if slot_acquired:
+                _CHAT_SLOT.release()
+            _CHAT_ADMISSION.release()
         result_usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
         return {
             "model": model_id,

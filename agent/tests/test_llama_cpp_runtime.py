@@ -4,6 +4,7 @@ import subprocess
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -48,6 +49,18 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             runtime._systemd_path("/mnt/AI/../escape")
         with self.assertRaisesRegex(ValueError, "llama_invalid_service_path"):
             runtime._systemd_path("/mnt/AI/bad\npath")
+
+    def test_executor_marker_migrates_only_the_known_previous_pin(self):
+        manager = self.manager
+        manager.executor_root.mkdir(parents=True, exist_ok=True)
+        legacy = "1579b02545274244eb159d204218d8dfab37baf0"
+        manager.marker_path.write_text(legacy + "\n", encoding="ascii")
+        self.assertEqual(manager._read_executor_marker(), legacy)
+        manager._write_executor_marker()
+        self.assertEqual(manager._read_executor_marker(), runtime.UPSTREAM_COMMIT)
+        manager.marker_path.write_text("unrecognized-pin\n", encoding="ascii")
+        with self.assertRaisesRegex(RuntimeError, "llama_executor_marker_mismatch"):
+            manager._read_executor_marker()
 
     def test_build_prerequisites_accept_cpu_fallback_without_vulkan(self):
         def check(name, args, timeout=5.0, max_output=4096):
@@ -771,6 +784,70 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["prompt_eval_count"], 4)
         self.assertEqual(result["eval_count"], 2)
 
+    def test_chat_completion_queues_a_second_request_instead_of_rejecting_it(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
+        model_id = manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        manager._read_state = lambda: {
+            "model_id": model_id, "model_relative_path": "tiny.gguf",
+            "last_smoke_test": {"status": "passed", "model_relative_path": "tiny.gguf", "model_id": model_id},
+        }
+        first_started = threading.Event()
+        release_first = threading.Event()
+        queued = threading.Event()
+        calls_lock = threading.Lock()
+        calls = {"count": 0}
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *_args): return None
+            def read(self, _limit):
+                return json.dumps({"choices": [{"message": {"content": "OK"}}]}).encode()
+        class BlockingOpener:
+            def open(self, *_args, **_kwargs):
+                with calls_lock:
+                    calls["count"] += 1
+                    number = calls["count"]
+                if number == 1:
+                    first_started.set()
+                    if not release_first.wait(5):
+                        raise TimeoutError("test release timed out")
+                return Response()
+        manager._opener = BlockingOpener()
+        results, errors = [], []
+        def invoke(on_wait=None):
+            try:
+                results.append(manager.chat_completion(
+                    model_id, [{"role": "user", "content": "oi"}], on_wait=on_wait
+                ))
+            except BaseException as exc:
+                errors.append(exc)
+        first = threading.Thread(target=invoke)
+        second = threading.Thread(target=lambda: invoke(queued.set))
+        try:
+            first.start()
+            self.assertTrue(first_started.wait(2))
+            second.start()
+            self.assertTrue(queued.wait(2))
+            release_first.set()
+            first.join(5)
+            second.join(5)
+        finally:
+            release_first.set()
+            first.join(5)
+            if second.ident is not None:
+                second.join(5)
+        self.assertFalse(first.is_alive())
+        self.assertFalse(second.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(len(results), 2)
+        self.assertEqual(calls["count"], 2)
+        self.assertTrue(runtime._CHAT_SLOT.acquire(blocking=False))
+        runtime._CHAT_SLOT.release()
+        self.assertTrue(runtime._CHAT_ADMISSION.acquire(blocking=False))
+        runtime._CHAT_ADMISSION.release()
+
     def test_chat_stream_propagates_client_disconnect_and_releases_slot(self):
         manager = self.manager
         manager._server_health = lambda: True
@@ -808,8 +885,9 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(first.startswith("llama.cpp:"))
 
     def test_upstream_revision_is_immutable_and_versioned(self):
-        self.assertEqual(runtime.UPSTREAM_TAG, "v1.1.1")
-        self.assertEqual(runtime.UPSTREAM_COMMIT, "1579b02545274244eb159d204218d8dfab37baf0")
+        self.assertEqual(runtime.UPSTREAM_TAG, "b13024")
+        self.assertEqual(runtime.UPSTREAM_COMMIT, "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737")
+        self.assertIn("1579b02545274244eb159d204218d8dfab37baf0", runtime.LEGACY_UPSTREAM_COMMITS)
         self.assertRegex(runtime.UPSTREAM_COMMIT, r"^[0-9a-f]{40}$")
 
 

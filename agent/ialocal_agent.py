@@ -61,7 +61,7 @@ import gguf_inspector
 import gguf_integrity
 import llama_cpp_runtime
 
-VERSION = "0.31.3"
+VERSION = "0.31.4"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -4280,8 +4280,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                                   "total_duration_ns": int(metadata.get("total_duration") or 0)})
                     if is_llama_cpp:
                         ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                        def queued() -> None:
+                            emit({"type": "status", "phase": "queued",
+                                  "message": "Sua solicitação entrou na fila local de inferência; aguardando a anterior terminar."})
                         result = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root).chat_completion(
-                            model, messages, think=think, on_chunk=chunk, timeout=180
+                            model, messages, think=think, on_chunk=chunk, on_wait=queued, timeout=180
                         )
                     elif attachment_options is None:
                         result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
