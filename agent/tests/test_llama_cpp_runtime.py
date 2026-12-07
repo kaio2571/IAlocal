@@ -86,6 +86,69 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(result["ready"])
         self.assertEqual(result["backend"], "cpu")
 
+    def test_preflight_rejects_chroma_image_gguf(self):
+        inspection = {
+            "status": "metadata_inspected",
+            "total_size_bytes": 5 * 1024 ** 3,
+            "header": {"architecture": "flux", "name": "Chroma1-HD"},
+        }
+        with mock.patch.object(
+            runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection
+        ):
+            with self.assertRaisesRegex(RuntimeError, "llama_model_not_chat_compatible"):
+                self.manager.preflight(
+                    self.ai_root / "Models" / "Chroma1-HD.gguf",
+                    [self.ai_root / "Models"],
+                )
+
+    def test_preflight_keeps_qwen_text_architecture_eligible_for_capacity_check(self):
+        self.manager.build_prerequisites = lambda: {
+            "ready": True, "backend": "cpu", "vulkan_ready": False,
+            "missing": [], "checks": [],
+        }
+        self.manager._read_state = lambda: {"build_backend": "cpu"}
+        inspection = {
+            "status": "metadata_inspected",
+            "total_size_bytes": 148 * 1024 ** 3,
+            "header": {"architecture": "qwen3next", "name": "Qwen3-Coder-Next"},
+        }
+        with mock.patch.object(
+            runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection
+        ), mock.patch.object(
+            self.manager, "_capacity_preflight",
+            side_effect=RuntimeError("llama_insufficient_system_memory"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "llama_insufficient_system_memory"):
+                self.manager.preflight(
+                    self.ai_root / "Models" / "Qwen3-Coder-Next-00001-of-00004.gguf",
+                    [self.ai_root / "Models"],
+                )
+
+    def test_start_rejects_chroma_before_writing_or_starting_systemd_unit(self):
+        model_root = self.ai_root / "Models"
+        model_root.mkdir(exist_ok=True)
+        image_path = model_root / "Downloads" / "Image" / "chroma1-hd-gguf-q4-ks" / "Chroma1-HD-Q4_K_S.gguf"
+        image_path.parent.mkdir(parents=True)
+        inspection = {
+            "status": "metadata_inspected",
+            "total_size_bytes": 5 * 1024 ** 3,
+            "header": {"architecture": "flux", "name": "Chroma1-HD"},
+        }
+        for binary in (self.manager.server_binary, self.manager.cli_binary):
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_text("#!/bin/sh\\n", encoding="utf-8")
+            binary.chmod(0o755)
+        with mock.patch.object(self.manager, "_systemd_available", return_value=True), \\
+             mock.patch.object(self.manager, "_unit_conflict", return_value=False), \\
+             mock.patch.object(self.manager, "_systemd_state", return_value="inactive"), \\
+             mock.patch.object(self.manager, "_server_health", return_value=False), \\
+             mock.patch.object(
+                 runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection
+             ), mock.patch.object(self.manager, "_systemctl") as systemctl:
+            with self.assertRaisesRegex(RuntimeError, "llama_model_not_chat_compatible"):
+                self.manager.start(image_path, [model_root])
+        systemctl.assert_not_called()
+
     def test_model_capacity_preflight_blocks_qwen_sized_weights(self):
         manager = self.manager
         inspection = {"total_size_bytes": int(148.51 * (1024 ** 3)), "header": {"block_count": 48}}
