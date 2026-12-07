@@ -1,0 +1,31 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "..");
+const modelsHtml = fs.readFileSync(path.join(root, "pages", "models.html"), "utf8");
+const chatHtml = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
+const appJs = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const appCss = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
+
+for (const id of [
+  "llamaRuntimePanel", "llamaModelSelect", "llamaContextSize", "llamaGpuLayers",
+  "llamaRuntimeBuildButton", "llamaRuntimePreflightButton", "llamaRuntimeStartButton",
+  "llamaRuntimeSmokeButton", "llamaRuntimeStopButton", "llamaRuntimeState", "llamaRuntimeDetails"
+]) {
+  assert.match(modelsHtml, new RegExp('id="' + id + '"'), "Modelos page must expose " + id);
+}
+assert.match(modelsHtml, /app\.js\?v=llama-cpp-runtime-0\.1\.0/);
+assert.match(chatHtml, /app\.js\?v=llama-cpp-runtime-0\.1\.0/);
+assert.match(appJs, /GGUF_RUNTIME_URL/);
+assert.match(appJs, /item\.backend==="llama\.cpp"/);
+assert.match(appJs, /llamaModelSelect/);
+assert.match(appJs, /llamaRuntimeFetch\("\/smoke-test"/);
+assert.match(appJs, /selected\.backend==="llama\.cpp"/);
+assert.match(appJs, /não oferece anexos nem modo de raciocínio/);
+assert.match(appCss, /\.llama-runtime-panel/);
+assert.match(agent, /def llama_cpp_chat_models\(/);
+assert.match(agent, /"inference_validated": True/);
+assert.match(agent, /"llama_runtime_busy"/);
+console.log("llama.cpp runtime UI and chat integration contracts: PASS");

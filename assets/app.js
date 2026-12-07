@@ -90,6 +90,7 @@ const AGENT_URL = "http://127.0.0.1:47653/v1/inventory";
 const UNINSTALL_URL = "http://127.0.0.1:47653/v1/models/uninstall";
 const GGUF_INSPECT_URL = "http://127.0.0.1:47653/v1/models/gguf/inspect";
 const GGUF_INTEGRITY_URL = "http://127.0.0.1:47653/v1/models/gguf/integrity";
+const GGUF_RUNTIME_URL = "http://127.0.0.1:47653/v1/models/gguf/runtime";
 const GGUF_METADATA_CACHE_KEY = "ialocal.gguf-metadata.v1";
 const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh | bash";
 const INVENTORY_KEY = "ialocal.inventory.v1";
@@ -806,14 +807,203 @@ function groupInventoryModels(models){
   }
   return Array.from(groups.values());
 }
+
+function llamaRuntimeFetch(path="",options={}){
+  const method=options.method||"GET";
+  const init={method,mode:"cors",credentials:"omit",cache:"no-store",
+    headers:{"X-IAlocal-Client":"web-v1",...(method==="GET"?{}:{"Content-Type":"application/json"})},
+    targetAddressSpace:"loopback"};
+  if(method!=="GET")init.body=JSON.stringify(options.body||{});
+  return fetch(GGUF_RUNTIME_URL+path,init).then(async response=>{
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+    return data;
+  });
+}
+function llamaRuntimeErrorLabel(code){
+  const labels={
+    llama_build_prerequisites_missing:"Dependências de compilação incompletas",
+    llama_memory_budget_below_safe_minimum:"RAM disponível insuficiente para reservar margem segura",
+    llama_insufficient_system_memory:"O orçamento de RAM não comporta este modelo",
+    llama_insufficient_vram:"A VRAM livre não comporta as camadas solicitadas",
+    llama_vulkan_gpu_unavailable:"Vulkan físico não está disponível",
+    llama_vulkan_build_required:"O executor precisa ser compilado com Vulkan para usar GPU",
+    llama_context_exceeds_native_limit:"Contexto solicitado excede o limite declarado no GGUF",
+    llama_not_built:"llama.cpp ainda não foi compilado",
+    systemd_user_unavailable:"systemd --user indisponível nesta sessão",
+    llama_build_in_progress:"A compilação já está em andamento",
+    llama_runtime_busy:"O slot único de inferência já está ocupado",
+    llama_server_not_healthy:"O servidor não está saudável"
+  };
+  const value=String(code||"runtime_error");
+  return labels[value]||value.replaceAll("_"," ");
+}
+function populateLlamaRuntimeModels(models){
+  const select=$("llamaModelSelect");if(!select)return;
+  const previous=select.value;
+  const candidates=(Array.isArray(models)?models:[]).filter(item=>{
+    if(item?.source!=="model-file"||typeof item.relative_path!=="string"||!String(item.name||"").toLowerCase().endsWith(".gguf"))return false;
+    const shard=String(item.name).match(/-(\d{5})-of-(\d{5})\.gguf$/i);
+    return !shard||shard[1]==="00001";
+  }).sort((a,b)=>String(a.name).localeCompare(String(b.name),"pt-BR"));
+  select.replaceChildren();
+  if(!candidates.length){
+    const option=document.createElement("option");option.value="";option.textContent="Nenhum GGUF reconhecido no inventário";select.appendChild(option);
+    select.disabled=true;return;
+  }
+  candidates.forEach(item=>{
+    const option=document.createElement("option");
+    option.value=item.relative_path;
+    option.textContent=String(item.name)+" · "+bytes(item.size_bytes);
+    option.title=item.relative_path;
+    select.appendChild(option);
+  });
+  select.disabled=false;
+  select.value=candidates.some(item=>item.relative_path===previous)?previous:candidates[0].relative_path;
+}
+function renderLlamaRuntimeStatus(status){
+  const stateNode=$("llamaRuntimeState"),details=$("llamaRuntimeDetails");
+  if(!stateNode||!details)return;
+  const states={not_built:"Não compilado",built:"Compilado · parado",stopped:"Compilado · parado",
+    building:"Compilação em andamento",queued:"Compilação na fila",starting:"Carregando modelo",
+    running:"Servidor ativo",running_external:"Servidor externo detectado",failed:"Falha na compilação",
+    state_unreadable:"Estado local ilegível"};
+  stateNode.textContent=(states[status.state]||status.state||"Estado desconhecido")+
+    (status.available?" · API local saudável":"")+
+    (status.last_smoke_test?.status==="passed"?" · inferência validada":"");
+  stateNode.className="llama-runtime-state"+(status.available?" is-ready":status.state==="failed"?" is-error":"");
+  const memory=status.memory||{};
+  const checks=Array.isArray(status.prerequisite_checks)?status.prerequisite_checks:[];
+  const failed=checks.filter(item=>!item.ok);
+  const lines=[
+    "Backend de compilação: "+String(status.build_backend||"não selecionado").toUpperCase(),
+    "RAM disponível no momento: "+(Number(memory.available_bytes)>0?bytes(memory.available_bytes):"desconhecida"),
+    "Vulkan físico: "+((status.vulkan_devices||[]).join(", ")||"não confirmado"),
+    "Dependências ausentes/opcionais: "+(failed.map(item=>item.name).join(", ")||"nenhuma"),
+    "Último teste de inferência: "+String(status.last_smoke_test?.status||"não executado"),
+    "Modelo ativo: "+String(status.last_model||"nenhum"),
+    "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
+  ];
+  if(status.build_error)lines.push("Falha registrada: "+llamaRuntimeErrorLabel(status.build_error));
+  if(status.build_log_tail)lines.push("\nTrecho recente do log:\n"+String(status.build_log_tail).slice(-5000));
+  details.textContent=lines.join("\n");
+  const build=$("llamaRuntimeBuildButton"),start=$("llamaRuntimeStartButton");
+  const stop=$("llamaRuntimeStopButton"),smoke=$("llamaRuntimeSmokeButton");
+  const preflight=$("llamaRuntimePreflightButton");
+  const hasModel=Boolean($("llamaModelSelect")?.value);
+  const busy=Boolean(window.ialocalLlamaRuntimeBusy);
+  if(build)build.disabled=busy||!status.can_build;
+  if(start)start.disabled=busy||!hasModel||!status.can_start;
+  if(stop)stop.disabled=busy||!status.can_stop;
+  if(smoke)smoke.disabled=busy||!status.can_smoke_test;
+  if(preflight)preflight.disabled=busy||!hasModel;
+}
+async function refreshLlamaRuntimeStatus(){
+  const button=$("llamaRuntimeRefreshButton");
+  if(button)button.disabled=true;
+  try{
+    const status=await llamaRuntimeFetch();
+    renderLlamaRuntimeStatus(status);
+    return status;
+  }catch(error){
+    const state=$("llamaRuntimeState"),details=$("llamaRuntimeDetails");
+    if(state){state.textContent="Agente/runtime indisponível";state.className="llama-runtime-state is-error";}
+    if(details)details.textContent=llamaRuntimeErrorLabel(error.message)+" · Confirme a conexão do IAlocal Agent.";
+    return null;
+  }finally{
+    if(button)button.disabled=false;
+  }
+}
+async function runLlamaRuntimeAction(action){
+  const report=$("llamaRuntimeDetails"),state=$("llamaRuntimeState");
+  const modelSelect=$("llamaModelSelect");
+  const body={relative_path:modelSelect?.value||"",
+    context_size:Number($("llamaContextSize")?.value||2048),
+    gpu_layers:Number($("llamaGpuLayers")?.value||0)};
+  const setBusy=value=>{
+    window.ialocalLlamaRuntimeBusy=Boolean(value);
+    document.querySelectorAll("[data-llama-runtime-action]").forEach(button=>button.disabled=Boolean(value));
+  };
+  setBusy(true);
+  if(state){state.textContent="Executando "+action+"…";state.className="llama-runtime-state";}
+  if(report)report.textContent="Ação explícita solicitada. Nenhum pacote de sistema será instalado automaticamente.";
+  try{
+    let result;
+    if(action==="build"){
+      result=await llamaRuntimeFetch("/build",{method:"POST",body:{}});
+      if(report)report.textContent="Build enfileirado no systemd do usuário. A compilação usa um único job, orçamento de RAM limitado e código upstream fixado. Use Atualizar estado para acompanhar.";
+    }else if(action==="preflight"){
+      result=await llamaRuntimeFetch("/preflight",{method:"POST",body});
+      const capacity=result.capacity||{},prerequisites=result.prerequisites||{};
+      if(report)report.textContent=[
+        "Pré-validação: "+String(capacity.status||"indefinida").toUpperCase(),
+        "Modelo: "+String(result.model_name||"GGUF"),
+        "Backend planejado: "+String(result.build_backend||"CPU").toUpperCase(),
+        "RAM estimada: "+bytes(capacity.system_ram_required_estimate_bytes)+" · disponível: "+bytes(capacity.system_ram_available_bytes),
+        "VRAM estimada: "+bytes(capacity.gpu_memory_required_estimate_bytes)+" · disponível: "+bytes(capacity.vram_available_bytes),
+        "Contexto: "+String(capacity.context_size||body.context_size),
+        "Confiança da estimativa KV: "+String(capacity.kv_estimate_confidence||"não informada"),
+        "Estimativas não substituem a medição durante a inferência.",
+        "Vulkan: "+(prerequisites.vulkan_ready?"toolchain físico validado":"indisponível; CPU continua como fallback")
+      ].join("\n");
+      if(state)state.textContent="Pré-validação concluída · "+String(capacity.status||"indefinida");
+    }else if(action==="start"){
+      result=await llamaRuntimeFetch("/start",{method:"POST",body});
+      if(state)state.textContent="Carregando modelo…";
+      let ready=Boolean(result.available);
+      for(let attempt=0;attempt<90&&!ready;attempt+=1){
+        await new Promise(resolve=>window.setTimeout(resolve,1000));
+        result=await llamaRuntimeFetch();
+        ready=Boolean(result.available);
+        if(state&&attempt%5===0)state.textContent="Carregando modelo · "+(attempt+1)+" s";
+        if(result.build_active||result.state==="failed")break;
+      }
+      if(ready){
+        result=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
+        if(state)state.textContent="Inferência local validada";
+      }else if(state)state.textContent="Carregamento ainda em andamento · atualize o estado";
+    }else if(action==="stop"){
+      result=await llamaRuntimeFetch("/stop",{method:"POST",body:{}});
+    }else if(action==="smoke-test"){
+      result=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
+    }
+    await refreshLlamaRuntimeStatus();
+    if(action==="smoke-test"&&report)report.textContent="Inferência: "+String(result.status||"desconhecida")+
+      "\nModelo: "+String(result.model||result.model_relative_path||"")+
+      "\nPrompt de teste seguido: "+(result.instruction_followed?"sim":"não; uma resposta não vazia confirmou a execução");
+  }catch(error){
+    if(state){state.textContent="Ação bloqueada/falhou";state.className="llama-runtime-state is-error";}
+    if(report)report.textContent=llamaRuntimeErrorLabel(error.message);
+  }finally{
+    setBusy(false);
+    await refreshLlamaRuntimeStatus();
+  }
+}
+function setupLlamaRuntimePanel(){
+  if(!$("llamaRuntimePanel"))return;
+  const refresh=$("llamaRuntimeRefreshButton");
+  if(refresh)refresh.addEventListener("click",()=>void refreshLlamaRuntimeStatus());
+  for(const [id,action] of [
+    ["llamaRuntimeBuildButton","build"],["llamaRuntimePreflightButton","preflight"],
+    ["llamaRuntimeStartButton","start"],["llamaRuntimeStopButton","stop"],
+    ["llamaRuntimeSmokeButton","smoke-test"]
+  ]){
+    const button=$(id);
+    if(button)button.addEventListener("click",()=>void runLlamaRuntimeAction(action));
+  }
+  const modelSelect=$("llamaModelSelect");
+  if(modelSelect)modelSelect.addEventListener("change",()=>void refreshLlamaRuntimeStatus());
+  refreshLlamaRuntimeStatus();
+}
 function renderModels(data){
   const target=$("modelList");if(!target)return;
+  populateLlamaRuntimeModels(data.models||[]);
   const models=groupInventoryModels(data.models||[]);
   const managed=Number(data.summary?.managed_by_ialocal)||0;const unknown=Number(data.summary?.origin_unverified)||0;
   const artifacts=models.reduce((sum,item)=>sum+(item.artifact_count||0),0);
   $("modelCount").textContent=models.length+" grupos/itens · "+managed+" arquivos/itens rastreados · "+unknown+" sem origem confirmada"+(artifacts?" · "+artifacts+" arquivos agrupados":"");
   $("uninstallScopeNote").hidden=!models.some(m=>!String(m.source||"").startsWith("ollama"));
-  if(!models.length){target.innerHTML='<div class="empty-state">Nenhum modelo foi encontrado nos diretórios examinados.</div>';return;}
+  if(!models.length){target.innerHTML='<div class="empty-state">Nenhum modelo foi encontrado nos diretórios examinados.</div>';void refreshLlamaRuntimeStatus();return;}
   target.innerHTML=models.map(model=>{
     const name=modelName(model),source=modelSource(model);
     const locations=Array.isArray(model.locations)?model.locations:[model.path].filter(Boolean);
@@ -830,6 +1020,7 @@ function renderModels(data){
     const action=supported?'<button class="uninstall-button" type="button" data-remove-id="'+esc(id)+'" data-remove-source="'+esc(model.source)+'" data-remove-label="'+esc(name)+'">Remover</button>':'';
     return '<article class="model-row"><div class="model-main"><div class="model-name">'+esc(name)+'</div>'+details+'</div><div class="model-actions"><div class="model-type">'+esc(source)+'</div>'+action+'</div></article>';
   }).join("");
+  void refreshLlamaRuntimeStatus();
 }
 function renderExecutors(data){
   const target=$("executorList");if(!target)return;
@@ -2707,7 +2898,7 @@ function setupChat(){
   function renderModelPicker(){
     if(!modelPickerList)return;
     const query=String(modelPickerSearch?.value||"").trim().toLocaleLowerCase("pt-BR");
-    const filtered=availableModels.filter(item=>String(item.name||"").toLocaleLowerCase("pt-BR").includes(query));
+    const filtered=availableModels.filter(item=>(String(item.label||"")+" "+String(item.name||"")).toLocaleLowerCase("pt-BR").includes(query));
     modelPickerList.replaceChildren();
     filtered.forEach(item=>{
       const selected=item.name===select.value;
@@ -2720,7 +2911,7 @@ function setupChat(){
       const info=document.createElement("span");
       info.className="chat-model-option-info";
       const name=document.createElement("strong");
-      name.textContent=item.name||"Modelo sem nome";
+      name.textContent=item.label||item.name||"Modelo sem nome";
       const detail=document.createElement("small");
       const metadata=[item.family,Number(item.size_bytes)>0?bytes(item.size_bytes):""].filter(Boolean);
       detail.textContent=metadata.length?metadata.join(" · "):(item.ready?"Disponível localmente":"Instalado, mas indisponível");
@@ -2747,7 +2938,7 @@ function setupChat(){
     if(attachmentInput)attachmentInput.disabled=busy||!ollamaOnline||!agentStreamingReady;
     if(modelPickerCurrent){
       const selected=availableModels.find(item=>item.name===select.value);
-      modelPickerCurrent.textContent=selected?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");
+      modelPickerCurrent.textContent=selected?.label||selected?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");
     }
   }
   if(modelPickerButton)modelPickerButton.addEventListener("click",()=>{
@@ -3360,22 +3551,25 @@ function setupChat(){
   }
   function updateSendState(){
     const selected=availableModels.find(item=>item.name===select.value);
-    const chatModelReady=Boolean(ollamaOnline&&agentStreamingReady&&selected&&selected.ready);
+    const localModelSelected=selected?.backend==="llama.cpp";
+    const chatModelReady=Boolean(selected&&selected.ready&&(localModelSelected||(ollamaOnline&&agentStreamingReady)));
     const hasAttachments=stagedAttachments.length>0||normalizeChatAttachmentReferences(activeConversation.attachments).length>0;
+    const localRuntimeRestriction=Boolean(localModelSelected&&(hasAttachments||thinkEnabled));
     const attachmentGateBlocked=hasAttachments&&!attachmentSupportReady;
     const imageRequested=isImageGenerationRequest(input.value,state.messages);
     const contentReady=Boolean(input.value.trim()||hasAttachments);
     const imageAttachmentBlocked=imageRequested&&hasAttachments;
     send.disabled=busy||attachmentGateBlocked||!contentReady||
-      (imageRequested?(!(imageGenerationReady||imageRuntimeCanStart||imageCppRuntimeCanStart)||imageAttachmentBlocked):!chatModelReady);
+      (imageRequested?(!(imageGenerationReady||imageRuntimeCanStart||imageCppRuntimeCanStart)||imageAttachmentBlocked):(!chatModelReady||localRuntimeRestriction));
     input.disabled=busy||(!chatModelReady&&!imageGenerationReady&&!imageRuntimeCanStart&&!imageCppRuntimeCanStart);
     if(attachmentGateBlocked)setNotice("Este IAlocal Agent não anunciou suporte a anexos. Atualize o Agent pela página Configuração antes de enviar arquivos.");
+    else if(localRuntimeRestriction)setNotice("O adaptador llama.cpp não oferece anexos nem modo de raciocínio nesta versão. Remova os anexos e desative o modo de raciocínio para continuar.");
     else if(imageAttachmentBlocked)setNotice("A geração de imagens pelo Chat é texto-para-imagem. Remova os anexos ou use o Estúdio para outro fluxo.");
     select.disabled=busy||availableModels.length===0;
     if(imageModelSelect)imageModelSelect.disabled=busy||!imageGenerationReady;
     if(modelPickerButton)modelPickerButton.disabled=busy;
     if(modelPickerPanel&&!modelPickerPanel.hidden)renderModelPicker();
-    else if(modelPickerCurrent){const current=availableModels.find(item=>item.name===select.value);modelPickerCurrent.textContent=current?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");}
+    else if(modelPickerCurrent){const current=availableModels.find(item=>item.name===select.value);modelPickerCurrent.textContent=current?.label||current?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");}
   }
   function setThinking(visible,message){
     if(!visible){
@@ -3779,7 +3973,7 @@ function setupChat(){
   async function loadModels(){
     refresh.disabled=true;
     runtime.className="status";
-    runtime.textContent="Verificando Ollama";
+    runtime.textContent="Verificando executores locais";
     setNotice("Consultando modelos disponíveis no computador…");
     try{
       const response=await fetch(CHAT_MODELS_URL,{
@@ -3801,22 +3995,28 @@ function setupChat(){
         for(const item of availableModels){
           const option=document.createElement("option");
           option.value=item.name;
-          option.textContent=item.name+(item.ready?"":" · indisponível");
+          option.textContent=(item.label||item.name)+(item.ready?"":" · indisponível");
           select.appendChild(option);
         }
         const preferred=availableModels.find(item=>item.name==="qwen3.5:9b"&&item.ready)||
+          (ollamaOnline?availableModels.find(item=>item.ready&&item.backend!=="llama.cpp"):null)||
+          availableModels.find(item=>item.ready&&item.backend==="llama.cpp")||
           availableModels.find(item=>item.ready)||availableModels[0];
-        state.model=availableModels.some(item=>item.name===state.model)?state.model:preferred.name;
+        const saved=availableModels.find(item=>item.name===state.model&&item.ready);
+        state.model=saved?.name||preferred.name;
         select.value=state.model;
       }else{
         const option=document.createElement("option");
         option.value="";option.textContent="Nenhum modelo Ollama encontrado";
         select.appendChild(option);state.model="";
       }
-      runtime.className="status "+(ollamaOnline?"ok":"warn");
-      runtime.textContent=ollamaOnline?"Ollama conectado":"Ollama offline";
-      if(!ollamaOnline){
-        setNotice("O agente está conectado, mas o Ollama não está respondendo. Inicie ollama serve no computador e atualize os modelos.");
+      const llamaAvailable=availableModels.some(item=>item.backend==="llama.cpp"&&item.ready);
+      runtime.className="status "+(ollamaOnline||llamaAvailable?"ok":"warn");
+      runtime.textContent=ollamaOnline?(llamaAvailable?"Ollama + llama.cpp":"Ollama conectado"):(llamaAvailable?"llama.cpp pronto":"Ollama offline");
+      if(!ollamaOnline&&llamaAvailable){
+        setNotice("O executor llama.cpp está ativo e passou no teste de inferência local. O Ollama pode permanecer offline.");
+      }else if(!ollamaOnline){
+        setNotice("O agente está conectado, mas nenhum executor de conversa validado está respondendo. Inicie o Ollama ou prepare um GGUF em Modelos.");
       }else if(!agentStreamingReady){
         setNotice("Atualize o IAlocal Agent para a versão 0.9.0 na página Configuração para habilitar o streaming e a geração longa.");
       }else if(!availableModels.length){
@@ -3866,13 +4066,21 @@ function setupChat(){
         setNotice("Nenhum backend visual local está pronto. Abra o Estúdio para preparar o ComfyUI ou compilar stable-diffusion.cpp com Vulkan.");
         return;
       }
-    }else if(!ollamaOnline||!selected||!selected.ready){
-      setNotice("Selecione um modelo de conversa disponível e verifique se o Ollama está em execução.");return;
+    }else if(!selected||!selected.ready||(selected.backend!=="llama.cpp"&&(!ollamaOnline||!agentStreamingReady))){
+      setNotice("Selecione um modelo de conversa com runtime local validado.");return;
+    }
+    const localModelSelected=selected?.backend==="llama.cpp";
+    if(localModelSelected&&(pendingFiles.length||existingAttachments.length)){
+      setNotice("Este adaptador llama.cpp ainda não aceita anexos. Selecione Ollama para análise de arquivos.");return;
+    }
+    if(localModelSelected&&thinkEnabled){
+      setNotice("O adaptador llama.cpp ainda não implementa modo de raciocínio. Desative essa opção ou selecione Ollama.");return;
     }
     if(!imageRequested)state.model=selected.name;
     const intentMessages=[...state.messages,{role:"user",content:effectiveContent}];
     const artifactEditRequested=!imageRequested&&isChatArtifactEditRequest(effectiveContent,intentMessages);
     const fileRequested=!imageRequested&&(artifactEditRequested||isChatFileCreationRequest(effectiveContent,intentMessages));
+    if(localModelSelected&&fileRequested){setNotice("Geração e edição estruturada de arquivos ainda não estão habilitadas no adaptador llama.cpp. Use um modelo Ollama para essa tarefa.");return;}
     const artifactEditContext=artifactEditRequested
       ?buildChatArtifactEditContext(effectiveContent,state.messages,selectedRuntimeArtifact,
         runtimeEditor&&!runtimeEditor.hidden?runtimeEditor.value:null,selectedRuntimeFiles)
@@ -4316,7 +4524,7 @@ function setupChat(){
         }
         setThinking(true,"O modelo está elaborando sua resposta…");
         setCognitiveStatus("Enviando ao Ollama","Solicitação encaminhada ao runtime local.","active");
-        setNotice("Solicitação enviada ao Ollama. Aguardando a resposta do modelo…");
+        setNotice("Solicitação enviada ao executor local "+(selected.backend==="llama.cpp"?"llama.cpp":"Ollama")+"…");
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
         const attachmentReferences=normalizeChatAttachmentReferences(activeConversation.attachments);
         const requestPayload={model:selected.name,messages:conversation,think:thinkEnabled};
@@ -4337,7 +4545,7 @@ function setupChat(){
           liveArticle.className="chat-message assistant chat-message-streaming";
           const meta=document.createElement("div");
           meta.className="chat-message-meta";
-          meta.textContent=selected.name;
+          meta.textContent=selected.label||selected.name;
           liveArticle.appendChild(meta);
           messagesNode.appendChild(liveArticle);
         }
@@ -7209,6 +7417,7 @@ async function initialize(){
   if(page==="models"){
     const refreshButton=$("modelsRefreshButton");
     if(refreshButton)refreshButton.addEventListener("click",()=>void scanComputer({automatic:false,redirectToOverview:false}));
+    setupLlamaRuntimePanel();
   }
 
   if(page==="setup"){setupSetupPage();startAutomaticInventoryScan(payload);return;}

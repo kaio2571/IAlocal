@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.11",
-  "agent_version": "0.30.4",
+  "manifest_version": "1.0.12",
+  "agent_version": "0.31.0",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -34,7 +34,8 @@
     "voice_runtime_server.py",
     "environment_provisioner.py",
     "gguf_inspector.py",
-    "gguf_integrity.py"
+    "gguf_integrity.py",
+    "llama_cpp_runtime.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh"
@@ -586,6 +587,23 @@
       "note": "Fonte upstream fixada e compilação solicitada no Estúdio após os pré-requisitos."
     },
     {
+      "id": "llama.cpp",
+      "label": "llama.cpp · GGUF",
+      "provisioning": "pinned-on-demand-build",
+      "requirements": [
+        "git",
+        "cmake",
+        "c",
+        "cxx",
+        "ninja-or-make",
+        "systemd-user",
+        "gguf-compatible-model",
+        "capacity-preflight",
+        "spirv-headers (Vulkan)"
+      ],
+      "note": "Build upstream fixado, execução loopback, limites adaptativos de memória e inferência somente após smoke-test local aprovado."
+    },
+    {
       "id": "piper",
       "label": "Piper TTS",
       "provisioning": "isolated-on-demand",
@@ -667,6 +685,7 @@
         "vulkan": [
           "libvulkan-dev",
           "glslc",
+          "spirv-headers",
           "spirv-tools",
           "vulkan-tools",
           "glslang-tools"
@@ -702,6 +721,7 @@
           "vulkan-headers",
           "vulkan-loader-devel",
           "shaderc",
+          "spirv-headers",
           "spirv-tools",
           "vulkan-tools",
           "glslang"

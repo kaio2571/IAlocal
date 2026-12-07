@@ -1,0 +1,98 @@
+import hashlib
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ialocal_agent
+
+
+class LlamaCppAgentIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.relative_path = "Models/tiny.gguf"
+        self.shards = [{
+            "name": "tiny.gguf",
+            "size_bytes": 1024,
+            "mtime_ns": 1700000000000000000,
+            "ctime_ns": 1700000000000000000,
+        }]
+        self.fingerprint = hashlib.sha256(
+            json.dumps(self.shards, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        self.state = {
+            "model_relative_path": self.relative_path,
+            "model_name": "Tiny test model",
+            "model_architecture": "llama",
+            "model_total_size_bytes": 1024,
+            "model_shards": self.shards,
+            "inventory_fingerprint": self.fingerprint,
+            "context_size": 2048,
+            "gpu_layers": 0,
+            "last_smoke_test": {
+                "status": "passed",
+                "model_relative_path": self.relative_path,
+            },
+        }
+        self.manager = mock.Mock()
+        self.manager._read_state.return_value = self.state
+        self.manager._server_health.return_value = True
+        self.record = {
+            "source": "model-file",
+            "name": "tiny.gguf",
+            "relative_path": self.relative_path,
+            "path": "/tmp/ialocal-test/Models/tiny.gguf",
+        }
+        self.inspection = {
+            "status": "ok",
+            "total_size_bytes": 1024,
+            "shard_count": 1,
+            "shards": self.shards,
+            "header": {"name": "Tiny test model", "architecture": "llama"},
+        }
+        self.patches = [
+            mock.patch.object(
+                ialocal_agent.llama_cpp_runtime,
+                "LlamaCppRuntimeManager",
+                return_value=self.manager,
+            ),
+            mock.patch.object(ialocal_agent, "_other_model_files", return_value=[self.record]),
+            mock.patch.object(ialocal_agent, "_other_model_roots", return_value=[Path("/tmp/ialocal-test/Models")]),
+            mock.patch.object(
+                ialocal_agent.gguf_inspector,
+                "inspect_gguf_sharded_model",
+                return_value=self.inspection,
+            ),
+        ]
+        for patcher in self.patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_chat_exposes_only_a_smoke_tested_unchanged_gguf(self):
+        models = ialocal_agent.llama_cpp_chat_models()
+        self.assertEqual(len(models), 1)
+        self.assertEqual(models[0]["name"], "llama.cpp:" + self.relative_path)
+        self.assertEqual(models[0]["backend"], "llama.cpp")
+        self.assertTrue(models[0]["inference_validated"])
+        self.assertTrue(models[0]["ready"])
+
+    def test_chat_hides_model_when_smoke_test_is_missing_or_for_another_file(self):
+        self.state["last_smoke_test"] = {
+            "status": "passed",
+            "model_relative_path": "Models/another.gguf",
+        }
+        self.assertEqual(ialocal_agent.llama_cpp_chat_models(), [])
+
+    def test_chat_hides_model_when_runtime_health_is_lost(self):
+        self.manager._server_health.return_value = False
+        self.assertEqual(ialocal_agent.llama_cpp_chat_models(), [])
+
+    def test_chat_hides_model_when_any_shard_stat_changes(self):
+        changed = [dict(self.shards[0], size_bytes=2048)]
+        self.inspection["shards"] = changed
+        self.assertEqual(ialocal_agent.llama_cpp_chat_models(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

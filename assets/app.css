@@ -2494,3 +2494,19 @@ body[data-page="agents"] .agents-page-head{align-items:center;gap:28px;margin-bo
   .agents-building-block,.agents-specialization-card,.agents-registry-actions a{transition:none}
   .agents-building-block:hover,.agents-specialization-card:hover,.agents-registry-actions a:hover{transform:none}
 }
+/* llama.cpp local executor controls — IARoadMap neutral surface tokens. */
+.llama-runtime-panel{margin-bottom:18px}
+.llama-runtime-panel .panel-heading{align-items:flex-start}
+.llama-runtime-grid{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(130px,1fr));gap:12px;margin-top:16px}
+.llama-runtime-field{display:flex;flex-direction:column;gap:7px;color:var(--muted);font-size:.68rem;font-weight:650}
+.llama-runtime-field select,.llama-runtime-field input{width:100%;min-height:39px;padding:8px 10px;border:1px solid var(--line);border-radius:5px;background:var(--surface2);color:var(--text);font:inherit;font-size:.76rem}
+.llama-runtime-field select:focus-visible,.llama-runtime-field input:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.llama-runtime-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.llama-runtime-actions button{min-height:36px}
+.llama-runtime-state{margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:5px;background:var(--surface2);color:var(--muted);font-size:.76rem}
+.llama-runtime-state.is-ready{color:var(--text);border-color:#526b5b}
+.llama-runtime-state.is-error{color:#ffaaa5;border-color:#75443f}
+.llama-runtime-details{max-height:210px;overflow:auto;margin:10px 0 0;padding:10px 12px;border:1px solid var(--line-soft);border-radius:5px;background:#090909;color:var(--muted);font:.68rem/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:760px){.llama-runtime-grid{grid-template-columns:1fr 1fr}.llama-runtime-field:first-child{grid-column:1/-1}}
+@media(max-width:440px){.llama-runtime-grid{grid-template-columns:1fr}.llama-runtime-field:first-child{grid-column:auto}.llama-runtime-actions button{flex:1 1 calc(50% - 8px)}}
+@media(prefers-reduced-motion:reduce){.llama-runtime-panel *{scroll-behavior:auto}}
