@@ -35,6 +35,7 @@ BUILD_UNIT_NAME = "ialocal-llama-cpp-build.service"
 UNIT_MARKER = "# Managed by IAlocal llama.cpp Runtime. Do not edit directly."
 BUILD_UNIT_MARKER = "# Managed by IAlocal llama.cpp Builder. Do not edit directly."
 BUILD_PARALLELISM = 1
+BUILD_STATUS_VALUES = {"queued", "building", "built", "failed", "not_built"}
 QWEN3NEXT_PATCH_VERSION = "qwen3next-expert-demand-paging-v1"
 BUILD_MEMORY_HIGH = "3G"
 BUILD_MEMORY_MAX = "4G"
@@ -374,6 +375,8 @@ class LlamaCppRuntimeManager:
             "upstream_commit": UPSTREAM_COMMIT,
             "updated_at": int(time.time()),
         })
+        if status in BUILD_STATUS_VALUES:
+            state["build_status"] = status
         _atomic_json(self.state_path, state)
 
     def _systemd_state(self, unit_name: str) -> str:
@@ -407,9 +410,6 @@ class LlamaCppRuntimeManager:
         build_unit_owned = self._unit_owned(self.build_unit_path, BUILD_UNIT_MARKER)
         unit_conflict = self._unit_conflict(self.unit_path, UNIT_MARKER)
         build_unit_conflict = self._unit_conflict(self.build_unit_path, BUILD_UNIT_MARKER)
-        build_active = state.get("status") == "building"
-        if systemd and build_unit_owned:
-            build_active = build_active or self._systemd_state(BUILD_UNIT_NAME) in {"activating", "active", "reloading"}
         service_active = bool(systemd and unit_owned and self._systemd_state(UNIT_NAME) in {"activating", "active", "reloading"})
         server_healthy = self._server_health()
         managed_available = bool(server_healthy and service_active and unit_owned)
@@ -417,6 +417,24 @@ class LlamaCppRuntimeManager:
             path.is_file() and os.access(path, os.X_OK)
             for path in (self.server_binary, self.cli_binary)
         )
+        # Build and runtime previously shared "status". Older state files may
+        # therefore say "starting" while carrying a stale build failure. Keep a
+        # dedicated build_status going forward and infer "built" for legacy
+        # states when both validated executables are present.
+        recorded_build_status = state.get("build_status")
+        if recorded_build_status not in BUILD_STATUS_VALUES:
+            legacy_status = state.get("status")
+            if legacy_status in BUILD_STATUS_VALUES:
+                recorded_build_status = legacy_status
+            elif binaries_ready:
+                recorded_build_status = "built"
+            else:
+                recorded_build_status = "not_built"
+        build_active = recorded_build_status in {"queued", "building"}
+        if systemd and build_unit_owned:
+            build_active = build_active or self._systemd_state(BUILD_UNIT_NAME) in {"activating", "active", "reloading"}
+        build_error = str(state.get("error") or "") if recorded_build_status == "failed" else ""
+        build_diagnostic = str(state.get("diagnostic") or "") if recorded_build_status == "failed" else ""
         if server_healthy:
             runtime_state = "running" if service_active else "running_external"
         elif service_active:
@@ -439,7 +457,7 @@ class LlamaCppRuntimeManager:
         elif not systemd:
             reason = "systemd_user_unavailable"
         elif not binaries_ready:
-            reason = state.get("error") or "llama_not_built"
+            reason = build_error or "llama_not_built"
         last_smoke_test = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
         build_log_tail = ""
         try:
@@ -488,9 +506,9 @@ class LlamaCppRuntimeManager:
             "managed": unit_owned,
             "service_active": service_active,
             "build_active": build_active,
-            "build_status": state.get("status", "not_installed"),
-            "build_error": state.get("error", ""),
-            "build_diagnostic": state.get("diagnostic", ""),
+            "build_status": recorded_build_status,
+            "build_error": build_error,
+            "build_diagnostic": build_diagnostic,
             "build_log": self.log_path.name if self.log_path.exists() else "",
             "build_log_tail": build_log_tail,
             "binary_ready": binaries_ready,
@@ -818,6 +836,8 @@ class LlamaCppRuntimeManager:
                 build_patch_version=patch_receipt["version"],
                 build_patch_base_sha256=patch_receipt["base_sha256"],
                 build_patch_sha256=patch_receipt["sha256"],
+                error="",
+                diagnostic="",
                 message="llama-cli e llama-server compilados com patch local Qwen3-Next; inferência ainda não validada.",
                 binaries_ready=True,
             )
