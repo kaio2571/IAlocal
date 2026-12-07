@@ -53,11 +53,12 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertNotIn("diagnostic", state)
 
     def test_status_hides_old_failure_when_systemd_reports_build_active(self):
-        self.manager._write_state(
-            "queued",
-            error="llama_build_start_failed",
-            diagnostic="old systemd bad unit setting",
-        )
+        self.manager.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.manager.state_path.write_text(json.dumps({
+            "status": "failed",
+            "error": "llama_build_start_failed",
+            "diagnostic": "old systemd bad unit setting",
+        }), encoding="utf-8")
         self.manager.build_prerequisites = lambda: {
             "ready": True, "backend": "cpu", "vulkan_devices": [],
             "checks": [], "missing": [], "generator": "Ninja",
