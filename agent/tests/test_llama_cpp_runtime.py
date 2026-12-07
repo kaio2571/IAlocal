@@ -255,7 +255,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["execution_profile"], "qwen3next_mmap_cpu_moe_demand_paged")
         self.assertEqual(result["active_parameter_estimate"], 3_000_000_000)
         self.assertEqual(result["active_parameter_scope"], "whole_forward_pass_compute_volume_not_resident_memory")
-        self.assertEqual(result["active_weights_per_pass_estimate_bytes"], 6 * gib)
+        self.assertEqual(result["active_weights_per_pass_estimate_bytes"], 3_000_000_000 * 2)
         self.assertEqual(result["active_parameters_per_layer_estimate"], 62_500_000)
         self.assertEqual(result["active_weights_per_layer_estimate_bytes"], 125_000_000)
         self.assertGreater(result["page_cache_budget_target_bytes"], 0)
