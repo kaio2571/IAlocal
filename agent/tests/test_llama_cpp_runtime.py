@@ -96,8 +96,9 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             '        layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, flags);\\n'
             '        create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, flags);'
         )
-        source_path.write_text("void load_block() {\\n" + original + "\\n}\\n", encoding="utf-8")
-        completed = subprocess.CompletedProcess([], 0, stdout=original + "\\n", stderr="")
+        baseline_text = "void load_block() {\\n" + original + "\\n}\\n"
+        source_path.write_text(baseline_text, encoding="utf-8")
+        completed = subprocess.CompletedProcess([], 0, stdout=baseline_text, stderr="")
         with mock.patch.object(runtime.subprocess, "run", return_value=completed):
             first = manager._prepare_qwen3next_source_patch()
             second = manager._prepare_qwen3next_source_patch()
