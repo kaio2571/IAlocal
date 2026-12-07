@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -39,6 +40,7 @@ BUILD_MEMORY_MAX = "4G"
 RUNTIME_MEMORY_HIGH = "4G"
 RUNTIME_MEMORY_MAX = "6G"
 SYSTEM_MEMORY_RESERVE_BYTES = 1536 * 1024 * 1024
+_CHAT_SLOT = threading.BoundedSemaphore(value=1)
 SOFTWARE_VULKAN_RE = re.compile(r"llvmpipe|lavapipe|swiftshader|software(?:\s+rasterizer)?", re.I)
 
 
@@ -425,8 +427,37 @@ class LlamaCppRuntimeManager:
                     build_log_tail = handle.read(8192).decode("utf-8", errors="replace")
         except OSError:
             build_log_tail = ""
+        capability_report = {
+            "schema_version": 1,
+            "platform_id": sys.platform,
+            "adapter_id": "llama.cpp",
+            "adapter_version": UPSTREAM_TAG,
+            "verified_at": int(time.time()),
+            "transport_mode": "local_loopback_http",
+            "trust_level": "same_user_systemd_unit",
+            "streaming": "implemented_unverified" if binaries_ready else "unknown",
+            "structured_tool_calls": "unknown",
+            "structured_output": "unknown",
+            "cancellation": "unsupported",
+            "context_window": state.get("context_size"),
+            "context_window_source": "gguf_header_and_runtime_configuration" if state.get("context_size") else "unknown",
+            "usage_telemetry": "reported_when_server_supplies_usage",
+            "local_engine_controls": {
+                "kv_cache": "backend_default",
+                "batching": "single_parallel_slot",
+                "gpu_offload_layers": state.get("gpu_layers", 0),
+                "model_loading": "explicit_user_action",
+                "automatic_unload": "not_implemented",
+            },
+            "limitations": [
+                "tool calling and structured output are not advertised as available",
+                "request cancellation is not implemented by this adapter",
+                "throughput, TTFT, peak RAM/VRAM and energy require host measurement",
+            ],
+        }
         return {
             "backend": "llama.cpp",
+            "capability_report": capability_report,
             "upstream_tag": UPSTREAM_TAG,
             "upstream_commit": UPSTREAM_COMMIT,
             "server_url": self.base_url,
@@ -445,8 +476,8 @@ class LlamaCppRuntimeManager:
             "build_generator": state.get("build_generator", prerequisites.get("generator", "")),
             "vulkan_devices": prerequisites["vulkan_devices"],
             "memory": self._memory_snapshot(),
-            "can_build": prerequisites["ready"] and systemd and not build_active and not build_unit_conflict,
-            "can_start": binaries_ready and systemd and not service_active and not server_healthy and not unit_conflict,
+            "can_build": prerequisites["ready"] and systemd and not build_active and not service_active and not server_healthy and not build_unit_conflict,
+            "can_start": binaries_ready and systemd and not build_active and not service_active and not server_healthy and not unit_conflict,
             "can_stop": service_active and unit_owned,
             "can_smoke_test": server_healthy,
             "missing_dependencies": prerequisites["missing"],
@@ -515,6 +546,9 @@ class LlamaCppRuntimeManager:
         self.state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         script = Path(__file__).resolve()
         arguments = [sys.executable, str(script), "--build-worker"]
+        build_memory_high, build_memory_max, build_memory_budget = self._adaptive_memory_limits(
+            self._memory_snapshot()["available_bytes"], ceiling_bytes=4 * 1024 * 1024 * 1024
+        )
         content = "\n".join([
             BUILD_UNIT_MARKER,
             "[Unit]",
@@ -538,12 +572,8 @@ class LlamaCppRuntimeManager:
             "LockPersonality=yes",
             "Nice=10",
             "CPUQuota=200%",
-            "MemoryHigh=" + self._adaptive_memory_limits(
-                self._memory_snapshot()["available_bytes"], ceiling_bytes=4 * 1024 * 1024 * 1024
-            )[0],
-            "MemoryMax=" + self._adaptive_memory_limits(
-                self._memory_snapshot()["available_bytes"], ceiling_bytes=4 * 1024 * 1024 * 1024
-            )[1],
+            "MemoryHigh=" + build_memory_high,
+            "MemoryMax=" + build_memory_max,
             "TasksMax=96",
             "UMask=0077",
             "StandardOutput=journal",
@@ -878,6 +908,8 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("systemd_user_unavailable")
         if self._unit_conflict(self.unit_path, UNIT_MARKER):
             raise RuntimeError("llama_service_unit_conflict")
+        if self._systemd_state(BUILD_UNIT_NAME) in {"activating", "active", "reloading"}:
+            raise RuntimeError("llama_build_in_progress")
         if self._server_health():
             if not self._unit_owned(self.unit_path, UNIT_MARKER):
                 raise RuntimeError("llama_external_server_not_managed")
@@ -1029,6 +1061,8 @@ class LlamaCppRuntimeManager:
         }
         if on_chunk is not None:
             payload["stream_options"] = {"include_usage": True}
+        if not _CHAT_SLOT.acquire(blocking=False):
+            raise RuntimeError("llama_runtime_busy")
         request = urllib.request.Request(
             self.base_url + "/v1/chat/completions",
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -1107,6 +1141,8 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_chat_http_error:" + detail[:160]) from None
         except (OSError, urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
             raise RuntimeError("llama_chat_request_failed") from None
+        finally:
+            _CHAT_SLOT.release()
         return {
             "model": model_id,
             "content": "".join(chunks),
