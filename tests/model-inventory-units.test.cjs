@@ -48,9 +48,9 @@ const groupedModel = {
   quantization:"",
   artifacts:shards
 };
-assert.equal(helpers.ggufMetadataLabel(groupedModel), "MOSTLY_F16");
+assert.equal(helpers.ggufMetadataLabel({...groupedModel,grouped_artifacts:true},shards[0]), "MOSTLY_F16");
 assert.equal(
-  helpers.ggufMetadataLabel({...groupedModel,artifacts:[{...shards[0],mtime_ns:"changed"},shards[1]]}),
+  helpers.ggufMetadataLabel({...groupedModel,grouped_artifacts:true,artifacts:[{...shards[0],mtime_ns:"changed"},shards[1]]},shards[0]),
   "Quantização não informada",
   "metadata cache must invalidate when any shard's filesystem identity changes"
 );
