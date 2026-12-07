@@ -63,7 +63,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "checks": [], "missing": [], "generator": "Ninja",
         }
         self.manager._systemd_available = lambda: True
-        self.manager._unit_owned = lambda *_args: False
+        self.manager._unit_owned = lambda path, _marker: path == self.manager.build_unit_path
         self.manager._unit_conflict = lambda *_args: False
         self.manager._systemd_state = lambda name: (
             "active" if name == runtime.BUILD_UNIT_NAME else "inactive"
