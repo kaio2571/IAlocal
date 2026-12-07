@@ -55,6 +55,8 @@ A estimativa não é uma garantia de memória. O pico real de RAM/VRAM, latênci
 
 A aderência ao texto do prompt de teste é registrada separadamente; não é confundida com o fato de a inferência ter ocorrido.
 
+Falhas ao enfileirar o build preservam a resposta original do systemd no estado local. O endpoint de status expõe esse diagnóstico e o painel o apresenta sem substituir o código de erro resumido.
+
 ## API local
 
 - `GET /v1/models/gguf/runtime` — estado, dependências, recursos e Capability Report.

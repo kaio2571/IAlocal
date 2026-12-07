@@ -887,6 +887,7 @@ function renderLlamaRuntimeStatus(status){
     "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
   ];
   if(status.build_error)lines.push("Falha registrada: "+llamaRuntimeErrorLabel(status.build_error));
+  if(status.build_diagnostic)lines.push("Diagnóstico original do systemd: "+String(status.build_diagnostic).slice(0,1200));
   if(status.build_log_tail)lines.push("\nTrecho recente do log:\n"+String(status.build_log_tail).slice(-5000));
   details.textContent=lines.join("\n");
   const build=$("llamaRuntimeBuildButton"),start=$("llamaRuntimeStartButton");
