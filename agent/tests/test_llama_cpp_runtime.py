@@ -136,15 +136,18 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         }
         for binary in (self.manager.server_binary, self.manager.cli_binary):
             binary.parent.mkdir(parents=True, exist_ok=True)
-            binary.write_text("#!/bin/sh\\n", encoding="utf-8")
+            binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
             binary.chmod(0o755)
-        with mock.patch.object(self.manager, "_systemd_available", return_value=True), \\
-             mock.patch.object(self.manager, "_unit_conflict", return_value=False), \\
-             mock.patch.object(self.manager, "_systemd_state", return_value="inactive"), \\
-             mock.patch.object(self.manager, "_server_health", return_value=False), \\
-             mock.patch.object(
-                 runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection
-             ), mock.patch.object(self.manager, "_systemctl") as systemctl:
+        with (
+            mock.patch.object(self.manager, "_systemd_available", return_value=True),
+            mock.patch.object(self.manager, "_unit_conflict", return_value=False),
+            mock.patch.object(self.manager, "_systemd_state", return_value="inactive"),
+            mock.patch.object(self.manager, "_server_health", return_value=False),
+            mock.patch.object(
+                runtime.gguf_inspector, "inspect_gguf_sharded_model", return_value=inspection
+            ),
+            mock.patch.object(self.manager, "_systemctl") as systemctl,
+        ):
             with self.assertRaisesRegex(RuntimeError, "llama_model_not_chat_compatible"):
                 self.manager.start(image_path, [model_root])
         systemctl.assert_not_called()
@@ -224,7 +227,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         model = roots[0] / "small.gguf"
         model.write_bytes(b"GGUF-fixture")
         manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
-        manager.server_binary.write_text("#!/bin/sh\\n", encoding="utf-8")
+            binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
         manager.server_binary.chmod(0o755)
         manager._write_runtime_unit(model, roots, 2048, 0, 3 * 1024 ** 3)
         self.assertTrue(manager.unit_path.parent.is_dir())
