@@ -17,6 +17,8 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.model_root = self.root / "Models"
         self.model_root.mkdir()
+        # Inventory resolution requires the selected GGUF to exist on disk.
+        (self.model_root / "tiny.gguf").write_bytes(b"GGUF-test-fixture")
         self.other_root = self.root / "OtherModels"
         self.other_root.mkdir()
         self.relative_path = "tiny.gguf"
