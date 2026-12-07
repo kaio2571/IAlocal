@@ -227,7 +227,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         model = roots[0] / "small.gguf"
         model.write_bytes(b"GGUF-fixture")
         manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
-            binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
+        manager.server_binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
         manager.server_binary.chmod(0o755)
         manager._write_runtime_unit(model, roots, 2048, 0, 3 * 1024 ** 3)
         self.assertTrue(manager.unit_path.parent.is_dir())
