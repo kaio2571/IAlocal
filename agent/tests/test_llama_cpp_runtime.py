@@ -411,7 +411,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         manager._server_health = lambda: True
         manager._unit_owned = lambda *_args: True
         manager._systemd_state = lambda *_args: "active"
-        fake_result = {"choices": [{"message": {"content": "IALOCAL-LOCAL-INFERENCE-OK"}}]}
+        fake_result = {"choices": [{"message": {"content": "OK"}}]}
         class Response:
             def __enter__(self):
                 return self
