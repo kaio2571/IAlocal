@@ -929,7 +929,7 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
         return []
     header = inspection.get("header") or {}
     model_id = manager.model_id_for(expected_root, relative_path)
-    if state.get("model_id") != model_id:
+    if state.get("model_id") != model_id or smoke.get("model_id") != model_id:
         return []
     return [{
         "name": model_id,

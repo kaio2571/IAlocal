@@ -42,6 +42,7 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
             "gpu_layers": 0,
             "last_smoke_test": {
                 "status": "passed",
+                "model_id": "llama.cpp:" + hashlib.sha256(str(self.model_root.resolve()).encode("utf-8")).hexdigest()[:16] + ":" + self.relative_path,
                 "model_relative_path": self.relative_path,
             },
         }
@@ -97,6 +98,10 @@ class LlamaCppAgentIntegrationTests(unittest.TestCase):
             "status": "passed",
             "model_relative_path": "Models/another.gguf",
         }
+        self.assertEqual(ialocal_agent.llama_cpp_chat_models(), [])
+
+    def test_chat_hides_model_when_smoke_test_belongs_to_another_storage_identity(self):
+        self.state["last_smoke_test"]["model_id"] = "llama.cpp:stale-root:" + self.relative_path
         self.assertEqual(ialocal_agent.llama_cpp_chat_models(), [])
 
     def test_chat_hides_model_when_runtime_health_is_lost(self):
