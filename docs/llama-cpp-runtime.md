@@ -16,6 +16,8 @@ O runtime fecha o caminho entre o arquivo reconhecido no inventário e o uso rea
 
 Reconhecimento, SHA-256, proveniência, capacidade e inferência são provas distintas. Um hash não autentica fornecedor; um binário compilado não prova que o modelo carregou; um servidor saudável não prova que a inferência gerou resposta.
 
+O runtime llama.cpp deste fluxo é exclusivo para modelos conversacionais GGUF. Arquivos de difusão/imagem (incluindo FLUX e Chroma) e modelos de vídeo são recusados antes do pré-flight e da criação da unit systemd. Eles pertencem aos executores de mídia, não ao seletor de Chat. Um GGUF de linguagem, como Qwen3-Coder-Next, continua sujeito ao pré-flight de memória; ser reconhecido no inventário não significa que caiba no hardware nem que esteja pronto para inferência.
+
 ## Implementação upstream
 
 O código fonte externo é clonado sob demanda, com tag e commit imutáveis:
