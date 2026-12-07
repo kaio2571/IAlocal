@@ -925,12 +925,15 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_service_unit_conflict")
         if self._systemd_state(BUILD_UNIT_NAME) in {"activating", "active", "reloading"}:
             raise RuntimeError("llama_build_in_progress")
+        service_state = self._systemd_state(UNIT_NAME)
         server_healthy = self._server_health()
         if server_healthy:
             if not self._unit_owned(self.unit_path, UNIT_MARKER):
                 raise RuntimeError("llama_external_server_not_managed")
-            if self._systemd_state(UNIT_NAME) != "active":
+            if service_state != "active":
                 raise RuntimeError("llama_external_server_not_managed")
+        elif service_state in {"active", "activating", "reloading"}:
+            raise RuntimeError("llama_runtime_start_in_progress")
 
         inspection = gguf_inspector.inspect_gguf_sharded_model(first_shard_path, roots)
         model_root, selected = gguf_inspector._resolve_inside_roots(Path(first_shard_path), roots)
@@ -1187,6 +1190,8 @@ class LlamaCppRuntimeManager:
             except OSError:
                 detail = ""
             raise RuntimeError("llama_chat_http_error:" + detail[:160]) from None
+        except (BrokenPipeError, ConnectionResetError):
+            raise
         except (OSError, urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError):
             raise RuntimeError("llama_chat_request_failed") from None
         finally:

@@ -244,6 +244,34 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["prompt_eval_count"], 4)
         self.assertEqual(result["eval_count"], 2)
 
+    def test_chat_stream_propagates_client_disconnect_and_releases_slot(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
+        model_id = manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        manager._read_state = lambda: {
+            "model_id": model_id,
+            "model_relative_path": "tiny.gguf",
+            "last_smoke_test": {"status": "passed", "model_relative_path": "tiny.gguf", "model_id": model_id},
+        }
+        events = [b'data: {"choices":[{"delta":{"content":"Oi"}}]}\n']
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def readline(self, _limit):
+                return events.pop(0) if events else b""
+        manager._opener = type("Opener", (), {"open": lambda *_args, **_kwargs: Response()})()
+        with self.assertRaises(BrokenPipeError):
+            manager.chat_completion(
+                model_id, [{"role": "user", "content": "oi"}],
+                on_chunk=lambda _chunk, _metadata: (_ for _ in ()).throw(BrokenPipeError()),
+            )
+        self.assertTrue(runtime._CHAT_SLOT.acquire(blocking=False))
+        runtime._CHAT_SLOT.release()
+
     def test_model_identity_is_stable_for_same_root_and_distinct_between_roots(self):
         first = self.manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
         same = self.manager.model_id_for(self.ai_root / "Models", "tiny.gguf")

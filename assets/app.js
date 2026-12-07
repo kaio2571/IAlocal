@@ -832,6 +832,7 @@ function llamaRuntimeErrorLabel(code){
     llama_not_built:"llama.cpp ainda não foi compilado",
     systemd_user_unavailable:"systemd --user indisponível nesta sessão",
     llama_build_in_progress:"A compilação já está em andamento",
+    llama_runtime_start_in_progress:"O runtime ainda está inicializando ou encerrando; aguarde a estabilização antes de trocar de modelo",
     llama_runtime_busy:"O slot único de inferência já está ocupado",
     llama_server_not_healthy:"O servidor não está saudável"
   };
