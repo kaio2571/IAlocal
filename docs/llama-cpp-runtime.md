@@ -20,30 +20,39 @@ Reconhecimento, SHA-256, proveniência, capacidade e inferência são provas dis
 
 O perfil é específico da arquitetura `qwen3next` com 48 camadas, 512 especialistas e 10 especialistas ativados. O model card oficial descreve 80B parâmetros totais e aproximadamente 3B parâmetros ativados por passagem, com 36 camadas Gated DeltaNet e 12 camadas de atenção convencional.
 
-O tamanho total dos quatro shards F16 (~148,5 GiB) representa o armazenamento e o espaço virtual mapeado, não uma exigência de manter todos os bytes residentes em RAM. O perfil separa:
-
+O tamanho dos quatro shards F16 (~148,5 GiB) representa armazenamento e espaço virtual mapeado, não uma exigência de manter todos os bytes residentes em RAM. O perfil separa:
 - tamanho total armazenado/mapeado;
-- estimativa do conjunto de pesos ativos por passagem;
+- estimativa do conjunto ativo por passagem;
 - cache de atenção e estado recorrente;
 - memória disponível, margem do sistema e limite de swap;
 - pressão prevista versus disponibilidade observada.
 
-A estratégia inicial usa os controles existentes no commit fixado do llama.cpp:
+### Patch local do loader para especialistas sob demanda
 
-- `--load-mode mmap`: mapeamento dos shards;
-- `--lazy-mode auto`: carregamento sob demanda dos tensores elegíveis;
-- `--cpu-moe`: especialistas mantidos em buffers CPU;
-- `--fit on`: ajuste dos parâmetros não fixados para os dispositivos detectados;
+A auditoria do commit fixado mostrou que `--load-mode mmap` por si só não impede a pré-busca dos pesos. No upstream, `init_mappings(true)` pode usar `MAP_POPULATE` quando não existem intervalos lazy. O modo `--lazy-mode auto` só seleciona tensores que já foram declarados com `TENSOR_READ_LAZY` e que superam 4 GiB; os tensores especialistas do Qwen3-Next não tinham essa marcação no commit fixado.
+
+Por isso, o IAlocal aplica um patch próprio, versionado e restrito a `src/models/qwen3next.cpp`:
+- o roteador `ffn_gate_inp` e os especialistas compartilhados continuam no caminho normal;
+- os pesos roteados `ffn_down_exps`, `ffn_gate_exps`, `ffn_up_exps` (ou seu tensor combinado `ffn_gate_up_exps`) recebem `TENSOR_READ_LAZY`;
+- o patch mantém o commit upstream original e só aceita o bloco de código esperado; diferenças inesperadas interrompem o build;
+- o Agent registra versão e SHA-256 do arquivo-fonte alterado;
+- a inicialização do Qwen é bloqueada até que os binários tenham sido recompilados com essa versão do patch.
+
+O perfil usa:
+- `--load-mode mmap` para mapear os arquivos GGUF;
+- `--lazy-mode on` para aplicar a leitura lazy às matrizes especialistas marcadas pelo patch, independentemente do limite de 4 GiB;
+- `--cpu-moe` para manter os especialistas em buffers CPU;
+- `--fit on` para ajustar parâmetros não fixados aos dispositivos detectados;
 - contexto inicial de 2.048 tokens, batch 128, ubatch 32 e uma sequência concorrente;
 - limite systemd de RAM derivado do headroom observado depois da reserva do sistema e limite de swap separado, limitado ao menor valor entre o swap livre e 2 GiB.
 
-A pressão de memória não apaga o modelo do inventário nem é tratada como incompatibilidade estrutural. O pré-flight pode retornar `pressure` e permitir uma tentativa explicitamente solicitada dentro dos limites cgroup. Isso não garante inicialização, estabilidade ou desempenho: o kernel pode precisar recuperar páginas do page cache e relê-las do armazenamento, aumentando drasticamente a latência. O limite de swap não é somado à RAM disponível.
+No loader upstream, os intervalos lazy são excluídos da pré-busca ampla e recebem orientação de acesso aleatório; os outros tensores continuam elegíveis para pré-busca. Isso é mais direcionado que simplesmente desligar o mmap ou reduzir a memória estimada: os especialistas não selecionados por um token podem permanecer no armazenamento/page cache e ser buscados quando os respectivos tensores forem acessados.
 
-A primeira execução permanece CPU-MoE, GPU layers zero. Vulkan e cache de especialistas na GPU serão uma etapa posterior, condicionada à toolchain AMD efetivamente detectada e a medições de VRAM. Nenhuma quantização ou conversão dos pesos F16 está incluída nesse perfil.
+O planejamento continua experimental. A estimativa de 3B parâmetros ativos não é uma medição de RSS, não assegura que o conjunto de páginas mais utilizado caiba no limite do cgroup e não garante taxa de tokens. Sob pressão, o kernel pode recuperar páginas file-backed e relê-las do NVMe, elevando a latência. O limite de swap não é somado à RAM disponível.
 
-**Evidência:** [Qwen3-Coder-Next model card](https://huggingface.co/Qwen/Qwen3-Coder-Next) e [llama.cpp no commit fixado](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). O perfil é uma hipótese de execução fundamentada nesses contratos; ainda requer ensaio físico no Zyphon com RSS, memory.current, memory.events, PSI, swap, I/O, TTFT, tokens/s, temperatura e energia.
+A primeira execução permanece CPU-MoE, GPU layers zero. Vulkan, cache de especialistas na GPU e ajuste de camadas são etapas posteriores, condicionadas à toolchain AMD real e a medições de VRAM. Nenhuma quantização ou conversão dos pesos F16 está incluída.
 
-O runtime llama.cpp deste fluxo é exclusivo para modelos conversacionais GGUF. Arquivos de difusão/imagem (incluindo FLUX e Chroma) e modelos de vídeo são recusados antes do pré-flight e da criação da unit systemd. Eles pertencem aos executores de mídia, não ao seletor de Chat. Um GGUF de linguagem, como Qwen3-Coder-Next, continua sujeito ao pré-flight de memória; ser reconhecido no inventário não significa que caiba no hardware nem que esteja pronto para inferência.
+**Evidência:** [Qwen3-Coder-Next model card](https://huggingface.co/Qwen/Qwen3-Coder-Next), [Qwen3-Next no commit llama.cpp fixado](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/src/models/qwen3next.cpp), [lazy tensor flags e loader](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/src/llama-model-loader.cpp) e [mmap/prefetch](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/src/llama-mmap.cpp). A alteração do loader é específica do IAlocal; CI valida sua aplicação idempotente e os argumentos gerados, enquanto a eficácia física deve ser medida no Zyphon.
 
 ## Implementação upstream
 
