@@ -91,12 +91,12 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         manager.source_dir.mkdir(parents=True, exist_ok=True)
         source_path = manager.source_dir / "src" / "models" / "qwen3next.cpp"
         source_path.parent.mkdir(parents=True)
-        original = (
-            '        layer.ffn_gate_inp  = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,  "weight", il), { n_embd, n_expert }, flags);\\n'
-            '        layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, flags);\\n'
-            '        create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, flags);'
-        )
-        baseline_text = "void load_block() {\\n" + original + "\\n}\\n"
+        original = chr(10).join([
+            '        layer.ffn_gate_inp  = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,  "weight", il), { n_embd, n_expert }, flags);',
+            '        layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", il), { n_ff_exp, n_embd, n_expert }, flags);',
+            '        create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, flags);',
+        ])
+        baseline_text = "void load_block() {" + chr(10) + original + chr(10) + "}" + chr(10)
         source_path.write_text(baseline_text, encoding="utf-8")
         completed = subprocess.CompletedProcess([], 0, stdout=baseline_text, stderr="")
         with mock.patch.object(runtime.subprocess, "run", return_value=completed):
@@ -110,7 +110,6 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("n_ff_exp, n_embd, n_expert }, expert_flags", patched)
         self.assertIn("create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, expert_flags)", patched)
         self.assertIn("{ n_embd, n_expert }, flags)", patched)
-
     def test_qwen3next_loader_patch_rejects_unrecognized_upstream_source(self):
         manager = self.manager
         manager.source_dir.mkdir(parents=True, exist_ok=True)
