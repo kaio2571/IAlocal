@@ -822,8 +822,11 @@ class LlamaCppRuntimeManager:
         # backend-owned host buffer, which remains the source for async GPU upload.
         moe_replacements = [
             (
-                "#include <fstream>",
-                "#include <fstream>\\n#ifdef _WIN32\\n#include <malloc.h>\\n#endif",
+                """#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN""",
+                """#ifdef _WIN32
+#include <malloc.h>
+#define WIN32_LEAN_AND_MEAN""",
             ),
             (
                 """    struct slot {
@@ -852,20 +855,8 @@ class LlamaCppRuntimeManager:
     };""",
             ),
             (
-                """            if (base == nullptr || (uintptr_t) base % align_max != 0) {
-                LLAMA_LOG_WARN("%s: no pinned buffer for %s, its experts are read through mmap\\n", __func__, ggml_backend_name(backend));
-                continue;
-            }
-            stage & st = stages[backend];
-            st.buf = std::move(buf);
-            for (int32_t i = 0; i < n_slots; ++i) {
-                st.slots.push_back({ base + i*slot_size, ggml_backend_event_new(dev), false });
-            }""",
-                """            if (base == nullptr || (uintptr_t) base % align_max != 0) {
-                LLAMA_LOG_WARN("%s: no pinned buffer for %s, its experts are read through mmap\\n", __func__, ggml_backend_name(backend));
-                continue;
-            }
-            const size_t dio_align = std::max(align_max, sizeof(void *));
+                "            stage & st = stages[backend];",
+                """            const size_t dio_align = std::max(align_max, sizeof(void *));
             void * dio_base = nullptr;
 #ifdef _WIN32
             dio_base = _aligned_malloc(n_slots * slot_size, dio_align);
@@ -875,45 +866,33 @@ class LlamaCppRuntimeManager:
             }
 #endif
             if (dio_base == nullptr) {
-                LLAMA_LOG_WARN("%s: no CPU-aligned Direct-I/O buffer for %s, its experts are read through mmap\\n", __func__, ggml_backend_name(backend));
+                LLAMA_LOG_WARN("%s: no CPU-aligned Direct-I/O buffer for %s, its experts are read through mmap\\\\n", __func__, ggml_backend_name(backend));
                 continue;
             }
-            stage & st = stages[backend];
-            st.buf = std::move(buf);
-            st.dio_buf = dio_base;
-            for (int32_t i = 0; i < n_slots; ++i) {
-                st.slots.push_back({
+            stage & st = stages[backend];""",
+            ),
+            (
+                "                st.slots.push_back({ base + i*slot_size, ggml_backend_event_new(dev), false });",
+                """                st.slots.push_back({
                     base + i*slot_size,
                     static_cast<uint8_t *>(dio_base) + i*slot_size,
                     ggml_backend_event_new(dev),
                     false
-                });
-            }""",
+                });""",
             ),
             (
-                """                if (s.event) {
-                    if (s.busy) {
-                        ggml_backend_event_synchronize(s.event);
-                    }
-                    ggml_backend_event_free(s.event);
-                }
-            }
-        }
-#ifdef _WIN32""",
-                """                if (s.event) {
-                    if (s.busy) {
-                        ggml_backend_event_synchronize(s.event);
-                    }
-                    ggml_backend_event_free(s.event);
-                }
-            }
+                """#ifdef _WIN32
+        for (const file & f : files) {""",
+                """        for (auto & [backend, st] : stages) {
+            GGML_UNUSED(backend);
 #ifdef _WIN32
             _aligned_free(st.dio_buf);
 #else
             free(st.dio_buf);
 #endif
         }
-#ifdef _WIN32""",
+#ifdef _WIN32
+        for (const file & f : files) {""",
             ),
             (
                 "                pieces[n_disp].buf = s.data;",
