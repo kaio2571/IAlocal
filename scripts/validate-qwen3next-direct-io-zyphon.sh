@@ -181,20 +181,11 @@ if grep -E '= -1 (EFAULT|EINVAL|EIO|EBADF)' "$TRACE"; then
     fail "Direct I/O retornou erro no caminho real de especialistas."
 fi
 grep -q 'Qwen3-Coder-Next-' "$TRACE" || fail "strace não observou acesso aos shards Qwen."
-read_count="$(grep -Ec '= [1-9][0-9]*
-runtime="$(runtime_status)"
-jq -e --arg patch "$EXPECTED_PATCH_VERSION" \
-    '.state == "running" and .available == true and .server_healthy == true and .build_patch_version == $patch and .last_smoke_test.status == "passed"' \
-    <<<"$runtime" >/dev/null || fail "o estado final não satisfaz todos os gates."
-jq '{state,available,server_healthy,build_status,build_patch_version,last_smoke_test}' <<<"$runtime"
-log "PREAD64_OK=$read_count"
-journalctl --user -u "$RUNTIME_UNIT" -n 100 --no-pager | grep -E 'direct I/O|mmap|Qwen3Next|llama_server' || true
-log "Gate físico concluído. O runtime permanece ativo."
- "$TRACE" || true)"
+read_count="$(grep -Ec '= [1-9][0-9]*$' "$TRACE" || true)"
 [[ "$read_count" =~ ^[1-9][0-9]*$ ]] || fail "smoke test passou, mas nenhuma leitura pread64 bem-sucedida foi capturada."
 
 log "7/7 Conferindo estado final e journal."
-journal="$(grep -E 'direct I/O|mmap|Qwen3Next|llama_server' <<<"$journal" || true
+journal="$(journalctl --user -u "$RUNTIME_UNIT" -n 160 --no-pager)"
 grep -q 'reading the uploaded experts with direct I/O' <<<"$journal" || fail "o leitor Direct I/O MoE não registrou inicialização."
 runtime="$(runtime_status)"
 jq -e --arg patch "$EXPECTED_PATCH_VERSION" \
@@ -202,5 +193,5 @@ jq -e --arg patch "$EXPECTED_PATCH_VERSION" \
     <<<"$runtime" >/dev/null || fail "o estado final não satisfaz todos os gates."
 jq '{state,available,server_healthy,build_status,build_patch_version,last_smoke_test}' <<<"$runtime"
 log "PREAD64_OK=$read_count"
-journalctl --user -u "$RUNTIME_UNIT" -n 100 --no-pager | grep -E 'direct I/O|mmap|Qwen3Next|llama_server' || true
+grep -E 'direct I/O|mmap|Qwen3Next|llama_server' <<<"$journal" || true
 log "Gate físico concluído. O runtime permanece ativo."
