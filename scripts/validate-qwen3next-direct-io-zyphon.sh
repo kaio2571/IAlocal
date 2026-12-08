@@ -194,13 +194,12 @@ import sys
 from pathlib import Path
 
 trace_path, pid, first_shard = sys.argv[1:]
-model_root = Path(first_shard).parent
 expected = {
     f"Qwen3-Coder-Next-{index:05d}-of-00004.gguf"
     for index in range(1, 5)
 }
 
-# Snapshot the live llama-server descriptors and require O_DIRECT on each shard.
+# Require the four model shards to remain open with O_DIRECT in llama-server.
 direct_fds = {}
 for fd in os.listdir(f"/proc/{pid}/fd"):
     try:
@@ -226,39 +225,45 @@ if missing:
 if not_direct or len(direct_fds) != len(expected):
     raise SystemExit("Model shards without O_DIRECT descriptors: " + ", ".join(not_direct or sorted(direct_fds)))
 
-# Pair strace's unfinished/resumed pread64 lines per TID, then correlate the
-# completed syscall with the live O_DIRECT descriptor and exact shard path.
+# Pair unfinished/resumed syscalls per TID and associate their descriptor
+# number with the live O_DIRECT descriptor for the exact same shard.
 start = re.compile(r"^\s*(\d+)\s+pread64\((\d+)<([^>]+)>")
 resumed = re.compile(r"^\s*(\d+)\s+<\.\.\. pread64 resumed>")
 result = re.compile(r"=\s*(-?\d+)(?:\s+([A-Z][A-Z0-9_]*))?\s*$")
 pending = {}
+fd_mismatches = 0
 stats = collections.defaultdict(
     lambda: {"calls": 0, "positive": 0, "bytes": 0, "errors": 0, "zero": 0}
 )
+
+def apply_result(name, value):
+    item = stats[name]
+    if value < 0:
+        item["errors"] += 1
+    elif value == 0:
+        item["zero"] += 1
+    else:
+        item["positive"] += 1
+        item["bytes"] += value
+
 with open(trace_path, encoding="utf-8", errors="replace") as handle:
     for line in handle:
         match = start.search(line)
         if match:
-            tid, fd, target = match.groups()
+            tid, fd_text, target = match.groups()
             name = Path(target).name
             if name not in expected:
                 continue
-            item = stats[name]
-            item["calls"] += 1
+            fd = int(fd_text)
+            stats[name]["calls"] += 1
+            if fd != direct_fds[name]["fd"]:
+                fd_mismatches += 1
             if "<unfinished ...>" in line:
-                pending[tid] = (int(fd), name)
+                pending[tid] = (fd, name)
                 continue
             returned = result.search(line)
             if returned:
-                item = stats[name]
-                value = int(returned.group(1))
-                if value < 0:
-                    item["errors"] += 1
-                elif value == 0:
-                    item["zero"] += 1
-                else:
-                    item["positive"] += 1
-                    item["bytes"] += value
+                apply_result(name, int(returned.group(1)))
             continue
 
         match = resumed.search(line)
@@ -268,32 +273,19 @@ with open(trace_path, encoding="utf-8", errors="replace") as handle:
             returned = result.search(line)
             if original and returned:
                 fd, name = original
-                value = int(returned.group(1))
-                item = stats[name]
-                if value < 0:
-                    item["errors"] += 1
-                elif value == 0:
-                    item["zero"] += 1
-                else:
-                    item["positive"] += 1
-                    item["bytes"] += value
+                if fd != direct_fds[name]["fd"]:
+                    fd_mismatches += 1
+                apply_result(name, int(returned.group(1)))
 
-# Only count successful reads that used the currently open O_DIRECT descriptor.
-direct_read_calls = 0
-direct_bytes = 0
 errors = sum(item["errors"] for item in stats.values())
-for name, item in stats.items():
-    fd = direct_fds[name]["fd"]
-    # strace records the descriptor number alongside the resolved path.
-    # Every completed syscall counted above came from a Qwen shard; check
-    # the matching process descriptor again immediately before accepting.
-    if direct_fds[name]["o_direct"]:
-        direct_read_calls += item["positive"]
-        direct_bytes += item["bytes"]
+positive = sum(item["positive"] for item in stats.values())
+byte_count = sum(item["bytes"] for item in stats.values())
 
+if fd_mismatches:
+    raise SystemExit(f"pread64 descriptor does not match the live O_DIRECT FD: {fd_mismatches}")
 if errors:
     raise SystemExit(f"pread64 failures observed: {errors}")
-if direct_read_calls < 1 or direct_bytes < 1:
+if positive < 1 or byte_count < 1:
     raise SystemExit("No successful Qwen pread64 read was observed")
 if pending:
     raise SystemExit(f"Unfinished pread64 calls without return: {len(pending)}")
@@ -311,63 +303,36 @@ for name in sorted(expected):
     )
 print("\n===== DIRECT I/O TOTALS =====")
 print(f"O_DIRECT_SHARDS={len(direct_fds)}")
-print(f"PREAD64_POSITIVE={direct_read_calls}")
-print(f"PREAD64_BYTES={direct_bytes}")
+print(f"PREAD64_POSITIVE={positive}")
+print(f"PREAD64_BYTES={byte_count}")
 print(f"PREAD64_ERRORS={errors}")
+print(f"PREAD64_FD_MISMATCHES={fd_mismatches}")
 print(f"PREAD64_UNFINISHED={len(pending)}")
 PY
 cat "$ANALYSIS" || fail "não foi possível validar a associação entre O_DIRECT e pread64."
-grep -q '^O_DIRECT_SHARDS=4
-jq -e --arg patch "$EXPECTED_PATCH_VERSION" \
-    '.state == "running" and .available == true and .server_healthy == true and .build_patch_version == $patch and .last_smoke_test.status == "passed"' \
-    <<<"$runtime" >/dev/null || fail "o estado final não satisfaz todos os gates."
-jq '{state,available,server_healthy,build_status,build_patch_version,last_smoke_test}' <<<"$runtime"
-log "PREAD64_OK=$read_count"
-grep -E 'direct I/O|mmap|Qwen3Next|llama_server' <<<"$journal" || true
-log "Gate físico concluído. O runtime permanece ativo."
- "$ANALYSIS" || fail "nem todos os quatro shards estão abertos com O_DIRECT."
-grep -Eq '^PREAD64_POSITIVE=[1-9][0-9]*
-jq -e --arg patch "$EXPECTED_PATCH_VERSION" \
-    '.state == "running" and .available == true and .server_healthy == true and .build_patch_version == $patch and .last_smoke_test.status == "passed"' \
-    <<<"$runtime" >/dev/null || fail "o estado final não satisfaz todos os gates."
-jq '{state,available,server_healthy,build_status,build_patch_version,last_smoke_test}' <<<"$runtime"
-log "PREAD64_OK=$read_count"
-grep -E 'direct I/O|mmap|Qwen3Next|llama_server' <<<"$journal" || true
-log "Gate físico concluído. O runtime permanece ativo."
- "$ANALYSIS" || fail "nenhum pread64 positivo em descritor O_DIRECT foi confirmado."
-grep -q '^PREAD64_ERRORS=0
-jq -e --arg patch "$EXPECTED_PATCH_VERSION" \
-    '.state == "running" and .available == true and .server_healthy == true and .build_patch_version == $patch and .last_smoke_test.status == "passed"' \
-    <<<"$runtime" >/dev/null || fail "o estado final não satisfaz todos os gates."
-jq '{state,available,server_healthy,build_status,build_patch_version,last_smoke_test}' <<<"$runtime"
-log "PREAD64_OK=$read_count"
-grep -E 'direct I/O|mmap|Qwen3Next|llama_server' <<<"$journal" || true
-log "Gate físico concluído. O runtime permanece ativo."
- "$ANALYSIS" || fail "foram detectados erros em pread64."
-grep -q '^PREAD64_UNFINISHED=0
-jq -e --arg patch "$EXPECTED_PATCH_VERSION" \
-    '.state == "running" and .available == true and .server_healthy == true and .build_patch_version == $patch and .last_smoke_test.status == "passed"' \
-    <<<"$runtime" >/dev/null || fail "o estado final não satisfaz todos os gates."
-jq '{state,available,server_healthy,build_status,build_patch_version,last_smoke_test}' <<<"$runtime"
-log "PREAD64_OK=$read_count"
-grep -E 'direct I/O|mmap|Qwen3Next|llama_server' <<<"$journal" || true
-log "Gate físico concluído. O runtime permanece ativo."
- "$ANALYSIS" || fail "há pread64 sem retorno associado."
+grep -q '^O_DIRECT_SHARDS=4$' "$ANALYSIS" || fail "nem todos os quatro shards estão abertos com O_DIRECT."
+grep -Eq '^PREAD64_POSITIVE=[1-9][0-9]*$' "$ANALYSIS" || fail "nenhum pread64 positivo em descritor O_DIRECT foi confirmado."
+grep -q '^PREAD64_BYTES=[1-9][0-9]*$' "$ANALYSIS" || fail "nenhum byte foi lido por Direct I/O."
+grep -q '^PREAD64_ERRORS=0$' "$ANALYSIS" || fail "foram detectados erros em pread64."
+grep -q '^PREAD64_FD_MISMATCHES=0$' "$ANALYSIS" || fail "pread64 não foi associado ao descritor O_DIRECT correto."
+grep -q '^PREAD64_UNFINISHED=0$' "$ANALYSIS" || fail "há pread64 sem retorno associado."
 
 journal="$(journalctl --user -u "$RUNTIME_UNIT" -n 1000 --no-pager)"
 if grep -Eq 'direct I/O read failed, reading the experts through mmap from now on|direct I/O: .*disabled after a failed read' <<<"$journal"; then
     fail "journal indica fallback após falha de Direct I/O."
 fi
 if grep -q 'reading the uploaded experts with direct I/O' <<<"$journal"; then
-    log "Journal também confirmou a inicialização do leitor Direct I/O."
+    log "Journal também registrou a inicialização do leitor Direct I/O."
 else
-    log "Mensagem de inicialização ausente no journal; confirmação feita por /proc O_DIRECT + pread64 concluído."
+    log "Mensagem de inicialização ausente no journal; evidência confirmada por /proc O_DIRECT + pread64."
 fi
+
 runtime="$(runtime_status)"
 jq -e --arg patch "$EXPECTED_PATCH_VERSION" \
     '.state == "running" and .available == true and .server_healthy == true and .build_patch_version == $patch and .last_smoke_test.status == "passed"' \
     <<<"$runtime" >/dev/null || fail "o estado final não satisfaz todos os gates."
 jq '{state,available,server_healthy,build_status,build_patch_version,last_smoke_test}' <<<"$runtime"
-log "PREAD64_OK=$read_count"
+log "PREAD64_OK=$positive"
+log "PREAD64_BYTES=$byte_count"
 grep -E 'direct I/O|mmap|Qwen3Next|llama_server' <<<"$journal" || true
 log "Gate físico concluído. O runtime permanece ativo."
