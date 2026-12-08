@@ -140,6 +140,9 @@ jq -e --arg patch "$EXPECTED_PATCH_VERSION" \
     '.capacity.status == "pass" and .capacity.source_patch_version == $patch and .capacity.source_patch_ready == true and .capacity.requires_rebuild == false' \
     <<<"$preflight" >/dev/null || fail "preflight não aprovou o perfil GPU MoE com o patch v3."
 
+journal_cursor="$(journalctl --user --show-cursor -n 1 --no-pager 2>/dev/null | sed -n 's/^-- cursor: //p' | tail -n 1)"
+[[ -n "$journal_cursor" ]] || fail "não foi possível marcar o cursor inicial do journal."
+
 log "5/7 Iniciando o perfil validado: contexto 2048, GPU layers 4, cache MoE 256 MiB."
 started="$(api_post "$API_RUNTIME/start" "$payload")"
 printf '%s\n' "$started" > "$OUT.start.json"
@@ -160,6 +163,8 @@ done
 [[ "$(jq -r '.server_healthy // false' <<<"$runtime")" == "true" && "$(jq -r '.available // false' <<<"$runtime")" == "true" ]] || fail "servidor não ficou saudável/gerenciado."
 pid="$(systemctl --user show "$RUNTIME_UNIT" --property=MainPID --value)"
 [[ "$pid" =~ ^[1-9][0-9]*$ ]] || fail "PID do llama-server não foi identificado."
+invocation_id="$(systemctl --user show "$RUNTIME_UNIT" --property=InvocationID --value)"
+[[ "$invocation_id" =~ ^[[:xdigit:]]{32}$ ]] || fail "InvocationID do llama-server não foi identificado."
 
 log "6/7 Capturando pread64 durante o smoke test de inferência."
 : > "$TRACE"
@@ -324,10 +329,17 @@ grep -q '^PREAD64_ERRORS=0$' "$ANALYSIS" || fail "foram detectados erros em prea
 grep -q '^PREAD64_FD_MISMATCHES=0$' "$ANALYSIS" || fail "pread64 não foi associado ao descritor O_DIRECT correto."
 grep -q '^PREAD64_UNFINISHED=0$' "$ANALYSIS" || fail "há pread64 sem retorno associado."
 
-journal="$(journalctl --user -u "$RUNTIME_UNIT" -n 1000 --no-pager)"
+final_pid="$(systemctl --user show "$RUNTIME_UNIT" --property=MainPID --value)"
+final_invocation_id="$(systemctl --user show "$RUNTIME_UNIT" --property=InvocationID --value)"
+[[ "$final_pid" == "$pid" && "$final_invocation_id" == "$invocation_id" ]] || fail "o processo llama-server reiniciou durante a validação."
+
+journal="$(journalctl --user -u "$RUNTIME_UNIT" --after-cursor="$journal_cursor" "_SYSTEMD_INVOCATION_ID=$invocation_id" -n 1000 --no-pager)"
 if grep -Eq 'direct I/O read failed, reading the experts through mmap from now on|direct I/O: .*disabled after a failed read' <<<"$journal"; then
-    fail "journal indica fallback após falha de Direct I/O."
+    log "Eventos de fallback encontrados na invocação $invocation_id:"
+    grep -EnC 2 'direct I/O read failed, reading the experts through mmap from now on|direct I/O: .*disabled after a failed read' <<<"$journal" || true
+    fail "journal da invocação atual indica fallback após falha de Direct I/O."
 fi
+log "Journal limitado ao perfil atual desde o cursor inicial e à invocação $invocation_id."
 if grep -q 'reading the uploaded experts with direct I/O' <<<"$journal"; then
     log "Journal também registrou a inicialização do leitor Direct I/O."
 else
