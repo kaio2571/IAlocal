@@ -161,7 +161,7 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
         original = b'{"items":[1,2]}'
         manifest = self.ingest("tampered-invalid.json", original)
         source = self.store._directory(manifest["attachment_id"]) / "source.bin"
-        source.write_bytes(b'{"items":[1,]}')
+        source.write_bytes(b'{"items":[1,x]}')
         with self.assertRaises(attachment_stream_validation.StructuredStreamValidationError) as error:
             self.validate(manifest, ".json")
         self.assertEqual(error.exception.code, "attachment_integrity_mismatch")
