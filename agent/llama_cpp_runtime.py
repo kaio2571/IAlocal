@@ -823,9 +823,8 @@ class LlamaCppRuntimeManager:
         moe_replacements = [
             (
                 """#elif defined(_WIN32)
-#include <malloc.h>
 #define WIN32_LEAN_AND_MEAN""",
-                """#ifdef _WIN32
+                """#elif defined(_WIN32)
 #include <malloc.h>
 #define WIN32_LEAN_AND_MEAN""",
             ),
@@ -870,7 +869,8 @@ class LlamaCppRuntimeManager:
                 LLAMA_LOG_WARN("%s: no CPU-aligned Direct-I/O buffer for %s, its experts are read through mmap\\\\n", __func__, ggml_backend_name(backend));
                 continue;
             }
-            stage & st = stages[backend];""",
+            stage & st = stages[backend];
+            st.dio_buf = dio_base;""",
             ),
             (
                 "                st.slots.push_back({ base + i*slot_size, ggml_backend_event_new(dev), false });",
