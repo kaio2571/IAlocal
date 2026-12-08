@@ -6,6 +6,7 @@ import codecs
 import hashlib
 import hmac
 import os
+import stat
 from typing import Any, Iterator
 
 import attachment_store
@@ -45,7 +46,7 @@ def _verified_text_blocks(stream, manifest: dict[str, Any]) -> Iterator[str]:
     before = os.fstat(stream.fileno())
     expected_size = int(manifest.get("size_bytes") or -1)
     expected_digest = str(manifest.get("sha256") or "")
-    if not os.path.isfile(f"/proc/self/fd/{stream.fileno()}") or before.st_size != expected_size:
+    if not stat.S_ISREG(before.st_mode) or before.st_size != expected_size:
         raise StructuredStreamValidationError("attachment_source_unavailable")
 
     decoder = codecs.getincrementaldecoder("utf-8-sig")("strict")
