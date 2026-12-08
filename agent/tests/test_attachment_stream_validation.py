@@ -120,26 +120,12 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
 
 
     @unittest.skipUnless(sys.platform == "linux", "RSS gate uses Linux resource.getrusage units")
+    @unittest.skipUnless(sys.platform == "linux", "RSS gate uses Linux resource.getrusage units")
     def test_streaming_validation_peak_rss_stays_below_source_materialization(self):
-        size_bytes = 32 * 1024 * 1024
-        upload_id = "f" * 32
-        upload_dir = self.store.root / ".uploads" / upload_id
-        upload_dir.mkdir(parents=True)
-        source_path = upload_dir / "large-whitespace.json"
-        with source_path.open("wb") as handle:
-            handle.write(b'{"ok":true}')
-            remaining = size_bytes - handle.tell()
-            block = b" " * (1024 * 1024)
-            while remaining:
-                chunk = block[:min(len(block), remaining)]
-                handle.write(chunk)
-                remaining -= len(chunk)
-
-        manifest = self.store.ingest_uploaded_file(
-            conversation_id=self.conversation_id,
-            filename="large-whitespace.json",
-            source_path=source_path,
-        )
+        probes = [
+            ("large-whitespace.json", ".json", "f" * 32),
+            ("large-fields.csv", ".csv", "e" * 32),
+        ]
         script = (
             "import resource,sys;"
             "sys.path.insert(0,sys.argv[1]);"
@@ -147,32 +133,62 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
             "store=attachment_store.AttachmentStore(sys.argv[2]);"
             "baseline=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss;"
             "result=attachment_stream_validation.validate_structured_attachment("
-            "store,attachment_id=sys.argv[3],conversation_id=sys.argv[4],extension='.json');"
+            "store,attachment_id=sys.argv[3],conversation_id=sys.argv[4],extension=sys.argv[5]);"
             "assert result['status']=='VALIDATED';"
             "peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss;"
             "print(str(baseline)+','+str(peak))"
         )
-        completed = subprocess.run(
-            [
-                sys.executable, "-c", script,
-                str(Path(__file__).resolve().parents[1]),
-                str(self.store.root),
-                manifest["attachment_id"],
-                self.conversation_id,
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        baseline_rss_kib, peak_rss_kib = (
-            int(value) for value in completed.stdout.strip().splitlines()[-1].split(",")
-        )
-        self.assertLess(
-            peak_rss_kib - baseline_rss_kib,
-            16 * 1024,
-            "validation should add less than 16 MiB RSS for a 32 MiB source",
-        )
+
+        for filename, extension, upload_id in probes:
+            with self.subTest(extension=extension):
+                upload_dir = self.store.root / ".uploads" / upload_id
+                upload_dir.mkdir(parents=True)
+                source_path = upload_dir / filename
+                if extension == ".json":
+                    size_bytes = 32 * 1024 * 1024
+                    with source_path.open("wb") as handle:
+                        handle.write(b'{"ok":true}')
+                        remaining = size_bytes - handle.tell()
+                        block = b" " * (1024 * 1024)
+                        while remaining:
+                            chunk = block[:min(len(block), remaining)]
+                            handle.write(chunk)
+                            remaining -= len(chunk)
+                else:
+                    # Three 100 kB fields per record stay below both the field
+                    # and row limits while exercising the CSV state machine.
+                    row = b"x" * 100_000 + b"," + b"y" * 100_000 + b"," + b"z" * 100_000 + b"\\n"
+                    with source_path.open("wb") as handle:
+                        for _ in range(112):
+                            handle.write(row)
+
+                manifest = self.store.ingest_uploaded_file(
+                    conversation_id=self.conversation_id,
+                    filename=filename,
+                    source_path=source_path,
+                )
+                completed = subprocess.run(
+                    [
+                        sys.executable, "-c", script,
+                        str(Path(__file__).resolve().parents[1]),
+                        str(self.store.root),
+                        manifest["attachment_id"],
+                        self.conversation_id,
+                        extension,
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=90,
+                )
+                baseline_rss_kib, peak_rss_kib = (
+                    int(value) for value in completed.stdout.strip().splitlines()[-1].split(",")
+                )
+                self.assertLess(
+                    peak_rss_kib - baseline_rss_kib,
+                    16 * 1024,
+                    f"{extension} validation should add less than 16 MiB RSS",
+                )
 
     def test_large_whitespace_json_validation_has_bounded_peak_memory(self):
         raw = b'{"needle_marker":true}' + (b" " * (3 * 1024 * 1024))
