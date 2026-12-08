@@ -38,7 +38,7 @@ UNIT_MARKER = "# Managed by IAlocal llama.cpp Runtime. Do not edit directly."
 BUILD_UNIT_MARKER = "# Managed by IAlocal llama.cpp Builder. Do not edit directly."
 BUILD_PARALLELISM = 1
 BUILD_STATUS_VALUES = {"queued", "building", "built", "failed", "not_built"}
-QWEN3NEXT_PATCH_VERSION = "qwen3next-expert-demand-paging-v2-moe-direct-io"
+QWEN3NEXT_PATCH_VERSION = "qwen3next-expert-demand-paging-v3-cpu-dio-staging"
 BUILD_MEMORY_HIGH = "3G"
 BUILD_MEMORY_MAX = "4G"
 RUNTIME_MEMORY_HIGH = "5G"
@@ -394,6 +394,16 @@ class LlamaCppRuntimeManager:
 
     def _write_state(self, status: str, **values: Any) -> None:
         state = self._read_state()
+        # Failure details describe one specific attempt. Never carry them into a
+        # later queued/building/built state, or into a different failure.
+        if status != "failed":
+            state.pop("error", None)
+            state.pop("diagnostic", None)
+        else:
+            if "error" not in values:
+                state.pop("error", None)
+            if "diagnostic" not in values:
+                state.pop("diagnostic", None)
         state.update(values)
         state.update({
             "status": status,
@@ -459,8 +469,9 @@ class LlamaCppRuntimeManager:
         build_active = recorded_build_status in {"queued", "building"}
         if systemd and build_unit_owned:
             build_active = build_active or self._systemd_state(BUILD_UNIT_NAME) in {"activating", "active", "reloading"}
-        build_error = str(state.get("error") or "") if recorded_build_status == "failed" else ""
-        build_diagnostic = str(state.get("diagnostic") or "") if recorded_build_status == "failed" else ""
+        failure_is_current = recorded_build_status == "failed" and not build_active
+        build_error = str(state.get("error") or "") if failure_is_current else ""
+        build_diagnostic = str(state.get("diagnostic") or "") if failure_is_current else ""
         if server_healthy:
             runtime_state = "running" if service_active else "running_external"
         elif service_active:
@@ -478,6 +489,9 @@ class LlamaCppRuntimeManager:
             reason = "llama_external_server_not_managed"
         elif build_unit_conflict:
             reason = "llama_build_unit_conflict"
+        elif build_active:
+            # An active systemd build supersedes any failure left by an older attempt.
+            reason = ""
         elif not prerequisites["ready"]:
             reason = "llama_build_prerequisites_missing"
         elif not systemd:
@@ -788,11 +802,170 @@ class LlamaCppRuntimeManager:
         elif current_text != expected_text:
             raise RuntimeError("llama_qwen3next_source_patch_state_unknown")
 
+        moe_relative = Path("src") / "llama-moe-cache.cpp"
+        moe_source_path = self.source_dir / moe_relative
+        _reject_symlink_components(self.source_dir, "llama_executor_path_unsafe")
+        _reject_symlink_components(moe_source_path, "llama_executor_path_unsafe")
+        if moe_source_path.is_symlink() or not moe_source_path.is_file():
+            raise RuntimeError("llama_moe_cache_source_missing")
+
+        moe_baseline = subprocess.run(
+            ["git", "-C", str(self.source_dir), "show", UPSTREAM_COMMIT + ":" + moe_relative.as_posix()],
+            capture_output=True, text=True, timeout=8, check=False, env=self.environ,
+        )
+        if moe_baseline.returncode != 0:
+            raise RuntimeError("llama_moe_cache_upstream_source_unavailable")
+        moe_original = moe_baseline.stdout
+
+        # The kernel must not write directly into a Vulkan-mapped host buffer.
+        # Direct I/O writes to aligned CPU staging; memcpy then transfers to the
+        # backend-owned host buffer, which remains the source for async GPU upload.
+        moe_replacements = [
+            (
+                "#include <fstream>",
+                "#include <fstream>\\n#ifdef _WIN32\\n#include <malloc.h>\\n#endif",
+            ),
+            (
+                """    struct slot {
+        uint8_t            * data;
+        ggml_backend_event_t event; // recorded after the upload from the slot, nullptr if the device has no events
+        bool                 busy;
+    };""",
+                """    struct slot {
+        uint8_t            * data;      // backend-owned host staging used for GPU uploads
+        uint8_t            * dio_data;  // aligned CPU memory used only as the Direct-I/O destination
+        ggml_backend_event_t event;     // recorded after the upload from the slot, nullptr if the device has no events
+        bool                 busy;
+    };""",
+            ),
+            (
+                """    struct stage {
+        ggml_backend_buffer_ptr buf;
+        std::vector<slot> slots;
+        size_t next = 0; // slot of the next piece
+    };""",
+                """    struct stage {
+        ggml_backend_buffer_ptr buf;
+        void * dio_buf = nullptr; // CPU-aligned Direct-I/O ring, separate from backend/Vulkan memory
+        std::vector<slot> slots;
+        size_t next = 0; // slot of the next piece
+    };""",
+            ),
+            (
+                """            if (base == nullptr || (uintptr_t) base % align_max != 0) {
+                LLAMA_LOG_WARN("%s: no pinned buffer for %s, its experts are read through mmap\\n", __func__, ggml_backend_name(backend));
+                continue;
+            }
+            stage & st = stages[backend];
+            st.buf = std::move(buf);
+            for (int32_t i = 0; i < n_slots; ++i) {
+                st.slots.push_back({ base + i*slot_size, ggml_backend_event_new(dev), false });
+            }""",
+                """            if (base == nullptr || (uintptr_t) base % align_max != 0) {
+                LLAMA_LOG_WARN("%s: no pinned buffer for %s, its experts are read through mmap\\n", __func__, ggml_backend_name(backend));
+                continue;
+            }
+            const size_t dio_align = std::max(align_max, sizeof(void *));
+            void * dio_base = nullptr;
+#ifdef _WIN32
+            dio_base = _aligned_malloc(n_slots * slot_size, dio_align);
+#else
+            if (posix_memalign(&dio_base, dio_align, n_slots * slot_size) != 0) {
+                dio_base = nullptr;
+            }
+#endif
+            if (dio_base == nullptr) {
+                LLAMA_LOG_WARN("%s: no CPU-aligned Direct-I/O buffer for %s, its experts are read through mmap\\n", __func__, ggml_backend_name(backend));
+                continue;
+            }
+            stage & st = stages[backend];
+            st.buf = std::move(buf);
+            st.dio_buf = dio_base;
+            for (int32_t i = 0; i < n_slots; ++i) {
+                st.slots.push_back({
+                    base + i*slot_size,
+                    static_cast<uint8_t *>(dio_base) + i*slot_size,
+                    ggml_backend_event_new(dev),
+                    false
+                });
+            }""",
+            ),
+            (
+                """                if (s.event) {
+                    if (s.busy) {
+                        ggml_backend_event_synchronize(s.event);
+                    }
+                    ggml_backend_event_free(s.event);
+                }
+            }
+        }
+#ifdef _WIN32""",
+                """                if (s.event) {
+                    if (s.busy) {
+                        ggml_backend_event_synchronize(s.event);
+                    }
+                    ggml_backend_event_free(s.event);
+                }
+            }
+#ifdef _WIN32
+            _aligned_free(st.dio_buf);
+#else
+            free(st.dio_buf);
+#endif
+        }
+#ifdef _WIN32""",
+            ),
+            (
+                "                pieces[n_disp].buf = s.data;",
+                "                pieces[n_disp].buf = s.dio_data;",
+            ),
+            (
+                """            if (p.buf != nullptr && state[i] == 1) {
+                ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);""",
+                """            if (p.buf != nullptr && state[i] == 1) {
+                // The kernel wrote only to the ordinary aligned CPU buffer.
+                // Copy into the backend-owned pinned host allocation before upload.
+                slot & s = st.slots[(st.next + i) % st.slots.size()];
+                memcpy(s.data, p.buf + p.skew, p.n);
+                ggml_backend_tensor_set_async(backend, p.dst, s.data, p.dst_offs, p.n);""",
+            ),
+        ]
+
+        moe_expected = moe_original
+        for before, after in moe_replacements:
+            if moe_expected.count(before) != 1:
+                raise RuntimeError("llama_moe_cache_upstream_patch_anchor_mismatch")
+            moe_expected = moe_expected.replace(before, after, 1)
+
+        current_moe = moe_source_path.read_text(encoding="utf-8")
+        if current_moe == moe_original:
+            mode = moe_source_path.stat().st_mode & 0o777
+            fd, temporary = tempfile.mkstemp(
+                prefix=".moe-direct-io-staging-", suffix=".cpp", dir=str(moe_source_path.parent)
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+                    handle.write(moe_expected)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.chmod(temporary, mode)
+                os.replace(temporary, moe_source_path)
+            except Exception:
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
+                raise
+        elif current_moe != moe_expected:
+            raise RuntimeError("llama_moe_cache_source_patch_state_unknown")
+
+        base_receipt = (original_text + "\\0" + moe_original).encode("utf-8")
+        patched_receipt = (expected_text + "\\0" + moe_expected).encode("utf-8")
         return {
             "version": QWEN3NEXT_PATCH_VERSION,
-            "base_sha256": hashlib.sha256(original_text.encode("utf-8")).hexdigest(),
-            "sha256": hashlib.sha256(expected_text.encode("utf-8")).hexdigest(),
-            "path": relative.as_posix(),
+            "base_sha256": hashlib.sha256(base_receipt).hexdigest(),
+            "sha256": hashlib.sha256(patched_receipt).hexdigest(),
+            "path": relative.as_posix() + ";" + moe_relative.as_posix(),
         }
 
     def build_worker(self) -> int:
