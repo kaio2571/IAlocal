@@ -18,7 +18,7 @@ class EnvironmentManifestTests(unittest.TestCase):
         version_line = next((line for line in agent_source.splitlines() if line.startswith("VERSION = ")), "")
         self.assertTrue(version_line)
         self.assertEqual(manifest["agent_version"], version_line.split('"')[1])
-        self.assertEqual(manifest["manifest_version"], "1.0.14")
+        self.assertEqual(manifest["manifest_version"], "1.0.15")
         self.assertIn("environment_provisioner.py", manifest["agent_python_modules"])
         self.assertIn("image_model_compatibility.py", manifest["agent_python_modules"])
         self.assertIn("artifact_editing.py", manifest["agent_python_modules"])
