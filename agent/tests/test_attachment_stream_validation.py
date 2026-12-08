@@ -120,7 +120,6 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
 
 
     @unittest.skipUnless(sys.platform == "linux", "RSS gate uses Linux resource.getrusage units")
-    @unittest.skipUnless(sys.platform == "linux", "RSS gate uses Linux resource.getrusage units")
     def test_streaming_validation_peak_rss_stays_below_source_materialization(self):
         probes = [
             ("large-whitespace.json", ".json", "f" * 32),
@@ -157,7 +156,7 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
                 else:
                     # Three 100 kB fields per record stay below both the field
                     # and row limits while exercising the CSV state machine.
-                    row = b"x" * 100_000 + b"," + b"y" * 100_000 + b"," + b"z" * 100_000 + b"\\n"
+                    row = b"x" * 100_000 + b"," + b"y" * 100_000 + b"," + b"z" * 100_000 + b"\n"
                     with source_path.open("wb") as handle:
                         for _ in range(112):
                             handle.write(row)
@@ -176,10 +175,15 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
                         self.conversation_id,
                         extension,
                     ],
-                    check=True,
+                    check=False,
                     capture_output=True,
                     text=True,
                     timeout=90,
+                )
+                self.assertEqual(
+                    completed.returncode,
+                    0,
+                    (completed.stderr or "RSS validator subprocess failed")[-1000:],
                 )
                 baseline_rss_kib, peak_rss_kib = (
                     int(value) for value in completed.stdout.strip().splitlines()[-1].split(",")
