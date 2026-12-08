@@ -883,10 +883,11 @@ class LlamaCppRuntimeManager:
             ),
             (
                 """            if (p.buf != nullptr && state[i] == 1) {
-                ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);""",
+                ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);
+                slot & s = st.slots[(st.next + i) % st.slots.size()];""",
                 """            if (p.buf != nullptr && state[i] == 1) {
                 // The kernel wrote only to the ordinary aligned CPU buffer.
-                // Copy into the backend-owned pinned host allocation before upload.
+                // Copy into the backend-owned host allocation before async upload.
                 slot & s = st.slots[(st.next + i) % st.slots.size()];
                 memcpy(s.data, p.buf + p.skew, p.n);
                 ggml_backend_tensor_set_async(backend, p.dst, s.data, p.dst_offs, p.n);""",
@@ -909,9 +910,29 @@ class LlamaCppRuntimeManager:
         # Hosts that built the first v3 implementation may retain that exact
         # historical file. Recognize this one known legacy variant as well as
         # the current v3 states; do not broaden acceptance to arbitrary diffs.
-        legacy_moe_replacements = list(moe_replacements)
-        legacy_index = next(
+        # Recognize the exact previous v3 transformation as well. It inserted
+        # the staging-copy slot declaration without consuming the upstream
+        # declaration immediately after the upload call, causing a C++ redeclaration.
+        previous_moe_replacements = list(moe_replacements)
+        previous_upload_index = next(
             index for index, (_before, after) in enumerate(moe_replacements)
+            if "memcpy(s.data, p.buf + p.skew, p.n);" in after
+        )
+        previous_moe_replacements[previous_upload_index] = (
+            """            if (p.buf != nullptr && state[i] == 1) {
+                ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);""",
+            """            if (p.buf != nullptr && state[i] == 1) {
+                // The kernel wrote only to the ordinary aligned CPU buffer.
+                // Copy into the backend-owned pinned host allocation before upload.
+                slot & s = st.slots[(st.next + i) % st.slots.size()];
+                memcpy(s.data, p.buf + p.skew, p.n);
+                ggml_backend_tensor_set_async(backend, p.dst, s.data, p.dst_offs, p.n);""",
+        )
+
+        # The first v3 deployment also had an over-escaped mmap fallback log.
+        legacy_moe_replacements = list(previous_moe_replacements)
+        legacy_index = next(
+            index for index, (_before, after) in enumerate(previous_moe_replacements)
             if "no CPU-aligned Direct-I/O buffer" in after
         )
         legacy_before, legacy_after = legacy_moe_replacements[legacy_index]
@@ -925,7 +946,9 @@ class LlamaCppRuntimeManager:
         )
 
         recognized_moe_state = False
-        for replacement_set in (moe_replacements, legacy_moe_replacements):
+        for replacement_set in (
+            moe_replacements, previous_moe_replacements, legacy_moe_replacements,
+        ):
             for mask in range(1 << len(replacement_set)):
                 candidate = moe_original
                 valid_candidate = True
