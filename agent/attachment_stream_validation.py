@@ -513,6 +513,8 @@ def validate_structured_attachment(
     scan_error: StructuredStreamValidationError | None = None
     statistics: dict[str, int] = {}
     bytes_read = 0
+    integrity_verified = False
+    blocks: Iterator[str] | None = None
 
     def current_offset() -> int:
         try:
@@ -520,19 +522,40 @@ def validate_structured_attachment(
         except (OSError, ValueError):
             return 0
 
+    scanner_error_codes = {
+        "attachment_invalid_json",
+        "attachment_invalid_csv",
+        "attachment_json_complexity_limit",
+        "attachment_csv_complexity_limit",
+    }
+
     try:
         with stream:
+            blocks = _verified_text_blocks(stream, manifest)
+            reader = _CharReader(blocks)
             try:
-                reader = _CharReader(_verified_text_blocks(stream, manifest))
                 if normalized == ".json":
                     statistics = _JsonScanner(reader).validate()
                 else:
                     statistics = _CsvScanner(reader).validate()
+                integrity_verified = True
             except StructuredStreamValidationError as exc:
                 scan_error = exc
+                # A syntax/complexity error must not skip the full-source hash
+                # check. Drain the remaining bounded blocks before recording
+                # FAILED; a digest/identity failure takes precedence.
+                if exc.code in scanner_error_codes and blocks is not None:
+                    try:
+                        for _discarded in blocks:
+                            pass
+                        integrity_verified = True
+                    except StructuredStreamValidationError as integrity_error:
+                        scan_error = integrity_error
                 bytes_read = current_offset()
             except (OSError, ValueError, TypeError, KeyError):
                 scan_error = StructuredStreamValidationError("attachment_stream_validation_failed")
+                bytes_read = current_offset()
+            if scan_error is None:
                 bytes_read = current_offset()
     except (OSError, ValueError, TypeError, KeyError):
         scan_error = StructuredStreamValidationError("attachment_stream_validation_failed")
@@ -555,7 +578,7 @@ def validate_structured_attachment(
                 **common_state,
                 "status": status,
                 "bytes_read": min(bytes_read, int(manifest["size_bytes"])),
-                "integrity_verified": False,
+                "integrity_verified": integrity_verified,
                 "error_code": scan_error.code,
             },
         )
