@@ -239,6 +239,22 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("_aligned_free(st.dio_buf);", patched_moe)
         self.assertIn("free(st.dio_buf);", patched_moe)
         self.assertIn("its experts are read through mmap\\n", patched_moe)
+    def test_qwen3next_source_tree_accepts_only_the_two_expected_patch_files(self):
+        expected = " M src/llama-moe-cache.cpp\n M src/models/qwen3next.cpp\n"
+        patch_paths = "src/models/qwen3next.cpp;src/llama-moe-cache.cpp"
+        self.assertTrue(runtime.LlamaCppRuntimeManager._patch_worktree_matches_expected(
+            expected, patch_paths
+        ))
+        self.assertFalse(runtime.LlamaCppRuntimeManager._patch_worktree_matches_expected(
+            expected + "?? unexpected.cpp\n", patch_paths
+        ))
+        self.assertFalse(runtime.LlamaCppRuntimeManager._patch_worktree_matches_expected(
+            " M src/models/qwen3next.cpp\n", patch_paths
+        ))
+        self.assertFalse(runtime.LlamaCppRuntimeManager._patch_worktree_matches_expected(
+            expected, "src/models/qwen3next.cpp;src/models/qwen3next.cpp"
+        ))
+
     def test_qwen3next_loader_patch_rejects_unrecognized_upstream_source(self):
         manager = self.manager
         manager.source_dir.mkdir(parents=True, exist_ok=True)
