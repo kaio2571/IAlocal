@@ -254,12 +254,24 @@ def _prepare_deep_inspection_context(
 
         structural_validation = None
         if extension in {".json", ".csv"}:
+            def report_validation_progress(bytes_read: int, total_bytes: int) -> None:
+                if on_progress:
+                    on_progress({
+                        "attachment_id": attachment_id,
+                        "filename": filename,
+                        "phase": "structured_validation",
+                        "indexed_bytes": bytes_read,
+                        "source_bytes": total_bytes,
+                        "progress": (100.0 * bytes_read / total_bytes) if total_bytes else 100.0,
+                    })
+
             try:
                 structural_validation = attachment_stream_validation.validate_structured_attachment(
                     store,
                     attachment_id=attachment_id,
                     conversation_id=conversation_id,
                     extension=extension,
+                    on_progress=report_validation_progress if on_progress else None,
                 )
             except attachment_stream_validation.StructuredStreamValidationError as exc:
                 raise AttachmentProcessingError(exc.code) from None
