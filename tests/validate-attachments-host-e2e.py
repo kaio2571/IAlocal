@@ -181,13 +181,14 @@ def main() -> int:
                 timeout=90,
             )
             accepted = ingested.get("attachments")
+            if isinstance(accepted, list):
+                attachment_ids = [
+                    str(item.get("attachment_id"))
+                    for item in accepted
+                    if isinstance(item, dict) and isinstance(item.get("attachment_id"), str)
+                ]
             if ingested.get("accepted_count") != 2 or not isinstance(accepted, list) or len(accepted) != 2:
                 raise RuntimeError("Agent did not accept both large structured fixtures")
-            attachment_ids = [
-                str(item.get("attachment_id"))
-                for item in accepted
-                if isinstance(item, dict) and isinstance(item.get("attachment_id"), str)
-            ]
             if len(attachment_ids) != 2:
                 raise RuntimeError("Agent returned invalid attachment references")
 
