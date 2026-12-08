@@ -14,7 +14,7 @@ A linha atual de processamento inclui:
 - proveniência e cobertura declarada no contexto enviado ao modelo.
 
 Limites que permanecem explícitos:
-- JSON/CSV grandes agora têm validador estrutural em fluxo na PR #218; falta promover a PR e validar E2E/host;
+- JSON/CSV grandes têm validador estrutural em fluxo, com estado persistido no manifesto, na PR #218; falta promover a PR e validar E2E/host;
 - recuperação lexical não equivale a recuperação semântica por embeddings;
 - OCR extrai texto, não interpreta semântica visual de gráficos, diagramas ou imagens;
 - E2E integral de upload/chat/Ollama e validação física no Zyphon não podem ser inferidos da CI.
@@ -34,7 +34,7 @@ Limites que permanecem explícitos:
 3. JSON: scanner incremental de strings/escapes, profundidade, separadores e limites; validar a gramática completa sem construir árvore Python. Rejeitar constantes não padrão, UTF-8 inválido, trailing data e estruturas truncadas.
 4. CSV: parser incremental compatível com quoting/escaped quotes e newline dentro de campos; manter limites de linhas, células e tamanho de campo. Não implementar parser por divisão ingênua de linhas.
 5. Calcular SHA-256 durante a leitura e comparar com o SHA-256 do manifesto somente após EOF. Em erro/cancelamento, não retornar `VALIDATED` nem iniciar a indexação.
-6. A resposta de validação registra bytes lidos, hash do manifesto, limites/parâmetros do parser e `VALIDATED`; erros retornam códigos estáveis sem persistir estados `FAILED`/`INCONCLUSIVE`. A persistência desses estados e cancelamento cooperativo continuam pendentes.
+6. O manifesto privado registra `IN_PROGRESS`, `VALIDATED`, `FAILED` e `INCONCLUSIVE`, com parser/versão, bytes lidos, hash esperado, limites, estatísticas e código de erro. Uma tentativa ainda `IN_PROGRESS` é arquivada como `INCONCLUSIVE` quando uma nova tentativa começa. O conteúdo do anexo nunca é copiado para o manifesto. Cancelamento cooperativo durante a leitura continua pendente.
 7. Manter o conteúdo original fora do log/telemetria. Nunca enviar conteúdo, prompts, respostas, caminhos pessoais, credenciais ou identificadores da máquina para serviços externos.
 
 ### Fase C — integração com Deep Inspection
@@ -66,12 +66,12 @@ Limites que permanecem explícitos:
 |---|---|---|
 | A1 — regressão de orçamento | GitHub Actions #894: Python 3.10 e 3.12 aprovados; 359 testes em cada ambiente | PASS automatizado |
 | A2 — Deep Inspection sob orçamento reduzido | teste de anexos mistos, cobertura integral/parcial, locators, hashes e orçamento dentro de 4.096 tokens | PASS unitário; E2E ainda NOT_RUN |
-| B1 — JSON streaming | Scanner recursivo sem árvore Python; gramática, BOM, escapes, trailing data, profundidade/separadores/string; testes de fronteira | PASS CI #1428, Python 3.10 e 3.12 |
-| B2 — CSV streaming | Scanner incremental; CRLF, aspas escapadas, multiline, UTF-8, limites de linha/célula/coluna/campo | PASS CI #1428, Python 3.10 e 3.12 |
-| B3 — bounded memory | `tracemalloc` em 3 MiB (<2 MiB) e crescimento de pico RSS <16 MiB em subprocesso para JSON de 32 MiB | PASS CI #1428, Python 3.10 e 3.12 |
-| B4 — integridade | SHA-256/tamanho/identidade conferidos no EOF; teste de alteração de bytes mantendo o tamanho | PASS automatizado parcial; persistência de `FAILED`/`INCONCLUSIVE` e cancelamento cooperativo PENDENTES |
-| C1 — retomada | teste existente `test_index_build_resumes_from_durable_checkpoint_after_interruption`, além de verificação de hash/locators | PASS unitário na CI #1428; E2E segue separado |
-| C2 — regressão | testes unitários/contratuais para chat, upload, cancelamento de sessão incompleta, exclusão, concorrência e clientes antigos | PASS suite automatizada na CI #1428; E2E navegador/Agent/Ollama ainda NOT_RUN |
+| B1 — JSON streaming | Scanner recursivo sem árvore Python; gramática, BOM, escapes, trailing data, profundidade/separadores/string; testes de fronteira | PASS CI #1438, Python 3.10 e 3.12 |
+| B2 — CSV streaming | Scanner incremental; CRLF, aspas escapadas, multiline, UTF-8, limites de linha/célula/coluna/campo | PASS CI #1438, Python 3.10 e 3.12 |
+| B3 — bounded memory | `tracemalloc` em 3 MiB (<2 MiB) e crescimento de pico RSS <16 MiB em subprocesso para JSON de 32 MiB e CSV >32 MiB | PASS CI #1438, Python 3.10 e 3.12 |
+| B4 — integridade e estado | SHA-256/tamanho/identidade conferidos no EOF; mutação de bytes; estados persistidos `IN_PROGRESS`, `VALIDATED`, `FAILED`, `INCONCLUSIVE` | PASS automatizado na CI #1438; cancelamento cooperativo PENDENTE |
+| C1 — retomada | teste existente `test_index_build_resumes_from_durable_checkpoint_after_interruption`, além de verificação de hash/locators | PASS unitário na CI #1438; E2E segue separado |
+| C2 — regressão | testes unitários/contratuais para chat, upload, cancelamento de sessão incompleta, exclusão, concorrência e clientes antigos | PASS 599 testes na CI #1438 por Python 3.10 e 3.12; E2E navegador/Agent/Ollama ainda NOT_RUN |
 | D1 — E2E local | navegador → Agent → Ollama em execução real | NOT_RUN |
 | D2 — Zyphon | CPU/RAM/swap/I/O, modelo e hardware identificados | NOT_RUN |
 
@@ -84,12 +84,12 @@ Limites que permanecem explícitos:
 
 ## 6. Estado de PRs relacionado ao trabalho
 
-- PR #131 — orçamento adaptativo: aberta, Draft; HEAD corretivo `b263e52e245c361392869725edcc490ac05c1bce`; GitHub Actions #894 passou em Python 3.10 e 3.12 (359 testes por ambiente). A regressão de contexto foi corrigida compactando metadados repetidos no prompt, sem reduzir a reserva de saída; a proveniência completa permanece no retorno do Agent. E2E e Zyphon continuam pendentes.
+- PR #131 — orçamento adaptativo: fechada sem merge por ter sido superada; o gerenciador de orçamento e o caminho compartilhado Ollama já estão integrados à `main`. A reserva de saída não deve ser reduzida para acomodar prompts de anexos.
 - PR #119 — Deep Inspection: fechada como duplicata confirmada da PR #118. Ambas apontavam para o mesmo HEAD `223863e00ba029a4044fd8a3bd5a1698d91b4f0d`; a #118 está integrada na main. Nenhuma reimplementação necessária.
 - PR #118 — Deep Inspection base: integrada anteriormente; não confundir merge histórico com validação E2E.
-- PR #218 — streaming JSON/CSV: implementa scanner JSON/CSV sem materializar o fonte, limites de complexidade, SHA-256 e verificação de identidade do descritor ao EOF. CI #1428 passou em Python 3.10 e 3.12 (596 testes por ambiente), incluindo medição de crescimento de RSS <16 MiB para fonte de 32 MiB.
+- PR #218 — streaming JSON/CSV: implementa scanners sem materialização integral, limites de complexidade, hash/identidade do descritor, estado persistente no manifesto e medição de RSS incremental. CI #1438 passou em Python 3.10 e 3.12 (599 testes por ambiente); o gate de RSS cobre JSON de 32 MiB e CSV acima de 32 MiB. O script `tests/validate-attachments-host-e2e.py` cobre Agent→Ollama em loopback e ainda precisa ser executado no host.
 - E2E de navegador, ingestão real pelo Ollama e Zyphon permanecem gates separados.
 
 ## 7. Próxima unidade de trabalho
 
-A próxima implementação de código deve ser uma fatia isolada de **A1/A2**, corrigindo o orçamento adaptativo e a recuperação de segmentos. Em seguida, abrir uma PR dedicada para **B1–B4**, com parser incremental e testes adversariais. Não combinar essas duas mudanças em um patch amplo: isso dificultaria localizar regressões e medir RSS.
+A próxima unidade é a validação **D1/D2** no host, seguida da integração de locators estruturados (JSON Pointer e linha/célula CSV) e cancelamento cooperativo. A recuperação semântica/embeddings e interpretação visual permanecem etapas posteriores e não devem ser anunciadas como recursos já concluídos.
