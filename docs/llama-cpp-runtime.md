@@ -31,7 +31,7 @@ O tamanho dos quatro shards F16 (~148,5 GiB) representa armazenamento e espaço 
 
 A auditoria do commit fixado mostrou que `--load-mode mmap` por si só não impede a pré-busca dos pesos. No upstream, `init_mappings(true)` pode usar `MAP_POPULATE` quando não existem intervalos lazy. O modo `--lazy-mode auto` só seleciona tensores que já foram declarados com `TENSOR_READ_LAZY` e que superam 4 GiB; os tensores especialistas do Qwen3-Next não tinham essa marcação no commit fixado.
 
-Por isso, o IAlocal aplica um patch próprio, versionado e restrito a `src/models/qwen3next.cpp`:
+Por isso, o IAlocal aplica um patch próprio, versionado e restrito a dois pontos upstream: `src/models/qwen3next.cpp` e `src/llama-moe-cache.cpp`:
 - o roteador `ffn_gate_inp` e os especialistas compartilhados continuam no caminho normal;
 - os pesos roteados `ffn_down_exps`, `ffn_gate_exps`, `ffn_up_exps` (ou seu tensor combinado `ffn_gate_up_exps`) recebem `TENSOR_READ_LAZY`;
 - o patch mantém o commit upstream original e só aceita o bloco de código esperado; diferenças inesperadas interrompem o build;
@@ -126,7 +126,7 @@ Protocolo A/B no mesmo host:
 4. Repetir exatamente os prompts e comparar tempo total, TTFT, tokens/s e qualidade das respostas. Separar prefill de decode quando a telemetria permitir.
 5. Reverter para GPU layers/cache zero se houver OOM, queda de saúde, erro do Vulkan ou regressão material de qualidade.
 
-A revisão upstream `b13024` acrescenta um caminho específico para o padrão medido no Zyphon: quando os especialistas mmap excedem aproximadamente 1,2× a memória efetiva disponível (menor entre RAM e orçamento do cgroup), as leituras dos especialistas destinados ao upload deixam de depender de major page faults sequenciais de 4 KiB. No Linux, o leitor usa `O_DIRECT` em 8 threads e um anel de buffers host fixados (64 MiB por GPU), sobrepondo leitura e upload. O mecanismo cobre cache misses e uploads de especialistas em batches grandes; o restante do modelo continua usando mmap. Exige cache MoE habilitado e backend GPU funcional.
+A revisão upstream `b13024` acrescenta um caminho específico para o padrão medido no Zyphon: quando os especialistas mmap excedem aproximadamente 1,2× a memória efetiva disponível (menor entre RAM e orçamento do cgroup), as leituras dos especialistas destinados ao upload deixam de depender de major page faults sequenciais de 4 KiB. No Linux, o leitor usa `O_DIRECT` em 8 threads e um anel de buffers por GPU, sobrepondo leitura e upload. O patch local v3 mantém dois anéis separados: buffers CPU alinhados com `posix_memalign` (ou `_aligned_malloc` no Windows) recebem as leituras diretas do kernel; buffers host pertencentes ao backend Vulkan recebem os dados por `memcpy` e continuam alimentando o upload assíncrono. Os eventos do backend continuam protegendo a reutilização dos slots. Se a alocação do staging CPU ou uma leitura direta falhar, o caminho volta a usar mmap. Essa separação corrige a incompatibilidade observada quando `pread()` retornava `EFAULT` ao escrever diretamente em um endereço mapeado pelo Vulkan. O mecanismo exige cache MoE habilitado e backend GPU funcional.
 
 **Primeiro ensaio A/B após o build Vulkan:** usar `gpu_layers=4`, `moe_cache_mib=256` e `moe_cache_cpu_share=0.0`. Começar com share zero para que todos os misses percorram o caminho de upload/cache GPU e exercitem o leitor direto. Testar CPU share diferente de zero somente depois.
 
