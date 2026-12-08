@@ -568,7 +568,7 @@ def validate_structured_attachment(
 
     try:
         with stream:
-            blocks = _verified_text_blocks(stream, manifest)
+            blocks = _verified_text_blocks(stream, manifest, on_progress=on_progress)
             reader = _CharReader(blocks)
             try:
                 if normalized == ".json":
