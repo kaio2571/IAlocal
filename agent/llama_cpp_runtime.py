@@ -948,6 +948,20 @@ class LlamaCppRuntimeManager:
             "path": relative.as_posix() + ";" + moe_relative.as_posix(),
         }
 
+    @staticmethod
+    def _patch_worktree_matches_expected(status_output: str, patch_paths: str) -> bool:
+        """Accept exactly the expected modified files and reject every extra change."""
+        paths = patch_paths.split(";")
+        if (
+            not paths
+            or any(not path or Path(path).is_absolute() or ".." in Path(path).parts for path in paths)
+            or len(paths) != len(set(paths))
+        ):
+            return False
+        expected = sorted(" M " + path for path in paths)
+        actual = sorted(status_output.splitlines())
+        return actual == expected
+
     def build_worker(self) -> int:
         for path in (self.executor_root, self.source_dir, self.build_dir, self.log_path.parent, self.state_path.parent):
             _reject_symlink_components(path, "llama_executor_path_unsafe")
@@ -997,8 +1011,9 @@ class LlamaCppRuntimeManager:
                 ["git", "-C", str(self.source_dir), "status", "--porcelain", "--untracked-files=normal"],
                 capture_output=True, text=True, timeout=8, check=False, env=self.environ,
             )
-            expected_dirty = " M " + patch_receipt["path"]
-            if worktree.returncode != 0 or (worktree.stdout or "").splitlines() != [expected_dirty]:
+            if worktree.returncode != 0 or not self._patch_worktree_matches_expected(
+                worktree.stdout or "", patch_receipt["path"]
+            ):
                 raise RuntimeError("llama_source_tree_dirty")
             diff_check = subprocess.run(
                 ["git", "-C", str(self.source_dir), "diff", "--check", "--", patch_receipt["path"]],
