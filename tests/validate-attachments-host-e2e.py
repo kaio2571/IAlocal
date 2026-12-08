@@ -17,13 +17,24 @@ import sys
 import uuid
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 DEFAULT_URL = "http://127.0.0.1:47653"
 ORIGIN = "https://kaio2571.github.io"
 CLIENT_HEADER = "X-IAlocal-Client"
 CLIENT_VALUE = "web-v1"
 MIB = 1024 * 1024
+MAX_STREAM_BYTES = 4 * MIB
+MAX_STREAM_LINE_BYTES = 256 * 1024
+MAX_STREAM_EVENTS = 512
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
+
+_LOCAL_OPENER = build_opener(ProxyHandler({}), _NoRedirectHandler())
 
 
 def _loopback_url(value: str) -> str:
@@ -55,7 +66,7 @@ def _request_json(base_url: str, route: str, payload: dict | None = None, timeou
         headers["Content-Type"] = "application/json"
     request = Request(base_url + route, data=data, headers=headers, method="GET" if data is None else "POST")
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with _LOCAL_OPENER.open(request, timeout=timeout) as response:
             raw = response.read(12 * MIB + 1)
     except HTTPError as exc:
         detail = exc.read(4096).decode("utf-8", "replace")
@@ -80,9 +91,13 @@ def _stream_chat(base_url: str, payload: dict) -> list[dict]:
     headers["Accept"] = "application/x-ndjson"
     request = Request(base_url + "/v1/chat/stream", data=data, headers=headers, method="POST")
     events = []
+    total_bytes = 0
     try:
-        with urlopen(request, timeout=240) as response:
+        with _LOCAL_OPENER.open(request, timeout=240) as response:
             for raw_line in response:
+                total_bytes += len(raw_line)
+                if len(raw_line) > MAX_STREAM_LINE_BYTES or total_bytes > MAX_STREAM_BYTES:
+                    raise RuntimeError("chat stream exceeded the local validation limit")
                 if not raw_line.strip():
                     continue
                 try:
@@ -91,6 +106,8 @@ def _stream_chat(base_url: str, payload: dict) -> list[dict]:
                     raise RuntimeError("chat stream emitted invalid NDJSON") from None
                 if isinstance(event, dict):
                     events.append(event)
+                    if len(events) > MAX_STREAM_EVENTS:
+                        raise RuntimeError("chat stream emitted too many events")
     except HTTPError as exc:
         detail = exc.read(4096).decode("utf-8", "replace")
         raise RuntimeError(f"chat stream returned HTTP {exc.code}: {detail[:240]}") from None
@@ -180,8 +197,10 @@ def main() -> int:
                 "messages": [{
                     "role": "user",
                     "content": (
-                        "Valide os dois documentos e informe os identificadores "
-                        + json_marker + " e " + csv_marker + "."
+                        "Leia os dois anexos. Extraia o valor do campo JSON probe e o "
+                        "valor da primeira célula da primeira linha de dados na coluna "
+                        "marker do CSV. Responda somente com os dois valores, em linhas "
+                        "separadas, exatamente como aparecem nos arquivos."
                     ),
                 }],
                 "attachments": attachment_ids,
@@ -208,9 +227,20 @@ def main() -> int:
                 raise RuntimeError("Large JSON did not use the streaming validator")
             if validated.get("stream-validation.csv") != "stdlib-csv-stream-v1":
                 raise RuntimeError("Large CSV did not use the streaming validator")
-            if not any(event.get("type") == "complete" for event in events):
+            completed_events = [event for event in events if event.get("type") == "complete"]
+            if not completed_events:
                 error = next((event.get("error") for event in events if event.get("type") == "error"), "chat_not_completed")
                 raise RuntimeError(f"Local Ollama chat did not complete: {error}")
+            completion = completed_events[-1].get("result")
+            response_text = completion.get("content") if isinstance(completion, dict) else None
+            if not isinstance(response_text, str) or not response_text.strip():
+                raise RuntimeError("Local Ollama returned no textual answer")
+            missing_values = [
+                marker for marker in (json_marker, csv_marker)
+                if marker.casefold() not in response_text.casefold()
+            ]
+            if missing_values:
+                raise RuntimeError("Ollama did not recover both exact marker values from the selected attachment segments")
 
             print("PASS: Agent + Ollama E2E")
             print(f"Model: {model}")
