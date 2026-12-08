@@ -143,7 +143,7 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
         serialized_manifest = json.dumps(stored, ensure_ascii=False)
         self.assertNotIn('"items":[1,2,3]', serialized_manifest)
 
-    def test_manifest_persists_failed_validation_without_claiming_integrity(self):
+    def test_manifest_persists_failed_validation_after_verifying_source_integrity(self):
         manifest = self.ingest("invalid-persisted.json", b'{"items":[1,]}')
         with self.assertRaises(attachment_stream_validation.StructuredStreamValidationError):
             self.validate(manifest, ".json")
@@ -154,8 +154,25 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
         latest = stored["structured_validation"]["latest"]
         self.assertEqual(latest["status"], "FAILED")
         self.assertEqual(latest["error_code"], "attachment_invalid_json")
+        self.assertTrue(latest["integrity_verified"])
+        self.assertEqual(latest["bytes_read"], manifest["size_bytes"])
+
+    def test_malformed_source_tampering_reports_integrity_failure_over_syntax(self):
+        original = b'{"items":[1,2]}'
+        manifest = self.ingest("tampered-invalid.json", original)
+        source = self.store._directory(manifest["attachment_id"]) / "source.bin"
+        source.write_bytes(b'{"items":[1,]}')
+        with self.assertRaises(attachment_stream_validation.StructuredStreamValidationError) as error:
+            self.validate(manifest, ".json")
+        self.assertEqual(error.exception.code, "attachment_integrity_mismatch")
+        stored = self.store.get_manifest(
+            attachment_id=manifest["attachment_id"],
+            conversation_id=self.conversation_id,
+        )
+        latest = stored["structured_validation"]["latest"]
+        self.assertEqual(latest["status"], "FAILED")
         self.assertFalse(latest["integrity_verified"])
-        self.assertGreater(latest["bytes_read"], 0)
+        self.assertEqual(latest["error_code"], "attachment_integrity_mismatch")
 
     def test_abandoned_in_progress_validation_is_recorded_as_inconclusive(self):
         manifest = self.ingest("resumed.json", b'{"resumed":true}')
