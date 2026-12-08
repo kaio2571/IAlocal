@@ -208,7 +208,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "        }",
             "#ifdef _WIN32",
             "        for (const file & f : files) {",
-            "        pieces[n_disp].buf = s.data;",
+            "                pieces[n_disp].buf = s.data;",
             "            if (p.buf != nullptr && state[i] == 1) {",
             "                ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);",
         ]) + chr(10)
