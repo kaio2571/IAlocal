@@ -515,7 +515,7 @@ def validate_structured_attachment(
     if normalized not in {".json", ".csv"}:
         raise StructuredStreamValidationError("attachment_structured_format_not_supported")
     try:
-        manifest, stream = store.open_source_stream(
+        manifest = store.get_manifest(
             attachment_id=attachment_id,
             conversation_id=conversation_id,
         )
@@ -532,6 +532,29 @@ def validate_structured_attachment(
         "expected_sha256": str(manifest["sha256"]),
         "limits": limits,
     }
+
+    try:
+        opened_manifest, stream = store.open_source_stream(
+            attachment_id=attachment_id,
+            conversation_id=conversation_id,
+        )
+        manifest = opened_manifest
+    except attachment_store.AttachmentStoreError as exc:
+        try:
+            store.record_structured_validation(
+                attachment_id=attachment_id,
+                conversation_id=conversation_id,
+                validation={
+                    **common_state,
+                    "status": "INCONCLUSIVE",
+                    "bytes_read": 0,
+                    "integrity_verified": False,
+                    "error_code": exc.code,
+                },
+            )
+        except attachment_store.AttachmentStoreError as state_error:
+            raise StructuredStreamValidationError(state_error.code) from None
+        raise StructuredStreamValidationError(exc.code) from None
     try:
         store.record_structured_validation(
             attachment_id=attachment_id,
