@@ -191,7 +191,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         source_path.write_text(baseline_text, encoding="utf-8")
 
         moe_baseline = chr(10).join([
-            "#ifdef _WIN32",
+            "#elif defined(_WIN32)",
             "#define WIN32_LEAN_AND_MEAN",
             "    struct slot {",
             "        uint8_t            * data;",
