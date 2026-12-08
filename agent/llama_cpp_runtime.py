@@ -905,19 +905,41 @@ class LlamaCppRuntimeManager:
         # of these patch transformations in the pinned source checkout. Recognize
         # only byte-for-byte states generated from the pinned baseline by this
         # patch's own replacement anchors; never absorb unrelated local edits.
+        # PR #208 corrected an over-escaped newline in the fallback log message.
+        # Hosts that built the first v3 implementation may retain that exact
+        # historical file. Recognize this one known legacy variant as well as
+        # the current v3 states; do not broaden acceptance to arbitrary diffs.
+        legacy_moe_replacements = list(moe_replacements)
+        legacy_index = next(
+            index for index, (_before, after) in enumerate(moe_replacements)
+            if "no CPU-aligned Direct-I/O buffer" in after
+        )
+        legacy_before, legacy_after = legacy_moe_replacements[legacy_index]
+        legacy_warn = 'its experts are read through mmap\\n",'
+        legacy_warn_escaped = 'its experts are read through mmap\\\\n",'
+        if legacy_after.count(legacy_warn) != 1:
+            raise RuntimeError("llama_moe_cache_legacy_patch_anchor_mismatch")
+        legacy_moe_replacements[legacy_index] = (
+            legacy_before,
+            legacy_after.replace(legacy_warn, legacy_warn_escaped, 1),
+        )
+
         recognized_moe_state = False
-        for mask in range(1 << len(moe_replacements)):
-            candidate = moe_original
-            valid_candidate = True
-            for index, (before, after) in enumerate(moe_replacements):
-                if not mask & (1 << index):
-                    continue
-                if candidate.count(before) != 1:
-                    valid_candidate = False
+        for replacement_set in (moe_replacements, legacy_moe_replacements):
+            for mask in range(1 << len(replacement_set)):
+                candidate = moe_original
+                valid_candidate = True
+                for index, (before, after) in enumerate(replacement_set):
+                    if not mask & (1 << index):
+                        continue
+                    if candidate.count(before) != 1:
+                        valid_candidate = False
+                        break
+                    candidate = candidate.replace(before, after, 1)
+                if valid_candidate and candidate == current_moe:
+                    recognized_moe_state = True
                     break
-                candidate = candidate.replace(before, after, 1)
-            if valid_candidate and candidate == current_moe:
-                recognized_moe_state = True
+            if recognized_moe_state:
                 break
         if not recognized_moe_state:
             raise RuntimeError("llama_moe_cache_source_patch_state_unknown")
