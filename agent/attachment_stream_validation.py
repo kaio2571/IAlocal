@@ -83,24 +83,50 @@ def _verified_text_blocks(stream, manifest: dict[str, Any]) -> Iterator[str]:
 
 
 class _CharReader:
-    """Single-character lookahead over bounded decoded blocks."""
+    """Single-character lookahead over bounded decoded blocks.
+
+    Whitespace is skipped in C-level string operations instead of creating one
+    transient Python object per source character. Memory remains proportional
+    to the decoder block size, not the total source length.
+    """
 
     def __init__(self, blocks: Iterator[str]):
-        self._characters = (character for block in blocks for character in block)
-        self._lookahead: str | None = None
-        self._loaded = False
+        self._blocks = iter(blocks)
+        self._buffer = ""
+        self._index = 0
+        self._finished = False
+
+    def _fill(self) -> bool:
+        while self._index >= len(self._buffer) and not self._finished:
+            try:
+                self._buffer = next(self._blocks)
+                self._index = 0
+            except StopIteration:
+                self._buffer = ""
+                self._index = 0
+                self._finished = True
+        return self._index < len(self._buffer)
 
     def peek(self) -> str | None:
-        if not self._loaded:
-            self._lookahead = next(self._characters, None)
-            self._loaded = True
-        return self._lookahead
+        if not self._fill():
+            return None
+        return self._buffer[self._index]
 
     def take(self) -> str | None:
-        value = self.peek()
-        self._lookahead = None
-        self._loaded = False
+        if not self._fill():
+            return None
+        value = self._buffer[self._index]
+        self._index += 1
         return value
+
+    def skip(self, characters: str) -> None:
+        while self._fill():
+            tail = self._buffer[self._index:]
+            stripped = tail.lstrip(characters)
+            consumed = len(tail) - len(stripped)
+            self._index += consumed
+            if consumed < len(tail):
+                return
 
 
 class _JsonScanner:
@@ -125,8 +151,7 @@ class _JsonScanner:
             self._invalid()
 
     def _skip_ws(self) -> None:
-        while self.reader.peek() in self._WS:
-            self.reader.take()
+        self.reader.skip(" \\t\\r\\n")
 
     def _separator(self) -> None:
         self.separators += 1
