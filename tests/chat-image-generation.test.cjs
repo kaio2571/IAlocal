@@ -9,7 +9,11 @@ for (const prompt of [
   "faça uma foto de uma montanha",
   "desenhe um wallpaper minimalista",
   "generate an image of a cat",
-  "renderize uma arte abstrata"
+  "renderize uma arte abstrata",
+  "gere a iamgem de um cachorro",
+  "crie uma imgaem de um gato",
+  "gerar uma imagn de um lobo",
+  "produza uma fotogafia de uma montanha"
 ]) assert.equal(image.isGenerationRequest(prompt), true, prompt);
 
 for (const prompt of [
@@ -36,7 +40,10 @@ for (const prompt of [
   "A imagem de um cachorro ficou muito boa.",
   "Essa foto de cachorro está bonita.",
   "quero conversar sobre geração de imagens",
-  "um cachorro"
+  "um cachorro",
+  "como gerar uma iamgem de cachorro?",
+  "você consegue gerar uma iamgem de cachorro?",
+  "a iamgem do cachorro ficou ótima"
 ]) assert.equal(image.isGenerationRequest(prompt), false, prompt);
 
 const previousComfyUiImage = [{
