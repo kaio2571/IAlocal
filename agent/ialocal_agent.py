@@ -4211,12 +4211,18 @@ class AgentHandler(BaseHTTPRequestHandler):
                         indexed_bytes = int(progress_event.get("indexed_bytes") or 0)
                         source_bytes = int(progress_event.get("source_bytes") or 0)
                         percentage = float(progress_event.get("progress") or 0.0)
+                        phase = (
+                            "structured_validation"
+                            if progress_event.get("phase") == "structured_validation"
+                            else "deep_inspection"
+                        )
+                        action = "Validando estrutura de " if phase == "structured_validation" else "Indexando "
                         emit({
                             "type": "status",
-                            "phase": "deep_inspection",
+                            "phase": phase,
                             "progress": percentage,
                             "message": (
-                                "Indexando " + filename + " · "
+                                action + filename + " · "
                                 + format(indexed_bytes, ",").replace(",", ".") + " / "
                                 + format(source_bytes, ",").replace(",", ".") + " bytes · "
                                 + format(percentage, ".1f").replace(".", ",") + "%"
