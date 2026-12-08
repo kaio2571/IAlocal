@@ -5,7 +5,7 @@
 
 set -Eeuo pipefail
 
-readonly EXPECTED_AGENT_VERSION="0.31.7"
+readonly EXPECTED_AGENT_VERSION="0.31.8"
 readonly EXPECTED_PATCH_VERSION="qwen3next-expert-demand-paging-v3-cpu-dio-staging"
 readonly API_ROOT="http://127.0.0.1:47653"
 readonly API_RUNTIME="$API_ROOT/v1/models/gguf/runtime"

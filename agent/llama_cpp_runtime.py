@@ -781,25 +781,7 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("llama_qwen3next_upstream_patch_anchor_mismatch")
         expected_text = original_text.replace(original_block, patched_block, 1)
         current_text = source_path.read_text(encoding="utf-8")
-        if current_text == original_text:
-            mode = source_path.stat().st_mode & 0o777
-            fd, temporary = tempfile.mkstemp(
-                prefix=".qwen3next-patch-", suffix=".cpp", dir=str(source_path.parent)
-            )
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
-                    handle.write(expected_text)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                os.chmod(temporary, mode)
-                os.replace(temporary, source_path)
-            except Exception:
-                try:
-                    os.unlink(temporary)
-                except OSError:
-                    pass
-                raise
-        elif current_text != expected_text:
+        if current_text not in {original_text, expected_text}:
             raise RuntimeError("llama_qwen3next_source_patch_state_unknown")
 
         moe_relative = Path("src") / "llama-moe-cache.cpp"
@@ -918,26 +900,53 @@ class LlamaCppRuntimeManager:
             moe_expected = moe_expected.replace(before, after, 1)
 
         current_moe = moe_source_path.read_text(encoding="utf-8")
-        if current_moe == moe_original:
-            mode = moe_source_path.stat().st_mode & 0o777
+
+        # A previous interrupted/older Agent build may have left an exact subset
+        # of these patch transformations in the pinned source checkout. Recognize
+        # only byte-for-byte states generated from the pinned baseline by this
+        # patch's own replacement anchors; never absorb unrelated local edits.
+        recognized_moe_state = False
+        for mask in range(1 << len(moe_replacements)):
+            candidate = moe_original
+            valid_candidate = True
+            for index, (before, after) in enumerate(moe_replacements):
+                if not mask & (1 << index):
+                    continue
+                if candidate.count(before) != 1:
+                    valid_candidate = False
+                    break
+                candidate = candidate.replace(before, after, 1)
+            if valid_candidate and candidate == current_moe:
+                recognized_moe_state = True
+                break
+        if not recognized_moe_state:
+            raise RuntimeError("llama_moe_cache_source_patch_state_unknown")
+
+        # Validate both source files before mutating either one. Then converge
+        # both to the complete current patch using atomic replacements.
+        for path, current, expected, prefix in (
+            (source_path, current_text, expected_text, ".qwen3next-patch-"),
+            (moe_source_path, current_moe, moe_expected, ".moe-direct-io-staging-"),
+        ):
+            if current == expected:
+                continue
+            mode = path.stat().st_mode & 0o777
             fd, temporary = tempfile.mkstemp(
-                prefix=".moe-direct-io-staging-", suffix=".cpp", dir=str(moe_source_path.parent)
+                prefix=prefix, suffix=".cpp", dir=str(path.parent)
             )
             try:
                 with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
-                    handle.write(moe_expected)
+                    handle.write(expected)
                     handle.flush()
                     os.fsync(handle.fileno())
                 os.chmod(temporary, mode)
-                os.replace(temporary, moe_source_path)
+                os.replace(temporary, path)
             except Exception:
                 try:
                     os.unlink(temporary)
                 except OSError:
                     pass
                 raise
-        elif current_moe != moe_expected:
-            raise RuntimeError("llama_moe_cache_source_patch_state_unknown")
 
         base_receipt = (original_text + "\\0" + moe_original).encode("utf-8")
         patched_receipt = (expected_text + "\\0" + moe_expected).encode("utf-8")
