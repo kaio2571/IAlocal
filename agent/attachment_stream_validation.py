@@ -588,6 +588,10 @@ def validate_structured_attachment(
                         integrity_verified = True
                     except StructuredStreamValidationError as integrity_error:
                         scan_error = integrity_error
+                        integrity_verified = integrity_error.code in {
+                            "attachment_invalid_encoding",
+                            "attachment_binary_content_not_supported",
+                        }
                 bytes_read = current_offset()
             except (OSError, ValueError, TypeError, KeyError):
                 scan_error = StructuredStreamValidationError("attachment_stream_validation_failed")
