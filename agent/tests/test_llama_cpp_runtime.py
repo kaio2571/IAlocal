@@ -211,6 +211,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "                pieces[n_disp].buf = s.data;",
             "            if (p.buf != nullptr && state[i] == 1) {",
             "                ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);",
+            "                slot & s = st.slots[(st.next + i) % st.slots.size()];",
         ]) + chr(10)
         moe_path = manager.source_dir / "src" / "llama-moe-cache.cpp"
         moe_path.write_text(moe_baseline, encoding="utf-8")
@@ -238,10 +239,34 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("memcpy(s.data, p.buf + p.skew, p.n);", patched_moe)
         self.assertIn("_aligned_free(st.dio_buf);", patched_moe)
         self.assertIn("free(st.dio_buf);", patched_moe)
+        slot_decl = "slot & s = st.slots[(st.next + i) % st.slots.size()];"
+        patched_upload = patched_moe.split(
+            "            if (p.buf != nullptr && state[i] == 1) {", 1
+        )[1].split("            } else {", 1)[0]
+        self.assertEqual(patched_upload.count(slot_decl), 1)
+        self.assertLess(patched_upload.index(slot_decl), patched_upload.index(
+            "memcpy(s.data, p.buf + p.skew, p.n);"
+        ))
 
-        # The first v3 release had one historical over-escaped log newline,
-        # fixed by PR #208. Reconcile that exact full legacy patch to current v3.
-        legacy_moe = patched_moe.replace("mmap\\n", "mmap\\\\n", 1)
+        # Reconstruct the exact previous v3 output: it retained the original
+        # upstream slot declaration after async upload, duplicating the one it
+        # inserted before memcpy. The new reconciler must converge it safely.
+        upload_call = "                ggml_backend_tensor_set_async(backend, p.dst, s.data, p.dst_offs, p.n);"
+        previous_v3_moe = patched_moe.replace(
+            upload_call, upload_call + chr(10) + "                " + slot_decl, 1
+        )
+        previous_upload = previous_v3_moe.split(
+            "            if (p.buf != nullptr && state[i] == 1) {", 1
+        )[1].split("            } else {", 1)[0]
+        self.assertEqual(previous_upload.count(slot_decl), 2)
+        source_path.write_text(baseline_text, encoding="utf-8")
+        moe_path.write_text(previous_v3_moe, encoding="utf-8")
+        with mock.patch.object(runtime.subprocess, "run", side_effect=git_show):
+            manager._prepare_qwen3next_source_patch()
+        self.assertEqual(moe_path.read_text(encoding="utf-8"), patched_moe)
+
+        # The first v3 release also had an over-escaped mmap fallback log.
+        legacy_moe = previous_v3_moe.replace("mmap\\n", "mmap\\\\n", 1)
         self.assertNotEqual(legacy_moe, patched_moe)
         source_path.write_text(baseline_text, encoding="utf-8")
         moe_path.write_text(legacy_moe, encoding="utf-8")
