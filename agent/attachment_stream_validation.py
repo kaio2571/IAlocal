@@ -46,7 +46,7 @@ def _verified_text_blocks(
     manifest: dict[str, Any],
     on_progress: Callable[[int, int], None] | None = None,
 ) -> Iterator[str]:
-    """Decode fixed-size blocks and verify bytes, digest and descriptor identity at EOF."""
+    """Decode fixed-size blocks, deferring content errors until integrity is checked."""
     before = os.fstat(stream.fileno())
     expected_size = int(manifest.get("size_bytes") or -1)
     expected_digest = str(manifest.get("sha256") or "")
@@ -58,6 +58,8 @@ def _verified_text_blocks(
     measured = 0
     last_progress = 0
     progress_interval = 1024 * 1024
+    decode_failed = False
+    binary_found = False
     try:
         while True:
             raw = stream.read(READ_BLOCK_BYTES)
@@ -67,9 +69,17 @@ def _verified_text_blocks(
             if measured > expected_size:
                 raise StructuredStreamValidationError("attachment_integrity_mismatch")
             digest.update(raw)
-            text = decoder.decode(raw, final=False)
-            if "\x00" in text:
-                raise StructuredStreamValidationError("attachment_binary_content_not_supported")
+
+            text = ""
+            if not decode_failed:
+                try:
+                    text = decoder.decode(raw, final=False)
+                except UnicodeDecodeError:
+                    decode_failed = True
+            if "\\x00" in text:
+                binary_found = True
+                text = ""
+
             if on_progress and (
                 measured - last_progress >= progress_interval or measured == expected_size
             ):
@@ -80,13 +90,21 @@ def _verified_text_blocks(
                 last_progress = measured
             if text:
                 yield text
-        tail = decoder.decode(b"", final=True)
-        if "\x00" in tail:
-            raise StructuredStreamValidationError("attachment_binary_content_not_supported")
-        if tail:
-            yield tail
+
+        if not decode_failed:
+            try:
+                tail = decoder.decode(b"", final=True)
+            except UnicodeDecodeError:
+                decode_failed = True
+                tail = ""
+            if "\\x00" in tail:
+                binary_found = True
+                tail = ""
+            if tail:
+                yield tail
     except UnicodeDecodeError:
-        raise StructuredStreamValidationError("attachment_invalid_encoding") from None
+        # Kept as a final defensive mapping for alternate incremental decoders.
+        decode_failed = True
 
     after = os.fstat(stream.fileno())
     actual_digest = digest.hexdigest()
@@ -94,6 +112,10 @@ def _verified_text_blocks(
             or not hmac.compare_digest(actual_digest, expected_digest)
             or _stat_signature(before) != _stat_signature(after)):
         raise StructuredStreamValidationError("attachment_integrity_mismatch")
+    if decode_failed:
+        raise StructuredStreamValidationError("attachment_invalid_encoding")
+    if binary_found:
+        raise StructuredStreamValidationError("attachment_binary_content_not_supported")
 
 
 class _CharReader:
