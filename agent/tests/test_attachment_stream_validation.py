@@ -145,10 +145,12 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
             "sys.path.insert(0,sys.argv[1]);"
             "import attachment_store,attachment_stream_validation;"
             "store=attachment_store.AttachmentStore(sys.argv[2]);"
+            "baseline=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss;"
             "result=attachment_stream_validation.validate_structured_attachment("
             "store,attachment_id=sys.argv[3],conversation_id=sys.argv[4],extension='.json');"
             "assert result['status']=='VALIDATED';"
-            "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)"
+            "peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss;"
+            "print(str(baseline)+','+str(peak))"
         )
         completed = subprocess.run(
             [
@@ -163,11 +165,13 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
             text=True,
             timeout=60,
         )
-        peak_rss_kib = int(completed.stdout.strip().splitlines()[-1])
+        baseline_rss_kib, peak_rss_kib = (
+            int(value) for value in completed.stdout.strip().splitlines()[-1].split(",")
+        )
         self.assertLess(
-            peak_rss_kib,
-            40 * 1024,
-            "streaming RSS should remain below the 32 MiB source size plus materialization overhead",
+            peak_rss_kib - baseline_rss_kib,
+            16 * 1024,
+            "validation should add less than 16 MiB RSS for a 32 MiB source",
         )
 
     def test_large_whitespace_json_validation_has_bounded_peak_memory(self):
