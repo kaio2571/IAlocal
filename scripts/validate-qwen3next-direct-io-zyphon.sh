@@ -194,10 +194,13 @@ import sys
 from pathlib import Path
 
 trace_path, pid, first_shard = sys.argv[1:]
-expected = {
-    f"Qwen3-Coder-Next-{index:05d}-of-00004.gguf"
+model_root = Path(first_shard).parent
+expected_paths = {
+    f"Qwen3-Coder-Next-{index:05d}-of-00004.gguf":
+        str(model_root / f"Qwen3-Coder-Next-{index:05d}-of-00004.gguf")
     for index in range(1, 5)
 }
+expected = set(expected_paths)
 
 # Require the four model shards to remain open with O_DIRECT in llama-server.
 direct_fds = {}
@@ -207,6 +210,8 @@ for fd in os.listdir(f"/proc/{pid}/fd"):
         name = Path(target).name
         if name not in expected:
             continue
+        if target != expected_paths[name]:
+            raise SystemExit(f"Unexpected model shard path for FD {fd}: {target}")
         info = Path(f"/proc/{pid}/fdinfo/{fd}").read_text(encoding="ascii")
         flags_line = next(line for line in info.splitlines() if line.startswith("flags:"))
         flags = int(flags_line.split()[1], 8)
@@ -254,6 +259,8 @@ with open(trace_path, encoding="utf-8", errors="replace") as handle:
             name = Path(target).name
             if name not in expected:
                 continue
+            if target != expected_paths[name]:
+                raise SystemExit(f"pread64 used unexpected Qwen shard path: {target}")
             fd = int(fd_text)
             stats[name]["calls"] += 1
             if fd != direct_fds[name]["fd"]:
