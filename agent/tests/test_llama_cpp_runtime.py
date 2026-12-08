@@ -239,6 +239,16 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("_aligned_free(st.dio_buf);", patched_moe)
         self.assertIn("free(st.dio_buf);", patched_moe)
 
+        # The first v3 release had one historical over-escaped log newline,
+        # fixed by PR #208. Reconcile that exact full legacy patch to current v3.
+        legacy_moe = patched_moe.replace("mmap\\n", "mmap\\\\n", 1)
+        self.assertNotEqual(legacy_moe, patched_moe)
+        source_path.write_text(baseline_text, encoding="utf-8")
+        moe_path.write_text(legacy_moe, encoding="utf-8")
+        with mock.patch.object(runtime.subprocess, "run", side_effect=git_show):
+            manager._prepare_qwen3next_source_patch()
+        self.assertEqual(moe_path.read_text(encoding="utf-8"), patched_moe)
+
         # Migrate a source file that contains one exact transformation from an
         # earlier/partial patch attempt, while retaining all other v3 anchors.
         partial_moe = moe_baseline.replace(
