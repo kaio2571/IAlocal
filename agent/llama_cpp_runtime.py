@@ -866,7 +866,7 @@ class LlamaCppRuntimeManager:
             }
 #endif
             if (dio_base == nullptr) {
-                LLAMA_LOG_WARN("%s: no CPU-aligned Direct-I/O buffer for %s, its experts are read through mmap\\\\n", __func__, ggml_backend_name(backend));
+                LLAMA_LOG_WARN("%s: no CPU-aligned Direct-I/O buffer for %s, its experts are read through mmap\\n", __func__, ggml_backend_name(backend));
                 continue;
             }
             stage & st = stages[backend];
