@@ -191,6 +191,40 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
         self.assertEqual(latest["bytes_read"], 0)
         self.assertFalse(latest["integrity_verified"])
 
+    def test_invalid_encoding_and_binary_content_report_verified_source_hash(self):
+        original = b'{"value":"a"}'
+        cases = [
+            ("invalid-encoding.json", b'{"value":"\\xff"}', "attachment_invalid_encoding"),
+            ("nul-content.json", b'{"value":"\\x00"}', "attachment_binary_content_not_supported"),
+        ]
+        self.assertEqual(len(original), len(cases[0][1]))
+        self.assertEqual(len(original), len(cases[1][1]))
+
+        for filename, replacement, expected_error in cases:
+            with self.subTest(filename=filename):
+                manifest = self.ingest(filename, original)
+                source = self.store._directory(manifest["attachment_id"]) / "source.bin"
+                source.write_bytes(replacement)
+                current = self.store.get_manifest(
+                    attachment_id=manifest["attachment_id"],
+                    conversation_id=self.conversation_id,
+                )
+                current["sha256"] = hashlib.sha256(replacement).hexdigest()
+                self.store._write_manifest(self.store._directory(manifest["attachment_id"]), current)
+
+                with self.assertRaises(attachment_stream_validation.StructuredStreamValidationError) as error:
+                    self.validate(manifest, ".json")
+                self.assertEqual(error.exception.code, expected_error)
+                stored = self.store.get_manifest(
+                    attachment_id=manifest["attachment_id"],
+                    conversation_id=self.conversation_id,
+                )
+                latest = stored["structured_validation"]["latest"]
+                self.assertEqual(latest["status"], "FAILED")
+                self.assertEqual(latest["error_code"], expected_error)
+                self.assertTrue(latest["integrity_verified"])
+                self.assertEqual(latest["bytes_read"], manifest["size_bytes"])
+
     def test_abandoned_in_progress_validation_is_recorded_as_inconclusive(self):
         manifest = self.ingest("resumed.json", b'{"resumed":true}')
         initial = {
