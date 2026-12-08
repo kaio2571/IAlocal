@@ -191,7 +191,8 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         source_path.write_text(baseline_text, encoding="utf-8")
 
         moe_baseline = chr(10).join([
-            "#include <fstream>",
+            "#ifdef _WIN32",
+            "#define WIN32_LEAN_AND_MEAN",
             "    struct slot {",
             "        uint8_t            * data;",
             "        ggml_backend_event_t event; // recorded after the upload from the slot, nullptr if the device has no events",
@@ -202,23 +203,11 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             "        std::vector<slot> slots;",
             "        size_t next = 0; // slot of the next piece",
             "    };",
-            "            if (base == nullptr || (uintptr_t) base % align_max != 0) {",
-            '                LLAMA_LOG_WARN("%s: no pinned buffer for %s, its experts are read through mmap\\\\n", __func__, ggml_backend_name(backend));',
-            "                continue;",
-            "            }",
             "            stage & st = stages[backend];",
-            "            st.buf = std::move(buf);",
-            "            for (int32_t i = 0; i < n_slots; ++i) {",
             "                st.slots.push_back({ base + i*slot_size, ggml_backend_event_new(dev), false });",
-            "            }",
-            "                if (s.event) {",
-            "                    if (s.busy) {",
-            "                        ggml_backend_event_synchronize(s.event);",
-            "                    }",
-            "                    ggml_backend_event_free(s.event);",
-            "                }",
-            "            }",
+            "        }",
             "#ifdef _WIN32",
+            "        for (const file & f : files) {",
             "        pieces[n_disp].buf = s.data;",
             "            if (p.buf != nullptr && state[i] == 1) {",
             "                ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);",
@@ -242,6 +231,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("n_ff_exp, n_embd, n_expert }, expert_flags", patched)
         self.assertIn("create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, expert_flags)", patched)
         self.assertIn("{ n_embd, n_expert }, flags)", patched)
+        self.assertIn("#include <malloc.h>", patched_moe)
         self.assertIn("uint8_t            * dio_data;", patched_moe)
         self.assertIn("posix_memalign(&dio_base, dio_align, n_slots * slot_size)", patched_moe)
         self.assertIn("pieces[n_disp].buf = s.dio_data;", patched_moe)
