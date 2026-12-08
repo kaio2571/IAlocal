@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import os
 import stat
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 import attachment_store
 
@@ -41,7 +41,11 @@ def _stat_signature(info: os.stat_result) -> tuple[int, int, int, int, int]:
     )
 
 
-def _verified_text_blocks(stream, manifest: dict[str, Any]) -> Iterator[str]:
+def _verified_text_blocks(
+    stream,
+    manifest: dict[str, Any],
+    on_progress: Callable[[int, int], None] | None = None,
+) -> Iterator[str]:
     """Decode fixed-size blocks and verify bytes, digest and descriptor identity at EOF."""
     before = os.fstat(stream.fileno())
     expected_size = int(manifest.get("size_bytes") or -1)
@@ -52,6 +56,8 @@ def _verified_text_blocks(stream, manifest: dict[str, Any]) -> Iterator[str]:
     decoder = codecs.getincrementaldecoder("utf-8-sig")("strict")
     digest = hashlib.sha256()
     measured = 0
+    last_progress = 0
+    progress_interval = 1024 * 1024
     try:
         while True:
             raw = stream.read(READ_BLOCK_BYTES)
@@ -64,6 +70,14 @@ def _verified_text_blocks(stream, manifest: dict[str, Any]) -> Iterator[str]:
             text = decoder.decode(raw, final=False)
             if "\x00" in text:
                 raise StructuredStreamValidationError("attachment_binary_content_not_supported")
+            if on_progress and (
+                measured - last_progress >= progress_interval or measured == expected_size
+            ):
+                try:
+                    on_progress(measured, expected_size)
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    raise StructuredStreamValidationError("attachment_validation_cancelled") from None
+                last_progress = measured
             if text:
                 yield text
         tail = decoder.decode(b"", final=True)
@@ -472,6 +486,7 @@ def validate_structured_attachment(
     attachment_id: str,
     conversation_id: str,
     extension: str,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> dict[str, Any]:
     """Validate JSON/CSV in bounded memory and persist IN_PROGRESS/terminal status."""
     normalized = extension.lower()
