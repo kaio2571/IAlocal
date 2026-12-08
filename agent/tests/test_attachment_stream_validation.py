@@ -202,6 +202,51 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
         self.assertEqual(history[-1]["error_code"], "validation_interrupted")
         self.assertEqual(stored["structured_validation"]["latest"]["status"], "VALIDATED")
 
+    def test_validation_progress_is_bounded_monotonic_and_finishes_at_eof(self):
+        raw = b'{"progress":true}' + (b" " * (3 * 1024 * 1024))
+        manifest = self.ingest("progress.json", raw)
+        progress = []
+        result = attachment_stream_validation.validate_structured_attachment(
+            self.store,
+            attachment_id=manifest["attachment_id"],
+            conversation_id=self.conversation_id,
+            extension=".json",
+            on_progress=lambda current, total: progress.append((current, total)),
+        )
+        self.assertEqual(result["status"], "VALIDATED")
+        self.assertGreaterEqual(len(progress), 3)
+        self.assertEqual(progress[-1], (len(raw), len(raw)))
+        self.assertEqual([current for current, _total in progress],
+                         sorted(current for current, _total in progress))
+        self.assertTrue(all(total == len(raw) for _current, total in progress))
+
+    def test_client_disconnect_cancels_validation_and_persists_inconclusive_state(self):
+        raw = b'{"cancel":true}' + (b" " * (3 * 1024 * 1024))
+        manifest = self.ingest("cancel.json", raw)
+
+        def disconnected(_current, _total):
+            raise BrokenPipeError("simulated closed client")
+
+        with self.assertRaises(attachment_stream_validation.StructuredStreamValidationError) as error:
+            attachment_stream_validation.validate_structured_attachment(
+                self.store,
+                attachment_id=manifest["attachment_id"],
+                conversation_id=self.conversation_id,
+                extension=".json",
+                on_progress=disconnected,
+            )
+        self.assertEqual(error.exception.code, "attachment_validation_cancelled")
+        stored = self.store.get_manifest(
+            attachment_id=manifest["attachment_id"],
+            conversation_id=self.conversation_id,
+        )
+        latest = stored["structured_validation"]["latest"]
+        self.assertEqual(latest["status"], "INCONCLUSIVE")
+        self.assertEqual(latest["error_code"], "attachment_validation_cancelled")
+        self.assertFalse(latest["integrity_verified"])
+        self.assertGreater(latest["bytes_read"], 0)
+        self.assertLess(latest["bytes_read"], len(raw))
+
     @unittest.skipUnless(sys.platform == "linux", "RSS gate uses Linux resource.getrusage units")
     def test_streaming_validation_peak_rss_stays_below_source_materialization(self):
         probes = [
