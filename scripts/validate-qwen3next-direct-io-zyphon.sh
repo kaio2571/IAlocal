@@ -351,6 +351,10 @@ jq -e --arg patch "$EXPECTED_PATCH_VERSION" \
     '.state == "running" and .available == true and .server_healthy == true and .build_patch_version == $patch and .last_smoke_test.status == "passed"' \
     <<<"$runtime" >/dev/null || fail "o estado final não satisfaz todos os gates."
 jq '{state,available,server_healthy,build_status,build_patch_version,last_smoke_test}' <<<"$runtime"
+positive="$(sed -n 's/^PREAD64_POSITIVE=//p' "$ANALYSIS")"
+byte_count="$(sed -n 's/^PREAD64_BYTES=//p' "$ANALYSIS")"
+[[ "$positive" =~ ^[1-9][0-9]*$ ]] || fail "total de leituras positivas ausente no relatório de análise."
+[[ "$byte_count" =~ ^[1-9][0-9]*$ ]] || fail "total de bytes lidos ausente no relatório de análise."
 log "PREAD64_OK=$positive"
 log "PREAD64_BYTES=$byte_count"
 grep -E 'direct I/O|mmap|Qwen3Next|llama_server' <<<"$journal" || true
