@@ -304,7 +304,7 @@ class AttachmentProcessorTests(unittest.TestCase):
 
     def test_large_valid_csv_is_stream_validated_then_deep_inspected(self):
         field = "x" * 131000
-        raw = ("needle_marker," + field + "\\n") * 9
+        raw = ("needle_marker," + field + "\n") * 9
         raw = raw.encode("utf-8")
         self.assertGreater(len(raw), attachment_processor.PRE_READ_CONTEXT_REJECTION_BYTES)
         manifest = self.ingest("large.csv", raw)
