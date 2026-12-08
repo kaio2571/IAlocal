@@ -501,6 +501,99 @@ class AttachmentStore:
             raise AttachmentStoreError("attachment_expired")
         return manifest
 
+    def record_structured_validation(
+        self, *, attachment_id: str, conversation_id: str, validation: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Atomically persist content-free validation state in the private manifest."""
+        conversation_id = validate_conversation_id(conversation_id)
+        if not isinstance(validation, dict):
+            raise AttachmentStoreError("invalid_structured_validation_state")
+        status = validation.get("status")
+        extension = validation.get("extension")
+        parser = validation.get("parser")
+        if status not in {"IN_PROGRESS", "VALIDATED", "FAILED", "INCONCLUSIVE"}:
+            raise AttachmentStoreError("invalid_structured_validation_state")
+        if extension not in {".json", ".csv"}:
+            raise AttachmentStoreError("invalid_structured_validation_state")
+        expected_parser = "stdlib-json-stream-v1" if extension == ".json" else "stdlib-csv-stream-v1"
+        if parser != expected_parser or validation.get("parser_version") != "1":
+            raise AttachmentStoreError("invalid_structured_validation_state")
+
+        try:
+            expected_bytes = int(validation.get("expected_bytes"))
+            bytes_read = int(validation.get("bytes_read", 0))
+        except (TypeError, ValueError, OverflowError):
+            raise AttachmentStoreError("invalid_structured_validation_state") from None
+        expected_sha256 = str(validation.get("expected_sha256") or "")
+        if (expected_bytes < 1 or bytes_read < 0 or bytes_read > expected_bytes
+                or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256)):
+            raise AttachmentStoreError("invalid_structured_validation_state")
+
+        error_code = validation.get("error_code")
+        if error_code is not None and (
+            not isinstance(error_code, str) or not re.fullmatch(r"[a-z0-9_]{1,96}", error_code)
+        ):
+            raise AttachmentStoreError("invalid_structured_validation_state")
+        integrity_verified = validation.get("integrity_verified") is True
+        if status == "VALIDATED" and not integrity_verified:
+            raise AttachmentStoreError("invalid_structured_validation_state")
+
+        allowed_limits = {
+            "read_block_bytes", "max_json_depth", "max_json_separators",
+            "max_json_string_chars", "max_json_number_chars", "max_csv_rows",
+            "max_csv_cells", "max_csv_columns_per_row", "max_csv_field_chars",
+            "max_csv_row_chars",
+        }
+        limits = validation.get("limits") or {}
+        statistics = validation.get("statistics") or {}
+        if (not isinstance(limits, dict) or set(limits) - allowed_limits
+                or any(not isinstance(value, int) or isinstance(value, bool) or value < 1
+                       for value in limits.values())
+                or not isinstance(statistics, dict)
+                or set(statistics) - {"separator_count", "string_count", "max_depth", "row_count", "cell_count"}
+                or any(not isinstance(value, int) or isinstance(value, bool) or value < 0
+                       for value in statistics.values())):
+            raise AttachmentStoreError("invalid_structured_validation_state")
+
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        record = {
+            "status": status,
+            "parser": parser,
+            "parser_version": "1",
+            "extension": extension,
+            "expected_bytes": expected_bytes,
+            "expected_sha256": expected_sha256,
+            "bytes_read": bytes_read,
+            "integrity_verified": integrity_verified,
+            "limits": dict(limits),
+            "statistics": dict(statistics),
+            "error_code": error_code,
+            "updated_at": now,
+        }
+        with _STORE_LOCK:
+            manifest = self.get_manifest(attachment_id=attachment_id, conversation_id=conversation_id)
+            if (int(manifest.get("size_bytes") or -1) != expected_bytes
+                    or not hmac.compare_digest(str(manifest.get("sha256") or ""), expected_sha256)
+                    or str(manifest.get("extension") or "").lower() != extension):
+                raise AttachmentStoreError("attachment_integrity_mismatch")
+            previous = manifest.get("structured_validation")
+            history = previous.get("history", []) if isinstance(previous, dict) else []
+            latest = previous.get("latest") if isinstance(previous, dict) else None
+            history = [item for item in history if isinstance(item, dict)][-2:]
+            if isinstance(latest, dict):
+                interrupted = dict(latest)
+                if interrupted.get("status") == "IN_PROGRESS":
+                    interrupted["status"] = "INCONCLUSIVE"
+                    interrupted["error_code"] = "validation_interrupted"
+                    interrupted["updated_at"] = now
+                history.append(interrupted)
+            manifest["structured_validation"] = {
+                "latest": record,
+                "history": history[-3:],
+            }
+            self._write_manifest(self._directory(attachment_id), manifest)
+        return dict(record)
+
     def open_source_stream(self, *, attachment_id: str, conversation_id: str) -> tuple[dict[str, Any], BinaryIO]:
         """Open a verified-identity source descriptor for bounded streaming reads."""
         manifest = self.get_manifest(attachment_id=attachment_id, conversation_id=conversation_id)
