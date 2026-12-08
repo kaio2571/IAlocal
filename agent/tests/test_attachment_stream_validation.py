@@ -3,6 +3,8 @@ import hashlib
 import tempfile
 import tracemalloc
 import unittest
+import subprocess
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -115,6 +117,58 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
         with self.assertRaises(attachment_stream_validation.StructuredStreamValidationError) as error:
             self.validate(manifest, ".json")
         self.assertEqual(error.exception.code, "attachment_integrity_mismatch")
+
+
+    @unittest.skipUnless(sys.platform == "linux", "RSS gate uses Linux resource.getrusage units")
+    def test_streaming_validation_peak_rss_stays_below_source_materialization(self):
+        size_bytes = 32 * 1024 * 1024
+        upload_id = "f" * 32
+        upload_dir = self.store.root / ".uploads" / upload_id
+        upload_dir.mkdir(parents=True)
+        source_path = upload_dir / "large-whitespace.json"
+        with source_path.open("wb") as handle:
+            handle.write(b'{"ok":true}')
+            remaining = size_bytes - handle.tell()
+            block = b" " * (1024 * 1024)
+            while remaining:
+                chunk = block[:min(len(block), remaining)]
+                handle.write(chunk)
+                remaining -= len(chunk)
+
+        manifest = self.store.ingest_uploaded_file(
+            conversation_id=self.conversation_id,
+            filename="large-whitespace.json",
+            source_path=source_path,
+        )
+        script = (
+            "import resource,sys;"
+            "sys.path.insert(0,sys.argv[1]);"
+            "import attachment_store,attachment_stream_validation;"
+            "store=attachment_store.AttachmentStore(sys.argv[2]);"
+            "result=attachment_stream_validation.validate_structured_attachment("
+            "store,attachment_id=sys.argv[3],conversation_id=sys.argv[4],extension='.json');"
+            "assert result['status']=='VALIDATED';"
+            "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)"
+        )
+        completed = subprocess.run(
+            [
+                sys.executable, "-c", script,
+                str(Path(__file__).resolve().parents[1]),
+                str(self.store.root),
+                manifest["attachment_id"],
+                self.conversation_id,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        peak_rss_kib = int(completed.stdout.strip().splitlines()[-1])
+        self.assertLess(
+            peak_rss_kib,
+            40 * 1024,
+            "streaming RSS should remain below the 32 MiB source size plus materialization overhead",
+        )
 
     def test_large_whitespace_json_validation_has_bounded_peak_memory(self):
         raw = b'{"needle_marker":true}' + (b" " * (3 * 1024 * 1024))
