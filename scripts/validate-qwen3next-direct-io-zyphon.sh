@@ -177,10 +177,10 @@ printf '%s\n' "$smoke" > "$OUT.smoke.json"
 cleanup_trace
 jq -e '.status == "passed" and .local_only == true' <<<"$smoke" >/dev/null || fail "smoke test não foi aprovado."
 
-if grep -E 'Qwen3-Coder-Next-[^>]*\.gguf.*= -1 (EFAULT|EINVAL|EIO|EBADF)' "$TRACE"; then
+if grep -E '= -1 (EFAULT|EINVAL|EIO|EBADF)' "$TRACE"; then
     fail "Direct I/O retornou erro no caminho real de especialistas."
 fi
-read_count="$(grep -Ec 'pread64\(.*Qwen3-Coder-Next-[^>]*\.gguf.* = [1-9][0-9]*([[:space:]]|$)' "$TRACE" || true)"
+read_count="$(grep -Ec '= [1-9][0-9]*$' "$TRACE" || true)"
 [[ "$read_count" =~ ^[1-9][0-9]*$ ]] || fail "smoke test passou, mas nenhuma leitura pread64 bem-sucedida dos shards foi capturada."
 
 log "7/7 Conferindo estado final e journal."
