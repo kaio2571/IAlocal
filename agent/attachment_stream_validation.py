@@ -76,7 +76,7 @@ def _verified_text_blocks(
                     text = decoder.decode(raw, final=False)
                 except UnicodeDecodeError:
                     decode_failed = True
-            if "\\x00" in text:
+            if "\x00" in text:
                 binary_found = True
                 text = ""
 
@@ -97,7 +97,7 @@ def _verified_text_blocks(
             except UnicodeDecodeError:
                 decode_failed = True
                 tail = ""
-            if "\\x00" in tail:
+            if "\x00" in tail:
                 binary_found = True
                 tail = ""
             if tail:
@@ -601,10 +601,16 @@ def validate_structured_attachment(
                 integrity_verified = True
             except StructuredStreamValidationError as exc:
                 scan_error = exc
-                # A syntax/complexity error must not skip the full-source hash
-                # check. Drain the remaining bounded blocks before recording
-                # FAILED; a digest/identity failure takes precedence.
-                if exc.code in scanner_error_codes and blocks is not None:
+                if exc.code in {
+                    "attachment_invalid_encoding",
+                    "attachment_binary_content_not_supported",
+                }:
+                    # The text-block iterator raises these only after consuming
+                    # EOF and verifying the complete source digest and identity.
+                    integrity_verified = True
+                elif exc.code in scanner_error_codes and blocks is not None:
+                    # A syntax/complexity error must not skip the full-source
+                    # hash check. Drain the bounded stream; digest errors win.
                     try:
                         for _discarded in blocks:
                             pass
