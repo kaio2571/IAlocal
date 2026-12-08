@@ -160,6 +160,8 @@ done
 [[ "$(jq -r '.server_healthy // false' <<<"$runtime")" == "true" && "$(jq -r '.available // false' <<<"$runtime")" == "true" ]] || fail "servidor não ficou saudável/gerenciado."
 pid="$(systemctl --user show "$RUNTIME_UNIT" --property=MainPID --value)"
 [[ "$pid" =~ ^[1-9][0-9]*$ ]] || fail "PID do llama-server não foi identificado."
+invocation_id="$(systemctl --user show "$RUNTIME_UNIT" --property=InvocationID --value)"
+[[ "$invocation_id" =~ ^[[:xdigit:]]{32}$ ]] || fail "InvocationID do llama-server não foi identificado."
 
 log "6/7 Capturando pread64 durante o smoke test de inferência."
 : > "$TRACE"
@@ -324,10 +326,17 @@ grep -q '^PREAD64_ERRORS=0$' "$ANALYSIS" || fail "foram detectados erros em prea
 grep -q '^PREAD64_FD_MISMATCHES=0$' "$ANALYSIS" || fail "pread64 não foi associado ao descritor O_DIRECT correto."
 grep -q '^PREAD64_UNFINISHED=0$' "$ANALYSIS" || fail "há pread64 sem retorno associado."
 
-journal="$(journalctl --user -u "$RUNTIME_UNIT" -n 1000 --no-pager)"
+final_pid="$(systemctl --user show "$RUNTIME_UNIT" --property=MainPID --value)"
+final_invocation_id="$(systemctl --user show "$RUNTIME_UNIT" --property=InvocationID --value)"
+[[ "$final_pid" == "$pid" && "$final_invocation_id" == "$invocation_id" ]] || fail "o processo llama-server reiniciou durante a validação."
+
+journal="$(journalctl --user -u "$RUNTIME_UNIT" "_SYSTEMD_INVOCATION_ID=$invocation_id" -n 1000 --no-pager)"
 if grep -Eq 'direct I/O read failed, reading the experts through mmap from now on|direct I/O: .*disabled after a failed read' <<<"$journal"; then
-    fail "journal indica fallback após falha de Direct I/O."
+    log "Eventos de fallback encontrados na invocação $invocation_id:"
+    grep -EnC 2 'direct I/O read failed, reading the experts through mmap from now on|direct I/O: .*disabled after a failed read' <<<"$journal" || true
+    fail "journal da invocação atual indica fallback após falha de Direct I/O."
 fi
+log "Journal filtrado pela invocação atual: $invocation_id."
 if grep -q 'reading the uploaded experts with direct I/O' <<<"$journal"; then
     log "Journal também registrou a inicialização do leitor Direct I/O."
 else
