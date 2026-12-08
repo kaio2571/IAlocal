@@ -34,7 +34,8 @@ def _loopback_url(value: str) -> str:
         loopback = ipaddress.ip_address(parsed.hostname).is_loopback
     except ValueError:
         loopback = parsed.hostname.lower() == "localhost"
-    if not loopback or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+    if (not loopback or parsed.username or parsed.password
+            or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
         raise ValueError("Agent URL must resolve to loopback only")
     return value.rstrip("/")
 
