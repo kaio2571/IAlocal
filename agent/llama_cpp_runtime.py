@@ -887,7 +887,7 @@ class LlamaCppRuntimeManager:
                 slot & s = st.slots[(st.next + i) % st.slots.size()];""",
                 """            if (p.buf != nullptr && state[i] == 1) {
                 // The kernel wrote only to the ordinary aligned CPU buffer.
-                // Copy into the backend-owned host allocation before async upload.
+                // Copy into the backend-owned pinned host allocation before upload.
                 slot & s = st.slots[(st.next + i) % st.slots.size()];
                 memcpy(s.data, p.buf + p.skew, p.n);
                 ggml_backend_tensor_set_async(backend, p.dst, s.data, p.dst_offs, p.n);""",
