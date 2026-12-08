@@ -822,7 +822,8 @@ class LlamaCppRuntimeManager:
         # backend-owned host buffer, which remains the source for async GPU upload.
         moe_replacements = [
             (
-                """#ifdef _WIN32
+                """#elif defined(_WIN32)
+#include <malloc.h>
 #define WIN32_LEAN_AND_MEAN""",
                 """#ifdef _WIN32
 #include <malloc.h>
