@@ -581,12 +581,18 @@ class AttachmentStore:
             latest = previous.get("latest") if isinstance(previous, dict) else None
             history = [item for item in history if isinstance(item, dict)][-2:]
             if isinstance(latest, dict):
-                interrupted = dict(latest)
-                if interrupted.get("status") == "IN_PROGRESS":
-                    interrupted["status"] = "INCONCLUSIVE"
-                    interrupted["error_code"] = "validation_interrupted"
-                    interrupted["updated_at"] = now
-                history.append(interrupted)
+                previous_status = latest.get("status")
+                if previous_status == "IN_PROGRESS":
+                    if status == "IN_PROGRESS":
+                        interrupted = dict(latest)
+                        interrupted["status"] = "INCONCLUSIVE"
+                        interrupted["error_code"] = "validation_interrupted"
+                        interrupted["updated_at"] = now
+                        history.append(interrupted)
+                    # A terminal status closes the currently running attempt rather
+                    # than misclassifying that same attempt as interrupted.
+                else:
+                    history.append(dict(latest))
             manifest["structured_validation"] = {
                 "latest": record,
                 "history": history[-3:],
