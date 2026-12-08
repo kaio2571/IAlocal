@@ -174,6 +174,23 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
         self.assertFalse(latest["integrity_verified"])
         self.assertEqual(latest["error_code"], "attachment_integrity_mismatch")
 
+    def test_unavailable_source_is_persisted_as_inconclusive(self):
+        manifest = self.ingest("missing-source.json", b'{"available":true}')
+        source = self.store._directory(manifest["attachment_id"]) / "source.bin"
+        source.unlink()
+        with self.assertRaises(attachment_stream_validation.StructuredStreamValidationError) as error:
+            self.validate(manifest, ".json")
+        self.assertEqual(error.exception.code, "attachment_source_unavailable")
+        stored = self.store.get_manifest(
+            attachment_id=manifest["attachment_id"],
+            conversation_id=self.conversation_id,
+        )
+        latest = stored["structured_validation"]["latest"]
+        self.assertEqual(latest["status"], "INCONCLUSIVE")
+        self.assertEqual(latest["error_code"], "attachment_source_unavailable")
+        self.assertEqual(latest["bytes_read"], 0)
+        self.assertFalse(latest["integrity_verified"])
+
     def test_abandoned_in_progress_validation_is_recorded_as_inconclusive(self):
         manifest = self.ingest("resumed.json", b'{"resumed":true}')
         initial = {
