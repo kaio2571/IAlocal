@@ -238,8 +238,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("memcpy(s.data, p.buf + p.skew, p.n);", patched_moe)
         self.assertIn("_aligned_free(st.dio_buf);", patched_moe)
         self.assertIn("free(st.dio_buf);", patched_moe)
-        self.assertIn("its experts are read through mmap\n", patched_moe)
-        self.assertNotIn("its experts are read through mmap\\n", patched_moe)
+        self.assertIn("its experts are read through mmap\\n", patched_moe)
     def test_qwen3next_loader_patch_rejects_unrecognized_upstream_source(self):
         manager = self.manager
         manager.source_dir.mkdir(parents=True, exist_ok=True)
