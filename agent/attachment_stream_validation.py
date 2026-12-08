@@ -151,7 +151,7 @@ class _JsonScanner:
             self._invalid()
 
     def _skip_ws(self) -> None:
-        self.reader.skip(" \\t\\r\\n")
+        self.reader.skip(" \t\r\n")
 
     def _separator(self) -> None:
         self.separators += 1
