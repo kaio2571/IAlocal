@@ -446,6 +446,26 @@ class _CsvScanner:
         return {"row_count": self.rows, "cell_count": self.cells}
 
 
+def _validation_limits(extension: str) -> dict[str, int]:
+    limits = {"read_block_bytes": READ_BLOCK_BYTES}
+    if extension == ".json":
+        limits.update({
+            "max_json_depth": MAX_JSON_DEPTH,
+            "max_json_separators": MAX_JSON_SEPARATORS,
+            "max_json_string_chars": MAX_JSON_STRING_CHARS,
+            "max_json_number_chars": MAX_JSON_NUMBER_CHARS,
+        })
+    else:
+        limits.update({
+            "max_csv_rows": MAX_CSV_ROWS,
+            "max_csv_cells": MAX_CSV_CELLS,
+            "max_csv_columns_per_row": MAX_CSV_COLUMNS_PER_ROW,
+            "max_csv_field_chars": MAX_CSV_FIELD_CHARS,
+            "max_csv_row_chars": MAX_CSV_ROW_CHARS,
+        })
+    return limits
+
+
 def validate_structured_attachment(
     store: attachment_store.AttachmentStore,
     *,
@@ -453,7 +473,7 @@ def validate_structured_attachment(
     conversation_id: str,
     extension: str,
 ) -> dict[str, Any]:
-    """Validate an entire JSON/CSV source in bounded memory and verify manifest integrity."""
+    """Validate JSON/CSV in bounded memory and persist IN_PROGRESS/terminal status."""
     normalized = extension.lower()
     if normalized not in {".json", ".csv"}:
         raise StructuredStreamValidationError("attachment_structured_format_not_supported")
@@ -465,23 +485,100 @@ def validate_structured_attachment(
     except attachment_store.AttachmentStoreError as exc:
         raise StructuredStreamValidationError(exc.code) from None
 
+    processor = "stdlib-json-stream-v1" if normalized == ".json" else "stdlib-csv-stream-v1"
+    limits = _validation_limits(normalized)
+    common_state = {
+        "parser": processor,
+        "parser_version": "1",
+        "extension": normalized,
+        "expected_bytes": int(manifest["size_bytes"]),
+        "expected_sha256": str(manifest["sha256"]),
+        "limits": limits,
+    }
+    try:
+        store.record_structured_validation(
+            attachment_id=attachment_id,
+            conversation_id=conversation_id,
+            validation={
+                **common_state,
+                "status": "IN_PROGRESS",
+                "bytes_read": 0,
+                "integrity_verified": False,
+            },
+        )
+    except attachment_store.AttachmentStoreError as exc:
+        stream.close()
+        raise StructuredStreamValidationError(exc.code) from None
+
     try:
         with stream:
             reader = _CharReader(_verified_text_blocks(stream, manifest))
             if normalized == ".json":
                 statistics = _JsonScanner(reader).validate()
-                processor = "stdlib-json-stream-v1"
             else:
                 statistics = _CsvScanner(reader).validate()
-                processor = "stdlib-csv-stream-v1"
-        return {
-            "status": "VALIDATED",
-            "processor": processor,
-            "bytes_read": int(manifest["size_bytes"]),
-            "sha256": str(manifest["sha256"]),
-            **statistics,
-        }
-    except StructuredStreamValidationError:
+    except StructuredStreamValidationError as exc:
+        try:
+            bytes_read = int(stream.tell())
+        except (OSError, ValueError):
+            bytes_read = 0
+        status = (
+            "INCONCLUSIVE"
+            if exc.code in {
+                "attachment_source_unavailable",
+                "attachment_stream_validation_failed",
+                "attachment_validation_cancelled",
+            }
+            else "FAILED"
+        )
+        store.record_structured_validation(
+            attachment_id=attachment_id,
+            conversation_id=conversation_id,
+            validation={
+                **common_state,
+                "status": status,
+                "bytes_read": min(bytes_read, int(manifest["size_bytes"])),
+                "integrity_verified": False,
+                "error_code": exc.code,
+            },
+        )
         raise
     except (OSError, ValueError, TypeError, KeyError):
+        try:
+            bytes_read = int(stream.tell())
+        except (OSError, ValueError):
+            bytes_read = 0
+        store.record_structured_validation(
+            attachment_id=attachment_id,
+            conversation_id=conversation_id,
+            validation={
+                **common_state,
+                "status": "INCONCLUSIVE",
+                "bytes_read": min(bytes_read, int(manifest["size_bytes"])),
+                "integrity_verified": False,
+                "error_code": "attachment_stream_validation_failed",
+            },
+        )
         raise StructuredStreamValidationError("attachment_stream_validation_failed") from None
+
+    record = store.record_structured_validation(
+        attachment_id=attachment_id,
+        conversation_id=conversation_id,
+        validation={
+            **common_state,
+            "status": "VALIDATED",
+            "bytes_read": int(manifest["size_bytes"]),
+            "integrity_verified": True,
+            "statistics": statistics,
+        },
+    )
+    return {
+        "status": "VALIDATED",
+        "processor": processor,
+        "parser_version": "1",
+        "bytes_read": int(manifest["size_bytes"]),
+        "sha256": str(manifest["sha256"]),
+        "limits": limits,
+        "validation_record": record,
+        **statistics,
+    }
