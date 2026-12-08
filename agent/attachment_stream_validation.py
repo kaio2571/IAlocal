@@ -510,21 +510,38 @@ def validate_structured_attachment(
         stream.close()
         raise StructuredStreamValidationError(exc.code) from None
 
+    scan_error: StructuredStreamValidationError | None = None
+    statistics: dict[str, int] = {}
+    bytes_read = 0
+
+    def current_offset() -> int:
+        try:
+            return int(stream.tell())
+        except (OSError, ValueError):
+            return 0
+
     try:
         with stream:
-            reader = _CharReader(_verified_text_blocks(stream, manifest))
-            if normalized == ".json":
-                statistics = _JsonScanner(reader).validate()
-            else:
-                statistics = _CsvScanner(reader).validate()
-    except StructuredStreamValidationError as exc:
-        try:
-            bytes_read = int(stream.tell())
-        except (OSError, ValueError):
-            bytes_read = 0
+            try:
+                reader = _CharReader(_verified_text_blocks(stream, manifest))
+                if normalized == ".json":
+                    statistics = _JsonScanner(reader).validate()
+                else:
+                    statistics = _CsvScanner(reader).validate()
+            except StructuredStreamValidationError as exc:
+                scan_error = exc
+                bytes_read = current_offset()
+            except (OSError, ValueError, TypeError, KeyError):
+                scan_error = StructuredStreamValidationError("attachment_stream_validation_failed")
+                bytes_read = current_offset()
+    except (OSError, ValueError, TypeError, KeyError):
+        scan_error = StructuredStreamValidationError("attachment_stream_validation_failed")
+        bytes_read = current_offset()
+
+    if scan_error is not None:
         status = (
             "INCONCLUSIVE"
-            if exc.code in {
+            if scan_error.code in {
                 "attachment_source_unavailable",
                 "attachment_stream_validation_failed",
                 "attachment_validation_cancelled",
@@ -539,27 +556,10 @@ def validate_structured_attachment(
                 "status": status,
                 "bytes_read": min(bytes_read, int(manifest["size_bytes"])),
                 "integrity_verified": False,
-                "error_code": exc.code,
+                "error_code": scan_error.code,
             },
         )
-        raise
-    except (OSError, ValueError, TypeError, KeyError):
-        try:
-            bytes_read = int(stream.tell())
-        except (OSError, ValueError):
-            bytes_read = 0
-        store.record_structured_validation(
-            attachment_id=attachment_id,
-            conversation_id=conversation_id,
-            validation={
-                **common_state,
-                "status": "INCONCLUSIVE",
-                "bytes_read": min(bytes_read, int(manifest["size_bytes"])),
-                "integrity_verified": False,
-                "error_code": "attachment_stream_validation_failed",
-            },
-        )
-        raise StructuredStreamValidationError("attachment_stream_validation_failed") from None
+        raise scan_error
 
     record = store.record_structured_validation(
         attachment_id=attachment_id,
