@@ -238,6 +238,29 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("memcpy(s.data, p.buf + p.skew, p.n);", patched_moe)
         self.assertIn("_aligned_free(st.dio_buf);", patched_moe)
         self.assertIn("free(st.dio_buf);", patched_moe)
+
+        # Migrate a source file that contains one exact transformation from an
+        # earlier/partial patch attempt, while retaining all other v3 anchors.
+        partial_moe = moe_baseline.replace(
+            "                pieces[n_disp].buf = s.data;",
+            "                pieces[n_disp].buf = s.dio_data;",
+            1,
+        )
+        source_path.write_text(baseline_text, encoding="utf-8")
+        moe_path.write_text(partial_moe, encoding="utf-8")
+        with mock.patch.object(runtime.subprocess, "run", side_effect=git_show):
+            manager._prepare_qwen3next_source_patch()
+        self.assertIn("memcpy(s.data, p.buf + p.skew, p.n);", moe_path.read_text(encoding="utf-8"))
+        self.assertIn("const int expert_flags = flags | TENSOR_READ_LAZY;", source_path.read_text(encoding="utf-8"))
+
+        # Unknown local edits are not absorbed, and neither source file is
+        # changed before both files pass the patch-state validation.
+        source_path.write_text(baseline_text, encoding="utf-8")
+        moe_path.write_text(partial_moe + "// unrelated local change\\n", encoding="utf-8")
+        with mock.patch.object(runtime.subprocess, "run", side_effect=git_show):
+            with self.assertRaisesRegex(RuntimeError, "llama_moe_cache_source_patch_state_unknown"):
+                manager._prepare_qwen3next_source_patch()
+        self.assertEqual(source_path.read_text(encoding="utf-8"), baseline_text)
         self.assertIn("its experts are read through mmap\\n", patched_moe)
     def test_qwen3next_source_tree_accepts_only_the_two_expected_patch_files(self):
         expected = " M src/llama-moe-cache.cpp\n M src/models/qwen3next.cpp\n"
