@@ -30,6 +30,52 @@ class LlamaCppRuntimeTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_write_state_clears_stale_failure_on_new_attempt(self):
+        self.manager._write_state(
+            "failed", error="old_failure", diagnostic="old systemd diagnostic",
+        )
+        self.manager._write_state("queued", message="Retry queued")
+        state = self.manager._read_state()
+        self.assertEqual(state["status"], "queued")
+        self.assertNotIn("error", state)
+        self.assertNotIn("diagnostic", state)
+
+    def test_new_failure_without_diagnostic_does_not_reuse_old_diagnostic(self):
+        self.manager._write_state(
+            "failed", error="old_failure", diagnostic="stale diagnostic",
+        )
+        self.manager._write_state("failed", error="new_failure")
+        state = self.manager._read_state()
+        self.assertEqual(state["error"], "new_failure")
+        self.assertNotIn("diagnostic", state)
+
+    def test_status_hides_old_failure_when_systemd_reports_build_active(self):
+        self.manager.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.manager.state_path.write_text(json.dumps({
+            "status": "failed",
+            "error": "llama_build_start_failed",
+            "diagnostic": "old systemd bad unit setting",
+        }), encoding="utf-8")
+        self.manager.build_prerequisites = lambda: {
+            "ready": True, "backend": "cpu", "vulkan_devices": [],
+            "checks": [], "missing": [], "generator": "Ninja",
+        }
+        self.manager._systemd_available = lambda: True
+        self.manager._unit_owned = lambda path, _marker: path == self.manager.build_unit_path
+        self.manager._unit_conflict = lambda *_args: False
+        self.manager._systemd_state = lambda name: (
+            "active" if name == runtime.BUILD_UNIT_NAME else "inactive"
+        )
+        self.manager._server_health = lambda: False
+        self.manager._memory_snapshot = lambda: {
+            "available_bytes": 2 * 1024 ** 3, "total_bytes": 8 * 1024 ** 3,
+        }
+        result = self.manager.status()
+        self.assertTrue(result["build_active"])
+        self.assertEqual(result["build_error"], "")
+        self.assertEqual(result["build_diagnostic"], "")
+        self.assertEqual(result["reason"], "")
+
     def test_systemd_quote_escapes_paths_and_rejects_controls(self):
         value = 'path with space/"value"%/model'
         quoted = runtime._systemd_quote(value)
@@ -131,7 +177,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(result["ready"])
         self.assertEqual(result["backend"], "cpu")
 
-    def test_qwen3next_loader_patch_marks_only_routed_expert_weights_lazy(self):
+    def test_qwen3next_loader_patch_marks_lazy_experts_and_stages_direct_io_in_cpu_memory(self):
         manager = self.manager
         manager.source_dir.mkdir(parents=True, exist_ok=True)
         source_path = manager.source_dir / "src" / "models" / "qwen3next.cpp"
@@ -143,18 +189,55 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         ])
         baseline_text = "void load_block() {" + chr(10) + original + chr(10) + "}" + chr(10)
         source_path.write_text(baseline_text, encoding="utf-8")
-        completed = subprocess.CompletedProcess([], 0, stdout=baseline_text, stderr="")
-        with mock.patch.object(runtime.subprocess, "run", return_value=completed):
+
+        moe_baseline = chr(10).join([
+            "#elif defined(_WIN32)",
+            "#define WIN32_LEAN_AND_MEAN",
+            "    struct slot {",
+            "        uint8_t            * data;",
+            "        ggml_backend_event_t event; // recorded after the upload from the slot, nullptr if the device has no events",
+            "        bool                 busy;",
+            "    };",
+            "    struct stage {",
+            "        ggml_backend_buffer_ptr buf;",
+            "        std::vector<slot> slots;",
+            "        size_t next = 0; // slot of the next piece",
+            "    };",
+            "            stage & st = stages[backend];",
+            "                st.slots.push_back({ base + i*slot_size, ggml_backend_event_new(dev), false });",
+            "        }",
+            "#ifdef _WIN32",
+            "        for (const file & f : files) {",
+            "                pieces[n_disp].buf = s.data;",
+            "            if (p.buf != nullptr && state[i] == 1) {",
+            "                ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);",
+        ]) + chr(10)
+        moe_path = manager.source_dir / "src" / "llama-moe-cache.cpp"
+        moe_path.write_text(moe_baseline, encoding="utf-8")
+
+        def git_show(command, **kwargs):
+            output = moe_baseline if command[-1].endswith("llama-moe-cache.cpp") else baseline_text
+            return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
+
+        with mock.patch.object(runtime.subprocess, "run", side_effect=git_show):
             first = manager._prepare_qwen3next_source_patch()
             second = manager._prepare_qwen3next_source_patch()
 
         patched = source_path.read_text(encoding="utf-8")
+        patched_moe = moe_path.read_text(encoding="utf-8")
         self.assertEqual(first, second)
         self.assertEqual(first["version"], runtime.QWEN3NEXT_PATCH_VERSION)
         self.assertIn("const int expert_flags = flags | TENSOR_READ_LAZY;", patched)
         self.assertIn("n_ff_exp, n_embd, n_expert }, expert_flags", patched)
         self.assertIn("create_tensor_gate_up_exps(layer, il, n_embd, n_ff_exp, n_expert, expert_flags)", patched)
         self.assertIn("{ n_embd, n_expert }, flags)", patched)
+        self.assertIn("#include <malloc.h>", patched_moe)
+        self.assertIn("uint8_t            * dio_data;", patched_moe)
+        self.assertIn("posix_memalign(&dio_base, dio_align, n_slots * slot_size)", patched_moe)
+        self.assertIn("pieces[n_disp].buf = s.dio_data;", patched_moe)
+        self.assertIn("memcpy(s.data, p.buf + p.skew, p.n);", patched_moe)
+        self.assertIn("_aligned_free(st.dio_buf);", patched_moe)
+        self.assertIn("free(st.dio_buf);", patched_moe)
     def test_qwen3next_loader_patch_rejects_unrecognized_upstream_source(self):
         manager = self.manager
         manager.source_dir.mkdir(parents=True, exist_ok=True)
