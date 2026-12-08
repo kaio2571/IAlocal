@@ -194,8 +194,8 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
     def test_invalid_encoding_and_binary_content_report_verified_source_hash(self):
         original = b'{"value":"a"}'
         cases = [
-            ("invalid-encoding.json", b'{"value":"\\xff"}', "attachment_invalid_encoding"),
-            ("nul-content.json", b'{"value":"\\x00"}', "attachment_binary_content_not_supported"),
+            ("invalid-encoding.json", b'{"value":"\xff"}', "attachment_invalid_encoding"),
+            ("nul-content.json", b'{"value":"\x00"}', "attachment_binary_content_not_supported"),
         ]
         self.assertEqual(len(original), len(cases[0][1]))
         self.assertEqual(len(original), len(cases[1][1]))
