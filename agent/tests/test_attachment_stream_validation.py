@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import json
 import tempfile
 import tracemalloc
 import unittest
@@ -118,6 +119,71 @@ class AttachmentStructuredStreamingTests(unittest.TestCase):
             self.validate(manifest, ".json")
         self.assertEqual(error.exception.code, "attachment_integrity_mismatch")
 
+
+    def test_manifest_persists_validated_parser_hash_limits_and_statistics(self):
+        raw = b'{"items":[1,2,3],"ok":true}'
+        manifest = self.ingest("persisted.json", raw)
+        result = self.validate(manifest, ".json")
+        stored = self.store.get_manifest(
+            attachment_id=manifest["attachment_id"],
+            conversation_id=self.conversation_id,
+        )
+        state = stored["structured_validation"]
+        latest = state["latest"]
+        self.assertEqual(latest["status"], "VALIDATED")
+        self.assertEqual(latest["parser"], "stdlib-json-stream-v1")
+        self.assertEqual(latest["parser_version"], "1")
+        self.assertEqual(latest["bytes_read"], len(raw))
+        self.assertTrue(latest["integrity_verified"])
+        self.assertEqual(latest["expected_sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(latest["statistics"]["max_depth"], 2)
+        self.assertEqual(latest["limits"]["max_json_depth"], attachment_stream_validation.MAX_JSON_DEPTH)
+        self.assertEqual(state["history"], [])
+        self.assertEqual(result["validation_record"]["status"], "VALIDATED")
+        serialized_manifest = json.dumps(stored, ensure_ascii=False)
+        self.assertNotIn('"items":[1,2,3]', serialized_manifest)
+
+    def test_manifest_persists_failed_validation_without_claiming_integrity(self):
+        manifest = self.ingest("invalid-persisted.json", b'{"items":[1,]}')
+        with self.assertRaises(attachment_stream_validation.StructuredStreamValidationError):
+            self.validate(manifest, ".json")
+        stored = self.store.get_manifest(
+            attachment_id=manifest["attachment_id"],
+            conversation_id=self.conversation_id,
+        )
+        latest = stored["structured_validation"]["latest"]
+        self.assertEqual(latest["status"], "FAILED")
+        self.assertEqual(latest["error_code"], "attachment_invalid_json")
+        self.assertFalse(latest["integrity_verified"])
+        self.assertGreater(latest["bytes_read"], 0)
+
+    def test_abandoned_in_progress_validation_is_recorded_as_inconclusive(self):
+        manifest = self.ingest("resumed.json", b'{"resumed":true}')
+        initial = {
+            "status": "IN_PROGRESS",
+            "parser": "stdlib-json-stream-v1",
+            "parser_version": "1",
+            "extension": ".json",
+            "expected_bytes": manifest["size_bytes"],
+            "expected_sha256": manifest["sha256"],
+            "bytes_read": 0,
+            "integrity_verified": False,
+            "limits": {"read_block_bytes": attachment_stream_validation.READ_BLOCK_BYTES},
+        }
+        self.store.record_structured_validation(
+            attachment_id=manifest["attachment_id"],
+            conversation_id=self.conversation_id,
+            validation=initial,
+        )
+        self.validate(manifest, ".json")
+        stored = self.store.get_manifest(
+            attachment_id=manifest["attachment_id"],
+            conversation_id=self.conversation_id,
+        )
+        history = stored["structured_validation"]["history"]
+        self.assertEqual(history[-1]["status"], "INCONCLUSIVE")
+        self.assertEqual(history[-1]["error_code"], "validation_interrupted")
+        self.assertEqual(stored["structured_validation"]["latest"]["status"], "VALIDATED")
 
     @unittest.skipUnless(sys.platform == "linux", "RSS gate uses Linux resource.getrusage units")
     def test_streaming_validation_peak_rss_stays_below_source_materialization(self):
