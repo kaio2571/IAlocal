@@ -50,16 +50,16 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertEqual(result["latest_agent_version"], "0.31.5")
         self.assertNotEqual(result["installed_commit"], result["latest_commit"])
 
-    def test_check_reports_agent_patch_release_for_0318(self):
+    def test_check_reports_agent_patch_release_for_0319(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
             self_update, "latest_commit", return_value="d" * 40
-        ), mock.patch.object(self_update, "latest_agent_version", return_value="0.31.8"):
-            self._write_marker(Path(temp), "c" * 40, "0.31.7")
-            result = self_update.check_update(Path(temp), "0.31.7")
+        ), mock.patch.object(self_update, "latest_agent_version", return_value="0.31.9"):
+            self._write_marker(Path(temp), "c" * 40, "0.31.8")
+            result = self_update.check_update(Path(temp), "0.31.8")
 
         self.assertTrue(result["update_available"])
-        self.assertEqual(result["installed_version"], "0.31.7")
-        self.assertEqual(result["latest_agent_version"], "0.31.8")
+        self.assertEqual(result["installed_version"], "0.31.8")
+        self.assertEqual(result["latest_agent_version"], "0.31.9")
         self.assertNotEqual(result["installed_commit"], result["latest_commit"])
 
     def test_schedule_rejects_invalid_sha_before_network_or_process(self):
