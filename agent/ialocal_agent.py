@@ -61,7 +61,7 @@ import gguf_inspector
 import gguf_integrity
 import llama_cpp_runtime
 
-VERSION = "0.31.10"
+VERSION = "0.31.11"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
