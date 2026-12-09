@@ -194,6 +194,18 @@ O Capability Report não presume recursos sem evidência. Streaming está implem
 
 O perfil Qwen3-Coder-Next F16 não declara compatibilidade física antecipada com o Zyphon. A validação automatizada prova apenas a seleção das estratégias e os limites configurados; a inicialização e a inferência precisam ser medidas no host. Uma falha de carregamento deve gerar evidência para ajustar o perfil, não remover ou desclassificar a identidade do modelo.
 
+## Probe curto de desempenho no Zyphon
+
+O script `scripts/benchmark_qwen3next_ttft_zyphon.py` executa uma única requisição streaming, com saída padrão limitada a 4 tokens, e registra em JSON o tempo até o primeiro fragmento, a janela observada de geração, tokens/s, bytes lidos pelo processo, page faults, refaults, eventos de `memory.high`, I/O PSI e limites do cgroup.
+
+Execução:
+
+```bash
+python3 scripts/benchmark_qwen3next_ttft_zyphon.py --i-confirm-chat-idle
+```
+
+O Chat deve estar sem geração ativa antes de executar o probe. Ele não reinicia nem recompila o servidor, não lê previamente os arquivos do modelo e não salva prompt ou resposta. O relatório é gravado em `~/Downloads/qwen3next-ttft-probe-*.json` com permissão restrita. O timeout padrão é 30 minutos porque medições anteriores no host mostraram que o prefill pode ultrapassar vários minutos; não inicie outro chat durante esse ensaio. O probe é observacional e não promete melhora de desempenho.
+
 ## Licença
 
 A integração do IAlocal segue a licença indicada no arquivo `LICENSE` deste repositório (atualmente GNU GPL v2). A fonte externa do llama.cpp mantém a licença declarada em seu próprio repositório/tag; esta documentação não altera nem substitui essa licença.
