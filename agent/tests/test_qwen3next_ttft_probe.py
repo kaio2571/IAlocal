@@ -15,24 +15,24 @@ SPEC.loader.exec_module(probe)
 class Qwen3NextTTFTProbeTests(unittest.TestCase):
     def test_parse_sse_event_with_content_delta(self):
         event = probe.parse_sse_line(
-            b'data: {"choices":[{"delta":{"content":"OK"}}]}\\n'
+            b'data: {"choices":[{"delta":{"content":"OK"}}]}\n'
         )
         self.assertEqual(probe.content_piece(event), "OK")
 
     def test_parse_sse_event_with_usage_only(self):
         event = probe.parse_sse_line(
-            b'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":1}}\\n'
+            b'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":1}}\n'
         )
         self.assertEqual(event["usage"]["prompt_tokens"], 12)
         self.assertEqual(probe.content_piece(event), "")
 
     def test_parse_sse_done_marker(self):
-        event = probe.parse_sse_line(b"data: [DONE]\\n")
+        event = probe.parse_sse_line(b"data: [DONE]\n")
         self.assertEqual(event, {"_done": True})
 
     def test_ignore_non_data_sse_lines(self):
-        self.assertIsNone(probe.parse_sse_line(b": keep-alive\\n"))
-        self.assertIsNone(probe.parse_sse_line(b"event: ping\\n"))
+        self.assertIsNone(probe.parse_sse_line(b": keep-alive\n"))
+        self.assertIsNone(probe.parse_sse_line(b"event: ping\n"))
 
     def test_parse_proc_stat_handles_spaces_in_command_name(self):
         raw = "123 (llama server worker) R 1 2 3 4 5 6 7 101 0 202 0 11 12 0 0"
