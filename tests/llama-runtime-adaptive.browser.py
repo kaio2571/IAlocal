@@ -45,6 +45,7 @@ def main() -> int:
         "build_status": "not_built",
         "build_backend": "cpu",
         "build_error": "",
+        "build_log_tail": "",
         "qwen3next_patch_ready": False,
         "vulkan_ready": True,
         "vulkan_devices": ["AMD Radeon RX 5700 XT (RADV NAVI10)"],
@@ -64,6 +65,7 @@ def main() -> int:
         "reason": "",
     }
     calls: list[dict[str, Any]] = []
+    build_status_polls = 0
     page_errors: list[str] = []
     console_errors: list[str] = []
     http_errors: list[str] = []
@@ -166,16 +168,26 @@ def main() -> int:
                 return
 
         if path_name == "/v1/models/gguf/runtime" and method == "GET":
-            # The first status poll after a queued build observes completion.
+            # Keep the mock build active long enough to assert that the browser
+            # renders changing compiler output before the build completes.
+            nonlocal build_status_polls
             if state["build_active"]:
-                state.update({
-                    "build_active": False,
-                    "binary_ready": True,
-                    "build_status": "built",
-                    "build_backend": "vulkan",
-                    "qwen3next_patch_ready": True,
-                    "state": "built",
-                })
+                build_status_polls += 1
+                if build_status_polls == 1:
+                    state["build_log_tail"] = "[15/16] Linking CXX executable bin/llama-server"
+                else:
+                    state.update({
+                        "build_active": False,
+                        "binary_ready": True,
+                        "build_status": "built",
+                        "build_backend": "vulkan",
+                        "qwen3next_patch_ready": True,
+                        "state": "built",
+                        "build_log_tail": (
+                            "[15/16] Linking CXX executable bin/llama-server\\n"
+                            "[16/16] Build and binary validation complete"
+                        ),
+                    })
             # The first status poll after start observes a healthy loopback server.
             if state["service_active"] and state["state"] == "starting":
                 state.update({
@@ -192,10 +204,12 @@ def main() -> int:
 
         if path_name == "/v1/models/gguf/runtime/build" and method == "POST":
             calls.append({"action": "build"})
+            build_status_polls = 0
             state.update({
                 "build_active": True,
                 "build_status": "building",
                 "state": "building",
+                "build_log_tail": "Configuring Vulkan build\\n[14/16] Linking CXX shared library",
             })
             json_response(route, {"status": "queued", "build_active": True}, 202)
             return
@@ -397,6 +411,14 @@ def main() -> int:
             primary = page.get_by_role("button", name="Preparar e carregar modelo")
             assert primary.is_enabled()
             primary.click()
+            page.wait_for_function(
+                "() => document.querySelector('#llamaRuntimeBuildOutput')?.textContent.includes('[15/16] Linking CXX executable bin/llama-server')",
+                timeout=10000,
+            )
+            page.wait_for_function(
+                "() => document.querySelector('#llamaRuntimeBuildOutput')?.textContent.includes('[16/16] Build and binary validation complete')",
+                timeout=10000,
+            )
             page.wait_for_function(
                 "() => (document.querySelector('#llamaRuntimeState')?.textContent || '').startsWith('Modelo carregado · inferência validada')",
                 timeout=30000,
