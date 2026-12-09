@@ -1919,12 +1919,12 @@ class HttpSecurityTests(unittest.TestCase):
                     "content": "Extraia o valor probe do JSON e o primeiro campo da linha de dados do CSV.",
                 }],
             }
-            with mock.patch.object(agent, "llama_cpp_chat_models", return_value=model_inventory), \\
+            with mock.patch.object(agent, "llama_cpp_chat_models", return_value=model_inventory), \
                  mock.patch.object(
                      agent.llama_cpp_runtime,
                      "LlamaCppRuntimeManager",
                      return_value=runtime_manager,
-                 ), \\
+                 ), \
                  mock.patch.object(agent, "ollama_attachment_context_window") as ollama_context:
                 status, _, body = self.request(
                     "POST", "/v1/chat/stream", headers, payload
