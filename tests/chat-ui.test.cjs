@@ -56,6 +56,13 @@ assert.match(css, /@media\(max-width:380px\)/,
 assert.match(app, /mic: '<rect x="9" y="2" width="6" height="12" rx="3"/, "the microphone icon must be bundled locally");
 assert.match(app, /paperclip: '<path d=/, "the attachment icon must be bundled locally");
 assert.match(app, /function renderChatAttachments\(\)/);
+assert.match(app, /const CHAT_BACKEND_PREFERENCE_KEY = "ialocal\.chat\.backend\.v1"/, "the chat must retain an explicit backend choice");
+assert.match(app, /const chatBackendLabel=item=>item\?\.backend==="llama\.cpp"\?"llama\.cpp":"Ollama"/, "model picker must identify the executor behind each model");
+assert.match(app, /const preferredBackend=preference==="ollama"\?"ollama":"llama\.cpp"/, "a newly available validated GGUF is the default when no Ollama preference was explicitly saved");
+assert.match(app, /selectedBackendLabel=chatBackendLabel\(selected\)/, "first-fragment progress must name the selected executor");
+assert.match(app, /Aguardando o primeiro fragmento do "\+selectedBackendLabel/, "the waiting timer must not label llama.cpp as Ollama");
+assert.match(app, /setCognitiveStatus\("Enviando ao "\+selectedBackendLabel/, "cognitive activity must show the real backend");
+assert.match(app, /event\.backend==="llama\.cpp"/, "Agent status events must carry their actual backend identity");
 assert.match(app, /attachmentSupportReady=data\.capabilities\?\.chat_attachments===true/, "the composer must negotiate attachment support with the running Agent");
 assert.match(app, /attachmentGateBlocked=hasAttachments&&!attachmentSupportReady/, "an older Agent must not accept an unsupported attachment send");
 assert.match(app, /chat_failed:"O Agent encontrou uma falha interna/, "unexpected Agent failures must have a visible explanation");
