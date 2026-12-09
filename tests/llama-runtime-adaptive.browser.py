@@ -373,10 +373,20 @@ def main() -> int:
             assert [item["action"] for item in calls] == ["build", "recommend", "start", "smoke-test"], calls
             assert "Qwen3-Next · Vulkan experimental" in page.locator("#llamaRuntimeProfileSummary").inner_text()
             details_report = page.locator("#llamaRuntimeDetails")
-            details_text = details_report.inner_text()
+            # Diagnostics live inside the intentionally collapsed advanced disclosure.
+            details_text = details_report.text_content() or ""
             assert "Smoke test: PASS" in details_text, (
-                "Persisted inference status disappeared after the automatic load. "
+                "Persisted inference status disappeared from the diagnostics DOM. "
                 f"details={details_text!r}; mock_status={state!r}; calls={calls!r}"
+            )
+
+            # Opening the disclosure must make the persisted result visible to the user.
+            summary.tap()
+            assert details.evaluate("(node) => node.open"), "Advanced diagnostics should open on touch"
+            visible_details = details_report.inner_text()
+            assert "Smoke test: PASS" in visible_details, (
+                "Advanced diagnostics did not expose the persisted smoke-test result. "
+                f"details={visible_details!r}; mock_status={state!r}; calls={calls!r}"
             )
 
             # A user-triggered refresh must reconstruct the same persisted success from Agent state.
