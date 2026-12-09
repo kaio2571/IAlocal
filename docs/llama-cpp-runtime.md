@@ -197,3 +197,13 @@ O perfil Qwen3-Coder-Next F16 não declara compatibilidade física antecipada co
 ## Licença
 
 A integração do IAlocal segue a licença indicada no arquivo `LICENSE` deste repositório (atualmente GNU GPL v2). A fonte externa do llama.cpp mantém a licença declarada em seu próprio repositório/tag; esta documentação não altera nem substitui essa licença.
+
+## Acompanhamento do build e diagnóstico de falhas
+
+A página Modelos mantém um painel de saída de compilação separado dos diagnósticos do runtime. Enquanto o build está ativo, o navegador consulta o estado local a cada 1,8 segundo e atualiza o trecho mais recente do log disponibilizado pelo Agent. Se a página for recarregada durante um build ou uma inicialização do servidor, o acompanhamento é retomado automaticamente a cada 2,5 segundos até o estado estabilizar.
+
+O endpoint de estado entrega somente uma janela limitada do log (até 8 KiB), evitando transferir o arquivo inteiro em cada consulta. A interface preserva a rolagem do usuário quando ele está lendo linhas anteriores e acompanha o fim do log quando já está no final.
+
+A causa da automação interrompida é preservada depois da atualização final de estado. O painel de diagnósticos inclui o código retornado, o erro registrado pelo Agent e, quando disponível, o diagnóstico original do systemd. A saída da compilação permanece visível em painel próprio.
+
+**Build concluído não significa inferência aprovada.** O runtime ainda exige pré-flight, carregamento gerenciado, saúde HTTP local e smoke test persistido para marcar o modelo como validado. O acompanhamento da saída não altera esses gates nem inicia inferência por conta própria.
