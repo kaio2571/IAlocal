@@ -35,7 +35,7 @@ class Qwen3NextTTFTProbeTests(unittest.TestCase):
         self.assertIsNone(probe.parse_sse_line(b"event: ping\n"))
 
     def test_parse_proc_stat_handles_spaces_in_command_name(self):
-        raw = "123 (llama server worker) R 1 2 3 4 5 6 7 101 0 202 0 11 12 0 0"
+        raw = "123 (llama server worker) R 1 2 3 4 5 6 101 0 202 0 11 12 0 0"
         result = probe.read_process_stat_from_text(raw)
         self.assertEqual(result["state"], "R")
         self.assertEqual(result["minflt"], 101)
