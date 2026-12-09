@@ -184,7 +184,7 @@ def main() -> int:
                         "qwen3next_patch_ready": True,
                         "state": "built",
                         "build_log_tail": (
-                            "[15/16] Linking CXX executable bin/llama-server\\n"
+                            "[15/16] Linking CXX executable bin/llama-server\n"
                             "[16/16] Build and binary validation complete"
                         ),
                     })
@@ -209,7 +209,7 @@ def main() -> int:
                 "build_active": True,
                 "build_status": "building",
                 "state": "building",
-                "build_log_tail": "Configuring Vulkan build\\n[14/16] Linking CXX shared library",
+                "build_log_tail": "Configuring Vulkan build\n[14/16] Linking CXX shared library",
             })
             json_response(route, {"status": "queued", "build_active": True}, 202)
             return
