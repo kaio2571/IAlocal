@@ -10,6 +10,7 @@ import json
 import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -284,7 +285,7 @@ def main() -> int:
             inventory_json = json.dumps(
                 {
                     "mode": "agent",
-                    "scanned_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                    "scanned_at": datetime.now(timezone.utc).isoformat(),
                     "data": seeded_inventory,
                 },
                 ensure_ascii=False,
