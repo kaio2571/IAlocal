@@ -1005,9 +1005,11 @@ function renderLlamaRuntimeStatus(status){
     building:"Compilação em andamento",queued:"Compilação na fila",starting:"Carregando modelo",
     running:"Servidor ativo",running_external:"Servidor externo detectado",failed:"Falha na compilação",
     state_unreadable:"Estado local ilegível"};
-  stateNode.textContent=(states[status.state]||status.state||"Estado desconhecido")+
-    (status.available?" · API local saudável":"")+
-    (status.available&&status.last_smoke_test?.status==="passed"?" · inferência validada":"");
+  const inferenceValidated=Boolean(status.available&&status.last_smoke_test?.status==="passed");
+  stateNode.textContent=(inferenceValidated
+    ?"Modelo carregado · inferência validada"
+    :(states[status.state]||status.state||"Estado desconhecido"))+
+    (status.available?" · API local saudável":"");
   stateNode.className="llama-runtime-state"+(status.available?" is-ready":status.state==="failed"?" is-error":"");
   const memory=status.memory||{};
   const checks=Array.isArray(status.prerequisite_checks)?status.prerequisite_checks:[];
