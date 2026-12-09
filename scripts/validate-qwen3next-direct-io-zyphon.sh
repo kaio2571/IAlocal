@@ -5,7 +5,7 @@
 
 set -Eeuo pipefail
 
-readonly EXPECTED_AGENT_VERSION="0.31.10"
+readonly MINIMUM_AGENT_VERSION="0.31.10"
 readonly EXPECTED_PATCH_VERSION="qwen3next-expert-demand-paging-v3-cpu-dio-staging"
 readonly API_ROOT="http://127.0.0.1:47653"
 readonly API_RUNTIME="$API_ROOT/v1/models/gguf/runtime"
@@ -20,6 +20,21 @@ TRACE_PID=""
 
 log() { printf '[QWEN-DIO-V3] %s\n' "$*"; }
 fail() { log "FAIL: $*"; exit 1; }
+
+agent_version_at_least() {
+    python3 - "$1" "$MINIMUM_AGENT_VERSION" <<'PY'
+import re
+import sys
+
+def parse(value):
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", value)
+    return tuple(int(part) for part in match.groups()) if match else None
+
+actual = parse(sys.argv[1])
+minimum = parse(sys.argv[2])
+raise SystemExit(0 if actual is not None and minimum is not None and actual >= minimum else 1)
+PY
+}
 
 api_get() {
     curl --noproxy '*' --fail --silent --show-error --max-time 20 \
@@ -64,7 +79,7 @@ trap '
     exit "$result"
 ' EXIT
 
-for command in curl jq strace systemctl journalctl; do
+for command in curl jq strace systemctl journalctl python3; do
     command -v "$command" >/dev/null 2>&1 || fail "dependência ausente: $command"
 done
 [[ -w "$HOME/Downloads" ]] || fail "~/Downloads não está disponível para gravação."
@@ -79,11 +94,13 @@ version="indisponível"
 for ((attempt=0; attempt<90; attempt++)); do
     health="$(api_get "$API_ROOT/health" 2>/dev/null || true)"
     version="$(jq -r '.version // empty' <<<"$health" 2>/dev/null || true)"
-    [[ "$version" == "$EXPECTED_AGENT_VERSION" ]] && break
+    if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && agent_version_at_least "$version"; then
+        break
+    fi
     sleep 2
 done
-[[ "$version" == "$EXPECTED_AGENT_VERSION" ]] || fail "Agent esperado $EXPECTED_AGENT_VERSION; versão observada: $version."
-log "Agent $version confirmado."
+agent_version_at_least "$version" || fail "Agent mínimo $MINIMUM_AGENT_VERSION; versão observada: $version."
+log "Agent $version confirmado (mínimo compatível: $MINIMUM_AGENT_VERSION)."
 
 log "2/7 Consultando estado atual do llama.cpp."
 runtime="$(runtime_status)"
