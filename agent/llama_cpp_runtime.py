@@ -1501,6 +1501,11 @@ class LlamaCppRuntimeManager:
         context_candidates = list(dict.fromkeys(context_candidates))
         baseline: dict[str, Any] | None = None
         last_error: RuntimeError | ValueError | None = None
+        recoverable_capacity_errors = {
+            "llama_insufficient_system_memory",
+            "llama_memory_budget_below_safe_minimum",
+            "llama_context_exceeds_native_limit",
+        }
         for candidate_context in context_candidates:
             try:
                 candidate = self.preflight(
@@ -1514,6 +1519,8 @@ class LlamaCppRuntimeManager:
                 if (candidate.get("capacity") or {}).get("status") == "pass":
                     break
             except (RuntimeError, ValueError) as exc:
+                if str(exc) not in recoverable_capacity_errors:
+                    raise
                 last_error = exc
                 continue
 
