@@ -35,7 +35,8 @@ assert.match(appJs, /async function llamaRuntimeWaitForModel\(/, "runtime startu
 assert.match(appJs, /last_smoke_test\?\.status==="passed"/, "successful loading must be checked against persisted inference validation");
 assert.match(appJs, /llama_runtime_other_model_active/, "automation must not silently switch an active model");
 assert.match(appJs, /llama_adaptive_capacity_pressure/, "automation must block when pressure remains at the minimum context");
-assert.match(appJs, /manualProfileToggle/, "manual parameters must require an explicit opt-in");
+assert.match(modelsHtml, /id="llamaManualProfileToggle"/, "manual parameters require an explicit opt-in control");
+assert.match(appJs, /llamaManualProfileToggle/, "manual parameters must require an explicit opt-in");
 assert.match(appJs, /llamaRuntimeFetch\("\/smoke-test"/);
 assert.match(llamaRuntime, /recommend_profile\(/, "runtime must own evidence-based profile selection");
 assert.match(llamaRuntime, /moe_cache_cpu_share/);
