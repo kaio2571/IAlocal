@@ -1858,8 +1858,8 @@ class HttpSecurityTests(unittest.TestCase):
         json_marker = "LLAMA_JSON_PROBE_7A91E2"
         csv_marker = "LLAMA_CSV_MARKER_7A91E2"
         json_bytes = (
-            ('{"probe":"' + json_marker + '","records":[{"valid":true}]}'
-             + (" " * (1200 * 1024))
+            '{"probe":"' + json_marker + '","records":[{"valid":true}]}' 
+            + (" " * (1200 * 1024))
         ).encode("utf-8")
         csv_bytes = (
             "marker,description\n"
