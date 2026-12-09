@@ -349,18 +349,24 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="One short, non-invasive Qwen3-Coder-Next TTFT and I/O probe."
     )
-    parser.add_argument("--max-tokens", type=int, default=16, help="output cap, 1..64 (default: 16)")
-    parser.add_argument("--timeout", type=int, default=600, help="total timeout in seconds, 30..1800 (default: 600)")
+    parser.add_argument("--max-tokens", type=int, default=4, help="output cap, 1..16 (default: 4)")
+    parser.add_argument("--timeout", type=int, default=1800, help="total timeout in seconds, 60..3600 (default: 1800)")
+    parser.add_argument(
+        "--i-confirm-chat-idle", action="store_true",
+        help="confirma que nenhum outro chat está usando o runtime llama.cpp",
+    )
     args = parser.parse_args()
-    if not 1 <= args.max_tokens <= 64:
-        parser.error("--max-tokens precisa estar entre 1 e 64")
-    if not 30 <= args.timeout <= 1800:
-        parser.error("--timeout precisa estar entre 30 e 1800 segundos")
+    if not 1 <= args.max_tokens <= 16:
+        parser.error("--max-tokens precisa estar entre 1 e 16")
+    if not 60 <= args.timeout <= 3600:
+        parser.error("--timeout precisa estar entre 60 e 3600 segundos")
+    if not args.i_confirm_chat_idle:
+        parser.error("confirme que o Chat está ocioso com --i-confirm-chat-idle")
 
     try:
         print(
             f"Executando uma única requisição local limitada a {args.max_tokens} tokens; "
-            "nenhum restart/rebuild será realizado.",
+            "o operador confirmou que não há outro chat ativo; nenhum restart/rebuild será realizado.",
             flush=True,
         )
         report = run_probe(args.max_tokens, args.timeout)
