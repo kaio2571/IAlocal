@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""Chromium V2 verification for adaptive llama.cpp runtime orchestration.
+
+The browser uses a deterministic mock of the loopback Agent HTTP boundary.
+This verifies UI sequencing and safety guards, not a physical GGUF inference.
+"""
+from __future__ import annotations
+
+import json
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+QWEN_RELATIVE = "Qwen3-Coder-Next-F16/Qwen3-Coder-Next-00001-of-00004.gguf"
+QWEN_PATH = "/mnt/AILocal/AI/Models/" + QWEN_RELATIVE
+OTHER_RELATIVE = "Other/tiny.gguf"
+OTHER_PATH = "/mnt/AILocal/AI/Models/" + OTHER_RELATIVE
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, _format: str, *_args: Any) -> None:
+        return
+
+
+def main() -> int:
+    artifacts = ROOT / "artifacts"
+    artifacts.mkdir(exist_ok=True)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(ROOT)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    origin = f"http://127.0.0.1:{server.server_address[1]}"
+
+    state: dict[str, Any] = {
+        "state": "not_built",
+        "binary_ready": False,
+        "build_active": False,
+        "build_status": "not_built",
+        "build_backend": "cpu",
+        "build_error": "",
+        "qwen3next_patch_ready": False,
+        "vulkan_ready": True,
+        "vulkan_devices": ["AMD Radeon RX 5700 XT (RADV NAVI10)"],
+        "memory": {"total_bytes": 16 * 1024**3, "available_bytes": 11 * 1024**3},
+        "prerequisite_checks": [],
+        "can_build": True,
+        "can_start": False,
+        "can_switch_model": False,
+        "can_stop": False,
+        "can_smoke_test": False,
+        "server_healthy": False,
+        "managed": True,
+        "service_active": False,
+        "available": False,
+        "last_model": "",
+        "last_smoke_test": {"status": "not_run"},
+        "reason": "",
+    }
+    calls: list[dict[str, Any]] = []
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+
+    inventory = {
+        "agent": {
+            "name": "IAlocal Agent",
+            "version": "0.31.10",
+            "platform": {"distribution": "Arch Linux", "system": "Linux"},
+        },
+        "summary": {
+            "managed_by_ialocal": 1,
+            "origin_unverified": 0,
+        },
+        "models": [
+            {
+                "source": "model-file",
+                "name": "Qwen3-Coder-Next-00001-of-00004.gguf",
+                "relative_path": QWEN_RELATIVE,
+                "path": QWEN_PATH,
+                "size_bytes": 45 * 1024**3,
+            },
+            {
+                "source": "model-file",
+                "name": "tiny.gguf",
+                "relative_path": OTHER_RELATIVE,
+                "path": OTHER_PATH,
+                "size_bytes": 1024,
+            },
+        ],
+    }
+
+    def cors_headers() -> dict[str, str]:
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, X-IAlocal-Client",
+            "Access-Control-Allow-Private-Network": "true",
+            "Access-Control-Max-Age": "600",
+            "Vary": "Origin",
+        }
+
+    def json_response(route: Any, payload: dict[str, Any], status: int = 200) -> None:
+        route.fulfill(
+            status=status,
+            headers={**cors_headers(), "Content-Type": "application/json; charset=utf-8"},
+            body=json.dumps(payload, ensure_ascii=False),
+        )
+
+    def runtime_status() -> dict[str, Any]:
+        return dict(state)
+
+    def agent_mock(route: Any) -> None:
+        request = route.request
+        parsed = urlsplit(request.url)
+        method = request.method.upper()
+        path_name = parsed.path
+
+        if method == "OPTIONS":
+            route.fulfill(status=204, headers=cors_headers(), body="")
+            return
+
+        if path_name == "/v1/inventory" and method == "GET":
+            json_response(route, inventory)
+            return
+
+        if path_name == "/v1/models/gguf/runtime" and method == "GET":
+            # The first status poll after a queued build observes completion.
+            if state["build_active"]:
+                state.update({
+                    "build_active": False,
+                    "binary_ready": True,
+                    "build_status": "built",
+                    "build_backend": "vulkan",
+                    "qwen3next_patch_ready": True,
+                    "state": "built",
+                })
+            # The first status poll after start observes a healthy loopback server.
+            if state["service_active"] and state["state"] == "starting":
+                state.update({
+                    "state": "running",
+                    "server_healthy": True,
+                    "available": True,
+                    "can_start": False,
+                    "can_switch_model": True,
+                    "can_stop": True,
+                    "can_smoke_test": True,
+                })
+            json_response(route, runtime_status())
+            return
+
+        if path_name == "/v1/models/gguf/runtime/build" and method == "POST":
+            calls.append({"action": "build"})
+            state.update({
+                "build_active": True,
+                "build_status": "building",
+                "state": "building",
+            })
+            json_response(route, {"status": "queued", "build_active": True}, 202)
+            return
+
+        if path_name == "/v1/models/gguf/runtime/recommend" and method == "POST":
+            body = request.post_data_json
+            assert body.get("model_path") == QWEN_PATH, body
+            assert body.get("context_size") == 2048, body
+            calls.append({"action": "recommend", "body": body})
+            json_response(route, {
+                "recommendation": {
+                    "mode": "automatic",
+                    "profile_id": "qwen3next-vulkan-moe-cache",
+                    "context_size": 2048,
+                    "gpu_layers": 4,
+                    "moe_cache_mib": 256,
+                    "moe_cache_cpu_share": 0.0,
+                    "capacity_status": "pass",
+                    "reason": "Vulkan, VRAM e pré-flight aprovados no fixture.",
+                    "estimate_only": True,
+                    "requires_host_measurement": True,
+                },
+                "capacity": {
+                    "status": "pass",
+                    "context_size": 2048,
+                    "gpu_layers": 4,
+                    "moe_cache_mib": 256,
+                    "moe_cache_cpu_share": 0.0,
+                    "vram_available_bytes": 8 * 1024**3,
+                    "gpu_memory_required_estimate_bytes": 2 * 1024**3,
+                    "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+                },
+                "prerequisites": {"vulkan_ready": True},
+            })
+            return
+
+        if path_name == "/v1/models/gguf/runtime/start" and method == "POST":
+            body = request.post_data_json
+            assert body.get("model_path") == QWEN_PATH, body
+            assert body.get("context_size") == 2048, body
+            assert body.get("gpu_layers") == 4, body
+            assert body.get("moe_cache_mib") == 256, body
+            assert body.get("moe_cache_cpu_share") == 0.0, body
+            calls.append({"action": "start", "body": body})
+            state.update({
+                "state": "starting",
+                "service_active": True,
+                "server_healthy": False,
+                "available": False,
+                "managed": True,
+                "last_model": QWEN_RELATIVE,
+                "last_smoke_test": {"status": "not_run"},
+            })
+            json_response(route, {"state": "starting", "available": False}, 202)
+            return
+
+        if path_name == "/v1/models/gguf/runtime/smoke-test" and method == "POST":
+            assert state["server_healthy"] and state["last_model"] == QWEN_RELATIVE
+            calls.append({"action": "smoke-test"})
+            state.update({
+                "last_smoke_test": {"status": "passed", "instruction_followed": True},
+                "can_smoke_test": True,
+                "can_stop": True,
+            })
+            json_response(route, {
+                "status": "passed",
+                "model_relative_path": QWEN_RELATIVE,
+                "instruction_followed": True,
+            })
+            return
+
+        if path_name == "/v1/models/gguf/runtime/stop" and method == "POST":
+            calls.append({"action": "stop"})
+            state.update({
+                "state": "stopped",
+                "service_active": False,
+                "server_healthy": False,
+                "available": False,
+                "can_start": True,
+                "can_switch_model": False,
+                "can_stop": False,
+                "can_smoke_test": False,
+                "last_smoke_test": {"status": "not_run"},
+            })
+            json_response(route, {"state": "stopped", "available": False})
+            return
+
+        json_response(route, {"error": "unexpected_mock_route", "path": path_name}, 404)
+
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            context = browser.new_context(
+                viewport={"width": 1440, "height": 900},
+                device_scale_factor=1,
+                has_touch=True,
+                reduced_motion="reduce",
+            )
+            context.add_init_script(
+                """(inventory) => {
+                  const payload = {
+                    mode: "agent",
+                    scanned_at: new Date().toISOString(),
+                    data: inventory
+                  };
+                  localStorage.setItem("ialocal.inventory.v1", JSON.stringify(payload));
+                }"""
+            , inventory)
+            page = context.new_page()
+            page.route("http://127.0.0.1:47653/**", agent_mock)
+            page.on("pageerror", lambda error: page_errors.append(str(error)))
+            page.on(
+                "console",
+                lambda message: console_errors.append(message.text)
+                if message.type == "error" else None,
+            )
+
+            response = page.goto(f"{origin}/pages/models.html", wait_until="domcontentloaded", timeout=30000)
+            assert response and response.status == 200, "Models page failed to load"
+            page.get_by_label("Modelo GGUF").wait_for(state="visible", timeout=10000)
+            model_select = page.locator("#llamaModelSelect")
+            assert await model_select.input_value() == QWEN_PATH, "Qwen3-Coder-Next should be the default GGUF candidate"
+
+            details = page.locator("#llamaAdvancedDetails")
+            summary = page.locator("#llamaAdvancedSummary")
+            assert not await details.evaluate("(node) => node.open"), "Advanced controls must start collapsed"
+            assert await summary.inner_text() == "Mostrar detalhes"
+
+            # Keyboard activation follows the native disclosure contract.
+            await summary.focus()
+            await page.keyboard.press("Enter")
+            assert await details.evaluate("(node) => node.open"), "Enter must open advanced details"
+            assert await summary.inner_text() == "Ocultar detalhes"
+            await page.keyboard.press("Enter")
+            assert not await details.evaluate("(node) => node.open")
+
+            # Touch activation is exercised on the same native disclosure.
+            await summary.tap()
+            assert await details.evaluate("(node) => node.open"), "Touch must open advanced details"
+            manual_toggle = page.get_by_label("Ajustar parâmetros manualmente (desativa a seleção automática do perfil)")
+            assert await manual_toggle.is_visible()
+            assert await page.locator("#llamaManualProfileFields").is_disabled()
+            await manual_toggle.check()
+            assert not await page.locator("#llamaManualProfileFields").is_disabled()
+            assert await page.get_by_role("button", name="Carregar com parâmetros manuais").is_visible()
+            await manual_toggle.uncheck()
+            assert await page.locator("#llamaManualProfileFields").is_disabled()
+            await summary.tap()
+            assert not await details.evaluate("(node) => node.open")
+
+            # The primary button orchestrates build → recommendation → start → health → smoke test.
+            primary = page.get_by_role("button", name="Preparar e carregar modelo")
+            assert await primary.is_enabled()
+            await primary.click()
+            await page.get_by_text("Modelo carregado · inferência validada", exact=True).wait_for(timeout=30000)
+            assert [item["action"] for item in calls] == ["build", "recommend", "start", "smoke-test"], calls
+            assert "Qwen3-Next · Vulkan experimental" in await page.locator("#llamaRuntimeProfileSummary").inner_text()
+            assert "Smoke test: PASS" in await page.locator("#llamaRuntimeDetails").inner_text()
+
+            # Responsive layout: no page-level horizontal overflow at desktop, tablet and mobile.
+            responsive: list[dict[str, int]] = []
+            for width in (1440, 768, 390, 320):
+                await page.set_viewport_size({"width": width, "height": 900})
+                metrics = await page.evaluate(
+                    """() => ({
+                      viewport: innerWidth,
+                      document: document.documentElement.scrollWidth,
+                      body: document.body.scrollWidth
+                    })"""
+                )
+                assert metrics["document"] <= width and metrics["body"] <= width, (
+                    f"Horizontal overflow at {width}px: {metrics}"
+                )
+                responsive.append(metrics)
+                if width == 390:
+                    await page.screenshot(path=str(artifacts / "llama-runtime-390.png"), full_page=True)
+
+            # The UI must not silently switch away from a running GGUF.
+            await model_select.select_option(OTHER_PATH)
+            await page.wait_for_function(
+                "() => document.querySelector('#llamaRuntimeAutoLoadButton')?.disabled === true",
+                timeout=10000,
+            )
+            assert [item["action"] for item in calls] == ["build", "recommend", "start", "smoke-test"], (
+                "Selecting a different GGUF must not cause an implicit start or switch"
+            )
+
+            # Explicitly return to the active model and explicitly unload it.
+            await model_select.select_option(QWEN_PATH)
+            await page.get_by_role("button", name="Descarregar modelo").click()
+            await page.get_by_text("Compilado · parado", exact=True).wait_for(timeout=10000)
+            assert [item["action"] for item in calls][-1] == "stop"
+            assert not page_errors, f"Unhandled browser errors: {page_errors}"
+            assert not console_errors, f"Browser console errors: {console_errors}"
+
+            (artifacts / "llama-runtime-browser-v2.json").write_text(
+                json.dumps(
+                    {
+                        "result": "PASS",
+                        "flow": [item["action"] for item in calls],
+                        "responsive": responsive,
+                        "page_errors": page_errors,
+                        "console_errors": console_errors,
+                        "physical_inference": "NOT_TESTED_MOCKED_AGENT_BOUNDARY",
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
