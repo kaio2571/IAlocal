@@ -31,7 +31,7 @@
   <div class="llama-runtime-primary-grid">
     <label class="llama-runtime-field">Modelo GGUF<select id="llamaModelSelect"><option value="">Examinando inventário…</option></select></label>
     <div id="llamaRuntimeProfileSummary" class="llama-runtime-profile" role="status">
-      Perfil automático: contexto inicial de 2.048 tokens; CPU demand-paged como baseline. Vulkan e cache MoE só serão usados após pré-flight aprovado.
+      Perfil automático: CPU como baseline conservador (CPU demand-paged no Qwen3-Next), contexto inicial de 2.048 tokens. Vulkan/cache MoE só serão avaliados após pré-flight aprovado.
     </div>
   </div>
   <div class="llama-runtime-actions llama-runtime-primary-actions">
