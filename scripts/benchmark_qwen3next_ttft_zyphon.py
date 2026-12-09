@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: GPL-2.0-only
 """One-shot, non-invasive Qwen3-Coder-Next runtime performance probe.
 
 Does not restart llama-server, rebuild the executor, warm the model files, or
