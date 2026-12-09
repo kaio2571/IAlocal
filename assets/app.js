@@ -1027,6 +1027,7 @@ function renderLlamaRuntimeStatus(status){
     (activeManaged?"Modelo ativo: ":"Último modelo configurado: ")+String(status.last_model||"nenhum"),
     "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
   ];
+  if(lastSmoke.status==="passed")lines.push("Smoke test: PASS");
   if(lastSmoke.status==="failed"&&lastSmoke.error)lines.push("Falha no último teste de inferência: "+llamaRuntimeErrorLabel(lastSmoke.error));
   if(status.build_patch_version)lines.push("Patch local do loader: "+String(status.build_patch_version)+" · "+String(status.build_patch_sha256||"SHA-256 ausente"));
   if(status.build_error)lines.push("Falha registrada: "+llamaRuntimeErrorLabel(status.build_error));
