@@ -846,6 +846,17 @@ function llamaRuntimeErrorLabel(code){
     llama_moe_cache_share_requires_cache:"A proporção de CPU só pode ser definida com o cache MoE habilitado",
     llama_moe_cache_requires_gpu_layers:"O cache MoE exige pelo menos uma camada na GPU",
     llama_moe_cache_model_unsupported:"O cache experimental desta etapa só aceita Qwen3-Coder-Next/Qwen3Next com 512 especialistas",
+    llama_build_failed:"A compilação do llama.cpp falhou",
+    llama_build_did_not_produce_binaries:"A compilação terminou sem produzir os binários esperados",
+    llama_build_poll_timeout:"A compilação continua em andamento; atualize o estado para retomar o acompanhamento",
+    llama_runtime_other_model_active:"Outro modelo está ativo; descarregue-o antes de selecionar outro",
+    llama_active_model_requires_diagnostics:"O modelo já está carregado, mas sua validação não passou; consulte os detalhes antes de tentar novamente",
+    llama_adaptive_capacity_pressure:"Mesmo após reduzir o contexto, o pré-flight ainda prevê pressão de recursos. O carregamento automático foi bloqueado para preservar o sistema",
+    llama_smoke_test_not_passed:"O smoke test não confirmou inferência válida",
+    llama_runtime_validation_not_persisted:"O runtime não persistiu o resultado da validação",
+    llama_runtime_start_poll_timeout:"O carregamento ainda não foi confirmado; atualize o estado para retomar a verificação",
+    llama_server_not_healthy:"O serviço não atingiu estado saudável",
+    llama_external_server_not_managed:"Foi detectado um servidor externo não gerenciado pelo IAlocal",
   };
   const value=String(code||"runtime_error");
   if(value.startsWith("llama_smoke_test_http_"))return "Servidor de inferência respondeu HTTP "+value.slice("llama_smoke_test_http_".length);
@@ -1064,8 +1075,6 @@ async function llamaRuntimeWaitForModel(relativePath,onUpdate){
     }
     if(status.state==="failed")throw new Error(status.reason||status.build_error||"llama_server_not_healthy");
     throw new Error("llama_server_not_healthy");
-    await llamaRuntimeWait(3000);
-    status=await llamaRuntimeFetch();
   }
   throw new Error("llama_runtime_start_poll_timeout");
 }
