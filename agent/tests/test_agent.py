@@ -984,6 +984,52 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(result["runtime"]["llama_cli"], "")
         inspect.assert_called_once_with(str(shard), [root])
 
+    def test_gguf_runtime_recommend_endpoint_returns_adaptive_profile_without_starting_runtime(self):
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            shard = root / "Qwen3-Coder-Next-F16" / "Qwen3-Coder-Next-00001-of-00004.gguf"
+            shard.parent.mkdir(parents=True)
+            shard.write_bytes(b"fixture")
+            record = {
+                "source": "model-file",
+                "relative_path": "Qwen3-Coder-Next-F16/Qwen3-Coder-Next-00001-of-00004.gguf",
+                "path": str(shard),
+                "name": shard.name,
+            }
+            expected = {
+                "recommendation": {
+                    "mode": "automatic",
+                    "profile_id": "qwen3next-cpu-demand-paged",
+                    "context_size": 1024,
+                    "gpu_layers": 0,
+                    "moe_cache_mib": 0,
+                    "moe_cache_cpu_share": 0.0,
+                    "capacity_status": "pass",
+                },
+                "capacity": {"status": "pass", "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged"},
+            }
+            with mock.patch.object(
+                agent.llama_cpp_runtime, "LlamaCppRuntimeManager"
+            ) as manager_class, mock.patch.object(
+                agent, "_other_model_files", return_value=[record]
+            ), mock.patch.object(
+                agent, "_other_model_roots", return_value=[root]
+            ):
+                manager_class.return_value.recommend_profile.return_value = expected
+                status, _, body = self.request(
+                    "POST", "/v1/models/gguf/runtime/recommend", headers,
+                    {"model_path": str(shard), "context_size": 2048},
+                )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        manager_class.return_value.recommend_profile.assert_called_once_with(
+            str(shard), [root], context_size=2048
+        )
+        manager_class.return_value.start.assert_not_called()
+
     def test_gguf_inspection_endpoint_rejects_path_traversal(self):
         headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
                    agent.CLIENT_HEADER: agent.CLIENT_VALUE}
