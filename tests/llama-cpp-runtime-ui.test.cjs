@@ -11,34 +11,39 @@ const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf
 const llamaRuntime = fs.readFileSync(path.join(root, "agent", "llama_cpp_runtime.py"), "utf8");
 
 for (const id of [
-  "llamaRuntimePanel", "llamaModelSelect", "llamaContextSize", "llamaGpuLayers",
+  "llamaRuntimePanel", "llamaModelSelect", "llamaRuntimeProfileSummary",
+  "llamaRuntimeAutoLoadButton", "llamaRuntimeStopButton", "llamaRuntimeState",
+  "llamaAdvancedDetails", "llamaAdvancedSummary", "llamaManualProfileToggle",
+  "llamaManualProfileFields", "llamaContextSize", "llamaGpuLayers",
   "llamaMoeCacheMiB", "llamaMoeCacheCpuShare",
-  "llamaRuntimeBuildButton", "llamaRuntimePreflightButton", "llamaRuntimeStartButton",
-  "llamaRuntimeSmokeButton", "llamaRuntimeStopButton", "llamaRuntimeState", "llamaRuntimeDetails"
+  "llamaRuntimeBuildButton", "llamaRuntimePreflightButton",
+  "llamaRuntimeSmokeButton", "llamaRuntimeDetails"
 ]) {
   assert.match(modelsHtml, new RegExp('id="' + id + '"'), "Modelos page must expose " + id);
 }
-assert.match(modelsHtml, /app\.js\?v=llama-cpp-runtime-0\.3\.0/);
-assert.match(modelsHtml, /<section class="panel">[\s\S]*id="modelList"/);
-assert.match(chatHtml, /app\.js\?v=llama-cpp-runtime-0\.3\.0/);
+assert.match(modelsHtml, /app\.js\?v=llama-cpp-runtime-0\.4\.0/);
+assert.match(chatHtml, /app\.js\?v=llama-cpp-runtime-0\.4\.0/);
+assert.match(modelsHtml, /<details id="llamaAdvancedDetails"/, "advanced details must use native disclosure");
+assert.match(modelsHtml, /<summary id="llamaAdvancedSummary">Mostrar detalhes<\/summary>/, "advanced details start collapsed with the prescribed label");
+assert.doesNotMatch(modelsHtml.match(/<details id="llamaAdvancedDetails"[\s\S]*?<\/details>/)?.[0]||"", /\sopen(?:\s|>)/, "advanced details must start collapsed");
 assert.match(appJs, /GGUF_RUNTIME_URL/);
 assert.match(appJs, /item\.backend==="llama\.cpp"/);
-assert.match(appJs, /llamaModelSelect/);
-assert.match(appJs, /moe_cache_mib/);
-assert.match(appJs, /moe_cache_cpu_share/);
-assert.match(llamaRuntime, /--moe-cache-mib/);
-assert.match(llamaRuntime, /--moe-cache-cpu-share/);
+assert.match(appJs, /llamaRuntimeFetch\("\/recommend"/, "automatic mode must request a backend resource recommendation");
+assert.match(appJs, /async function runLlamaRuntimeWorkflow\(/, "primary action must run the full local preparation workflow");
+assert.match(appJs, /async function llamaRuntimeEnsureBuild\(/, "missing or incompatible binaries must be prepared before loading");
+assert.match(appJs, /async function llamaRuntimeWaitForModel\(/, "runtime startup must be polled until the local server is healthy");
+assert.match(appJs, /last_smoke_test\?\.status==="passed"/, "successful loading must be checked against persisted inference validation");
+assert.match(appJs, /llama_runtime_other_model_active/, "automation must not silently switch an active model");
+assert.match(appJs, /llama_adaptive_capacity_pressure/, "automation must block when pressure remains at the minimum context");
+assert.match(appJs, /manualProfileToggle/, "manual parameters must require an explicit opt-in");
 assert.match(appJs, /llamaRuntimeFetch\("\/smoke-test"/);
-assert.match(appJs, /let actionFeedback=""/, "runtime action feedback must be retained through the final status refresh");
-assert.match(appJs, /Resultado da ação \(/, "runtime panel must display action feedback after refreshing status");
-assert.match(appJs, /lastSmoke\.status==="failed"&&lastSmoke\.error/, "runtime panel must display persisted smoke-test failures");
+assert.match(llamaRuntime, /recommend_profile\(/, "runtime must own evidence-based profile selection");
+assert.match(llamaRuntime, /moe_cache_cpu_share/);
 assert.match(llamaRuntime, /llama_smoke_test_http_/, "smoke-test failures must preserve HTTP status diagnostics");
-assert.match(llamaRuntime, /"status": "failed"/, "smoke-test failures must be persisted");
-assert.match(appJs, /selected\.backend==="llama\.cpp"/);
-assert.match(appJs, /status\.can_start\|\|status\.can_switch_model/);
-assert.match(appJs, /não oferece anexos nem modo de raciocínio/);
-assert.match(appCss, /\.llama-runtime-panel/);
+assert.match(agent, /\/v1\/models\/gguf\/runtime\/recommend/, "Agent must allow the adaptive recommendation route");
+assert.match(agent, /recommend_profile\(/, "Agent must delegate profile selection to the runtime manager");
+assert.match(appCss, /\.llama-runtime-advanced/);
 assert.match(agent, /def llama_cpp_chat_models\(/);
 assert.match(agent, /"inference_validated": True/);
 assert.match(agent, /"llama_runtime_busy"/);
-console.log("llama.cpp runtime UI and chat integration contracts: PASS");
+console.log("llama.cpp adaptive runtime UI and chat integration contracts: PASS");
