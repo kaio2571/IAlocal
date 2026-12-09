@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Local E2E gate for large JSON/CSV attachments through Agent and Ollama.
+"""Local E2E gate for large JSON/CSV attachments through Agent and a local backend.
 
 Run on the target host after installing the matching IAlocal Agent:
-    python tests/validate-attachments-host-e2e.py [--model qwen3:4b]
+    python tests/validate-attachments-host-e2e.py --model <ready-local-model>
 
+The model can be an Ollama name or a smoke-tested llama.cpp:<model-id>.
 Only loopback HTTP and the configured GitHub Pages Origin are used. Temporary
 attachments are deleted in a finally block.
 """
@@ -147,12 +148,10 @@ def main() -> int:
         if health.get("status") not in {"ok", "healthy"} and health.get("ok") is not True:
             raise RuntimeError("Agent health endpoint did not report healthy")
         model_catalog = _request_json(base_url, "/v1/chat/models")
-        if model_catalog.get("online") is not True:
-            raise RuntimeError("Ollama is not reachable through the local Agent")
         models = model_catalog.get("models")
         if not isinstance(models, list):
             raise RuntimeError("Agent did not return its local model inventory")
-        ready = [
+        ready_ollama = [
             str(item.get("name"))
             for item in models
             if isinstance(item, dict)
@@ -160,14 +159,33 @@ def main() -> int:
             and isinstance(item.get("name"), str)
             and not item["name"].startswith("llama.cpp:")
         ]
-        if args.model:
-            if args.model not in ready:
-                raise RuntimeError("Requested model is not ready in local Ollama")
+        ready_llama = [
+            str(item.get("name"))
+            for item in models
+            if isinstance(item, dict)
+            and item.get("ready") is True
+            and item.get("backend") == "llama.cpp"
+            and isinstance(item.get("name"), str)
+            and item["name"].startswith("llama.cpp:")
+        ]
+        if args.model and args.model.startswith("llama.cpp:"):
+            if args.model not in ready_llama:
+                raise RuntimeError("Requested llama.cpp model is not ready or has not passed its smoke test")
             model = args.model
+            backend = "llama.cpp"
         else:
-            model = next((name for name in ready if name == "qwen3:4b"), ready[0] if ready else "")
-        if not model:
-            raise RuntimeError("No ready Ollama model is available; start Ollama and install a chat model")
+            if model_catalog.get("online") is not True:
+                raise RuntimeError("Ollama is not reachable through the local Agent")
+            if args.model:
+                if args.model not in ready_ollama:
+                    raise RuntimeError("Requested model is not ready in local Ollama")
+                model = args.model
+            else:
+                model = next((name for name in ready_ollama if name == "qwen3:4b"),
+                             ready_ollama[0] if ready_ollama else "")
+            if not model:
+                raise RuntimeError("No ready Ollama model is available; start Ollama and install a chat model")
+            backend = "ollama"
 
         conversation_id = uuid.uuid4().hex
         attachment_ids: list[str] = []
@@ -277,7 +295,8 @@ def main() -> int:
                     raise RuntimeError("Ollama generation reached its output limit before exact marker extraction")
                 raise RuntimeError("Ollama did not recover both exact marker values from the selected attachment segments")
 
-            print("PASS: Agent + Ollama E2E")
+            print(f"PASS: Agent + {backend} E2E")
+            print(f"Backend: {backend}")
             print(f"Model: {model}")
             print(f"JSON bytes: {len(json_source)} | CSV bytes: {len(csv_source)}")
             print("Structural validation: JSON and CSV both VALIDATED")
