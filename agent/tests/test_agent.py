@@ -1963,7 +1963,7 @@ class HttpSecurityTests(unittest.TestCase):
                 sources["stream-validation.csv"]["processor"],
                 "stdlib-csv-stream-v1",
             )
-            serialized_prompt = "\\n".join(
+            serialized_prompt = "\n".join(
                 item["content"] for item in captured["messages"]
             )
             self.assertIn(json_marker, serialized_prompt)
