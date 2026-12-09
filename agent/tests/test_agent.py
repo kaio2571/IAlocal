@@ -1851,6 +1851,128 @@ class HttpSecurityTests(unittest.TestCase):
                 "num_predict": agent.attachment_processor.OUTPUT_RESERVE_TOKENS,
             })
 
+    def test_chat_stream_routes_large_structured_attachments_to_llama_cpp(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        conversation_id = "chat-0123456789-abcdef01"
+        model_id = "llama.cpp:test-root:Qwen3-Coder-Next-F16"
+        json_marker = "LLAMA_JSON_PROBE_7A91E2"
+        csv_marker = "LLAMA_CSV_MARKER_7A91E2"
+        json_bytes = (
+            ('{"probe":"' + json_marker + '","records":[{"valid":true}]}'
+             + (" " * (1200 * 1024))
+        ).encode("utf-8")
+        csv_bytes = (
+            "marker,description\n"
+            + (csv_marker + "," + ("x" * 40000) + "\n") * 32
+        ).encode("utf-8")
+        self.assertGreater(len(json_bytes), agent.attachment_processor.PRE_READ_CONTEXT_REJECTION_BYTES)
+        self.assertGreater(len(csv_bytes), agent.attachment_processor.PRE_READ_CONTEXT_REJECTION_BYTES)
+
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(
+            agent.os.environ, {"IALOCAL_AI_ROOT": temporary}
+        ):
+            store = agent.attachment_store.AttachmentStore(
+                Path(temporary) / "Agents" / "ialocal-agent" / "state" / "attachments"
+            )
+            json_attachment = store.ingest_base64(
+                conversation_id=conversation_id,
+                filename="stream-validation.json",
+                content_base64=base64.b64encode(json_bytes).decode("ascii"),
+            )
+            csv_attachment = store.ingest_base64(
+                conversation_id=conversation_id,
+                filename="stream-validation.csv",
+                content_base64=base64.b64encode(csv_bytes).decode("ascii"),
+            )
+            captured = {}
+            runtime_manager = mock.Mock()
+
+            def fake_llama_chat(selected_model, prepared_messages, **kwargs):
+                captured["model"] = selected_model
+                captured["messages"] = prepared_messages
+                captured["max_tokens"] = kwargs.get("max_tokens")
+                kwargs["on_chunk"]("Contexto processado pelo llama.cpp.", None)
+                kwargs["on_chunk"]("", {"eval_count": 12, "prompt_eval_count": 900})
+                return {
+                    "model": selected_model,
+                    "content": "Contexto processado pelo llama.cpp.",
+                    "eval_count": 12,
+                    "prompt_eval_count": 900,
+                }
+
+            runtime_manager.chat_completion.side_effect = fake_llama_chat
+            model_inventory = [{
+                "name": model_id,
+                "ready": True,
+                "backend": "llama.cpp",
+                "context_size": 4096,
+            }]
+            payload = {
+                "model": model_id,
+                "conversation_id": conversation_id,
+                "attachments": [
+                    json_attachment["attachment_id"],
+                    csv_attachment["attachment_id"],
+                ],
+                "messages": [{
+                    "role": "user",
+                    "content": "Extraia o valor probe do JSON e o primeiro campo da linha de dados do CSV.",
+                }],
+            }
+            with mock.patch.object(agent, "llama_cpp_chat_models", return_value=model_inventory), \\
+                 mock.patch.object(
+                     agent.llama_cpp_runtime,
+                     "LlamaCppRuntimeManager",
+                     return_value=runtime_manager,
+                 ), \\
+                 mock.patch.object(agent, "ollama_attachment_context_window") as ollama_context:
+                status, _, body = self.request(
+                    "POST", "/v1/chat/stream", headers, payload
+                )
+
+            self.assertEqual(status, 200)
+            events = [
+                json.loads(line)
+                for line in body.decode("utf-8").splitlines()
+                if line.strip()
+            ]
+            self.assertEqual(events[-1]["type"], "complete")
+            context_events = [
+                event for event in events
+                if event.get("type") == "attachment_context"
+            ]
+            self.assertEqual(len(context_events), 1)
+            context = context_events[0]["context"]
+            self.assertEqual(context["context_window_tokens"], 4096)
+            self.assertEqual(context["coverage"], "partial")
+            self.assertEqual(context["model_context_coverage"], "selected_segments")
+            sources = {item["filename"]: item for item in context["sources"]}
+            self.assertEqual(
+                sources["stream-validation.json"]["structural_validation"]["status"],
+                "VALIDATED",
+            )
+            self.assertEqual(
+                sources["stream-validation.csv"]["structural_validation"]["status"],
+                "VALIDATED",
+            )
+            self.assertEqual(
+                sources["stream-validation.json"]["processor"],
+                "stdlib-json-stream-v1",
+            )
+            self.assertEqual(
+                sources["stream-validation.csv"]["processor"],
+                "stdlib-csv-stream-v1",
+            )
+            serialized_prompt = "\\n".join(
+                item["content"] for item in captured["messages"]
+            )
+            self.assertIn(json_marker, serialized_prompt)
+            self.assertIn(csv_marker, serialized_prompt)
+            self.assertEqual(captured["model"], model_id)
+            self.assertEqual(captured["max_tokens"], agent.attachment_processor.OUTPUT_RESERVE_TOKENS)
+            runtime_manager.chat_completion.assert_called_once()
+            ollama_context.assert_not_called()
+
     def test_chat_stream_emits_agent_selected_expression_after_completion(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
         messages = [
