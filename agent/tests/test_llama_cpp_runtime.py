@@ -973,6 +973,13 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual([item[0] for item in chunks if item[0]], ["Olá", " mundo"])
         self.assertEqual(result["prompt_eval_count"], 4)
         self.assertEqual(result["eval_count"], 2)
+        self.assertEqual(chunks[0][1]["phase"], "first_fragment")
+        self.assertEqual(chunks[-1][1]["phase"], "complete")
+        self.assertGreaterEqual(result["queue_wait_ms"], 0.0)
+        self.assertGreaterEqual(result["first_fragment_ms"], 0.0)
+        self.assertGreaterEqual(result["generation_duration_ms"], 0.0)
+        self.assertGreaterEqual(result["request_duration_ms"], result["queue_wait_ms"])
+        self.assertIsNotNone(result["observed_output_tokens_per_second"])
 
     def test_chat_completion_bounds_requested_output_to_active_runtime_context(self):
         manager = self.manager
