@@ -93,8 +93,8 @@ _AGENT_CORE_FILES = frozenset({
     "agent/install.sh",
     "agent/install_release.py",
 })
-_MODULE_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\\.py$")
-_SUPPORT_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\\.(?:sh|json|toml|yaml|yml)$")
+_MODULE_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.py$")
+_SUPPORT_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:sh|json|toml|yaml|yml)$")
 
 
 def _manifest_agent_package_paths(manifest: dict[str, Any]) -> set[str]:
