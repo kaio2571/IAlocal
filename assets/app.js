@@ -98,6 +98,7 @@ const AUTO_INVENTORY_MAX_AGE_MS = 5 * 60 * 1000;
 const INVENTORY_PAGES = new Set(["overview","models","executors","hardware","storage","software"]);
 let inventoryScanPromise = null;
 const CHAT_STATE_KEY = "ialocal.chat.v1";
+const CHAT_BACKEND_PREFERENCE_KEY = "ialocal.chat.backend.v1";
 const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
 const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
 const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files";
@@ -2734,6 +2735,7 @@ function setupChat(){
   const chatHistory=loadChatHistory();
   let activeConversation=chatHistory.conversations.find(item=>item.id===chatHistory.activeId)||chatHistory.conversations[0]||createChatConversation(chatHistory.model||"");
   const state={model:activeConversation.model||chatHistory.model||"",messages:activeConversation.messages.slice(-40)};
+  const chatBackendLabel=item=>item?.backend==="llama.cpp"?"llama.cpp":"Ollama";
   let stagedAttachments=[];
   let generationActive=false;
   let followLatestDuringGeneration=true;
@@ -3310,7 +3312,7 @@ function setupChat(){
       const name=document.createElement("strong");
       name.textContent=item.label||item.name||"Modelo sem nome";
       const detail=document.createElement("small");
-      const metadata=[item.family,Number(item.size_bytes)>0?bytes(item.size_bytes):""].filter(Boolean);
+      const metadata=[chatBackendLabel(item),item.family,Number(item.size_bytes)>0?bytes(item.size_bytes):""].filter(Boolean);
       detail.textContent=metadata.length?metadata.join(" · "):(item.ready?"Disponível localmente":"Instalado, mas indisponível");
       info.append(name,detail);
       const status=document.createElement("span");
@@ -3335,7 +3337,9 @@ function setupChat(){
     if(attachmentInput)attachmentInput.disabled=busy||!ollamaOnline||!agentStreamingReady;
     if(modelPickerCurrent){
       const selected=availableModels.find(item=>item.name===select.value);
-      modelPickerCurrent.textContent=selected?.label||selected?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");
+      modelPickerCurrent.textContent=selected
+        ?(selected.label||selected.name)+" · "+chatBackendLabel(selected)
+        :(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");
     }
   }
   if(modelPickerButton)modelPickerButton.addEventListener("click",()=>{
@@ -4392,15 +4396,24 @@ function setupChat(){
         for(const item of availableModels){
           const option=document.createElement("option");
           option.value=item.name;
-          option.textContent=(item.label||item.name)+(item.ready?"":" · indisponível");
+          option.textContent=(item.label||item.name)+" · "+chatBackendLabel(item)+(item.ready?"":" · indisponível");
           select.appendChild(option);
         }
-        const preferred=availableModels.find(item=>item.name==="qwen3.5:9b"&&item.ready)||
-          (ollamaOnline?availableModels.find(item=>item.ready&&item.backend!=="llama.cpp"):null)||
-          availableModels.find(item=>item.ready&&item.backend==="llama.cpp")||
+        const preference=safeGet(CHAT_BACKEND_PREFERENCE_KEY);
+        const preferredBackend=preference==="ollama"?"ollama":"llama.cpp";
+        const preferred=availableModels.find(item=>item.ready&&(
+          preferredBackend==="llama.cpp"?item.backend==="llama.cpp":item.backend!=="llama.cpp"
+        ))||
+          availableModels.find(item=>item.name==="qwen3.5:9b"&&item.ready)||
           availableModels.find(item=>item.ready)||availableModels[0];
         const saved=availableModels.find(item=>item.name===state.model&&item.ready);
-        state.model=saved?.name||preferred.name;
+        const savedMatchesPreference=saved&&(
+          preference==="llama.cpp"?saved.backend==="llama.cpp":
+          preference==="ollama"?saved.backend!=="llama.cpp":false
+        );
+        // Before the backend preference existed, select a validated llama.cpp
+        // session by default when available. Later explicit user choices win.
+        state.model=(savedMatchesPreference?saved:preferred).name;
         select.value=state.model;
       }else{
         const option=document.createElement("option");
@@ -4421,7 +4434,8 @@ function setupChat(){
       }else if((activeConversation.attachments.length||stagedAttachments.length)&&!attachmentSupportReady){
         setNotice("O Agent conectado (v"+String(data.agent?.version||"versão desconhecida")+") não anunciou suporte a anexos. Atualize o IAlocal Agent na página Configuração.");
       }else{
-        setNotice("Conectado ao Ollama local. As mensagens não passam por serviços externos.");
+        const selectedModel=availableModels.find(item=>item.name===select.value);
+        setNotice("Conectado ao executor local "+chatBackendLabel(selectedModel)+". As mensagens não passam por serviços externos.");
       }
       saveChatState(state);
       renderModelPicker();
@@ -4452,6 +4466,7 @@ function setupChat(){
     const imageEditSource=getImageEditSource(effectiveContent,state.messages);
     const imageRequested=isImageGenerationRequest(effectiveContent,state.messages);
     const selected=availableModels.find(item=>item.name===select.value);
+    const selectedBackendLabel=chatBackendLabel(selected);
     if(imageRequested){
       if(pendingFiles.length||existingAttachments.length){
         setNotice(imageEditSource
@@ -4526,8 +4541,8 @@ function setupChat(){
         setThinking(true,"Aguardando o resultado do ComfyUI · "+clock);
         setNotice("O executor visual local continua processando a imagem. Tempo decorrido: "+clock+".");
       }else{
-        setThinking(true,"Aguardando o primeiro fragmento do Ollama · "+clock);
-        setNotice("Ollama ainda não enviou conteúdo. Tempo decorrido: "+clock+". A solicitação continua ativa.");
+        setThinking(true,"Aguardando o primeiro fragmento do "+selectedBackendLabel+" · "+clock);
+        setNotice(selectedBackendLabel+" ainda não enviou conteúdo. Tempo decorrido: "+clock+". A solicitação continua ativa.");
       }
     },1000);
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -4545,6 +4560,15 @@ function setupChat(){
         try{event=JSON.parse(line);}catch{throw new Error("O agente enviou um evento de geração inválido.");}
         if(event.type==="error"){
           const errors={
+            llama_model_not_ready:"O modelo GGUF selecionado não está mais validado como ativo no llama.cpp. Abra Modelos, atualize o estado e valide a inferência novamente.",
+            llama_model_not_validated:"O llama.cpp ainda não passou no smoke test para este GGUF. A conversa foi bloqueada.",
+            llama_runtime_unavailable:"O servidor llama.cpp local não está saudável ou o serviço gerenciado deixou de responder.",
+            llama_runtime_busy:"O llama.cpp está processando outra solicitação ou a fila local está cheia. Aguarde a solicitação ativa.",
+            llama_chat_request_failed:"O llama.cpp não entregou uma resposta. O primeiro token pode estar demorando por leitura sob demanda; confira RAM, page faults e I/O no Zyphon.",
+            llama_chat_stream_incomplete:"A conexão com o llama.cpp terminou antes da conclusão do fluxo.",
+            llama_chat_empty_response:"O llama.cpp encerrou a geração sem conteúdo.",
+            llama_chat_invalid_stream:"O llama.cpp retornou um fluxo de eventos inválido.",
+            llama_think_unsupported:"O modo Think ainda não é implementado no adaptador llama.cpp. Desative Think para usar este backend.",
             ollama_unavailable:"O Ollama parou de responder. Inicie o runtime e tente novamente.",
             ollama_model_not_available:"O modelo não está mais disponível no Ollama. Atualize a lista de modelos.",
             invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
@@ -4920,7 +4944,7 @@ function setupChat(){
           }
         }
         setThinking(true,"O modelo está elaborando sua resposta…");
-        setCognitiveStatus("Enviando ao Ollama","Solicitação encaminhada ao runtime local.","active");
+        setCognitiveStatus("Enviando ao "+selectedBackendLabel,"Solicitação encaminhada ao executor "+selectedBackendLabel+".","active");
         setNotice("Solicitação enviada ao executor local "+(selected.backend==="llama.cpp"?"llama.cpp":"Ollama")+"…");
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
         const attachmentReferences=normalizeChatAttachmentReferences(activeConversation.attachments);
@@ -4984,7 +5008,8 @@ function setupChat(){
             return;
           }
           if(event.type==="status"){
-            const message=event.message||"Ollama está iniciando a geração…";
+            const eventBackend=event.backend==="llama.cpp"?"llama.cpp":selectedBackendLabel;
+            const message=event.message||eventBackend+" está iniciando a geração…";
             if(event.phase==="deep_inspection"){
               setThinking(true,message);
               setCognitiveStatus("Deep Inspection",message,"active");
@@ -4992,7 +5017,7 @@ function setupChat(){
               setNotice(message);
             }else{
               setThinking(true,message);
-              setCognitiveStatus("Processamento local",message,"active");
+              setCognitiveStatus("Processamento "+eventBackend,message,"active");
             }
             return;
           }
@@ -5120,7 +5145,7 @@ function setupChat(){
   input.addEventListener("input",updateSendState);
   renderChatAttachments();
   input.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();if(!send.disabled)sendMessage();}});
-  select.addEventListener("change",()=>{state.model=select.value;saveChatState(state);updateSendState();renderModelPicker();});
+  select.addEventListener("change",()=>{state.model=select.value;const selectedModel=availableModels.find(item=>item.name===select.value);if(selectedModel)safeSet(CHAT_BACKEND_PREFERENCE_KEY,selectedModel.backend==="llama.cpp"?"llama.cpp":"ollama");saveChatState(state);updateSendState();renderModelPicker();});
   refresh.addEventListener("click",()=>{void loadModels();void refreshImageModels();});
   if(imageModelSelect){
     imageModelSelect.addEventListener("change",()=>{

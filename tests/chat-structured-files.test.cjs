@@ -157,7 +157,7 @@ assert.throws(()=>extractRuntimeEventFrames(eventA+" lixo",true),/evento inváli
 
 assert.ok(appSource.includes("agentStreamingReady"));
 assert.ok(appSource.includes("versionParts[1]>=9"));
-assert.ok(appSource.includes("Aguardando o primeiro fragmento do Ollama"));
+assert.ok(appSource.includes('Aguardando o primeiro fragmento do "+selectedBackendLabel'));
 assert.ok(appSource.includes("window.clearInterval(progressTimer)"));
 assert.ok(appSource.includes('event.type==="delta"'));
 assert.ok(agentSource.includes('route in {"/v1/chat/stream", "/v1/chat/files/stream"}'));

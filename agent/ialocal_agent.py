@@ -61,7 +61,7 @@ import gguf_inspector
 import gguf_integrity
 import llama_cpp_runtime
 
-VERSION = "0.31.11"
+VERSION = "0.31.12"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -4293,7 +4293,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                         )
                     emit({"type": "complete", "result": result})
                 else:
-                    emit({"type": "status", "phase": "generating", "message": "Enviando a solicitação ao Ollama e aguardando os primeiros fragmentos."})
+                    backend_label = "llama.cpp" if is_llama_cpp else "Ollama"
+                    emit({"type": "status", "phase": "generating", "backend": backend_label,
+                          "message": "Enviando a solicitação ao " + backend_label + " e aguardando os primeiros fragmentos."})
                     guard = generation_guard.GenerationGuard()
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
                         if metadata and metadata.get("channel") == "thinking":
