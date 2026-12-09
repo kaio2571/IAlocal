@@ -1279,10 +1279,12 @@ function setupLlamaRuntimePanel(){
   const primary=$("llamaRuntimeAutoLoadButton");
   if(primary)primary.addEventListener("click",async()=>{
     let failure="";
+    let completedReport="";
     llamaRuntimeSetBusy(true);
     llamaRuntimeState("Verificando capacidade e perfil de execução…");
     try{
       await runLlamaRuntimeWorkflow();
+      completedReport=$("llamaRuntimeDetails")?.textContent||"";
     }catch(error){
       failure=String(error?.message||"runtime_error");
       const existing=$("llamaRuntimeDetails")?.textContent||"";
@@ -1290,6 +1292,10 @@ function setupLlamaRuntimePanel(){
     }finally{
       llamaRuntimeSetBusy(false);
       await refreshLlamaRuntimeStatus();
+      if(!failure&&completedReport){
+        const current=$("llamaRuntimeDetails")?.textContent||"";
+        llamaRuntimeReport([current,"Resumo da automação validada:",completedReport].filter(Boolean).join("\n\n"));
+      }
       if(failure){
         llamaRuntimeState(
           failure==="llama_adaptive_capacity_pressure"
