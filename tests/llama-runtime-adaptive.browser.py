@@ -358,6 +358,10 @@ def main() -> int:
                 "() => (document.querySelector('#llamaRuntimeState')?.textContent || '').startsWith('Modelo carregado · inferência validada')",
                 timeout=30000,
             )
+            page.wait_for_function(
+                "() => { const button = document.querySelector('#llamaRuntimeAutoLoadButton'); const details = document.querySelector('#llamaRuntimeDetails'); return button && !button.disabled && details?.textContent.includes('Smoke test: PASS'); }",
+                timeout=10000,
+            )
             assert page.locator("#llamaRuntimeState").inner_text().startswith(
                 "Modelo carregado · inferência validada"
             ), (
