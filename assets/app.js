@@ -1058,19 +1058,26 @@ function renderLlamaRuntimeStatus(status){
     primary.title=otherModelActive?"Descarregue o modelo ativo antes de selecionar outro.":"";
   }
 }
+let llamaRuntimeStatusRequestSerial=0;
 async function refreshLlamaRuntimeStatus(){
+  const requestSerial=++llamaRuntimeStatusRequestSerial;
   const button=$("llamaRuntimeRefreshButton");
   if(button)button.disabled=true;
   try{
     const status=await llamaRuntimeFetch();
+    if(requestSerial!==llamaRuntimeStatusRequestSerial)return null;
     renderLlamaRuntimeStatus(status);
     return status;
   }catch(error){
-    llamaRuntimeState("Agente/runtime indisponível","error");
-    llamaRuntimeReport(llamaRuntimeErrorLabel(error.message)+" · Confirme a conexão do IAlocal Agent.");
+    if(requestSerial===llamaRuntimeStatusRequestSerial){
+      llamaRuntimeState("Agente/runtime indisponível","error");
+      llamaRuntimeReport(llamaRuntimeErrorLabel(error.message)+" · Confirme a conexão do IAlocal Agent.");
+    }
     return null;
   }finally{
-    if(button)button.disabled=Boolean(window.ialocalLlamaRuntimeBusy);
+    if(button&&requestSerial===llamaRuntimeStatusRequestSerial){
+      button.disabled=Boolean(window.ialocalLlamaRuntimeBusy);
+    }
   }
 }
 async function llamaRuntimeWaitForModel(relativePath,onUpdate){
