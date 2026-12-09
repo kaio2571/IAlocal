@@ -35,6 +35,7 @@ on:
       - "tests/chat-ui.test.cjs"
       - "tests/chat-history.test.cjs"
       - "tests/chat-composer.browser.py"
+      - "tests/llama-runtime-adaptive.browser.py"
       - ".github/workflows/chat-composer-web-quality.yml"
 
 permissions:
