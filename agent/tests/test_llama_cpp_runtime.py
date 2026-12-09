@@ -1177,6 +1177,17 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["recommendation"]["moe_cache_mib"], 256)
         self.assertTrue(result["recommendation"]["requires_host_measurement"])
 
+    def test_recommend_profile_does_not_hide_non_capacity_configuration_errors(self):
+        with mock.patch.object(
+            self.manager,
+            "preflight",
+            side_effect=RuntimeError("llama_qwen3next_patch_rebuild_required"),
+        ) as preflight:
+            with self.assertRaisesRegex(RuntimeError, "llama_qwen3next_patch_rebuild_required"):
+                self.manager.recommend_profile("tiny.gguf", [self.ai_root / "Models"])
+
+        preflight.assert_called_once()
+
     def test_recommend_profile_keeps_cpu_when_vulkan_or_vram_is_unavailable(self):
         baseline = {
             "capacity": {
