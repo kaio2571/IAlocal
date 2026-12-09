@@ -1897,6 +1897,65 @@ class HttpSecurityTests(unittest.TestCase):
                 "num_predict": agent.attachment_processor.OUTPUT_RESERVE_TOKENS,
             })
 
+    def test_chat_stream_reports_backend_and_routes_selected_llama_model_to_llama_cpp(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        model_id = "llama.cpp:test-root:Qwen3-Coder-Next-F16"
+        model_inventory = [{
+            "name": model_id,
+            "label": "Qwen3-Coder-Next",
+            "ready": True,
+            "backend": "llama.cpp",
+            "context_size": 2048,
+        }]
+        runtime_manager = mock.Mock()
+
+        def fake_llama_chat(model, messages, **kwargs):
+            self.assertEqual(model, model_id)
+            kwargs["on_chunk"]("OK", None)
+            kwargs["on_chunk"]("", {
+                "eval_count": 1,
+                "prompt_eval_count": 3,
+                "total_duration": 1000,
+            })
+            return {
+                "model": model_id,
+                "content": "OK",
+                "eval_count": 1,
+                "prompt_eval_count": 3,
+                "total_duration_ns": 1000,
+            }
+
+        runtime_manager.chat_completion.side_effect = fake_llama_chat
+        payload = {
+            "model": model_id,
+            "messages": [
+                {"role": "system", "content": "Sistema do chat."},
+                {"role": "user", "content": "OI"},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(
+            agent.os.environ, {"IALOCAL_AI_ROOT": temporary}
+        ), mock.patch.object(
+            agent, "llama_cpp_chat_models", return_value=model_inventory
+        ), mock.patch.object(
+            agent.llama_cpp_runtime, "LlamaCppRuntimeManager", return_value=runtime_manager
+        ), mock.patch.object(agent, "ollama_chat") as ollama:
+            status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
+
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+        generation_status = next(
+            event for event in events
+            if event.get("type") == "status" and event.get("phase") == "generating"
+        )
+        self.assertEqual(generation_status["backend"], "llama.cpp")
+        self.assertIn("llama.cpp", generation_status["message"])
+        self.assertTrue(any(event.get("type") == "delta" and event.get("content") == "OK" for event in events))
+        self.assertEqual(events[-1]["type"], "complete")
+        runtime_manager.chat_completion.assert_called_once()
+        ollama.assert_not_called()
+
+
     def test_chat_stream_routes_large_structured_attachments_to_llama_cpp(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
         conversation_id = "chat-0123456789-abcdef01"
