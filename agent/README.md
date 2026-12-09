@@ -153,7 +153,7 @@ A primeira ativação exige instalar o Agent 0.22.0 pelo comando de instalação
 
 - `GET /v1/hardware` retorna somente CPU, RAM e GPUs atuais, com timestamp de coleta; é adequado para atualização frequente da Loja.
 - `GET /v1/inventory`
-- `GET /v1/chat/models` lista modelos Ollama encontrados e indica se o runtime está ativo.
+- `GET /v1/chat/models` lista modelos Ollama e modelos GGUF aprovados pelo smoke test no llama.cpp, informando a disponibilidade de cada backend local.
 - `GET /v1/setup/status` informa a versão do agente, localização do binário Ollama, estado do runtime e tipo de serviço systemd.
 - `POST /v1/runtime` permite somente `start`, `stop` e `restart` da unidade `ollama.service` do usuário; não executa comandos arbitrários nem controla serviços globais.
 - `POST /v1/chat` encaminha mensagens limitadas ao modelo Ollama instalado, sem acessar serviços remotos.
