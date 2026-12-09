@@ -846,6 +846,11 @@ function llamaRuntimeErrorLabel(code){
     llama_moe_cache_requires_gpu_layers:"O cache MoE exige pelo menos uma camada na GPU",
     llama_moe_cache_model_unsupported:"O cache experimental desta etapa só aceita Qwen3-Coder-Next/Qwen3Next com 512 especialistas",
     llama_build_failed:"A compilação do llama.cpp falhou",
+    llama_expected_binary_missing:"A compilação terminou sem produzir llama-cli e llama-server executáveis",
+    llama_binary_version_probe_failed:"Os binários foram gerados, mas falharam na verificação --version",
+    llama_pinned_commit_verification_failed:"A fonte do llama.cpp não corresponde ao commit fixado",
+    llama_source_tree_dirty:"A árvore local do llama.cpp contém alterações inesperadas",
+    llama_moe_cache_source_missing:"O código-fonte do cache MoE não foi encontrado",
     llama_vulkan_build_not_selected:"O build terminou sem Vulkan, embora o pré-requisito estivesse disponível; revise o diagnóstico antes de continuar",
     llama_build_did_not_produce_binaries:"A compilação terminou sem produzir os binários esperados",
     llama_build_poll_timeout:"A compilação continua em andamento; atualize o estado para retomar o acompanhamento",
@@ -860,6 +865,7 @@ function llamaRuntimeErrorLabel(code){
   };
   const value=String(code||"runtime_error");
   if(value.startsWith("llama_smoke_test_http_"))return "Servidor de inferência respondeu HTTP "+value.slice("llama_smoke_test_http_".length);
+  if(value.startsWith("llama_build_step_failed:"))return "Uma etapa da compilação falhou: "+value.slice("llama_build_step_failed:".length).replaceAll("_"," ");
   return labels[value]||value.replaceAll("_"," ");
 }
 function populateLlamaRuntimeModels(models){
@@ -1324,6 +1330,7 @@ function setupLlamaRuntimePanel(){
   const primary=$("llamaRuntimeAutoLoadButton");
   if(primary)primary.addEventListener("click",async()=>{
     let failure="";
+    let failureContext="";
     let completedReport="";
     llamaRuntimeSetBusy(true);
     llamaRuntimeState("Verificando capacidade e perfil de execução…");
@@ -1332,23 +1339,35 @@ function setupLlamaRuntimePanel(){
       completedReport=$("llamaRuntimeDetails")?.textContent||"";
     }catch(error){
       failure=String(error?.message||"runtime_error");
-      const existing=$("llamaRuntimeDetails")?.textContent||"";
-      llamaRuntimeReport([existing,"Resultado da automação:",llamaRuntimeErrorLabel(failure)+" ["+failure+"]"].filter(Boolean).join("\n\n"));
+      failureContext=$("llamaRuntimeDetails")?.textContent||"";
     }finally{
       const finalStatus=await refreshLlamaRuntimeStatus();
       llamaRuntimeSetBusy(false);
-      if(finalStatus)renderLlamaRuntimeStatus(finalStatus);
+      if(finalStatus){
+        renderLlamaRuntimeStatus(finalStatus);
+        syncLlamaRuntimeBackgroundPolling(finalStatus);
+      }
       if(!failure&&completedReport){
         const current=$("llamaRuntimeDetails")?.textContent||"";
         llamaRuntimeReport([current,"Resumo da automação validada:",completedReport].filter(Boolean).join("\n\n"));
       }
       if(failure){
+        const current=$("llamaRuntimeDetails")?.textContent||"";
+        const diagnostics=[
+          current,
+          "Resultado da automação:",
+          llamaRuntimeErrorLabel(failure)+" ["+failure+"]",
+          finalStatus?.build_error?"Erro registrado pelo Agent: "+finalStatus.build_error:"",
+          finalStatus?.build_diagnostic?"Diagnóstico do systemd: "+finalStatus.build_diagnostic:"",
+          failureContext?"Contexto imediatamente anterior à falha:\n"+failureContext.slice(-5000):""
+        ].filter(Boolean);
+        llamaRuntimeReport(diagnostics.join("\n\n"));
         llamaRuntimeState(
           failure==="llama_adaptive_capacity_pressure"
             ?"Perfil bloqueado · estimativa ainda indica pressão de recursos"
             :failure==="llama_runtime_other_model_active"
               ?"Outro modelo está ativo · descarregue-o antes de alternar"
-              :"Automação interrompida · consulte os detalhes",
+              :"Automação interrompida · causa preservada nos detalhes",
           "error"
         );
       }
