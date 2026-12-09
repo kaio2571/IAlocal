@@ -1936,7 +1936,10 @@ class HttpSecurityTests(unittest.TestCase):
                 for line in body.decode("utf-8").splitlines()
                 if line.strip()
             ]
-            self.assertEqual(events[-1]["type"], "complete")
+            self.assertEqual(
+                events[-1]["type"], "complete",
+                msg=json.dumps(events[-1], ensure_ascii=False, sort_keys=True),
+            )
             context_events = [
                 event for event in events
                 if event.get("type") == "attachment_context"
