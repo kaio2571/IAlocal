@@ -38,6 +38,7 @@ assert.match(appJs, /llama_adaptive_capacity_pressure/, "automation must block w
 assert.match(modelsHtml, /id="llamaManualProfileToggle"/, "manual parameters require an explicit opt-in control");
 assert.match(appJs, /llamaManualProfileToggle/, "manual parameters must require an explicit opt-in");
 assert.match(appJs, /llamaRuntimeFetch\("\/smoke-test"/);
+assert.match(appJs, /if\(lastSmoke\.status==="passed"\)lines\.push\("Smoke test: PASS"\)/, "persisted inference validation must remain visible after the final status refresh");
 assert.match(llamaRuntime, /recommend_profile\(/, "runtime must own evidence-based profile selection");
 assert.match(llamaRuntime, /moe_cache_cpu_share/);
 assert.match(llamaRuntime, /llama_smoke_test_http_/, "smoke-test failures must preserve HTTP status diagnostics");
