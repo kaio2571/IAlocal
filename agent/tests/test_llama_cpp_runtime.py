@@ -1199,7 +1199,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["recommendation"]["moe_cache_mib"], 0)
 
     def test_recommend_profile_reduces_context_only_when_capacity_reports_pressure(self):
-        def report(context_size, **kwargs):
+        def report(_path, _roots, context_size, **kwargs):
             capacity_status = "pressure" if context_size == 2048 else "pass"
             return {
                 "capacity": {
@@ -1226,7 +1226,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["recommendation"]["capacity_status"], "pass")
 
     def test_recommend_profile_preserves_pressure_at_minimum_context_without_hiding_it(self):
-        def report(context_size, **kwargs):
+        def report(_path, _roots, context_size, **kwargs):
             return {
                 "capacity": {
                     "status": "pressure",
