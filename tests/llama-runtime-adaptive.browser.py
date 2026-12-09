@@ -81,7 +81,7 @@ def main() -> int:
     inventory = {
         "agent": {
             "name": "IAlocal Agent",
-            "version": "0.31.10",
+            "version": "0.31.11",
             "platform": {"distribution": "Arch Linux", "system": "Linux"},
         },
         "summary": {
@@ -127,6 +127,7 @@ def main() -> int:
         return dict(state)
 
     def agent_mock(route: Any) -> None:
+        nonlocal build_status_polls
         request = route.request
         parsed = urlsplit(request.url)
         method = request.method.upper()
@@ -170,7 +171,6 @@ def main() -> int:
         if path_name == "/v1/models/gguf/runtime" and method == "GET":
             # Keep the mock build active long enough to assert that the browser
             # renders changing compiler output before the build completes.
-            nonlocal build_status_polls
             if state["build_active"]:
                 build_status_polls += 1
                 if build_status_polls == 1:
