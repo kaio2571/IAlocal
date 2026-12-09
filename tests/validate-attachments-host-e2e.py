@@ -223,6 +223,7 @@ def main() -> int:
                 raise RuntimeError("Deep Inspection did not return exactly two source records")
 
             validated = {}
+            retrieval_diagnostics = {}
             for source in sources:
                 if not isinstance(source, dict):
                     continue
@@ -230,7 +231,23 @@ def main() -> int:
                 structural = source.get("structural_validation")
                 if not isinstance(structural, dict) or structural.get("status") != "VALIDATED":
                     raise RuntimeError(f"Structured validation missing for {filename or 'attachment'}")
+                if source.get("coverage") != "selected_segments":
+                    raise RuntimeError(f"Unexpected model coverage for {filename or 'attachment'}")
+                if source.get("index_status") != "ready" or source.get("index_coverage") != "full_source_indexed":
+                    raise RuntimeError(f"Deep Inspection index is not ready for {filename or 'attachment'}")
+                segments = source.get("segments")
+                if not isinstance(segments, list) or not segments:
+                    raise RuntimeError(f"No selected retrieval segment for {filename or 'attachment'}")
                 validated[filename] = structural.get("processor")
+                retrieval_diagnostics[filename] = [
+                    {
+                        "matched_terms": segment.get("matched_terms"),
+                        "locator": segment.get("locator"),
+                        "content_chars": segment.get("content_chars"),
+                    }
+                    for segment in segments[:3]
+                    if isinstance(segment, dict)
+                ]
             if validated.get("stream-validation.json") != "stdlib-json-stream-v1":
                 raise RuntimeError("Large JSON did not use the streaming validator")
             if validated.get("stream-validation.csv") != "stdlib-csv-stream-v1":
@@ -248,6 +265,16 @@ def main() -> int:
                 if marker.casefold() not in response_text.casefold()
             ]
             if missing_values:
+                print("DIAGNOSTIC: exact marker extraction failed")
+                print("DONE_REASON:", completion.get("done_reason"))
+                print("PROMPT_EVAL_COUNT:", completion.get("prompt_eval_count"))
+                print("EVAL_COUNT:", completion.get("eval_count"))
+                print("RESPONSE_CHARS:", len(response_text))
+                print("RESPONSE:", repr(response_text[:1500]))
+                print("MISSING_MARKERS:", missing_values)
+                print("RETRIEVAL_METADATA:", json.dumps(retrieval_diagnostics, ensure_ascii=False, sort_keys=True))
+                if completion.get("done_reason") == "length":
+                    raise RuntimeError("Ollama generation reached its output limit before exact marker extraction")
                 raise RuntimeError("Ollama did not recover both exact marker values from the selected attachment segments")
 
             print("PASS: Agent + Ollama E2E")
