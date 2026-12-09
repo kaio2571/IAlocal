@@ -4362,7 +4362,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 emit({"type": "error", "error": exc.code})
             except RuntimeError as exc:
                 code = str(exc)
-                allowed = {"llama_model_not_validated", "llama_runtime_unavailable", "llama_runtime_busy",
+                allowed = {"llama_model_not_validated", "llama_runtime_unavailable", "llama_runtime_busy", "llama_context_configuration_invalid",
                            "llama_runtime_active", "llama_build_in_progress", "llama_runtime_start_in_progress", "llama_chat_request_failed",
                            "llama_chat_stream_incomplete", "llama_chat_empty_response", "llama_chat_invalid_stream",
                            "llama_chat_response_too_large", "llama_chat_stream_line_too_large", "llama_think_unsupported",
