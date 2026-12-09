@@ -68,6 +68,14 @@ def main() -> int:
     console_errors: list[str] = []
     http_errors: list[str] = []
 
+    local_settings = {
+        "chat_font_size": 13,
+        "chat_think_enabled": False,
+        "chat_auto_speak": False,
+        "sidebar_pinned_open": False,
+        "gpu_power_percent": None,
+    }
+
     inventory = {
         "agent": {
             "name": "IAlocal Agent",
@@ -129,6 +137,33 @@ def main() -> int:
         if path_name == "/v1/inventory" and method == "GET":
             json_response(route, inventory)
             return
+
+        if path_name == "/v1/settings/preferences":
+            if method == "GET":
+                json_response(route, {
+                    "schema_version": 1,
+                    "settings": dict(local_settings),
+                    "exists": True,
+                    "recovered": False,
+                    "storage": "local-agent",
+                    "config_directory": "/tmp/ialocal-agent/config",
+                    "settings_file": "/tmp/ialocal-agent/config/preferences.json",
+                })
+                return
+            if method == "POST":
+                patch = request.post_data_json
+                assert isinstance(patch, dict), patch
+                local_settings.update(patch)
+                json_response(route, {
+                    "schema_version": 1,
+                    "settings": dict(local_settings),
+                    "exists": True,
+                    "recovered": False,
+                    "storage": "local-agent",
+                    "config_directory": "/tmp/ialocal-agent/config",
+                    "settings_file": "/tmp/ialocal-agent/config/preferences.json",
+                })
+                return
 
         if path_name == "/v1/models/gguf/runtime" and method == "GET":
             # The first status poll after a queued build observes completion.
