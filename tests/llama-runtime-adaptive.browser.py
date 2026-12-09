@@ -327,12 +327,12 @@ def main() -> int:
             assert details.evaluate("(node) => node.open"), "Touch must open advanced details"
             manual_toggle = page.get_by_label("Ajustar parâmetros manualmente (desativa a seleção automática do perfil)")
             assert manual_toggle.is_visible()
-            assert page.locator("#llamaManualProfileFields").is_disabled()
+            assert page.locator("#llamaManualProfileFields").evaluate("(node) => node.disabled")
             manual_toggle.check()
-            assert not page.locator("#llamaManualProfileFields").is_disabled()
+            assert not page.locator("#llamaManualProfileFields").evaluate("(node) => node.disabled")
             assert page.get_by_role("button", name="Carregar com parâmetros manuais").is_visible()
             manual_toggle.uncheck()
-            assert page.locator("#llamaManualProfileFields").is_disabled()
+            assert page.locator("#llamaManualProfileFields").evaluate("(node) => node.disabled")
             summary.tap()
             assert not details.evaluate("(node) => node.open")
 
