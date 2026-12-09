@@ -17,6 +17,7 @@ on:
       - "tests/chat-ui.test.cjs"
       - "tests/chat-history.test.cjs"
       - "tests/chat-composer.browser.py"
+      - "tests/llama-runtime-adaptive.browser.py"
       - ".github/workflows/chat-composer-web-quality.yml"
   pull_request:
     branches: [main]
@@ -72,6 +73,8 @@ jobs:
         run: python tests/chat-composer.browser.py
       - name: Run Chromium smoke tests for Agents and Image Studio (V2)
         run: python tests/ia-roadmap-integration.browser.py
+      - name: Run Chromium smoke tests for adaptive llama.cpp runtime (V2)
+        run: python tests/llama-runtime-adaptive.browser.py
 
       - name: Upload static and browser evidence
         if: always()
