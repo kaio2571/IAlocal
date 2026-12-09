@@ -291,9 +291,9 @@ def main() -> int:
                 print("RESPONSE:", repr(response_text[:1500]))
                 print("MISSING_MARKERS:", missing_values)
                 print("RETRIEVAL_METADATA:", json.dumps(retrieval_diagnostics, ensure_ascii=False, sort_keys=True))
-                if completion.get("done_reason") == "length":
+                if backend == "ollama" and completion.get("done_reason") == "length":
                     raise RuntimeError("Ollama generation reached its output limit before exact marker extraction")
-                raise RuntimeError("Ollama did not recover both exact marker values from the selected attachment segments")
+                raise RuntimeError("Local model did not recover both exact marker values from the selected attachment segments")
 
             print(f"PASS: Agent + {backend} E2E")
             print(f"Backend: {backend}")
