@@ -4184,16 +4184,20 @@ class AgentHandler(BaseHTTPRequestHandler):
                     emit({"type": "error", "error": "llama_think_unsupported"})
                     return
                 attachment_options = None
+                llama_model_info = None
                 attachment_ids = payload.get("attachments", [])
                 if not isinstance(attachment_ids, list):
                     emit({"type": "error", "error": "invalid_attachment_references"})
                     return
-                if is_llama_cpp and attachment_ids:
-                    emit({"type": "error", "error": "llama_attachments_unsupported"})
-                    return
-                if is_llama_cpp and not any(item.get("name") == model for item in llama_cpp_chat_models()):
-                    emit({"type": "error", "error": "llama_model_not_ready"})
-                    return
+                if is_llama_cpp:
+                    llama_model_info = next(
+                        (item for item in llama_cpp_chat_models()
+                         if item.get("name") == model and item.get("ready") is True),
+                        None,
+                    )
+                    if llama_model_info is None:
+                        emit({"type": "error", "error": "llama_model_not_ready"})
+                        return
                 if attachment_ids:
                     if is_files:
                         emit({"type": "error", "error": "attachments_not_supported_for_file_generation"})
@@ -4205,18 +4209,36 @@ class AgentHandler(BaseHTTPRequestHandler):
                     conversation_id = payload.get("conversation_id")
                     ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                     store = attachment_store.AttachmentStore(ai_root / "Agents" / "ialocal-agent" / "state" / "attachments")
-                    context_window_tokens = ollama_attachment_context_window(model)
+                    if is_llama_cpp:
+                        configured_context = (
+                            llama_model_info.get("context_size")
+                            if isinstance(llama_model_info, dict) else None
+                        )
+                        if (isinstance(configured_context, bool)
+                                or not isinstance(configured_context, int)
+                                or not 2048 <= configured_context <= 8192):
+                            emit({"type": "error", "error": "llama_context_configuration_invalid"})
+                            return
+                        context_window_tokens = configured_context
+                    else:
+                        context_window_tokens = ollama_attachment_context_window(model)
                     def attachment_progress(progress_event: dict[str, Any]) -> None:
                         filename = str(progress_event.get("filename") or "anexo")
                         indexed_bytes = int(progress_event.get("indexed_bytes") or 0)
                         source_bytes = int(progress_event.get("source_bytes") or 0)
                         percentage = float(progress_event.get("progress") or 0.0)
+                        phase = (
+                            "structured_validation"
+                            if progress_event.get("phase") == "structured_validation"
+                            else "deep_inspection"
+                        )
+                        action = "Validando estrutura de " if phase == "structured_validation" else "Indexando "
                         emit({
                             "type": "status",
-                            "phase": "deep_inspection",
+                            "phase": phase,
                             "progress": percentage,
                             "message": (
-                                "Indexando " + filename + " · "
+                                action + filename + " · "
                                 + format(indexed_bytes, ",").replace(",", ".") + " / "
                                 + format(source_bytes, ",").replace(",", ".") + " bytes · "
                                 + format(percentage, ".1f").replace(".", ",") + "%"
@@ -4284,7 +4306,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                             emit({"type": "status", "phase": "queued",
                                   "message": "Sua solicitação entrou na fila local de inferência; aguardando a anterior terminar."})
                         result = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root).chat_completion(
-                            model, messages, think=think, on_chunk=chunk, on_wait=queued, timeout=180
+                            model, messages, think=think, on_chunk=chunk, on_wait=queued, timeout=180,
+                            max_tokens=(
+                                attachment_options["num_predict"]
+                                if attachment_options is not None else None
+                            ),
                         )
                     elif attachment_options is None:
                         result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
@@ -4336,7 +4362,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 emit({"type": "error", "error": exc.code})
             except RuntimeError as exc:
                 code = str(exc)
-                allowed = {"llama_model_not_validated", "llama_runtime_unavailable", "llama_runtime_busy",
+                allowed = {"llama_model_not_validated", "llama_runtime_unavailable", "llama_runtime_busy", "llama_context_configuration_invalid",
                            "llama_runtime_active", "llama_build_in_progress", "llama_runtime_start_in_progress", "llama_chat_request_failed",
                            "llama_chat_stream_incomplete", "llama_chat_empty_response", "llama_chat_invalid_stream",
                            "llama_chat_response_too_large", "llama_chat_stream_line_too_large", "llama_think_unsupported",

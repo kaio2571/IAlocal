@@ -1815,7 +1815,7 @@ class LlamaCppRuntimeManager:
     def chat_completion(
         self, model_id: str, messages: list[dict[str, str]], *,
         think: bool = False, on_chunk: Any = None, on_wait: Any = None,
-        timeout: float = 180.0
+        timeout: float = 180.0, max_tokens: int | None = None
     ) -> dict[str, Any]:
         state = self._read_state()
         relative_path = str(state.get("model_relative_path") or "")
@@ -1854,11 +1854,24 @@ class LlamaCppRuntimeManager:
             normalized.append({"role": role, "content": content})
         if normalized[-1]["role"] != "user":
             raise ValueError("last_message_must_be_user")
+        requested_max_tokens = 1024 if max_tokens is None else max_tokens
+        if (isinstance(requested_max_tokens, bool)
+                or not isinstance(requested_max_tokens, int)
+                or not 1 <= requested_max_tokens <= 4096):
+            raise ValueError("llama_invalid_output_budget")
+        raw_context_size = state.get("context_size", 2048)
+        if isinstance(raw_context_size, bool) or not isinstance(raw_context_size, int):
+            raise RuntimeError("llama_context_configuration_invalid")
+        if not 512 <= raw_context_size <= 8192:
+            raise RuntimeError("llama_context_configuration_invalid")
+        # The active systemd runtime owns the context size. Bound generation by
+        # both that configured window and the shared adapter's hard output ceiling.
+        effective_max_tokens = min(requested_max_tokens, 4096, raw_context_size // 2)
         payload = {
             "model": "local",
             "messages": normalized,
             "temperature": 0.2,
-            "max_tokens": 1024,
+            "max_tokens": effective_max_tokens,
             "stream": on_chunk is not None,
         }
         if on_chunk is not None:

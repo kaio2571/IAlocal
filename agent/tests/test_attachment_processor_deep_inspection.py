@@ -65,7 +65,7 @@ class AttachmentProcessorDeepInspectionTests(unittest.TestCase):
         self.assertTrue(progress)
         self.assertTrue(any(item["phase"] == "deep_inspection" for item in progress))
 
-    def test_large_structured_json_is_not_allowed_to_bypass_streaming_validator(self):
+    def test_large_structured_json_enforces_streaming_complexity_limit(self):
         content = ('{"records":"' + ("x" * (attachment_processor.PRE_READ_CONTEXT_REJECTION_BYTES + 100)) + '"}').encode("utf-8")
         manifest = self.ingest("large-records.json", content)
         with mock.patch.object(
@@ -81,7 +81,7 @@ class AttachmentProcessorDeepInspectionTests(unittest.TestCase):
                 )
         self.assertEqual(
             error.exception.code,
-            "attachment_large_structured_file_requires_streaming_validator",
+            "attachment_json_complexity_limit",
         )
         read_source.assert_not_called()
 

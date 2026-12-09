@@ -262,8 +262,12 @@ class AttachmentProcessorTests(unittest.TestCase):
         self.assertEqual(info["source_bytes"], len(b"Small attachment remains fully available.") + len(large_content))
         self.assertFalse(info["truncated"])
 
-    def test_large_json_and_csv_do_not_bypass_streaming_structural_validators(self):
-        for filename in ("large.json", "large.csv"):
+    def test_large_invalid_json_and_csv_are_rejected_by_streaming_validators(self):
+        expected_errors = {
+            "large.json": "attachment_invalid_json",
+            "large.csv": "attachment_csv_complexity_limit",
+        }
+        for filename, expected in expected_errors.items():
             manifest = self.ingest(
                 filename, (b"x" * (attachment_processor.PRE_READ_CONTEXT_REJECTION_BYTES + 1))
             )
@@ -276,10 +280,51 @@ class AttachmentProcessorTests(unittest.TestCase):
                         messages=self.messages(),
                         context_window_tokens=16384,
                     )
-                self.assertEqual(
-                    error.exception.code,
-                    "attachment_large_structured_file_requires_streaming_validator",
-                )
+                self.assertEqual(error.exception.code, expected)
+
+    def test_large_valid_json_is_stream_validated_then_deep_inspected(self):
+        raw = b'{"needle_marker":true}' + (b" " * (attachment_processor.PRE_READ_CONTEXT_REJECTION_BYTES + 1))
+        manifest = self.ingest("large.json", raw)
+        messages = self.messages()
+        messages[-1]["content"] = "Encontre needle_marker."
+        with mock.patch.object(self.store, "read_source", side_effect=AssertionError("large JSON must stream")):
+            prepared, info = attachment_processor.prepare_full_context(
+                self.store,
+                conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]],
+                messages=messages,
+                context_window_tokens=16384,
+            )
+        source = info["sources"][0]
+        self.assertEqual(info["mode"], "deep_inspection")
+        self.assertEqual(source["structural_validation"]["status"], "VALIDATED")
+        self.assertEqual(source["structural_validation"]["processor"], "stdlib-json-stream-v1")
+        self.assertEqual(source["structural_validation"]["bytes_read"], len(raw))
+        self.assertIn("needle_marker", prepared[-1]["content"])
+
+    def test_large_valid_csv_is_stream_validated_then_deep_inspected(self):
+        field = "x" * 131000
+        raw = ("needle_marker," + field + "\n") * 9
+        raw = raw.encode("utf-8")
+        self.assertGreater(len(raw), attachment_processor.PRE_READ_CONTEXT_REJECTION_BYTES)
+        manifest = self.ingest("large.csv", raw)
+        messages = self.messages()
+        messages[-1]["content"] = "Encontre needle_marker."
+        with mock.patch.object(self.store, "read_source", side_effect=AssertionError("large CSV must stream")):
+            prepared, info = attachment_processor.prepare_full_context(
+                self.store,
+                conversation_id=self.conversation_id,
+                attachment_ids=[manifest["attachment_id"]],
+                messages=messages,
+                context_window_tokens=16384,
+            )
+        source = info["sources"][0]
+        self.assertEqual(info["mode"], "deep_inspection")
+        self.assertEqual(source["structural_validation"]["status"], "VALIDATED")
+        self.assertEqual(source["structural_validation"]["processor"], "stdlib-csv-stream-v1")
+        self.assertEqual(source["structural_validation"]["row_count"], 9)
+        self.assertEqual(source["structural_validation"]["cell_count"], 18)
+        self.assertIn("needle_marker", prepared[-1]["content"])
 
     def test_all_content_must_fit_or_request_is_rejected_without_truncation(self):
         manifest = self.ingest("large.txt", b"A" * 5000)

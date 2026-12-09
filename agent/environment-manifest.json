@@ -15,6 +15,7 @@
     "attachment_media_processors.py",
     "attachment_processor.py",
     "attachment_store.py",
+    "attachment_stream_validation.py",
     "attachment_uploads.py",
     "comfyui_runtime.py",
     "dependency_manager.py",

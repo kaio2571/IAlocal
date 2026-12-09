@@ -974,6 +974,76 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["prompt_eval_count"], 4)
         self.assertEqual(result["eval_count"], 2)
 
+    def test_chat_completion_bounds_requested_output_to_active_runtime_context(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
+        model_id = manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        manager._read_state = lambda: {
+            "model_id": model_id,
+            "model_relative_path": "tiny.gguf",
+            "context_size": 4096,
+            "last_smoke_test": {
+                "status": "passed",
+                "model_relative_path": "tiny.gguf",
+                "model_id": model_id,
+            },
+        }
+        captured = {}
+
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def read(self, _limit):
+                return json.dumps({
+                    "choices": [{"message": {"content": "ok"}}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 1},
+                }).encode("utf-8")
+
+        class Opener:
+            def open(self, request, **_kwargs):
+                captured["payload"] = json.loads(request.data.decode("utf-8"))
+                return Response()
+
+        manager._opener = Opener()
+        result = manager.chat_completion(
+            model_id,
+            [{"role": "user", "content": "Use the attached context."}],
+            max_tokens=4096,
+        )
+
+        self.assertEqual(result["content"], "ok")
+        self.assertEqual(captured["payload"]["max_tokens"], 2048)
+        self.assertEqual(captured["payload"]["messages"][0]["content"], "Use the attached context.")
+
+    def test_chat_completion_rejects_invalid_output_budget(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
+        model_id = manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        manager._read_state = lambda: {
+            "model_id": model_id,
+            "model_relative_path": "tiny.gguf",
+            "context_size": 4096,
+            "last_smoke_test": {
+                "status": "passed",
+                "model_relative_path": "tiny.gguf",
+                "model_id": model_id,
+            },
+        }
+        for value in (True, 0, -1, 4097, "2048"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "llama_invalid_output_budget"):
+                    manager.chat_completion(
+                        model_id,
+                        [{"role": "user", "content": "oi"}],
+                        max_tokens=value,
+                    )
+
     def test_chat_completion_queues_a_second_request_instead_of_rejecting_it(self):
         manager = self.manager
         manager._server_health = lambda: True

@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 import attachment_store
 import attachment_intelligence
+import attachment_stream_validation
 import attachment_document_processors
 import attachment_media_processors
 
@@ -251,11 +252,29 @@ def _prepare_deep_inspection_context(
             })
             continue
 
-        # JSON and CSV have additional whole-document structural validators. Until their
-        # streaming validators are implemented, do not index a large structured file
-        # while bypassing those existing safety/complexity contracts.
+        structural_validation = None
         if extension in {".json", ".csv"}:
-            raise AttachmentProcessingError("attachment_large_structured_file_requires_streaming_validator")
+            def report_validation_progress(bytes_read: int, total_bytes: int) -> None:
+                if on_progress:
+                    on_progress({
+                        "attachment_id": attachment_id,
+                        "filename": filename,
+                        "phase": "structured_validation",
+                        "indexed_bytes": bytes_read,
+                        "source_bytes": total_bytes,
+                        "progress": (100.0 * bytes_read / total_bytes) if total_bytes else 100.0,
+                    })
+
+            try:
+                structural_validation = attachment_stream_validation.validate_structured_attachment(
+                    store,
+                    attachment_id=attachment_id,
+                    conversation_id=conversation_id,
+                    extension=extension,
+                    on_progress=report_validation_progress if on_progress else None,
+                )
+            except attachment_stream_validation.StructuredStreamValidationError as exc:
+                raise AttachmentProcessingError(exc.code) from None
 
         def report_progress(event: dict[str, Any]) -> None:
             if on_progress:
@@ -285,12 +304,17 @@ def _prepare_deep_inspection_context(
             "attachment_id": attachment_id,
             "filename": filename,
             "sha256": manifest["sha256"],
-            "processor": "utf8-deep-inspection-lexical",
+            "processor": (
+                structural_validation["processor"]
+                if structural_validation is not None
+                else "utf8-deep-inspection-lexical"
+            ),
             "source_bytes": size_bytes,
             "coverage": "selected_segments",
             "index": index_info,
             "retrieval_method": result["retrieval_method"],
             "retrieval_fallback": result.get("retrieval_fallback"),
+            "structural_validation": structural_validation,
             "segments": result["segments"],
             "content": "",
         })
@@ -381,6 +405,7 @@ def _prepare_deep_inspection_context(
                 "retrieval_fallback": document.get("retrieval_fallback"),
                 "selected_segment_count": len(selected_for_doc),
                 "excluded_segment_count": max(0, int(document["index"]["chunk_count"]) - len(selected_for_doc)),
+                "structural_validation": document.get("structural_validation"),
                 "segments": [],
             })
             segment_blocks: list[str] = []
