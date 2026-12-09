@@ -4560,6 +4560,15 @@ function setupChat(){
         try{event=JSON.parse(line);}catch{throw new Error("O agente enviou um evento de geração inválido.");}
         if(event.type==="error"){
           const errors={
+            llama_model_not_ready:"O modelo GGUF selecionado não está mais validado como ativo no llama.cpp. Abra Modelos, atualize o estado e valide a inferência novamente.",
+            llama_model_not_validated:"O llama.cpp ainda não passou no smoke test para este GGUF. A conversa foi bloqueada.",
+            llama_runtime_unavailable:"O servidor llama.cpp local não está saudável ou o serviço gerenciado deixou de responder.",
+            llama_runtime_busy:"O llama.cpp está processando outra solicitação ou a fila local está cheia. Aguarde a solicitação ativa.",
+            llama_chat_request_failed:"O llama.cpp não entregou uma resposta. O primeiro token pode estar demorando por leitura sob demanda; confira RAM, page faults e I/O no Zyphon.",
+            llama_chat_stream_incomplete:"A conexão com o llama.cpp terminou antes da conclusão do fluxo.",
+            llama_chat_empty_response:"O llama.cpp encerrou a geração sem conteúdo.",
+            llama_chat_invalid_stream:"O llama.cpp retornou um fluxo de eventos inválido.",
+            llama_think_unsupported:"O modo Think ainda não é implementado no adaptador llama.cpp. Desative Think para usar este backend.",
             ollama_unavailable:"O Ollama parou de responder. Inicie o runtime e tente novamente.",
             ollama_model_not_available:"O modelo não está mais disponível no Ollama. Atualize a lista de modelos.",
             invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
