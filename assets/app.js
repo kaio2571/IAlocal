@@ -1080,6 +1080,20 @@ function renderLlamaRuntimeStatus(status){
   }
 }
 let llamaRuntimeStatusRequestSerial=0;
+let llamaRuntimeBackgroundPollTimer=null;
+function syncLlamaRuntimeBackgroundPolling(status){
+  const shouldPoll=!window.ialocalLlamaRuntimeBusy&&Boolean(
+    status?.build_active||(status?.service_active&&!status?.available)
+  );
+  if(shouldPoll&&!llamaRuntimeBackgroundPollTimer){
+    llamaRuntimeBackgroundPollTimer=window.setInterval(()=>{
+      if(document.visibilityState!=="hidden")void refreshLlamaRuntimeStatus();
+    },2500);
+  }else if(!shouldPoll&&llamaRuntimeBackgroundPollTimer){
+    window.clearInterval(llamaRuntimeBackgroundPollTimer);
+    llamaRuntimeBackgroundPollTimer=null;
+  }
+}
 async function refreshLlamaRuntimeStatus(){
   const requestSerial=++llamaRuntimeStatusRequestSerial;
   const button=$("llamaRuntimeRefreshButton");
@@ -1088,6 +1102,7 @@ async function refreshLlamaRuntimeStatus(){
     const status=await llamaRuntimeFetch();
     if(requestSerial!==llamaRuntimeStatusRequestSerial)return null;
     renderLlamaRuntimeStatus(status);
+    syncLlamaRuntimeBackgroundPolling(status);
     return status;
   }catch(error){
     if(requestSerial===llamaRuntimeStatusRequestSerial){
