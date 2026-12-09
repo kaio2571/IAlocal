@@ -257,16 +257,42 @@ def main() -> int:
                 has_touch=True,
                 reduced_motion="reduce",
             )
+            seeded_inventory = {
+  "agent": {
+    "name": "IAlocal Agent",
+    "version": "0.31.10",
+    "platform": {"distribution": "Arch Linux", "system": "Linux"}
+  },
+  "summary": {"managed_by_ialocal": 1, "origin_unverified": 0},
+  "models": [
+    {
+      "source": "model-file",
+      "name": "Qwen3-Coder-Next-00001-of-00004.gguf",
+      "relative_path": "Qwen3-Coder-Next-F16/Qwen3-Coder-Next-00001-of-00004.gguf",
+      "path": "/mnt/AILocal/AI/Models/Qwen3-Coder-Next-F16/Qwen3-Coder-Next-00001-of-00004.gguf",
+      "size_bytes": 45 * 1024 ** 3
+    },
+    {
+      "source": "model-file",
+      "name": "tiny.gguf",
+      "relative_path": "Other/tiny.gguf",
+      "path": "/mnt/AILocal/AI/Models/Other/tiny.gguf",
+      "size_bytes": 1024
+    }
+  ]
+}
+            inventory_json = json.dumps(
+                {
+                    "mode": "agent",
+                    "scanned_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                    "data": seeded_inventory,
+                },
+                ensure_ascii=False,
+            )
             context.add_init_script(
-                """(inventory) => {
-                  const payload = {
-                    mode: "agent",
-                    scanned_at: new Date().toISOString(),
-                    data: inventory
-                  };
-                  localStorage.setItem("ialocal.inventory.v1", JSON.stringify(payload));
-                }"""
-            , inventory)
+                "localStorage.setItem('ialocal.inventory.v1', "
+                + json.dumps(inventory_json) + ");"
+            )
             page = context.new_page()
             page.route("http://127.0.0.1:47653/**", agent_mock)
             page.on("pageerror", lambda error: page_errors.append(str(error)))
