@@ -21,8 +21,8 @@ for (const id of [
 ]) {
   assert.match(modelsHtml, new RegExp('id="' + id + '"'), "Modelos page must expose " + id);
 }
-assert.match(modelsHtml, /app\.js\?v=llama-cpp-runtime-0\.5\.0/);
-assert.match(chatHtml, /app\.js\?v=llama-cpp-runtime-0\.5\.0/);
+assert.match(modelsHtml, /llamaRuntime=adaptive-0\.5\.0/, "Models page must invalidate the shared runtime script/style cache");
+assert.match(chatHtml, /llamaRuntime=adaptive-0\.5\.0/, "Chat page must invalidate the shared runtime script/style cache");
 assert.match(modelsHtml, /<details id="llamaAdvancedDetails"/, "advanced details must use native disclosure");
 assert.match(modelsHtml, /<summary id="llamaAdvancedSummary">Mostrar detalhes<\/summary>/, "advanced details start collapsed with the prescribed label");
 assert.doesNotMatch(modelsHtml.match(/<details id="llamaAdvancedDetails"[\s\S]*?<\/details>/)?.[0]||"", /\sopen(?:\s|>)/, "advanced details must start collapsed");
