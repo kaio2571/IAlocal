@@ -910,6 +910,11 @@ function llamaRuntimeSetBusy(value){
     button.disabled=Boolean(value);
   });
   const manual=$("llamaManualProfileToggle");
+  if(manual)manual.disabled=Boolean(value);
+  const model=$("llamaModelSelect");
+  if(model)model.disabled=Boolean(value)||!model.value;
+  const refresh=$("llamaRuntimeRefreshButton");
+  if(refresh)refresh.disabled=Boolean(value);
   const fields=$("llamaManualProfileFields");
   if(fields)fields.disabled=!manual?.checked||Boolean(value);
 }
@@ -926,7 +931,7 @@ function llamaRuntimeState(text,kind=""){
 function llamaRuntimeWait(ms){
   return new Promise(resolve=>window.setTimeout(resolve,ms));
 }
-async function llamaRuntimeWaitForBuild(selected,onUpdate){
+async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
   const deadline=Date.now()+45*60*1000;
   let status=await llamaRuntimeFetch();
   while(Date.now()<deadline){
@@ -935,7 +940,7 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate){
     }
     const ready=Boolean(status.binary_ready);
     const patchReady=!selected.isQwen||status.qwen3next_patch_ready===true;
-    const backendReady=!selected.isQwen||!status.vulkan_ready||status.build_backend==="vulkan";
+    const backendReady=!requireVulkan||status.build_backend==="vulkan";
     if(!status.build_active&&ready&&patchReady&&backendReady)return status;
     if(!status.build_active&&!ready)throw new Error(status.reason||"llama_build_did_not_produce_binaries");
     onUpdate?.(status);
@@ -950,12 +955,13 @@ async function llamaRuntimeEnsureBuild(selected,status,onUpdate,manualOptions=nu
   const qwenNeedsVulkan=selected.isQwen&&status.vulkan_ready===true&&status.build_backend!=="vulkan";
   const manualNeedsVulkan=gpuWasRequested&&status.vulkan_ready===true&&status.build_backend!=="vulkan";
   const needsBuild=!status.binary_ready||qwenNeedsPatch||qwenNeedsVulkan||manualNeedsVulkan;
-  if(status.build_active)return llamaRuntimeWaitForBuild(selected,onUpdate);
+  const requireVulkan=(selected.isQwen&&status.vulkan_ready===true)||gpuWasRequested&&status.vulkan_ready===true;
+  if(status.build_active)return llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan);
   if(!needsBuild)return status;
   if(!status.can_build)throw new Error(status.reason||"llama_build_prerequisites_missing");
   onUpdate?.({...status,state:"building"});
   await llamaRuntimeFetch("/build",{method:"POST",body:{}});
-  return llamaRuntimeWaitForBuild(selected,onUpdate);
+  return llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan);
 }
 function llamaRuntimeRecommendationText(result){
   const plan=result.recommendation||{};
@@ -1028,7 +1034,11 @@ function renderLlamaRuntimeStatus(status){
   const primary=$("llamaRuntimeAutoLoadButton");
   const hasModel=Boolean(selected.path);
   const busy=Boolean(window.ialocalLlamaRuntimeBusy);
-  const manual=Boolean($("llamaManualProfileToggle")?.checked);
+  const select=$("llamaModelSelect");
+  if(select)select.disabled=busy||!hasModel;
+  const manualControl=$("llamaManualProfileToggle");
+  if(manualControl)manualControl.disabled=busy;
+  const manual=Boolean(manualControl?.checked);
   const fields=$("llamaManualProfileFields");
   if(fields)fields.disabled=!manual||busy;
   if(build)build.disabled=busy||!status.can_build;
@@ -1054,7 +1064,7 @@ async function refreshLlamaRuntimeStatus(){
     llamaRuntimeReport(llamaRuntimeErrorLabel(error.message)+" · Confirme a conexão do IAlocal Agent.");
     return null;
   }finally{
-    if(button)button.disabled=false;
+    if(button)button.disabled=Boolean(window.ialocalLlamaRuntimeBusy);
   }
 }
 async function llamaRuntimeWaitForModel(relativePath,onUpdate){
