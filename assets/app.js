@@ -1202,6 +1202,7 @@ async function runLlamaRuntimeAction(action){
     ...llamaRuntimeManualOptions()
   };
   let actionFeedback="";
+  let actionFailed=false;
   llamaRuntimeSetBusy(true);
   llamaRuntimeState("Executando "+action+"…");
   try{
@@ -1248,12 +1249,13 @@ async function runLlamaRuntimeAction(action){
   }catch(error){
     const reason=String(error?.message||"runtime_error");
     actionFeedback="Falha: "+llamaRuntimeErrorLabel(reason)+" ["+reason+"]";
-    llamaRuntimeState("Ação bloqueada/falhou","error");
+    actionFailed=true;
   }finally{
     llamaRuntimeSetBusy(false);
     const status=await refreshLlamaRuntimeStatus();
     if(report&&actionFeedback)report.textContent=[report.textContent,"Resultado da ação ("+action+"):",actionFeedback].filter(Boolean).join("\n\n");
     if(status)renderLlamaRuntimeStatus(status);
+    if(actionFailed)llamaRuntimeState("Ação bloqueada/falhou","error");
   }
 }
 function setupLlamaRuntimePanel(){
@@ -1271,25 +1273,28 @@ function setupLlamaRuntimePanel(){
   }
   const primary=$("llamaRuntimeAutoLoadButton");
   if(primary)primary.addEventListener("click",async()=>{
+    let failure="";
     llamaRuntimeSetBusy(true);
     llamaRuntimeState("Verificando capacidade e perfil de execução…");
     try{
       await runLlamaRuntimeWorkflow();
     }catch(error){
-      const reason=String(error?.message||"runtime_error");
-      llamaRuntimeState(
-        reason==="llama_adaptive_capacity_pressure"
-          ?"Perfil bloqueado · estimativa ainda indica pressão de recursos"
-          :reason==="llama_runtime_other_model_active"
-            ?"Outro modelo está ativo · descarregue-o antes de alternar"
-            :"Não foi possível preparar/carregar o modelo",
-        "error"
-      );
+      failure=String(error?.message||"runtime_error");
       const existing=$("llamaRuntimeDetails")?.textContent||"";
-      llamaRuntimeReport([existing,"Resultado da automação:",llamaRuntimeErrorLabel(reason)+" ["+reason+"]"].filter(Boolean).join("\n\n"));
+      llamaRuntimeReport([existing,"Resultado da automação:",llamaRuntimeErrorLabel(failure)+" ["+failure+"]"].filter(Boolean).join("\n\n"));
     }finally{
       llamaRuntimeSetBusy(false);
       await refreshLlamaRuntimeStatus();
+      if(failure){
+        llamaRuntimeState(
+          failure==="llama_adaptive_capacity_pressure"
+            ?"Perfil bloqueado · estimativa ainda indica pressão de recursos"
+            :failure==="llama_runtime_other_model_active"
+              ?"Outro modelo está ativo · descarregue-o antes de alternar"
+              :"Automação interrompida · consulte os detalhes",
+          "error"
+        );
+      }
     }
   });
   const modelSelect=$("llamaModelSelect");
