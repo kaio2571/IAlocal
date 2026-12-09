@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,8 +10,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import self_update
 
 
+INSTALLED_SHA = "a" * 40
+LATEST_SHA = "b" * 40
+AGENT_VERSION = "0.31.10"
+
+
+def package_manifest(version: str = AGENT_VERSION, modules: list[str] | None = None) -> dict:
+    return {
+        "schema_version": 1,
+        "agent_version": version,
+        "agent_python_modules": modules or ["self_update.py", "llama_cpp_runtime.py"],
+        "agent_support_files": ["configure-gpu-power-permissions.sh"],
+    }
+
+
 class SelfUpdateTests(unittest.TestCase):
-    def _write_marker(self, root: Path, commit: str, version: str = "0.30.0") -> None:
+    def _write_marker(self, root: Path, commit: str, version: str = AGENT_VERSION) -> None:
         agent_root = root / "Agents" / "ialocal-agent"
         state = agent_root / "state"
         app = agent_root / "app"
@@ -18,49 +33,107 @@ class SelfUpdateTests(unittest.TestCase):
         app.mkdir(parents=True, exist_ok=True)
         (state / "source_commit").write_text(commit + "\n", encoding="ascii")
         (app / "ialocal_agent.py").write_text(f'VERSION = "{version}"\n', encoding="utf-8")
+        (app / "environment-manifest.json").write_text(
+            json.dumps(package_manifest(version)), encoding="utf-8"
+        )
+
+    @staticmethod
+    def _compare_payload(*filenames: str) -> bytes:
+        return json.dumps({
+            "status": "ahead",
+            "files": [{"filename": name, "status": "modified"} for name in filenames],
+        }).encode("utf-8")
 
     def test_check_reports_update_when_no_commit_marker_exists(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
-            self_update, "latest_commit", return_value="a" * 40
-        ), mock.patch.object(self_update, "latest_agent_version", return_value="0.31.0"):
-            result = self_update.check_update(Path(temp), "0.30.0")
+            self_update, "latest_commit", return_value=LATEST_SHA
+        ), mock.patch.object(self_update, "latest_agent_manifest", return_value=package_manifest()):
+            result = self_update.check_update(Path(temp), AGENT_VERSION)
         self.assertTrue(result["update_available"])
         self.assertIsNone(result["installed_commit"])
-        self.assertEqual(result["latest_agent_version"], "0.31.0")
+        self.assertEqual(result["latest_agent_version"], AGENT_VERSION)
         self.assertIn("automatic_updates", result)
 
-    def test_check_reports_current_when_version_matches_even_if_repo_commit_changed(self):
+    def test_check_ignores_website_only_commits_when_agent_version_matches(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
-            self_update, "latest_commit", return_value="c" * 40
-        ), mock.patch.object(self_update, "latest_agent_version", return_value="0.30.0"):
-            self._write_marker(Path(temp), "b" * 40, "0.30.0")
-            result = self_update.check_update(Path(temp), "0.30.0")
+            self_update, "latest_commit", return_value=LATEST_SHA
+        ), mock.patch.object(
+            self_update, "latest_agent_manifest", return_value=package_manifest()
+        ), mock.patch.object(
+            self_update, "_request",
+            return_value=self._compare_payload("pages/models.html", "assets/app.js", "docs/README.md"),
+        ):
+            root = Path(temp)
+            self._write_marker(root, INSTALLED_SHA)
+            result = self_update.check_update(root, AGENT_VERSION)
         self.assertFalse(result["update_available"])
+        self.assertEqual(result["changed_agent_files"], [])
         self.assertNotEqual(result["installed_commit"], result["latest_commit"])
+
+    def test_check_detects_agent_code_change_even_when_version_matches(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+            self_update, "latest_commit", return_value=LATEST_SHA
+        ), mock.patch.object(
+            self_update, "latest_agent_manifest", return_value=package_manifest()
+        ), mock.patch.object(
+            self_update, "_request", return_value=self._compare_payload("agent/llama_cpp_runtime.py")
+        ):
+            root = Path(temp)
+            self._write_marker(root, INSTALLED_SHA)
+            result = self_update.check_update(root, AGENT_VERSION)
+        self.assertTrue(result["update_available"])
+        self.assertEqual(result["changed_agent_files"], ["agent/llama_cpp_runtime.py"])
+
+    def test_check_detects_new_manifest_module(self):
+        latest = package_manifest(modules=["self_update.py", "llama_cpp_runtime.py", "new_runtime.py"])
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+            self_update, "latest_commit", return_value=LATEST_SHA
+        ), mock.patch.object(
+            self_update, "latest_agent_manifest", return_value=latest
+        ), mock.patch.object(
+            self_update, "_request", return_value=self._compare_payload("agent/new_runtime.py")
+        ):
+            root = Path(temp)
+            self._write_marker(root, INSTALLED_SHA)
+            result = self_update.check_update(root, AGENT_VERSION)
+        self.assertTrue(result["update_available"])
+        self.assertEqual(result["changed_agent_files"], ["agent/new_runtime.py"])
 
     def test_check_reports_agent_patch_release_when_installed_version_is_older(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
-            self_update, "latest_commit", return_value="c" * 40
-        ), mock.patch.object(self_update, "latest_agent_version", return_value="0.31.5"):
-            self._write_marker(Path(temp), "b" * 40, "0.31.4")
-            result = self_update.check_update(Path(temp), "0.31.4")
-
+            self_update, "latest_commit", return_value=LATEST_SHA
+        ), mock.patch.object(
+            self_update, "latest_agent_manifest", return_value=package_manifest("0.31.11")
+        ):
+            root = Path(temp)
+            self._write_marker(root, INSTALLED_SHA, AGENT_VERSION)
+            result = self_update.check_update(root, AGENT_VERSION)
         self.assertTrue(result["update_available"])
-        self.assertEqual(result["installed_version"], "0.31.4")
-        self.assertEqual(result["latest_agent_version"], "0.31.5")
-        self.assertNotEqual(result["installed_commit"], result["latest_commit"])
+        self.assertEqual(result["installed_version"], AGENT_VERSION)
+        self.assertEqual(result["latest_agent_version"], "0.31.11")
 
-    def test_check_reports_agent_patch_release_for_0319(self):
+    def test_package_compare_fails_closed_when_github_omits_file_list(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
-            self_update, "latest_commit", return_value="d" * 40
-        ), mock.patch.object(self_update, "latest_agent_version", return_value="0.31.9"):
-            self._write_marker(Path(temp), "c" * 40, "0.31.8")
-            result = self_update.check_update(Path(temp), "0.31.8")
+            self_update, "_request", return_value=b'{"status":"ahead"}'
+        ):
+            root = Path(temp)
+            self._write_marker(root, INSTALLED_SHA)
+            with self.assertRaisesRegex(RuntimeError, "github_compare_files_missing"):
+                self_update.changed_agent_package_files(
+                    root, INSTALLED_SHA, LATEST_SHA, package_manifest()
+                )
 
-        self.assertTrue(result["update_available"])
-        self.assertEqual(result["installed_version"], "0.31.8")
-        self.assertEqual(result["latest_agent_version"], "0.31.9")
-        self.assertNotEqual(result["installed_commit"], result["latest_commit"])
+    def test_package_compare_fails_closed_at_github_file_limit(self):
+        payload = json.dumps({"files": [{"filename": "docs/file-" + str(i)} for i in range(300)]}).encode()
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+            self_update, "_request", return_value=payload
+        ):
+            root = Path(temp)
+            self._write_marker(root, INSTALLED_SHA)
+            with self.assertRaisesRegex(RuntimeError, "github_compare_file_limit_reached"):
+                self_update.changed_agent_package_files(
+                    root, INSTALLED_SHA, LATEST_SHA, package_manifest()
+                )
 
     def test_schedule_rejects_invalid_sha_before_network_or_process(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
@@ -72,62 +145,90 @@ class SelfUpdateTests(unittest.TestCase):
 
     def test_schedule_rejects_stale_sha(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
-            self_update, "latest_commit", return_value="c" * 40
+            self_update, "latest_commit", return_value=LATEST_SHA
         ):
             with self.assertRaisesRegex(RuntimeError, "github_main_moved"):
-                self_update.schedule_update(Path(temp), "d" * 40)
+                self_update.schedule_update(Path(temp), "c" * 40)
 
     def test_automatic_check_does_not_bootstrap_untracked_installation(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
             self_update, "latest_commit"
         ) as latest, mock.patch.object(
-            self_update, "latest_agent_version"
-        ) as latest_version, mock.patch.object(self_update, "schedule_update") as schedule:
+            self_update, "latest_agent_manifest"
+        ) as latest_manifest, mock.patch.object(self_update, "schedule_update") as schedule:
             result = self_update.automatic_check(Path(temp))
         self.assertEqual(result["status"], "bootstrap_required")
         latest.assert_not_called()
-        latest_version.assert_not_called()
+        latest_manifest.assert_not_called()
         schedule.assert_not_called()
 
-    def test_automatic_check_records_current_version_without_scheduling(self):
+    def test_automatic_check_does_not_reinstall_for_website_only_commit(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
-            self_update, "latest_agent_version", return_value="0.30.0"
+            self_update, "latest_agent_manifest", return_value=package_manifest()
+        ), mock.patch.object(
+            self_update, "latest_commit", return_value=LATEST_SHA
+        ), mock.patch.object(
+            self_update, "changed_agent_package_files", return_value=[]
         ), mock.patch.object(self_update, "schedule_update") as schedule:
-            self._write_marker(Path(temp), "a" * 40, "0.30.0")
-            result = self_update.automatic_check(Path(temp))
-            status = self_update.read_status(Path(temp))
+            root = Path(temp)
+            self._write_marker(root, INSTALLED_SHA)
+            result = self_update.automatic_check(root)
+            stored = self_update.read_status(root)
         self.assertEqual(result["status"], "up_to_date")
-        self.assertEqual(status["commit"], "a" * 40)
-        self.assertEqual(status["latest_agent_version"], "0.30.0")
+        self.assertEqual(result["commit"], INSTALLED_SHA)
+        self.assertEqual(result["latest_commit"], LATEST_SHA)
+        self.assertEqual(stored["commit"], INSTALLED_SHA)
+        self.assertEqual(stored["latest_commit"], LATEST_SHA)
         schedule.assert_not_called()
+
+    def test_automatic_check_schedules_agent_code_change_without_version_bump(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+            self_update, "latest_agent_manifest", return_value=package_manifest()
+        ), mock.patch.object(
+            self_update, "latest_commit", return_value=LATEST_SHA
+        ), mock.patch.object(
+            self_update, "changed_agent_package_files",
+            return_value=["agent/llama_cpp_runtime.py"],
+        ), mock.patch.object(
+            self_update, "schedule_update", return_value={
+                "status": "scheduled", "commit": LATEST_SHA, "unit": "ialocal-self-update-bbbbbbbb"
+            }
+        ) as schedule:
+            root = Path(temp)
+            self._write_marker(root, INSTALLED_SHA)
+            result = self_update.automatic_check(root)
+        self.assertEqual(result["status"], "scheduled")
+        self.assertTrue(result["automatic"])
+        self.assertEqual(result["changed_agent_files"], ["agent/llama_cpp_runtime.py"])
+        schedule.assert_called_once_with(root, LATEST_SHA)
 
     def test_automatic_check_schedules_new_agent_version(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
-            self_update, "latest_agent_version", return_value="0.31.0"
+            self_update, "latest_agent_manifest", return_value=package_manifest("0.31.11")
         ), mock.patch.object(
-            self_update, "latest_commit", return_value="b" * 40
+            self_update, "latest_commit", return_value=LATEST_SHA
         ), mock.patch.object(
             self_update, "schedule_update", return_value={
-                "status": "scheduled", "commit": "b" * 40, "unit": "ialocal-self-update-bbbbbbbb"
+                "status": "scheduled", "commit": LATEST_SHA, "unit": "ialocal-self-update-bbbbbbbb"
             }
         ) as schedule:
-            self._write_marker(Path(temp), "a" * 40, "0.30.0")
-            result = self_update.automatic_check(Path(temp))
+            root = Path(temp)
+            self._write_marker(root, INSTALLED_SHA)
+            result = self_update.automatic_check(root)
         self.assertEqual(result["status"], "scheduled")
-        self.assertTrue(result["automatic"])
-        self.assertEqual(result["version"], "0.31.0")
-        schedule.assert_called_once_with(Path(temp), "b" * 40)
+        self.assertEqual(result["version"], "0.31.11")
+        schedule.assert_called_once_with(root, LATEST_SHA)
 
     def test_automatic_check_does_not_duplicate_recent_scheduled_update(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(
-            self_update, "latest_agent_version", return_value="0.31.0"
+            self_update, "latest_agent_manifest", return_value=package_manifest("0.31.11")
         ), mock.patch.object(
-            self_update, "latest_commit", return_value="b" * 40
+            self_update, "latest_commit", return_value=LATEST_SHA
         ), mock.patch.object(self_update, "schedule_update") as schedule:
             root = Path(temp)
-            self._write_marker(root, "a" * 40, "0.30.0")
+            self._write_marker(root, INSTALLED_SHA)
             self_update._write_status(
-                root, "scheduled", commit="b" * 40,
+                root, "scheduled", commit=LATEST_SHA,
                 updated_at=dt.datetime.now(dt.timezone.utc).isoformat(),
             )
             result = self_update.automatic_check(root)

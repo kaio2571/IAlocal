@@ -2520,6 +2520,10 @@ body[data-page="agents"] .agents-page-head{align-items:center;gap:28px;margin-bo
 .llama-runtime-manual-toggle input{width:17px;height:17px;accent-color:var(--text)}
 .llama-runtime-grid:disabled{opacity:.62}
 .llama-runtime-grid:disabled .llama-runtime-field{cursor:not-allowed}
+.llama-runtime-build-output-panel{margin:14px 0 4px;padding:12px;border:1px solid var(--line,#333);border-radius:8px;background:var(--surface-2,#101010);min-width:0}
+.llama-runtime-build-output-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:.82rem}
+.llama-runtime-build-output-heading span{color:var(--muted,#999);font-size:.75rem}
+.llama-runtime-build-output{max-height:300px;min-height:96px;overflow:auto;margin:0;padding:10px;border-radius:6px;background:#080808;color:#ddd;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .llama-runtime-details{max-height:260px;overflow:auto;margin:10px 0 0;padding:10px 12px;border:1px solid var(--line-soft);border-radius:5px;background:#090909;color:var(--muted);font:.68rem/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:760px){.llama-runtime-primary-grid{grid-template-columns:1fr}.llama-runtime-profile{min-height:unset}.llama-runtime-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:440px){.llama-runtime-grid{grid-template-columns:1fr}.llama-runtime-primary-actions{display:grid;grid-template-columns:1fr}.llama-runtime-primary-actions button{width:100%}.llama-runtime-actions button{flex:1 1 calc(50% - 8px)}}

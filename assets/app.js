@@ -846,6 +846,11 @@ function llamaRuntimeErrorLabel(code){
     llama_moe_cache_requires_gpu_layers:"O cache MoE exige pelo menos uma camada na GPU",
     llama_moe_cache_model_unsupported:"O cache experimental desta etapa só aceita Qwen3-Coder-Next/Qwen3Next com 512 especialistas",
     llama_build_failed:"A compilação do llama.cpp falhou",
+    llama_expected_binary_missing:"A compilação terminou sem produzir llama-cli e llama-server executáveis",
+    llama_binary_version_probe_failed:"Os binários foram gerados, mas falharam na verificação --version",
+    llama_pinned_commit_verification_failed:"A fonte do llama.cpp não corresponde ao commit fixado",
+    llama_source_tree_dirty:"A árvore local do llama.cpp contém alterações inesperadas",
+    llama_moe_cache_source_missing:"O código-fonte do cache MoE não foi encontrado",
     llama_vulkan_build_not_selected:"O build terminou sem Vulkan, embora o pré-requisito estivesse disponível; revise o diagnóstico antes de continuar",
     llama_build_did_not_produce_binaries:"A compilação terminou sem produzir os binários esperados",
     llama_build_poll_timeout:"A compilação continua em andamento; atualize o estado para retomar o acompanhamento",
@@ -860,6 +865,7 @@ function llamaRuntimeErrorLabel(code){
   };
   const value=String(code||"runtime_error");
   if(value.startsWith("llama_smoke_test_http_"))return "Servidor de inferência respondeu HTTP "+value.slice("llama_smoke_test_http_".length);
+  if(value.startsWith("llama_build_step_failed:"))return "Uma etapa da compilação falhou: "+value.slice("llama_build_step_failed:".length).replaceAll("_"," ");
   return labels[value]||value.replaceAll("_"," ");
 }
 function populateLlamaRuntimeModels(models){
@@ -936,6 +942,7 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
   const deadline=Date.now()+45*60*1000;
   let status=await llamaRuntimeFetch();
   while(Date.now()<deadline){
+    onUpdate?.(status);
     if(status.build_status==="failed"||status.build_error){
       throw new Error(status.build_error||"llama_build_failed");
     }
@@ -946,8 +953,7 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
     if(!status.build_active&&ready&&!patchReady)throw new Error("llama_qwen3next_patch_rebuild_required");
     if(!status.build_active&&ready&&patchReady&&!backendReady)throw new Error("llama_vulkan_build_not_selected");
     if(!status.build_active&&!ready)throw new Error(status.reason||"llama_build_did_not_produce_binaries");
-    onUpdate?.(status);
-    await llamaRuntimeWait(5000);
+    await llamaRuntimeWait(1800);
     status=await llamaRuntimeFetch();
   }
   throw new Error("llama_build_poll_timeout");
@@ -998,7 +1004,28 @@ function llamaRuntimeRenderRecommendation(result){
   }
   llamaRuntimeReport(llamaRuntimeRecommendationText(result));
 }
+function renderLlamaRuntimeBuildOutput(status){
+  const panel=$("llamaRuntimeBuildOutputPanel");
+  const output=$("llamaRuntimeBuildOutput");
+  if(!panel||!output)return;
+  const value=String(status.build_log_tail||"");
+  const active=Boolean(status.build_active);
+  panel.hidden=!value.trim()&&!active;
+  const statusNode=$("llamaRuntimeBuildOutputStatus");
+  if(statusNode){
+    statusNode.textContent=active
+      ?"Atualização automática · a cada 1,8 s"
+      :status.build_status==="failed"?"Build encerrado com erro"
+        :status.binary_ready?"Última compilação concluída":"Sem compilação ativa";
+  }
+  if(output.textContent!==value){
+    const nearBottom=output.scrollHeight-output.clientHeight-output.scrollTop<72;
+    output.textContent=value||"Aguardando a primeira saída do compilador…";
+    if(nearBottom)output.scrollTop=output.scrollHeight;
+  }
+}
 function renderLlamaRuntimeStatus(status){
+  renderLlamaRuntimeBuildOutput(status);
   const stateNode=$("llamaRuntimeState"),details=$("llamaRuntimeDetails");
   if(!stateNode||!details)return;
   const states={not_built:"Não compilado",built:"Compilado · parado",stopped:"Compilado · parado",
@@ -1023,6 +1050,7 @@ function renderLlamaRuntimeStatus(status){
     "Vulkan físico: "+((status.vulkan_devices||[]).join(", ")||"não confirmado"),
     "Vulkan pronto: "+(status.vulkan_ready?"sim":"não"),
     "Dependências ausentes/opcionais: "+(failed.map(item=>item.name).join(", ")||"nenhuma"),
+    "Estado da compilação: "+String(status.build_status||"desconhecido")+(status.build_active?" · ativo":""),
     "Último teste de inferência: "+String(lastSmoke.status||"não executado"),
     (activeManaged?"Modelo ativo: ":"Último modelo configurado: ")+String(status.last_model||"nenhum"),
     "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
@@ -1032,7 +1060,6 @@ function renderLlamaRuntimeStatus(status){
   if(status.build_patch_version)lines.push("Patch local do loader: "+String(status.build_patch_version)+" · "+String(status.build_patch_sha256||"SHA-256 ausente"));
   if(status.build_error)lines.push("Falha registrada: "+llamaRuntimeErrorLabel(status.build_error));
   if(status.build_diagnostic)lines.push("Diagnóstico original do systemd: "+String(status.build_diagnostic).slice(0,1200));
-  if(status.build_log_tail)lines.push("\nTrecho recente do log:\n"+String(status.build_log_tail).slice(-5000));
   if(selected.isQwen&&status.qwen3next_patch_ready!==true)lines.push("Qwen3-Next: o loader com patch de especialistas sob demanda será preparado antes do carregamento");
   details.textContent=lines.join("\n");
   const build=$("llamaRuntimeBuildButton"),stop=$("llamaRuntimeStopButton");
@@ -1059,6 +1086,20 @@ function renderLlamaRuntimeStatus(status){
   }
 }
 let llamaRuntimeStatusRequestSerial=0;
+let llamaRuntimeBackgroundPollTimer=null;
+function syncLlamaRuntimeBackgroundPolling(status){
+  const shouldPoll=!window.ialocalLlamaRuntimeBusy&&Boolean(
+    status?.build_active||(status?.service_active&&!status?.available)
+  );
+  if(shouldPoll&&!llamaRuntimeBackgroundPollTimer){
+    llamaRuntimeBackgroundPollTimer=window.setInterval(()=>{
+      if(document.visibilityState!=="hidden")void refreshLlamaRuntimeStatus();
+    },2500);
+  }else if(!shouldPoll&&llamaRuntimeBackgroundPollTimer){
+    window.clearInterval(llamaRuntimeBackgroundPollTimer);
+    llamaRuntimeBackgroundPollTimer=null;
+  }
+}
 async function refreshLlamaRuntimeStatus(){
   const requestSerial=++llamaRuntimeStatusRequestSerial;
   const button=$("llamaRuntimeRefreshButton");
@@ -1067,6 +1108,7 @@ async function refreshLlamaRuntimeStatus(){
     const status=await llamaRuntimeFetch();
     if(requestSerial!==llamaRuntimeStatusRequestSerial)return null;
     renderLlamaRuntimeStatus(status);
+    syncLlamaRuntimeBackgroundPolling(status);
     return status;
   }catch(error){
     if(requestSerial===llamaRuntimeStatusRequestSerial){
@@ -1133,6 +1175,7 @@ async function runLlamaRuntimeWorkflow(){
   }
 
   const updateBuild=status=>{
+    renderLlamaRuntimeStatus(status);
     const label=status.build_active?"Preparando llama.cpp · compilação em andamento":"Verificando binários e patch do loader";
     llamaRuntimeState(label);
   };
@@ -1223,6 +1266,7 @@ async function runLlamaRuntimeAction(action){
       if(current.server_healthy||current.service_active)throw new Error("llama_runtime_active");
       await llamaRuntimeFetch("/build",{method:"POST",body:{}});
       const built=await llamaRuntimeWaitForBuild(selected,current=>{
+        renderLlamaRuntimeStatus(current);
         llamaRuntimeState(current.build_active?"Preparando llama.cpp · compilação em andamento":"Validando binários e patch");
       });
       actionFeedback="Build preparado: "+String(built.build_backend||"backend não identificado").toUpperCase()+
@@ -1286,6 +1330,7 @@ function setupLlamaRuntimePanel(){
   const primary=$("llamaRuntimeAutoLoadButton");
   if(primary)primary.addEventListener("click",async()=>{
     let failure="";
+    let failureContext="";
     let completedReport="";
     llamaRuntimeSetBusy(true);
     llamaRuntimeState("Verificando capacidade e perfil de execução…");
@@ -1294,23 +1339,35 @@ function setupLlamaRuntimePanel(){
       completedReport=$("llamaRuntimeDetails")?.textContent||"";
     }catch(error){
       failure=String(error?.message||"runtime_error");
-      const existing=$("llamaRuntimeDetails")?.textContent||"";
-      llamaRuntimeReport([existing,"Resultado da automação:",llamaRuntimeErrorLabel(failure)+" ["+failure+"]"].filter(Boolean).join("\n\n"));
+      failureContext=$("llamaRuntimeDetails")?.textContent||"";
     }finally{
       const finalStatus=await refreshLlamaRuntimeStatus();
       llamaRuntimeSetBusy(false);
-      if(finalStatus)renderLlamaRuntimeStatus(finalStatus);
+      if(finalStatus){
+        renderLlamaRuntimeStatus(finalStatus);
+        syncLlamaRuntimeBackgroundPolling(finalStatus);
+      }
       if(!failure&&completedReport){
         const current=$("llamaRuntimeDetails")?.textContent||"";
         llamaRuntimeReport([current,"Resumo da automação validada:",completedReport].filter(Boolean).join("\n\n"));
       }
       if(failure){
+        const current=$("llamaRuntimeDetails")?.textContent||"";
+        const diagnostics=[
+          current,
+          "Resultado da automação:",
+          llamaRuntimeErrorLabel(failure)+" ["+failure+"]",
+          finalStatus?.build_error?"Erro registrado pelo Agent: "+finalStatus.build_error:"",
+          finalStatus?.build_diagnostic?"Diagnóstico do systemd: "+finalStatus.build_diagnostic:"",
+          failureContext?"Contexto imediatamente anterior à falha:\n"+failureContext.slice(-5000):""
+        ].filter(Boolean);
+        llamaRuntimeReport(diagnostics.join("\n\n"));
         llamaRuntimeState(
           failure==="llama_adaptive_capacity_pressure"
             ?"Perfil bloqueado · estimativa ainda indica pressão de recursos"
             :failure==="llama_runtime_other_model_active"
               ?"Outro modelo está ativo · descarregue-o antes de alternar"
-              :"Automação interrompida · consulte os detalhes",
+              :"Automação interrompida · causa preservada nos detalhes",
           "error"
         );
       }
