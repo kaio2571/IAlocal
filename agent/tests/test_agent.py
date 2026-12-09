@@ -1905,7 +1905,7 @@ class HttpSecurityTests(unittest.TestCase):
                 "name": model_id,
                 "ready": True,
                 "backend": "llama.cpp",
-                "context_size": 4096,
+                "context_size": 8192,
             }]
             payload = {
                 "model": model_id,
@@ -1946,7 +1946,7 @@ class HttpSecurityTests(unittest.TestCase):
             ]
             self.assertEqual(len(context_events), 1)
             context = context_events[0]["context"]
-            self.assertEqual(context["context_window_tokens"], 4096)
+            self.assertEqual(context["context_window_tokens"], 8192)
             self.assertEqual(context["coverage"], "partial")
             self.assertEqual(context["model_context_coverage"], "selected_segments")
             sources = {item["filename"]: item for item in context["sources"]}
