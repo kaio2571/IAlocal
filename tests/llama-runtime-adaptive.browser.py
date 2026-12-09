@@ -66,6 +66,7 @@ def main() -> int:
     calls: list[dict[str, Any]] = []
     page_errors: list[str] = []
     console_errors: list[str] = []
+    http_errors: list[str] = []
 
     inventory = {
         "agent": {
@@ -299,8 +300,15 @@ def main() -> int:
             page.on("pageerror", lambda error: page_errors.append(str(error)))
             page.on(
                 "console",
-                lambda message: console_errors.append(message.text)
-                if message.type == "error" else None,
+                lambda message: console_errors.append(
+                    f"{message.text} @ {(message.location or {}).get('url', 'unknown')}"
+                ) if message.type == "error" else None,
+            )
+            page.on(
+                "response",
+                lambda response: http_errors.append(
+                    f"{response.status} {response.url}"
+                ) if response.status >= 400 else None,
             )
 
             response = page.goto(f"{origin}/pages/models.html", wait_until="domcontentloaded", timeout=30000)
@@ -435,7 +443,9 @@ def main() -> int:
             page.get_by_text("Compilado · parado", exact=True).wait_for(timeout=10000)
             assert [item["action"] for item in calls][-1] == "stop"
             assert not page_errors, f"Unhandled browser errors: {page_errors}"
-            assert not console_errors, f"Browser console errors: {console_errors}"
+            assert not console_errors, (
+                f"Browser console errors: {console_errors}; HTTP error responses: {http_errors}"
+            )
 
             (artifacts / "llama-runtime-browser-v2.json").write_text(
                 json.dumps(
