@@ -37,8 +37,7 @@ def systemd_property(name: str) -> str:
     return result.stdout.strip()
 
 
-def read_process_stat(pid: int) -> dict[str, Any]:
-    raw = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+def read_process_stat_from_text(raw: str) -> dict[str, Any]:
     close = raw.rfind(")")
     if close < 0:
         raise RuntimeError("invalid_proc_stat")
@@ -51,6 +50,11 @@ def read_process_stat(pid: int) -> dict[str, Any]:
         "majflt": int(fields[9]),
         "cpu_ticks": int(fields[11]) + int(fields[12]),
     }
+
+
+def read_process_stat(pid: int) -> dict[str, Any]:
+    raw = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+    return read_process_stat_from_text(raw)
 
 
 def read_key_values(path: Path) -> dict[str, int]:
@@ -95,11 +99,20 @@ def read_process_io(pid: int) -> dict[str, int]:
     return read_key_values(Path(f"/proc/{pid}/io"))
 
 
+def read_scalar(path: Path) -> int | None:
+    try:
+        value = path.read_text(encoding="ascii").strip()
+        return int(value) if value.isdigit() else None
+    except OSError:
+        return None
+
+
 def read_cgroup(control_group: str) -> tuple[dict[str, int], dict[str, int]]:
     if not control_group.startswith("/") or ".." in Path(control_group).parts:
         raise RuntimeError("unsafe_cgroup_path")
     root = Path("/sys/fs/cgroup") / control_group.lstrip("/")
-    memory = read_key_values(root / "memory.current")
+    current = read_scalar(root / "memory.current")
+    memory = {"memory_current": current} if current is not None else {}
     for name in ("memory.high", "memory.max", "memory.swap.current", "memory.swap.max"):
         try:
             value = (root / name).read_text(encoding="ascii").strip()
@@ -165,6 +178,22 @@ def content_piece(event: dict[str, Any]) -> str:
             for part in piece if isinstance(part, dict)
         )
     return piece if isinstance(piece, str) else ""
+
+
+def extract_profile(cmdline: str) -> dict[str, str | bool]:
+    tokens = cmdline.split()
+    flags = {
+        "--ctx-size", "--n-gpu-layers", "--moe-cache-mib",
+        "--moe-cache-cpu-share", "--batch-size", "--ubatch-size",
+        "--load-mode", "--lazy-mode",
+    }
+    values: dict[str, str | bool] = {}
+    for index, token in enumerate(tokens):
+        if token == "--cpu-moe":
+            values["cpu_moe"] = True
+        elif token in flags and index + 1 < len(tokens):
+            values[token.lstrip("-").replace("-", "_")] = tokens[index + 1]
+    return values
 
 
 def run_probe(max_tokens: int, timeout: int) -> dict[str, Any]:
@@ -272,15 +301,7 @@ def run_probe(max_tokens: int, timeout: int) -> dict[str, Any]:
         "model": "Qwen3-Coder-Next F16",
         "pid": pid,
         "invocation_id": invocation_id,
-        "profile": {
-            "ctx_size": 2048 if "--ctx-size 2048" in cmdline else None,
-            "cmdline_flags": [
-                arg for arg in cmdline.split()
-                if arg in ("--cpu-moe", "--lazy-mode", "--load-mode", "--n-gpu-layers",
-                           "--moe-cache-mib", "--moe-cache-cpu-share", "--batch-size",
-                           "--ubatch-size", "--ctx-size")
-            ],
-        },
+        "profile": extract_profile(cmdline),
         "probe": {
             "max_tokens": max_tokens,
             "prompt_label": "fixed_short_probe",
@@ -337,6 +358,11 @@ def main() -> int:
         parser.error("--timeout precisa estar entre 30 e 1800 segundos")
 
     try:
+        print(
+            f"Executando uma única requisição local limitada a {args.max_tokens} tokens; "
+            "nenhum restart/rebuild será realizado.",
+            flush=True,
+        )
         report = run_probe(args.max_tokens, args.timeout)
         downloads = Path.home() / "Downloads"
         downloads.mkdir(mode=0o700, parents=True, exist_ok=True)
