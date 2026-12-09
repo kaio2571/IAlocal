@@ -329,10 +329,16 @@ def main() -> int:
             assert manual_toggle.is_visible()
             assert page.locator("#llamaManualProfileFields").evaluate("(node) => node.disabled")
             manual_toggle.check()
-            assert not page.locator("#llamaManualProfileFields").evaluate("(node) => node.disabled")
+            page.wait_for_function(
+                "() => document.querySelector('#llamaManualProfileFields')?.disabled === false",
+                timeout=5000,
+            )
             assert page.get_by_role("button", name="Carregar com parâmetros manuais").is_visible()
             manual_toggle.uncheck()
-            assert page.locator("#llamaManualProfileFields").evaluate("(node) => node.disabled")
+            page.wait_for_function(
+                "() => document.querySelector('#llamaManualProfileFields')?.disabled === true",
+                timeout=5000,
+            )
             summary.tap()
             assert not details.evaluate("(node) => node.open")
 
