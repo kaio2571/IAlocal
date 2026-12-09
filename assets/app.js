@@ -1290,8 +1290,9 @@ function setupLlamaRuntimePanel(){
       const existing=$("llamaRuntimeDetails")?.textContent||"";
       llamaRuntimeReport([existing,"Resultado da automação:",llamaRuntimeErrorLabel(failure)+" ["+failure+"]"].filter(Boolean).join("\n\n"));
     }finally{
+      const finalStatus=await refreshLlamaRuntimeStatus();
       llamaRuntimeSetBusy(false);
-      await refreshLlamaRuntimeStatus();
+      if(finalStatus)renderLlamaRuntimeStatus(finalStatus);
       if(!failure&&completedReport){
         const current=$("llamaRuntimeDetails")?.textContent||"";
         llamaRuntimeReport([current,"Resumo da automação validada:",completedReport].filter(Boolean).join("\n\n"));
