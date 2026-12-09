@@ -885,7 +885,8 @@ function populateLlamaRuntimeModels(models){
     select.appendChild(option);
   });
   select.disabled=false;
-  select.value=candidates.some(item=>item.path===previous)?previous:candidates[0].path;
+  const preferred=candidates.find(item=>/qwen3[-_ ]?coder[-_ ]?next/i.test(String(item.name||"")));
+  select.value=candidates.some(item=>item.path===previous)?previous:(preferred||candidates[0]).path;
 }
 function llamaRuntimeSelectedModel(){
   const select=$("llamaModelSelect");
@@ -1311,6 +1312,10 @@ function setupLlamaRuntimePanel(){
     if(fields)fields.disabled=!manual.checked||Boolean(window.ialocalLlamaRuntimeBusy);
     const primary=$("llamaRuntimeAutoLoadButton");
     if(primary)primary.textContent=manual.checked?"Carregar com parâmetros manuais":"Preparar e carregar modelo";
+    const summary=$("llamaRuntimeProfileSummary");
+    if(summary)summary.textContent=manual.checked
+      ?"Modo manual: contexto, GPU layers e cache MoE serão usados exatamente como configurados, após pré-flight."
+      :"Perfil automático: contexto inicial de 2.048 tokens; CPU demand-paged como baseline. Vulkan e cache MoE só serão usados após pré-flight aprovado.";
   });
   refreshLlamaRuntimeStatus();
 }
