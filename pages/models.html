@@ -39,6 +39,10 @@
     <button id="llamaRuntimeStopButton" class="uninstall-button" type="button" data-llama-runtime-action>Descarregar modelo</button>
   </div>
   <div id="llamaRuntimeState" class="llama-runtime-state" role="status" aria-live="polite">Consultando estado do runtime…</div>
+  <section id="llamaRuntimeBuildOutputPanel" class="llama-runtime-build-output-panel" aria-label="Saída da compilação llama.cpp" hidden>
+    <div class="llama-runtime-build-output-heading"><strong>Saída da compilação</strong><span id="llamaRuntimeBuildOutputStatus">Aguardando</span></div>
+    <pre id="llamaRuntimeBuildOutput" class="llama-runtime-build-output" role="log" aria-live="off">A saída do compilador aparecerá aqui.</pre>
+  </section>
   <details id="llamaAdvancedDetails" class="llama-runtime-advanced">
     <summary id="llamaAdvancedSummary">Mostrar detalhes</summary>
     <div class="llama-runtime-advanced-content">
