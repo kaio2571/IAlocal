@@ -4736,7 +4736,7 @@ def serve() -> None:
     server = ThreadingHTTPServer((HOST, PORT), AgentHandler)
     server.daemon_threads = True
     print(f"IAlocal Agent {VERSION} listening on http://{HOST}:{PORT}", flush=True)
-    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/chat/files, /v1/setup/status, /v1/images/runtime, /v1/images/runtime/start, /v1/images/runtime/stop, /v1/images/runtime/restart, /v1/models/gguf/runtime, /v1/models/gguf/runtime/build, /v1/models/gguf/runtime/preflight, /v1/models/gguf/runtime/start, /v1/models/gguf/runtime/stop, /v1/models/gguf/runtime/smoke-test, /v1/update/check, /v1/update/apply, /v1/runtime, /v1/models/uninstall", flush=True)
+    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/chat/files, /v1/setup/status, /v1/images/runtime, /v1/images/runtime/start, /v1/images/runtime/stop, /v1/images/runtime/restart, /v1/models/gguf/runtime, /v1/models/gguf/runtime/build, /v1/models/gguf/runtime/preflight, /v1/models/gguf/runtime/recommend, /v1/models/gguf/runtime/start, /v1/models/gguf/runtime/stop, /v1/models/gguf/runtime/smoke-test, /v1/update/check, /v1/update/apply, /v1/runtime, /v1/models/uninstall", flush=True)
     server.serve_forever(poll_interval=0.5)
 
 
