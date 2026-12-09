@@ -137,9 +137,9 @@ def _large_fixtures() -> tuple[bytes, bytes, str, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Validate >1 MiB JSON/CSV through the local IAlocal Agent and Ollama")
+    parser = argparse.ArgumentParser(description="Validate >1 MiB JSON/CSV through the local IAlocal Agent and a local inference backend")
     parser.add_argument("--url", default=DEFAULT_URL, help="loopback Agent URL")
-    parser.add_argument("--model", default="", help="ready Ollama model; defaults to qwen3:4b when available")
+    parser.add_argument("--model", default="", help="ready Ollama model or smoke-tested llama.cpp:<model-id>; defaults to a ready Ollama model")
     args = parser.parse_args()
 
     try:
