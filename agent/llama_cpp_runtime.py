@@ -562,6 +562,7 @@ class LlamaCppRuntimeManager:
             "build_patch_sha256": state.get("build_patch_sha256", ""),
             "qwen3next_patch_ready": state.get("build_patch_version") == QWEN3NEXT_PATCH_VERSION,
             "vulkan_devices": prerequisites["vulkan_devices"],
+            "vulkan_ready": bool(prerequisites.get("vulkan_ready")),
             "memory": self._memory_snapshot(),
             "can_build": prerequisites["ready"] and systemd and not build_active and not service_active and not server_healthy and not build_unit_conflict,
             "can_start": binaries_ready and systemd and not build_active and not service_active and not server_healthy and not unit_conflict,
@@ -1480,6 +1481,115 @@ class LlamaCppRuntimeManager:
             "build_backend": prerequisites["backend"],
             "prerequisites": prerequisites,
         }
+
+    def recommend_profile(
+        self, first_shard_path: str | Path, roots: list[Path], *,
+        context_size: int = 2048,
+    ) -> dict[str, Any]:
+        """Choose a conservative local profile from current capacity evidence.
+
+        Qwen3-Next may use the documented 4-layer/256-MiB MoE cache experiment
+        only when the CPU demand-paged baseline passes and Vulkan/VRAM are
+        measurable. Otherwise it retains the CPU demand-paged baseline.
+        """
+        if (isinstance(context_size, bool) or not isinstance(context_size, int)
+                or not 512 <= context_size <= 8192):
+            raise ValueError("llama_invalid_context_size")
+
+        context_candidates = [value for value in (context_size, 1024, 512) if value <= context_size]
+        context_candidates = list(dict.fromkeys(context_candidates))
+        baseline: dict[str, Any] | None = None
+        last_error: RuntimeError | ValueError | None = None
+        for candidate_context in context_candidates:
+            try:
+                candidate = self.preflight(
+                    first_shard_path, roots,
+                    context_size=candidate_context,
+                    gpu_layers=0,
+                    moe_cache_mib=0,
+                    moe_cache_cpu_share=0.0,
+                )
+                baseline = candidate
+                if (candidate.get("capacity") or {}).get("status") == "pass":
+                    break
+            except (RuntimeError, ValueError) as exc:
+                last_error = exc
+                continue
+
+        if baseline is None:
+            if last_error is not None:
+                raise last_error
+            raise RuntimeError("llama_memory_capacity_unavailable")
+
+        capacity = baseline.get("capacity") if isinstance(baseline.get("capacity"), dict) else {}
+        prerequisites = baseline.get("prerequisites") if isinstance(baseline.get("prerequisites"), dict) else {}
+        selected = baseline
+        profile_id = (
+            "qwen3next-cpu-demand-paged"
+            if capacity.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged"
+            else "generic-cpu-resident"
+        )
+        reason = (
+            "Perfil CPU demand-paged escolhido como baseline conservador."
+            if profile_id == "qwen3next-cpu-demand-paged"
+            else "Perfil CPU escolhido como baseline conservador para este GGUF."
+        )
+        optimization = "none"
+
+        if (
+            capacity.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged"
+            and capacity.get("status") == "pass"
+            and prerequisites.get("vulkan_ready") is True
+            and int(capacity.get("vram_available_bytes") or 0) > 0
+        ):
+            try:
+                gpu_candidate = self.preflight(
+                    first_shard_path, roots,
+                    context_size=int(capacity.get("context_size") or context_size),
+                    gpu_layers=4,
+                    moe_cache_mib=256,
+                    moe_cache_cpu_share=0.0,
+                )
+                gpu_capacity = gpu_candidate.get("capacity") if isinstance(gpu_candidate.get("capacity"), dict) else {}
+                if (
+                    gpu_capacity.get("status") == "pass"
+                    and int(gpu_capacity.get("gpu_memory_required_estimate_bytes") or 0)
+                    <= int(gpu_capacity.get("vram_available_bytes") or 0)
+                ):
+                    selected = gpu_candidate
+                    profile_id = "qwen3next-vulkan-moe-cache"
+                    optimization = "experimental-capacity-approved"
+                    reason = (
+                        "O pré-flight aprovou Vulkan com 4 camadas GPU e cache MoE de 256 MiB. "
+                        "CPU share 0,0 mantém os misses no caminho de upload/cache GPU; "
+                        "o resultado ainda precisa de medição física de desempenho."
+                    )
+                else:
+                    reason = (
+                        "O pré-flight não aprovou a alternativa GPU experimental; "
+                        "mantido o perfil CPU demand-paged."
+                    )
+            except (RuntimeError, ValueError) as exc:
+                reason = (
+                    "A alternativa GPU experimental não passou no pré-flight ("
+                    + str(exc)[:96] + "); mantido o perfil CPU demand-paged."
+                )
+
+        selected_capacity = selected.get("capacity") if isinstance(selected.get("capacity"), dict) else {}
+        recommendation = {
+            "mode": "automatic",
+            "profile_id": profile_id,
+            "context_size": int(selected_capacity.get("context_size") or context_size),
+            "gpu_layers": int(selected_capacity.get("gpu_layers") or 0),
+            "moe_cache_mib": int(selected_capacity.get("moe_cache_mib") or 0),
+            "moe_cache_cpu_share": float(selected_capacity.get("moe_cache_cpu_share") or 0.0),
+            "capacity_status": str(selected_capacity.get("status") or "unknown"),
+            "reason": reason,
+            "optimization": optimization,
+            "estimate_only": True,
+            "requires_host_measurement": True,
+        }
+        return {**selected, "recommendation": recommendation}
 
     def _write_runtime_unit(
         self, model_path: Path, model_roots: list[Path], context_size: int,
