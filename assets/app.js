@@ -4359,10 +4359,16 @@ function setupChat(){
         footer.appendChild(speechButton);
         hasFooterContent=true;
       }
-      if(item.eval_count){
+      const metricParts=[];
+      if(item.prompt_eval_count)metricParts.push(Number(item.prompt_eval_count).toLocaleString("pt-BR")+" tokens de entrada");
+      if(item.eval_count)metricParts.push(Number(item.eval_count).toLocaleString("pt-BR")+" tokens gerados");
+      if(Number.isFinite(item.first_fragment_ms))metricParts.push("primeiro fragmento "+Math.round(item.first_fragment_ms)+" ms");
+      if(Number.isFinite(item.queue_wait_ms)&&item.queue_wait_ms>0)metricParts.push("fila "+Math.round(item.queue_wait_ms)+" ms");
+      if(Number.isFinite(item.observed_output_tokens_per_second))metricParts.push("≈"+item.observed_output_tokens_per_second.toLocaleString("pt-BR")+" tok/s observados");
+      if(metricParts.length){
         const metrics=document.createElement("div");
         metrics.className="chat-message-metrics";
-        metrics.textContent=item.eval_count+" tokens gerados";
+        metrics.textContent=metricParts.join(" · ");
         footer.appendChild(metrics);
         hasFooterContent=true;
       }
@@ -4960,6 +4966,7 @@ function setupChat(){
           body:JSON.stringify(requestPayload)
         });
         let liveArticle=null,liveBubble=null,liveThinkingDetails=null,liveThinkingContent=null;
+        let streamedMetrics={};
         function ensureLiveArticle(){
           if(liveArticle)return;
           liveArticle=document.createElement("article");
@@ -5057,7 +5064,25 @@ function setupChat(){
             setNotice("Gerando resposta · "+streamedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama…");
           }
           if(event.type==="metrics"){
-            setNotice("Ollama concluiu a geração · "+Number(event.eval_count||0).toLocaleString("pt-BR")+" tokens.");
+            streamedMetrics={...streamedMetrics,...event};
+            const backendName=event.backend==="llama.cpp"?"llama.cpp":"Ollama";
+            if(event.phase==="first_fragment"){
+              const elapsed=Number.isFinite(event.first_fragment_ms)?Math.round(event.first_fragment_ms)+" ms":"não informado";
+              const queued=Number(event.queue_wait_ms)>0?" · fila "+Math.round(event.queue_wait_ms)+" ms":"";
+              const detail="Primeiro fragmento recebido após "+elapsed+queued+".";
+              setNotice(backendName+" · "+detail);
+              setCognitiveStatus("Primeiro fragmento",detail,"done");
+            }else if(event.phase==="complete"){
+              const details=[];
+              if(event.prompt_eval_count)details.push(Number(event.prompt_eval_count).toLocaleString("pt-BR")+" tokens de entrada");
+              if(event.eval_count)details.push(Number(event.eval_count).toLocaleString("pt-BR")+" tokens gerados");
+              if(Number.isFinite(event.first_fragment_ms))details.push("primeiro fragmento "+Math.round(event.first_fragment_ms)+" ms");
+              if(Number.isFinite(event.generation_duration_ms))details.push("geração "+(event.generation_duration_ms/1000).toFixed(2)+" s");
+              if(Number.isFinite(event.observed_output_tokens_per_second))details.push("≈"+event.observed_output_tokens_per_second.toLocaleString("pt-BR")+" tok/s observados");
+              const detail=details.join(" · ")||"Métricas de geração indisponíveis.";
+              setNotice(backendName+" concluiu · "+detail);
+              setCognitiveStatus("Geração concluída",detail,"done");
+            }
           }
           if(event.type==="complete"&&liveSpeech){
             void liveSpeech.finish().catch(()=>{});
@@ -5069,8 +5094,14 @@ function setupChat(){
           if(liveSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
         }
         if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
-        state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,eval_count:result.eval_count||0,
-          activity:[...cognitiveEvents,{label:"Resposta concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)});
+        state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,
+          eval_count:result.eval_count||streamedMetrics.eval_count||0,
+          prompt_eval_count:streamedMetrics.prompt_eval_count||0,
+          queue_wait_ms:Number.isFinite(streamedMetrics.queue_wait_ms)?streamedMetrics.queue_wait_ms:null,
+          first_fragment_ms:Number.isFinite(streamedMetrics.first_fragment_ms)?streamedMetrics.first_fragment_ms:null,
+          generation_duration_ms:Number.isFinite(streamedMetrics.generation_duration_ms)?streamedMetrics.generation_duration_ms:null,
+          observed_output_tokens_per_second:Number.isFinite(streamedMetrics.observed_output_tokens_per_second)?streamedMetrics.observed_output_tokens_per_second:null,
+          activity:[...cognitiveEvents,{label:"Resposta concluída",detail:(result.eval_count||streamedMetrics.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)});
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
         completedMessage=state.messages[state.messages.length-1];
         textGenerationCompleted=true;
@@ -5079,7 +5110,11 @@ function setupChat(){
           speakCompletedAssistantMessage(completedMessage,speechContextPromise);
         }
         finishCognitivePanel("Resposta concluída",(result.eval_count||0)+" tokens gerados.","done");
-        setNotice("Resposta concluída"+(result.eval_count?" · "+result.eval_count+" tokens gerados":"")+".");
+        const completionSummary=[];
+        if(result.eval_count||streamedMetrics.eval_count)completionSummary.push(Number(result.eval_count||streamedMetrics.eval_count).toLocaleString("pt-BR")+" tokens gerados");
+        if(Number.isFinite(streamedMetrics.first_fragment_ms))completionSummary.push("primeiro fragmento "+Math.round(streamedMetrics.first_fragment_ms)+" ms");
+        if(Number.isFinite(streamedMetrics.observed_output_tokens_per_second))completionSummary.push("≈"+streamedMetrics.observed_output_tokens_per_second.toLocaleString("pt-BR")+" tok/s observados");
+        setNotice("Resposta concluída"+(completionSummary.length?" · "+completionSummary.join(" · "):"")+".");
       }
     }catch(error){
       if(liveSpeech)liveSpeech.cancel(error.name==="AbortError"?"generation_cancelled":"generation_failed");
