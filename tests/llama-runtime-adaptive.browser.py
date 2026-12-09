@@ -354,7 +354,18 @@ def main() -> int:
             primary = page.get_by_role("button", name="Preparar e carregar modelo")
             assert primary.is_enabled()
             primary.click()
-            page.get_by_text("Modelo carregado · inferência validada", exact=True).wait_for(timeout=30000)
+            page.wait_for_function(
+                "() => (document.querySelector('#llamaRuntimeState')?.textContent || '').startsWith('Modelo carregado · inferência validada')",
+                timeout=30000,
+            )
+            assert page.locator("#llamaRuntimeState").inner_text().startswith(
+                "Modelo carregado · inferência validada"
+            ), (
+                "Runtime automation did not validate inference. "
+                f"state={page.locator('#llamaRuntimeState').inner_text()!r}; "
+                f"details={page.locator('#llamaRuntimeDetails').inner_text()!r}; "
+                f"calls={calls!r}"
+            )
             assert [item["action"] for item in calls] == ["build", "recommend", "start", "smoke-test"], calls
             assert "Qwen3-Next · Vulkan experimental" in page.locator("#llamaRuntimeProfileSummary").inner_text()
             assert "Smoke test: PASS" in page.locator("#llamaRuntimeDetails").inner_text()
