@@ -21,27 +21,49 @@
 <div id="pageContent" class="empty-state">Nenhum inventário nesta sessão. Volte ao início e clique em <strong>Examinar computador</strong> para começar.<br><a href="../index.html">Ir para o início</a></div>
 <div id="pageData" hidden>
 <section id="llamaRuntimePanel" class="panel llama-runtime-panel">
-  <div class="panel-heading"><div><h2>Runtime llama.cpp</h2><p class="note">Preparação e inferência GGUF locais. Nenhum modelo é carregado automaticamente.</p></div><button id="llamaRuntimeRefreshButton" class="uninstall-button" type="button">Atualizar estado</button></div>
-  <div class="llama-runtime-grid">
-    <label class="llama-runtime-field">Modelo GGUF<select id="llamaModelSelect"><option value="">Examinando inventário…</option></select></label>
-    <label class="llama-runtime-field">Contexto (tokens)<input id="llamaContextSize" type="number" min="512" max="8192" step="256" value="2048"></label>
-    <label class="llama-runtime-field">Camadas GPU<input id="llamaGpuLayers" type="number" min="0" max="256" step="1" value="0"></label>
-    <label class="llama-runtime-field">Cache MoE GPU (MiB)<input id="llamaMoeCacheMiB" type="number" min="0" max="4096" step="64" value="0"></label>
-    <label class="llama-runtime-field">Faltas do cache na CPU<input id="llamaMoeCacheCpuShare" type="number" min="0" max="1" step="0.05" value="0"></label>
+  <div class="panel-heading">
+    <div>
+      <h2>Runtime llama.cpp</h2>
+      <p class="note">Selecione um GGUF. O IAlocal verifica requisitos, prepara o executor quando necessário, escolhe um perfil compatível e valida a inferência local.</p>
+    </div>
+    <button id="llamaRuntimeRefreshButton" class="uninstall-button" type="button">Atualizar estado</button>
   </div>
-  <p class="note">Cache MoE desligado por padrão. Para o ensaio Qwen3-Next, exige build Vulkan, VRAM mensurável e pelo menos uma camada GPU. Ponto de partida experimental: 4 camadas GPU · 256 MiB · 0,50 CPU share; confirme o pré-flight antes de carregar.</p>
-  <div class="llama-runtime-actions">
-    <button id="llamaRuntimeBuildButton" class="uninstall-button" type="button" data-llama-runtime-action>Preparar llama.cpp</button>
-    <button id="llamaRuntimePreflightButton" class="uninstall-button" type="button" data-llama-runtime-action>Verificar capacidade</button>
-    <button id="llamaRuntimeStartButton" class="primary" type="button" data-llama-runtime-action>Carregar modelo</button>
-    <button id="llamaRuntimeSmokeButton" class="uninstall-button" type="button" data-llama-runtime-action>Testar inferência</button>
+  <div class="llama-runtime-primary-grid">
+    <label class="llama-runtime-field">Modelo GGUF<select id="llamaModelSelect"><option value="">Examinando inventário…</option></select></label>
+    <div id="llamaRuntimeProfileSummary" class="llama-runtime-profile" role="status">
+      Perfil automático: contexto inicial de 2.048 tokens; CPU demand-paged como baseline. Vulkan e cache MoE só serão usados após pré-flight aprovado.
+    </div>
+  </div>
+  <div class="llama-runtime-actions llama-runtime-primary-actions">
+    <button id="llamaRuntimeAutoLoadButton" class="primary" type="button">Preparar e carregar modelo</button>
     <button id="llamaRuntimeStopButton" class="uninstall-button" type="button" data-llama-runtime-action>Descarregar modelo</button>
   </div>
   <div id="llamaRuntimeState" class="llama-runtime-state" role="status" aria-live="polite">Consultando estado do runtime…</div>
-  <pre id="llamaRuntimeDetails" class="llama-runtime-details">O runtime será ativado somente por ação explícita.</pre>
+  <details id="llamaAdvancedDetails" class="llama-runtime-advanced">
+    <summary id="llamaAdvancedSummary">Mostrar detalhes</summary>
+    <div class="llama-runtime-advanced-content">
+      <label class="llama-runtime-manual-toggle">
+        <input id="llamaManualProfileToggle" type="checkbox">
+        Ajustar parâmetros manualmente (desativa a seleção automática do perfil)
+      </label>
+      <fieldset id="llamaManualProfileFields" class="llama-runtime-grid" disabled>
+        <label class="llama-runtime-field">Contexto (tokens)<input id="llamaContextSize" type="number" min="512" max="8192" step="256" value="2048"></label>
+        <label class="llama-runtime-field">Camadas GPU<input id="llamaGpuLayers" type="number" min="0" max="256" step="1" value="0"></label>
+        <label class="llama-runtime-field">Cache MoE GPU (MiB)<input id="llamaMoeCacheMiB" type="number" min="0" max="4096" step="64" value="0"></label>
+        <label class="llama-runtime-field">Faltas do cache na CPU<input id="llamaMoeCacheCpuShare" type="number" min="0" max="1" step="0.05" value="0"></label>
+      </fieldset>
+      <p class="note">Cache MoE é experimental e restrito ao perfil Qwen3-Next. Primeiro ensaio documentado: 4 camadas GPU · 256 MiB · CPU share 0,0. A configuração só será considerada quando Vulkan, VRAM mensurável e pré-flight aprovarem. Contexto, camadas e cache nunca são ajustados silenciosamente depois da escolha manual.</p>
+      <div class="llama-runtime-actions">
+        <button id="llamaRuntimeBuildButton" class="uninstall-button" type="button" data-llama-runtime-action>Preparar llama.cpp</button>
+        <button id="llamaRuntimePreflightButton" class="uninstall-button" type="button" data-llama-runtime-action>Verificar capacidade</button>
+        <button id="llamaRuntimeSmokeButton" class="uninstall-button" type="button" data-llama-runtime-action>Testar inferência</button>
+      </div>
+      <pre id="llamaRuntimeDetails" class="llama-runtime-details">Diagnósticos técnicos e registros do runtime aparecem aqui.</pre>
+    </div>
+  </details>
 </section><section class="panel"><div class="panel-heading"><h2>Modelos e arquivos encontrados</h2><span id="modelCount" class="section-meta"></span></div><div id="modelList"></div><p id="uninstallScopeNote" class="note" hidden>A remoção depende do tipo de armazenamento. O agente só atua em diretórios reconhecidos e exige confirmação.</p></section>
 </div>
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=llama-cpp-runtime-0.3.0" defer></script>
+<script src="../assets/app.js?v=llama-cpp-runtime-0.4.0" defer></script>
 </body></html>
