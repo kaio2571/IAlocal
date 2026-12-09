@@ -42,6 +42,20 @@ class Qwen3NextTTFTProbeTests(unittest.TestCase):
         self.assertEqual(result["majflt"], 202)
         self.assertEqual(result["cpu_ticks"], 23)
 
+    def test_extract_profile_parses_value_and_boolean_flags(self):
+        result = probe.extract_profile(
+            "/usr/bin/llama-server --ctx-size 2048 --cpu-moe "
+            "--load-mode mmap --n-gpu-layers 0"
+        )
+        self.assertEqual(result["ctx_size"], "2048")
+        self.assertTrue(result["cpu_moe"])
+        self.assertEqual(result["load_mode"], "mmap")
+        self.assertEqual(result["n_gpu_layers"], "0")
+
+    def test_delta_returns_none_when_a_counter_is_missing(self):
+        self.assertIsNone(probe.delta({"read_bytes": 12}, {}, "read_bytes"))
+        self.assertEqual(probe.delta({"read_bytes": 20}, {"read_bytes": 8}, "read_bytes"), 12)
+
 
 if __name__ == "__main__":
     unittest.main()
