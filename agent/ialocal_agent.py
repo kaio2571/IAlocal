@@ -61,7 +61,7 @@ import gguf_inspector
 import gguf_integrity
 import llama_cpp_runtime
 
-VERSION = "0.31.12"
+VERSION = "0.31.13"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -4308,9 +4308,21 @@ class AgentHandler(BaseHTTPRequestHandler):
                         else:
                             guard.finish()
                         if metadata is not None:
-                            emit({"type": "metrics", "eval_count": int(metadata.get("eval_count") or 0),
-                                  "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
-                                  "total_duration_ns": int(metadata.get("total_duration") or 0)})
+                            metrics_event = {
+                                "type": "metrics",
+                                "backend": backend_label,
+                                "eval_count": int(metadata.get("eval_count") or 0),
+                                "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
+                                "total_duration_ns": int(metadata.get("total_duration_ns") or metadata.get("total_duration") or 0),
+                            }
+                            for metric_key in (
+                                "phase", "queue_wait_ms", "first_fragment_ms",
+                                "generation_duration_ms", "request_duration_ms",
+                                "observed_output_tokens_per_second",
+                            ):
+                                if metric_key in metadata:
+                                    metrics_event[metric_key] = metadata[metric_key]
+                            emit(metrics_event)
                     if is_llama_cpp:
                         ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                         def queued() -> None:

@@ -208,6 +208,18 @@ A causa da automação interrompida é preservada depois da atualização final 
 
 **Build concluído não significa inferência aprovada.** O runtime ainda exige pré-flight, carregamento gerenciado, saúde HTTP local e smoke test persistido para marcar o modelo como validado. O acompanhamento da saída não altera esses gates nem inicia inferência por conta própria.
 
+## Telemetria de latência do chat
+
+O stream distingue fila, primeiro conteúdo visível e duração observada da geração:
+
+- `queue_wait_ms`: espera pela vaga única de inferência;
+- `first_fragment_ms`: relógio monotônico do Agent, após adquirir a vaga, até o primeiro delta de conteúdo não vazio;
+- `generation_duration_ms`: tempo observado entre o primeiro delta e o fim do stream;
+- `observed_output_tokens_per_second`: tokens de saída informados pelo servidor divididos pela janela observada de geração;
+- `request_duration_ms`: duração total observada, incluindo fila.
+
+`first_fragment_ms` é a latência percebida pelo cliente até o primeiro conteúdo, não um contador interno de progresso do prefill. A taxa observada inclui transporte local e serialização; não é throughput de kernel. A telemetria não registra mensagens nem persiste o conteúdo do prompt. A prova de Direct I/O permanece separada e exige descritores `O_DIRECT` e leituras `pread64` correlacionadas à invocação atual.
+
 ## Seleção do adaptador no chat
 
 Quando o Agent anuncia um GGUF ativo, saudável e validado pelo smoke test, esse modelo aparece no seletor de conversa com a identificação explícita `llama.cpp`. O chat envia seu identificador interno `llama.cpp:<raiz>:<caminho-relativo>` ao endpoint local, que despacha a requisição para `LlamaCppRuntimeManager.chat_completion()`; IDs de modelos Ollama continuam no adaptador Ollama.

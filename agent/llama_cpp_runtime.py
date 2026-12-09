@@ -1994,9 +1994,13 @@ class LlamaCppRuntimeManager:
         }
         if on_chunk is not None:
             payload["stream_options"] = {"include_usage": True}
+        request_started_ns = time.perf_counter_ns()
         if not _CHAT_ADMISSION.acquire(blocking=False):
             raise RuntimeError("llama_runtime_busy")
         slot_acquired = False
+        slot_acquired_ns = 0
+        first_fragment_ns: int | None = None
+        completed_ns = 0
         chunks: list[str] = []
         usage: dict[str, Any] = {}
         result: dict[str, Any] = {}
@@ -2008,6 +2012,7 @@ class LlamaCppRuntimeManager:
                 slot_acquired = _CHAT_SLOT.acquire(timeout=_CHAT_QUEUE_WAIT_SECONDS)
                 if not slot_acquired:
                     raise RuntimeError("llama_runtime_busy")
+            slot_acquired_ns = time.perf_counter_ns()
             request = urllib.request.Request(
                 self.base_url + "/v1/chat/completions",
                 data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -2062,18 +2067,23 @@ class LlamaCppRuntimeManager:
                         if isinstance(piece, list):
                             piece = "".join(str(part.get("text") or "") for part in piece if isinstance(part, dict))
                         if isinstance(piece, str) and piece:
+                            now_ns = time.perf_counter_ns()
                             chunks.append(piece)
-                            on_chunk(piece, None)
+                            if first_fragment_ns is None:
+                                first_fragment_ns = now_ns
+                                on_chunk(piece, {
+                                    "phase": "first_fragment",
+                                    "first_fragment_ms": round((first_fragment_ns - slot_acquired_ns) / 1_000_000, 1),
+                                    "queue_wait_ms": round((slot_acquired_ns - request_started_ns) / 1_000_000, 1),
+                                })
+                            else:
+                                on_chunk(piece, None)
                     if not completed:
                         raise RuntimeError("llama_chat_stream_incomplete")
                     content = "".join(chunks)
                     if not content.strip():
                         raise RuntimeError("llama_chat_empty_response")
-                    on_chunk("", {
-                        "eval_count": int(usage.get("completion_tokens") or 0),
-                        "prompt_eval_count": int(usage.get("prompt_tokens") or 0),
-                        "total_duration": 0,
-                    })
+            completed_ns = time.perf_counter_ns()
         except urllib.error.HTTPError as exc:
             try:
                 detail = exc.read(2048).decode("utf-8", errors="replace")
@@ -2088,15 +2098,52 @@ class LlamaCppRuntimeManager:
             if slot_acquired:
                 _CHAT_SLOT.release()
             _CHAT_ADMISSION.release()
+        if completed_ns <= 0:
+            completed_ns = time.perf_counter_ns()
         result_usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+        prompt_eval_count = int(usage.get("prompt_tokens") or result_usage.get("prompt_tokens") or 0)
+        eval_count = int(usage.get("completion_tokens") or result_usage.get("completion_tokens") or 0)
+        request_duration_ms = max(0.0, (completed_ns - request_started_ns) / 1_000_000)
+        queue_wait_ms = max(0.0, (slot_acquired_ns - request_started_ns) / 1_000_000) if slot_acquired_ns else 0.0
+        first_fragment_ms = (
+            max(0.0, (first_fragment_ns - slot_acquired_ns) / 1_000_000)
+            if first_fragment_ns is not None and slot_acquired_ns else None
+        )
+        generation_duration_ms = (
+            max(0.0, (completed_ns - first_fragment_ns) / 1_000_000)
+            if first_fragment_ns is not None else None
+        )
+        generation_rate = (
+            round(eval_count / (generation_duration_ms / 1000.0), 3)
+            if eval_count > 0 and generation_duration_ms is not None and generation_duration_ms > 0
+            else None
+        )
+        total_duration_ns = max(0, completed_ns - slot_acquired_ns) if slot_acquired_ns else 0
+        if on_chunk is not None:
+            on_chunk("", {
+                "phase": "complete",
+                "eval_count": eval_count,
+                "prompt_eval_count": prompt_eval_count,
+                "total_duration_ns": total_duration_ns,
+                "queue_wait_ms": round(queue_wait_ms, 1),
+                "first_fragment_ms": round(first_fragment_ms, 1) if first_fragment_ms is not None else None,
+                "generation_duration_ms": round(generation_duration_ms, 1) if generation_duration_ms is not None else None,
+                "request_duration_ms": round(request_duration_ms, 1),
+                "observed_output_tokens_per_second": generation_rate,
+            })
         return {
             "model": model_id,
             "content": "".join(chunks),
             "thinking": "",
-            "prompt_eval_count": int(usage.get("prompt_tokens") or result_usage.get("prompt_tokens") or 0),
-            "eval_count": int(usage.get("completion_tokens") or result_usage.get("completion_tokens") or 0),
+            "prompt_eval_count": prompt_eval_count,
+            "eval_count": eval_count,
             "done_reason": "",
-            "total_duration_ns": 0,
+            "total_duration_ns": total_duration_ns,
+            "queue_wait_ms": round(queue_wait_ms, 1),
+            "first_fragment_ms": round(first_fragment_ms, 1) if first_fragment_ms is not None else None,
+            "generation_duration_ms": round(generation_duration_ms, 1) if generation_duration_ms is not None else None,
+            "request_duration_ms": round(request_duration_ms, 1),
+            "observed_output_tokens_per_second": generation_rate,
         }
 
     def _build_worker_cli(self) -> int:
