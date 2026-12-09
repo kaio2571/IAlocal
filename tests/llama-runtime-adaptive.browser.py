@@ -307,49 +307,49 @@ def main() -> int:
             assert response and response.status == 200, "Models page failed to load"
             page.get_by_label("Modelo GGUF").wait_for(state="visible", timeout=10000)
             model_select = page.locator("#llamaModelSelect")
-            assert await model_select.input_value() == QWEN_PATH, "Qwen3-Coder-Next should be the default GGUF candidate"
+            assert model_select.input_value() == QWEN_PATH, "Qwen3-Coder-Next should be the default GGUF candidate"
 
             details = page.locator("#llamaAdvancedDetails")
             summary = page.locator("#llamaAdvancedSummary")
-            assert not await details.evaluate("(node) => node.open"), "Advanced controls must start collapsed"
-            assert await summary.inner_text() == "Mostrar detalhes"
+            assert not details.evaluate("(node) => node.open"), "Advanced controls must start collapsed"
+            assert summary.inner_text() == "Mostrar detalhes"
 
             # Keyboard activation follows the native disclosure contract.
-            await summary.focus()
-            await page.keyboard.press("Enter")
-            assert await details.evaluate("(node) => node.open"), "Enter must open advanced details"
-            assert await summary.inner_text() == "Ocultar detalhes"
-            await page.keyboard.press("Enter")
-            assert not await details.evaluate("(node) => node.open")
+            summary.focus()
+            page.keyboard.press("Enter")
+            assert details.evaluate("(node) => node.open"), "Enter must open advanced details"
+            assert summary.inner_text() == "Ocultar detalhes"
+            page.keyboard.press("Enter")
+            assert not details.evaluate("(node) => node.open")
 
             # Touch activation is exercised on the same native disclosure.
-            await summary.tap()
-            assert await details.evaluate("(node) => node.open"), "Touch must open advanced details"
+            summary.tap()
+            assert details.evaluate("(node) => node.open"), "Touch must open advanced details"
             manual_toggle = page.get_by_label("Ajustar parâmetros manualmente (desativa a seleção automática do perfil)")
-            assert await manual_toggle.is_visible()
-            assert await page.locator("#llamaManualProfileFields").is_disabled()
-            await manual_toggle.check()
-            assert not await page.locator("#llamaManualProfileFields").is_disabled()
-            assert await page.get_by_role("button", name="Carregar com parâmetros manuais").is_visible()
-            await manual_toggle.uncheck()
-            assert await page.locator("#llamaManualProfileFields").is_disabled()
-            await summary.tap()
-            assert not await details.evaluate("(node) => node.open")
+            assert manual_toggle.is_visible()
+            assert page.locator("#llamaManualProfileFields").is_disabled()
+            manual_toggle.check()
+            assert not page.locator("#llamaManualProfileFields").is_disabled()
+            assert page.get_by_role("button", name="Carregar com parâmetros manuais").is_visible()
+            manual_toggle.uncheck()
+            assert page.locator("#llamaManualProfileFields").is_disabled()
+            summary.tap()
+            assert not details.evaluate("(node) => node.open")
 
             # The primary button orchestrates build → recommendation → start → health → smoke test.
             primary = page.get_by_role("button", name="Preparar e carregar modelo")
-            assert await primary.is_enabled()
-            await primary.click()
-            await page.get_by_text("Modelo carregado · inferência validada", exact=True).wait_for(timeout=30000)
+            assert primary.is_enabled()
+            primary.click()
+            page.get_by_text("Modelo carregado · inferência validada", exact=True).wait_for(timeout=30000)
             assert [item["action"] for item in calls] == ["build", "recommend", "start", "smoke-test"], calls
-            assert "Qwen3-Next · Vulkan experimental" in await page.locator("#llamaRuntimeProfileSummary").inner_text()
-            assert "Smoke test: PASS" in await page.locator("#llamaRuntimeDetails").inner_text()
+            assert "Qwen3-Next · Vulkan experimental" in page.locator("#llamaRuntimeProfileSummary").inner_text()
+            assert "Smoke test: PASS" in page.locator("#llamaRuntimeDetails").inner_text()
 
             # Responsive layout: no page-level horizontal overflow at desktop, tablet and mobile.
             responsive: list[dict[str, int]] = []
             for width in (1440, 768, 390, 320):
-                await page.set_viewport_size({"width": width, "height": 900})
-                metrics = await page.evaluate(
+                page.set_viewport_size({"width": width, "height": 900})
+                metrics = page.evaluate(
                     """() => ({
                       viewport: innerWidth,
                       document: document.documentElement.scrollWidth,
@@ -361,11 +361,11 @@ def main() -> int:
                 )
                 responsive.append(metrics)
                 if width == 390:
-                    await page.screenshot(path=str(artifacts / "llama-runtime-390.png"), full_page=True)
+                    page.screenshot(path=str(artifacts / "llama-runtime-390.png"), full_page=True)
 
             # The UI must not silently switch away from a running GGUF.
-            await model_select.select_option(OTHER_PATH)
-            await page.wait_for_function(
+            model_select.select_option(OTHER_PATH)
+            page.wait_for_function(
                 "() => document.querySelector('#llamaRuntimeAutoLoadButton')?.disabled === true",
                 timeout=10000,
             )
@@ -374,9 +374,9 @@ def main() -> int:
             )
 
             # Explicitly return to the active model and explicitly unload it.
-            await model_select.select_option(QWEN_PATH)
-            await page.get_by_role("button", name="Descarregar modelo").click()
-            await page.get_by_text("Compilado · parado", exact=True).wait_for(timeout=10000)
+            model_select.select_option(QWEN_PATH)
+            page.get_by_role("button", name="Descarregar modelo").click()
+            page.get_by_text("Compilado · parado", exact=True).wait_for(timeout=10000)
             assert [item["action"] for item in calls][-1] == "stop"
             assert not page_errors, f"Unhandled browser errors: {page_errors}"
             assert not console_errors, f"Browser console errors: {console_errors}"
