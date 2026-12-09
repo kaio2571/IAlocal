@@ -26,7 +26,7 @@ CLIENT_VALUE = "web-v1"
 MIB = 1024 * 1024
 MAX_STREAM_BYTES = 4 * MIB
 MAX_STREAM_LINE_BYTES = 256 * 1024
-MAX_STREAM_EVENTS = 512
+MAX_STREAM_EVENTS = 8192
 
 
 class _NoRedirectHandler(HTTPRedirectHandler):
@@ -91,6 +91,7 @@ def _stream_chat(base_url: str, payload: dict) -> list[dict]:
     headers["Accept"] = "application/x-ndjson"
     request = Request(base_url + "/v1/chat/stream", data=data, headers=headers, method="POST")
     events = []
+    event_count = 0
     total_bytes = 0
     try:
         with _LOCAL_OPENER.open(request, timeout=240) as response:
@@ -105,9 +106,11 @@ def _stream_chat(base_url: str, payload: dict) -> list[dict]:
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     raise RuntimeError("chat stream emitted invalid NDJSON") from None
                 if isinstance(event, dict):
-                    events.append(event)
-                    if len(events) > MAX_STREAM_EVENTS:
+                    event_count += 1
+                    if event_count > MAX_STREAM_EVENTS:
                         raise RuntimeError("chat stream emitted too many events")
+                    if event.get("type") in ("attachment_context", "error", "complete"):
+                        events.append(event)
     except HTTPError as exc:
         detail = exc.read(4096).decode("utf-8", "replace")
         raise RuntimeError(f"chat stream returned HTTP {exc.code}: {detail[:240]}") from None
@@ -198,10 +201,14 @@ def main() -> int:
                 "messages": [{
                     "role": "user",
                     "content": (
-                        "Leia os dois anexos. Extraia o valor do campo JSON probe e o "
-                        "valor da primeira célula da primeira linha de dados na coluna "
-                        "marker do CSV. Responda somente com os dois valores, em linhas "
-                        "separadas, exatamente como aparecem nos arquivos."
+                        "Leia os dois anexos.\n"
+                        "JSON: copie exatamente a string do valor da chave probe.\n"
+                        "CSV: ignore a primeira linha, que e apenas o cabecalho "
+                        "marker,description. A segunda linha fisica e a primeira linha "
+                        "de dados. Copie exatamente o primeiro campo dessa segunda "
+                        "linha, ou seja, todos os caracteres antes da primeira virgula. "
+                        "Nao devolva o nome da coluna marker.\n"
+                        "Responda somente com os dois valores, um por linha, sem rotulos."
                     ),
                 }],
                 "attachments": attachment_ids,
