@@ -84,18 +84,33 @@ O código fonte externo é clonado sob demanda, com tag e commit imutáveis:
 
 A compilação é iniciada por ação explícita, com um único job, systemd --user, orçamento adaptado à RAM disponível e sem `sudo` ou instalação automática de pacotes do sistema. A árvore fonte externa preserva sua própria licença upstream.
 
-## Recursos e adaptação
+## Recursos e adaptação automática
+
+O painel **Modelos → Runtime llama.cpp** usa um fluxo explícito e adaptativo. Abrir a página ou atualizar o inventário nunca carrega um modelo automaticamente; a automação só começa após o usuário clicar em **Preparar e carregar modelo**.
+
+O fluxo principal executa, nesta ordem:
+
+1. Verifica o estado do serviço, o modelo selecionado, os binários, o patch local Qwen3-Next, Vulkan, memória e dependências.
+2. Se os binários estiverem ausentes ou incompatíveis com o perfil Qwen3-Next, enfileira o build local fixado no systemd do usuário. O backend de compilação é escolhido pelo próprio pré-requisito: Vulkan quando toolchain e dispositivo físico estão prontos; CPU como fallback quando Vulkan não está disponível.
+3. Solicita ao runtime uma recomendação baseada no pré-flight local. O baseline é CPU/demand-paged para Qwen3-Next ou CPU para GGUF genérico, com contexto inicial de 2.048 tokens.
+4. Quando a estimativa acusa pressão, tenta contextos menores em degraus limitados (2.048 → 1.024 → 512 tokens). Se a estimativa ainda indicar pressão em 512 tokens, a automação bloqueia o carregamento; não reduz margem nem ignora o resultado.
+5. Somente para Qwen3-Next, se o baseline CPU passar e Vulkan + VRAM livre estiverem mensuráveis, avalia o perfil experimental de 4 camadas GPU, cache MoE de 256 MiB e CPU share 0,0. Só o seleciona se o próprio pré-flight aprovar a memória da GPU e o estado do perfil. Se falhar, mantém o baseline CPU/demand-paged.
+6. Encaminha o perfil aprovado ao endpoint de start, acompanha a inicialização do serviço e exige que a API local fique saudável.
+7. Executa o smoke test e confere novamente o estado persistido. Só anuncia **inferência validada** quando `last_smoke_test.status == "passed"`.
+
+O controle manual fica em **Mostrar detalhes → Ajustar parâmetros manualmente**. Ao ativá-lo, os valores são enviados ao pré-flight sem redução automática de contexto ou troca de perfil. A opção manual não ignora nenhum gate de memória, Vulkan, patch ou identidade do GGUF.
+
+A automação não descarrega nem substitui outro modelo ativo. Se houver um servidor externo, um runtime não gerenciado ou outro GGUF em execução, o carregamento é bloqueado e a interface orienta o usuário a descarregá-lo explicitamente. Se a espera por build ou carregamento atingir o limite de acompanhamento do navegador, o processo local não é cancelado: o estado pode ser atualizado e a verificação retomada depois.
 
 O pré-flight registra valores estimados separadamente dos valores medidos. O planejamento inclui:
 
 - RAM disponível, pesos estimados, KV cache quando os metadados GGUF permitem calculá-lo e reserva mínima de 1,5 GiB para o sistema.
 - VRAM livre medida em sysfs; offload é recusado quando a leitura não existe ou não comporta a estimativa.
 - Contexto entre 512 e 8192 tokens, sem exceder o limite nativo declarado no GGUF.
-- GPU offload começa em zero camadas e nunca é inferido automaticamente.
 - Build com um único job, limite de memória adaptado ao host e CPU quota limitada.
 - Runtime com uma vaga ativa e fila limitada de até duas solicitações aguardando. As solicitações aguardam até 180 segundos; pedidos acima da capacidade ou após o prazo recebem `llama_runtime_busy`. Não há inferências simultâneas.
 
-A estimativa não é uma garantia de memória. O pico real de RAM/VRAM, latência, tokens/s, energia e temperatura continuam desconhecidos até a medição durante uma execução no equipamento.
+A estimativa não é garantia de memória nem benchmark. Pico real de RAM/VRAM, estabilidade, qualidade, latência, tokens/s, energia e temperatura continuam desconhecidos até medição durante uma execução no equipamento. A seleção do perfil GPU é apenas capacidade estimada aprovada, não prova de ganho de desempenho.
 
 ### Etapa experimental — cache GPU de especialistas MoE
 
@@ -155,6 +170,7 @@ Falhas ao enfileirar o build preservam a resposta original do systemd no estado 
 - `GET /v1/models/gguf/runtime` — estado, dependências, recursos e Capability Report.
 - `POST /v1/models/gguf/runtime/build` — enfileira build.
 - `POST /v1/models/gguf/runtime/preflight` — valida arquivo, contexto e orçamento.
+- `POST /v1/models/gguf/runtime/recommend` — recomenda perfil e contexto a partir de pré-flights locais CPU/Vulkan, sem iniciar o runtime.
 - `POST /v1/models/gguf/runtime/start` — cria e inicia a unit para o GGUF escolhido.
 - `POST /v1/models/gguf/runtime/smoke-test` — prova uma resposta local não vazia.
 - `POST /v1/models/gguf/runtime/stop` — descarrega o servidor gerenciado.
@@ -165,17 +181,16 @@ O servidor escuta apenas em `127.0.0.1`, porta `8085`. A unit não possui seçã
 
 ## Capacidades e limitações declaradas
 
-O Capability Report não presume recursos sem evidência. Streaming está implementado no adaptador, mas depende de validação física. Tool calling, structured output e cancelamento não são anunciados como disponíveis. Anexos, geração/edição estruturada de arquivos e modo de raciocínio permanecem bloqueados no adaptador llama.cpp desta versão; esses fluxos continuam disponíveis pelos caminhos já suportados do Ollama.
+O Capability Report não presume recursos sem evidência. Streaming está implementado no adaptador, mas depende de validação física. Tool calling, structured output e cancelamento não são anunciados como disponíveis. Anexos textuais com validação estrutural/Deep Inspection estão integrados pelo pipeline compartilhado quando suportados pelo Agent; geração/edição estruturada de arquivos e modo de raciocínio permanecem não suportados pelo adapter llama.cpp desta versão.
 
 ## Procedimento de validação no host
 
-1. Atualizar o IAlocal Agent para a versão que contém o gerenciador.
-2. Abrir **Modelos**, selecionar um GGUF pequeno e executar **Verificar capacidade**.
-3. Preparar o llama.cpp, acompanhando o estado e o log.
-4. Manter GPU layers em zero na primeira execução; carregar o modelo.
-5. Aguardar o smoke-test e confirmar que o modelo aparece no seletor do Chat.
-6. Enviar uma pergunta curta e verificar resposta, logs e telemetria local.
-7. Somente depois comparar CPU com Vulkan e ajustar camadas/contexto, uma variável por vez.
+1. Atualizar o IAlocal Agent para a versão que contém o recomendador adaptativo.
+2. Abrir **Modelos**, selecionar o GGUF desejado e clicar em **Preparar e carregar modelo**.
+3. Acompanhar o estado: preparação/build, pré-flight, perfil selecionado, carregamento e smoke test. A página não carrega o modelo por conta própria.
+4. Confirmar que o modelo aparece no seletor do Chat somente após o smoke test passar.
+5. Executar uma tarefa representativa e medir RSS/PSS, `memory.current`, CPU/GPU/VRAM, I/O, TTFT, tokens/s e qualidade no host.
+6. Para ensaios manuais, abrir **Mostrar detalhes**, habilitar **Ajustar parâmetros manualmente** e alterar uma variável por execução.
 
 O perfil Qwen3-Coder-Next F16 não declara compatibilidade física antecipada com o Zyphon. A validação automatizada prova apenas a seleção das estratégias e os limites configurados; a inicialização e a inferência precisam ser medidas no host. Uma falha de carregamento deve gerar evidência para ajustar o perfil, não remover ou desclassificar a identidade do modelo.
 

@@ -1136,6 +1136,132 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(runtime._CHAT_SLOT.acquire(blocking=False))
         runtime._CHAT_SLOT.release()
 
+    def test_recommend_profile_uses_gpu_moe_only_after_cpu_baseline_and_vulkan_preflight_pass(self):
+        baseline = {
+            "capacity": {
+                "status": "pass",
+                "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+                "context_size": 2048,
+                "gpu_layers": 0,
+                "moe_cache_mib": 0,
+                "moe_cache_cpu_share": 0.0,
+                "vram_available_bytes": 4 * 1024 ** 3,
+            },
+            "prerequisites": {"vulkan_ready": True},
+        }
+        experimental = {
+            "capacity": {
+                "status": "pass",
+                "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+                "context_size": 2048,
+                "gpu_layers": 4,
+                "moe_cache_mib": 256,
+                "moe_cache_cpu_share": 0.0,
+                "vram_available_bytes": 4 * 1024 ** 3,
+                "gpu_memory_required_estimate_bytes": 2 * 1024 ** 3,
+            },
+            "prerequisites": {"vulkan_ready": True},
+        }
+        with mock.patch.object(self.manager, "preflight", side_effect=[baseline, experimental]) as preflight:
+            result = self.manager.recommend_profile("tiny.gguf", [self.ai_root / "Models"])
+
+        self.assertEqual(preflight.call_count, 2)
+        self.assertEqual(preflight.call_args_list[0].kwargs, {
+            "context_size": 2048, "gpu_layers": 0, "moe_cache_mib": 0, "moe_cache_cpu_share": 0.0,
+        })
+        self.assertEqual(preflight.call_args_list[1].kwargs, {
+            "context_size": 2048, "gpu_layers": 4, "moe_cache_mib": 256, "moe_cache_cpu_share": 0.0,
+        })
+        self.assertEqual(result["recommendation"]["profile_id"], "qwen3next-vulkan-moe-cache")
+        self.assertEqual(result["recommendation"]["gpu_layers"], 4)
+        self.assertEqual(result["recommendation"]["moe_cache_mib"], 256)
+        self.assertTrue(result["recommendation"]["requires_host_measurement"])
+
+    def test_recommend_profile_does_not_hide_non_capacity_configuration_errors(self):
+        with mock.patch.object(
+            self.manager,
+            "preflight",
+            side_effect=RuntimeError("llama_qwen3next_patch_rebuild_required"),
+        ) as preflight:
+            with self.assertRaisesRegex(RuntimeError, "llama_qwen3next_patch_rebuild_required"):
+                self.manager.recommend_profile("tiny.gguf", [self.ai_root / "Models"])
+
+        preflight.assert_called_once()
+
+    def test_recommend_profile_keeps_cpu_when_vulkan_or_vram_is_unavailable(self):
+        baseline = {
+            "capacity": {
+                "status": "pass",
+                "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+                "context_size": 2048,
+                "gpu_layers": 0,
+                "moe_cache_mib": 0,
+                "moe_cache_cpu_share": 0.0,
+                "vram_available_bytes": 0,
+            },
+            "prerequisites": {"vulkan_ready": False},
+        }
+        with mock.patch.object(self.manager, "preflight", return_value=baseline) as preflight:
+            result = self.manager.recommend_profile("tiny.gguf", [self.ai_root / "Models"])
+
+        preflight.assert_called_once()
+        self.assertEqual(result["recommendation"]["profile_id"], "qwen3next-cpu-demand-paged")
+        self.assertEqual(result["recommendation"]["gpu_layers"], 0)
+        self.assertEqual(result["recommendation"]["moe_cache_mib"], 0)
+
+    def test_recommend_profile_reduces_context_only_when_capacity_reports_pressure(self):
+        def report(_path, _roots, context_size, **kwargs):
+            capacity_status = "pressure" if context_size == 2048 else "pass"
+            return {
+                "capacity": {
+                    "status": capacity_status,
+                    "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+                    "context_size": context_size,
+                    "gpu_layers": 0,
+                    "moe_cache_mib": 0,
+                    "moe_cache_cpu_share": 0.0,
+                    "vram_available_bytes": 0,
+                },
+                "prerequisites": {"vulkan_ready": False},
+            }
+
+        with mock.patch.object(self.manager, "preflight", side_effect=report) as preflight:
+            result = self.manager.recommend_profile(
+                "tiny.gguf", [self.ai_root / "Models"], context_size=2048
+            )
+
+        self.assertEqual(preflight.call_count, 2)
+        self.assertEqual(preflight.call_args_list[0].kwargs["context_size"], 2048)
+        self.assertEqual(preflight.call_args_list[1].kwargs["context_size"], 1024)
+        self.assertEqual(result["recommendation"]["context_size"], 1024)
+        self.assertEqual(result["recommendation"]["capacity_status"], "pass")
+
+    def test_recommend_profile_preserves_pressure_at_minimum_context_without_hiding_it(self):
+        def report(_path, _roots, context_size, **kwargs):
+            return {
+                "capacity": {
+                    "status": "pressure",
+                    "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
+                    "context_size": context_size,
+                    "gpu_layers": 0,
+                    "moe_cache_mib": 0,
+                    "moe_cache_cpu_share": 0.0,
+                    "vram_available_bytes": 0,
+                },
+                "prerequisites": {"vulkan_ready": False},
+            }
+
+        with mock.patch.object(self.manager, "preflight", side_effect=report) as preflight:
+            result = self.manager.recommend_profile("tiny.gguf", [self.ai_root / "Models"])
+
+        self.assertEqual(
+            [call.kwargs["context_size"] for call in preflight.call_args_list],
+            [2048, 1024, 512],
+        )
+        self.assertEqual(result["recommendation"]["context_size"], 512)
+        self.assertEqual(result["recommendation"]["capacity_status"], "pressure")
+        self.assertTrue(result["recommendation"]["estimate_only"])
+
     def test_model_identity_is_stable_for_same_root_and_distinct_between_roots(self):
         first = self.manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
         same = self.manager.model_id_for(self.ai_root / "Models", "tiny.gguf")

@@ -149,6 +149,7 @@ _POST_ROUTES = frozenset({
     "/v1/models/gguf/integrity",
     "/v1/models/gguf/runtime/build",
     "/v1/models/gguf/runtime/preflight",
+    "/v1/models/gguf/runtime/recommend",
     "/v1/models/gguf/runtime/start",
     "/v1/models/gguf/runtime/stop",
     "/v1/models/gguf/runtime/smoke-test",
@@ -3487,7 +3488,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 64 * 1024 if upload_json_route else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test"} else 32768 if route == "/v1/speech" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/settings/preferences", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -3511,7 +3512,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     result = manager.start_build()
                     self._json(202, result)
                     return
-                if action in {"preflight", "start"}:
+                if action in {"preflight", "recommend", "start"}:
                     model_path = payload.get("model_path")
                     if (
                         not isinstance(model_path, str) or not model_path
@@ -3543,7 +3544,15 @@ class AgentHandler(BaseHTTPRequestHandler):
                         self._json(400, {"error": "invalid_runtime_capacity_parameters"})
                         return
                     roots = _other_model_roots()
-                    if action == "preflight":
+                    if action == "recommend":
+                        recommendation_context = payload.get("context_size", 2048)
+                        if isinstance(recommendation_context, bool) or not isinstance(recommendation_context, int):
+                            self._json(400, {"error": "invalid_runtime_capacity_parameters"})
+                            return
+                        self._json(200, manager.recommend_profile(
+                            record["path"], roots, context_size=recommendation_context,
+                        ))
+                    elif action == "preflight":
                         self._json(200, manager.preflight(
                             record["path"], roots, context_size=context_size, gpu_layers=gpu_layers,
                             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
@@ -4727,7 +4736,7 @@ def serve() -> None:
     server = ThreadingHTTPServer((HOST, PORT), AgentHandler)
     server.daemon_threads = True
     print(f"IAlocal Agent {VERSION} listening on http://{HOST}:{PORT}", flush=True)
-    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/chat/files, /v1/setup/status, /v1/images/runtime, /v1/images/runtime/start, /v1/images/runtime/stop, /v1/images/runtime/restart, /v1/models/gguf/runtime, /v1/models/gguf/runtime/build, /v1/models/gguf/runtime/preflight, /v1/models/gguf/runtime/start, /v1/models/gguf/runtime/stop, /v1/models/gguf/runtime/smoke-test, /v1/update/check, /v1/update/apply, /v1/runtime, /v1/models/uninstall", flush=True)
+    print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/chat/files, /v1/setup/status, /v1/images/runtime, /v1/images/runtime/start, /v1/images/runtime/stop, /v1/images/runtime/restart, /v1/models/gguf/runtime, /v1/models/gguf/runtime/build, /v1/models/gguf/runtime/preflight, /v1/models/gguf/runtime/recommend, /v1/models/gguf/runtime/start, /v1/models/gguf/runtime/stop, /v1/models/gguf/runtime/smoke-test, /v1/update/check, /v1/update/apply, /v1/runtime, /v1/models/uninstall", flush=True)
     server.serve_forever(poll_interval=0.5)
 
 

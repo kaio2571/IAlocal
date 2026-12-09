@@ -98,6 +98,8 @@ jobs:
         run: node tests/media-model-compatibility.test.cjs
       - name: Test media model runtime download readiness
         run: node tests/media-model-download-readiness.test.cjs
+      - name: Test adaptive llama.cpp runtime UI contract
+        run: node tests/llama-cpp-runtime-ui.test.cjs
       - name: Test adaptive token manager
         run: PYTHONPATH=. python -m unittest discover -s tests -p "test_adaptive_token_manager.py" -v
       - name: Run unit and security tests

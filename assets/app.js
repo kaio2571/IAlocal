@@ -834,7 +834,6 @@ function llamaRuntimeErrorLabel(code){
     llama_build_in_progress:"A compilação já está em andamento",
     llama_runtime_start_in_progress:"O runtime ainda está inicializando ou encerrando; aguarde a estabilização antes de trocar de modelo",
     llama_runtime_busy:"A fila local está cheia ou expirou; há uma execução ativa e até duas solicitações aguardando.",
-    llama_server_not_healthy:"O servidor não está saudável",
     llama_qwen3next_patch_rebuild_required:"Recompile o llama.cpp para ativar o carregamento sob demanda dos especialistas Qwen3-Next",
     llama_smoke_test_timeout:"O teste de inferência excedeu o tempo limite",
     llama_smoke_test_connection_failed:"Não foi possível conectar ao servidor de inferência",
@@ -846,6 +845,18 @@ function llamaRuntimeErrorLabel(code){
     llama_moe_cache_share_requires_cache:"A proporção de CPU só pode ser definida com o cache MoE habilitado",
     llama_moe_cache_requires_gpu_layers:"O cache MoE exige pelo menos uma camada na GPU",
     llama_moe_cache_model_unsupported:"O cache experimental desta etapa só aceita Qwen3-Coder-Next/Qwen3Next com 512 especialistas",
+    llama_build_failed:"A compilação do llama.cpp falhou",
+    llama_vulkan_build_not_selected:"O build terminou sem Vulkan, embora o pré-requisito estivesse disponível; revise o diagnóstico antes de continuar",
+    llama_build_did_not_produce_binaries:"A compilação terminou sem produzir os binários esperados",
+    llama_build_poll_timeout:"A compilação continua em andamento; atualize o estado para retomar o acompanhamento",
+    llama_runtime_other_model_active:"Outro modelo está ativo; descarregue-o antes de selecionar outro",
+    llama_active_model_requires_diagnostics:"O modelo já está carregado, mas sua validação não passou; consulte os detalhes antes de tentar novamente",
+    llama_adaptive_capacity_pressure:"Mesmo após reduzir o contexto, o pré-flight ainda prevê pressão de recursos. O carregamento automático foi bloqueado para preservar o sistema",
+    llama_smoke_test_not_passed:"O smoke test não confirmou inferência válida",
+    llama_runtime_validation_not_persisted:"O runtime não persistiu o resultado da validação",
+    llama_runtime_start_poll_timeout:"O carregamento ainda não foi confirmado; atualize o estado para retomar a verificação",
+    llama_server_not_healthy:"O serviço não atingiu estado saudável",
+    llama_external_server_not_managed:"Foi detectado um servidor externo não gerenciado pelo IAlocal",
   };
   const value=String(code||"runtime_error");
   if(value.startsWith("llama_smoke_test_http_"))return "Servidor de inferência respondeu HTTP "+value.slice("llama_smoke_test_http_".length);
@@ -873,7 +884,119 @@ function populateLlamaRuntimeModels(models){
     select.appendChild(option);
   });
   select.disabled=false;
-  select.value=candidates.some(item=>item.path===previous)?previous:candidates[0].path;
+  const preferred=candidates.find(item=>/qwen3[-_ ]?coder[-_ ]?next/i.test(String(item.name||"")));
+  select.value=candidates.some(item=>item.path===previous)?previous:(preferred||candidates[0]).path;
+}
+function llamaRuntimeSelectedModel(){
+  const select=$("llamaModelSelect");
+  const option=select?.selectedOptions?.[0];
+  return {
+    path:select?.value||"",
+    relativePath:option?.dataset?.relativePath||"",
+    label:option?.textContent||"",
+    isQwen:/qwen3[- ]?coder[- ]?next|qwen3next/i.test(option?.textContent||"")
+  };
+}
+function llamaRuntimeManualOptions(){
+  return {
+    context_size:Number($("llamaContextSize")?.value||2048),
+    gpu_layers:Number($("llamaGpuLayers")?.value||0),
+    moe_cache_mib:Number($("llamaMoeCacheMiB")?.value||0),
+    moe_cache_cpu_share:Number($("llamaMoeCacheCpuShare")?.value||0)
+  };
+}
+function llamaRuntimeSetBusy(value){
+  window.ialocalLlamaRuntimeBusy=Boolean(value);
+  document.querySelectorAll("[data-llama-runtime-action],#llamaRuntimeAutoLoadButton").forEach(button=>{
+    button.disabled=Boolean(value);
+  });
+  const manual=$("llamaManualProfileToggle");
+  if(manual)manual.disabled=Boolean(value);
+  const model=$("llamaModelSelect");
+  if(model)model.disabled=Boolean(value)||!model.value;
+  const refresh=$("llamaRuntimeRefreshButton");
+  if(refresh)refresh.disabled=Boolean(value);
+  const fields=$("llamaManualProfileFields");
+  if(fields)fields.disabled=!manual?.checked||Boolean(value);
+}
+function llamaRuntimeReport(text){
+  const report=$("llamaRuntimeDetails");
+  if(report)report.textContent=String(text||"");
+}
+function llamaRuntimeState(text,kind=""){
+  const state=$("llamaRuntimeState");
+  if(!state)return;
+  state.textContent=String(text||"");
+  state.className="llama-runtime-state"+(kind?" is-"+kind:"");
+}
+function llamaRuntimeWait(ms){
+  return new Promise(resolve=>window.setTimeout(resolve,ms));
+}
+async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
+  const deadline=Date.now()+45*60*1000;
+  let status=await llamaRuntimeFetch();
+  while(Date.now()<deadline){
+    if(status.build_status==="failed"||status.build_error){
+      throw new Error(status.build_error||"llama_build_failed");
+    }
+    const ready=Boolean(status.binary_ready);
+    const patchReady=!selected.isQwen||status.qwen3next_patch_ready===true;
+    const backendReady=!requireVulkan||status.build_backend==="vulkan";
+    if(!status.build_active&&ready&&patchReady&&backendReady)return status;
+    if(!status.build_active&&ready&&!patchReady)throw new Error("llama_qwen3next_patch_rebuild_required");
+    if(!status.build_active&&ready&&patchReady&&!backendReady)throw new Error("llama_vulkan_build_not_selected");
+    if(!status.build_active&&!ready)throw new Error(status.reason||"llama_build_did_not_produce_binaries");
+    onUpdate?.(status);
+    await llamaRuntimeWait(5000);
+    status=await llamaRuntimeFetch();
+  }
+  throw new Error("llama_build_poll_timeout");
+}
+async function llamaRuntimeEnsureBuild(selected,status,onUpdate,manualOptions=null){
+  const qwenNeedsPatch=selected.isQwen&&status.qwen3next_patch_ready!==true;
+  const gpuWasRequested=Number(manualOptions?.gpu_layers||0)>0;
+  const qwenNeedsVulkan=selected.isQwen&&status.vulkan_ready===true&&status.build_backend!=="vulkan";
+  const manualNeedsVulkan=gpuWasRequested&&status.vulkan_ready===true&&status.build_backend!=="vulkan";
+  const needsBuild=!status.binary_ready||qwenNeedsPatch||qwenNeedsVulkan||manualNeedsVulkan;
+  const requireVulkan=(selected.isQwen&&status.vulkan_ready===true)||gpuWasRequested&&status.vulkan_ready===true;
+  if(status.build_active)return llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan);
+  if(!needsBuild)return status;
+  if(!status.can_build)throw new Error(status.reason||"llama_build_prerequisites_missing");
+  onUpdate?.({...status,state:"building"});
+  await llamaRuntimeFetch("/build",{method:"POST",body:{}});
+  return llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan);
+}
+function llamaRuntimeRecommendationText(result){
+  const plan=result.recommendation||{};
+  const capacity=result.capacity||{};
+  const lines=[
+    "Perfil automático: "+String(plan.profile_id||"não identificado"),
+    "Contexto: "+String(plan.context_size||capacity.context_size||"desconhecido")+" tokens",
+    "Camadas GPU: "+String(plan.gpu_layers??0),
+    "Cache MoE GPU: "+String(plan.moe_cache_mib??0)+" MiB",
+    "Faltas do cache na CPU: "+(Number(plan.moe_cache_cpu_share||0)*100).toFixed(0)+"%",
+    "Pré-flight: "+String(plan.capacity_status||"desconhecido").toUpperCase(),
+    "Motivo: "+String(plan.reason||"não informado"),
+    "Estimativa, não medição: "+(plan.estimate_only===true?"sim":"não confirmado"),
+    "Medição física exigida: "+(plan.requires_host_measurement===true?"sim":"não informada")
+  ];
+  if(capacity.resource_state)lines.push("Estado de recursos: "+String(capacity.resource_state));
+  if(capacity.note)lines.push(String(capacity.note));
+  return lines.join("\n");
+}
+function llamaRuntimeRenderRecommendation(result){
+  const plan=result.recommendation||{};
+  const summary=$("llamaRuntimeProfileSummary");
+  if(summary){
+    const name=plan.profile_id==="qwen3next-vulkan-moe-cache"
+      ?"Qwen3-Next · Vulkan experimental"
+      :plan.profile_id==="qwen3next-cpu-demand-paged"
+        ?"Qwen3-Next · CPU demand-paged"
+        :"GGUF · CPU";
+    summary.textContent=name+" · "+String(plan.context_size||2048)+" tokens · "+
+      String(plan.reason||"perfil selecionado por pré-flight local");
+  }
+  llamaRuntimeReport(llamaRuntimeRecommendationText(result));
 }
 function renderLlamaRuntimeStatus(status){
   const stateNode=$("llamaRuntimeState"),details=$("llamaRuntimeDetails");
@@ -882,154 +1005,269 @@ function renderLlamaRuntimeStatus(status){
     building:"Compilação em andamento",queued:"Compilação na fila",starting:"Carregando modelo",
     running:"Servidor ativo",running_external:"Servidor externo detectado",failed:"Falha na compilação",
     state_unreadable:"Estado local ilegível"};
-  stateNode.textContent=(states[status.state]||status.state||"Estado desconhecido")+
-    (status.available?" · API local saudável":"")+
-    (status.available&&status.last_smoke_test?.status==="passed"?" · inferência validada":"");
+  const inferenceValidated=Boolean(status.available&&status.last_smoke_test?.status==="passed");
+  stateNode.textContent=(inferenceValidated
+    ?"Modelo carregado · inferência validada"
+    :(states[status.state]||status.state||"Estado desconhecido"))+
+    (status.available?" · API local saudável":"");
   stateNode.className="llama-runtime-state"+(status.available?" is-ready":status.state==="failed"?" is-error":"");
   const memory=status.memory||{};
   const checks=Array.isArray(status.prerequisite_checks)?status.prerequisite_checks:[];
   const failed=checks.filter(item=>!item.ok);
   const lastSmoke=status.last_smoke_test||{};
+  const selected=llamaRuntimeSelectedModel();
+  const activeManaged=Boolean(status.available&&status.managed&&status.service_active);
   const lines=[
     "Backend de compilação: "+String(status.build_backend||"não selecionado").toUpperCase(),
     "RAM disponível no momento: "+(Number(memory.available_bytes)>0?bytes(memory.available_bytes):"desconhecida"),
     "Vulkan físico: "+((status.vulkan_devices||[]).join(", ")||"não confirmado"),
+    "Vulkan pronto: "+(status.vulkan_ready?"sim":"não"),
     "Dependências ausentes/opcionais: "+(failed.map(item=>item.name).join(", ")||"nenhuma"),
-    "Último teste de inferência: "+String(status.last_smoke_test?.status||"não executado"),
-    "Modelo ativo: "+String(status.last_model||"nenhum"),
+    "Último teste de inferência: "+String(lastSmoke.status||"não executado"),
+    (activeManaged?"Modelo ativo: ":"Último modelo configurado: ")+String(status.last_model||"nenhum"),
     "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
   ];
+  if(lastSmoke.status==="passed")lines.push("Smoke test: PASS");
   if(lastSmoke.status==="failed"&&lastSmoke.error)lines.push("Falha no último teste de inferência: "+llamaRuntimeErrorLabel(lastSmoke.error));
   if(status.build_patch_version)lines.push("Patch local do loader: "+String(status.build_patch_version)+" · "+String(status.build_patch_sha256||"SHA-256 ausente"));
   if(status.build_error)lines.push("Falha registrada: "+llamaRuntimeErrorLabel(status.build_error));
   if(status.build_diagnostic)lines.push("Diagnóstico original do systemd: "+String(status.build_diagnostic).slice(0,1200));
   if(status.build_log_tail)lines.push("\nTrecho recente do log:\n"+String(status.build_log_tail).slice(-5000));
-  const selectedModelLabel=$("llamaModelSelect")?.selectedOptions?.[0]?.textContent||"";
-  const selectedQwen=/qwen3-coder-next/i.test(selectedModelLabel);
-  const qwenPatchReady=status.qwen3next_patch_ready===true;
-  if(selectedQwen&&!qwenPatchReady)lines.push("Qwen3-Next: é necessário recompilar o loader com o patch de especialistas sob demanda antes de carregar");
+  if(selected.isQwen&&status.qwen3next_patch_ready!==true)lines.push("Qwen3-Next: o loader com patch de especialistas sob demanda será preparado antes do carregamento");
   details.textContent=lines.join("\n");
-  const build=$("llamaRuntimeBuildButton"),start=$("llamaRuntimeStartButton");
-  const stop=$("llamaRuntimeStopButton"),smoke=$("llamaRuntimeSmokeButton");
-  const preflight=$("llamaRuntimePreflightButton");
-  const hasModel=Boolean($("llamaModelSelect")?.value);
+  const build=$("llamaRuntimeBuildButton"),stop=$("llamaRuntimeStopButton");
+  const smoke=$("llamaRuntimeSmokeButton"),preflight=$("llamaRuntimePreflightButton");
+  const primary=$("llamaRuntimeAutoLoadButton");
+  const hasModel=Boolean(selected.path);
   const busy=Boolean(window.ialocalLlamaRuntimeBusy);
+  const select=$("llamaModelSelect");
+  if(select)select.disabled=busy||!hasModel;
+  const manualControl=$("llamaManualProfileToggle");
+  if(manualControl)manualControl.disabled=busy;
+  const manual=Boolean(manualControl?.checked);
+  const fields=$("llamaManualProfileFields");
+  if(fields)fields.disabled=!manual||busy;
   if(build)build.disabled=busy||!status.can_build;
-  if(start)start.disabled=busy||!hasModel||!(status.can_start||status.can_switch_model)||(selectedQwen&&!qwenPatchReady);
   if(stop)stop.disabled=busy||!status.can_stop;
   if(smoke)smoke.disabled=busy||!status.can_smoke_test;
   if(preflight)preflight.disabled=busy||!hasModel;
+  if(primary){
+    const otherModelActive=Boolean((status.server_healthy||status.service_active)&&status.last_model&&status.last_model!==selected.relativePath);
+    primary.disabled=busy||!hasModel||otherModelActive;
+    primary.textContent=manual?"Carregar com parâmetros manuais":"Preparar e carregar modelo";
+    primary.title=otherModelActive?"Descarregue o modelo ativo antes de selecionar outro.":"";
+  }
 }
+let llamaRuntimeStatusRequestSerial=0;
 async function refreshLlamaRuntimeStatus(){
+  const requestSerial=++llamaRuntimeStatusRequestSerial;
   const button=$("llamaRuntimeRefreshButton");
   if(button)button.disabled=true;
   try{
     const status=await llamaRuntimeFetch();
+    if(requestSerial!==llamaRuntimeStatusRequestSerial)return null;
     renderLlamaRuntimeStatus(status);
     return status;
   }catch(error){
-    const state=$("llamaRuntimeState"),details=$("llamaRuntimeDetails");
-    if(state){state.textContent="Agente/runtime indisponível";state.className="llama-runtime-state is-error";}
-    if(details)details.textContent=llamaRuntimeErrorLabel(error.message)+" · Confirme a conexão do IAlocal Agent.";
+    if(requestSerial===llamaRuntimeStatusRequestSerial){
+      llamaRuntimeState("Agente/runtime indisponível","error");
+      llamaRuntimeReport(llamaRuntimeErrorLabel(error.message)+" · Confirme a conexão do IAlocal Agent.");
+    }
     return null;
   }finally{
-    if(button)button.disabled=false;
+    if(button&&requestSerial===llamaRuntimeStatusRequestSerial){
+      button.disabled=Boolean(window.ialocalLlamaRuntimeBusy);
+    }
   }
 }
-async function runLlamaRuntimeAction(action){
-  const report=$("llamaRuntimeDetails"),state=$("llamaRuntimeState");
-  const modelSelect=$("llamaModelSelect");
-  const body={model_path:modelSelect?.value||"",
-    context_size:Number($("llamaContextSize")?.value||2048),
-    gpu_layers:Number($("llamaGpuLayers")?.value||0),
-    moe_cache_mib:Number($("llamaMoeCacheMiB")?.value||0),
-    moe_cache_cpu_share:Number($("llamaMoeCacheCpuShare")?.value||0)};
-  const setBusy=value=>{
-    window.ialocalLlamaRuntimeBusy=Boolean(value);
-    document.querySelectorAll("[data-llama-runtime-action]").forEach(button=>button.disabled=Boolean(value));
+async function llamaRuntimeWaitForModel(relativePath,onUpdate){
+  const deadline=Date.now()+30*60*1000;
+  let status=await llamaRuntimeFetch();
+  while(Date.now()<deadline){
+    if(status.server_healthy&&!status.managed)throw new Error("llama_external_server_not_managed");
+    if(status.available){
+      if(status.last_model!==relativePath)throw new Error("llama_runtime_other_model_active");
+      return status;
+    }
+    if(status.service_active){
+      if(status.last_model&&status.last_model!==relativePath)throw new Error("llama_runtime_other_model_active");
+      onUpdate?.(status);
+      await llamaRuntimeWait(3000);
+      status=await llamaRuntimeFetch();
+      continue;
+    }
+    if(status.state==="failed")throw new Error(status.reason||status.build_error||"llama_server_not_healthy");
+    throw new Error("llama_server_not_healthy");
+  }
+  throw new Error("llama_runtime_start_poll_timeout");
+}
+async function runLlamaRuntimeWorkflow(){
+  const selected=llamaRuntimeSelectedModel();
+  if(!selected.path||!selected.relativePath)throw new Error("gguf_model_not_found_in_inventory");
+  const manual=Boolean($("llamaManualProfileToggle")?.checked);
+  let status=await llamaRuntimeFetch();
+
+  if(status.server_healthy||status.service_active){
+    if(!status.managed)throw new Error("llama_external_server_not_managed");
+    if(status.last_model!==selected.relativePath)throw new Error("llama_runtime_other_model_active");
+    if(status.available&&status.last_smoke_test?.status==="passed"){
+      llamaRuntimeState("Modelo já está carregado e validado","ready");
+      llamaRuntimeReport("O GGUF selecionado já está ativo. Nenhuma troca ou reinicialização foi executada.");
+      return status;
+    }
+    if(status.service_active){
+      llamaRuntimeState("Runtime gerenciado já iniciou · aguardando saúde local");
+      status=await llamaRuntimeWaitForModel(selected.relativePath,current=>{
+        llamaRuntimeState(current.state==="starting"?"Aguardando inicialização do servidor":"Verificando saúde local");
+      });
+      llamaRuntimeState("Runtime saudável · validando inferência");
+      const existingSmoke=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
+      if(existingSmoke.status!=="passed")throw new Error("llama_smoke_test_not_passed");
+      const checked=await llamaRuntimeFetch();
+      if(!checked.available||checked.last_smoke_test?.status!=="passed")throw new Error("llama_runtime_validation_not_persisted");
+      llamaRuntimeState("Modelo carregado · inferência validada","ready");
+      llamaRuntimeReport("O modelo selecionado já estava carregando. A saúde local e o smoke test foram confirmados; nenhuma troca de modelo foi realizada.");
+      return checked;
+    }
+    throw new Error("llama_active_model_requires_diagnostics");
+  }
+
+  const updateBuild=status=>{
+    const label=status.build_active?"Preparando llama.cpp · compilação em andamento":"Verificando binários e patch do loader";
+    llamaRuntimeState(label);
   };
-  let result;
+  const manualConfig=manual?llamaRuntimeManualOptions():null;
+  status=await llamaRuntimeEnsureBuild(selected,status,updateBuild,manualConfig);
+
+  let profile;
+  if(manual){
+    const config=llamaRuntimeManualOptions();
+    const preflight=await llamaRuntimeFetch("/preflight",{method:"POST",body:{
+      model_path:selected.path,...config
+    }});
+    const capacity=preflight.capacity||{};
+    llamaRuntimeReport(llamaRuntimeRecommendationText({
+      recommendation:{
+        profile_id:"manual",
+        context_size:config.context_size,
+        gpu_layers:config.gpu_layers,
+        moe_cache_mib:config.moe_cache_mib,
+        moe_cache_cpu_share:config.moe_cache_cpu_share,
+        capacity_status:capacity.status,
+        reason:"Configuração manual solicitada pelo usuário.",
+        estimate_only:capacity.estimate_only===true,
+        requires_host_measurement:true
+      },
+      capacity
+    }));
+    if(capacity.status!=="pass")throw new Error("llama_adaptive_capacity_pressure");
+    profile=config;
+  }else{
+    const recommendation=await llamaRuntimeFetch("/recommend",{method:"POST",body:{
+      model_path:selected.path,context_size:2048
+    }});
+    llamaRuntimeRenderRecommendation(recommendation);
+    const plan=recommendation.recommendation||{};
+    if(plan.capacity_status!=="pass")throw new Error("llama_adaptive_capacity_pressure");
+    profile={
+      context_size:Number(plan.context_size),
+      gpu_layers:Number(plan.gpu_layers||0),
+      moe_cache_mib:Number(plan.moe_cache_mib||0),
+      moe_cache_cpu_share:Number(plan.moe_cache_cpu_share||0)
+    };
+  }
+
+  llamaRuntimeState("Carregando modelo com o perfil validado…");
+  await llamaRuntimeFetch("/start",{method:"POST",body:{
+    model_path:selected.path,...profile
+  }});
+  status=await llamaRuntimeWaitForModel(selected.relativePath,current=>{
+    llamaRuntimeState(current.state==="starting"?"Carregando modelo · aguardando saúde local":"Aguardando o runtime local");
+  });
+  llamaRuntimeState("Runtime saudável · executando teste de inferência");
+  const smoke=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
+  if(smoke.status!=="passed")throw new Error("llama_smoke_test_not_passed");
+  status=await llamaRuntimeFetch();
+  if(!status.available||status.last_smoke_test?.status!=="passed"||status.last_model!==selected.relativePath){
+    throw new Error("llama_runtime_validation_not_persisted");
+  }
+  llamaRuntimeState("Modelo carregado · inferência validada","ready");
+  llamaRuntimeReport([
+    $("llamaRuntimeDetails")?.textContent||"",
+    "",
+    "Identidade: "+selected.relativePath,
+    "Perfil aplicado: "+(manual?"manual":"automático"),
+    "Contexto: "+profile.context_size+" tokens",
+    "Camadas GPU: "+profile.gpu_layers,
+    "Cache MoE: "+profile.moe_cache_mib+" MiB",
+    "CPU share: "+profile.moe_cache_cpu_share,
+    "Smoke test: PASS",
+    "Nota: aprovação de pré-flight é estimativa; desempenho, qualidade e pico de memória exigem medição no Zyphon."
+  ].filter(Boolean).join("\n"));
+  return status;
+}
+async function runLlamaRuntimeAction(action){
+  const selected=llamaRuntimeSelectedModel();
+  const report=$("llamaRuntimeDetails");
+  const body={
+    model_path:selected.path,
+    ...llamaRuntimeManualOptions()
+  };
   let actionFeedback="";
-  setBusy(true);
-  if(state){state.textContent="Executando "+action+"…";state.className="llama-runtime-state";}
-  if(report)report.textContent="Ação explícita solicitada. Nenhum pacote de sistema será instalado automaticamente.";
+  let actionFailed=false;
+  llamaRuntimeSetBusy(true);
+  llamaRuntimeState("Executando "+action+"…");
   try{
     if(action==="build"){
-      result=await llamaRuntimeFetch("/build",{method:"POST",body:{}});
-      actionFeedback="Build enfileirado no systemd do usuário. A compilação usa um único job, orçamento de RAM limitado e código upstream fixado.";
+      const current=await llamaRuntimeFetch();
+      if(current.server_healthy||current.service_active)throw new Error("llama_runtime_active");
+      await llamaRuntimeFetch("/build",{method:"POST",body:{}});
+      const built=await llamaRuntimeWaitForBuild(selected,current=>{
+        llamaRuntimeState(current.build_active?"Preparando llama.cpp · compilação em andamento":"Validando binários e patch");
+      });
+      actionFeedback="Build preparado: "+String(built.build_backend||"backend não identificado").toUpperCase()+
+        (selected.isQwen?" · patch Qwen3-Next "+(built.qwen3next_patch_ready?"presente":"pendente"):"");
     }else if(action==="preflight"){
-      result=await llamaRuntimeFetch("/preflight",{method:"POST",body});
-      const capacity=result.capacity||{},prerequisites=result.prerequisites||{};
-      const qwenProfile=capacity.execution_profile==="qwen3next_mmap_cpu_moe_demand_paged";
-      const planLines=qwenProfile?[
-        "Perfil: Qwen3-Next · mmap + especialistas CPU demand-paged",
-        "Cache MoE GPU: "+(capacity.moe_cache_enabled?String(capacity.moe_cache_mib)+" MiB":"desativado"),
-        "Faltas do cache calculadas pela CPU: "+(Number(capacity.moe_cache_cpu_share||0)*100).toFixed(0)+"%",
-        "Margem adicional de VRAM do cache: "+bytes(capacity.moe_cache_vram_guard_bytes||0),
-        "Leitura dos especialistas: lazy-mode on · páginas dos especialistas não são pré-carregadas integralmente",
-        "Patch do loader: "+String(capacity.source_patch_version||"não informado")+" · "+(capacity.source_patch_ready?"compilado":"recompilação necessária"),
-        "Shards no armazenamento/mapeamento virtual: "+bytes(capacity.model_storage_bytes),
-        "Volume ativo por passagem (computação total, não RAM simultânea): "+bytes(capacity.active_weights_per_pass_estimate_bytes),
-        "Janela média ativa por camada: "+bytes(capacity.active_weights_per_layer_estimate_bytes),
-        "Meta de page cache: "+bytes(capacity.page_cache_budget_target_bytes)+" · conjunto residente planejado: "+bytes(capacity.resident_working_set_estimate_bytes),
-        "RAM High (pressão/reclaim): "+bytes(capacity.runtime_memory_high_bytes)+" · RAM Max: "+bytes(capacity.runtime_memory_max_bytes)+" · swap Max: "+bytes(capacity.runtime_memory_swap_max_bytes),
-        "Leitura via armazenamento esperada: "+(capacity.storage_paging_expected?"sim; working set paginado entre camadas":"não prevista pelo orçamento atual"),
-        "Atenção convencional estimada: "+String(capacity.attention_layers_estimate)+" camadas · recorrentes: "+String(capacity.recurrent_layers_estimate),
-        "Estado ambiental: "+String(capacity.resource_state||capacity.status).toUpperCase()+" · a pressão não apaga nem desclassifica o modelo"
-      ]:[];
-      if(report)report.textContent=[
-        "Pré-validação: "+String(capacity.status||"indefinida").toUpperCase(),
-        "Modelo: "+String(result.model_name||"GGUF"),
-        "Backend planejado: "+String(result.build_backend||"CPU").toUpperCase(),
-        ...planLines,
-        "RAM estimada: "+bytes(capacity.system_ram_required_estimate_bytes)+" · disponível: "+bytes(capacity.system_ram_available_bytes),
-        "VRAM estimada: "+bytes(capacity.gpu_memory_required_estimate_bytes)+" · disponível: "+bytes(capacity.vram_available_bytes),
-        "Contexto: "+String(capacity.context_size||body.context_size),
-        "Confiança da estimativa KV: "+String(capacity.kv_estimate_confidence||"não informada"),
-        "Estimativas não substituem a medição durante a inferência.",
-        "Vulkan: "+(prerequisites.vulkan_ready?"toolchain físico validado":"indisponível; CPU continua como fallback")
-      ].join("\n");
-      actionFeedback=report?.textContent||"Pré-validação concluída.";
-      if(state)state.textContent="Pré-validação concluída · "+String(capacity.status||"indefinida");
-    }else if(action==="start"){
-      result=await llamaRuntimeFetch("/start",{method:"POST",body});
-      if(state)state.textContent="Carregando modelo…";
-      let ready=Boolean(result.available);
-      for(let attempt=0;attempt<90&&!ready;attempt+=1){
-        await new Promise(resolve=>window.setTimeout(resolve,1000));
-        result=await llamaRuntimeFetch();
-        ready=Boolean(result.available);
-        if(state&&attempt%5===0)state.textContent="Carregando modelo · "+(attempt+1)+" s";
-        if(result.build_active||result.state==="failed")break;
-      }
-      if(ready){
-        result=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
-        actionFeedback="Modelo: "+String(result.model||result.model_relative_path||"Qwen3-Coder-Next")+
-          "\nInferência local: "+String(result.status||"desconhecida")+
-          "\nPrompt de teste seguido: "+(result.instruction_followed?"sim":"não; uma resposta não vazia confirmou a execução");
-      }else{
-        actionFeedback="Carregamento ainda não foi confirmado. Atualize o estado e consulte o journal de ialocal-llama-cpp.service.";
-      }
+      const result=Boolean($("llamaManualProfileToggle")?.checked)
+        ?await llamaRuntimeFetch("/preflight",{method:"POST",body})
+        :await llamaRuntimeFetch("/recommend",{method:"POST",body:{
+          model_path:selected.path,context_size:2048
+        }});
+      const plan=result.recommendation||{};
+      const config=result.capacity||{};
+      if(plan.profile_id)llamaRuntimeRenderRecommendation(result);
+      else llamaRuntimeReport(llamaRuntimeRecommendationText({
+        recommendation:{
+          profile_id:"manual-preflight",
+          context_size:config.context_size,
+          gpu_layers:config.gpu_layers,
+          moe_cache_mib:config.moe_cache_mib,
+          moe_cache_cpu_share:config.moe_cache_cpu_share,
+          capacity_status:config.status,
+          estimate_only:config.estimate_only,
+          requires_host_measurement:true
+        },capacity:config
+      }));
+      actionFeedback=report?.textContent||"Pré-flight concluído.";
+      llamaRuntimeState("Pré-flight "+String(config.status||plan.capacity_status||"desconhecido"));
     }else if(action==="stop"){
-      result=await llamaRuntimeFetch("/stop",{method:"POST",body:{}});
-      actionFeedback="Runtime interrompido por solicitação.";
+      await llamaRuntimeFetch("/stop",{method:"POST",body:{}});
+      actionFeedback="Runtime descarregado por solicitação explícita.";
     }else if(action==="smoke-test"){
-      result=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
-      actionFeedback="Inferência: "+String(result.status||"desconhecida")+
-        "\nModelo: "+String(result.model||result.model_relative_path||"")+
-        "\nPrompt de teste seguido: "+(result.instruction_followed?"sim":"não; uma resposta não vazia confirmou a execução");
+      const result=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
+      if(result.status!=="passed")throw new Error("llama_smoke_test_not_passed");
+      actionFeedback="Inferência: PASS · Modelo: "+String(result.model||result.model_relative_path||"");
     }
   }catch(error){
     const reason=String(error?.message||"runtime_error");
     actionFeedback="Falha: "+llamaRuntimeErrorLabel(reason)+" ["+reason+"]";
-    if(state){state.textContent="Ação bloqueada/falhou";state.className="llama-runtime-state is-error";}
+    actionFailed=true;
   }finally{
-    setBusy(false);
-    await refreshLlamaRuntimeStatus();
-    if(report&&actionFeedback){
-      report.textContent=[report.textContent,"Resultado da ação ("+action+"):",actionFeedback]
-        .filter(Boolean).join("\n\n");
-    }
+    llamaRuntimeSetBusy(false);
+    const status=await refreshLlamaRuntimeStatus();
+    if(report&&actionFeedback)report.textContent=[report.textContent,"Resultado da ação ("+action+"):",actionFeedback].filter(Boolean).join("\n\n");
+    if(status)renderLlamaRuntimeStatus(status);
+    if(actionFailed)llamaRuntimeState("Ação bloqueada/falhou","error");
   }
 }
 function setupLlamaRuntimePanel(){
@@ -1037,15 +1275,64 @@ function setupLlamaRuntimePanel(){
   const refresh=$("llamaRuntimeRefreshButton");
   if(refresh)refresh.addEventListener("click",()=>void refreshLlamaRuntimeStatus());
   for(const [id,action] of [
-    ["llamaRuntimeBuildButton","build"],["llamaRuntimePreflightButton","preflight"],
-    ["llamaRuntimeStartButton","start"],["llamaRuntimeStopButton","stop"],
-    ["llamaRuntimeSmokeButton","smoke-test"]
+    ["llamaRuntimeBuildButton","build"],
+    ["llamaRuntimePreflightButton","preflight"],
+    ["llamaRuntimeSmokeButton","smoke-test"],
+    ["llamaRuntimeStopButton","stop"]
   ]){
     const button=$(id);
     if(button)button.addEventListener("click",()=>void runLlamaRuntimeAction(action));
   }
+  const primary=$("llamaRuntimeAutoLoadButton");
+  if(primary)primary.addEventListener("click",async()=>{
+    let failure="";
+    let completedReport="";
+    llamaRuntimeSetBusy(true);
+    llamaRuntimeState("Verificando capacidade e perfil de execução…");
+    try{
+      await runLlamaRuntimeWorkflow();
+      completedReport=$("llamaRuntimeDetails")?.textContent||"";
+    }catch(error){
+      failure=String(error?.message||"runtime_error");
+      const existing=$("llamaRuntimeDetails")?.textContent||"";
+      llamaRuntimeReport([existing,"Resultado da automação:",llamaRuntimeErrorLabel(failure)+" ["+failure+"]"].filter(Boolean).join("\n\n"));
+    }finally{
+      const finalStatus=await refreshLlamaRuntimeStatus();
+      llamaRuntimeSetBusy(false);
+      if(finalStatus)renderLlamaRuntimeStatus(finalStatus);
+      if(!failure&&completedReport){
+        const current=$("llamaRuntimeDetails")?.textContent||"";
+        llamaRuntimeReport([current,"Resumo da automação validada:",completedReport].filter(Boolean).join("\n\n"));
+      }
+      if(failure){
+        llamaRuntimeState(
+          failure==="llama_adaptive_capacity_pressure"
+            ?"Perfil bloqueado · estimativa ainda indica pressão de recursos"
+            :failure==="llama_runtime_other_model_active"
+              ?"Outro modelo está ativo · descarregue-o antes de alternar"
+              :"Automação interrompida · consulte os detalhes",
+          "error"
+        );
+      }
+    }
+  });
   const modelSelect=$("llamaModelSelect");
   if(modelSelect)modelSelect.addEventListener("change",()=>void refreshLlamaRuntimeStatus());
+  const details=$("llamaAdvancedDetails"),summary=$("llamaAdvancedSummary");
+  if(details&&summary)details.addEventListener("toggle",()=>{
+    summary.textContent=details.open?"Ocultar detalhes":"Mostrar detalhes";
+  });
+  const manual=$("llamaManualProfileToggle");
+  if(manual)manual.addEventListener("change",()=>{
+    const fields=$("llamaManualProfileFields");
+    if(fields)fields.disabled=!manual.checked||Boolean(window.ialocalLlamaRuntimeBusy);
+    const primary=$("llamaRuntimeAutoLoadButton");
+    if(primary)primary.textContent=manual.checked?"Carregar com parâmetros manuais":"Preparar e carregar modelo";
+    const summary=$("llamaRuntimeProfileSummary");
+    if(summary)summary.textContent=manual.checked
+      ?"Modo manual: contexto, GPU layers e cache MoE serão usados exatamente como configurados, após pré-flight."
+      :"Perfil automático: contexto inicial de 2.048 tokens; CPU demand-paged como baseline. Vulkan e cache MoE só serão usados após pré-flight aprovado.";
+  });
   refreshLlamaRuntimeStatus();
 }
 function renderModels(data){
