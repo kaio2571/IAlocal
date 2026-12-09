@@ -72,12 +72,95 @@ def _installed_agent_version(ai_root: Path) -> str:
     return match.group(1) if match else ""
 
 
-def latest_agent_version() -> str:
+def latest_agent_manifest() -> dict[str, Any]:
     payload = json.loads(_request(MANIFEST_URL, 256_000).decode("utf-8"))
-    version = payload.get("agent_version") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        raise RuntimeError("github_agent_manifest_invalid")
+    version = payload.get("agent_version")
     if not isinstance(version, str) or not _VERSION_RE.fullmatch(version):
         raise RuntimeError("github_agent_version_invalid")
-    return version
+    _manifest_agent_package_paths(payload)
+    return payload
+
+
+def latest_agent_version() -> str:
+    return str(latest_agent_manifest()["agent_version"])
+
+
+_AGENT_CORE_FILES = frozenset({
+    "agent/ialocal_agent.py",
+    "agent/environment-manifest.json",
+    "agent/install.sh",
+    "agent/install_release.py",
+})
+_MODULE_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\\.py$")
+_SUPPORT_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\\.(?:sh|json|toml|yaml|yml)$")
+
+
+def _manifest_agent_package_paths(manifest: dict[str, Any]) -> set[str]:
+    modules = manifest.get("agent_python_modules")
+    support = manifest.get("agent_support_files", [])
+    if not isinstance(modules, list) or not modules or not isinstance(support, list):
+        raise RuntimeError("agent_manifest_package_list_invalid")
+    if (
+        any(not isinstance(name, str) or not _MODULE_NAME_RE.fullmatch(name) for name in modules)
+        or any(not isinstance(name, str) or not _SUPPORT_NAME_RE.fullmatch(name) for name in support)
+        or len(modules) != len(set(modules))
+        or len(support) != len(set(support))
+    ):
+        raise RuntimeError("agent_manifest_package_path_invalid")
+    return _AGENT_CORE_FILES | {"agent/" + name for name in modules} | {"agent/" + name for name in support}
+
+
+def _installed_agent_manifest(ai_root: Path) -> dict[str, Any]:
+    app_dir, _, _ = _paths(ai_root)
+    try:
+        payload = json.loads((app_dir / "environment-manifest.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        raise RuntimeError("installed_agent_manifest_missing") from None
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        raise RuntimeError("installed_agent_manifest_invalid")
+    _manifest_agent_package_paths(payload)
+    return payload
+
+
+def changed_agent_package_files(
+    ai_root: Path, installed_commit: str, latest: str,
+    latest_manifest: dict[str, Any] | None = None,
+) -> list[str]:
+    """Return changed files that belong to the installed Agent package.
+
+    Website, documentation and test-only commits do not require reinstalling the
+    local Agent. The source_commit marker remains the exact installed revision,
+    so a later Agent change is still compared against the real installed package.
+    """
+    if not _SHA_RE.fullmatch(installed_commit) or not _SHA_RE.fullmatch(latest):
+        raise ValueError("invalid_commit_sha")
+    if installed_commit == latest:
+        return []
+    installed_paths = _manifest_agent_package_paths(_installed_agent_manifest(ai_root))
+    candidate_manifest = latest_manifest or latest_agent_manifest()
+    package_paths = installed_paths | _manifest_agent_package_paths(candidate_manifest)
+    compare_url = f"https://api.github.com/repos/{REPOSITORY}/compare/{installed_commit}...{latest}"
+    payload = json.loads(_request(compare_url, 2_000_000).decode("utf-8"))
+    files = payload.get("files") if isinstance(payload, dict) else None
+    if not isinstance(files, list):
+        raise RuntimeError("github_compare_files_missing")
+    # GitHub caps compare-file details at 300 entries. Fail closed rather than
+    # claim that an oversized comparison contains no Agent changes.
+    if len(files) >= 300:
+        raise RuntimeError("github_compare_file_limit_reached")
+    changed: set[str] = set()
+    for item in files:
+        if not isinstance(item, dict) or not isinstance(item.get("filename"), str):
+            raise RuntimeError("github_compare_file_entry_invalid")
+        filename = item["filename"]
+        if filename in package_paths:
+            changed.add(filename)
+        previous = item.get("previous_filename")
+        if isinstance(previous, str) and previous in package_paths:
+            changed.add(previous)
+    return sorted(changed)
 
 
 def _write_status(ai_root: Path, status: str, **details: Any) -> None:
@@ -164,15 +247,22 @@ def automatic_update_info() -> dict[str, Any]:
 def check_update(ai_root: Path, current_version: str) -> dict[str, Any]:
     installed = _installed_commit(ai_root)
     installed_version = _installed_agent_version(ai_root) or current_version
-    latest_version = latest_agent_version()
+    manifest = latest_agent_manifest()
+    latest_version = str(manifest["agent_version"])
     latest = latest_commit()
+    changed_files = (
+        changed_agent_package_files(ai_root, installed, latest, manifest)
+        if installed and installed_version == latest_version else []
+    )
+    version_changed = not installed or installed_version != latest_version
     return {
         "current_version": current_version,
         "installed_version": installed_version,
         "latest_agent_version": latest_version,
         "installed_commit": installed or None,
         "latest_commit": latest,
-        "update_available": not installed or installed_version != latest_version,
+        "changed_agent_files": changed_files,
+        "update_available": version_changed or bool(changed_files),
         "repository": f"https://github.com/{REPOSITORY}",
         "last_update": read_status(ai_root),
         "automatic_updates": automatic_update_info(),
@@ -221,7 +311,7 @@ def schedule_update(ai_root: Path, commit_sha: Any) -> dict[str, str]:
         return {"status": "scheduled", "commit": commit_sha, "unit": unit}
 
 def automatic_check(ai_root: Path) -> dict[str, Any]:
-    """Update only when the Agent package version changes, not on website commits."""
+    """Update on Agent package changes, not website-only repository commits."""
     _, state_dir, _ = _paths(ai_root)
     state_dir.mkdir(parents=True, exist_ok=True)
     lock_path = state_dir / "automatic-update-check.lock"
@@ -242,30 +332,74 @@ def automatic_check(ai_root: Path) -> dict[str, Any]:
                 )
                 return {"status": "bootstrap_required"}
 
-            latest_version = latest_agent_version()
-            if installed_version == latest_version:
+            manifest = latest_agent_manifest()
+            latest_version = str(manifest["agent_version"])
+            latest = latest_commit()
+            previous = read_status(ai_root)
+
+            # Reuse a recent no-package-change result for the same main revision.
+            # Never advance source_commit here: it records what is truly installed.
+            if (
+                installed_version == latest_version
+                and previous.get("status") == "up_to_date"
+                and previous.get("commit") == installed_commit
+                and previous.get("latest_commit") == latest
+                and _status_is_recent(previous, max_age_minutes=24 * 60)
+            ):
+                return {
+                    "status": "up_to_date",
+                    "commit": installed_commit,
+                    "latest_commit": latest,
+                    "version": latest_version,
+                    "changed_agent_files": [],
+                }
+
+            changed_files: list[str] = []
+            version_changed = installed_version != latest_version
+            if not version_changed and installed_commit != latest:
+                changed_files = changed_agent_package_files(
+                    ai_root, installed_commit, latest, manifest
+                )
+
+            if not version_changed and not changed_files:
                 _write_status(
                     ai_root,
                     "up_to_date",
                     commit=installed_commit,
+                    latest_commit=latest,
                     installed_version=installed_version,
                     latest_agent_version=latest_version,
+                    changed_agent_files=[],
                     automatic=True,
-                    message="A versão do Agent já está atualizada.",
+                    message="O pacote do Agent está atualizado; commits somente do site não exigem reinstalação.",
                 )
-                return {"status": "up_to_date", "commit": installed_commit, "version": latest_version}
+                return {
+                    "status": "up_to_date",
+                    "commit": installed_commit,
+                    "latest_commit": latest,
+                    "version": latest_version,
+                    "changed_agent_files": [],
+                }
 
-            latest = latest_commit()
-            previous = read_status(ai_root)
             if (
                 previous.get("status") in _PENDING_STATUSES
                 and previous.get("commit") == latest
                 and _status_is_recent(previous)
             ):
-                return {"status": str(previous["status"]), "commit": latest, "version": latest_version}
+                return {
+                    "status": str(previous["status"]),
+                    "commit": latest,
+                    "version": latest_version,
+                    "changed_agent_files": changed_files,
+                }
 
             result = schedule_update(ai_root, latest)
-            return {**result, "automatic": True, "version": latest_version}
+            return {
+                **result,
+                "automatic": True,
+                "version": latest_version,
+                "changed_agent_files": changed_files,
+            }
         except Exception as exc:
             _write_status(
                 ai_root,
