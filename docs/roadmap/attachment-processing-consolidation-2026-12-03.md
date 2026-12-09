@@ -73,8 +73,8 @@ Limites que permanecem explícitos:
 | B3 — bounded memory | `tracemalloc` em 3 MiB (<2 MiB) e crescimento de pico RSS <16 MiB em subprocesso para JSON de 32 MiB e CSV >32 MiB | PASS CI #1453, Python 3.10 e 3.12 |
 | B4 — integridade e estado | SHA-256/tamanho/identidade conferidos no EOF; mutação de bytes; erro de encoding/binário com hash verificado; estados `IN_PROGRESS`, `VALIDATED`, `FAILED`, `INCONCLUSIVE`; cancelamento por disconnect | PASS CI #1453, Python 3.10 e 3.12 |
 | C1 — retomada | teste existente `test_index_build_resumes_from_durable_checkpoint_after_interruption`, além de verificação de hash/locators | PASS unitário na CI #1453; E2E segue separado |
-| C2 — regressão | testes unitários/contratuais para chat, upload, cancelamento de sessão incompleta, exclusão, concorrência e clientes antigos | PASS 604 testes na CI #1453 por Python 3.10 e 3.12; novos testes de integração llama.cpp serão executados na CI do HEAD final |
-| C3 — roteamento llama.cpp | anexos JSON/CSV grandes, validação VALIDATED, índice pronto, segmentos e proveniência encaminhados ao backend ativo; contexto do runtime e reserva de saída respeitados | PASS unitário após CI do HEAD final; inferência física permanece D1/D2 |
+| C2 — regressão | testes unitários/contratuais para chat, upload, cancelamento de sessão incompleta, exclusão, concorrência e clientes antigos | PASS CI do HEAD final: 607 testes em Python 3.10 e 607 em Python 3.12, incluindo os novos testes do Agent/llama.cpp |
+| C3 — roteamento llama.cpp | anexos JSON/CSV grandes, validação VALIDATED, índice pronto, segmentos e proveniência encaminhados ao backend ativo; contexto do runtime e reserva de saída respeitados | PASS CI no HEAD final; inferência física permanece D1/D2 |
 | D1 — E2E local | navegador → Agent → backend local selecionado (Ollama ou llama.cpp) em execução real, com recuperação exata dos marcadores | NOT_RUN até homologação no host |
 | D2 — Zyphon / Qwen3-Coder-Next | identidade do GGUF, smoke test, contexto ativo, CPU/RAM/swap/I/O/VRAM e inferência real medidos no hardware disponível | NOT_RUN; não inferir executabilidade a partir de testes unitários ou CI |
 
@@ -91,7 +91,7 @@ Limites que permanecem explícitos:
 - PR #119 — Deep Inspection: fechada como duplicata confirmada da PR #118. Ambas apontavam para o mesmo HEAD `223863e00ba029a4044fd8a3bd5a1698d91b4f0d`; a #118 está integrada na main. Nenhuma reimplementação necessária.
 - PR #118 — Deep Inspection base: integrada anteriormente; não confundir merge histórico com validação E2E.
 - PR #218 — streaming JSON/CSV: implementa scanners sem materialização integral, limites de complexidade, hash/identidade do descritor, estado persistente no manifesto, progresso/cancelamento por desconexão e medição de RSS incremental. O Agent integra o mesmo pipeline de anexos a Ollama e llama.cpp: usa o contexto ativo do runtime llama.cpp e encaminha a reserva de saída ao campo max_tokens. Os testes automatizados cobrem o roteamento de anexos grandes até a chamada llama.cpp; `tests/validate-attachments-host-e2e.py` aceita modelos Ollama ou llama.cpp smoke-tested e exige recuperação exata dos marcadores. A inferência física com Qwen3-Coder-Next no Zyphon permanece um gate independente.
-- E2E de navegador, ingestão real pelo Ollama e Zyphon permanecem gates separados.
+- E2E de navegador e inferência real pelo backend local selecionado (Ollama ou llama.cpp) continuam gates de host; a execução física do Qwen3-Coder-Next no Zyphon permanece pendente e não é inferida pela CI.
 
 ## 7. Próxima unidade de trabalho
 
