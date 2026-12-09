@@ -1859,7 +1859,7 @@ class LlamaCppRuntimeManager:
                 or not isinstance(requested_max_tokens, int)
                 or not 1 <= requested_max_tokens <= 4096):
             raise ValueError("llama_invalid_output_budget")
-        raw_context_size = state.get("context_size") or 2048
+        raw_context_size = state.get("context_size", 2048)
         if isinstance(raw_context_size, bool) or not isinstance(raw_context_size, int):
             raise RuntimeError("llama_context_configuration_invalid")
         if not 512 <= raw_context_size <= 8192:
