@@ -207,3 +207,11 @@ O endpoint de estado entrega somente uma janela limitada do log (até 8 KiB), ev
 A causa da automação interrompida é preservada depois da atualização final de estado. O painel de diagnósticos inclui o código retornado, o erro registrado pelo Agent e, quando disponível, o diagnóstico original do systemd. A saída da compilação permanece visível em painel próprio.
 
 **Build concluído não significa inferência aprovada.** O runtime ainda exige pré-flight, carregamento gerenciado, saúde HTTP local e smoke test persistido para marcar o modelo como validado. O acompanhamento da saída não altera esses gates nem inicia inferência por conta própria.
+
+## Seleção do adaptador no chat
+
+Quando o Agent anuncia um GGUF ativo, saudável e validado pelo smoke test, esse modelo aparece no seletor de conversa com a identificação explícita `llama.cpp`. O chat envia seu identificador interno `llama.cpp:<raiz>:<caminho-relativo>` ao endpoint local, que despacha a requisição para `LlamaCppRuntimeManager.chat_completion()`; IDs de modelos Ollama continuam no adaptador Ollama.
+
+Na primeira inicialização após a disponibilidade de um GGUF validado, `llama.cpp` é o backend preferido. Uma escolha explícita do usuário é persistida separadamente e prevalece enquanto existir um modelo pronto daquele backend. O seletor, a atividade cognitiva e o cronômetro até o primeiro fragmento identificam o executor efetivamente selecionado.
+
+A indicação de espera pelo primeiro fragmento não é uma medição de progresso interno do modelo. Em Qwen3-Coder-Next demand-paged, o prefill e a leitura sob demanda podem prolongar o TTFT; é necessário correlacionar o tempo com page faults, pressão de memória e I/O do host.
