@@ -847,6 +847,7 @@ function llamaRuntimeErrorLabel(code){
     llama_moe_cache_requires_gpu_layers:"O cache MoE exige pelo menos uma camada na GPU",
     llama_moe_cache_model_unsupported:"O cache experimental desta etapa só aceita Qwen3-Coder-Next/Qwen3Next com 512 especialistas",
     llama_build_failed:"A compilação do llama.cpp falhou",
+    llama_vulkan_build_not_selected:"O build terminou sem Vulkan, embora o pré-requisito estivesse disponível; revise o diagnóstico antes de continuar",
     llama_build_did_not_produce_binaries:"A compilação terminou sem produzir os binários esperados",
     llama_build_poll_timeout:"A compilação continua em andamento; atualize o estado para retomar o acompanhamento",
     llama_runtime_other_model_active:"Outro modelo está ativo; descarregue-o antes de selecionar outro",
@@ -942,6 +943,8 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
     const patchReady=!selected.isQwen||status.qwen3next_patch_ready===true;
     const backendReady=!requireVulkan||status.build_backend==="vulkan";
     if(!status.build_active&&ready&&patchReady&&backendReady)return status;
+    if(!status.build_active&&ready&&!patchReady)throw new Error("llama_qwen3next_patch_rebuild_required");
+    if(!status.build_active&&ready&&patchReady&&!backendReady)throw new Error("llama_vulkan_build_not_selected");
     if(!status.build_active&&!ready)throw new Error(status.reason||"llama_build_did_not_produce_binaries");
     onUpdate?.(status);
     await llamaRuntimeWait(5000);
@@ -1196,7 +1199,6 @@ async function runLlamaRuntimeWorkflow(){
 async function runLlamaRuntimeAction(action){
   const selected=llamaRuntimeSelectedModel();
   const report=$("llamaRuntimeDetails");
-  const state=$("llamaRuntimeState");
   const body={
     model_path:selected.path,
     ...llamaRuntimeManualOptions()
@@ -1209,7 +1211,7 @@ async function runLlamaRuntimeAction(action){
     if(action==="build"){
       const current=await llamaRuntimeFetch();
       if(current.server_healthy||current.service_active)throw new Error("llama_runtime_active");
-      const queued=await llamaRuntimeFetch("/build",{method:"POST",body:{}});
+      await llamaRuntimeFetch("/build",{method:"POST",body:{}});
       const built=await llamaRuntimeWaitForBuild(selected,current=>{
         llamaRuntimeState(current.build_active?"Preparando llama.cpp · compilação em andamento":"Validando binários e patch");
       });
