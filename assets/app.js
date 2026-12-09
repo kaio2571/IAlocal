@@ -936,6 +936,7 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
   const deadline=Date.now()+45*60*1000;
   let status=await llamaRuntimeFetch();
   while(Date.now()<deadline){
+    onUpdate?.(status);
     if(status.build_status==="failed"||status.build_error){
       throw new Error(status.build_error||"llama_build_failed");
     }
@@ -946,8 +947,7 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate,requireVulkan=false){
     if(!status.build_active&&ready&&!patchReady)throw new Error("llama_qwen3next_patch_rebuild_required");
     if(!status.build_active&&ready&&patchReady&&!backendReady)throw new Error("llama_vulkan_build_not_selected");
     if(!status.build_active&&!ready)throw new Error(status.reason||"llama_build_did_not_produce_binaries");
-    onUpdate?.(status);
-    await llamaRuntimeWait(5000);
+    await llamaRuntimeWait(1800);
     status=await llamaRuntimeFetch();
   }
   throw new Error("llama_build_poll_timeout");
@@ -998,7 +998,28 @@ function llamaRuntimeRenderRecommendation(result){
   }
   llamaRuntimeReport(llamaRuntimeRecommendationText(result));
 }
+function renderLlamaRuntimeBuildOutput(status){
+  const panel=$("llamaRuntimeBuildOutputPanel");
+  const output=$("llamaRuntimeBuildOutput");
+  if(!panel||!output)return;
+  const value=String(status.build_log_tail||"");
+  const active=Boolean(status.build_active);
+  panel.hidden=!value.trim()&&!active;
+  const statusNode=$("llamaRuntimeBuildOutputStatus");
+  if(statusNode){
+    statusNode.textContent=active
+      ?"Atualização automática · a cada 1,8 s"
+      :status.build_status==="failed"?"Build encerrado com erro"
+        :status.binary_ready?"Última compilação concluída":"Sem compilação ativa";
+  }
+  if(output.textContent!==value){
+    const nearBottom=output.scrollHeight-output.clientHeight-output.scrollTop<72;
+    output.textContent=value||"Aguardando a primeira saída do compilador…";
+    if(nearBottom)output.scrollTop=output.scrollHeight;
+  }
+}
 function renderLlamaRuntimeStatus(status){
+  renderLlamaRuntimeBuildOutput(status);
   const stateNode=$("llamaRuntimeState"),details=$("llamaRuntimeDetails");
   if(!stateNode||!details)return;
   const states={not_built:"Não compilado",built:"Compilado · parado",stopped:"Compilado · parado",
@@ -1023,6 +1044,7 @@ function renderLlamaRuntimeStatus(status){
     "Vulkan físico: "+((status.vulkan_devices||[]).join(", ")||"não confirmado"),
     "Vulkan pronto: "+(status.vulkan_ready?"sim":"não"),
     "Dependências ausentes/opcionais: "+(failed.map(item=>item.name).join(", ")||"nenhuma"),
+    "Estado da compilação: "+String(status.build_status||"desconhecido")+(status.build_active?" · ativo":""),
     "Último teste de inferência: "+String(lastSmoke.status||"não executado"),
     (activeManaged?"Modelo ativo: ":"Último modelo configurado: ")+String(status.last_model||"nenhum"),
     "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
@@ -1032,7 +1054,6 @@ function renderLlamaRuntimeStatus(status){
   if(status.build_patch_version)lines.push("Patch local do loader: "+String(status.build_patch_version)+" · "+String(status.build_patch_sha256||"SHA-256 ausente"));
   if(status.build_error)lines.push("Falha registrada: "+llamaRuntimeErrorLabel(status.build_error));
   if(status.build_diagnostic)lines.push("Diagnóstico original do systemd: "+String(status.build_diagnostic).slice(0,1200));
-  if(status.build_log_tail)lines.push("\nTrecho recente do log:\n"+String(status.build_log_tail).slice(-5000));
   if(selected.isQwen&&status.qwen3next_patch_ready!==true)lines.push("Qwen3-Next: o loader com patch de especialistas sob demanda será preparado antes do carregamento");
   details.textContent=lines.join("\n");
   const build=$("llamaRuntimeBuildButton"),stop=$("llamaRuntimeStopButton");
@@ -1133,6 +1154,7 @@ async function runLlamaRuntimeWorkflow(){
   }
 
   const updateBuild=status=>{
+    renderLlamaRuntimeStatus(status);
     const label=status.build_active?"Preparando llama.cpp · compilação em andamento":"Verificando binários e patch do loader";
     llamaRuntimeState(label);
   };
@@ -1223,6 +1245,7 @@ async function runLlamaRuntimeAction(action){
       if(current.server_healthy||current.service_active)throw new Error("llama_runtime_active");
       await llamaRuntimeFetch("/build",{method:"POST",body:{}});
       const built=await llamaRuntimeWaitForBuild(selected,current=>{
+        renderLlamaRuntimeStatus(current);
         llamaRuntimeState(current.build_active?"Preparando llama.cpp · compilação em andamento":"Validando binários e patch");
       });
       actionFeedback="Build preparado: "+String(built.build_backend||"backend não identificado").toUpperCase()+
