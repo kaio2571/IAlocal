@@ -318,13 +318,21 @@ def main() -> int:
             summary.focus()
             page.keyboard.press("Enter")
             assert details.evaluate("(node) => node.open"), "Enter must open advanced details"
-            assert summary.inner_text() == "Ocultar detalhes"
+            page.wait_for_function(
+                "() => document.querySelector('#llamaAdvancedSummary')?.textContent === 'Ocultar detalhes'"
+            )
             page.keyboard.press("Enter")
             assert not details.evaluate("(node) => node.open")
+            page.wait_for_function(
+                "() => document.querySelector('#llamaAdvancedSummary')?.textContent === 'Mostrar detalhes'"
+            )
 
             # Touch activation is exercised on the same native disclosure.
             summary.tap()
             assert details.evaluate("(node) => node.open"), "Touch must open advanced details"
+            page.wait_for_function(
+                "() => document.querySelector('#llamaAdvancedSummary')?.textContent === 'Ocultar detalhes'"
+            )
             manual_toggle = page.get_by_label("Ajustar parâmetros manualmente (desativa a seleção automática do perfil)")
             assert manual_toggle.is_visible()
             assert page.locator("#llamaManualProfileFields").evaluate("(node) => node.disabled")
