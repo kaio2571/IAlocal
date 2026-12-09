@@ -372,7 +372,24 @@ def main() -> int:
             )
             assert [item["action"] for item in calls] == ["build", "recommend", "start", "smoke-test"], calls
             assert "Qwen3-Next · Vulkan experimental" in page.locator("#llamaRuntimeProfileSummary").inner_text()
-            assert "Smoke test: PASS" in page.locator("#llamaRuntimeDetails").inner_text()
+            details_report = page.locator("#llamaRuntimeDetails")
+            details_text = details_report.inner_text()
+            assert "Smoke test: PASS" in details_text, (
+                "Persisted inference status disappeared after the automatic load. "
+                f"details={details_text!r}; mock_status={state!r}; calls={calls!r}"
+            )
+
+            # A user-triggered refresh must reconstruct the same persisted success from Agent state.
+            page.get_by_role("button", name="Atualizar estado").click()
+            page.wait_for_function(
+                "() => document.querySelector('#llamaRuntimeDetails')?.textContent.includes('Smoke test: PASS')",
+                timeout=10000,
+            )
+            refreshed_details = details_report.inner_text()
+            assert "Smoke test: PASS" in refreshed_details, (
+                "Explicit status refresh lost the persisted smoke-test result. "
+                f"details={refreshed_details!r}; mock_status={state!r}; calls={calls!r}"
+            )
 
             # Responsive layout: no page-level horizontal overflow at desktop, tablet and mobile.
             responsive: list[dict[str, int]] = []
