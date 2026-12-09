@@ -1496,7 +1496,8 @@ class LlamaCppRuntimeManager:
                 or not 512 <= context_size <= 8192):
             raise ValueError("llama_invalid_context_size")
 
-        context_candidates = [value for value in (context_size, 1024, 512) if value <= context_size]
+        context_candidates = [context_size]
+        context_candidates.extend(value for value in (2048, 1024, 512) if value < context_size)
         context_candidates = list(dict.fromkeys(context_candidates))
         baseline: dict[str, Any] | None = None
         last_error: RuntimeError | ValueError | None = None
