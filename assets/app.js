@@ -898,6 +898,9 @@ function llamaRuntimeSetBusy(value){
   document.querySelectorAll("[data-llama-runtime-action],#llamaRuntimeAutoLoadButton").forEach(button=>{
     button.disabled=Boolean(value);
   });
+  const manual=$("llamaManualProfileToggle");
+  const fields=$("llamaManualProfileFields");
+  if(fields)fields.disabled=!manual?.checked||Boolean(value);
 }
 function llamaRuntimeReport(text){
   const report=$("llamaRuntimeDetails");
@@ -930,10 +933,12 @@ async function llamaRuntimeWaitForBuild(selected,onUpdate){
   }
   throw new Error("llama_build_poll_timeout");
 }
-async function llamaRuntimeEnsureBuild(selected,status,onUpdate){
+async function llamaRuntimeEnsureBuild(selected,status,onUpdate,manualOptions=null){
   const qwenNeedsPatch=selected.isQwen&&status.qwen3next_patch_ready!==true;
+  const gpuWasRequested=Number(manualOptions?.gpu_layers||0)>0;
   const qwenNeedsVulkan=selected.isQwen&&status.vulkan_ready===true&&status.build_backend!=="vulkan";
-  const needsBuild=!status.binary_ready||qwenNeedsPatch||qwenNeedsVulkan;
+  const manualNeedsVulkan=gpuWasRequested&&status.vulkan_ready===true&&status.build_backend!=="vulkan";
+  const needsBuild=!status.binary_ready||qwenNeedsPatch||qwenNeedsVulkan||manualNeedsVulkan;
   if(status.build_active)return llamaRuntimeWaitForBuild(selected,onUpdate);
   if(!needsBuild)return status;
   if(!status.can_build)throw new Error(status.reason||"llama_build_prerequisites_missing");
@@ -1050,9 +1055,15 @@ async function llamaRuntimeWaitForModel(relativePath,onUpdate){
       if(status.last_model!==relativePath)throw new Error("llama_runtime_other_model_active");
       return status;
     }
-    if(status.state==="failed"||status.reason)throw new Error(status.reason||status.build_error||"llama_server_not_healthy");
-    if(!status.service_active)throw new Error("llama_server_not_healthy");
-    onUpdate?.(status);
+    if(status.service_active){
+      if(status.last_model&&status.last_model!==relativePath)throw new Error("llama_runtime_other_model_active");
+      onUpdate?.(status);
+      await llamaRuntimeWait(3000);
+      status=await llamaRuntimeFetch();
+      continue;
+    }
+    if(status.state==="failed")throw new Error(status.reason||status.build_error||"llama_server_not_healthy");
+    throw new Error("llama_server_not_healthy");
     await llamaRuntimeWait(3000);
     status=await llamaRuntimeFetch();
   }
@@ -1065,12 +1076,26 @@ async function runLlamaRuntimeWorkflow(){
   let status=await llamaRuntimeFetch();
 
   if(status.server_healthy||status.service_active){
-    if(!status.available||!status.managed)throw new Error("llama_external_server_not_managed");
+    if(!status.managed)throw new Error("llama_external_server_not_managed");
     if(status.last_model!==selected.relativePath)throw new Error("llama_runtime_other_model_active");
-    if(status.last_smoke_test?.status==="passed"){
+    if(status.available&&status.last_smoke_test?.status==="passed"){
       llamaRuntimeState("Modelo já está carregado e validado","ready");
       llamaRuntimeReport("O GGUF selecionado já está ativo. Nenhuma troca ou reinicialização foi executada.");
       return status;
+    }
+    if(status.service_active){
+      llamaRuntimeState("Runtime gerenciado já iniciou · aguardando saúde local");
+      status=await llamaRuntimeWaitForModel(selected.relativePath,current=>{
+        llamaRuntimeState(current.state==="starting"?"Aguardando inicialização do servidor":"Verificando saúde local");
+      });
+      llamaRuntimeState("Runtime saudável · validando inferência");
+      const existingSmoke=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
+      if(existingSmoke.status!=="passed")throw new Error("llama_smoke_test_not_passed");
+      const checked=await llamaRuntimeFetch();
+      if(!checked.available||checked.last_smoke_test?.status!=="passed")throw new Error("llama_runtime_validation_not_persisted");
+      llamaRuntimeState("Modelo carregado · inferência validada","ready");
+      llamaRuntimeReport("O modelo selecionado já estava carregando. A saúde local e o smoke test foram confirmados; nenhuma troca de modelo foi realizada.");
+      return checked;
     }
     throw new Error("llama_active_model_requires_diagnostics");
   }
@@ -1079,7 +1104,8 @@ async function runLlamaRuntimeWorkflow(){
     const label=status.build_active?"Preparando llama.cpp · compilação em andamento":"Verificando binários e patch do loader";
     llamaRuntimeState(label);
   };
-  status=await llamaRuntimeEnsureBuild(selected,status,updateBuild);
+  const manualConfig=manual?llamaRuntimeManualOptions():null;
+  status=await llamaRuntimeEnsureBuild(selected,status,updateBuild,manualConfig);
 
   let profile;
   if(manual){
