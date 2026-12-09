@@ -27,6 +27,8 @@ assert.match(modelsHtml, /<details id="llamaAdvancedDetails"/, "advanced details
 assert.match(modelsHtml, /<summary id="llamaAdvancedSummary">Mostrar detalhes<\/summary>/, "advanced details start collapsed with the prescribed label");
 assert.doesNotMatch(modelsHtml.match(/<details id="llamaAdvancedDetails"[\s\S]*?<\/details>/)?.[0]||"", /\sopen(?:\s|>)/, "advanced details must start collapsed");
 assert.match(appJs, /GGUF_RUNTIME_URL/);
+assert.match(appJs, /let llamaRuntimeStatusRequestSerial=0;/, "runtime status refreshes must sequence overlapping requests");
+assert.match(appJs, /requestSerial!==llamaRuntimeStatusRequestSerial/, "stale status responses must not overwrite a newer runtime snapshot");
 assert.match(appJs, /item\.backend==="llama\.cpp"/);
 assert.match(appJs, /llamaRuntimeFetch\("\/recommend"/, "automatic mode must request a backend resource recommendation");
 assert.match(appJs, /async function runLlamaRuntimeWorkflow\(/, "primary action must run the full local preparation workflow");
