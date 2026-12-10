@@ -1533,6 +1533,7 @@ def ollama_chat_files(
         "load_duration_ns": result.get("load_duration_ns", 0),
         "prompt_eval_duration_ns": result.get("prompt_eval_duration_ns", 0),
         "eval_duration_ns": result.get("eval_duration_ns", 0),
+        "context_plan": result.get("context_plan", {}),
         "validation": artifact_validator.validate_artifacts(files),
     }
 
@@ -1719,6 +1720,7 @@ def ollama_chat_file_edits(
         "prompt_eval_count": result.get("prompt_eval_count", 0),
         "eval_count": result.get("eval_count", 0),
         "total_duration_ns": result.get("total_duration_ns", 0),
+        "context_plan": result.get("context_plan", {}),
         "validation": validation,
     }
 
@@ -4428,10 +4430,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                               "message": "Seu modelo já está pronto. Estou organizando o pedido."})
                     elif model_loaded is False:
                         emit({"type": "status", "phase": "model_loading",
-                              "message": "O modelo precisa ser preparado na memória antes de responder. A primeira resposta pode demorar um pouco mais."})
+                              "message": "O modelo está sendo carregado para a memória. A primeira resposta pode demorar um pouco mais."})
                     else:
                         emit({"type": "status", "phase": "preparing",
-                              "message": "Preparando o modelo e organizando o pedido."})
+                              "message": "Organizando seu pedido e preparando o modelo."})
                 if is_files:
                     received_chars = 0
                     guard = generation_guard.GenerationGuard()
@@ -4449,7 +4451,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     artifact_context = payload.get("artifact_context")
                     if artifact_context is not None:
                         emit({"type": "status", "phase": "planning_edit",
-                              "message": "Inspecionando a versão-base e preparando alterações pontuais."})
+                              "message": "Conferindo a versão atual do arquivo e preparando as alterações."})
                         result = ollama_chat_file_edits(
                             model, messages, artifact_context, on_progress=progress, guard=guard,
                             think=think, on_thinking=thinking_progress, on_metrics=file_metrics,
@@ -4464,7 +4466,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     backend_label = "llama.cpp" if is_llama_cpp else "Ollama"
                     if is_llama_cpp:
                         emit({"type": "status", "phase": "generating", "backend": backend_label,
-                              "message": "Preparando sua resposta no executor local."})
+                              "message": "Preparando sua resposta."})
                     guard = generation_guard.GenerationGuard()
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
                         if metadata and metadata.get("channel") == "thinking":
