@@ -738,7 +738,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         unit = manager.unit_path.read_text(encoding="utf-8")
         self.assertIn("--host", unit)
         self.assertIn(runtime.SERVER_HOST, unit)
-        self.assertIn("Restart=no", unit)
+        self.assertIn("Restart=on-failure", unit)
         self.assertIn("WorkingDirectory=" + str(manager.build_dir), unit)
         self.assertNotIn('WorkingDirectory="', unit)
         self.assertNotIn("[Install]", unit)
