@@ -12,6 +12,8 @@ on:
       - "docs/roadmap/ia-roadmap-integration-consolidation-2026-12-03.md"
       - "assets/app.css"
       - "assets/app.js"
+      - "assets/chat-stream-buffer.js"
+      - "tests/chat-stream-buffer.test.cjs"
       - "assets/chat-image-generation.js"
       - "tests/chat-image-generation.test.cjs"
       - "tests/chat-ui.test.cjs"
