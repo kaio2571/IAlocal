@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -686,6 +687,68 @@ class MediaJobCancellationTests(unittest.TestCase):
                 result = manager.cancel(job_id)
             self.assertEqual(result["status"], "completed")
             self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["status"], "completed")
+
+
+class MediaDownloadProcessSupervisionTests(unittest.TestCase):
+    def test_manager_lock_excludes_a_second_manager_instance(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            first = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            second = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            with first._manager_lock(timeout=1.0):
+                with self.assertRaisesRegex(RuntimeError, "media_download_manager_busy"):
+                    with second._manager_lock(timeout=0.1):
+                        self.fail("second manager entered the reservation critical section")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux /proc process-group semantics")
+    def test_download_group_remains_alive_after_worker_leader_exits(self):
+        child_code = "import time; time.sleep(10)"
+        leader_code = (
+            "import subprocess,sys; child=subprocess.Popen([sys.executable,'-c',"
+            + repr(child_code)
+            + "]); print(child.pid, flush=True)"
+        )
+        leader = subprocess.Popen(
+            [sys.executable, "-c", leader_code],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, start_new_session=True,
+        )
+        child_pid = 0
+        try:
+            child_pid = int(leader.stdout.readline().strip())
+            leader.wait(timeout=5)
+            self.assertFalse(media._process_alive(leader.pid))
+            self.assertTrue(media._process_group_alive(leader.pid, leader.pid))
+            state = {
+                "pid": leader.pid,
+                "process_group_id": leader.pid,
+                "process_session_id": leader.pid,
+            }
+            self.assertTrue(media._managed_download_alive(state))
+            media._terminate_process_group(leader.pid, term_timeout=1.0, kill_timeout=1.0)
+            self.assertFalse(media._process_group_alive(leader.pid, leader.pid))
+        finally:
+            if leader.poll() is None:
+                leader.kill()
+                leader.wait(timeout=2)
+            if child_pid:
+                try:
+                    os.kill(child_pid, 9)
+                except (ProcessLookupError, PermissionError):
+                    pass
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux /proc process-group semantics")
+    def test_process_group_check_rejects_a_different_session(self):
+        process = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(5)"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        try:
+            self.assertTrue(media._process_group_alive(process.pid, process.pid))
+            self.assertFalse(media._process_group_alive(process.pid, process.pid + 1))
+        finally:
+            media._terminate_process_group(process.pid, term_timeout=1.0, kill_timeout=1.0)
 
 
 if __name__ == "__main__":

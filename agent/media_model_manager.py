@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import fcntl
+from contextlib import contextmanager
 import io
 import json
 import os
@@ -238,15 +240,26 @@ def _process_alive(pid: int) -> bool:
     return True
 
 
-def _process_group_alive(pgid: int) -> bool:
+def _process_group_alive(pgid: int, session_id: int | None = None) -> bool:
+    """Check the complete managed process group, optionally bounded to its session.
+
+    Download workers use start_new_session=True, so their PGID and SID equal
+    the worker PID. Checking both prevents an unrelated process group from
+    being mistaken for a still-running download after PID reuse.
+    """
     if pgid <= 0:
         return False
     if sys.platform.startswith("linux"):
         for stat_path in Path("/proc").glob("[0-9]*/stat"):
             try:
                 fields = stat_path.read_text(encoding="ascii").rsplit(") ", 1)[1].split()
-                if len(fields) > 2 and int(fields[2]) == pgid and fields[0] not in {"Z", "X"}:
-                    return True
+                if len(fields) < 4 or fields[0] in {"Z", "X"}:
+                    continue
+                if int(fields[2]) != pgid:
+                    continue
+                if session_id is not None and int(fields[3]) != session_id:
+                    continue
+                return True
             except (OSError, ValueError, IndexError):
                 continue
         return False
@@ -257,6 +270,21 @@ def _process_group_alive(pgid: int) -> bool:
         return False
     except PermissionError:
         return True
+
+
+def _managed_download_alive(state: dict[str, Any]) -> bool:
+    """Use a job's complete process group; retain compatibility with old records."""
+    try:
+        pid = int(state.get("pid") or 0)
+        pgid = int(state.get("process_group_id") or 0)
+        session_id = int(state.get("process_session_id") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if pid <= 0:
+        return False
+    if pgid > 0:
+        return _process_group_alive(pgid, session_id or pgid)
+    return _process_alive(pid)
 
 
 def _terminate_process_group(pgid: int, term_timeout: float = 5.0, kill_timeout: float = 3.0) -> None:
@@ -378,6 +406,38 @@ class MediaDownloadManager:
         self.worker = self.agent_dir / "media_model_manager.py"
         self.jobs_dir = self.root / "Catalog" / "media-downloads"
 
+    @contextmanager
+    def _manager_lock(self, timeout: float = 600.0):
+        """Serialize job admission across threads and independent Agent processes."""
+        _assert_confined_path(self.root, self.jobs_dir, directory=True)
+        self.jobs_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = self.jobs_dir / ".manager.lock"
+        _assert_confined_path(self.root, lock_path)
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            descriptor = os.open(str(lock_path), flags, 0o600)
+        except OSError:
+            raise RuntimeError("media_download_manager_lock_unavailable") from None
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise RuntimeError("media_download_manager_lock_unsafe")
+            os.fchmod(descriptor, 0o600)
+            deadline = time.monotonic() + max(0.0, timeout)
+            while True:
+                try:
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("media_download_manager_busy")
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
     @staticmethod
     def catalog() -> dict[str, dict[str, dict[str, Any]]]:
         return MEDIA_MODELS
@@ -457,8 +517,12 @@ class MediaDownloadManager:
             existing_status = existing.get("status")
             if existing_status not in {"running", "preparing"}:
                 continue
-            pid = int(existing.get("pid") if existing_status == "running" else existing.get("prepare_pid") or 0)
-            alive = _process_alive(pid)
+            if existing_status == "running":
+                pid = int(existing.get("pid") or 0)
+                alive = _managed_download_alive(existing)
+            else:
+                pid = int(existing.get("prepare_pid") or 0)
+                alive = _process_alive(pid)
             if alive:
                 if existing_status == "running":
                     running_count += 1
@@ -607,6 +671,7 @@ class MediaDownloadManager:
             "revision": download_plan[0]["revision"], "download_plan": download_plan,
             "status": "running", "stage": "download",
             "stage_label": "Aguardando transferência", "pid": 0,
+            "process_group_id": 0, "process_session_id": 0,
             "total_bytes": total_bytes, "total_files": total_files,
             "downloaded_bytes": 0, "download_progress": 0.0,
             "progress": 0.0, "progress_indeterminate": True,
@@ -641,15 +706,19 @@ class MediaDownloadManager:
         except (OSError, ValueError):
             current_state = dict(initial)
         current_state["pid"] = process.pid
+        # start_new_session=True makes the worker PID both process-group and session ID.
+        current_state["process_group_id"] = process.pid
+        current_state["process_session_id"] = process.pid
         current_state["updated_at"] = _now()
         _write_json(state_path, current_state)
         return {**current_state, "available_bytes": free_bytes, "already_running": False}
 
     def start(self, category: str, model_id: str, token: str = "") -> dict[str, Any]:
-        # The Agent serves requests on multiple threads; serialize preflight and
-        # reservation so simultaneous requests cannot overcommit disk space.
+        # The in-process lock protects request threads; flock also protects
+        # overlapping Agent instances that share this AI root during updates.
         with _START_LOCK:
-            return self._start_unlocked(category, model_id, token)
+            with self._manager_lock():
+                return self._start_unlocked(category, model_id, token)
 
     def status(self, job_id: str, *, advance_prepare: bool = True) -> dict[str, Any]:
         path = self._state_path(job_id)
@@ -673,7 +742,7 @@ class MediaDownloadManager:
                 return state
         if state.get("status") == "running":
             pid = int(state.get("pid") or 0)
-            if pid and not _process_alive(pid):
+            if pid and not _managed_download_alive(state):
                 state.update({
                     "status": "interrupted", "error": "process_ended_unexpectedly",
                     "stage": "interrupted", "stage_label": "Download interrompido",
@@ -800,7 +869,8 @@ class MediaDownloadManager:
         if status != "running":
             return state
         pid = int(state.get("pid") or 0)
-        _terminate_process_group(pid)
+        process_group_id = int(state.get("process_group_id") or pid)
+        _terminate_process_group(process_group_id)
         # Do not overwrite a completion record if the worker won the cancellation race.
         state = json.loads(path.read_text(encoding="utf-8"))
         if state.get("status") != "running":

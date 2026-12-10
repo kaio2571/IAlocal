@@ -102,3 +102,14 @@ A estimativa de hardware continua sendo uma referência de elegibilidade, não u
 ## 7. Critério de conclusão
 
 CI verde valida apenas os testes executados no commit. Não comprova uma transferência real, a interação de cancelamento no navegador ou o comportamento físico do armazenamento do host. Esses gates permanecem explícitos para a próxima validação operacional.
+
+
+## 8. Supervisão de processos e concorrência entre instâncias
+
+**Hardening adicional:** o gerenciador agora usa `flock` em um arquivo de controle privado dentro de `Catalog/media-downloads`, além do lock de threads já existente. A admissão de novos jobs — incluindo deduplicação e reserva de espaço — passa a ser serializada também entre processos Agent independentes que compartilham o mesmo diretório de estado. O arquivo é aberto sem seguir symlinks, validado como arquivo regular e mantido com permissão `0600`.
+
+Os downloads são iniciados em uma sessão/grupo próprio (`start_new_session=True`). O estado persistido registra explicitamente PGID e SID; a reconciliação verifica o grupo completo e a sessão esperada, não apenas o PID líder. Isso evita declarar um job interrompido quando o processo líder terminou, mas um descendente do mesmo grupo ainda está ativo, e reduz o risco de confundir um grupo não relacionado que reutilizou um identificador.
+
+A compatibilidade com registros antigos foi preservada: jobs sem PGID/SID continuam usando a verificação legada pelo PID. A suíte adiciona testes para exclusão entre instâncias do manager, sobrevivência do grupo após saída do líder e validação da sessão.
+
+**Limite:** o lock coordena instâncias do Agent no mesmo host e que compartilham o mesmo diretório; não coordena máquinas diferentes nem transforma o filesystem em um banco transacional distribuído.
