@@ -2528,3 +2528,18 @@ body[data-page="agents"] .agents-page-head{align-items:center;gap:28px;margin-bo
 @media(max-width:760px){.llama-runtime-primary-grid{grid-template-columns:1fr}.llama-runtime-profile{min-height:unset}.llama-runtime-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:440px){.llama-runtime-grid{grid-template-columns:1fr}.llama-runtime-primary-actions{display:grid;grid-template-columns:1fr}.llama-runtime-primary-actions button{width:100%}.llama-runtime-actions button{flex:1 1 calc(50% - 8px)}}
 @media(prefers-reduced-motion:reduce){.llama-runtime-panel *{scroll-behavior:auto}}
+
+.chat-message-streaming .chat-bubble::after{
+  content:"";
+  display:inline-block;
+  width:1.5px;
+  height:1em;
+  margin-left:2px;
+  vertical-align:-.12em;
+  background:currentColor;
+  animation:chat-stream-caret 1s steps(2,end) infinite;
+}
+@keyframes chat-stream-caret{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){
+  .chat-message-streaming .chat-bubble::after{animation:none;opacity:.65}
+}

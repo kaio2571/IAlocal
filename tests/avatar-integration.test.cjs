@@ -148,7 +148,11 @@ assert.ok(speech.includes("EMOJI_PRESENTATION_RE"));
 assert.ok(agent.includes("def normalize_speech_text"));
 assert.ok(agent.includes("text = normalize_speech_text(raw_text)"));
 assert.match(speech, /emitAudioEnvelope\(samples,rate,start\)/);
-assert.match(app, /if\(event\.type==="complete"&&liveSpeech\)[\s\S]{0,180}liveSpeech\.finish\(\)/);
+assert.match(app, /if\(event\.type==="complete"\)\{[\s\S]{0,100}streamTextBuffer\.flush\(\)/,
+  "the visible text buffer must flush as soon as the stream completes");
+assert.match(app, /finishLiveSpeechQueue\(\)/,
+  "live speech must drain independently after the text stream");
+
 assert.match(app, /async function readEventStream\(response,onEvent,options=\{\}\)/);
 assert.match(app, /stopAfterComplete=true/);
 assert.ok(app.includes("void reader.cancel().catch(()=>{})"), "main reader must cancel after complete while the cloned avatar observer continues");

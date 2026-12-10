@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.21",
-  "agent_version": "0.31.15",
+  "manifest_version": "1.0.22",
+  "agent_version": "0.31.16",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -9,6 +9,7 @@
   "agent_python_modules": [
     "adaptive_token_manager.py",
     "chat_context_budget.py",
+    "chat_streaming.py",
     "artifact_editing.py",
     "artifact_validator.py",
     "attachment_document_processors.py",
