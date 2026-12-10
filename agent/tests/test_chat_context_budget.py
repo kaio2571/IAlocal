@@ -64,10 +64,11 @@ class ChatContextBudgetTests(unittest.TestCase):
 
     def test_conversation_byte_ceiling_is_enforced(self):
         messages = [
-            {"role": "user", "content": "A" * 131_072},
-            {"role": "assistant", "content": "B" * 131_072},
-            {"role": "user", "content": "C" * 131_072},
-            {"role": "assistant", "content": "D" * 131_072},
+            {"role": "user", "content": "A" * 104_858},
+            {"role": "assistant", "content": "B" * 104_858},
+            {"role": "user", "content": "C" * 104_858},
+            {"role": "assistant", "content": "D" * 104_858},
+            {"role": "user", "content": "E" * 104_858},
         ]
         with self.assertRaisesRegex(ValueError, "conversation_too_large"):
             budget.plan_chat_context(messages, context_tokens=16_384, output_tokens=1024)
