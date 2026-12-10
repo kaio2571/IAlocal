@@ -157,6 +157,7 @@ _POST_ROUTES = frozenset({
     "/v1/models/gguf/runtime/warmup",
     "/v1/models/gguf/runtime/residency/enable",
     "/v1/models/pull",
+    "/v1/models/pulls/cancel",
     "/v1/models/media/download",
     "/v1/models/media/cancel",
     "/v1/models/media/prepare",
