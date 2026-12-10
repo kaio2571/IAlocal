@@ -54,8 +54,15 @@ assert.equal(speechSignal.aborted,true);assert.equal(session.getMetrics().state,
 }
 async function main(){
 await segmentation();await progressiveAudio();await queueBackpressure();await cancellation();
-assert.match(app,/await onEvent\?\.\(event\)/);assert.match(app,/await liveSpeech\.pushText\(event\.content\)/);
-assert.match(app,/liveSpeech\.finish\(\)/);assert.match(app,/generationSignal:generationController\.signal/);
+assert.match(app,/await onEvent\?\.\(event\)/);
+assert.match(app,/queueLiveSpeechText\(fragment\)/);
+assert.match(app,/startLiveSpeechPump\(\)/);
+assert.match(app,/finishLiveSpeechQueue\(\)/);
+assert.doesNotMatch(app,/await liveSpeech\.pushText\(event\.content\)/,
+  "the network reader must not wait for speech synthesis");
+assert.match(app,/void Promise\.resolve\(activeSpeech\.finish\(\)\)/,
+  "audio draining must continue asynchronously after text generation");
+assert.match(app,/generationSignal:generationController\.signal/);
 assert.match(app,/liveSpeechFailedBeforeAudio/);assert.match(app,/textGenerationCompleted&&liveSpeechFailedBeforeAudio/);
 assert.match(app,/cleanSpeechText\(message\.content\)/);
 assert.match(app,/dispatchAvatarSpeechEnvelope\(samples,rate,scheduledAt,context\)/);
