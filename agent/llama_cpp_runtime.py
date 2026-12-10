@@ -621,6 +621,7 @@ class LlamaCppRuntimeManager:
             "last_moe_cache_mib": state.get("moe_cache_mib", 0),
             "last_moe_cache_cpu_share": state.get("moe_cache_cpu_share", 0.0),
             "last_smoke_test": last_smoke_test,
+            "resident_enable_error": str(state.get("resident_enable_error") or ""),
             "capacity_preflight": state.get("capacity_preflight", {}),
             "execution_profile": state.get("execution_profile", ""),
             "version": state.get("version", ""),
@@ -1707,7 +1708,6 @@ class LlamaCppRuntimeManager:
             UNIT_MARKER,
             "[Unit]",
             "Description=Local llama.cpp inference server (IAlocal)",
-            "After=local-fs.target",
             *(
                 ["StartLimitIntervalSec=300", "StartLimitBurst=3"]
                 if resident_mode else []
@@ -1890,6 +1890,8 @@ class LlamaCppRuntimeManager:
             autostart=False,
             resident_mode=resident_mode,
             resident_enabled=False,
+            resident_enable_error="",
+            resident_enabled_at=0,
             last_warmup={"status": "pending" if resident_mode else "not_requested"},
         )
         return self.status()
@@ -1907,7 +1909,7 @@ class LlamaCppRuntimeManager:
             "built", service_stopped_at=int(time.time()),
             last_smoke_test={"status": "not_run", "reason": "runtime_stopped"},
             last_warmup={"status": "not_run", "reason": "runtime_stopped"},
-            resident_mode=False, resident_enabled=False, autostart=False,
+            resident_mode=False, resident_enabled=False, resident_enable_error="", autostart=False,
         )
         return self.status()
 
@@ -2143,6 +2145,7 @@ class LlamaCppRuntimeManager:
                     pass
                 latest = self._read_state()
                 latest["resident_enabled"] = False
+                latest["resident_enable_error"] = str(warmup_result.get("error") or "llama_warmup_failed")
                 latest["autostart"] = False
                 _atomic_json(self.state_path, latest)
 
