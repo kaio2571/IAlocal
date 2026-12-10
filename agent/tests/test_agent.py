@@ -5,6 +5,7 @@ import io
 import json
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -505,6 +506,49 @@ class OllamaModelPullTests(unittest.TestCase):
         self.assertEqual(progress[4]["progress_scope"], "stage")
         self.assertEqual(progress[5]["completed"], 0)
         self.assertEqual(progress[5]["total"], 0)
+
+    def test_pull_explicit_cancellation_interrupts_a_blocked_socket_read(self):
+        entered_read = threading.Event()
+        socket_closed = threading.Event()
+        cancel_event = threading.Event()
+
+        class FakeSocket:
+            def shutdown(self, _how):
+                socket_closed.set()
+
+        class FakeResponse:
+            def __init__(self):
+                self.fp = SimpleNamespace(raw=SimpleNamespace(_sock=FakeSocket()))
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self, _limit):
+                entered_read.set()
+                if not socket_closed.wait(2.0):
+                    raise AssertionError("cancel watcher did not interrupt socket read")
+                raise OSError("socket closed")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        outcome = []
+
+        def run():
+            try:
+                agent.ollama_pull_model("qwen3:4b", lambda _event: None, cancel_event=cancel_event)
+            except Exception as exc:
+                outcome.append(exc)
+
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            worker = threading.Thread(target=run)
+            worker.start()
+            self.assertTrue(entered_read.wait(1.0))
+            cancel_event.set()
+            worker.join(timeout=2.0)
+
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(socket_closed.is_set())
+        self.assertEqual(len(outcome), 1)
+        self.assertIsInstance(outcome[0], RuntimeError)
+        self.assertEqual(str(outcome[0]), "ollama_pull_cancelled")
 
     def test_pull_rejects_incomplete_stream(self):
         class FakeResponse:
