@@ -1,6 +1,6 @@
 # Adaptive Token & Context Manager
 
-Status: implemented na branch de consolidação do IAlocal; adaptador apenas para Ollama local. O workflow executa os testes específicos deste módulo em Python 3.10 e 3.12. Calibração de recursos no Zyphon permanece NOT_RUN.
+Status: orçamento compartilhado implementado para Ollama e llama.cpp. A seleção da janela continua específica do executor; a admissão do prompt, reserva de saída e margem usam o mesmo planejador. A estimativa é heurística e não substitui tokenizer do modelo. Calibração física no Zyphon permanece NOT_RUN.
 
 ## Behavior
 
@@ -18,3 +18,19 @@ The byte-based attachment estimator is not a model tokenizer. The current resour
 ## Verification
 
 O CI executa `PYTHONPATH=. python -m unittest discover -s tests -p "test_adaptive_token_manager.py" -v` e a suíte completa do Agent em Python 3.10/3.12. Validação física permanece necessária antes de elevar limites de contexto ou declarar compatibilidade específica de hardware.
+
+
+## Shared Chat Context Admission — 2026-12-10
+
+O módulo `agent/chat_context_budget.py` aplica uma verificação final independente do backend antes de abrir a conexão de inferência:
+
+- Conta bytes UTF-8 do conteúdo das mensagens com o estimador explícito `utf8_bytes_x_2_over_3_plus_message_framing_v1`, somando uma reserva de formatação por mensagem.
+- Reserva a quantidade efetiva de saída (`num_predict` no Ollama ou `max_tokens` no llama.cpp) e uma margem operacional de 64–256 tokens ajustada ao tamanho da janela.
+- Rejeita o envio com `chat_context_budget_exceeded` e detalhes numéricos quando a estimativa excede a janela configurada. Não remove mensagens, não corta conteúdo e não depende do servidor rejeitar a solicitação.
+- Retorna `context_plan` com janela, estimativa, reserva de saída, margem, orçamento disponível e indicação explícita de que a contagem não é exata.
+
+O planejador é aplicado tanto a mensagens normais quanto a mensagens enriquecidas com anexos. O Full Context/Deep Inspection continua responsável por selecionar e declarar a cobertura dos anexos; o planejador compartilhado verifica o prompt final já montado.
+
+**Limites:** a estimativa UTF-8 não é tokenização real e pode diferir por arquitetura, tokenizer, template de chat e conteúdo multimodal. A margem reduz risco, mas não é prova de que o backend alocará o contexto. O limite de saída é o orçamento solicitado, não uma promessa de que a resposta terá esse tamanho. O calibrador físico por modelo continua pendente.
+
+**Novos gates:** testes unitários do planejador, rejeição antes de abrir upstream em Ollama e llama.cpp, e confirmação de que o plano retornado identifica a reserva usada.
