@@ -767,17 +767,6 @@ class LlamaCppRuntimeManager:
             "TimeoutStartSec=infinity",
             "WorkingDirectory=" + _systemd_path(str(self.executor_root)),
             "ExecStart=" + " ".join(_systemd_quote(value) for value in arguments),
-            *(
-                [
-                    "ExecStartPre=" + " ".join(_systemd_quote(value) for value in (
-                        sys.executable, str(Path(__file__).resolve()), "--resident-pre-start"
-                    )),
-                    "ExecStartPost=" + " ".join(_systemd_quote(value) for value in (
-                        sys.executable, str(Path(__file__).resolve()), "--resident-post-start"
-                    )),
-                ]
-                if resident_mode else []
-            ),
             "Environment=HOME=" + _systemd_quote(str(self.home)),
             "Environment=IALOCAL_AI_ROOT=" + _systemd_quote(str(self.ai_root)),
             "NoNewPrivileges=yes",
@@ -1750,6 +1739,7 @@ class LlamaCppRuntimeManager:
             UNIT_MARKER,
             "[Unit]",
             "Description=Local llama.cpp inference server (IAlocal)",
+            "After=local-fs.target",
             *(
                 ["StartLimitIntervalSec=300", "StartLimitBurst=3"]
                 if resident_mode else []
@@ -1760,6 +1750,17 @@ class LlamaCppRuntimeManager:
             "Type=simple",
             "WorkingDirectory=" + _systemd_path(str(self.build_dir)),
             "ExecStart=" + " ".join(_systemd_quote(value) for value in arguments),
+            *(
+                [
+                    "ExecStartPre=" + " ".join(_systemd_quote(value) for value in (
+                        sys.executable, str(Path(__file__).resolve()), "--resident-pre-start"
+                    )),
+                    "ExecStartPost=" + " ".join(_systemd_quote(value) for value in (
+                        sys.executable, str(Path(__file__).resolve()), "--resident-post-start"
+                    )),
+                ]
+                if resident_mode else []
+            ),
             "Environment=HOME=" + _systemd_quote(str(self.home)),
             "Environment=IALOCAL_AI_ROOT=" + _systemd_quote(str(self.ai_root)),
             "Restart=on-failure" if resident_mode else "Restart=no",
