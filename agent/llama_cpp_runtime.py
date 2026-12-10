@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import gguf_inspector
+import chat_context_budget
 
 UPSTREAM_REPOSITORY = "https://github.com/ggml-org/llama.cpp.git"
 UPSTREAM_TAG = "b13024"
@@ -2322,6 +2323,11 @@ class LlamaCppRuntimeManager:
         # The active systemd runtime owns the context size. Bound generation by
         # both that configured window and the shared adapter's hard output ceiling.
         effective_max_tokens = min(requested_max_tokens, 4096, raw_context_size // 2)
+        context_plan = chat_context_budget.plan_chat_context(
+            normalized,
+            context_tokens=raw_context_size,
+            output_tokens=effective_max_tokens,
+        )
         payload = {
             "model": "local",
             "messages": normalized,
@@ -2472,6 +2478,7 @@ class LlamaCppRuntimeManager:
             "model": model_id,
             "content": "".join(chunks),
             "thinking": "",
+            "context_plan": context_plan,
             "prompt_eval_count": prompt_eval_count,
             "eval_count": eval_count,
             "done_reason": "",
