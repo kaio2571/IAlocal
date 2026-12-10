@@ -3578,6 +3578,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
                 inventory = installer.installed()
                 inventory["jobs"] = downloads.get("jobs", [])
+                inventory["attention"] = downloads.get("attention", [])
+                inventory["history"] = downloads.get("history", [])
                 self._json(200, inventory)
             except Exception as exc:
                 self._json(500, {"error": "voice_inventory_failed", "message": type(exc).__name__})
