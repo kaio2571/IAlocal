@@ -198,8 +198,22 @@ class OllamaDownloadManager:
                     "updated_at": _now(),
                 })
                 self._write(state)
-        elif self.ollama_online and status == "completed":
-            if state.get("model", "").casefold() not in self.installed_models:
+        elif self.ollama_online and status in {"completed", "failed", "cancelled", "interrupted", "uninstalled"}:
+            installed = state.get("model", "").casefold() in self.installed_models
+            if installed:
+                if status != "completed":
+                    state.update({
+                        "status": "completed",
+                        "stage": "completed",
+                        "stage_label": "Modelo confirmado no Ollama",
+                        "error": "",
+                        "cancel_requested": False,
+                        "completed_at": state.get("completed_at") or _now(),
+                        "updated_at": _now(),
+                    })
+                    self._write(state)
+                state["is_installed"] = True
+            elif status == "completed":
                 state.update({
                     "status": "uninstalled",
                     "stage": "uninstalled",
@@ -209,9 +223,7 @@ class OllamaDownloadManager:
                 })
                 self._write(state)
             else:
-                state["is_installed"] = True
-        elif self.ollama_online and status == "uninstalled":
-            state["is_installed"] = False
+                state["is_installed"] = False
         elif state.get("status") in {"completed", "failed", "cancelled", "interrupted"}:
             state["is_installed"] = None
         return state
@@ -288,7 +300,7 @@ class OllamaDownloadManager:
         try:
             def progress(event: dict[str, Any]) -> None:
                 current = self._read(job_id)
-                if current.get("status") not in ACTIVE_STATUSES:
+                if current.get("status") not in ACTIVE_STATUSES or current.get("cancel_requested"):
                     return
                 total = max(0, int(event.get("total") or 0))
                 completed = max(0, int(event.get("completed") or 0))
