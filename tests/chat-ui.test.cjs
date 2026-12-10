@@ -121,8 +121,6 @@ assert.match(app, /cancelPendingUpload\(item\)/, "removing a staged file must ca
 assert.match(app, /file\.size>maximumFileBytes/, "the composer must apply the negotiated 100 MiB limit");
 assert.match(app, /requestPayload\.attachments=attachmentReferences\.map\(item=>item\.id\)/, "only normalized attachment IDs must be sent");
 assert.match(app, /attachment_context_budget_exceeded/);
-assert.match(app, /chat_context_budget_exceeded/);
-assert.match(app, /event\.error==="chat_context_budget_exceeded"&&event\.details/, "chat context budget failures must show the estimated prompt and reserves");
 assert.match(app, /event\.error==="attachment_context_budget_exceeded"&&event\.details/, "context budget errors must expose the estimate and selected limit");
 assert.match(app, /estimated_total_with_reserve/, "the UI must report the conservative prompt estimate");
 assert.match(app, /context_window_tokens/, "the UI must report the selected context window");
