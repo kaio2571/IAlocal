@@ -108,12 +108,6 @@ assert.match(app, /ensureLiveBubbleText\(\)\.appendData\(batch\.content\)/, "the
 assert.match(app, /if\(batch\.thinking\|\|batch\.content\)scrollChatToLatest\(\)/, "auto-follow must run once per rendered frame batch");
 assert.match(app, /queueLiveSpeechText\(fragment\)/, "live narration must use its own queue");
 assert.doesNotMatch(app, /await liveSpeech\.pushText\(event\.content\)/, "the stream reader must never wait for audio synthesis");
-assert.match(app, /createFrameTextBuffer/, "stream text must be rendered through a frame-batched buffer");
-assert.match(app, /streamTextBuffer\.push\("content",fragment\)/, "content fragments must be accumulated before DOM writes");
-assert.match(app, /ensureLiveBubbleText\(\)\.appendData\(batch\.content\)/, "the live response must append to a stable text node");
-assert.match(app, /if\(batch\.thinking\|\|batch\.content\)scrollChatToLatest\(\)/, "auto-follow must run once per rendered frame batch");
-assert.match(app, /queueLiveSpeechText\(fragment\)/, "live speech must use a separate bounded queue");
-assert.doesNotMatch(app, /await liveSpeech\.pushText\(event\.content\)/, "the model stream must never wait for speech synthesis");
 assert.match(app, /maxIntervalSeconds|streamTextBuffer\.flush\(\)/, "completion and cancellation must flush pending visual text");
 assert.match(app, /followLatestDuringGeneration=\(window\.scrollY\+window\.innerHeight\)>=documentHeight-180/);
 assert.match(app, /generationActive=true;followLatestDuringGeneration=true;scrollChatToLatest\(true\)/);
