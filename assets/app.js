@@ -5138,6 +5138,8 @@ function setupChat(){
             return;
           }
           if(event.type==="status"){
+            const eventBackend=event.backend==="llama.cpp"?"llama.cpp":selectedBackendLabel;
+            if(event.backend)streamedMetrics.backend=eventBackend;
             if(event.phase==="deep_inspection"){
               modelActivityLabel="Lendo os anexos";
               const detail="Estou extraindo e organizando o conteúdo dos arquivos enviados.";
