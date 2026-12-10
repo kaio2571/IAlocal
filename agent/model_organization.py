@@ -226,6 +226,39 @@ def record_installation(root: Path, model_name: str, weights_root: str = "") -> 
         return record
 
 
+def reconcile_installations(root: Path, installed_models: list[str] | set[str] | tuple[str, ...]) -> list[str]:
+    """Forget IAlocal provenance records absent from an authoritative live Ollama inventory.
+
+    This changes only installation provenance, not the provider metadata catalog or
+    Ollama-owned weights. It must only be called when /api/tags was reachable.
+    """
+    root = Path(root).expanduser()
+    path = root / "Catalog" / "ollama-installations.json"
+    installed = {str(name).strip().casefold() for name in installed_models if str(name).strip()}
+    if not path.is_file() or path.is_symlink():
+        return []
+    with _INSTALLATION_LOCK:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(payload, dict) or not isinstance(payload.get("models"), dict):
+            return []
+        records = payload["models"]
+        stale = [
+            name for name in list(records)
+            if isinstance(name, str) and name.casefold() not in installed
+        ]
+        if stale:
+            for name in stale:
+                records.pop(name, None)
+            payload["models"] = records
+            payload["reconciled_at"] = datetime.now(timezone.utc).isoformat()
+            payload["reconciliation_source"] = "ollama_api_tags"
+            _atomic_json(path, payload)
+        return stale
+
+
 def installation_provenance(root: Path, model_name: str) -> dict[str, Any]:
     path = Path(root).expanduser() / "Catalog" / "ollama-installations.json"
     if not path.is_file():
