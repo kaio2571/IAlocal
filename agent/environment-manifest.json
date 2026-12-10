@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.22",
-  "agent_version": "0.31.16",
+  "manifest_version": "1.0.23",
+  "agent_version": "0.31.17",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -27,6 +27,7 @@
     "image_model_bridge.py",
     "image_model_compatibility.py",
     "media_model_manager.py",
+    "ollama_download_manager.py",
     "model_organization.py",
     "self_update.py",
     "settings_store.py",
