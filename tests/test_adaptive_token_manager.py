@@ -54,5 +54,47 @@ class AdaptiveTokenManagerTests(unittest.TestCase):
                     adaptive_token_manager.build_generation_options(**kwargs)
 
 
+
+    def test_select_context_window_uses_smallest_safe_tier(self):
+        self.assertEqual(
+            adaptive_token_manager.select_context_window(
+                max_context_tokens=8192,
+                estimated_prompt_tokens=900,
+                output_tokens=2048,
+                margin_tokens=256,
+            ),
+            4096,
+        )
+
+    def test_select_context_window_grows_for_larger_prompt_and_preserves_maximum(self):
+        self.assertEqual(
+            adaptive_token_manager.select_context_window(
+                max_context_tokens=16384,
+                estimated_prompt_tokens=6000,
+                output_tokens=2048,
+                margin_tokens=256,
+            ),
+            16384,
+        )
+        self.assertEqual(
+            adaptive_token_manager.select_context_window(
+                max_context_tokens=8192,
+                estimated_prompt_tokens=7000,
+                output_tokens=2048,
+                margin_tokens=256,
+            ),
+            8192,
+        )
+
+    def test_select_context_window_rejects_invalid_inputs(self):
+        for kwargs in (
+            {"max_context_tokens": True, "estimated_prompt_tokens": 10, "output_tokens": 512},
+            {"max_context_tokens": 8192, "estimated_prompt_tokens": -1, "output_tokens": 512},
+            {"max_context_tokens": 8192, "estimated_prompt_tokens": 10, "output_tokens": False},
+            {"max_context_tokens": 8192, "estimated_prompt_tokens": 10, "output_tokens": 512, "margin_tokens": -1},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                adaptive_token_manager.select_context_window(**kwargs)
+
 if __name__ == "__main__":
     unittest.main()
