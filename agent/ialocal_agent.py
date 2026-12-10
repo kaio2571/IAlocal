@@ -52,6 +52,7 @@ import attachment_uploads
 import attachment_intelligence
 import adaptive_token_manager
 import chat_context_budget
+import chat_streaming
 import urllib.parse
 import image_generation
 import image_model_bridge
@@ -62,7 +63,7 @@ import gguf_inspector
 import gguf_integrity
 import llama_cpp_runtime
 
-VERSION = "0.31.15"
+VERSION = "0.31.16"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -4305,13 +4306,29 @@ class AgentHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Accel-Buffering", "no")
             self._cors_headers()
             self.end_headers()
 
-            def emit(event: dict[str, Any]) -> None:
+            stream_batcher: chat_streaming.TextDeltaBatcher | None = None
+
+            def write_event(event: dict[str, Any]) -> None:
                 line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
                 self.wfile.write(line)
                 self.wfile.flush()
+
+            def emit(event: dict[str, Any]) -> None:
+                # Flush text before status/metrics/errors/completion to preserve exact
+                # event ordering while coalescing only adjacent text fragments.
+                if stream_batcher is not None and event.get("type") not in {"delta", "thinking"}:
+                    stream_batcher.flush()
+                write_event(event)
+
+            stream_batcher = chat_streaming.TextDeltaBatcher(
+                lambda event_type, text: write_event({"type": event_type, "content": text}),
+                max_chars=768,
+                max_interval_seconds=0.016,
+            )
 
             def emit_metrics(metadata: dict[str, Any], backend: str) -> None:
                 if not metadata or not metadata.get("phase"):
@@ -4473,12 +4490,21 @@ class AgentHandler(BaseHTTPRequestHandler):
                             if metadata.get("phase") == "first_activity":
                                 emit_metrics(metadata, backend_label)
                             if delta:
-                                emit({"type": "thinking", "content": delta})
+                                stream_batcher.push(
+                                    "thinking", delta,
+                                    immediate=metadata.get("phase") == "first_activity",
+                                )
                             return
                         if delta:
+                            # Every original fragment still reaches the guard; only
+                            # the network transport combines adjacent text events.
                             guard.feed(delta)
-                            emit({"type": "delta", "content": delta})
+                            stream_batcher.push(
+                                "delta", delta,
+                                immediate=bool(metadata and metadata.get("phase") == "first_fragment"),
+                            )
                         else:
+                            stream_batcher.flush()
                             guard.finish()
                         if metadata is not None:
                             emit_metrics(metadata, backend_label)
