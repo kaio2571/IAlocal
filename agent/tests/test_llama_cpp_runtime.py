@@ -1300,6 +1300,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("WantedBy=default.target", unit)
         self.assertIn("After=local-fs.target", unit)
         self.assertNotIn("After=default.target", unit)
+        self.assertNotIn("After=local-fs.target", unit)
         self.assertIn("StartLimitBurst=3", unit)
         if shutil.which("systemd-analyze"):
             verified = subprocess.run(
