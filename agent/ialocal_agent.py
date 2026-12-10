@@ -688,6 +688,27 @@ def _ollama_api() -> tuple[list[dict[str, Any]], bool]:
     return models, True
 
 
+def ollama_model_is_loaded(model: str) -> bool | None:
+    """Return whether Ollama currently has this model resident; None means unknown."""
+    try:
+        model = validate_ollama_model_name(model)
+    except ValueError:
+        return None
+    payload = _local_json_api("http://127.0.0.1:11434/api/ps", timeout=0.35)
+    if not isinstance(payload, dict):
+        return None
+    running = payload.get("models")
+    if not isinstance(running, list):
+        return None
+    for item in running:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name") or item.get("model")
+        if isinstance(name, str) and name == model:
+            return True
+    return False
+
+
 
 
 def ollama_attachment_context_window(model: str) -> int:
@@ -1022,12 +1043,28 @@ def ollama_chat(
             output_tokens=options.get("num_predict"),
             overrides=options,
         )
+    prompt_estimate = chat_context_budget.estimate_prompt_tokens(normalized)["estimated_prompt_tokens"]
+    selected_context = adaptive_token_manager.select_context_window(
+        max_context_tokens=options["num_ctx"],
+        estimated_prompt_tokens=prompt_estimate,
+        output_tokens=options["num_predict"],
+        margin_tokens=chat_context_budget.DEFAULT_INSTRUCTION_MARGIN_TOKENS,
+    )
+    if selected_context != options["num_ctx"]:
+        options = {
+            **options,
+            "num_ctx": selected_context,
+            "num_predict": min(options["num_predict"], selected_context // 2),
+        }
     context_plan = chat_context_budget.plan_chat_context(
         normalized,
         context_tokens=options["num_ctx"],
         output_tokens=options["num_predict"],
     )
     request_body["options"] = options
+    request_started_ns = time.perf_counter_ns()
+    first_activity_ns: int | None = None
+    first_fragment_ns: int | None = None
     body = json.dumps(request_body, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         "http://127.0.0.1:11434/api/chat",
@@ -1083,13 +1120,31 @@ def ollama_chat(
                         if total_chars > 8_000_000:
                             raise RuntimeError("ollama_response_too_large")
                         thinking_chunks.append(thinking_delta)
-                        on_chunk(thinking_delta, {"channel": "thinking"})
+                        metadata = {"channel": "thinking"}
+                        if first_activity_ns is None:
+                            first_activity_ns = time.perf_counter_ns()
+                            metadata.update({
+                                "phase": "first_activity",
+                                "first_activity_ms": round((first_activity_ns - request_started_ns) / 1_000_000, 1),
+                            })
+                        on_chunk(thinking_delta, metadata)
                     if delta:
                         total_chars += len(delta)
                         if total_chars > 8_000_000:
                             raise RuntimeError("ollama_response_too_large")
                         chunks.append(delta)
-                        on_chunk(delta, None)
+                        metadata = None
+                        if first_fragment_ns is None:
+                            first_fragment_ns = time.perf_counter_ns()
+                            metadata = {
+                                "phase": "first_fragment",
+                                "first_fragment_ms": round((first_fragment_ns - request_started_ns) / 1_000_000, 1),
+                            }
+                            if first_activity_ns is not None:
+                                metadata["first_activity_ms"] = round(
+                                    (first_activity_ns - request_started_ns) / 1_000_000, 1
+                                )
+                        on_chunk(delta, metadata)
                     if event.get("done") is True:
                         result = event
                         completed = True
@@ -1100,7 +1155,6 @@ def ollama_chat(
                 thinking = "".join(thinking_chunks)
                 if not content.strip():
                     raise RuntimeError("ollama_empty_response")
-                on_chunk("", result)
     except urllib.error.HTTPError as exc:
         try:
             error_body = exc.read(2048).decode("utf-8", errors="replace")
@@ -1115,15 +1169,61 @@ def ollama_chat(
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise RuntimeError("ollama_invalid_response") from exc
 
+    request_finished_ns = time.perf_counter_ns()
+    prompt_eval_count = int(result.get("prompt_eval_count") or 0)
+    eval_count = int(result.get("eval_count") or 0)
+    load_duration_ns = int(result.get("load_duration") or 0)
+    prompt_eval_duration_ns = int(result.get("prompt_eval_duration") or 0)
+    eval_duration_ns = int(result.get("eval_duration") or 0)
+    request_duration_ms = max(0.0, (request_finished_ns - request_started_ns) / 1_000_000)
+    first_activity_ms = (
+        round((first_activity_ns - request_started_ns) / 1_000_000, 1)
+        if first_activity_ns is not None else None
+    )
+    first_fragment_ms = (
+        round((first_fragment_ns - request_started_ns) / 1_000_000, 1)
+        if first_fragment_ns is not None else None
+    )
+    observed_output_tokens_per_second = (
+        round(eval_count / (eval_duration_ns / 1_000_000_000), 3)
+        if eval_count > 0 and eval_duration_ns > 0 else None
+    )
+    observed_prompt_tokens_per_second = (
+        round(prompt_eval_count / (prompt_eval_duration_ns / 1_000_000_000), 3)
+        if prompt_eval_count > 0 and prompt_eval_duration_ns > 0 else None
+    )
+    metrics = {
+        "phase": "complete",
+        "prompt_eval_count": prompt_eval_count,
+        "eval_count": eval_count,
+        "load_duration_ns": load_duration_ns,
+        "prompt_eval_duration_ns": prompt_eval_duration_ns,
+        "eval_duration_ns": eval_duration_ns,
+        "total_duration_ns": int(result.get("total_duration") or 0),
+        "first_activity_ms": first_activity_ms,
+        "first_fragment_ms": first_fragment_ms,
+        "request_duration_ms": round(request_duration_ms, 1),
+        "load_duration_ms": round(load_duration_ns / 1_000_000, 1),
+        "prompt_eval_duration_ms": round(prompt_eval_duration_ns / 1_000_000, 1),
+        "generation_duration_ms": round(eval_duration_ns / 1_000_000, 1),
+        "observed_prompt_tokens_per_second": observed_prompt_tokens_per_second,
+        "observed_output_tokens_per_second": observed_output_tokens_per_second,
+    }
+    if on_chunk is not None:
+        on_chunk("", metrics)
     return {
         "model": model,
         "content": content,
         "thinking": thinking,
-        "prompt_eval_count": int(result.get("prompt_eval_count") or 0),
-        "eval_count": int(result.get("eval_count") or 0),
+        "prompt_eval_count": prompt_eval_count,
+        "eval_count": eval_count,
         "done_reason": str(result.get("done_reason") or ""),
         "total_duration_ns": int(result.get("total_duration") or 0),
+        "load_duration_ns": load_duration_ns,
+        "prompt_eval_duration_ns": prompt_eval_duration_ns,
+        "eval_duration_ns": eval_duration_ns,
         "context_plan": context_plan,
+        "metrics": metrics,
     }
 
 
@@ -1305,6 +1405,7 @@ def ollama_chat_files(
     guard: generation_guard.GenerationGuard | None = None,
     think: bool | None = None,
     on_thinking: Callable[[str], None] | None = None,
+    on_metrics: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Generate source files using Ollama's JSON-Schema-constrained output."""
     if not isinstance(model, str) or not model or len(model) > 200:
@@ -1358,11 +1459,13 @@ def ollama_chat_files(
 
     generation_guard_instance = guard or generation_guard.GenerationGuard()
     def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
-        if not chunk:
-            return
+        if metadata is not None and on_metrics is not None:
+            on_metrics(metadata)
         if metadata and metadata.get("channel") == "thinking":
-            if on_thinking:
+            if chunk and on_thinking:
                 on_thinking(chunk)
+            return
+        if not chunk:
             return
         generation_guard_instance.feed(chunk)
         if on_progress:
@@ -1426,6 +1529,10 @@ def ollama_chat_files(
         "prompt_eval_count": result.get("prompt_eval_count", 0),
         "eval_count": result.get("eval_count", 0),
         "total_duration_ns": result.get("total_duration_ns", 0),
+        "metrics": result.get("metrics", {}),
+        "load_duration_ns": result.get("load_duration_ns", 0),
+        "prompt_eval_duration_ns": result.get("prompt_eval_duration_ns", 0),
+        "eval_duration_ns": result.get("eval_duration_ns", 0),
         "validation": artifact_validator.validate_artifacts(files),
     }
 
@@ -1439,6 +1546,7 @@ def ollama_chat_file_edits(
     guard: generation_guard.GenerationGuard | None = None,
     think: bool | None = None,
     on_thinking: Callable[[str], None] | None = None,
+    on_metrics: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Apply model-proposed exact patches to an immutable chat artifact bundle."""
     if not isinstance(model, str) or not model or len(model) > 200:
@@ -1552,11 +1660,13 @@ def ollama_chat_file_edits(
     generation_guard_instance = guard or generation_guard.GenerationGuard()
 
     def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
-        if not chunk:
-            return
+        if metadata is not None and on_metrics is not None:
+            on_metrics(metadata)
         if metadata and metadata.get("channel") == "thinking":
-            if on_thinking:
+            if chunk and on_thinking:
                 on_thinking(chunk)
+            return
+        if not chunk:
             return
         generation_guard_instance.feed(chunk)
         if on_progress:
@@ -4288,8 +4398,19 @@ class AgentHandler(BaseHTTPRequestHandler):
                         "num_predict": attachment_processor.OUTPUT_RESERVE_TOKENS,
                     }
                     emit({"type": "attachment_context", "context": attachment_context})
+                if not is_llama_cpp:
+                    model_loaded = ollama_model_is_loaded(model)
+                    if model_loaded is True:
+                        emit({"type": "status", "phase": "model_ready",
+                              "message": "Seu modelo já está pronto. Estou organizando o pedido."})
+                    elif model_loaded is False:
+                        emit({"type": "status", "phase": "model_loading",
+                              "message": "O modelo precisa ser preparado na memória antes de responder. A primeira resposta pode demorar um pouco mais."})
+                    else:
+                        emit({"type": "status", "phase": "preparing",
+                              "message": "Preparando o modelo e organizando o pedido."})
                 if is_files:
-                    emit({"type": "status", "phase": "preparing", "message": "Validando solicitação e preparando a geração estruturada."})
+                    emit({"type": "status", "phase": "preparing", "message": "Organizando a estrutura dos arquivos solicitados."})
                     received_chars = 0
                     guard = generation_guard.GenerationGuard()
                     def progress(amount: int) -> None:
@@ -4305,12 +4426,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                               "message": "Inspecionando a versão-base e preparando alterações pontuais."})
                         result = ollama_chat_file_edits(
                             model, messages, artifact_context, on_progress=progress, guard=guard,
-                            think=think, on_thinking=thinking_progress,
+                            think=think, on_thinking=thinking_progress, on_metrics=file_metrics,
                         )
                     else:
                         result = ollama_chat_files(
                             model, messages, on_progress=progress, guard=guard,
-                            think=think, on_thinking=thinking_progress,
+                            think=think, on_thinking=thinking_progress, on_metrics=file_metrics,
                         )
                     emit({"type": "complete", "result": result})
                 else:
@@ -4318,8 +4439,27 @@ class AgentHandler(BaseHTTPRequestHandler):
                     emit({"type": "status", "phase": "generating", "backend": backend_label,
                           "message": "Enviando a solicitação ao " + backend_label + " e aguardando os primeiros fragmentos."})
                     guard = generation_guard.GenerationGuard()
+                    def emit_metrics(metadata: dict[str, Any], backend: str) -> None:
+                        metrics_event = {"type": "metrics", "backend": backend}
+                        for metric_key in (
+                            "phase", "channel", "eval_count", "prompt_eval_count",
+                            "total_duration_ns", "load_duration_ns", "prompt_eval_duration_ns",
+                            "eval_duration_ns", "first_activity_ms", "first_fragment_ms",
+                            "queue_wait_ms", "generation_duration_ms", "request_duration_ms",
+                            "load_duration_ms", "prompt_eval_duration_ms",
+                            "observed_prompt_tokens_per_second", "observed_output_tokens_per_second",
+                        ):
+                            if metric_key in metadata:
+                                metrics_event[metric_key] = metadata[metric_key]
+                        emit(metrics_event)
+
+                    def file_metrics(metadata: dict[str, Any]) -> None:
+                        emit_metrics(metadata, "Ollama")
+
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
                         if metadata and metadata.get("channel") == "thinking":
+                            if metadata.get("phase") == "first_activity":
+                                emit_metrics(metadata, backend_label)
                             if delta:
                                 emit({"type": "thinking", "content": delta})
                             return
@@ -4329,21 +4469,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                         else:
                             guard.finish()
                         if metadata is not None:
-                            metrics_event = {
-                                "type": "metrics",
-                                "backend": backend_label,
-                                "eval_count": int(metadata.get("eval_count") or 0),
-                                "prompt_eval_count": int(metadata.get("prompt_eval_count") or 0),
-                                "total_duration_ns": int(metadata.get("total_duration_ns") or metadata.get("total_duration") or 0),
-                            }
-                            for metric_key in (
-                                "phase", "queue_wait_ms", "first_fragment_ms",
-                                "generation_duration_ms", "request_duration_ms",
-                                "observed_output_tokens_per_second",
-                            ):
-                                if metric_key in metadata:
-                                    metrics_event[metric_key] = metadata[metric_key]
-                            emit(metrics_event)
+                            emit_metrics(metadata, backend_label)
                     if is_llama_cpp:
                         ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                         def queued() -> None:
