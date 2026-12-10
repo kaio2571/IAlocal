@@ -814,54 +814,72 @@ def ollama_pull_model(
     last_status = "Iniciando instalação"
     try:
         with opener.open(request, timeout=60) as response:
-            # Poll cancellation between progress events without waiting for a long
-            # download socket timeout. Ollama resumes cancelled pulls on the next call.
+            # Do not turn a quiet but healthy model transfer into a timeout. A
+            # small watcher shuts down the local socket only after explicit cancel.
+            cancel_socket = None
             try:
-                response.fp.raw._sock.settimeout(1.0)
+                cancel_socket = response.fp.raw._sock
             except (AttributeError, OSError, ValueError):
                 pass
-            while True:
-                if cancel_event is not None and cancel_event.is_set():
-                    raise RuntimeError("ollama_pull_cancelled")
-                try:
-                    line = response.readline(1_000_001)
-                except socket.timeout:
+            watcher_stop = threading.Event()
+            watcher = None
+            if cancel_event is not None and cancel_socket is not None:
+                def interrupt_read_on_cancel() -> None:
+                    while not watcher_stop.wait(0.1):
+                        if cancel_event.is_set():
+                            try:
+                                cancel_socket.shutdown(socket.SHUT_RDWR)
+                            except OSError:
+                                pass
+                            return
+                watcher = threading.Thread(
+                    target=interrupt_read_on_cancel,
+                    name="ialocal-ollama-cancel-watch",
+                    daemon=True,
+                )
+                watcher.start()
+            try:
+                while True:
                     if cancel_event is not None and cancel_event.is_set():
                         raise RuntimeError("ollama_pull_cancelled")
-                    continue
-                if not line:
-                    break
-                if len(line) > 1_000_000:
-                    raise RuntimeError("ollama_pull_response_too_large")
-                try:
-                    event = json.loads(line.decode("utf-8"))
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    raise RuntimeError("ollama_pull_invalid_stream") from None
-                if not isinstance(event, dict):
-                    continue
-                if event.get("error"):
-                    raise RuntimeError("ollama_pull_failed")
-                last_status = str(event.get("status") or last_status)[:160]
-                digest_value = event.get("digest")
-                event_digest = digest_value.strip()[:96] if isinstance(digest_value, str) else ""
-                if event_digest != current_digest:
-                    current_digest = event_digest
-                    completed = total = 0
-                if not current_digest and last_status.lower() not in {"success"}:
-                    completed = total = 0
-                if isinstance(event.get("completed"), (int, float)) and not isinstance(event.get("completed"), bool):
-                    completed = max(0, int(event["completed"]))
-                if isinstance(event.get("total"), (int, float)) and not isinstance(event.get("total"), bool):
-                    total = max(0, int(event["total"]))
-                if total > 0:
-                    completed = min(completed, total)
-                on_progress({
-                    "status": last_status,
-                    "digest": current_digest,
-                    "progress_scope": "digest" if current_digest else "stage",
-                    "completed": completed,
-                    "total": total,
-                })
+                    line = response.readline(1_000_001)
+                    if not line:
+                        break
+                    if len(line) > 1_000_000:
+                        raise RuntimeError("ollama_pull_response_too_large")
+                    try:
+                        event = json.loads(line.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        raise RuntimeError("ollama_pull_invalid_stream") from None
+                    if not isinstance(event, dict):
+                        continue
+                    if event.get("error"):
+                        raise RuntimeError("ollama_pull_failed")
+                    last_status = str(event.get("status") or last_status)[:160]
+                    digest_value = event.get("digest")
+                    event_digest = digest_value.strip()[:96] if isinstance(digest_value, str) else ""
+                    if event_digest != current_digest:
+                        current_digest = event_digest
+                        completed = total = 0
+                    if not current_digest and last_status.lower() not in {"success"}:
+                        completed = total = 0
+                    if isinstance(event.get("completed"), (int, float)) and not isinstance(event.get("completed"), bool):
+                        completed = max(0, int(event["completed"]))
+                    if isinstance(event.get("total"), (int, float)) and not isinstance(event.get("total"), bool):
+                        total = max(0, int(event["total"]))
+                    if total > 0:
+                        completed = min(completed, total)
+                    on_progress({
+                        "status": last_status,
+                        "digest": current_digest,
+                        "progress_scope": "digest" if current_digest else "stage",
+                        "completed": completed,
+                        "total": total,
+                    })
+            finally:
+                watcher_stop.set()
+                if watcher is not None:
+                    watcher.join(timeout=0.5)
     except urllib.error.HTTPError:
         raise RuntimeError("ollama_pull_failed") from None
     except (OSError, urllib.error.URLError, TimeoutError):
