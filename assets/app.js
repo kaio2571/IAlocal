@@ -5094,8 +5094,12 @@ function setupChat(){
               }
               if(liveSpeech===activeSpeech&&speechFinishRequested&&!speechFinishStarted){
                 speechFinishStarted=true;
-                await activeSpeech.finish();
-                if(activeSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
+                void Promise.resolve(activeSpeech.finish()).then(()=>{
+                  if(activeSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
+                }).catch(()=>{
+                  liveSpeechFailedBeforeAudio=activeSpeech.getMetrics().first_audio_ms===null;
+                  if(liveSpeechSession===activeSpeech)liveSpeechSession=null;
+                });
               }
             }catch(_error){
               if(liveSpeech===activeSpeech){
@@ -5155,7 +5159,7 @@ function setupChat(){
         });
         let liveArticle=null,liveBubble=null,liveBubbleTextNode=null;
         let liveThinkingDetails=null,liveThinkingContent=null,liveThinkingTextNode=null;
-        let streamedMetrics={},streamContentStarted=false;
+        let streamedMetrics={},streamContentStarted=false,streamThinkActivityStarted=false;
         function ensureLiveArticle(){
           if(liveArticle)return;
           liveArticle=document.createElement("article");
@@ -5277,7 +5281,8 @@ function setupChat(){
           if(event.type==="thinking"){
             modelActivityLabel="O modelo está elaborando a resposta";
             if(event.content)streamTextBuffer.push("thinking",event.content);
-            if(!streamContentStarted){
+            if(!streamContentStarted&&!streamThinkActivityStarted){
+              streamThinkActivityStarted=true;
               setCognitiveStatus("Elaborando a resposta","O modelo está organizando as ideias antes de escrever a resposta.","active");
               setThinking(true,"O modelo está elaborando a resposta…");
               setNotice("O modelo está organizando a resposta. O texto aparecerá assim que essa etapa terminar.");
