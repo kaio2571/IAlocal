@@ -4607,6 +4607,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                     raise ValueError("invalid_think_mode")
                 result = ollama_chat_files(payload.get("model"), payload.get("messages"), think=think)
                 self._json(200, {"success": True, **result})
+            except chat_context_budget.ChatContextBudgetError as exc:
+                self._json(422, {"error": exc.code, "details": exc.details})
             except ValueError:
                 self._json(400, {"error": "invalid_file_request"})
             except FileNotFoundError:
@@ -4628,6 +4630,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                     raise ValueError("invalid_think_mode")
                 result = ollama_chat(payload.get("model"), payload.get("messages"), think=think)
                 self._json(200, {"success": True, **result})
+            except chat_context_budget.ChatContextBudgetError as exc:
+                self._json(422, {"error": exc.code, "details": exc.details})
             except ValueError:
                 self._json(400, {"error": "invalid_chat_request"})
             except FileNotFoundError:
