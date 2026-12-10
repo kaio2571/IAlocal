@@ -4643,6 +4643,7 @@ function setupChat(){
             ollama_unavailable:"O Ollama parou de responder. Inicie o runtime e tente novamente.",
             ollama_model_not_available:"O modelo não está mais disponível no Ollama. Atualize a lista de modelos.",
             invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
+            chat_context_budget_exceeded:"O prompt excede o orçamento seguro da janela de contexto. Reduza a mensagem ou o histórico, ou selecione uma janela maior. O conteúdo não foi truncado.",
             invalid_file_request:"O pedido de geração de arquivos foi rejeitado pelo agente local.",
             ollama_file_generation_failed:"O Ollama não conseguiu concluir a geração estruturada. Tente novamente com um pedido menor.",
             ollama_output_context_limit:"O Ollama atingiu o limite de contexto durante a geração. Divida o projeto em etapas ou arquivos menores.",
@@ -4706,6 +4707,15 @@ function setupChat(){
             attachments_not_supported_for_file_generation:"A geração estruturada ainda não aceita anexos como entrada."
           };
           let errorMessage=errors[event.error]||event.error||"Falha durante a geração.";
+          if(event.error==="chat_context_budget_exceeded"&&event.details){
+            const estimated=Number(event.details.estimated_total_with_reserve)||0;
+            const windowTokens=Number(event.details.context_window_tokens)||0;
+            const output=Number(event.details.output_reserve_tokens)||0;
+            const margin=Number(event.details.instruction_margin_tokens)||0;
+            if(estimated>0&&windowTokens>0){
+              errorMessage="O prompt foi estimado em "+estimated.toLocaleString("pt-BR")+" tokens, mas a janela ativa comporta "+windowTokens.toLocaleString("pt-BR")+". O planejamento reserva "+output.toLocaleString("pt-BR")+" para a resposta e "+margin.toLocaleString("pt-BR")+" de margem. Nenhum prompt foi enviado à inferência e nenhum conteúdo foi truncado.";
+            }
+          }
           if(event.error==="attachment_context_budget_exceeded"&&event.details){
             const estimated=Number(event.details.estimated_total_with_reserve)||0;
             const windowTokens=Number(event.details.context_window_tokens)||0;
