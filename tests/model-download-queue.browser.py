@@ -235,7 +235,8 @@ def main() -> int:
             page = context.new_page()
             page.on("pageerror", lambda error: browser_errors.append(str(error)))
             page.goto(base_url + "/pages/store.html", wait_until="domcontentloaded")
-            page.locator("#storeDownloadToggle").click()
+            page.locator("#storeDownloadToggle").focus()
+            page.locator("#storeDownloadToggle").press("Enter")
             page.locator("#ollamaDownloadJobs .media-download-job").filter(
                 has_text=MODEL
             ).wait_for(state="visible", timeout=10000)
