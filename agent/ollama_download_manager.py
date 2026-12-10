@@ -81,6 +81,9 @@ class OllamaDownloadManager:
         self._ensure_jobs_dir()
 
     def _ensure_jobs_dir(self) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+        if self.root.is_symlink() or not self.root.is_dir():
+            raise RuntimeError("ollama_download_storage_unsafe")
         cursor = self.root
         try:
             relative = self.jobs_dir.relative_to(self.root)
@@ -333,6 +336,9 @@ class OllamaDownloadManager:
                     # The runtime's /api/tags remains authoritative if provenance recording fails.
                     pass
             current = self._read(job_id)
+            # The successful terminal response is stronger than the inventory
+            # snapshot captured before this pull began.
+            self.installed_models.add(str(current.get("model") or "").casefold())
             current.update({
                 "status": "completed",
                 "stage": "completed",
