@@ -5191,7 +5191,6 @@ function setupChat(){
           }
           if(event.type==="metrics"){
             streamedMetrics={...streamedMetrics,...event};
-            const backendName=event.backend==="llama.cpp"?"llama.cpp":"Ollama";
             if(event.phase==="first_activity"){
               modelActivityLabel="O modelo está elaborando a resposta";
               const seconds=Number.isFinite(event.first_activity_ms)
