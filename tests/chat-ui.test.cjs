@@ -61,7 +61,12 @@ assert.match(app, /const CHAT_BACKEND_PREFERENCE_KEY = "ialocal\.chat\.backend\.
 assert.match(app, /const chatBackendLabel=item=>item\?\.backend==="llama\.cpp"\?"llama\.cpp":"Ollama"/, "model picker must identify the executor behind each model");
 assert.match(app, /const preferredBackend=preference==="ollama"\?"ollama":"llama\.cpp"/, "a newly available validated GGUF is the default when no Ollama preference was explicitly saved");
 assert.match(app, /selectedBackendLabel=chatBackendLabel\(selected\)/, "first-fragment progress must name the selected executor");
-assert.match(app, /Aguardando o primeiro fragmento do "\+selectedBackendLabel/, "the waiting timer must not label llama.cpp as Ollama");
+assert.match(app, /Preparando sua resposta · "\+clock/, "the waiting message must stay user-friendly instead of exposing backend internals");
+assert.match(app, /modelActivityLabel="O modelo está elaborando a resposta"/, "Think activity must not look like an idle model");
+assert.match(app, /modelActivityLabel="Planejando a solução"/, "structured generation must show planning activity");
+assert.match(app, /modelActivityLabel="Montando os arquivos"/, "structured generation must show file assembly activity");
+assert.match(app, /Conferindo os arquivos gerados/, "structured generation must explain the validation stage");
+
 assert.match(app, /setCognitiveStatus\("Enviando ao "\+selectedBackendLabel/, "cognitive activity must show the real backend");
 assert.match(app, /event\.backend==="llama\.cpp"/, "Agent status events must carry their actual backend identity");
 assert.match(app, /attachmentSupportReady=data\.capabilities\?\.chat_attachments===true/, "the composer must negotiate attachment support with the running Agent");
