@@ -919,6 +919,8 @@ function llamaRuntimeSetBusy(value){
   });
   const manual=$("llamaManualProfileToggle");
   if(manual)manual.disabled=Boolean(value);
+  const resident=$("llamaResidentMode");
+  if(resident)resident.disabled=Boolean(value);
   const model=$("llamaModelSelect");
   if(model)model.disabled=Boolean(value)||!model.value;
   const refresh=$("llamaRuntimeRefreshButton");
@@ -1034,9 +1036,13 @@ function renderLlamaRuntimeStatus(status){
     running:"Servidor ativo",running_external:"Servidor externo detectado",failed:"Falha na compilação",
     state_unreadable:"Estado local ilegível"};
   const inferenceValidated=Boolean(status.available&&status.last_smoke_test?.status==="passed");
-  stateNode.textContent=(inferenceValidated
-    ?"Modelo carregado · inferência validada"
-    :(states[status.state]||status.state||"Estado desconhecido"))+
+  const lastWarmup=status.last_warmup||{};
+  const residencyReady=Boolean(inferenceValidated&&status.resident_enabled&&lastWarmup.status==="passed");
+  stateNode.textContent=(residencyReady
+    ?"Modelo carregado · aquecido · residência ativa"
+    :inferenceValidated
+      ?"Modelo carregado · inferência validada"
+      :(states[status.state]||status.state||"Estado desconhecido"))+
     (status.available?" · API local saudável":"");
   stateNode.className="llama-runtime-state"+(status.available?" is-ready":status.state==="failed"?" is-error":"");
   const memory=status.memory||{};
@@ -1053,10 +1059,16 @@ function renderLlamaRuntimeStatus(status){
     "Dependências ausentes/opcionais: "+(failed.map(item=>item.name).join(", ")||"nenhuma"),
     "Estado da compilação: "+String(status.build_status||"desconhecido")+(status.build_active?" · ativo":""),
     "Último teste de inferência: "+String(lastSmoke.status||"não executado"),
+    "Pré-aquecimento: "+String(lastWarmup.status||"não executado"),
+    "TTFT do warm-up: "+(Number.isFinite(Number(lastWarmup.first_fragment_ms))?String(lastWarmup.first_fragment_ms)+" ms":"não medido"),
+    "Residência na sessão: "+(status.resident_enabled?"habilitada":"desabilitada"),
     (activeManaged?"Modelo ativo: ":"Último modelo configurado: ")+String(status.last_model||"nenhum"),
     "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
   ];
   if(lastSmoke.status==="passed")lines.push("Smoke test: PASS");
+  if(lastWarmup.status==="passed")lines.push("Warm-up: PASS · "+String(lastWarmup.duration_ms||0)+" ms total");
+  if(lastWarmup.status==="failed"&&lastWarmup.error)lines.push("Falha no warm-up: "+llamaRuntimeErrorLabel(lastWarmup.error));
+  if(status.resident_enable_error)lines.push("Autoinicialização não habilitada: "+llamaRuntimeErrorLabel(status.resident_enable_error));
   if(lastSmoke.status==="failed"&&lastSmoke.error)lines.push("Falha no último teste de inferência: "+llamaRuntimeErrorLabel(lastSmoke.error));
   if(status.build_patch_version)lines.push("Patch local do loader: "+String(status.build_patch_version)+" · "+String(status.build_patch_sha256||"SHA-256 ausente"));
   if(status.build_error)lines.push("Falha registrada: "+llamaRuntimeErrorLabel(status.build_error));
@@ -1144,18 +1156,58 @@ async function llamaRuntimeWaitForModel(relativePath,onUpdate){
   }
   throw new Error("llama_runtime_start_poll_timeout");
 }
+async function llamaRuntimeRunSmokeAndConfirm(selected,residentMode){
+  const smoke=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
+  if(smoke.status!=="passed")throw new Error("llama_smoke_test_not_passed");
+  if(residentMode&&smoke.last_warmup?.status!=="passed"){
+    throw new Error(smoke.last_warmup?.error||"llama_warmup_failed");
+  }
+  const status=await llamaRuntimeFetch();
+  if(!status.available||status.last_smoke_test?.status!=="passed"||status.last_model!==selected.relativePath){
+    throw new Error("llama_runtime_validation_not_persisted");
+  }
+  if(residentMode&&(!status.resident_enabled||status.last_warmup?.status!=="passed")){
+    throw new Error(status.resident_enable_error||"llama_residency_not_enabled");
+  }
+  return status;
+}
 async function runLlamaRuntimeWorkflow(){
   const selected=llamaRuntimeSelectedModel();
   if(!selected.path||!selected.relativePath)throw new Error("gguf_model_not_found_in_inventory");
   const manual=Boolean($("llamaManualProfileToggle")?.checked);
+  const residentMode=$("llamaResidentMode")?.checked===true;
   let status=await llamaRuntimeFetch();
 
   if(status.server_healthy||status.service_active){
     if(!status.managed)throw new Error("llama_external_server_not_managed");
     if(status.last_model!==selected.relativePath)throw new Error("llama_runtime_other_model_active");
     if(status.available&&status.last_smoke_test?.status==="passed"){
-      llamaRuntimeState("Modelo já está carregado e validado","ready");
-      llamaRuntimeReport("O GGUF selecionado já está ativo. Nenhuma troca ou reinicialização foi executada.");
+      if(residentMode&&!status.resident_mode){
+        llamaRuntimeState("Ativando residência · reaplicando perfil validado");
+        await llamaRuntimeFetch("/start",{method:"POST",body:{
+          model_path:selected.path,
+          context_size:Number(status.last_context_size||2048),
+          gpu_layers:Number(status.last_gpu_layers||0),
+          moe_cache_mib:Number(status.last_moe_cache_mib||0),
+          moe_cache_cpu_share:Number(status.last_moe_cache_cpu_share||0),
+          resident_mode:true
+        }});
+        status=await llamaRuntimeWaitForModel(selected.relativePath,()=>llamaRuntimeState("Recarregando modelo para residência"));
+        status=await llamaRuntimeRunSmokeAndConfirm(selected,true);
+      }else if(residentMode&&(!status.resident_enabled||status.last_warmup?.status!=="passed")){
+        llamaRuntimeState("Pré-aquecendo modelo e validando residência");
+        const warmed=await llamaRuntimeFetch("/warmup",{method:"POST",body:{}});
+        if(warmed.status!=="passed"||!warmed.resident_enabled){
+          throw new Error(warmed.error||warmed.resident_enable_error||"llama_warmup_failed");
+        }
+        status=await llamaRuntimeFetch();
+      }
+      llamaRuntimeState(residentMode
+        ?"Modelo aquecido · residência da sessão ativa"
+        :"Modelo já está carregado e validado","ready");
+      llamaRuntimeReport(residentMode
+        ?"O modelo já estava ativo; o warm-up e a habilitação de inicialização na sessão foram confirmados."
+        :"O GGUF selecionado já está ativo. Nenhuma troca ou reinicialização foi executada.");
       return status;
     }
     if(status.service_active){
@@ -1163,13 +1215,12 @@ async function runLlamaRuntimeWorkflow(){
       status=await llamaRuntimeWaitForModel(selected.relativePath,current=>{
         llamaRuntimeState(current.state==="starting"?"Aguardando inicialização do servidor":"Verificando saúde local");
       });
-      llamaRuntimeState("Runtime saudável · validando inferência");
-      const existingSmoke=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
-      if(existingSmoke.status!=="passed")throw new Error("llama_smoke_test_not_passed");
-      const checked=await llamaRuntimeFetch();
-      if(!checked.available||checked.last_smoke_test?.status!=="passed")throw new Error("llama_runtime_validation_not_persisted");
-      llamaRuntimeState("Modelo carregado · inferência validada","ready");
-      llamaRuntimeReport("O modelo selecionado já estava carregando. A saúde local e o smoke test foram confirmados; nenhuma troca de modelo foi realizada.");
+      llamaRuntimeState("Runtime saudável · validando inferência e pré-aquecimento");
+      const checked=await llamaRuntimeRunSmokeAndConfirm(selected,residentMode);
+      llamaRuntimeState(residentMode
+        ?"Modelo aquecido · residência da sessão ativa"
+        :"Modelo carregado · inferência validada","ready");
+      llamaRuntimeReport("O modelo já estava iniciando. Saúde local, smoke test"+(residentMode?", warm-up e autoinicialização":"")+" foram verificados.");
       return checked;
     }
     throw new Error("llama_active_model_requires_diagnostics");
@@ -1186,56 +1237,41 @@ async function runLlamaRuntimeWorkflow(){
   let profile;
   if(manual){
     const config=llamaRuntimeManualOptions();
-    const preflight=await llamaRuntimeFetch("/preflight",{method:"POST",body:{
-      model_path:selected.path,...config
-    }});
+    const preflight=await llamaRuntimeFetch("/preflight",{method:"POST",body:{model_path:selected.path,...config}});
     const capacity=preflight.capacity||{};
     llamaRuntimeReport(llamaRuntimeRecommendationText({
       recommendation:{
-        profile_id:"manual",
-        context_size:config.context_size,
-        gpu_layers:config.gpu_layers,
-        moe_cache_mib:config.moe_cache_mib,
-        moe_cache_cpu_share:config.moe_cache_cpu_share,
-        capacity_status:capacity.status,
-        reason:"Configuração manual solicitada pelo usuário.",
-        estimate_only:capacity.estimate_only===true,
-        requires_host_measurement:true
-      },
-      capacity
+        profile_id:"manual",context_size:config.context_size,gpu_layers:config.gpu_layers,
+        moe_cache_mib:config.moe_cache_mib,moe_cache_cpu_share:config.moe_cache_cpu_share,
+        capacity_status:capacity.status,reason:"Configuração manual solicitada pelo usuário.",
+        estimate_only:capacity.estimate_only===true,requires_host_measurement:true
+      },capacity
     }));
     if(capacity.status!=="pass")throw new Error("llama_adaptive_capacity_pressure");
     profile=config;
   }else{
-    const recommendation=await llamaRuntimeFetch("/recommend",{method:"POST",body:{
-      model_path:selected.path,context_size:2048
-    }});
+    const recommendation=await llamaRuntimeFetch("/recommend",{method:"POST",body:{model_path:selected.path,context_size:2048}});
     llamaRuntimeRenderRecommendation(recommendation);
     const plan=recommendation.recommendation||{};
     if(plan.capacity_status!=="pass")throw new Error("llama_adaptive_capacity_pressure");
     profile={
-      context_size:Number(plan.context_size),
-      gpu_layers:Number(plan.gpu_layers||0),
-      moe_cache_mib:Number(plan.moe_cache_mib||0),
-      moe_cache_cpu_share:Number(plan.moe_cache_cpu_share||0)
+      context_size:Number(plan.context_size),gpu_layers:Number(plan.gpu_layers||0),
+      moe_cache_mib:Number(plan.moe_cache_mib||0),moe_cache_cpu_share:Number(plan.moe_cache_cpu_share||0)
     };
   }
 
   llamaRuntimeState("Carregando modelo com o perfil validado…");
-  await llamaRuntimeFetch("/start",{method:"POST",body:{
-    model_path:selected.path,...profile
-  }});
+  await llamaRuntimeFetch("/start",{method:"POST",body:{model_path:selected.path,...profile,resident_mode:residentMode}});
   status=await llamaRuntimeWaitForModel(selected.relativePath,current=>{
     llamaRuntimeState(current.state==="starting"?"Carregando modelo · aguardando saúde local":"Aguardando o runtime local");
   });
-  llamaRuntimeState("Runtime saudável · executando teste de inferência");
-  const smoke=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
-  if(smoke.status!=="passed")throw new Error("llama_smoke_test_not_passed");
-  status=await llamaRuntimeFetch();
-  if(!status.available||status.last_smoke_test?.status!=="passed"||status.last_model!==selected.relativePath){
-    throw new Error("llama_runtime_validation_not_persisted");
-  }
-  llamaRuntimeState("Modelo carregado · inferência validada","ready");
+  llamaRuntimeState(residentMode
+    ?"Runtime saudável · smoke test e pré-aquecimento"
+    :"Runtime saudável · executando teste de inferência");
+  status=await llamaRuntimeRunSmokeAndConfirm(selected,residentMode);
+  llamaRuntimeState(residentMode
+    ?"Modelo carregado · aquecido · residência ativa"
+    :"Modelo carregado · inferência validada","ready");
   llamaRuntimeReport([
     $("llamaRuntimeDetails")?.textContent||"",
     "",
@@ -1246,6 +1282,8 @@ async function runLlamaRuntimeWorkflow(){
     "Cache MoE: "+profile.moe_cache_mib+" MiB",
     "CPU share: "+profile.moe_cache_cpu_share,
     "Smoke test: PASS",
+    residentMode?"Warm-up: PASS · TTFT "+String(status.last_warmup?.first_fragment_ms??"n/d")+" ms":"Residência: não solicitada",
+    residentMode?"Autoinicialização na sessão: habilitada":"Autoinicialização na sessão: desabilitada",
     "Nota: aprovação de pré-flight é estimativa; desempenho, qualidade e pico de memória exigem medição no Zyphon."
   ].filter(Boolean).join("\n"));
   return status;
@@ -1297,11 +1335,15 @@ async function runLlamaRuntimeAction(action){
       llamaRuntimeState("Pré-flight "+String(config.status||plan.capacity_status||"desconhecido"));
     }else if(action==="stop"){
       await llamaRuntimeFetch("/stop",{method:"POST",body:{}});
-      actionFeedback="Runtime descarregado por solicitação explícita.";
+      actionFeedback="Runtime descarregado; autoinicialização na sessão também foi desabilitada.";
     }else if(action==="smoke-test"){
       const result=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
       if(result.status!=="passed")throw new Error("llama_smoke_test_not_passed");
       actionFeedback="Inferência: PASS · Modelo: "+String(result.model||result.model_relative_path||"");
+    }else if(action==="warmup"){
+      const result=await llamaRuntimeFetch("/warmup",{method:"POST",body:{}});
+      if(result.status!=="passed")throw new Error(result.error||"llama_warmup_failed");
+      actionFeedback="Warm-up: PASS · TTFT "+String(result.first_fragment_ms)+" ms · duração "+String(result.duration_ms)+" ms"+(result.resident_enabled?" · residência habilitada":"");
     }
   }catch(error){
     const reason=String(error?.message||"runtime_error");
@@ -1323,6 +1365,7 @@ function setupLlamaRuntimePanel(){
     ["llamaRuntimeBuildButton","build"],
     ["llamaRuntimePreflightButton","preflight"],
     ["llamaRuntimeSmokeButton","smoke-test"],
+    ["llamaRuntimeWarmupButton","warmup"],
     ["llamaRuntimeStopButton","stop"]
   ]){
     const button=$(id);
