@@ -751,6 +751,8 @@ class MediaDownloadManager:
             registry = self.root / "Models" / "Registry" / category_folder / (model_id + ".json")
             try:
                 _assert_confined_path(self.root, target, directory=True)
+                _assert_confined_path(self.root, registry.parent, directory=True)
+                _assert_confined_path(self.root, registry)
             except RuntimeError:
                 state.update({
                     "status": "failed", "stage": "verification_failed",
