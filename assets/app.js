@@ -6513,6 +6513,8 @@ async function consumeOllamaPullStream(response,onEvent){
 function ollamaPullErrorMessage(code){
   const messages={
     ollama_unavailable:"O Ollama está offline.",
+    cancelled_by_user:"Download cancelado. Os blobs parciais foram preservados para retomada.",
+    ollama_pull_cancelled:"Download cancelado. Os blobs parciais foram preservados para retomada.",
     invalid_model_name:"Identificador de modelo inválido.",
     ollama_model_download_in_progress:"Este modelo já está sendo baixado em outra aba ou janela.",
     ollama_model_already_installed:"Este modelo já está instalado no Ollama.",
@@ -6610,7 +6612,11 @@ function setupModelStore(){
   const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),progressPercent=$("modelPullPercent"),progressTrack=$("modelPullTrack"),downloadCenter=$("storeDownloadCenter"),refresh=$("modelStoreRefresh"),cancelPull=$("modelPullCancel");
   if(!list||!customForm)return;
   setupStoreDownloadOverlay();
-  let installed=new Set(),pulling=false,controller=null,pullSupported=false,ollamaOnline=false,modelRuntimeChecked=false,agentAvailable=false;
+  const ollamaPullsUrl="http://127.0.0.1:47653/v1/models/pulls";
+  const ollamaJobsRoot=$("ollamaDownloadJobs"),ollamaHistoryRoot=$("ollamaDownloadHistory");
+  const ollamaHistoryDetails=$("ollamaDownloadHistoryDetails"),ollamaHistorySummary=$("ollamaDownloadHistorySummary");
+  let installed=new Set(),pulling=false,controller=null,activeOllamaJobId="",pullSupported=false,ollamaOnline=false,modelRuntimeChecked=false,agentAvailable=false;
+  let ollamaStates=new Map(),ollamaQueueTimer=null;
   function setNotice(message,kind=""){notice.textContent=message||"";notice.className="page-status"+(kind?" "+kind:"");}
   function updateProgress(label,percent=null){
     if(downloadCenter)downloadCenter.hidden=false;
@@ -6684,18 +6690,107 @@ function setupModelStore(){
       list.appendChild(layout.card);
     });
   }
+  function ollamaStatusLabel(state){
+    return ({
+      running:"Baixando",cancelling:"Cancelando",completed:"Download concluído",
+      failed:"Falha no download",cancelled:"Download cancelado",
+      interrupted:"Download interrompido",uninstalled:"Modelo desinstalado"
+    })[state]||state||"Estado desconhecido";
+  }
+  function ollamaProgressText(job){
+    const total=Number(job.total)||0,done=Number(job.completed)||0;
+    if(total>0)return formatBytes(done)+" / "+formatBytes(total)+" · "+(Math.min(100,done/total*100)).toFixed(1)+"% da camada atual";
+    return job.stage_label||"Aguardando progresso do Ollama.";
+  }
+  async function cancelOllamaJob(jobId){
+    if(!jobId)return;
+    try{
+      const response=await fetch(ollamaPullsUrl+"/cancel",{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
+        body:JSON.stringify({job_id:jobId})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+      setNotice(data.status==="cancelling"?"Cancelamento solicitado. O Agent está encerrando a transferência com segurança.":"A tarefa já terminou; o estado real foi atualizado.", "warn");
+      await refreshOllamaQueue();
+    }catch(error){setNotice(error.message||"Não foi possível cancelar o download.", "error");}
+  }
+  function renderOllamaQueue(data){
+    const jobs=Array.isArray(data.jobs)?data.jobs:[];
+    const history=Array.isArray(data.history)?data.history:[];
+    ollamaStates=new Map();
+    for(const item of [...history,...jobs]){
+      if(item&&item.model)ollamaStates.set(item.model,item);
+    }
+    if(ollamaJobsRoot){
+      ollamaJobsRoot.replaceChildren();
+      jobs.forEach(job=>{
+        const card=document.createElement("article");card.className="media-download-job";card.dataset.status=job.status||"running";
+        const head=document.createElement("div");head.className="media-download-job-head";
+        const name=document.createElement("strong");name.textContent=job.model||"Modelo Ollama";
+        const status=document.createElement("span");status.className="media-download-job-status";status.textContent=ollamaStatusLabel(job.status);
+        head.append(name,status);
+        const track=document.createElement("div");track.className="model-pull-track media-download-track";
+        track.setAttribute("role","progressbar");track.setAttribute("aria-label","Progresso da camada atual");
+        track.setAttribute("aria-valuemin","0");track.setAttribute("aria-valuemax","100");
+        const bar=document.createElement("span");const total=Number(job.total)||0,done=Number(job.completed)||0;
+        if(total>0){const percent=Math.min(100,done/total*100);bar.style.width=percent+"%";track.setAttribute("aria-valuenow",String(Math.round(percent)));}
+        else{bar.classList.add("is-indeterminate");}
+        track.append(bar);
+        const detail=document.createElement("p");detail.className="media-download-job-detail";detail.textContent=ollamaProgressText(job);
+        const actions=document.createElement("div");actions.className="media-download-job-actions";
+        const cancel=document.createElement("button");cancel.type="button";cancel.className="chat-refresh media-download-cancel";cancel.textContent=job.status==="cancelling"?"Cancelando…":"Cancelar";
+        cancel.disabled=job.status==="cancelling";cancel.addEventListener("click",()=>cancelOllamaJob(job.job_id));
+        actions.append(cancel);card.append(head,track,detail,actions);ollamaJobsRoot.append(card);
+      });
+    }
+    if(ollamaHistoryRoot&&ollamaHistoryDetails){
+      ollamaHistoryRoot.replaceChildren();
+      ollamaHistoryDetails.hidden=!history.length;
+      if(ollamaHistorySummary)ollamaHistorySummary.textContent="Histórico Ollama · "+history.length;
+      history.forEach(job=>{
+        const row=document.createElement("div");row.className="media-download-history-row state-"+String(job.status||"unknown");
+        const copy=document.createElement("div");copy.className="media-download-history-copy";
+        const title=document.createElement("strong");title.textContent=job.model||"Modelo";
+        const status=document.createElement("span");status.textContent=ollamaStatusLabel(job.status);
+        const detail=document.createElement("small");
+        if(job.status==="cancelled")detail.textContent="Parcial preservado no armazenamento Ollama; a próxima tentativa retoma os blobs disponíveis.";
+        else if(job.status==="interrupted")detail.textContent="O Agent foi reiniciado ou encerrou inesperadamente. Tente novamente para retomar.";
+        else if(job.status==="uninstalled")detail.textContent="O inventário atual do Ollama confirmou que este modelo não está mais instalado.";
+        else if(job.status==="failed")detail.textContent=ollamaPullErrorMessage(job.error||"ollama_pull_failed");
+        else detail.textContent=job.updated_at?new Date(job.updated_at).toLocaleString("pt-BR"):"";
+        copy.append(title,status,detail);row.append(copy);
+        if(["failed","interrupted","cancelled","uninstalled"].includes(job.status)){
+          const retry=document.createElement("button");retry.type="button";retry.className="chat-refresh media-download-cancel";
+          retry.textContent="Retomar";retry.addEventListener("click",()=>pullModel(job.model));row.append(retry);
+        }
+        ollamaHistoryRoot.append(row);
+      });
+    }
+    if(!pulling)render();
+  }
+  async function refreshOllamaQueue(){
+    try{
+      const response=await fetch(ollamaPullsUrl,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+      renderOllamaQueue(data);
+      return data;
+    }catch{return null;}
+  }
   async function refreshInstalled(){
     try{
       const response=await fetch(CHAT_MODELS_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
       const data=await response.json();if(!response.ok)throw new Error(data.error||"Agente indisponível");
+      // /api/tags is authoritative while Ollama is reachable. An online empty
+      // inventory must never be supplemented with stale on-disk manifests.
       installed=new Set((data.models||[]).filter(model=>model.ready!==false).map(model=>model.name));
       ollamaOnline=Boolean(data.online);agentAvailable=true;modelRuntimeChecked=true;
       const version=String(data.agent?.version||"0").split(".").map(part=>Number(part)||0);
       pullSupported=version[0]>0||version[1]>15||(version[1]===15&&version[2]>=0);
       render();
+      void refreshOllamaQueue();
       if(!pullSupported)setNotice("Atualize o IAlocal Agent para a versão 0.15.0 ou superior na página Configuração para habilitar instalações.","warn");
       else if(!ollamaOnline)setNotice("O agente respondeu, mas o Ollama está offline. Inicie o runtime na página Configuração.","warn");
-    }catch{agentAvailable=false;modelRuntimeChecked=true;render();setNotice("Não foi possível consultar o Ollama. Verifique se o IAlocal Agent e o runtime estão ativos.","warn");}
+    }catch{agentAvailable=false;modelRuntimeChecked=true;installed.clear();render();setNotice("Não foi possível consultar o Ollama. Verifique se o IAlocal Agent e o runtime estão ativos.","warn");}
   }
   async function pullModel(rawName){
     const name=String(rawName||"").trim();
@@ -6706,40 +6801,55 @@ function setupModelStore(){
     if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/.test(name)||name.includes("..")){
       setNotice("Identificador inválido. Informe um nome de modelo do catálogo Ollama, não uma URL ou caminho.","error");return;
     }
-    pulling=true;controller=new AbortController();render();progress.hidden=false;if(progressTrack)progressTrack.hidden=false;updateProgress("Preparando instalação de "+name);if(cancelPull){cancelPull.hidden=false;cancelPull.disabled=false;cancelPull.textContent="Cancelar download";}
-    setNotice("A instalação acontece no armazenamento configurado pelo Ollama. O download pode ser grande.");
+    pulling=true;activeOllamaJobId="";controller=new AbortController();render();progress.hidden=false;
+    if(progressTrack)progressTrack.hidden=false;
+    updateProgress("Preparando instalação de "+name);
+    if(cancelPull){cancelPull.hidden=false;cancelPull.disabled=true;cancelPull.textContent="Conectando…";}
+    setNotice("O Agent registrará a tarefa e manterá o download mesmo que esta janela seja fechada.");
     try{
       const response=await fetch(MODEL_PULL_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
         signal:controller.signal,body:JSON.stringify({model:name})});
       await consumeOllamaPullStream(response,event=>{
+        if(event.type==="job"){
+          activeOllamaJobId=String(event.job_id||"");
+          if(cancelPull){cancelPull.disabled=!activeOllamaJobId;cancelPull.textContent="Cancelar download";}
+          void refreshOllamaQueue();
+        }
         renderOllamaPullProgress(event,(label,percent)=>updateProgress(label,percent));
       });
-      installed.add(name);setNotice(name+" instalado com sucesso. O modelo já pode ser selecionado no Chat.","success");
-      updateProgress("Instalação concluída",null);if(progressTrack)progressTrack.hidden=true;if(progressPercent)progressPercent.textContent="Concluído";await refreshInstalled();
+      installed.add(name);setNotice(name+" instalado e confirmado pelo Ollama.","success");
+      updateProgress("Instalação concluída",null);if(progressTrack)progressTrack.hidden=true;
+      if(progressPercent)progressPercent.textContent="Concluído";
+      await refreshInstalled();
     }catch(error){
-      if(error.name==="AbortError"){
-        updateProgress("Download interrompido · o Ollama pode retomar os blobs pendentes na próxima tentativa",null);
-        setNotice("Download interrompido pelo usuário. O Ollama preserva os blobs já baixados e pode retomá-los na próxima tentativa.","warn");
+      if(error.code==="cancelled_by_user"||error.code==="ollama_pull_cancelled"){
+        updateProgress("Download cancelado · os blobs preservados podem ser retomados",null);
+        setNotice("Download cancelado. O Ollama preserva os blobs já recebidos para a próxima tentativa.","warn");
+      }else if(error.name==="AbortError"){
+        updateProgress("Conexão visual encerrada · a tarefa permanece no Agent",null);
+        setNotice("A janela deixou de acompanhar o download. A tarefa continua registrada no centro de downloads.","warn");
       }else{
         progress.hidden=error.code==="ollama_model_already_installed";
         setNotice(ollamaPullErrorMessage(error.code||error.message),error.code==="ollama_model_already_installed"?"warn":"error");
       }
       await refreshInstalled();
     }finally{
-      pulling=false;controller=null;
+      pulling=false;controller=null;activeOllamaJobId="";
       if(cancelPull){cancelPull.hidden=true;cancelPull.disabled=false;cancelPull.textContent="Cancelar download";}
-      render();
+      render();void refreshOllamaQueue();
     }
   }
   search?.addEventListener("input",render);
   customForm.addEventListener("submit",event=>{event.preventDefault();pullModel(customInput.value);});
   cancelPull?.addEventListener("click",()=>{
-    if(!pulling||!controller||controller.signal.aborted)return;
-    cancelPull.disabled=true;cancelPull.textContent="Cancelando…";controller.abort();
+    if(!pulling||!activeOllamaJobId)return;
+    cancelPull.disabled=true;cancelPull.textContent="Cancelando…";void cancelOllamaJob(activeOllamaJobId);
   });
   refresh?.addEventListener("click",refreshInstalled);
   render();refreshInstalled();
+  if(ollamaQueueTimer)clearInterval(ollamaQueueTimer);
+  ollamaQueueTimer=setInterval(()=>{void refreshOllamaQueue();},2500);
 }
 
 const MEDIA_MODEL_CATALOG={
