@@ -52,10 +52,18 @@ class OllamaDownloadLifecycleTests(unittest.TestCase):
 
         manager = self.manager(pull, installed=[])
         started = manager.start("qwen3:4b")
-        state = self.wait_status(manager, started["job_id"], "completed")
-        self.assertEqual(state["model"], "qwen3:4b")
-        self.assertEqual(state["result"]["status"], "success")
-        self.assertTrue(self.manager(pull, installed=[], online=True).list()["history"][0]["status"] == "uninstalled")
+        with downloads._LOCK:
+            active = downloads._ACTIVE.get(started["job_id"])
+            worker = active.get("thread") if active else None
+        self.assertIsNotNone(worker, "accepted pull must register its background worker")
+        worker.join(timeout=2.0)
+        self.assertFalse(worker.is_alive(), "completed pull worker must terminate")
+        stored = json.loads(manager._path(started["job_id"]).read_text(encoding="utf-8"))
+        self.assertEqual(stored["status"], "completed")
+        self.assertEqual(stored["model"], "qwen3:4b")
+        self.assertEqual(stored["result"]["status"], "success")
+        reconciled = self.manager(pull, installed=[], online=True).status(started["job_id"])
+        self.assertEqual(reconciled["status"], "uninstalled")
 
     def test_browser_stream_disconnect_does_not_cancel_background_pull(self):
         def pull(model, on_progress, *, cancel_event):
