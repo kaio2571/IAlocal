@@ -67,7 +67,7 @@ assert.match(app, /modelActivityLabel="Planejando a solução"/, "structured gen
 assert.match(app, /modelActivityLabel="Montando os arquivos"/, "structured generation must show file assembly activity");
 assert.match(app, /Conferindo os arquivos gerados/, "structured generation must explain the validation stage");
 
-assert.match(app, /setCognitiveStatus\("Enviando ao "\+selectedBackendLabel/, "cognitive activity must show the real backend");
+assert.match(app, /setCognitiveStatus\("Preparando sua resposta"/, "cognitive activity must use user-facing progress language");
 assert.match(app, /event\.backend==="llama\.cpp"/, "Agent status events must carry their actual backend identity");
 assert.match(app, /attachmentSupportReady=data\.capabilities\?\.chat_attachments===true/, "the composer must negotiate attachment support with the running Agent");
 assert.match(app, /attachmentGateBlocked=hasAttachments&&!attachmentSupportReady/, "an older Agent must not accept an unsupported attachment send");
