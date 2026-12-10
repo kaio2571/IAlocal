@@ -738,7 +738,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         unit = manager.unit_path.read_text(encoding="utf-8")
         self.assertIn("--host", unit)
         self.assertIn(runtime.SERVER_HOST, unit)
-        self.assertIn("Restart=on-failure", unit)
+        self.assertIn("Restart=no", unit)
         self.assertIn("WorkingDirectory=" + str(manager.build_dir), unit)
         self.assertNotIn('WorkingDirectory="', unit)
         self.assertNotIn("[Install]", unit)
@@ -1299,42 +1299,88 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("[Install]", unit)
         self.assertIn("WantedBy=default.target", unit)
 
-    def test_runtime_unit_default_remains_manual_and_does_not_autostart(self):
-        model = self.ai_root / "manual.gguf"
-        model.write_bytes(b"GGUF-fixture")
-        self.manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
-        self.manager.server_binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
-        self.manager.server_binary.chmod(0o755)
-        self.manager._write_runtime_unit(model, [self.ai_root], 2048, 0, 3 * 1024 ** 3)
-        unit = self.manager.unit_path.read_text(encoding="utf-8")
-        self.assertIn("Restart=no", unit)
-        self.assertNotIn("[Install]", unit)
 
-    def test_runtime_unit_resident_mode_is_opt_in_and_has_install_target(self):
-        model = self.ai_root / "resident.gguf"
-        model.write_bytes(b"GGUF-fixture")
-        self.manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
-        self.manager.server_binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
-        self.manager.server_binary.chmod(0o755)
-        self.manager._write_runtime_unit(
-            model, [self.ai_root], 2048, 0, 3 * 1024 ** 3, resident_mode=True,
-        )
-        unit = self.manager.unit_path.read_text(encoding="utf-8")
-        self.assertIn("Restart=on-failure", unit)
-        self.assertIn("RestartSec=5", unit)
-        self.assertIn("[Install]", unit)
-        self.assertIn("WantedBy=default.target", unit)
+    def test_warmup_records_first_fragment_and_never_persists_generated_content(self):
+        state = {
+            "model_id": "llama.cpp:test:model.gguf",
+            "model_relative_path": "model.gguf",
+            "resident_mode": False,
+            "last_smoke_test": {
+                "status": "passed",
+                "model_id": "llama.cpp:test:model.gguf",
+            },
+        }
+        self.manager._read_state = lambda: dict(state)
+        self.manager._unit_owned = lambda *_args: True
+        self.manager._systemd_state = lambda *_args: "active"
+        self.manager._server_health = lambda: True
 
-    def test_runtime_unit_resident_mode_false_preserves_manual_start(self):
-        model = self.ai_root / "manual.gguf"
-        model.write_bytes(b"GGUF-fixture")
-        self.manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
-        self.manager.server_binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
-        self.manager.server_binary.chmod(0o755)
-        self.manager._write_runtime_unit(model, [self.ai_root], 2048, 0, 3 * 1024 ** 3)
-        unit = self.manager.unit_path.read_text(encoding="utf-8")
-        self.assertIn("Restart=no", unit)
-        self.assertNotIn("[Install]", unit)
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def __iter__(self):
+                return iter([
+                    b'data: {"choices":[{"delta":{"content":"def "}}]}\n',
+                    b'data: {"choices":[{"delta":{"content":"soma(a,b):"}}]}\n',
+                    b'data: [DONE]\n',
+                ])
+
+        class Opener:
+            def open(self, *_args, **_kwargs):
+                return Response()
+
+        self.manager._opener = Opener()
+        result = self.manager.warmup(timeout=5)
+        self.assertEqual(result["status"], "passed")
+        self.assertGreaterEqual(result["first_fragment_ms"], 0)
+        self.assertGreaterEqual(result["duration_ms"], result["first_fragment_ms"])
+        self.assertFalse(result["content_persisted"])
+        persisted = json.loads(self.manager.state_path.read_text(encoding="utf-8"))
+        self.assertEqual(persisted["last_warmup"]["status"], "passed")
+        self.assertNotIn("response", persisted["last_warmup"])
+        self.assertNotIn("prompt", persisted["last_warmup"])
+
+    def test_warmup_enables_resident_session_only_after_successful_stream(self):
+        state = {
+            "model_id": "llama.cpp:test:resident.gguf",
+            "model_relative_path": "resident.gguf",
+            "resident_mode": True,
+            "last_smoke_test": {
+                "status": "passed",
+                "model_id": "llama.cpp:test:resident.gguf",
+            },
+        }
+        self.manager._read_state = lambda: dict(state)
+        self.manager._unit_owned = lambda *_args: True
+        self.manager._systemd_state = lambda *_args: "active"
+        self.manager._server_health = lambda: True
+        self.manager._enable_resident_unit = lambda: (True, "")
+
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def __iter__(self):
+                return iter([b'data: {"choices":[{"delta":{"content":"x"}}]}\n', b'data: [DONE]\n'])
+
+        class Opener:
+            def open(self, *_args, **_kwargs):
+                return Response()
+
+        self.manager._opener = Opener()
+        result = self.manager.warmup(timeout=5)
+        self.assertEqual(result["status"], "passed")
+        self.assertTrue(result["resident_enabled"])
+        persisted = json.loads(self.manager.state_path.read_text(encoding="utf-8"))
+        self.assertTrue(persisted["resident_enabled"])
+        self.assertTrue(persisted["autostart"])
+
+    def test_start_rejects_non_boolean_resident_mode(self):
+        with self.assertRaisesRegex(ValueError, "llama_invalid_resident_mode"):
+            self.manager.start("unused.gguf", [], resident_mode="yes")
 
 
 if __name__ == "__main__":
