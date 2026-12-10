@@ -50,7 +50,7 @@ class OllamaDownloadLifecycleTests(unittest.TestCase):
             })
             return {"model": model, "status": "success"}
 
-        manager = self.manager(pull, installed=["qwen3:4b"])
+        manager = self.manager(pull, installed=[])
         started = manager.start("qwen3:4b")
         state = self.wait_status(manager, started["job_id"], "completed")
         self.assertEqual(state["model"], "qwen3:4b")
@@ -94,6 +94,13 @@ class OllamaDownloadLifecycleTests(unittest.TestCase):
         self.assertEqual(requested["status"], "cancelling")
         final = self.wait_status(manager, started["job_id"], "cancelled")
         self.assertEqual(final["error"], "cancelled_by_user")
+        # Wait for worker cleanup before TemporaryDirectory is removed.
+        with downloads._LOCK:
+            active = downloads._ACTIVE.get(started["job_id"])
+            worker = active.get("thread") if active else None
+        if worker:
+            worker.join(timeout=1.0)
+            self.assertFalse(worker.is_alive())
         stored = json.loads(manager._path(started["job_id"]).read_text(encoding="utf-8"))
         self.assertEqual(stored["status"], "cancelled")
         self.assertFalse(stored["cancel_requested"])
