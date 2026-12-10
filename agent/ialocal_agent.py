@@ -62,12 +62,11 @@ import environment_provisioner
 import gguf_inspector
 import gguf_integrity
 import llama_cpp_runtime
+import ollama_download_manager
 
-VERSION = "0.31.16"
+VERSION = "0.31.17"
 HOST = "127.0.0.1"
 PORT = 47653
-_OLLAMA_PULL_GUARD = threading.Lock()
-_OLLAMA_PULL_LOCKS: dict[str, threading.Lock] = {}
 _VOICE_RUNTIME_LOCK = threading.Lock()
 _ATTACHMENT_CONTEXT_SEMAPHORE = threading.BoundedSemaphore(value=1)
 _VOICE_RUNTIME_PROCESS: subprocess.Popen[Any] | None = None
