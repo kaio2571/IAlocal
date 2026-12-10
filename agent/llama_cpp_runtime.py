@@ -1603,6 +1603,7 @@ class LlamaCppRuntimeManager:
         self, model_path: Path, model_roots: list[Path], context_size: int,
         gpu_layers: int, memory_max_bytes: int, *,
         execution_plan: dict[str, Any] | None = None,
+        resident_mode: bool = False,
     ) -> None:
         if self._unit_conflict(self.unit_path, UNIT_MARKER):
             raise RuntimeError("llama_service_unit_conflict")
@@ -1674,8 +1675,8 @@ class LlamaCppRuntimeManager:
             "ExecStart=" + " ".join(_systemd_quote(value) for value in arguments),
             "Environment=HOME=" + _systemd_quote(str(self.home)),
             "Environment=IALOCAL_AI_ROOT=" + _systemd_quote(str(self.ai_root)),
-            "Restart=on-failure",
-            "RestartSec=5",
+            "Restart=on-failure" if resident_mode else "Restart=no",
+            "RestartSec=5" if resident_mode else "RestartSec=0",
             "TimeoutStartSec=infinity",
             "TimeoutStopSec=35",
             "KillSignal=SIGINT",
@@ -1714,7 +1715,10 @@ class LlamaCppRuntimeManager:
             "ReadWritePaths=" + " ".join(_systemd_quote(str(path)) for path in (
                 self.state_path.parent, self.log_path.parent
             )),
-            "",
+            *(
+                ["[Install]", "WantedBy=default.target", ""]
+                if resident_mode else [""]
+            ),
         ])
         self._write_unit_file(self.unit_path, content, UNIT_MARKER)
 
@@ -1727,6 +1731,7 @@ class LlamaCppRuntimeManager:
         gpu_layers: int = 0,
         moe_cache_mib: int = 0,
         moe_cache_cpu_share: float = 0.0,
+        resident_mode: bool = False,
     ) -> dict[str, Any]:
         if isinstance(context_size, bool) or not isinstance(context_size, int) or not 512 <= context_size <= 8192:
             raise ValueError("llama_invalid_context_size")
@@ -1831,7 +1836,8 @@ class LlamaCppRuntimeManager:
             capacity_preflight=preflight,
             execution_profile=str(preflight.get("execution_profile") or "generic_gguf_resident"),
             last_smoke_test={"status": "not_run", "model_relative_path": relative_path},
-            autostart=False,
+            autostart=resident_mode,
+            resident_mode=resident_mode,
         )
         return self.status()
 
