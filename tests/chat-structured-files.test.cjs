@@ -162,6 +162,8 @@ assert.ok(appSource.includes('modelActivityLabel="Montando os arquivos"'));
 assert.ok(appSource.includes('Conferindo os arquivos gerados'));
 assert.ok(agentSource.includes("ollama_model_is_loaded"));
 assert.ok(agentSource.includes("on_metrics=file_metrics"));
+assert.ok(agentSource.includes('emit({"type": "thinking"})'), "structured file generation must send a lightweight Think activity marker");
+assert.ok(!agentSource.includes('emit({"type": "thinking", "content": chunk})'), "structured generation must not stream internal Think text to the UI");
 assert.ok(agentSource.includes("first_activity_ms"));
 assert.ok(agentSource.includes("observed_output_tokens_per_second"));
 assert.ok(appSource.includes("window.clearInterval(progressTimer)"));
