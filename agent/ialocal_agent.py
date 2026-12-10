@@ -51,6 +51,7 @@ import attachment_processor
 import attachment_uploads
 import attachment_intelligence
 import adaptive_token_manager
+import chat_context_budget
 import urllib.parse
 import image_generation
 import image_model_bridge
@@ -1021,6 +1022,11 @@ def ollama_chat(
             output_tokens=options.get("num_predict"),
             overrides=options,
         )
+    context_plan = chat_context_budget.plan_chat_context(
+        normalized,
+        context_tokens=options["num_ctx"],
+        output_tokens=options["num_predict"],
+    )
     request_body["options"] = options
     body = json.dumps(request_body, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
@@ -1117,6 +1123,7 @@ def ollama_chat(
         "eval_count": int(result.get("eval_count") or 0),
         "done_reason": str(result.get("done_reason") or ""),
         "total_duration_ns": int(result.get("total_duration") or 0),
+        "context_plan": context_plan,
     }
 
 
@@ -4381,6 +4388,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 if exc.details:
                     event["details"] = exc.details
                 emit(event)
+            except chat_context_budget.ChatContextBudgetError as exc:
+                emit({"type": "error", "error": exc.code, "details": exc.details})
             except attachment_store.AttachmentStoreError as exc:
                 emit({"type": "error", "error": exc.code})
             except artifact_editing.ArtifactEditError as exc:
