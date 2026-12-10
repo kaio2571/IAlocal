@@ -2576,7 +2576,22 @@ def _annotate_model_provenance(models: list[dict[str, Any]]) -> list[dict[str, A
 def collect_inventory() -> dict[str, Any]:
     ollama_roots = _ollama_roots()
     ollama_models, ollama_online = _ollama_api()
-    if not ollama_models:
+    if ollama_online:
+        # /api/tags is the live source of truth, including an authoritative empty
+        # inventory. Prune provenance for models removed outside IAlocal.
+        ai_root = Path(os.environ.get(
+            "IALOCAL_AI_ROOT",
+            str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
+        )).expanduser()
+        try:
+            model_organization.reconcile_installations(
+                ai_root, [str(item.get("name") or "") for item in ollama_models]
+            )
+        except (OSError, ValueError):
+            pass
+    else:
+        # Offline: keep local manifests as a discovery fallback, but do not infer
+        # that absent online state means a model was uninstalled.
         for root in ollama_roots:
             ollama_models.extend(_ollama_manifest_models(root))
     ollama_models = _deduplicate_models(ollama_models)
