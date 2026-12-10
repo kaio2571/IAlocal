@@ -1025,6 +1025,36 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["content"], "ok")
         self.assertEqual(captured["payload"]["max_tokens"], 2048)
         self.assertEqual(captured["payload"]["messages"][0]["content"], "Use the attached context.")
+        self.assertEqual(result["context_plan"]["context_window_tokens"], 4096)
+        self.assertEqual(result["context_plan"]["output_reserve_tokens"], 2048)
+        self.assertEqual(result["context_plan"]["status"], "accepted")
+
+    def test_chat_completion_rejects_oversized_prompt_before_opening_upstream_connection(self):
+        manager = self.manager
+        manager._server_health = lambda: True
+        manager._unit_owned = lambda *_args: True
+        manager._systemd_state = lambda *_args: "active"
+        model_id = manager.model_id_for(self.ai_root / "Models", "tiny.gguf")
+        manager._read_state = lambda: {
+            "model_id": model_id,
+            "model_relative_path": "tiny.gguf",
+            "context_size": 2048,
+            "last_smoke_test": {
+                "status": "passed",
+                "model_relative_path": "tiny.gguf",
+                "model_id": model_id,
+            },
+        }
+        opener = mock.Mock()
+        manager._opener = opener
+        with self.assertRaises(runtime.chat_context_budget.ChatContextBudgetError) as raised:
+            manager.chat_completion(
+                model_id,
+                [{"role": "user", "content": "B" * 6000}],
+            )
+        self.assertEqual(raised.exception.code, "chat_context_budget_exceeded")
+        self.assertEqual(raised.exception.details["context_window_tokens"], 2048)
+        opener.open.assert_not_called()
 
     def test_chat_completion_rejects_invalid_output_budget(self):
         manager = self.manager

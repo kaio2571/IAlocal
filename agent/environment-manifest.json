@@ -8,6 +8,7 @@
   ],
   "agent_python_modules": [
     "adaptive_token_manager.py",
+    "chat_context_budget.py",
     "artifact_editing.py",
     "artifact_validator.py",
     "attachment_document_processors.py",

@@ -2682,5 +2682,21 @@ class ModelProvenanceTests(unittest.TestCase):
 
 
 
+class SharedChatContextIntegrationTests(unittest.TestCase):
+    def test_ollama_rejects_oversized_prompt_before_opening_upstream_connection(self):
+        opener = mock.Mock()
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=4096), \
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            with self.assertRaises(agent.chat_context_budget.ChatContextBudgetError) as raised:
+                agent.ollama_chat(
+                    "qwen3.5:9b",
+                    [{"role": "user", "content": "A" * 6000}],
+                )
+        self.assertEqual(raised.exception.code, "chat_context_budget_exceeded")
+        self.assertEqual(raised.exception.details["context_window_tokens"], 4096)
+        opener.open.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
