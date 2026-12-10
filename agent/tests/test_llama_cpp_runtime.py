@@ -1283,6 +1283,33 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("1579b02545274244eb159d204218d8dfab37baf0", runtime.LEGACY_UPSTREAM_COMMITS)
         self.assertRegex(runtime.UPSTREAM_COMMIT, r"^[0-9a-f]{40}$")
 
+    def test_runtime_unit_can_opt_into_resident_user_session_start(self):
+        model = self.ai_root / "small.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        roots = [self.ai_root]
+        self.manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
+        self.manager.server_binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
+        self.manager.server_binary.chmod(0o755)
+        self.manager._write_runtime_unit(
+            model, roots, 2048, 0, 3 * 1024 ** 3, resident_mode=True,
+        )
+        unit = self.manager.unit_path.read_text(encoding="utf-8")
+        self.assertIn("Restart=on-failure", unit)
+        self.assertIn("RestartSec=5", unit)
+        self.assertIn("[Install]", unit)
+        self.assertIn("WantedBy=default.target", unit)
+
+    def test_runtime_unit_default_remains_manual_and_does_not_autostart(self):
+        model = self.ai_root / "manual.gguf"
+        model.write_bytes(b"GGUF-fixture")
+        self.manager.server_binary.parent.mkdir(parents=True, exist_ok=True)
+        self.manager.server_binary.write_text("#!/bin/sh" + chr(10), encoding="utf-8")
+        self.manager.server_binary.chmod(0o755)
+        self.manager._write_runtime_unit(model, [self.ai_root], 2048, 0, 3 * 1024 ** 3)
+        unit = self.manager.unit_path.read_text(encoding="utf-8")
+        self.assertIn("Restart=no", unit)
+        self.assertNotIn("[Install]", unit)
+
 
 if __name__ == "__main__":
     unittest.main()
