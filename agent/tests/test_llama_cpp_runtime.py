@@ -1298,7 +1298,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("RestartSec=5", unit)
         self.assertIn("[Install]", unit)
         self.assertIn("WantedBy=default.target", unit)
-        self.assertIn("After=local-fs.target", unit)
+        self.assertIn("RequiresMountsFor=", unit)
         self.assertNotIn("After=default.target", unit)
         self.assertIn("StartLimitBurst=3", unit)
         self.assertIn("ExecStartPre=", unit)
