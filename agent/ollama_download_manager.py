@@ -302,91 +302,124 @@ class OllamaDownloadManager:
     def _run(self, job_id: str, cancel_signal: _CancelSignal) -> None:
         try:
             def progress(event: dict[str, Any]) -> None:
-                current = self._read(job_id)
-                if current.get("status") not in ACTIVE_STATUSES or current.get("cancel_requested"):
-                    return
                 total = max(0, int(event.get("total") or 0))
                 completed = max(0, int(event.get("completed") or 0))
                 if total:
                     completed = min(completed, total)
-                current.update({
-                    "status": "running",
-                    "stage": str(event.get("progress_scope") or "stage"),
-                    "stage_label": str(event.get("status") or "Baixando modelo")[:160],
-                    "progress_scope": str(event.get("progress_scope") or "stage"),
-                    "digest": str(event.get("digest") or "")[:96],
-                    "completed": completed,
-                    "total": total,
-                    "progress": round(completed / total * 100, 2) if total else None,
-                    "updated_at": _now(),
-                })
-                self._write(current)
+                # Serialize progress with cancellation across threads and Agent
+                # processes so an in-flight progress event cannot resurrect "running".
+                with _LOCK:
+                    with self._lock():
+                        current = self._read(job_id)
+                        if current.get("status") not in ACTIVE_STATUSES or current.get("cancel_requested"):
+                            return
+                        current.update({
+                            "status": "running",
+                            "stage": str(event.get("progress_scope") or "stage"),
+                            "stage_label": str(event.get("status") or "Baixando modelo")[:160],
+                            "progress_scope": str(event.get("progress_scope") or "stage"),
+                            "digest": str(event.get("digest") or "")[:96],
+                            "completed": completed,
+                            "total": total,
+                            "progress": round(completed / total * 100, 2) if total else None,
+                            "updated_at": _now(),
+                        })
+                        self._write(current)
 
-            result = self.pull(
-                self._read(job_id)["model"],
-                progress,
-                cancel_event=cancel_signal,
-            )
-            if cancel_signal.is_set():
-                raise RuntimeError("ollama_pull_cancelled")
-            if self.on_complete:
+            model = self._read(job_id)["model"]
+            result = self.pull(model, progress, cancel_event=cancel_signal)
+            if self.on_complete and not cancel_signal.is_set():
                 try:
-                    self.on_complete(self._read(job_id)["model"])
+                    self.on_complete(model)
                 except (OSError, ValueError, RuntimeError):
-                    # The runtime's /api/tags remains authoritative if provenance recording fails.
+                    # /api/tags remains authoritative if provenance registration fails.
                     pass
-            current = self._read(job_id)
-            # The successful terminal response is stronger than the inventory
-            # snapshot captured before this pull began.
-            self.installed_models.add(str(current.get("model") or "").casefold())
-            current.update({
-                "status": "completed",
-                "stage": "completed",
-                "stage_label": "Download concluído",
-                "progress_scope": "stage",
-                "digest": "",
-                "completed": 0,
-                "total": 0,
-                "progress": 100.0,
-                "result": result if isinstance(result, dict) else {},
-                "cancel_requested": False,
-                "is_installed": True,
-                "completed_at": _now(),
-                "updated_at": _now(),
-            })
-            self._write(current)
+
+            with _LOCK:
+                with self._lock():
+                    current = self._read(job_id)
+                    if current.get("status") not in ACTIVE_STATUSES:
+                        return
+                    if current.get("cancel_requested") or cancel_signal.is_set():
+                        current.update({
+                            "status": "cancelled", "stage": "cancelled",
+                            "stage_label": "Download cancelado",
+                            "error": "cancelled_by_user",
+                            "cancel_requested": False, "updated_at": _now(),
+                        })
+                    else:
+                        # A successful terminal pull is authoritative over the
+                        # inventory snapshot taken before the worker started.
+                        self.installed_models.add(str(current.get("model") or "").casefold())
+                        current.update({
+                            "status": "completed",
+                            "stage": "completed",
+                            "stage_label": "Download concluído",
+                            "progress_scope": "stage",
+                            "digest": "",
+                            "completed": 0,
+                            "total": 0,
+                            "progress": 100.0,
+                            "result": result if isinstance(result, dict) else {},
+                            "cancel_requested": False,
+                            "is_installed": True,
+                            "completed_at": _now(),
+                            "updated_at": _now(),
+                        })
+                    self._write(current)
         except RuntimeError as exc:
             code = str(exc)
-            cancelled = code == "ollama_pull_cancelled" or cancel_signal.is_set()
-            current = self._read(job_id)
-            current.update({
-                "status": "cancelled" if cancelled else "failed",
-                "stage": "cancelled" if cancelled else "failed",
-                "stage_label": "Download cancelado" if cancelled else "Download falhou",
-                "error": "cancelled_by_user" if cancelled else (
-                    code if code in {"ollama_pull_incomplete", "ollama_pull_invalid_stream", "ollama_pull_response_too_large"}
-                    else "ollama_pull_failed"
-                ),
-                "cancel_requested": False,
-                "updated_at": _now(),
-            })
-            self._write(current)
+            with _LOCK:
+                with self._lock():
+                    current = self._read(job_id)
+                    if current.get("status") not in ACTIVE_STATUSES:
+                        return
+                    cancelled = (
+                        code == "ollama_pull_cancelled" or cancel_signal.is_set()
+                        or bool(current.get("cancel_requested"))
+                    )
+                    current.update({
+                        "status": "cancelled" if cancelled else "failed",
+                        "stage": "cancelled" if cancelled else "failed",
+                        "stage_label": "Download cancelado" if cancelled else "Download falhou",
+                        "error": "cancelled_by_user" if cancelled else (
+                            code if code in {"ollama_pull_incomplete", "ollama_pull_invalid_stream", "ollama_pull_response_too_large"}
+                            else "ollama_pull_failed"
+                        ),
+                        "cancel_requested": False,
+                        "updated_at": _now(),
+                    })
+                    self._write(current)
         except ConnectionError:
-            current = self._read(job_id)
-            current.update({
-                "status": "failed", "stage": "failed",
-                "stage_label": "Ollama indisponível",
-                "error": "ollama_unavailable", "updated_at": _now(),
-            })
-            self._write(current)
+            with _LOCK:
+                with self._lock():
+                    current = self._read(job_id)
+                    if current.get("status") not in ACTIVE_STATUSES:
+                        return
+                    cancelled = cancel_signal.is_set() or bool(current.get("cancel_requested"))
+                    current.update({
+                        "status": "cancelled" if cancelled else "failed",
+                        "stage": "cancelled" if cancelled else "failed",
+                        "stage_label": "Download cancelado" if cancelled else "Ollama indisponível",
+                        "error": "cancelled_by_user" if cancelled else "ollama_unavailable",
+                        "cancel_requested": False, "updated_at": _now(),
+                    })
+                    self._write(current)
         except Exception:
-            current = self._read(job_id)
-            current.update({
-                "status": "failed", "stage": "failed",
-                "stage_label": "Falha interna no download",
-                "error": "ollama_pull_failed", "updated_at": _now(),
-            })
-            self._write(current)
+            with _LOCK:
+                with self._lock():
+                    current = self._read(job_id)
+                    if current.get("status") not in ACTIVE_STATUSES:
+                        return
+                    cancelled = cancel_signal.is_set() or bool(current.get("cancel_requested"))
+                    current.update({
+                        "status": "cancelled" if cancelled else "failed",
+                        "stage": "cancelled" if cancelled else "failed",
+                        "stage_label": "Download cancelado" if cancelled else "Falha interna no download",
+                        "error": "cancelled_by_user" if cancelled else "ollama_pull_failed",
+                        "cancel_requested": False, "updated_at": _now(),
+                    })
+                    self._write(current)
         finally:
             with _LOCK:
                 _ACTIVE.pop(job_id, None)
