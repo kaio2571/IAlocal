@@ -5074,11 +5074,6 @@ function setupChat(){
           }
         }
         let pendingSpeechText="",speechPumpRunning=false,speechFinishRequested=false,speechFinishStarted=false;
-        const speechDrainWaiters=[];
-        function resolveSpeechDrain(){
-          if(speechPumpRunning||pendingSpeechText)return;
-          while(speechDrainWaiters.length)speechDrainWaiters.shift()();
-        }
         function startLiveSpeechPump(){
           if(speechPumpRunning||!liveSpeech)return;
           if(!pendingSpeechText&&(!speechFinishRequested||speechFinishStarted))return;
@@ -5099,6 +5094,10 @@ function setupChat(){
                 }).catch(()=>{
                   liveSpeechFailedBeforeAudio=activeSpeech.getMetrics().first_audio_ms===null;
                   if(liveSpeechSession===activeSpeech)liveSpeechSession=null;
+                  if(textGenerationCompleted&&liveSpeechFailedBeforeAudio&&!fallbackSpeechStarted&&completedMessage){
+                    fallbackSpeechStarted=true;
+                    speakCompletedAssistantMessage(completedMessage,speechContextPromise);
+                  }
                 });
               }
             }catch(_error){
@@ -5107,14 +5106,16 @@ function setupChat(){
                 if(liveSpeechSession===activeSpeech)liveSpeechSession=null;
                 activeSpeech.cancel("streaming_speech_failed");
                 liveSpeech=null;
+                if(textGenerationCompleted&&liveSpeechFailedBeforeAudio&&!fallbackSpeechStarted&&completedMessage){
+                  fallbackSpeechStarted=true;
+                  speakCompletedAssistantMessage(completedMessage,speechContextPromise);
+                }
               }
               pendingSpeechText="";
             }finally{
               speechPumpRunning=false;
               if(liveSpeech&&(pendingSpeechText||(speechFinishRequested&&!speechFinishStarted))){
                 startLiveSpeechPump();
-              }else{
-                resolveSpeechDrain();
               }
             }
           })();
@@ -5122,12 +5123,16 @@ function setupChat(){
         function queueLiveSpeechText(fragment){
           if(!liveSpeech||!fragment)return;
           pendingSpeechText+=fragment;
+          liveSpeechQueued=true;
           if(pendingSpeechText.length>32768){
             const activeSpeech=liveSpeech;
             liveSpeech=null;pendingSpeechText="";
             liveSpeechFailedBeforeAudio=activeSpeech.getMetrics().first_audio_ms===null;
             activeSpeech.cancel("streaming_speech_backlog_limit");
-            resolveSpeechDrain();
+            if(textGenerationCompleted&&liveSpeechFailedBeforeAudio&&!fallbackSpeechStarted&&completedMessage){
+              fallbackSpeechStarted=true;
+              speakCompletedAssistantMessage(completedMessage,speechContextPromise);
+            }
             return;
           }
           if(pendingSpeechText.length>=128||/[.!?][\s"'”’)}\]]*$/.test(pendingSpeechText)){
@@ -5135,11 +5140,9 @@ function setupChat(){
           }
         }
         function finishLiveSpeechQueue(){
-          if(!liveSpeech)return Promise.resolve();
+          if(!liveSpeech)return;
           speechFinishRequested=true;
           startLiveSpeechPump();
-          if(!speechPumpRunning&&!pendingSpeechText)return Promise.resolve();
-          return new Promise(resolve=>speechDrainWaiters.push(resolve));
         }
         setThinking(true,"Preparando sua resposta…");
         setCognitiveStatus("Preparando sua resposta","Seu pedido foi enviado ao modelo local.","active");
@@ -5344,7 +5347,7 @@ function setupChat(){
           }
         }, { stopAfterComplete: true });
         streamTextBuffer.flush();
-        await finishLiveSpeechQueue();
+        finishLiveSpeechQueue();
         if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
         state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,
           eval_count:result.eval_count||streamedMetrics.eval_count||0,
