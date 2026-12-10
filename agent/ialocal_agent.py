@@ -1459,7 +1459,7 @@ def ollama_chat_files(
 
     generation_guard_instance = guard or generation_guard.GenerationGuard()
     def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
-        if metadata is not None and on_metrics is not None:
+        if metadata is not None and metadata.get("phase") and on_metrics is not None:
             on_metrics(metadata)
         if metadata and metadata.get("channel") == "thinking":
             if chunk and on_thinking:
@@ -1712,6 +1712,10 @@ def ollama_chat_file_edits(
         "operation_count": applied["operation_count"],
         "snapshot_id": applied["snapshot_id"],
         "thinking": result.get("thinking", ""),
+        "metrics": result.get("metrics", {}),
+        "load_duration_ns": result.get("load_duration_ns", 0),
+        "prompt_eval_duration_ns": result.get("prompt_eval_duration_ns", 0),
+        "eval_duration_ns": result.get("eval_duration_ns", 0),
         "prompt_eval_count": result.get("prompt_eval_count", 0),
         "eval_count": result.get("eval_count", 0),
         "total_duration_ns": result.get("total_duration_ns", 0),
@@ -4307,6 +4311,25 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self.wfile.write(line)
                 self.wfile.flush()
 
+            def emit_metrics(metadata: dict[str, Any], backend: str) -> None:
+                if not metadata or not metadata.get("phase"):
+                    return
+                metrics_event = {"type": "metrics", "backend": backend}
+                for metric_key in (
+                    "phase", "channel", "eval_count", "prompt_eval_count",
+                    "total_duration_ns", "load_duration_ns", "prompt_eval_duration_ns",
+                    "eval_duration_ns", "first_activity_ms", "first_fragment_ms",
+                    "queue_wait_ms", "generation_duration_ms", "request_duration_ms",
+                    "load_duration_ms", "prompt_eval_duration_ms",
+                    "observed_prompt_tokens_per_second", "observed_output_tokens_per_second",
+                ):
+                    if metric_key in metadata:
+                        metrics_event[metric_key] = metadata[metric_key]
+                emit(metrics_event)
+
+            def file_metrics(metadata: dict[str, Any]) -> None:
+                emit_metrics(metadata, "Ollama")
+
             attachment_context_acquired = False
             try:
                 if emit_invalid:
@@ -4439,23 +4462,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                     emit({"type": "status", "phase": "generating", "backend": backend_label,
                           "message": "Enviando a solicitação ao " + backend_label + " e aguardando os primeiros fragmentos."})
                     guard = generation_guard.GenerationGuard()
-                    def emit_metrics(metadata: dict[str, Any], backend: str) -> None:
-                        metrics_event = {"type": "metrics", "backend": backend}
-                        for metric_key in (
-                            "phase", "channel", "eval_count", "prompt_eval_count",
-                            "total_duration_ns", "load_duration_ns", "prompt_eval_duration_ns",
-                            "eval_duration_ns", "first_activity_ms", "first_fragment_ms",
-                            "queue_wait_ms", "generation_duration_ms", "request_duration_ms",
-                            "load_duration_ms", "prompt_eval_duration_ms",
-                            "observed_prompt_tokens_per_second", "observed_output_tokens_per_second",
-                        ):
-                            if metric_key in metadata:
-                                metrics_event[metric_key] = metadata[metric_key]
-                        emit(metrics_event)
-
-                    def file_metrics(metadata: dict[str, Any]) -> None:
-                        emit_metrics(metadata, "Ollama")
-
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
                         if metadata and metadata.get("channel") == "thinking":
                             if metadata.get("phase") == "first_activity":
