@@ -277,7 +277,7 @@ assert.ok(agentSource.includes("timeout: float | None = None"));
 assert.ok(!agentSource.includes("timeout=600"));
 assert.ok(!appSource.includes("620000"));
 assert.ok(!appSource.includes("A geração excedeu o limite de dez minutos"));
-assert.ok(appSource.includes("O modelo está elaborando sua resposta…"));
+assert.ok(appSource.includes("O modelo está elaborando a resposta…"));
 assert.ok(appSource.includes("Ollama está gerando os arquivos solicitados…"));
 assert.ok(appSource.includes("caracteres recebidos do Ollama"));
 assert.ok(agentSource.includes("adaptive_token_manager.build_generation_options("))
