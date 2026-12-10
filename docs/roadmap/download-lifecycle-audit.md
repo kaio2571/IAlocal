@@ -113,3 +113,71 @@ Os downloads são iniciados em uma sessão/grupo próprio (`start_new_session=Tr
 A compatibilidade com registros antigos foi preservada: jobs sem PGID/SID continuam usando a verificação legada pelo PID. A suíte adiciona testes para exclusão entre instâncias do manager, sobrevivência do grupo após saída do líder e validação da sessão.
 
 **Limite:** o lock coordena instâncias do Agent no mesmo host e que compartilham o mesmo diretório; não coordena máquinas diferentes nem transforma o filesystem em um banco transacional distribuído.
+
+
+## 9. Reconciliação e fila persistente Ollama — 2026-12-10
+
+**Escopo da atualização:** ciclo de vida de downloads iniciados pelo IAlocal Store e reconciliação de instalações especializadas Hugging Face com os arquivos efetivamente presentes.
+
+### Fonte de verdade
+
+- Quando GET /api/tags responde, seu inventário é a autoridade para saber quais modelos Ollama estão instalados. Uma resposta online com lista vazia é válida e não deve ser substituída por manifests antigos encontrados no disco.
+- Os manifests locais do Ollama permanecem um fallback de descoberta somente quando o runtime está offline; nesse caso, o inventário precisa preservar a incerteza e não afirmar que o modelo está disponível no executor.
+- Registros de proveniência do IAlocal são reconciliados com o inventário online. Modelos removidos manualmente deixam de manter uma atribuição obsoleta de origem gerenciada pelo IAlocal. O catálogo de metadados do provedor não é confundido com inventário de pesos instalados.
+
+### Ledger persistente de pulls
+
+O novo OllamaDownloadManager mantém tentativas em Catalog/ollama-downloads/, com um JSON privado por job, gravação atômica, fsync, permissões 0600, validação de caminho e exclusão mútua por flock.
+
+Estados persistidos: running, cancelling, completed, failed, cancelled, interrupted e uninstalled.
+
+Interfaces locais adicionadas:
+- GET /v1/models/pulls — jobs ativos e histórico recente.
+- GET /v1/models/pulls/{job_id} — reconciliação de um job.
+- POST /v1/models/pulls/cancel — solicitação de cancelamento por job id.
+- POST /v1/models/pull — inicia ou acompanha o job persistente e continua entregando NDJSON para a interface.
+
+Desconexão do navegador não cancela a transferência: ela apenas desliga o assinante do stream. O worker do Agent mantém o estado e pode ser acompanhado após recarregar a página. O cancelamento explícito atua no worker e interrompe a conexão com o Ollama; as transições do ledger são serializadas com locks de thread e flock para impedir que um evento de progresso tardio ressuscite um job cancelado.
+
+A recuperação após reinício do Agent classifica jobs cujo processo anterior não existe mais como interrupted. A ação Retomar abre uma nova tentativa para o mesmo modelo e deixa a retomada dos blobs ao Ollama.
+
+**Contrato upstream:** a documentação do Ollama declara que pulls cancelados retomam de onde pararam, chamadas múltiplas compartilham progresso e os campos digest, completed e total representam a camada em transferência, não o percentual global do modelo: https://docs.ollama.com/api/pull.
+
+### Reconciliação de Hugging Face
+
+Um recibo JSON deixa de ser prova suficiente de instalação. Para jobs com manifesto:
+- cada arquivo planejado precisa existir com o tamanho validado antes de manter estados downloaded, ready ou downloaded_unprepared;
+- arquivos ausentes convertem o registro em uninstalled;
+- conjuntos parcialmente presentes ou com tamanho diferente são marcados como falha de verificação (media_download_artifacts_incomplete);
+- o recibo de Registry é atualizado para não continuar afirmando ready depois da remoção dos pesos.
+
+Para recibos legados sem manifesto, a compatibilidade é mantida apenas quando ainda existe ao menos um arquivo regular no diretório; essa checagem não equivale à validação criptográfica ou à prova de completude de um snapshot antigo. A busca para no primeiro arquivo regular para evitar varreduras completas de diretórios grandes durante polling.
+
+O inventário de vozes usa a mesma validação de manifesto quando disponível. Diretórios vazios e recibos órfãos não aparecem como modelos instalados.
+
+### Interface
+
+A Central de Downloads da Loja e a ficha individual do modelo:
+- recuperam a fila e o histórico persistente ao abrir/recarregar a página;
+- mostram jobs ativos e estados terminais sem misturar porcentagem de digest com progresso global;
+- cancelam por job_id, não por aborto local do fetch;
+- permitem retomar tentativas falhadas, interrompidas ou canceladas;
+- consultam periodicamente o estado do Agent e atualizam os cartões do catálogo;
+- usam cache-busting próprio para evitar que HTML antigo continue entregando a lógica anterior.
+
+### Validação e limites
+
+Novos testes cobrem:
+- persistência e histórico de pulls;
+- disconnect do stream sem cancelamento do worker;
+- cancelamento durável e observação no worker;
+- deduplicação de tentativas simultâneas do mesmo modelo;
+- bloqueio de modelos já instalados;
+- recuperação de estado ativo após encerramento do Agent;
+- fonte de verdade online vazia versus fallback offline de manifests;
+- limpeza de proveniência obsoleta;
+- recibo persistente com pesos ausentes e manifestos incompletos;
+- interrupção de leitura de socket após solicitação explícita de cancelamento.
+
+A execução de CI e os gates de navegador devem ser registrados no commit/PR desta alteração. Download real em hardware local, cancelamento físico contra a instância Ollama do Zyphon, retomada de blobs e inspeção do espaço livre no armazenamento do usuário continuam exigindo validação operacional no host; não são inferidos de testes simulados.
+
