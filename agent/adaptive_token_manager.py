@@ -54,3 +54,38 @@ def build_generation_options(
         min(result["num_predict"], MAX_OUTPUT_TOKENS, result["num_ctx"] // 2),
     )
     return result
+
+
+def select_context_window(
+    *,
+    max_context_tokens: int,
+    estimated_prompt_tokens: int,
+    output_tokens: int,
+    margin_tokens: int = 256,
+) -> int:
+    """Choose the smallest supported Ollama context tier that safely fits one request.
+
+    The prompt estimate is supplied by the shared chat budget planner. If the
+    request cannot fit the advertised maximum, return that maximum and let the
+    admission planner reject it with a detailed, non-truncating error.
+    """
+    values = {
+        "max_context_tokens": max_context_tokens,
+        "estimated_prompt_tokens": estimated_prompt_tokens,
+        "output_tokens": output_tokens,
+        "margin_tokens": margin_tokens,
+    }
+    for name, value in values.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError("invalid_" + name)
+    if max_context_tokens < MIN_CONTEXT_TOKENS or max_context_tokens > MAX_CONTEXT_TOKENS:
+        raise ValueError("invalid_max_context_tokens")
+    if output_tokens < MIN_OUTPUT_TOKENS or output_tokens > MAX_OUTPUT_TOKENS:
+        raise ValueError("invalid_output_tokens")
+
+    required = estimated_prompt_tokens + output_tokens + margin_tokens
+    tiers = (2048, 4096, 8192, 16384)
+    for tier in tiers:
+        if tier <= max_context_tokens and tier >= required:
+            return tier
+    return max_context_tokens
