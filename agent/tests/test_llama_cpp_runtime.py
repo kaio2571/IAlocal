@@ -1298,6 +1298,15 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertIn("RestartSec=5", unit)
         self.assertIn("[Install]", unit)
         self.assertIn("WantedBy=default.target", unit)
+        self.assertIn("After=local-fs.target", unit)
+        self.assertNotIn("After=default.target", unit)
+        self.assertIn("StartLimitBurst=3", unit)
+        if shutil.which("systemd-analyze"):
+            verified = subprocess.run(
+                ["systemd-analyze", "verify", str(self.manager.unit_path)],
+                capture_output=True, text=True, check=False, timeout=10,
+            )
+            self.assertEqual(verified.returncode, 0, verified.stderr + verified.stdout)
 
 
     def test_warmup_records_first_fragment_and_never_persists_generated_content(self):
