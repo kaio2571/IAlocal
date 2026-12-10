@@ -4776,6 +4776,7 @@ function setupChat(){
       }
       return result;
     }
+    let flushPendingStreamRender=()=>{};
     try{
     if(imageRequested){
       const selectedImage=await ensureImageRuntime(
@@ -5072,6 +5073,70 @@ function setupChat(){
             setNotice("A voz simultânea não pôde ser iniciada. A resposta será gerada normalmente.");
           }
         }
+        let pendingSpeechText="",speechPumpRunning=false,speechFinishRequested=false,speechFinishStarted=false;
+        const speechDrainWaiters=[];
+        function resolveSpeechDrain(){
+          if(speechPumpRunning||pendingSpeechText)return;
+          while(speechDrainWaiters.length)speechDrainWaiters.shift()();
+        }
+        function startLiveSpeechPump(){
+          if(speechPumpRunning||!liveSpeech)return;
+          if(!pendingSpeechText&&(!speechFinishRequested||speechFinishStarted))return;
+          speechPumpRunning=true;
+          const activeSpeech=liveSpeech;
+          void (async()=>{
+            try{
+              while(liveSpeech===activeSpeech&&pendingSpeechText){
+                const part=pendingSpeechText.slice(0,1024);
+                pendingSpeechText=pendingSpeechText.slice(part.length);
+                await activeSpeech.pushText(part);
+                if(activeSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
+              }
+              if(liveSpeech===activeSpeech&&speechFinishRequested&&!speechFinishStarted){
+                speechFinishStarted=true;
+                await activeSpeech.finish();
+                if(activeSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
+              }
+            }catch(_error){
+              if(liveSpeech===activeSpeech){
+                liveSpeechFailedBeforeAudio=activeSpeech.getMetrics().first_audio_ms===null;
+                if(liveSpeechSession===activeSpeech)liveSpeechSession=null;
+                activeSpeech.cancel("streaming_speech_failed");
+                liveSpeech=null;
+              }
+              pendingSpeechText="";
+            }finally{
+              speechPumpRunning=false;
+              if(liveSpeech&&(pendingSpeechText||(speechFinishRequested&&!speechFinishStarted))){
+                startLiveSpeechPump();
+              }else{
+                resolveSpeechDrain();
+              }
+            }
+          })();
+        }
+        function queueLiveSpeechText(fragment){
+          if(!liveSpeech||!fragment)return;
+          pendingSpeechText+=fragment;
+          if(pendingSpeechText.length>32768){
+            const activeSpeech=liveSpeech;
+            liveSpeech=null;pendingSpeechText="";
+            liveSpeechFailedBeforeAudio=activeSpeech.getMetrics().first_audio_ms===null;
+            activeSpeech.cancel("streaming_speech_backlog_limit");
+            resolveSpeechDrain();
+            return;
+          }
+          if(pendingSpeechText.length>=128||/[.!?][\s"'”’)}\]]*$/.test(pendingSpeechText)){
+            startLiveSpeechPump();
+          }
+        }
+        function finishLiveSpeechQueue(){
+          if(!liveSpeech)return Promise.resolve();
+          speechFinishRequested=true;
+          startLiveSpeechPump();
+          if(!speechPumpRunning&&!pendingSpeechText)return Promise.resolve();
+          return new Promise(resolve=>speechDrainWaiters.push(resolve));
+        }
         setThinking(true,"Preparando sua resposta…");
         setCognitiveStatus("Preparando sua resposta","Seu pedido foi enviado ao modelo local.","active");
         setNotice("Pedido enviado. Estou preparando sua resposta…");
@@ -5088,8 +5153,9 @@ function setupChat(){
           targetAddressSpace:"loopback",signal:generationController.signal,
           body:JSON.stringify(requestPayload)
         });
-        let liveArticle=null,liveBubble=null,liveThinkingDetails=null,liveThinkingContent=null;
-        let streamedMetrics={};
+        let liveArticle=null,liveBubble=null,liveBubbleTextNode=null;
+        let liveThinkingDetails=null,liveThinkingContent=null,liveThinkingTextNode=null;
+        let streamedMetrics={},streamContentStarted=false;
         function ensureLiveArticle(){
           if(liveArticle)return;
           liveArticle=document.createElement("article");
@@ -5100,7 +5166,47 @@ function setupChat(){
           liveArticle.appendChild(meta);
           messagesNode.appendChild(liveArticle);
         }
-        const result=await readEventStream(response,async event=>{
+        function ensureLiveBubbleText(){
+          ensureLiveArticle();
+          if(!liveBubble){
+            liveBubble=document.createElement("div");
+            liveBubble.className="chat-bubble";
+            liveBubbleTextNode=document.createTextNode("");
+            liveBubble.appendChild(liveBubbleTextNode);
+            liveArticle.appendChild(liveBubble);
+          }
+          return liveBubbleTextNode;
+        }
+        function ensureLiveThinkingText(){
+          ensureLiveArticle();
+          if(!liveThinkingDetails){
+            liveThinkingDetails=document.createElement("details");
+            liveThinkingDetails.className="chat-thinking-details";
+            const summary=document.createElement("summary");
+            summary.textContent="Planejamento do modelo";
+            liveThinkingContent=document.createElement("div");
+            liveThinkingContent.className="chat-thinking-content";
+            liveThinkingTextNode=document.createTextNode("");
+            liveThinkingContent.appendChild(liveThinkingTextNode);
+            liveThinkingDetails.append(summary,liveThinkingContent);
+            liveArticle.appendChild(liveThinkingDetails);
+          }
+          return liveThinkingTextNode;
+        }
+        if(!window.IAlocalChatStreamBuffer?.createFrameTextBuffer){
+          throw new Error("O renderizador progressivo do Chat não foi carregado.");
+        }
+        const streamTextBuffer=window.IAlocalChatStreamBuffer.createFrameTextBuffer({
+          requestFrame:callback=>window.requestAnimationFrame(callback),
+          cancelFrame:handle=>window.cancelAnimationFrame(handle),
+          onFlush:batch=>{
+            if(batch.thinking)ensureLiveThinkingText().appendData(batch.thinking);
+            if(batch.content)ensureLiveBubbleText().appendData(batch.content);
+            if(batch.thinking||batch.content)scrollChatToLatest();
+          }
+        });
+        flushPendingStreamRender=()=>streamTextBuffer.flush();
+        const result=await readEventStream(response,event=>{
           if(event.type==="attachment_context"){
             const context=event.context||{};
             const sources=Array.isArray(context.sources)?context.sources:[];
@@ -5170,41 +5276,27 @@ function setupChat(){
           }
           if(event.type==="thinking"){
             modelActivityLabel="O modelo está elaborando a resposta";
-            ensureLiveArticle();
-            if(!liveThinkingDetails){
-              liveThinkingDetails=document.createElement("details");
-              liveThinkingDetails.className="chat-thinking-details";
-              const summary=document.createElement("summary");
-              summary.textContent="Planejamento do modelo";
-              liveThinkingContent=document.createElement("div");
-              liveThinkingContent.className="chat-thinking-content";
-              liveThinkingDetails.append(summary,liveThinkingContent);
-              liveArticle.appendChild(liveThinkingDetails);
+            if(event.content)streamTextBuffer.push("thinking",event.content);
+            if(!streamContentStarted){
+              setCognitiveStatus("Elaborando a resposta","O modelo está organizando as ideias antes de escrever a resposta.","active");
+              setThinking(true,"O modelo está elaborando a resposta…");
+              setNotice("O modelo está organizando a resposta. O texto aparecerá assim que essa etapa terminar.");
             }
-            liveThinkingContent.textContent+=(event.content||"");
-            scrollChatToLatest();
-            setCognitiveStatus("Elaborando a resposta","O modelo está organizando as ideias antes de escrever a resposta.","active");
-            setThinking(true,"O modelo está elaborando a resposta…");
-            setNotice("O modelo está organizando a resposta. O texto aparecerá assim que essa etapa terminar.");
           }
           if(event.type==="delta"){
-            setCognitiveStatus("Escrevendo a resposta","O texto está chegando e sendo exibido em tempo real.","active");
-            setThinking(false);
-            ensureLiveArticle();
-            if(!liveBubble){
-              liveBubble=document.createElement("div");
-              liveBubble.className="chat-bubble";
-              liveArticle.appendChild(liveBubble);
+            const fragment=String(event.content||"");
+            if(fragment){
+              if(!streamContentStarted){
+                streamContentStarted=true;
+                setCognitiveStatus("Escrevendo a resposta","O texto está chegando e sendo exibido em tempo real.","active");
+                setThinking(false);
+                modelActivityLabel="Escrevendo a resposta";
+                setNotice("A resposta está sendo escrita e aparecerá aqui em tempo real.");
+              }
+              streamedChars+=fragment.length;
+              streamTextBuffer.push("content",fragment);
+              queueLiveSpeechText(fragment);
             }
-            liveBubble.textContent+=event.content||"";
-            streamedChars+=String(event.content||"").length;
-            scrollChatToLatest();
-            if(liveSpeech&&event.content){
-              await liveSpeech.pushText(event.content);
-              if(liveSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
-            }
-            modelActivityLabel="Escrevendo a resposta";
-            setNotice("A resposta está sendo escrita e aparecerá aqui em tempo real.");
           }
           if(event.type==="metrics"){
             streamedMetrics={...streamedMetrics,...event};
@@ -5242,15 +5334,12 @@ function setupChat(){
               setCognitiveStatus("Resposta concluída",detail,"done");
             }
           }
-          if(event.type==="complete"&&liveSpeech){
-            void liveSpeech.finish().catch(()=>{});
-            if(liveSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
+          if(event.type==="complete"){
+            streamTextBuffer.flush();
           }
         }, { stopAfterComplete: true });
-        if(liveSpeech){
-          void liveSpeech.finish().catch(()=>{});
-          if(liveSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
-        }
+        streamTextBuffer.flush();
+        await finishLiveSpeechQueue();
         if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
         state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,
           eval_count:result.eval_count||streamedMetrics.eval_count||0,
@@ -5281,6 +5370,7 @@ function setupChat(){
         setNotice("Resposta concluída"+(completionSummary.length?" · "+completionSummary.join(" · "):"")+".");
       }
     }catch(error){
+      flushPendingStreamRender();
       if(liveSpeech)liveSpeech.cancel(error.name==="AbortError"?"generation_cancelled":"generation_failed");
       finishCognitivePanel(error.name==="AbortError"?"Geração cancelada":"Falha no processamento",error.message||"A solicitação foi interrompida.","error");
       setThinking(false);
@@ -5304,6 +5394,7 @@ function setupChat(){
       scrollChatToLatest(true);
       setNotice(error.name==="AbortError"?"Geração cancelada. O pedido foi preservado para nova tentativa.":"Falha no processamento. O texto foi preservado; consulte a mensagem de erro na conversa.");
     }finally{
+      flushPendingStreamRender();
       window.clearInterval(progressTimer);
       setThinking(false);
       generationController=null;cancelGenerationButton.hidden=true;
