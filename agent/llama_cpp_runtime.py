@@ -728,11 +728,7 @@ class LlamaCppRuntimeManager:
             BUILD_UNIT_MARKER,
             "[Unit]",
             "Description=Build pinned llama.cpp executors for IAlocal",
-            "After=local-fs.target",
-            *(
-                ["StartLimitIntervalSec=300", "StartLimitBurst=3"]
-                if resident_mode else []
-            ),
+            "After=default.target",
             "",
             "[Service]",
             "Type=oneshot",
@@ -1711,7 +1707,11 @@ class LlamaCppRuntimeManager:
             UNIT_MARKER,
             "[Unit]",
             "Description=Local llama.cpp inference server (IAlocal)",
-            "After=default.target",
+            "After=local-fs.target",
+            *(
+                ["StartLimitIntervalSec=300", "StartLimitBurst=3"]
+                if resident_mode else []
+            ),
             "RequiresMountsFor=" + _systemd_quote(_systemd_path(str(model_root))),
             "",
             "[Service]",
