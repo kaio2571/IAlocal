@@ -2934,5 +2934,44 @@ class OllamaInventoryAuthorityTests(unittest.TestCase):
             self.assertEqual([item["name"] for item in ollama], ["qwen3:4b"])
 
 
+class OllamaInstallationProvenanceReconciliationTests(unittest.TestCase):
+    def test_online_inventory_prunes_only_missing_ialocal_installation_records(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            path = root / "Catalog" / "ollama-installations.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({
+                "schema_version": 1,
+                "models": {
+                    "qwen3:4b": {"installed_by": "IAlocal"},
+                    "llama3.1:8b": {"installed_by": "IAlocal"},
+                },
+            }), encoding="utf-8")
+
+            stale = agent.model_organization.reconcile_installations(root, ["qwen3:4b"])
+
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(stale, ["llama3.1:8b"])
+            self.assertEqual(set(payload["models"]), {"qwen3:4b"})
+            self.assertEqual(payload["reconciliation_source"], "ollama_api_tags")
+            self.assertTrue(payload.get("reconciled_at"))
+
+    def test_offline_or_missing_inventory_does_not_modify_provenance(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            path = root / "Catalog" / "ollama-installations.json"
+            path.parent.mkdir(parents=True)
+            original = {
+                "schema_version": 1,
+                "models": {"qwen3:4b": {"installed_by": "IAlocal"}},
+            }
+            path.write_text(json.dumps(original), encoding="utf-8")
+            # Callers must not invoke this method while offline; an empty list is
+            # intentionally authoritative only when supplied from /api/tags.
+            stale = agent.model_organization.reconcile_installations(root, ["qwen3:4b"])
+            self.assertEqual(stale, [])
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["models"], original["models"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
