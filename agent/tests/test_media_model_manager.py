@@ -752,6 +752,40 @@ class MediaDownloadProcessSupervisionTests(unittest.TestCase):
 
 
 class DownloadInstallationReconciliationTests(unittest.TestCase):
+    def test_status_rejects_symlinked_registry_parent_before_receipt_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            manager.jobs_dir.mkdir(parents=True)
+            target = root / "Models" / "Downloads" / "TTS" / "kokoro-82m"
+            target.mkdir(parents=True)
+            (target / "weights.onnx").write_bytes(b"weights")
+            outside = Path(temporary) / "outside"
+            outside.mkdir()
+            receipt = outside / "kokoro-82m.json"
+            receipt.write_text(json.dumps({
+                "status": "ready", "model_id": "kokoro-82m", "activated": True,
+            }), encoding="utf-8")
+            registry_parent = root / "Models" / "Registry" / "TTS"
+            registry_parent.parent.mkdir(parents=True)
+            try:
+                registry_parent.symlink_to(outside, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlinks are unavailable")
+            job_id = "b" * 32
+            media._write_json(manager._state_path(job_id), {
+                "job_id": job_id, "category": "tts", "model_id": "kokoro-82m",
+                "status": "ready", "target": str(target),
+            })
+
+            state = manager.status(job_id)
+
+            self.assertEqual(state["status"], "failed")
+            self.assertEqual(state["error"], "media_download_storage_unsafe")
+            outside_receipt = json.loads(receipt.read_text(encoding="utf-8"))
+            self.assertEqual(outside_receipt["status"], "ready")
+            self.assertTrue(outside_receipt["activated"])
+
     def test_receipt_does_not_keep_a_deleted_model_marked_as_downloaded(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "AI"
