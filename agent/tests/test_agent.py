@@ -716,8 +716,8 @@ class OllamaChatTests(unittest.TestCase):
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
         chunks = []
-        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \\
-             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \\
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat(
                 "qwen3.5:9b",
@@ -2789,8 +2789,8 @@ class ChatGenerationPipelineTests(unittest.TestCase):
                 captured["payload"] = json.loads(request.data.decode("utf-8"))
                 return FakeResponse()
 
-        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:14b"}], True)), \\
-             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \\
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:14b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=CapturingOpener()):
             result = agent.ollama_chat("qwen3:14b", [{"role": "user", "content": "Oi"}])
 
@@ -2824,8 +2824,8 @@ class ChatGenerationPipelineTests(unittest.TestCase):
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
         chunks = []
-        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:14b"}], True)), \\
-             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \\
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:14b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat(
                 "qwen3:14b", [{"role": "user", "content": "resuma o pedido"}],
@@ -2876,8 +2876,8 @@ class ChatGenerationPipelineTests(unittest.TestCase):
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
         metrics = []
-        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:14b"}], True)), \\
-             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \\
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:14b"}], True)), \
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \
              mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
             result = agent.ollama_chat_files(
                 "qwen3:14b",
