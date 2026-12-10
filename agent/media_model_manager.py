@@ -334,6 +334,22 @@ def _directory_bytes(directory: Path) -> tuple[int, int]:
     return total, count
 
 
+def _directory_has_regular_file(directory: Path) -> bool:
+    """Stop at the first regular payload file; do not rescan multi-GB models."""
+    if not directory.is_dir() or directory.is_symlink():
+        return False
+    for current, dirs, files in os.walk(directory, followlinks=False):
+        dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
+        for name in files:
+            candidate = Path(current) / name
+            try:
+                if not candidate.is_symlink() and stat.S_ISREG(candidate.stat(follow_symlinks=False).st_mode):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
 def _assert_confined_path(root: Path, path: Path, *, directory: bool = False) -> None:
     """Reject pre-existing symlinks and non-directory parents before writing managed downloads."""
     root = Path(root).resolve()
@@ -757,11 +773,10 @@ class MediaDownloadManager:
             target_exists = target.is_dir() and not target.is_symlink()
             if plan:
                 complete = target_exists and _download_plan_complete(target, plan)
-                _, file_count = _directory_bytes(target) if target_exists else (0, 0)
-                integrity = "complete" if complete else ("incomplete" if file_count else "missing")
+                has_files = _directory_has_regular_file(target) if target_exists else False
+                integrity = "complete" if complete else ("incomplete" if has_files else "missing")
             else:
-                size_bytes, file_count = _directory_bytes(target) if target_exists else (0, 0)
-                integrity = "complete" if file_count > 0 and size_bytes >= 0 else "missing"
+                integrity = "complete" if target_exists and _directory_has_regular_file(target) else "missing"
 
             if integrity == "missing":
                 state.update({
