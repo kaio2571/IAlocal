@@ -779,8 +779,7 @@ class VoiceInstallManager:
                         if not media_model_manager._download_plan_complete(target, plan):
                             continue
                     else:
-                        _, verified_files = media_model_manager._directory_bytes(target)
-                        if verified_files <= 0:
+                        if not media_model_manager._directory_has_regular_file(target):
                             continue
                 except (OSError, RuntimeError, ValueError):
                     continue
