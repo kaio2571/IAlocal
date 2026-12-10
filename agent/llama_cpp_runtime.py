@@ -442,7 +442,7 @@ class LlamaCppRuntimeManager:
     def _enable_resident_unit(self) -> tuple[bool, str]:
         if not self._unit_owned(self.unit_path, UNIT_MARKER):
             return False, "llama_service_unit_not_managed"
-        if self._systemd_state(UNIT_NAME) != "active" or not self._server_health():
+        if self._systemd_state(UNIT_NAME) not in {"active", "activating"} or not self._server_health():
             return False, "llama_runtime_not_healthy_for_residency"
         try:
             content = self.unit_path.read_text(encoding="utf-8")
@@ -537,6 +537,11 @@ class LlamaCppRuntimeManager:
         last_smoke_test = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
         last_warmup = state.get("last_warmup") if isinstance(state.get("last_warmup"), dict) else {}
         resident_enabled = bool(systemd and unit_owned and self._resident_unit_is_enabled())
+        inference_validated = bool(last_smoke_test.get("status") == "passed")
+        resident_ready = bool(
+            managed_available and inference_validated
+            and (not state.get("resident_mode") or (last_warmup.get("status") == "passed" and resident_enabled))
+        )
         build_log_tail = ""
         try:
             if self.log_path.is_file() and not self.log_path.is_symlink():
@@ -582,6 +587,8 @@ class LlamaCppRuntimeManager:
             "upstream_commit": UPSTREAM_COMMIT,
             "server_url": self.base_url,
             "available": managed_available,
+            "inference_validated": inference_validated,
+            "resident_ready": resident_ready,
             "server_healthy": server_healthy,
             "managed": unit_owned,
             "service_active": service_active,
@@ -736,6 +743,17 @@ class LlamaCppRuntimeManager:
             "TimeoutStartSec=infinity",
             "WorkingDirectory=" + _systemd_path(str(self.executor_root)),
             "ExecStart=" + " ".join(_systemd_quote(value) for value in arguments),
+            *(
+                [
+                    "ExecStartPre=" + " ".join(_systemd_quote(value) for value in (
+                        sys.executable, str(Path(__file__).resolve()), "--resident-pre-start"
+                    )),
+                    "ExecStartPost=" + " ".join(_systemd_quote(value) for value in (
+                        sys.executable, str(Path(__file__).resolve()), "--resident-post-start"
+                    )),
+                ]
+                if resident_mode else []
+            ),
             "Environment=HOME=" + _systemd_quote(str(self.home)),
             "Environment=IALOCAL_AI_ROOT=" + _systemd_quote(str(self.ai_root)),
             "NoNewPrivileges=yes",
@@ -1867,10 +1885,7 @@ class LlamaCppRuntimeManager:
         )
         if self._systemctl("daemon-reload").returncode != 0:
             raise RuntimeError("llama_systemd_reload_failed")
-        started = self._systemctl("start", UNIT_NAME, timeout=20.0)
-        if started.returncode != 0:
-            detail = " ".join(part for part in (started.stderr, started.stdout) if part).strip()
-            raise RuntimeError("llama_systemd_start_failed:" + detail[:160])
+
         stat_payload = json.dumps(inspection.get("shards") or [], sort_keys=True, separators=(",", ":"))
         stat_fingerprint = hashlib.sha256(stat_payload.encode("utf-8")).hexdigest()
         model_id = self.model_id_for(model_root, relative_path)
@@ -1894,6 +1909,16 @@ class LlamaCppRuntimeManager:
             resident_enabled_at=0,
             last_warmup={"status": "pending" if resident_mode else "not_requested"},
         )
+        started = self._systemctl("--no-block", "start", UNIT_NAME, timeout=8.0)
+        if started.returncode != 0:
+            detail = " ".join(part for part in (started.stderr, started.stdout) if part).strip()
+            self._write_state(
+                "built",
+                last_smoke_test={"status": "not_run", "reason": "systemd_start_failed"},
+                last_warmup={"status": "failed", "error": "llama_systemd_start_failed"},
+                resident_enabled=False, autostart=False,
+            )
+            raise RuntimeError("llama_systemd_start_failed:" + detail[:160])
         return self.status()
 
     def stop(self) -> dict[str, Any]:
@@ -1912,6 +1937,66 @@ class LlamaCppRuntimeManager:
             resident_mode=False, resident_enabled=False, resident_enable_error="", autostart=False,
         )
         return self.status()
+
+    def _resident_pre_start(self) -> int:
+        """Invalidate prior-session readiness before systemd starts a resident model."""
+        state = self._read_state()
+        if state.get("resident_mode") is not True:
+            return 0
+        state["last_smoke_test"] = {
+            "status": "not_run",
+            "reason": "resident_session_start",
+            "backend": "llama.cpp",
+            "local_only": True,
+        }
+        state["last_warmup"] = {
+            "status": "pending",
+            "reason": "resident_session_start",
+        }
+        state["resident_enable_error"] = ""
+        state["resident_enabled"] = self._resident_unit_is_enabled()
+        state["autostart"] = state["resident_enabled"]
+        state["resident_session_started_at"] = int(time.time())
+        _atomic_json(self.state_path, state)
+        return 0
+
+    def _resident_post_start(self) -> int:
+        """Wait for the loopback server, then validate and prewarm this session."""
+        state = self._read_state()
+        if state.get("resident_mode") is not True:
+            return 0
+        deadline = time.monotonic() + 15 * 60
+        while time.monotonic() < deadline:
+            if self._server_health():
+                break
+            time.sleep(1.0)
+        else:
+            latest = self._read_state()
+            latest["last_smoke_test"] = {
+                "status": "failed",
+                "error": "llama_resident_health_timeout",
+                "validated_at": int(time.time()),
+                "backend": "llama.cpp",
+                "local_only": True,
+            }
+            latest["last_warmup"] = {
+                "status": "failed",
+                "error": "llama_resident_health_timeout",
+                "completed_at": int(time.time()),
+                "backend": "llama.cpp",
+                "local_only": True,
+            }
+            _atomic_json(self.state_path, latest)
+            # Keep the process alive for diagnostics; StartLimit protects only
+            # genuine process crashes, not a slow or temporarily unhealthy model.
+            return 0
+        try:
+            self.smoke_test()
+        except Exception:
+            # smoke_test persists the detailed failure state. Do not make a
+            # transient warm-up failure restart a healthy inference process.
+            return 0
+        return 0
 
     def warmup(self, timeout: float | None = None) -> dict[str, Any]:
         """Prime a bounded inference path and record latency without storing content."""
@@ -1943,7 +2028,7 @@ class LlamaCppRuntimeManager:
             return persist_failure("llama_model_not_active", started_ns)
         if smoke.get("status") != "passed" or smoke.get("model_id") != model_id:
             return persist_failure("llama_smoke_test_required_before_warmup", started_ns)
-        if not self._unit_owned(self.unit_path, UNIT_MARKER) or self._systemd_state(UNIT_NAME) != "active":
+        if not self._unit_owned(self.unit_path, UNIT_MARKER) or self._systemd_state(UNIT_NAME) not in {"active", "activating"}:
             return persist_failure("llama_runtime_not_managed", started_ns)
         if not self._server_health():
             return persist_failure("llama_server_not_healthy", started_ns)
@@ -2055,7 +2140,7 @@ class LlamaCppRuntimeManager:
         }
 
     def smoke_test(self, timeout: float | None = None) -> dict[str, Any]:
-        if not self._unit_owned(self.unit_path, UNIT_MARKER) or self._systemd_state(UNIT_NAME) != "active":
+        if not self._unit_owned(self.unit_path, UNIT_MARKER) or self._systemd_state(UNIT_NAME) not in {"active", "activating"}:
             raise RuntimeError("llama_runtime_not_managed")
         if not self._server_health():
             raise RuntimeError("llama_server_not_healthy")
@@ -2376,10 +2461,16 @@ class LlamaCppRuntimeManager:
         }
 
     def _build_worker_cli(self) -> int:
-        if len(sys.argv) > 1 and sys.argv[1] == "--build-worker":
-            manager = LlamaCppRuntimeManager()
+        if len(sys.argv) <= 1:
+            return 0
+        manager = LlamaCppRuntimeManager()
+        if sys.argv[1] == "--build-worker":
             return manager.build_worker()
-        return 0
+        if sys.argv[1] == "--resident-pre-start":
+            return manager._resident_pre_start()
+        if sys.argv[1] == "--resident-post-start":
+            return manager._resident_post_start()
+        return 2
 
 
 def _build_worker_main() -> int:
