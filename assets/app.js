@@ -6720,7 +6720,9 @@ function setupModelStore(){
     const jobs=Array.isArray(data.jobs)?data.jobs:[];
     const history=Array.isArray(data.history)?data.history:[];
     ollamaStates=new Map();
-    for(const item of [...history,...jobs]){
+    // History arrives newest-first. Insert oldest-first so the newest terminal
+    // attempt wins, then let any active job override it.
+    for(const item of [...history.slice().reverse(),...jobs]){
       if(item&&item.model)ollamaStates.set(item.model,item);
     }
     if(ollamaJobsRoot){
