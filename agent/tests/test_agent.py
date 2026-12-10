@@ -2750,5 +2750,103 @@ class SharedChatContextIntegrationTests(unittest.TestCase):
         opener.open.assert_not_called()
 
 
+
+
+class ChatGenerationPipelineTests(unittest.TestCase):
+    def test_ollama_model_loaded_probe_distinguishes_resident_missing_and_unknown(self):
+        with mock.patch.object(agent, "_local_json_api", return_value={
+            "models": [{"name": "qwen3:14b"}]
+        }) as probe:
+            self.assertTrue(agent.ollama_model_is_loaded("qwen3:14b"))
+        probe.assert_called_once_with("http://127.0.0.1:11434/api/ps", timeout=0.35)
+
+        with mock.patch.object(agent, "_local_json_api", return_value={"models": []}):
+            self.assertFalse(agent.ollama_model_is_loaded("qwen3:14b"))
+
+        with mock.patch.object(agent, "_local_json_api", return_value=None):
+            self.assertIsNone(agent.ollama_model_is_loaded("qwen3:14b"))
+
+        with mock.patch.object(agent, "_local_json_api") as probe:
+            self.assertIsNone(agent.ollama_model_is_loaded("../unsafe"))
+        probe.assert_not_called()
+
+    def test_normal_chat_selects_smallest_safe_context_tier(self):
+        captured = {}
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, _limit):
+                return json.dumps({
+                    "message": {"role": "assistant", "content": "ok"},
+                    "prompt_eval_count": 20, "eval_count": 2,
+                    "load_duration": 10, "prompt_eval_duration": 20,
+                    "eval_duration": 40, "total_duration": 70,
+                }).encode("utf-8")
+
+        class CapturingOpener:
+            def open(self, request, timeout):
+                captured["payload"] = json.loads(request.data.decode("utf-8"))
+                return FakeResponse()
+
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:14b"}], True)), \\
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \\
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=CapturingOpener()):
+            result = agent.ollama_chat("qwen3:14b", [{"role": "user", "content": "Oi"}])
+
+        self.assertEqual(captured["payload"]["options"]["num_ctx"], 4096)
+        self.assertEqual(result["context_plan"]["context_window_tokens"], 4096)
+        self.assertEqual(result["metrics"]["load_duration_ns"], 10)
+        self.assertEqual(result["metrics"]["prompt_eval_duration_ns"], 20)
+        self.assertEqual(result["metrics"]["eval_duration_ns"], 40)
+
+    def test_structured_file_generation_forwards_first_fragment_and_completion_metrics(self):
+        generated = {
+            "summary": "Página pronta.",
+            "files": [{
+                "filename": "index.html",
+                "language": "html",
+                "content": "<!doctype html><html><head><style>body{}</style></head><body>Login</body></html>",
+            }],
+        }
+        events = [
+            {"message": {"content": json.dumps(generated, ensure_ascii=False)}, "done": False},
+            {
+                "message": {}, "done": True,
+                "prompt_eval_count": 100, "eval_count": 450,
+                "load_duration": 100_000_000,
+                "prompt_eval_duration": 200_000_000,
+                "eval_duration": 1_000_000_000,
+                "total_duration": 1_500_000_000,
+            },
+        ]
+
+        class FakeResponse:
+            def __init__(self):
+                self.lines = iter(json.dumps(event, ensure_ascii=False).encode("utf-8") + b"\\n" for event in events)
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self): return next(self.lines, b"")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        metrics = []
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:14b"}], True)), \\
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \\
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat_files(
+                "qwen3:14b",
+                [{"role": "user", "content": "crie uma página de login em um único arquivo HTML"}],
+                on_progress=lambda _amount: None,
+                on_metrics=metrics.append,
+            )
+
+        self.assertEqual(result["file_count"], 1)
+        self.assertEqual(metrics[0]["phase"], "first_fragment")
+        self.assertEqual(metrics[-1]["phase"], "complete")
+        self.assertEqual(result["metrics"]["eval_duration_ns"], 1_000_000_000)
+        self.assertEqual(result["metrics"]["observed_output_tokens_per_second"], 450.0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
