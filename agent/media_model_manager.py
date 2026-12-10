@@ -730,14 +730,68 @@ class MediaDownloadManager:
             raise RuntimeError("media_download_state_corrupt") from None
         if state.get("status") in {"completed", "ready", "downloaded_unprepared", "downloaded"}:
             category_folder = "TTS" if state.get("category") == "tts" else "Image"
-            target = Path(str(state.get("target") or self.root / "Models" / "Downloads" / category_folder / str(state.get("model_id") or "")))
-            registry = self.root / "Models" / "Registry" / category_folder / (str(state.get("model_id") or "") + ".json")
-            if not target.is_dir() and not registry.is_file():
+            model_id = str(state.get("model_id") or "")
+            target = Path(str(state.get("target") or self.root / "Models" / "Downloads" / category_folder / model_id))
+            registry = self.root / "Models" / "Registry" / category_folder / (model_id + ".json")
+            try:
+                _assert_confined_path(self.root, target, directory=True)
+            except RuntimeError:
+                state.update({
+                    "status": "failed", "stage": "verification_failed",
+                    "stage_label": "Armazenamento não seguro",
+                    "error": "media_download_storage_unsafe",
+                    "activated": False, "progress_indeterminate": False, "updated_at": _now(),
+                })
+                _write_json(path, state)
+                return state
+
+            receipt: dict[str, Any] = {}
+            if registry.is_file() and not registry.is_symlink():
+                try:
+                    value = json.loads(registry.read_text(encoding="utf-8"))
+                    if isinstance(value, dict):
+                        receipt = value
+                except (OSError, ValueError):
+                    receipt = {}
+            plan = state.get("download_plan") or receipt.get("download_plan") or []
+            target_exists = target.is_dir() and not target.is_symlink()
+            if plan:
+                complete = target_exists and _download_plan_complete(target, plan)
+                _, file_count = _directory_bytes(target) if target_exists else (0, 0)
+                integrity = "complete" if complete else ("incomplete" if file_count else "missing")
+            else:
+                size_bytes, file_count = _directory_bytes(target) if target_exists else (0, 0)
+                integrity = "complete" if file_count > 0 and size_bytes >= 0 else "missing"
+
+            if integrity == "missing":
                 state.update({
                     "status": "uninstalled", "stage": "uninstalled",
                     "stage_label": "Modelo desinstalado",
-                    "progress_indeterminate": False, "updated_at": _now(),
+                    "error": "managed_model_files_missing",
+                    "activated": False, "progress_indeterminate": False, "updated_at": _now(),
                 })
+                if receipt:
+                    receipt.update({
+                        "status": "uninstalled", "activated": False,
+                        "uninstalled_at": state["updated_at"],
+                        "uninstall_reason": "managed_model_files_missing",
+                    })
+                    _write_json(registry, receipt)
+                _write_json(path, state)
+                return state
+            if integrity == "incomplete":
+                state.update({
+                    "status": "failed", "stage": "verification_failed",
+                    "stage_label": "Arquivos do modelo incompletos",
+                    "error": "media_download_artifacts_incomplete",
+                    "activated": False, "progress_indeterminate": False, "updated_at": _now(),
+                })
+                if receipt:
+                    receipt.update({
+                        "status": "failed", "activated": False,
+                        "verification_error": "media_download_artifacts_incomplete",
+                    })
+                    _write_json(registry, receipt)
                 _write_json(path, state)
                 return state
         if state.get("status") == "running":
