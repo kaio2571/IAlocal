@@ -1302,6 +1302,10 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertNotIn("After=default.target", unit)
         self.assertNotIn("After=local-fs.target", unit)
         self.assertIn("StartLimitBurst=3", unit)
+        self.assertIn("ExecStartPre=", unit)
+        self.assertIn("--resident-pre-start", unit)
+        self.assertIn("ExecStartPost=", unit)
+        self.assertIn("--resident-post-start", unit)
         if shutil.which("systemd-analyze"):
             verified = subprocess.run(
                 ["systemd-analyze", "verify", str(self.manager.unit_path)],
@@ -1391,6 +1395,59 @@ class LlamaCppRuntimeTests(unittest.TestCase):
     def test_start_rejects_non_boolean_resident_mode(self):
         with self.assertRaisesRegex(ValueError, "llama_invalid_resident_mode"):
             self.manager.start("unused.gguf", [], resident_mode="yes")
+
+    def test_resident_pre_start_invalidates_readiness_from_previous_session(self):
+        self.manager.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.manager._write_state(
+            "running",
+            resident_mode=True,
+            last_smoke_test={"status": "passed", "model_id": "old"},
+            last_warmup={"status": "passed", "model_id": "old"},
+        )
+        self.manager._unit_owned = lambda *_args: True
+        self.manager._systemctl = lambda *_args, **_kwargs: type(
+            "Result", (), {"returncode": 0, "stdout": "enabled", "stderr": ""}
+        )()
+        self.assertEqual(self.manager._resident_pre_start(), 0)
+        state = self.manager._read_state()
+        self.assertEqual(state["last_smoke_test"]["status"], "not_run")
+        self.assertEqual(state["last_warmup"]["status"], "pending")
+        self.assertTrue(state["resident_enabled"])
+
+    def test_resident_post_start_runs_smoke_and_warmup_after_health(self):
+        self.manager._read_state = lambda: {"resident_mode": True}
+        self.manager._server_health = lambda: True
+        called = []
+        self.manager.smoke_test = lambda: called.append("smoke-warmup")
+        self.assertEqual(self.manager._resident_post_start(), 0)
+        self.assertEqual(called, ["smoke-warmup"])
+
+    def test_enable_residency_requires_both_quality_gates(self):
+        self.manager._read_state = lambda: {
+            "resident_mode": True,
+            "last_smoke_test": {"status": "passed"},
+            "last_warmup": {"status": "failed"},
+        }
+        result = self.manager.enable_residency()
+        self.assertFalse(result["resident_enabled"])
+        self.assertEqual(result["error"], "llama_residency_quality_gates_not_passed")
+
+    def test_enable_residency_persists_only_after_smoke_and_warmup_pass(self):
+        self.manager.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.manager._write_state(
+            "running", resident_mode=True,
+            last_smoke_test={"status": "passed"},
+            last_warmup={"status": "passed"},
+        )
+        self.manager._resident_unit_is_enabled = lambda: False
+        self.manager._enable_resident_unit = lambda: (True, "")
+        result = self.manager.enable_residency()
+        self.assertTrue(result["resident_enabled"])
+        self.assertTrue(result["resident_ready"])
+        stored = self.manager._read_state()
+        self.assertTrue(stored["resident_enabled"])
+        self.assertTrue(stored["autostart"])
+
 
 
 if __name__ == "__main__":
