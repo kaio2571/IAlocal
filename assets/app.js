@@ -4604,16 +4604,23 @@ function setupChat(){
           :"Preparando sua solicitação para o modelo local…");
     const generationStartedAt=Date.now();
     let streamedChars=0;
+    let modelActivityLabel="";
     const progressTimer=window.setInterval(()=>{
       if(streamedChars>0)return;
       const elapsed=Math.floor((Date.now()-generationStartedAt)/1000);
       const clock=String(Math.floor(elapsed/60)).padStart(2,"0")+":"+String(elapsed%60).padStart(2,"0");
       if(imageRequested){
-        setThinking(true,"Aguardando o resultado do ComfyUI · "+clock);
-        setNotice("O executor visual local continua processando a imagem. Tempo decorrido: "+clock+".");
+        setThinking(true,"Aguardando a imagem ficar pronta · "+clock);
+        setNotice("O gerador local continua trabalhando na imagem. Tempo decorrido: "+clock+".");
+      }else if(modelActivityLabel){
+        setThinking(true,modelActivityLabel+" · "+clock);
+        setNotice(modelActivityLabel+". Tempo decorrido: "+clock+".");
+      }else if(fileRequested){
+        setThinking(true,"Preparando os arquivos · "+clock);
+        setNotice("Estou preparando a geração dos arquivos. Modelos maiores podem levar mais tempo na primeira resposta.");
       }else{
-        setThinking(true,"Aguardando o primeiro fragmento do "+selectedBackendLabel+" · "+clock);
-        setNotice(selectedBackendLabel+" ainda não enviou conteúdo. Tempo decorrido: "+clock+". A solicitação continua ativa.");
+        setThinking(true,"Preparando sua resposta · "+clock);
+        setNotice("O modelo local está organizando o pedido antes de responder. A solicitação continua ativa.");
       }
     },1000);
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -4896,14 +4903,54 @@ function setupChat(){
           body:JSON.stringify(requestPayload)
         });
         const result=await readEventStream(response,event=>{
-          if(event.type==="status"){setThinking(true,event.message||"Preparando a geração estruturada…");setCognitiveStatus("Processamento local",event.message||"Etapa operacional do agente.","active");}
+          if(event.type==="status"){
+            if(event.phase==="model_loading"){
+              modelActivityLabel="Preparando o modelo na memória";
+            }else if(event.phase==="model_ready"){
+              modelActivityLabel="Modelo pronto; organizando sua solicitação";
+            }else if(event.phase==="planning_edit"){
+              modelActivityLabel="Preparando as alterações do arquivo";
+            }else{
+              modelActivityLabel=event.message||"Preparando os arquivos";
+            }
+            setThinking(true,modelActivityLabel);
+            setCognitiveStatus("Preparando sua solicitação",modelActivityLabel,"active");
+            setNotice(modelActivityLabel+".");
+          }
+          if(event.type==="thinking"){
+            modelActivityLabel="Planejando a solução";
+            setThinking(true,"O modelo está planejando a solução…");
+            setCognitiveStatus("Planejando a solução","O modelo está analisando o pedido antes de montar os arquivos.","active");
+            setNotice("O modelo está trabalhando no planejamento. Os arquivos serão exibidos depois de montados e conferidos.");
+          }
+          if(event.type==="metrics"){
+            if(event.phase==="first_activity"){
+              modelActivityLabel="Planejando a solução";
+              const elapsed=Number.isFinite(event.first_activity_ms)
+                ?(event.first_activity_ms/1000).toFixed(1).replace(".",",")+" s":"";
+              setThinking(true,"O modelo está planejando a solução…");
+              setCognitiveStatus("Planejamento iniciado",elapsed?"O modelo começou a trabalhar após "+elapsed+".":"O modelo começou a trabalhar.","active");
+              setNotice("O modelo está organizando a solução antes de montar os arquivos.");
+            }else if(event.phase==="first_fragment"){
+              modelActivityLabel="Montando os arquivos";
+              setThinking(true,"Montando os arquivos…");
+              setCognitiveStatus("Montando os arquivos","O modelo começou a produzir o conteúdo solicitado.","active");
+              setNotice("O conteúdo começou a ser produzido. Vou conferir os arquivos antes de disponibilizá-los.");
+            }else if(event.phase==="complete"){
+              modelActivityLabel="Conferindo os arquivos";
+              setThinking(true,"Conferindo os arquivos gerados…");
+              setCognitiveStatus("Conferindo os arquivos","A geração terminou. Estou validando a estrutura antes de liberar os arquivos.","active");
+              setNotice("O conteúdo foi gerado. Estou conferindo os arquivos antes de disponibilizá-los.");
+            }
+          }
           if(event.type==="progress"){
+            modelActivityLabel="Montando os arquivos";
             streamedChars=Number(event.received_chars||0);
-            setThinking(true,"Recebendo a estrutura dos arquivos · "+streamedChars.toLocaleString("pt-BR")+" caracteres");
-            updateCognitiveProgress("Recebendo arquivos",streamedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama.");
+            setThinking(true,"Montando os arquivos…");
+            updateCognitiveProgress("Montando os arquivos","O modelo está produzindo o conteúdo solicitado.");
             setNotice(artifactEditRequested
-              ?"O Ollama está preparando o patch. As âncoras e os resultados serão validados antes de atualizar o arquivo."
-              :"Ollama está produzindo a estrutura dos arquivos. O conteúdo será validado antes de aparecer.");
+              ?"As alterações estão sendo preparadas. Vou conferir os trechos e a integridade antes de atualizar o arquivo."
+              :"Os arquivos estão sendo montados. Vou conferir o resultado antes de disponibilizá-lo.");
           }
         });
         if(!Array.isArray(result.files)||!result.files.length||result.files.length>12)throw new Error("O agente retornou uma estrutura de arquivos inválida.");
@@ -4949,6 +4996,12 @@ function setupChat(){
           generatedAt:Date.now(),
           model:selected.name,
           eval_count:result.eval_count||0,
+          prompt_eval_count:result.prompt_eval_count||0,
+          performance:result.metrics||null,
+          load_duration_ms:Number.isFinite(result.metrics?.load_duration_ms)?result.metrics.load_duration_ms:null,
+          prompt_eval_duration_ms:Number.isFinite(result.metrics?.prompt_eval_duration_ms)?result.metrics.prompt_eval_duration_ms:null,
+          generation_duration_ms:Number.isFinite(result.metrics?.generation_duration_ms)?result.metrics.generation_duration_ms:null,
+          observed_output_tokens_per_second:Number.isFinite(result.metrics?.observed_output_tokens_per_second)?result.metrics.observed_output_tokens_per_second:null,
           thinking:result.thinking||"",
           validation:result.validation||null,
           activity:[...cognitiveEvents,{label:"Geração concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)
@@ -4973,9 +5026,13 @@ function setupChat(){
         finishCognitivePanel(artifactEditRequested?"Edição cirúrgica concluída":"Geração concluída",
           artifactEditRequested?(result.operation_count||0)+" operação(ões) pontual(is) em "+result.file_edits.length+" arquivo(s) · "+validationText+"."
             :files.length+" arquivo(s) · "+validationText+".","done");
+        const generationSpeed=Number.isFinite(result.metrics?.observed_output_tokens_per_second)
+          ?Math.round(result.metrics.observed_output_tokens_per_second):0;
+        const performanceNote=generationSpeed>0
+          ?" · ritmo médio "+generationSpeed.toLocaleString("pt-BR")+" tokens/s":"";
         setNotice(artifactEditRequested
-          ?"Artefato atualizado · "+(result.operation_count||0)+" operação(ões) pontual(is) · "+validationText+"."
-          :"Arquivos gerados · "+files.length+" arquivo(s) · "+validationText+" · "+(result.eval_count||0)+" tokens.");
+          ?"Arquivo atualizado · "+(result.operation_count||0)+" alteração(ões) conferidas · "+validationText+performanceNote+"."
+          :"Arquivos prontos · "+files.length+" arquivo(s) · "+validationText+performanceNote+".");
       }else{
         if(pendingFiles.length){
           setThinking(true,"Enviando anexos ao armazenamento local…");
@@ -5094,12 +5151,13 @@ function setupChat(){
             return;
           }
           if(event.type==="thinking"){
+            modelActivityLabel="O modelo está elaborando a resposta";
             ensureLiveArticle();
             if(!liveThinkingDetails){
               liveThinkingDetails=document.createElement("details");
               liveThinkingDetails.className="chat-thinking-details";
               const summary=document.createElement("summary");
-              summary.textContent="Raciocínio do modelo";
+              summary.textContent="Planejamento do modelo";
               liveThinkingContent=document.createElement("div");
               liveThinkingContent.className="chat-thinking-content";
               liveThinkingDetails.append(summary,liveThinkingContent);
@@ -5107,8 +5165,9 @@ function setupChat(){
             }
             liveThinkingContent.textContent+=(event.content||"");
             scrollChatToLatest();
-            setCognitiveStatus("Raciocínio do modelo","Ollama está transmitindo metadados do canal de pensamento.","active");
-            setThinking(true,"O modelo está elaborando o raciocínio…");
+            setCognitiveStatus("Elaborando a resposta","O modelo está organizando as ideias antes de escrever a resposta.","active");
+            setThinking(true,"O modelo está elaborando a resposta…");
+            setNotice("O modelo está organizando a resposta. O texto aparecerá assim que essa etapa terminar.");
           }
           if(event.type==="delta"){
             setCognitiveStatus("Gerando resposta","Recebendo conteúdo em fluxo contínuo do modelo local.","active");
@@ -5126,27 +5185,44 @@ function setupChat(){
               await liveSpeech.pushText(event.content);
               if(liveSpeech.getMetrics().segments_queued>0)liveSpeechQueued=true;
             }
-            setNotice("Gerando resposta · "+streamedChars.toLocaleString("pt-BR")+" caracteres recebidos do Ollama…");
+            modelActivityLabel="Escrevendo a resposta";
+            setNotice("A resposta está sendo escrita e aparecerá aqui em tempo real.");
           }
           if(event.type==="metrics"){
             streamedMetrics={...streamedMetrics,...event};
             const backendName=event.backend==="llama.cpp"?"llama.cpp":"Ollama";
-            if(event.phase==="first_fragment"){
-              const elapsed=Number.isFinite(event.first_fragment_ms)?Math.round(event.first_fragment_ms)+" ms":"não informado";
-              const queued=Number(event.queue_wait_ms)>0?" · fila "+Math.round(event.queue_wait_ms)+" ms":"";
-              const detail="Primeiro fragmento recebido após "+elapsed+queued+".";
-              setNotice(backendName+" · "+detail);
-              setCognitiveStatus("Primeiro fragmento",detail,"done");
+            if(event.phase==="first_activity"){
+              modelActivityLabel="O modelo está elaborando a resposta";
+              const seconds=Number.isFinite(event.first_activity_ms)
+                ?(event.first_activity_ms/1000).toFixed(1).replace(".",",")+" s":"";
+              const detail=seconds?"O modelo começou a trabalhar após "+seconds+".":"O modelo começou a elaborar a resposta.";
+              setThinking(true,"O modelo está elaborando a resposta…");
+              setNotice(detail);
+              setCognitiveStatus("Elaborando a resposta",detail,"active");
+            }else if(event.phase==="first_fragment"){
+              modelActivityLabel="Escrevendo a resposta";
+              const seconds=Number.isFinite(event.first_fragment_ms)
+                ?(event.first_fragment_ms/1000).toFixed(1).replace(".",",")+" s":"";
+              const detail=seconds?"A resposta começou após "+seconds+".":"A resposta começou a ser escrita.";
+              setNotice(detail);
+              setCognitiveStatus("Resposta iniciada",detail,"done");
             }else if(event.phase==="complete"){
               const details=[];
-              if(event.prompt_eval_count)details.push(Number(event.prompt_eval_count).toLocaleString("pt-BR")+" tokens de entrada");
-              if(event.eval_count)details.push(Number(event.eval_count).toLocaleString("pt-BR")+" tokens gerados");
-              if(Number.isFinite(event.first_fragment_ms))details.push("primeiro fragmento "+Math.round(event.first_fragment_ms)+" ms");
-              if(Number.isFinite(event.generation_duration_ms))details.push("geração "+(event.generation_duration_ms/1000).toFixed(2)+" s");
-              if(Number.isFinite(event.observed_output_tokens_per_second))details.push("≈"+event.observed_output_tokens_per_second.toLocaleString("pt-BR")+" tok/s observados");
-              const detail=details.join(" · ")||"Métricas de geração indisponíveis.";
-              setNotice(backendName+" concluiu · "+detail);
-              setCognitiveStatus("Geração concluída",detail,"done");
+              if(Number.isFinite(event.load_duration_ms)&&event.load_duration_ms>0){
+                details.push("preparação do modelo "+(event.load_duration_ms/1000).toFixed(1).replace(".",",")+" s");
+              }
+              if(Number.isFinite(event.first_fragment_ms)){
+                details.push("primeira resposta em "+(event.first_fragment_ms/1000).toFixed(1).replace(".",",")+" s");
+              }
+              if(Number.isFinite(event.generation_duration_ms)){
+                details.push("escrita em "+(event.generation_duration_ms/1000).toFixed(1).replace(".",",")+" s");
+              }
+              if(Number.isFinite(event.observed_output_tokens_per_second)&&event.observed_output_tokens_per_second>0){
+                details.push("ritmo médio "+Math.round(event.observed_output_tokens_per_second).toLocaleString("pt-BR")+" tokens/s");
+              }
+              const detail=details.join(" · ")||"Sua resposta foi concluída.";
+              setNotice("Resposta concluída · "+detail+".");
+              setCognitiveStatus("Resposta concluída",detail,"done");
             }
           }
           if(event.type==="complete"&&liveSpeech){
@@ -5174,7 +5250,7 @@ function setupChat(){
           fallbackSpeechStarted=true;
           speakCompletedAssistantMessage(completedMessage,speechContextPromise);
         }
-        finishCognitivePanel("Resposta concluída",(result.eval_count||0)+" tokens gerados.","done");
+        finishCognitivePanel("Resposta concluída","Resposta recebida e salva no histórico local.","done");
         const completionSummary=[];
         if(result.eval_count||streamedMetrics.eval_count)completionSummary.push(Number(result.eval_count||streamedMetrics.eval_count).toLocaleString("pt-BR")+" tokens gerados");
         if(Number.isFinite(streamedMetrics.first_fragment_ms))completionSummary.push("primeiro fragmento "+Math.round(streamedMetrics.first_fragment_ms)+" ms");
