@@ -1998,7 +1998,7 @@ class HttpSecurityTests(unittest.TestCase):
             if event.get("type") == "status" and event.get("phase") == "generating"
         )
         self.assertEqual(generation_status["backend"], "llama.cpp")
-        self.assertIn("llama.cpp", generation_status["message"])
+        self.assertEqual(generation_status["message"], "Preparando sua resposta.")
         self.assertTrue(any(event.get("type") == "delta" and event.get("content") == "OK" for event in events))
         self.assertEqual(events[-1]["type"], "complete")
         runtime_manager.chat_completion.assert_called_once()
