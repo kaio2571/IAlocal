@@ -62,6 +62,9 @@ assert.match(appJs, /llamaRuntimeFetch\("\/warmup"/, "the UI must invoke the mea
 assert.match(appJs, /last_warmup\?\.status==="passed"/, "resident readiness must require successful warm-up");
 assert.match(appJs, /resident_enabled/, "resident readiness must require systemd enable confirmation");
 assert.match(agent, /"\/v1\/models\/gguf\/runtime\/warmup"/, "Agent must expose a protected warm-up POST route");
+assert.match(agent, /"\/v1\/models\/gguf\/runtime\/residency\/enable"/, "Agent must expose a protected enable-residency route");
+assert.match(appJs, /llamaRuntimeFetch\("\/residency\/enable"/, "the Agent, not the sandboxed model service, enables the user-session target");
+assert.match(appJs, /resident_ready/, "the UI must distinguish loaded from resident-ready");
 assert.match(llamaRuntime, /def warmup\(/, "runtime must implement a measured warm-up");
 assert.match(llamaRuntime, /first_fragment_ms/, "warm-up must record first-fragment latency");
 assert.match(llamaRuntime, /self\._systemctl\("enable", UNIT_NAME/, "session autostart must be enabled after successful gates");
