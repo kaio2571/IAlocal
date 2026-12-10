@@ -458,6 +458,30 @@ class LlamaCppRuntimeManager:
             return False, "llama_residency_enable_not_persisted"
         return True, ""
 
+    def enable_residency(self) -> dict[str, Any]:
+        """Enable user-session startup only after smoke test and warm-up passed."""
+        state = self._read_state()
+        smoke = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
+        warmup = state.get("last_warmup") if isinstance(state.get("last_warmup"), dict) else {}
+        if state.get("resident_mode") is not True:
+            return {"resident_enabled": False, "error": "llama_resident_mode_not_requested"}
+        if smoke.get("status") != "passed" or warmup.get("status") != "passed":
+            return {"resident_enabled": False, "error": "llama_residency_quality_gates_not_passed"}
+        if self._resident_unit_is_enabled():
+            enabled, error = True, ""
+        else:
+            enabled, error = self._enable_resident_unit()
+        state["resident_enabled"] = enabled
+        state["autostart"] = enabled
+        state["resident_enable_error"] = error
+        state["resident_enabled_at"] = int(time.time()) if enabled else 0
+        _atomic_json(self.state_path, state)
+        return {
+            "resident_enabled": enabled,
+            "resident_ready": bool(enabled and self._server_health()),
+            "error": error,
+        }
+
     def _http_json(self, method: str, path: str, payload: dict[str, Any] | None = None, timeout: float = 4.0) -> dict[str, Any] | None:
         data = json.dumps(payload or {}).encode("utf-8") if method == "POST" else None
         request = urllib.request.Request(
@@ -2127,7 +2151,10 @@ class LlamaCppRuntimeManager:
         latest["autostart"] = False
 
         if latest.get("resident_mode") is True:
-            enabled, error = self._enable_resident_unit()
+            if self._resident_unit_is_enabled():
+                enabled, error = True, ""
+            else:
+                enabled, error = self._enable_resident_unit()
             latest["resident_enabled"] = enabled
             latest["autostart"] = enabled
             latest["resident_enabled_at"] = int(time.time()) if enabled else 0
@@ -2222,16 +2249,12 @@ class LlamaCppRuntimeManager:
         if current.get("resident_mode") is True:
             warmup_result = self.warmup(timeout=timeout)
             if warmup_result.get("status") != "passed":
-                # A model may still be inferable, but do not leave a failed
-                # prewarm attempt configured for automatic session startup.
-                try:
-                    self._disable_resident_unit()
-                except RuntimeError:
-                    pass
+                # Keep the user-selected session target enabled for a later retry.
+                # The model remains diagnosable, but is not marked resident-ready.
                 latest = self._read_state()
-                latest["resident_enabled"] = False
+                latest["resident_enabled"] = self._resident_unit_is_enabled()
                 latest["resident_enable_error"] = str(warmup_result.get("error") or "llama_warmup_failed")
-                latest["autostart"] = False
+                latest["autostart"] = latest["resident_enabled"]
                 _atomic_json(self.state_path, latest)
 
         latest = self._read_state()
