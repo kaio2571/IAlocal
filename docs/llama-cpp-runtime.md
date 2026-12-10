@@ -177,7 +177,7 @@ Falhas ao enfileirar o build preservam a resposta original do systemd no estado 
 - `GET /v1/chat/models` — inclui um modelo llama.cpp somente quando os gates forem aprovados.
 - `POST /v1/chat/stream` — usa o adaptador local OpenAI-compatible quando o ID selecionado começa com `llama.cpp:`.
 
-O servidor escuta apenas em `127.0.0.1`, porta `8085`. A unit não possui seção de autostart e não carrega modelos durante a inicialização do sistema.
+O servidor escuta apenas em `127.0.0.1`, porta `8085`. Por padrão, a unit permanece manual (`Restart=no`, sem seção `[Install]`). O argumento interno `resident_mode=true` é opt-in e adiciona `Restart=on-failure`, `RestartSec=5` e `WantedBy=default.target` para permitir inicialização na sessão de usuário. Esse modo somente deve ser habilitado após pré-flight, health e smoke test aprovados. Ele mantém o processo gerenciado, mas não bloqueia os pesos inteiros na RAM; o page cache do Linux continua recuperável sob pressão de memória.
 
 ## Capacidades e limitações declaradas
 
