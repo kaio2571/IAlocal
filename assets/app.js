@@ -1102,7 +1102,7 @@ let llamaRuntimeStatusRequestSerial=0;
 let llamaRuntimeBackgroundPollTimer=null;
 function syncLlamaRuntimeBackgroundPolling(status){
   const shouldPoll=!window.ialocalLlamaRuntimeBusy&&Boolean(
-    status?.build_active||(status?.service_active&&!status?.available)||(status?.resident_mode&&!status?.resident_ready)
+    status?.build_active||(status?.service_active&&(!status?.available||!status?.inference_validated))||(status?.resident_mode&&!status?.resident_ready)
   );
   if(shouldPoll&&!llamaRuntimeBackgroundPollTimer){
     llamaRuntimeBackgroundPollTimer=window.setInterval(()=>{
@@ -1146,9 +1146,10 @@ async function llamaRuntimeWaitForModel(relativePath,onUpdate){
         if(status.last_smoke_test?.status==="failed")throw new Error(status.last_smoke_test.error||"llama_smoke_test_not_passed");
         if(status.last_warmup?.status==="failed")throw new Error(status.last_warmup.error||"llama_warmup_failed");
         if(status.last_smoke_test?.status==="passed"&&status.last_warmup?.status==="passed")return status;
-      }else if(status.last_smoke_test?.status==="passed"){
+      }else{
         return status;
-      }else if(status.last_smoke_test?.status==="failed"){
+      }
+      if(status.last_smoke_test?.status==="failed"){
         throw new Error(status.last_smoke_test.error||"llama_smoke_test_not_passed");
       }
     }
