@@ -104,6 +104,12 @@ assert.ok(
 assert.match(app, /function scrollChatToLatest\(force=false\)/);
 assert.match(app, /createFrameTextBuffer/, "stream text must be rendered through a frame-batched buffer");
 assert.match(app, /streamTextBuffer\.push\("content",fragment\)/, "content fragments must be accumulated before DOM writes");
+assert.match(app, /ensureLiveBubbleText\(\)\.appendData\(batch\.content\)/, "the response must append to a stable text node");
+assert.match(app, /if\(batch\.thinking\|\|batch\.content\)scrollChatToLatest\(\)/, "auto-follow must run once per rendered frame batch");
+assert.match(app, /queueLiveSpeechText\(fragment\)/, "live narration must use its own queue");
+assert.doesNotMatch(app, /await liveSpeech\.pushText\(event\.content\)/, "the stream reader must never wait for audio synthesis");
+assert.match(app, /createFrameTextBuffer/, "stream text must be rendered through a frame-batched buffer");
+assert.match(app, /streamTextBuffer\.push\("content",fragment\)/, "content fragments must be accumulated before DOM writes");
 assert.match(app, /ensureLiveBubbleText\(\)\.appendData\(batch\.content\)/, "the live response must append to a stable text node");
 assert.match(app, /if\(batch\.thinking\|\|batch\.content\)scrollChatToLatest\(\)/, "auto-follow must run once per rendered frame batch");
 assert.match(app, /queueLiveSpeechText\(fragment\)/, "live speech must use a separate bounded queue");
