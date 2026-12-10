@@ -1739,7 +1739,6 @@ class LlamaCppRuntimeManager:
             UNIT_MARKER,
             "[Unit]",
             "Description=Local llama.cpp inference server (IAlocal)",
-            "After=local-fs.target",
             *(
                 ["StartLimitIntervalSec=300", "StartLimitBurst=3"]
                 if resident_mode else []
