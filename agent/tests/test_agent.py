@@ -690,6 +690,55 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(result["content"], "Ola mundo")
         self.assertEqual(result["eval_count"], 2)
 
+    def test_ollama_stream_reports_first_activity_and_complete_performance_metrics(self):
+        events = [
+            {"message": {"thinking": "analisando"}},
+            {"message": {"content": "resposta"}},
+            {
+                "message": {},
+                "done": True,
+                "eval_count": 12,
+                "prompt_eval_count": 24,
+                "load_duration": 100_000_000,
+                "prompt_eval_duration": 200_000_000,
+                "eval_duration": 400_000_000,
+                "total_duration": 750_000_000,
+            },
+        ]
+
+        class FakeResponse:
+            def __init__(self):
+                self.lines = iter(json.dumps(event).encode("utf-8") + b"\\n" for event in events)
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self): return next(self.lines, b"")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        chunks = []
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)), \\
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \\
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat(
+                "qwen3.5:9b",
+                [{"role": "user", "content": "gere um resumo"}],
+                think=True,
+                on_chunk=lambda chunk, metadata: chunks.append((chunk, metadata)),
+            )
+
+        activity = next(metadata for _chunk, metadata in chunks if metadata and metadata.get("phase") == "first_activity")
+        first_fragment = next(metadata for _chunk, metadata in chunks if metadata and metadata.get("phase") == "first_fragment")
+        final_metrics = chunks[-1][1]
+        self.assertEqual(activity["channel"], "thinking")
+        self.assertGreaterEqual(activity["first_activity_ms"], 0)
+        self.assertGreaterEqual(first_fragment["first_fragment_ms"], activity["first_activity_ms"])
+        self.assertEqual(final_metrics["phase"], "complete")
+        self.assertEqual(final_metrics["load_duration_ns"], 100_000_000)
+        self.assertEqual(final_metrics["prompt_eval_duration_ns"], 200_000_000)
+        self.assertEqual(final_metrics["eval_duration_ns"], 400_000_000)
+        self.assertEqual(final_metrics["observed_output_tokens_per_second"], 30.0)
+        self.assertEqual(result["metrics"]["observed_prompt_tokens_per_second"], 120.0)
+
     def test_avatar_expression_selects_only_canonical_preview_modes(self):
         generated = {"expression": "joy"}
         with mock.patch.object(agent, "ollama_chat", return_value={
