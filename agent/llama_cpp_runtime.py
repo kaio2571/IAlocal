@@ -1813,6 +1813,7 @@ class LlamaCppRuntimeManager:
         self._write_runtime_unit(
             model_path, roots, context_size, gpu_layers,
             preflight["runtime_memory_max_bytes"], execution_plan=preflight,
+            resident_mode=resident_mode,
         )
         if self._systemctl("daemon-reload").returncode != 0:
             raise RuntimeError("llama_systemd_reload_failed")
