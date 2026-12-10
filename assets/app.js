@@ -5138,16 +5138,31 @@ function setupChat(){
             return;
           }
           if(event.type==="status"){
-            const message=event.message||"Preparando sua resposta…";
-            modelActivityLabel=message;
             if(event.phase==="deep_inspection"){
-              setThinking(true,message);
-              setCognitiveStatus("Deep Inspection",message,"active");
-              updateCognitiveProgress("Indexação de anexos",message);
-              setNotice(message);
+              modelActivityLabel="Lendo os anexos";
+              const detail="Estou extraindo e organizando o conteúdo dos arquivos enviados.";
+              setThinking(true,modelActivityLabel);
+              setCognitiveStatus("Lendo os anexos",detail,"active");
+              updateCognitiveProgress("Lendo os anexos",detail);
+              setNotice(detail);
+            }else if(event.phase==="structured_validation"){
+              modelActivityLabel="Conferindo os anexos";
+              const detail="Estou verificando a estrutura dos arquivos antes de enviá-los ao modelo.";
+              setThinking(true,modelActivityLabel);
+              setCognitiveStatus("Conferindo os anexos",detail,"active");
+              setNotice(detail);
+            }else if(event.phase==="queued"){
+              modelActivityLabel="Aguardando o modelo ficar disponível";
+              const detail="Outra solicitação está sendo processada. Seu pedido permanece na fila local.";
+              setThinking(true,modelActivityLabel);
+              setCognitiveStatus("Na fila de processamento",detail,"active");
+              setNotice(detail);
             }else{
+              const message=event.message||"Preparando sua resposta…";
+              modelActivityLabel=message;
               setThinking(true,message);
               setCognitiveStatus("Preparando sua resposta",message,"active");
+              setNotice(message);
             }
             return;
           }
@@ -5171,7 +5186,7 @@ function setupChat(){
             setNotice("O modelo está organizando a resposta. O texto aparecerá assim que essa etapa terminar.");
           }
           if(event.type==="delta"){
-            setCognitiveStatus("Gerando resposta","Recebendo conteúdo em fluxo contínuo do modelo local.","active");
+            setCognitiveStatus("Escrevendo a resposta","O texto está chegando e sendo exibido em tempo real.","active");
             setThinking(false);
             ensureLiveArticle();
             if(!liveBubble){
