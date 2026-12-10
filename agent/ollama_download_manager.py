@@ -191,7 +191,11 @@ class OllamaDownloadManager:
                 active = _ACTIVE.get(str(state.get("job_id") or ""))
                 thread = active.get("thread") if active else None
                 alive_here = bool(thread and thread.is_alive())
-            if not alive_here and not self._agent_process_alive(state.get("agent_pid")):
+            agent_pid = int(state.get("agent_pid") or 0)
+            # A current Agent process without an in-memory worker cannot own a
+            # persisted thread from before a reload or thread failure.
+            alive_in_other_agent = agent_pid > 0 and agent_pid != os.getpid() and self._agent_process_alive(agent_pid)
+            if not alive_here and not alive_in_other_agent:
                 state.update({
                     "status": "interrupted",
                     "stage": "interrupted",
