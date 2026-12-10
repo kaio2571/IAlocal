@@ -7152,7 +7152,8 @@ function getMediaCatalogInstallPresentation(category,modelId,state,inventoryLoad
   if(state.can_prepare===false)return {label:"Baixado · runtime pendente",disabled:true,action:"none"};
   return {label:"Preparar modelo",disabled:false,action:"prepare"};
  }
- if(["failed","interrupted","cancelled","uninstalled"].includes(status))return {label:"Retomar download",disabled:false,action:"download"};
+ if(status==="failed")return {label:"Tentar novamente",disabled:false,action:"download"};
+ if(["interrupted","cancelled","uninstalled"].includes(status))return {label:"Retomar download",disabled:false,action:"download"};
  return {label:"Baixar modelo",disabled:false,action:"download"};
 }
 
