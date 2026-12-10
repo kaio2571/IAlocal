@@ -83,8 +83,8 @@ const installedReloadEnd = app.indexOf("\nasync function startDownload(", instal
 assert.ok(installedReloadStart >= 0 && installedReloadEnd > installedReloadStart,
   "TTS installed inventory must reconcile jobs and history after reload");
 const installedReload = app.slice(installedReloadStart, installedReloadEnd);
-assert.match(installedReload, /data\\.attention/, "TTS inventory must recover jobs requiring attention");
-assert.match(installedReload, /data\\.history/, "TTS inventory must recover failed, cancelled and interrupted history");
+assert.match(installedReload, /const attention=Array\\.isArray\\(data\\.attention\\)/, "TTS inventory must recover jobs requiring attention");
+assert.match(installedReload, /const history=Array\\.isArray\\(data\\.history\\)/, "TTS inventory must recover failed, cancelled and interrupted history");
 assert.match(installedReload, /installedById/, "real installed files must remain the source of truth over stale history");
 assert.match(installedReload, /Retomar download/, "history-only TTS attempts must have an explicit retry action");
 
