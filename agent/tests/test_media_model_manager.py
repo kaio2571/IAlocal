@@ -751,5 +751,58 @@ class MediaDownloadProcessSupervisionTests(unittest.TestCase):
             media._terminate_process_group(process.pid, term_timeout=1.0, kill_timeout=1.0)
 
 
+class DownloadInstallationReconciliationTests(unittest.TestCase):
+    def test_receipt_does_not_keep_a_deleted_model_marked_as_downloaded(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            manager.jobs_dir.mkdir(parents=True)
+            job_id = "d" * 32
+            target = root / "Models" / "Downloads" / "TTS" / "kokoro-82m"
+            registry = root / "Models" / "Registry" / "TTS" / "kokoro-82m.json"
+            registry.parent.mkdir(parents=True)
+            media._write_json(registry, {
+                "schema_version": 1, "status": "ready", "model_id": "kokoro-82m",
+                "activated": True, "download_plan": [],
+            })
+            media._write_json(manager._state_path(job_id), {
+                "job_id": job_id, "category": "tts", "model_id": "kokoro-82m",
+                "status": "ready", "target": str(target),
+            })
+            state = manager.status(job_id)
+            self.assertEqual(state["status"], "uninstalled")
+            saved_receipt = json.loads(registry.read_text(encoding="utf-8"))
+            self.assertEqual(saved_receipt["status"], "uninstalled")
+            self.assertFalse(saved_receipt["activated"])
+
+    def test_nonempty_directory_with_incomplete_verified_manifest_is_not_installed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            manager.jobs_dir.mkdir(parents=True)
+            job_id = "c" * 32
+            target = root / "Models" / "Downloads" / "Image" / "flux-1-dev"
+            target.mkdir(parents=True)
+            (target / "model.safetensors").write_bytes(b"short")
+            plan = [{
+                "target_subdir": "",
+                "files": [{"path": "model.safetensors", "size_bytes": 100}],
+            }]
+            registry = root / "Models" / "Registry" / "Image" / "flux-1-dev.json"
+            registry.parent.mkdir(parents=True)
+            media._write_json(registry, {
+                "schema_version": 1, "status": "downloaded",
+                "model_id": "flux-1-dev", "download_plan": plan,
+            })
+            media._write_json(manager._state_path(job_id), {
+                "job_id": job_id, "category": "image", "model_id": "flux-1-dev",
+                "status": "downloaded", "target": str(target),
+            })
+            state = manager.status(job_id)
+            self.assertEqual(state["status"], "failed")
+            self.assertEqual(state["error"], "media_download_artifacts_incomplete")
+            saved_receipt = json.loads(registry.read_text(encoding="utf-8"))
+            self.assertEqual(saved_receipt["status"], "failed")
+
 if __name__ == "__main__":
     unittest.main()
