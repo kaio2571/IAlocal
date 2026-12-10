@@ -157,7 +157,13 @@ assert.throws(()=>extractRuntimeEventFrames(eventA+" lixo",true),/evento inváli
 
 assert.ok(appSource.includes("agentStreamingReady"));
 assert.ok(appSource.includes("versionParts[1]>=9"));
-assert.ok(appSource.includes('Aguardando o primeiro fragmento do "+selectedBackendLabel'));
+assert.ok(appSource.includes('modelActivityLabel="Planejando a solução"'));
+assert.ok(appSource.includes('modelActivityLabel="Montando os arquivos"'));
+assert.ok(appSource.includes('Conferindo os arquivos gerados'));
+assert.ok(agentSource.includes("ollama_model_is_loaded"));
+assert.ok(agentSource.includes("on_metrics=file_metrics"));
+assert.ok(agentSource.includes("first_activity_ms"));
+assert.ok(agentSource.includes("observed_output_tokens_per_second"));
 assert.ok(appSource.includes("window.clearInterval(progressTimer)"));
 assert.ok(appSource.includes('event.type==="delta"'));
 assert.ok(agentSource.includes('route in {"/v1/chat/stream", "/v1/chat/files/stream"}'));
