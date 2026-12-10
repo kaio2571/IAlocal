@@ -157,7 +157,15 @@ assert.throws(()=>extractRuntimeEventFrames(eventA+" lixo",true),/evento inváli
 
 assert.ok(appSource.includes("agentStreamingReady"));
 assert.ok(appSource.includes("versionParts[1]>=9"));
-assert.ok(appSource.includes('Aguardando o primeiro fragmento do "+selectedBackendLabel'));
+assert.ok(appSource.includes('modelActivityLabel="Planejando a solução"'));
+assert.ok(appSource.includes('modelActivityLabel="Montando os arquivos"'));
+assert.ok(appSource.includes('Conferindo os arquivos gerados'));
+assert.ok(agentSource.includes("ollama_model_is_loaded"));
+assert.ok(agentSource.includes("on_metrics=file_metrics"));
+assert.ok(agentSource.includes('emit({"type": "thinking"})'), "structured file generation must send a lightweight Think activity marker");
+assert.ok(!agentSource.includes('emit({"type": "thinking", "content": chunk})'), "structured generation must not stream internal Think text to the UI");
+assert.ok(agentSource.includes("first_activity_ms"));
+assert.ok(agentSource.includes("observed_output_tokens_per_second"));
 assert.ok(appSource.includes("window.clearInterval(progressTimer)"));
 assert.ok(appSource.includes('event.type==="delta"'));
 assert.ok(agentSource.includes('route in {"/v1/chat/stream", "/v1/chat/files/stream"}'));
@@ -269,9 +277,9 @@ assert.ok(agentSource.includes("timeout: float | None = None"));
 assert.ok(!agentSource.includes("timeout=600"));
 assert.ok(!appSource.includes("620000"));
 assert.ok(!appSource.includes("A geração excedeu o limite de dez minutos"));
-assert.ok(appSource.includes("O modelo está elaborando sua resposta…"));
+assert.ok(appSource.includes("O modelo está elaborando a resposta…"));
 assert.ok(appSource.includes("Ollama está gerando os arquivos solicitados…"));
-assert.ok(appSource.includes("caracteres recebidos do Ollama"));
+assert.ok(appSource.includes("Montando os arquivos…"), "structured generation must explain progress without exposing raw character counts");
 assert.ok(agentSource.includes("adaptive_token_manager.build_generation_options("))
 assert.ok(agentSource.includes("output_tokens=4096"))
 assert.ok(!agentSource.includes('"num_predict": -1'), "file generation must use a bounded output budget")

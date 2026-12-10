@@ -11,7 +11,7 @@ const indexer = fs.readFileSync(path.join(root, "agent", "attachment_intelligenc
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 
 assert.match(app, /event\.phase==="deep_inspection"/, "the composer must expose indexing progress");
-assert.match(app, /setCognitiveStatus\("Deep Inspection"/, "Deep Inspection must have a distinct cognitive status");
+assert.match(app, /setCognitiveStatus\("Lendo os anexos"/, "attachment extraction must have a distinct, user-friendly status");
 assert.match(app, /context\.mode==="deep_inspection"/, "the UI must distinguish Deep Inspection from Full Context");
 assert.match(app, /context\.retrieved_bytes/, "the UI must show retrieved bytes separately from source bytes");
 assert.match(app, /source\.coverage/, "the UI must disclose model coverage from the source metadata");

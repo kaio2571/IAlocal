@@ -34,3 +34,20 @@ O planejador é aplicado tanto a mensagens normais quanto a mensagens enriquecid
 **Limites:** a estimativa UTF-8 não é tokenização real e pode diferir por arquitetura, tokenizer, template de chat e conteúdo multimodal. A margem reduz risco, mas não é prova de que o backend alocará o contexto. O limite de saída é o orçamento solicitado, não uma promessa de que a resposta terá esse tamanho. O calibrador físico por modelo continua pendente.
 
 **Novos gates:** testes unitários do planejador, rejeição antes de abrir upstream em Ollama e llama.cpp, e confirmação de que o plano retornado identifica a reserva usada.
+
+
+## Chat Generation Pipeline & User Feedback — 2026-12-10
+
+A geração local agora registra separadamente os estágios que antes apareciam para o usuário como uma única espera:
+
+- **Preparação do modelo:** consulta local a `/api/ps` para saber se o modelo já está residente em memória; o Agent informa um estado de inicialização fria ou modelo pronto. Falha da consulta é tratada como estado desconhecido, não como erro.
+- **Planejamento / Think:** o primeiro evento do canal de pensamento gera um marcador de atividade com tempo até o início do trabalho interno. O conteúdo de pensamento não é confundido com a resposta final.
+- **Primeiro conteúdo visível:** o tempo é medido separadamente desde o início da requisição até o primeiro fragmento textual.
+- **Leitura do prompt e geração:** o Agent registra as durações e contagens fornecidas pelo Ollama para avaliação do prompt e geração, calculando velocidades observadas quando há dados válidos.
+- **Geração estruturada de arquivos:** os mesmos eventos de atividade e métricas são encaminhados pela rota de arquivos; o navegador mostra planejamento, montagem e conferência. Os arquivos só aparecem após a conclusão e validação do JSON estruturado.
+
+O chat comum escolhe a menor janela de contexto disponível entre 2K, 4K, 8K e 16K que comporte a estimativa do prompt, a reserva de saída e a margem operacional. Se nem a maior janela disponível comportar o pedido, a camada compartilhada rejeita antes do envio; mensagens não são cortadas. A geração estruturada mantém sua reserva de saída própria para evitar reduzir a integridade do código gerado.
+
+**Limites de desempenho:** estes dados melhoram o diagnóstico e o uso de memória/KV cache; não são uma promessa de maior tokens/s. A velocidade de decodificação continua dependendo do modelo, quantização, CPU/GPU, memória, cache e contenção de I/O. A calibração física e a comparação antes/depois no Zyphon permanecem necessárias para afirmar ganho real.
+
+**Experimento obrigatório:** comparar modelo residente vs. inicialização fria, Think ligado vs. desligado e prompts curtos vs. longos; registrar tempo de carregamento, tempo de avaliação do prompt, latência até o primeiro conteúdo e tokens/s de saída.
