@@ -6682,9 +6682,12 @@ function setupModelStore(){
       });
       const install=document.createElement("button");
       install.type="button";install.className="model-store-install";
-      install.textContent=installed.has(item.name)?"Já instalado":"Baixar modelo";
-      install.disabled=installed.has(item.name)||pulling||!pullSupported||!ollamaOnline;
-      install.title=installed.has(item.name)?"Modelo já instalado no Ollama.":runtimeMessage;
+      const pullState=ollamaStates.get(item.name),pullStatus=pullState?.status||"";
+      const pullActive=["running","cancelling"].includes(pullStatus);
+      const pullRetryable=["failed","interrupted","cancelled","uninstalled"].includes(pullStatus);
+      install.textContent=installed.has(item.name)?"Já instalado":pullActive?(pullStatus==="cancelling"?"Cancelando…":"Baixando…"):pullRetryable?"Retomar download":"Baixar modelo";
+      install.disabled=installed.has(item.name)||pullActive||pulling||!pullSupported||!ollamaOnline;
+      install.title=installed.has(item.name)?"Modelo já instalado no Ollama.":pullActive?"Existe um download em andamento para este modelo.":runtimeMessage;
       install.addEventListener("click",()=>pullModel(item.name));
       layout.actions.insertBefore(install,layout.details);
       list.appendChild(layout.card);
