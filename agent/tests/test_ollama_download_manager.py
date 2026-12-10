@@ -132,6 +132,18 @@ class OllamaDownloadLifecycleTests(unittest.TestCase):
         self.assertEqual(state["status"], "interrupted")
         self.assertEqual(state["error"], "agent_process_ended")
 
+    def test_worker_record_owned_by_current_agent_without_thread_becomes_interrupted(self):
+        manager = self.manager(lambda *_args, **_kwargs: {"status": "success"})
+        job_id = "e" * 32
+        manager._write({
+            "job_id": job_id, "model": "qwen3:4b",
+            "status": "running", "stage": "download",
+            "agent_pid": __import__("os").getpid(),
+            "started_at": "2026-12-01T00:00:00+00:00",
+            "updated_at": "2026-12-01T00:00:00+00:00",
+        })
+        self.assertEqual(manager.status(job_id)["status"], "interrupted")
+
     def test_offline_inventory_does_not_claim_installation_state(self):
         manager = self.manager(lambda *_args, **_kwargs: {"status": "success"}, online=False)
         self.assertFalse(manager.list()["online"])
