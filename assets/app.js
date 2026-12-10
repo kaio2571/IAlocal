@@ -6693,9 +6693,10 @@ function setupModelStore(){
       list.appendChild(layout.card);
     });
   }
-  function ollamaStatusLabel(state){
+  function ollamaStatusLabel(state,isInstalled){
+    if(state==="completed"&&isInstalled!==true)return "Download concluído · instalação não verificada";
     return ({
-      running:"Baixando",cancelling:"Cancelando",completed:"Download concluído",
+      running:"Baixando",cancelling:"Cancelando",completed:"Instalado no Ollama",
       failed:"Falha no download",cancelled:"Download cancelado",
       interrupted:"Download interrompido",uninstalled:"Modelo desinstalado"
     })[state]||state||"Estado desconhecido";
@@ -6731,7 +6732,7 @@ function setupModelStore(){
         const card=document.createElement("article");card.className="media-download-job";card.dataset.status=job.status||"running";
         const head=document.createElement("div");head.className="media-download-job-head";
         const name=document.createElement("strong");name.textContent=job.model||"Modelo Ollama";
-        const status=document.createElement("span");status.className="media-download-job-status";status.textContent=ollamaStatusLabel(job.status);
+        const status=document.createElement("span");status.className="media-download-job-status";status.textContent=ollamaStatusLabel(job.status,job.is_installed);
         head.append(name,status);
         const track=document.createElement("div");track.className="model-pull-track media-download-track";
         track.setAttribute("role","progressbar");track.setAttribute("aria-label","Progresso da camada atual");
@@ -6755,12 +6756,13 @@ function setupModelStore(){
         const row=document.createElement("div");row.className="media-download-history-row state-"+String(job.status||"unknown");
         const copy=document.createElement("div");copy.className="media-download-history-copy";
         const title=document.createElement("strong");title.textContent=job.model||"Modelo";
-        const status=document.createElement("span");status.textContent=ollamaStatusLabel(job.status);
+        const status=document.createElement("span");status.textContent=ollamaStatusLabel(job.status,job.is_installed);
         const detail=document.createElement("small");
         if(job.status==="cancelled")detail.textContent="Parcial preservado no armazenamento Ollama; a próxima tentativa retoma os blobs disponíveis.";
         else if(job.status==="interrupted")detail.textContent="O Agent foi reiniciado ou encerrou inesperadamente. Tente novamente para retomar.";
         else if(job.status==="uninstalled")detail.textContent="O inventário atual do Ollama confirmou que este modelo não está mais instalado.";
         else if(job.status==="failed")detail.textContent=ollamaPullErrorMessage(job.error||"ollama_pull_failed");
+        else if(job.status==="completed"&&job.is_installed!==true)detail.textContent="O download foi concluído anteriormente, mas o Ollama está offline ou ainda não confirmou a instalação.";
         else detail.textContent=job.updated_at?new Date(job.updated_at).toLocaleString("pt-BR"):"";
         copy.append(title,status,detail);row.append(copy);
         if(["failed","interrupted","cancelled","uninstalled"].includes(job.status)){
@@ -7734,10 +7736,12 @@ async function refreshDetailPullState(){
    if(total>0)updateDetailProgress((latest.stage_label||"Baixando")+" · "+formatBytes(done)+" / "+formatBytes(total),Math.min(100,done/total*100));
    else updateDetailProgress(latest.stage_label||"Aguardando dados de progresso",null);
   }else if(latest.status==="completed"){
-   detailPullJobId="";button.textContent="Download concluído";button.disabled=true;
-   info.textContent="O Ollama confirmou a instalação. O estado foi reconciliado com o inventário local.";
-   if(detailProgress)detailProgress.hidden=true;
-  }else if(["failed","interrupted","cancelled","uninstalled"].includes(latest.status)){
+    detailPullJobId="";button.textContent=latest.is_installed===true?"Instalado no Ollama":"Instalação não verificada";button.disabled=true;
+    info.textContent=latest.is_installed===true
+     ?"O Ollama confirmou a instalação. O estado foi reconciliado com o inventário local."
+     :"O download foi concluído anteriormente, mas não há confirmação atual do Ollama. Reconecte o runtime para verificar os pesos.";
+    if(detailProgress)detailProgress.hidden=true;
+   }else if(["failed","interrupted","cancelled","uninstalled"].includes(latest.status)){
    detailPullJobId="";button.disabled=false;button.textContent="Retomar download";
    info.textContent=latest.status==="uninstalled"?"Este modelo não está mais instalado no Ollama.":latest.status==="cancelled"?"Download cancelado. Os blobs preservados podem ser retomados.":latest.status==="interrupted"?"O Agent foi reiniciado. A próxima tentativa retoma os blobs disponíveis.":ollamaPullErrorMessage(latest.error||"ollama_pull_failed");
    if(detailProgress)detailProgress.hidden=true;
