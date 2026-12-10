@@ -794,8 +794,13 @@ def validate_ollama_model_name(value: Any) -> str:
     return model
 
 
-def ollama_pull_model(model: str, on_progress: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
-    """Pull one validated model from the local Ollama registry and forward progress."""
+def ollama_pull_model(
+    model: str,
+    on_progress: Callable[[dict[str, Any]], None],
+    *,
+    cancel_event: Any = None,
+) -> dict[str, Any]:
+    """Pull from Ollama, keeping cancellation responsive without blocking UI clients."""
     model = validate_ollama_model_name(model)
     request = urllib.request.Request(
         "http://127.0.0.1:11434/api/pull",
@@ -809,8 +814,21 @@ def ollama_pull_model(model: str, on_progress: Callable[[dict[str, Any]], None])
     last_status = "Iniciando instalação"
     try:
         with opener.open(request, timeout=60) as response:
+            # Poll cancellation between progress events without waiting for a long
+            # download socket timeout. Ollama resumes cancelled pulls on the next call.
+            try:
+                response.fp.raw._sock.settimeout(1.0)
+            except (AttributeError, OSError, ValueError):
+                pass
             while True:
-                line = response.readline(1_000_001)
+                if cancel_event is not None and cancel_event.is_set():
+                    raise RuntimeError("ollama_pull_cancelled")
+                try:
+                    line = response.readline(1_000_001)
+                except socket.timeout:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise RuntimeError("ollama_pull_cancelled")
+                    continue
                 if not line:
                     break
                 if len(line) > 1_000_000:
@@ -830,8 +848,6 @@ def ollama_pull_model(model: str, on_progress: Callable[[dict[str, Any]], None])
                     current_digest = event_digest
                     completed = total = 0
                 if not current_digest and last_status.lower() not in {"success"}:
-                    # Manifest, verification and manifest-writing steps are not
-                    # byte-transfer progress. Never carry a completed blob's 100%.
                     completed = total = 0
                 if isinstance(event.get("completed"), (int, float)) and not isinstance(event.get("completed"), bool):
                     completed = max(0, int(event["completed"]))
@@ -849,13 +865,34 @@ def ollama_pull_model(model: str, on_progress: Callable[[dict[str, Any]], None])
     except urllib.error.HTTPError:
         raise RuntimeError("ollama_pull_failed") from None
     except (OSError, urllib.error.URLError, TimeoutError):
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("ollama_pull_cancelled") from None
         raise ConnectionError("ollama_unavailable") from None
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("ollama_pull_cancelled")
     if not last_status.lower().startswith(("success", "pull complete")) and last_status.lower() not in {"success", "pull complete"}:
-        # Ollama streams a final success status; EOF without it is not a completed install.
+        # EOF without Ollama's terminal success status is not a completed install.
         raise RuntimeError("ollama_pull_incomplete")
     return {"model": model, "status": last_status, "completed": completed, "total": total}
 
 
+def _ollama_pull_manager(
+    ai_root: Path, models: list[dict[str, Any]], online: bool
+) -> ollama_download_manager.OllamaDownloadManager:
+    def register_installation(model: str) -> None:
+        weights_root = os.environ.get("OLLAMA_MODELS", "").strip()
+        model_organization.create_layout(ai_root)
+        model_organization.register_model(ai_root, model, weights_root)
+        model_organization.record_installation(ai_root, model, weights_root)
+
+    return ollama_download_manager.OllamaDownloadManager(
+        ai_root,
+        pull=ollama_pull_model,
+        validate_model=validate_ollama_model_name,
+        installed_models=[str(item.get("name") or "") for item in models],
+        ollama_online=online,
+        on_complete=register_installation,
+    )
 
 
 def ollama_chat_models() -> dict[str, Any]:
