@@ -77,6 +77,7 @@ for (const status of ["failed", "interrupted", "cancelled", "uninstalled"]) {
   const state = presentation("tts", "piper-cadu-medium", {status}, true, false);
   assert.equal(state.disabled, false, status + " TTS attempts must be retryable");
   assert.equal(state.action, "download", status + " TTS attempts must start a fresh pull");
+  assert.equal(state.label, status === "failed" ? "Tentar novamente" : "Retomar download");
 }
 const installedReloadStart = app.indexOf("async function loadInstalledModels(){");
 const installedReloadEnd = app.indexOf("\nasync function startDownload(", installedReloadStart);
