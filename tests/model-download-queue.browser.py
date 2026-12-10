@@ -87,7 +87,15 @@ def main() -> int:
         method = request.method.upper()
 
         if method == "OPTIONS":
-            json_result(route, {}, 204)
+            route.fulfill(
+                status=204,
+                headers={
+                    "Access-Control-Allow-Origin": "*",
+                    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                    "Access-Control-Allow-Headers": "Content-Type, X-IAlocal-Client",
+                    "Access-Control-Allow-Private-Network": "true",
+                },
+            )
             return
 
         if path == "/v1/hardware":
