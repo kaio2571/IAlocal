@@ -3510,6 +3510,27 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "catalog_job_not_found"})
             except Exception as exc:
                 self._json(500, {"error": "catalog_job_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/models/pulls":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                installed_models, online = _ollama_api()
+                manager = _ollama_pull_manager(ai_root, installed_models, online)
+                self._json(200, manager.list())
+            except Exception as exc:
+                self._json(500, {"error": "ollama_download_list_failed", "message": type(exc).__name__})
+        elif route.startswith("/v1/models/pulls/"):
+            job_id = route.rsplit("/", 1)[-1]
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                installed_models, online = _ollama_api()
+                manager = _ollama_pull_manager(ai_root, installed_models, online)
+                self._json(200, manager.status(job_id))
+            except ValueError:
+                self._json(400, {"error": "invalid_ollama_job_id"})
+            except FileNotFoundError:
+                self._json(404, {"error": "ollama_download_not_found"})
+            except Exception as exc:
+                self._json(500, {"error": "ollama_download_status_failed", "message": type(exc).__name__})
         elif route == "/v1/models/media/downloads":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -4250,6 +4271,25 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
 
 
+        if route == "/v1/models/pulls/cancel":
+            job_id = payload.get("job_id")
+            if not isinstance(job_id, str):
+                self._json(400, {"error": "invalid_ollama_job_id"})
+                return
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                installed_models, online = _ollama_api()
+                manager = _ollama_pull_manager(ai_root, installed_models, online)
+                state = manager.cancel(job_id)
+                self._json(202 if state.get("status") == "cancelling" else 200, state)
+            except ValueError:
+                self._json(400, {"error": "invalid_ollama_job_id"})
+            except FileNotFoundError:
+                self._json(404, {"error": "ollama_download_not_found"})
+            except Exception as exc:
+                self._json(500, {"error": "ollama_download_cancel_failed", "message": type(exc).__name__})
+            return
+
         if route == "/v1/models/pull":
             try:
                 model = validate_ollama_model_name(payload.get("model"))
@@ -4257,54 +4297,47 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(400, {"error": "invalid_model_name"})
                 return
 
-            with _OLLAMA_PULL_GUARD:
-                pull_lock = _OLLAMA_PULL_LOCKS.setdefault(model.casefold(), threading.Lock())
-            if not pull_lock.acquire(blocking=False):
-                self._json(409, {"error": "ollama_model_download_in_progress"})
-                return
             try:
                 installed_models, online = _ollama_api()
                 if not online:
                     self._json(503, {"error": "ollama_unavailable"})
                     return
-                if any(str(item.get("name") or "").casefold() == model.casefold() for item in installed_models):
-                    self._json(409, {"error": "ollama_model_already_installed"})
-                    return
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                manager = _ollama_pull_manager(ai_root, installed_models, online)
+                job = manager.start(model)
+            except RuntimeError as exc:
+                code = str(exc)
+                allowed = {
+                    "ollama_model_already_installed", "ollama_download_lock_unavailable",
+                    "ollama_download_storage_unsafe", "ollama_pull_start_failed",
+                    "ollama_download_state_corrupt",
+                }
+                self._json(409, {"error": code if code in allowed else "ollama_pull_failed"})
+                return
+            except ConnectionError:
+                self._json(503, {"error": "ollama_unavailable"})
+                return
+            except ValueError:
+                self._json(400, {"error": "invalid_model_name"})
+                return
+            except Exception:
+                self._json(500, {"error": "ollama_pull_start_failed"})
+                return
 
-                self.send_response(200)
-                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self._cors_headers()
-                self.end_headers()
-
-                def emit_pull(event: dict[str, Any]) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self._cors_headers()
+            self.end_headers()
+            try:
+                for event in manager.stream(str(job["job_id"])):
                     line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
                     self.wfile.write(line)
                     self.wfile.flush()
-
-                try:
-                    emit_pull({"type": "status", "status": "Conectando ao Ollama local"})
-                    result = ollama_pull_model(model, lambda progress: emit_pull({"type": "progress", **progress}))
-                    try:
-                        ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                        weights_root = os.environ.get("OLLAMA_MODELS", "").strip()
-                        model_organization.create_layout(ai_root)
-                        model_organization.register_model(ai_root, model, weights_root)
-                        model_organization.record_installation(ai_root, model, weights_root)
-                    except (OSError, ValueError) as exc:
-                        print(f"IAlocal: model installed but provenance registration failed: {type(exc).__name__}", flush=True)
-                    emit_pull({"type": "complete", "result": result})
-                except ConnectionError:
-                    try: emit_pull({"type": "error", "error": "ollama_unavailable"})
-                    except (BrokenPipeError, ConnectionResetError): pass
-                except RuntimeError as exc:
-                    try: emit_pull({"type": "error", "error": str(exc) if str(exc) in {"ollama_pull_incomplete", "ollama_pull_invalid_stream", "ollama_pull_response_too_large"} else "ollama_pull_failed"})
-                    except (BrokenPipeError, ConnectionResetError): pass
-                except (BrokenPipeError, ConnectionResetError):
-                    return
-            finally:
-                pull_lock.release()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                # Browser disconnects detach the subscriber, not the durable download.
+                return
             return
 
         if route == "/v1/settings/gpu":
