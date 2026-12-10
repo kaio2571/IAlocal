@@ -1102,7 +1102,7 @@ let llamaRuntimeStatusRequestSerial=0;
 let llamaRuntimeBackgroundPollTimer=null;
 function syncLlamaRuntimeBackgroundPolling(status){
   const shouldPoll=!window.ialocalLlamaRuntimeBusy&&Boolean(
-    status?.build_active||(status?.service_active&&!status?.available)
+    status?.build_active||(status?.service_active&&!status?.available)||(status?.resident_mode&&!status?.resident_ready)
   );
   if(shouldPoll&&!llamaRuntimeBackgroundPollTimer){
     llamaRuntimeBackgroundPollTimer=window.setInterval(()=>{
@@ -1140,14 +1140,21 @@ async function llamaRuntimeWaitForModel(relativePath,onUpdate){
   let status=await llamaRuntimeFetch();
   while(Date.now()<deadline){
     if(status.server_healthy&&!status.managed)throw new Error("llama_external_server_not_managed");
+    if(status.last_model&&status.last_model!==relativePath)throw new Error("llama_runtime_other_model_active");
     if(status.available){
-      if(status.last_model!==relativePath)throw new Error("llama_runtime_other_model_active");
-      return status;
+      if(status.resident_mode){
+        if(status.last_smoke_test?.status==="failed")throw new Error(status.last_smoke_test.error||"llama_smoke_test_not_passed");
+        if(status.last_warmup?.status==="failed")throw new Error(status.last_warmup.error||"llama_warmup_failed");
+        if(status.last_smoke_test?.status==="passed"&&status.last_warmup?.status==="passed")return status;
+      }else if(status.last_smoke_test?.status==="passed"){
+        return status;
+      }else if(status.last_smoke_test?.status==="failed"){
+        throw new Error(status.last_smoke_test.error||"llama_smoke_test_not_passed");
+      }
     }
     if(status.service_active){
-      if(status.last_model&&status.last_model!==relativePath)throw new Error("llama_runtime_other_model_active");
       onUpdate?.(status);
-      await llamaRuntimeWait(3000);
+      await llamaRuntimeWait(2500);
       status=await llamaRuntimeFetch();
       continue;
     }
@@ -1157,12 +1164,27 @@ async function llamaRuntimeWaitForModel(relativePath,onUpdate){
   throw new Error("llama_runtime_start_poll_timeout");
 }
 async function llamaRuntimeRunSmokeAndConfirm(selected,residentMode){
-  const smoke=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
-  if(smoke.status!=="passed")throw new Error("llama_smoke_test_not_passed");
-  if(residentMode&&smoke.last_warmup?.status!=="passed"){
-    throw new Error(smoke.last_warmup?.error||"llama_warmup_failed");
+  let status=await llamaRuntimeFetch();
+  const smokePassed=status.last_smoke_test?.status==="passed";
+  const warmupPassed=status.last_warmup?.status==="passed";
+  if(!smokePassed||(residentMode&&!warmupPassed)){
+    if(smokePassed&&residentMode&&status.last_warmup?.status==="failed"){
+      const warmed=await llamaRuntimeFetch("/warmup",{method:"POST",body:{}});
+      if(warmed.status!=="passed")throw new Error(warmed.error||"llama_warmup_failed");
+    }else{
+      const smoke=await llamaRuntimeFetch("/smoke-test",{method:"POST",body:{}});
+      if(smoke.status!=="passed")throw new Error(smoke.error||"llama_smoke_test_not_passed");
+      if(residentMode&&smoke.last_warmup?.status!=="passed"){
+        throw new Error(smoke.last_warmup?.error||"llama_warmup_failed");
+      }
+    }
+    status=await llamaRuntimeFetch();
   }
-  const status=await llamaRuntimeFetch();
+  if(residentMode&&!status.resident_enabled){
+    const enabled=await llamaRuntimeFetch("/residency/enable",{method:"POST",body:{}});
+    if(!enabled.resident_enabled)throw new Error(enabled.error||"llama_residency_enable_failed");
+    status=await llamaRuntimeFetch();
+  }
   if(!status.available||status.last_smoke_test?.status!=="passed"||status.last_model!==selected.relativePath){
     throw new Error("llama_runtime_validation_not_persisted");
   }
@@ -1195,12 +1217,11 @@ async function runLlamaRuntimeWorkflow(){
         status=await llamaRuntimeWaitForModel(selected.relativePath,()=>llamaRuntimeState("Recarregando modelo para residência"));
         status=await llamaRuntimeRunSmokeAndConfirm(selected,true);
       }else if(residentMode&&(!status.resident_enabled||status.last_warmup?.status!=="passed")){
-        llamaRuntimeState("Pré-aquecendo modelo e validando residência");
-        const warmed=await llamaRuntimeFetch("/warmup",{method:"POST",body:{}});
-        if(warmed.status!=="passed"||!warmed.resident_enabled){
-          throw new Error(warmed.error||warmed.resident_enable_error||"llama_warmup_failed");
+        if(status.last_warmup?.status==="pending"||status.last_smoke_test?.status==="not_run"){
+          llamaRuntimeState("Runtime residente · aguardando validação de inicialização");
+          status=await llamaRuntimeWaitForModel(selected.relativePath,()=>llamaRuntimeState("Executando smoke test e warm-up da sessão"));
         }
-        status=await llamaRuntimeFetch();
+        status=await llamaRuntimeRunSmokeAndConfirm(selected,true);
       }
       llamaRuntimeState(residentMode
         ?"Modelo aquecido · residência da sessão ativa"
