@@ -236,7 +236,13 @@ class OllamaDownloadManager:
         return state
 
     def status(self, job_id: str) -> dict[str, Any]:
-        return self._reconcile(self._read(job_id))
+        # Serialize the snapshot and reconciliation with worker terminal writes.
+        # Without this lock, a stale "cancelling" read could race with a worker
+        # writing "cancelled", then overwrite that newer terminal state as
+        # "interrupted" after observing the worker thread has exited.
+        with _LOCK:
+            with self._lock():
+                return self._reconcile(self._read(job_id))
 
     def start(self, model_value: Any) -> dict[str, Any]:
         model = self.validate_model(model_value)
