@@ -708,7 +708,7 @@ class OllamaChatTests(unittest.TestCase):
 
         class FakeResponse:
             def __init__(self):
-                self.lines = iter(json.dumps(event).encode("utf-8") + b"\\n" for event in events)
+                self.lines = iter(json.dumps(event).encode("utf-8") + b"\n" for event in events)
             def __enter__(self): return self
             def __exit__(self, *args): return False
             def readline(self): return next(self.lines, b"")
