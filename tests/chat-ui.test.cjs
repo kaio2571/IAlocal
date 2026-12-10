@@ -63,6 +63,9 @@ assert.match(app, /const preferredBackend=preference==="ollama"\?"ollama":"llama
 assert.match(app, /selectedBackendLabel=chatBackendLabel\(selected\)/, "first-fragment progress must name the selected executor");
 assert.match(app, /Preparando sua resposta · "\+clock/, "the waiting message must stay user-friendly instead of exposing backend internals");
 assert.match(app, /modelActivityLabel="O modelo está elaborando a resposta"/, "Think activity must not look like an idle model");
+assert.match(app, /modelActivityLabel=message/, "status events must keep the visible activity label in sync");
+assert.match(app, /Lendo os anexos/, "attachment preparation must use plain-language feedback");
+assert.match(app, /Aguardando o modelo ficar disponível/, "queued requests must explain why they are waiting");
 assert.match(app, /modelActivityLabel="Planejando a solução"/, "structured generation must show planning activity");
 assert.match(app, /modelActivityLabel="Montando os arquivos"/, "structured generation must show file assembly activity");
 assert.match(app, /Conferindo os arquivos gerados/, "structured generation must explain the validation stage");
