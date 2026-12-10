@@ -165,6 +165,17 @@ A Central de Downloads da Loja e a ficha individual do modelo:
 - consultam periodicamente o estado do Agent e atualizam os cartões do catálogo;
 - usam cache-busting próprio para evitar que HTML antigo continue entregando a lógica anterior.
 
+
+
+### Limites de recuperação Ollama
+
+- Tentativas Ollama canceladas antes da instalação do ledger não possuem job_id histórico recuperável pelo IAlocal. Após atualizar o Agent, uma nova tentativa do mesmo modelo passa a gerar registro persistente e consulta novamente /api/pull; os blobs parciais existentes são reaproveitados conforme o comportamento do Ollama.
+- A documentação upstream afirma que pulls cancelados podem ser retomados e que chamadas simultâneas compartilham o progresso: https://github.com/ollama/ollama/blob/main/docs/api.md#pull-a-model.
+- Isso não garante a preservação de partes após reinício do próprio servidor Ollama. Há um relato upstream recente de partes parciais removidas pela limpeza de inicialização após reinício do servidor (issue #19337, aberta em 27/10/2026): https://github.com/ollama/ollama/issues/19337.
+- O Agent não ativa OLLAMA_NOPRUNE automaticamente: essa variável muda a política de limpeza de blobs não utilizados. A escolha deve ser validada no Zyphon, considerando espaço livre e comportamento de manutenção do volume. Até essa validação, uma retomada após reinício do Ollama pode exigir novo download de partes já recebidas.
+- O ledger do Agent preserva o histórico e distingue interrupted de cancelled; ele não promete controlar o ciclo de vida interno dos arquivos temporários mantidos pelo processo Ollama.
+
+
 ### Validação e limites
 
 Novos testes cobrem:
