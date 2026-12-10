@@ -1441,6 +1441,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         )
         self.manager._resident_unit_is_enabled = lambda: False
         self.manager._enable_resident_unit = lambda: (True, "")
+        self.manager._server_health = lambda: True
         result = self.manager.enable_residency()
         self.assertTrue(result["resident_enabled"])
         self.assertTrue(result["resident_ready"])
