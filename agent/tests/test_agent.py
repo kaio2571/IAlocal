@@ -2593,7 +2593,10 @@ class ThinkAndGpuPowerTests(unittest.TestCase):
         self.assertEqual(result["thinking"], "analisando a solicitação")
         self.assertEqual(result["content"], "resposta final")
         thinking_chunks = [chunk for chunk, metadata in chunks if metadata and metadata.get("channel") == "thinking"]
-        content_chunks = [chunk for chunk, metadata in chunks if metadata is None]
+        content_chunks = [
+            chunk for chunk, metadata in chunks
+            if chunk and not (metadata and metadata.get("channel") == "thinking")
+        ]
         self.assertEqual("".join(thinking_chunks), "analisando a solicitação")
         self.assertEqual("".join(content_chunks), "resposta final")
 
