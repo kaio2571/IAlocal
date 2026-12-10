@@ -1490,8 +1490,6 @@ class LlamaCppRuntimeManager:
         context_size: int = 4096, gpu_layers: int = 0,
         moe_cache_mib: int = 0, moe_cache_cpu_share: float = 0.0,
     ) -> dict[str, Any]:
-        if not isinstance(resident_mode, bool):
-            raise ValueError("llama_invalid_resident_mode")
         if isinstance(context_size, bool) or not isinstance(context_size, int) or not 512 <= context_size <= 8192:
             raise ValueError("llama_invalid_context_size")
         if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or not 0 <= gpu_layers <= 256:
@@ -1780,6 +1778,8 @@ class LlamaCppRuntimeManager:
         moe_cache_cpu_share: float = 0.0,
         resident_mode: bool = False,
     ) -> dict[str, Any]:
+        if not isinstance(resident_mode, bool):
+            raise ValueError("llama_invalid_resident_mode")
         if isinstance(context_size, bool) or not isinstance(context_size, int) or not 512 <= context_size <= 8192:
             raise ValueError("llama_invalid_context_size")
         if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or not 0 <= gpu_layers <= 256:
@@ -1827,8 +1827,6 @@ class LlamaCppRuntimeManager:
                 and float(current.get("moe_cache_cpu_share") or 0.0) == moe_cache_cpu_share
                 and current.get("inventory_fingerprint") == requested_fingerprint
                 and current.get("model_shards") == (inspection.get("shards") or [])
-                and bool(current.get("resident_mode")) == resident_mode
-                and (not resident_mode or self._resident_unit_is_enabled())
                 and bool(current.get("resident_mode")) == resident_mode
                 and (not resident_mode or self._resident_unit_is_enabled())
             )
