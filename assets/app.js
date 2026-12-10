@@ -7152,7 +7152,7 @@ function getMediaCatalogInstallPresentation(category,modelId,state,inventoryLoad
   if(state.can_prepare===false)return {label:"Baixado · runtime pendente",disabled:true,action:"none"};
   return {label:"Preparar modelo",disabled:false,action:"prepare"};
  }
- if(["failed","interrupted","cancelled"].includes(status))return {label:"Tentar novamente",disabled:false,action:"download"};
+ if(["failed","interrupted","cancelled","uninstalled"].includes(status))return {label:"Retomar download",disabled:false,action:"download"};
  return {label:"Baixar modelo",disabled:false,action:"download"};
 }
 
@@ -7481,13 +7481,23 @@ async function loadInstalledModels(){
  try{
   const response=await fetch(installedUrl,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
   if(!response.ok)throw new Error("Agent indisponível");
-  const data=await response.json(),items=Array.isArray(data.items)?data.items:[],jobs=Array.isArray(data.jobs)?data.jobs:[];
-  const next=new Map();
-  for(const item of items){if(item&&item.model_id)next.set(item.model_id,item);}
-  for(const job of jobs){
+  const data=await response.json();
+  const items=Array.isArray(data.items)?data.items:[];
+  const jobs=Array.isArray(data.jobs)?data.jobs:[];
+  const attention=Array.isArray(data.attention)?data.attention:[];
+  const history=Array.isArray(data.history)?data.history:[];
+  const installedById=new Map();
+  for(const item of items){if(item&&item.model_id)installedById.set(item.model_id,item);}
+  const latestById=new Map();
+  // Server history is newest-first. Reverse it so later writes select the newest
+  // terminal attempt; attention and active jobs always take precedence.
+  for(const job of [...history.slice().reverse(),...attention,...jobs]){
    if(!job||job.category!=="tts"||!job.model_id)continue;
-   const current=next.get(job.model_id);
-   if(!current||["running","preparing"].includes(job.status))next.set(job.model_id,job);
+   latestById.set(job.model_id,job);
+  }
+  const next=new Map(installedById);
+  for(const [modelId,job] of latestById){
+   if(!next.has(modelId)||["running","preparing"].includes(job.status))next.set(modelId,job);
   }
   installedMediaModels.clear();
   for(const key of Array.from(latestJobStates.keys()))if(key.startsWith("tts::"))latestJobStates.delete(key);
@@ -7498,10 +7508,14 @@ async function loadInstalledModels(){
   installedInventoryLoaded=true;installedInventoryError=false;
   installedRoot.replaceChildren();
   if(!items.length){
+   const pending=Array.from(next.values()).some(item=>["running","preparing"].includes(item.status));
+   const retryable=Array.from(next.values()).some(item=>["failed","interrupted","cancelled","uninstalled"].includes(item.status));
    const empty=document.createElement("p");empty.className="media-installed-empty";
-   empty.textContent=jobs.some(job=>job.category==="tts"&&["running","preparing"].includes(job.status))
+   empty.textContent=pending
     ?"Nenhum modelo TTS concluído ainda. A instalação está em andamento abaixo."
-    :"Nenhum modelo TTS especializado foi instalado ainda.";
+    :retryable
+     ?"Nenhum modelo TTS instalado. Há tentativas anteriores disponíveis para retomada no histórico."
+     :"Nenhum modelo TTS especializado foi instalado ainda.";
    installedRoot.appendChild(empty);
   }else{
    for(const item of items){
@@ -7521,8 +7535,27 @@ async function loadInstalledModels(){
     card.append(copy,actions);installedRoot.appendChild(card);
    }
   }
+  // Retryable attempts are visible in the same installed-model area; the
+  // persistent global history remains available in the download dock below.
+  for(const item of next.values()){
+   if(["failed","interrupted","cancelled","uninstalled"].includes(item.status)&&!items.some(installed=>installed.model_id===item.model_id)){
+    const card=document.createElement("article");card.className="media-installed-item";
+    const copy=document.createElement("div");copy.className="media-installed-copy";
+    const title=document.createElement("strong");title.textContent=item.name||item.model_id;
+    const status=document.createElement("span");status.className="media-installed-state";status.textContent=({failed:"Falha no download",interrupted:"Download interrompido",cancelled:"Download cancelado",uninstalled:"Modelo removido"})[item.status];
+    const detail=document.createElement("p");detail.className="media-installed-detail";
+    detail.textContent=item.status==="uninstalled"?"Os arquivos do modelo não estão mais presentes. Uma nova instalação pode ser iniciada.":item.error||"A tentativa anterior pode ser retomada.";
+    copy.append(title,status,detail);
+    const actions=document.createElement("div");actions.className="media-installed-actions";
+    const retry=createSmallStatusButton("Retomar download",()=>{
+     const catalogItem=MEDIA_MODEL_CATALOG.tts.find(candidate=>candidate.downloadId===item.model_id);
+     if(catalogItem)startDownload(catalogItem,"tts",retry);
+    });
+    actions.append(retry);card.append(copy,actions);installedRoot.appendChild(card);
+   }
+  }
   render();
-  return jobs;
+  return [...jobs,...attention,...history];
  }catch{
   installedInventoryLoaded=true;installedInventoryError=true;installedMediaModels.clear();
   for(const key of Array.from(latestJobStates.keys()))if(key.startsWith("tts::"))latestJobStates.delete(key);
@@ -7532,6 +7565,7 @@ async function loadInstalledModels(){
   return [];
  }
 }
+
 async function startDownload(item,category,button){
  if(!item.downloadId||button.disabled)return;
  if(downloadsAccordion)downloadsAccordion.open=true;
