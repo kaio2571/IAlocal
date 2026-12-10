@@ -4997,6 +4997,7 @@ function setupChat(){
           model:selected.name,
           eval_count:result.eval_count||0,
           prompt_eval_count:result.prompt_eval_count||0,
+          context_plan:result.context_plan||null,
           performance:result.metrics||null,
           load_duration_ms:Number.isFinite(result.metrics?.load_duration_ms)?result.metrics.load_duration_ms:null,
           prompt_eval_duration_ms:Number.isFinite(result.metrics?.prompt_eval_duration_ms)?result.metrics.prompt_eval_duration_ms:null,
@@ -5004,7 +5005,7 @@ function setupChat(){
           observed_output_tokens_per_second:Number.isFinite(result.metrics?.observed_output_tokens_per_second)?result.metrics.observed_output_tokens_per_second:null,
           thinking:result.thinking||"",
           validation:result.validation||null,
-          activity:[...cognitiveEvents,{label:"Geração concluída",detail:(result.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)
+          activity:[...cognitiveEvents,{label:"Arquivos conferidos",detail:files.length+" arquivo(s) pronto(s) para uso.",kind:"done"}].slice(-12)
         };
         state.messages.push(assistant);
         if(artifactEditRequested&&selectedRuntimeArtifact){
@@ -5071,9 +5072,9 @@ function setupChat(){
             setNotice("A voz simultânea não pôde ser iniciada. A resposta será gerada normalmente.");
           }
         }
-        setThinking(true,"O modelo está elaborando sua resposta…");
-        setCognitiveStatus("Enviando ao "+selectedBackendLabel,"Solicitação encaminhada ao executor "+selectedBackendLabel+".","active");
-        setNotice("Solicitação enviada ao executor local "+(selected.backend==="llama.cpp"?"llama.cpp":"Ollama")+"…");
+        setThinking(true,"Preparando sua resposta…");
+        setCognitiveStatus("Preparando sua resposta","Seu pedido foi enviado ao modelo local.","active");
+        setNotice("Pedido enviado. Estou preparando sua resposta…");
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
         const attachmentReferences=normalizeChatAttachmentReferences(activeConversation.attachments);
         const requestPayload={model:selected.name,messages:conversation,think:thinkEnabled};
@@ -5137,8 +5138,8 @@ function setupChat(){
             return;
           }
           if(event.type==="status"){
-            const eventBackend=event.backend==="llama.cpp"?"llama.cpp":selectedBackendLabel;
-            const message=event.message||eventBackend+" está iniciando a geração…";
+            const message=event.message||"Preparando sua resposta…";
+            modelActivityLabel=message;
             if(event.phase==="deep_inspection"){
               setThinking(true,message);
               setCognitiveStatus("Deep Inspection",message,"active");
@@ -5146,7 +5147,7 @@ function setupChat(){
               setNotice(message);
             }else{
               setThinking(true,message);
-              setCognitiveStatus("Processamento "+eventBackend,message,"active");
+              setCognitiveStatus("Preparando sua resposta",message,"active");
             }
             return;
           }
@@ -5238,6 +5239,12 @@ function setupChat(){
         state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,
           eval_count:result.eval_count||streamedMetrics.eval_count||0,
           prompt_eval_count:streamedMetrics.prompt_eval_count||0,
+          context_plan:result.context_plan||null,
+          performance:{...streamedMetrics},
+          load_duration_ms:Number.isFinite(streamedMetrics.load_duration_ms)?streamedMetrics.load_duration_ms:null,
+          prompt_eval_duration_ms:Number.isFinite(streamedMetrics.prompt_eval_duration_ms)?streamedMetrics.prompt_eval_duration_ms:null,
+          generation_duration_ms:Number.isFinite(streamedMetrics.generation_duration_ms)?streamedMetrics.generation_duration_ms:null,
+          observed_output_tokens_per_second:Number.isFinite(streamedMetrics.observed_output_tokens_per_second)?streamedMetrics.observed_output_tokens_per_second:null,
           queue_wait_ms:Number.isFinite(streamedMetrics.queue_wait_ms)?streamedMetrics.queue_wait_ms:null,
           first_fragment_ms:Number.isFinite(streamedMetrics.first_fragment_ms)?streamedMetrics.first_fragment_ms:null,
           generation_duration_ms:Number.isFinite(streamedMetrics.generation_duration_ms)?streamedMetrics.generation_duration_ms:null,
