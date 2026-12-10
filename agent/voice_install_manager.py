@@ -772,6 +772,18 @@ class VoiceInstallManager:
                 target = self.root / "Models" / "Downloads" / "TTS" / model_id
                 if not target.is_dir() or target.is_symlink():
                     continue
+                try:
+                    import media_model_manager
+                    plan = receipt.get("download_plan") or []
+                    if plan:
+                        if not media_model_manager._download_plan_complete(target, plan):
+                            continue
+                    else:
+                        _, verified_files = media_model_manager._directory_bytes(target)
+                        if verified_files <= 0:
+                            continue
+                except (OSError, RuntimeError, ValueError):
+                    continue
                 status = receipt.get("status") or ("ready" if receipt.get("activated") else "downloaded_unprepared")
                 latest: dict[str, Any] = {}
                 for job_path in self.root.joinpath("Catalog", "media-downloads").glob("*.json"):
