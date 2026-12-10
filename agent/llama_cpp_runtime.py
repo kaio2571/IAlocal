@@ -422,6 +422,66 @@ class LlamaCppRuntimeManager:
             return "unavailable"
         return (result.stdout or "").strip() if result.returncode == 0 else "inactive"
 
+    def _resident_unit_is_enabled(self) -> bool:
+        if not self._unit_owned(self.unit_path, UNIT_MARKER):
+            return False
+        try:
+            result = self._systemctl("is-enabled", UNIT_NAME, timeout=5.0)
+        except RuntimeError:
+            return False
+        return result.returncode == 0 and (result.stdout or "").strip() == "enabled"
+
+    def _disable_resident_unit(self) -> None:
+        if not self._unit_owned(self.unit_path, UNIT_MARKER) or not self._resident_unit_is_enabled():
+            return
+        result = self._systemctl("disable", UNIT_NAME, timeout=10.0)
+        if result.returncode != 0:
+            detail = " ".join(part for part in (result.stderr, result.stdout) if part).strip()
+            raise RuntimeError("llama_residency_disable_failed:" + detail[:120])
+
+    def _enable_resident_unit(self) -> tuple[bool, str]:
+        if not self._unit_owned(self.unit_path, UNIT_MARKER):
+            return False, "llama_service_unit_not_managed"
+        if self._systemd_state(UNIT_NAME) not in {"active", "activating"} or not self._server_health():
+            return False, "llama_runtime_not_healthy_for_residency"
+        try:
+            content = self.unit_path.read_text(encoding="utf-8")
+        except OSError:
+            return False, "llama_resident_unit_unreadable"
+        if "[Install]" not in content or "WantedBy=default.target" not in content:
+            return False, "llama_resident_unit_missing_install_target"
+        enabled = self._systemctl("enable", UNIT_NAME, timeout=10.0)
+        if enabled.returncode != 0:
+            detail = " ".join(part for part in (enabled.stderr, enabled.stdout) if part).strip()
+            return False, "llama_residency_enable_failed:" + detail[:120]
+        if not self._resident_unit_is_enabled():
+            return False, "llama_residency_enable_not_persisted"
+        return True, ""
+
+    def enable_residency(self) -> dict[str, Any]:
+        """Enable user-session startup only after smoke test and warm-up passed."""
+        state = self._read_state()
+        smoke = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
+        warmup = state.get("last_warmup") if isinstance(state.get("last_warmup"), dict) else {}
+        if state.get("resident_mode") is not True:
+            return {"resident_enabled": False, "error": "llama_resident_mode_not_requested"}
+        if smoke.get("status") != "passed" or warmup.get("status") != "passed":
+            return {"resident_enabled": False, "error": "llama_residency_quality_gates_not_passed"}
+        if self._resident_unit_is_enabled():
+            enabled, error = True, ""
+        else:
+            enabled, error = self._enable_resident_unit()
+        state["resident_enabled"] = enabled
+        state["autostart"] = enabled
+        state["resident_enable_error"] = error
+        state["resident_enabled_at"] = int(time.time()) if enabled else 0
+        _atomic_json(self.state_path, state)
+        return {
+            "resident_enabled": enabled,
+            "resident_ready": bool(enabled and self._server_health()),
+            "error": error,
+        }
+
     def _http_json(self, method: str, path: str, payload: dict[str, Any] | None = None, timeout: float = 4.0) -> dict[str, Any] | None:
         data = json.dumps(payload or {}).encode("utf-8") if method == "POST" else None
         request = urllib.request.Request(
@@ -499,6 +559,13 @@ class LlamaCppRuntimeManager:
         elif not binaries_ready:
             reason = build_error or "llama_not_built"
         last_smoke_test = state.get("last_smoke_test") if isinstance(state.get("last_smoke_test"), dict) else {}
+        last_warmup = state.get("last_warmup") if isinstance(state.get("last_warmup"), dict) else {}
+        resident_enabled = bool(systemd and unit_owned and self._resident_unit_is_enabled())
+        inference_validated = bool(last_smoke_test.get("status") == "passed")
+        resident_ready = bool(
+            managed_available and inference_validated
+            and (not state.get("resident_mode") or (last_warmup.get("status") == "passed" and resident_enabled))
+        )
         build_log_tail = ""
         try:
             if self.log_path.is_file() and not self.log_path.is_symlink():
@@ -544,9 +611,14 @@ class LlamaCppRuntimeManager:
             "upstream_commit": UPSTREAM_COMMIT,
             "server_url": self.base_url,
             "available": managed_available,
+            "inference_validated": inference_validated,
+            "resident_ready": resident_ready,
             "server_healthy": server_healthy,
             "managed": unit_owned,
             "service_active": service_active,
+            "resident_mode": bool(state.get("resident_mode")),
+            "resident_enabled": resident_enabled,
+            "last_warmup": last_warmup,
             "build_active": build_active,
             "build_status": recorded_build_status,
             "build_error": build_error,
@@ -580,6 +652,7 @@ class LlamaCppRuntimeManager:
             "last_moe_cache_mib": state.get("moe_cache_mib", 0),
             "last_moe_cache_cpu_share": state.get("moe_cache_cpu_share", 0.0),
             "last_smoke_test": last_smoke_test,
+            "resident_enable_error": str(state.get("resident_enable_error") or ""),
             "capacity_preflight": state.get("capacity_preflight", {}),
             "execution_profile": state.get("execution_profile", ""),
             "version": state.get("version", ""),
@@ -1603,6 +1676,7 @@ class LlamaCppRuntimeManager:
         self, model_path: Path, model_roots: list[Path], context_size: int,
         gpu_layers: int, memory_max_bytes: int, *,
         execution_plan: dict[str, Any] | None = None,
+        resident_mode: bool = False,
     ) -> None:
         if self._unit_conflict(self.unit_path, UNIT_MARKER):
             raise RuntimeError("llama_service_unit_conflict")
@@ -1665,17 +1739,31 @@ class LlamaCppRuntimeManager:
             UNIT_MARKER,
             "[Unit]",
             "Description=Local llama.cpp inference server (IAlocal)",
-            "After=default.target",
+            *(
+                ["StartLimitIntervalSec=300", "StartLimitBurst=3"]
+                if resident_mode else []
+            ),
             "RequiresMountsFor=" + _systemd_quote(_systemd_path(str(model_root))),
             "",
             "[Service]",
             "Type=simple",
             "WorkingDirectory=" + _systemd_path(str(self.build_dir)),
             "ExecStart=" + " ".join(_systemd_quote(value) for value in arguments),
+            *(
+                [
+                    "ExecStartPre=" + " ".join(_systemd_quote(value) for value in (
+                        sys.executable, str(Path(__file__).resolve()), "--resident-pre-start"
+                    )),
+                    "ExecStartPost=" + " ".join(_systemd_quote(value) for value in (
+                        sys.executable, str(Path(__file__).resolve()), "--resident-post-start"
+                    )),
+                ]
+                if resident_mode else []
+            ),
             "Environment=HOME=" + _systemd_quote(str(self.home)),
             "Environment=IALOCAL_AI_ROOT=" + _systemd_quote(str(self.ai_root)),
-            "Restart=no",
-            "RestartSec=0",
+            "Restart=on-failure" if resident_mode else "Restart=no",
+            "RestartSec=5" if resident_mode else "RestartSec=0",
             "TimeoutStartSec=infinity",
             "TimeoutStopSec=35",
             "KillSignal=SIGINT",
@@ -1714,7 +1802,10 @@ class LlamaCppRuntimeManager:
             "ReadWritePaths=" + " ".join(_systemd_quote(str(path)) for path in (
                 self.state_path.parent, self.log_path.parent
             )),
-            "",
+            *(
+                ["[Install]", "WantedBy=default.target", ""]
+                if resident_mode else [""]
+            ),
         ])
         self._write_unit_file(self.unit_path, content, UNIT_MARKER)
 
@@ -1727,7 +1818,10 @@ class LlamaCppRuntimeManager:
         gpu_layers: int = 0,
         moe_cache_mib: int = 0,
         moe_cache_cpu_share: float = 0.0,
+        resident_mode: bool = False,
     ) -> dict[str, Any]:
+        if not isinstance(resident_mode, bool):
+            raise ValueError("llama_invalid_resident_mode")
         if isinstance(context_size, bool) or not isinstance(context_size, int) or not 512 <= context_size <= 8192:
             raise ValueError("llama_invalid_context_size")
         if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or not 0 <= gpu_layers <= 256:
@@ -1775,6 +1869,8 @@ class LlamaCppRuntimeManager:
                 and float(current.get("moe_cache_cpu_share") or 0.0) == moe_cache_cpu_share
                 and current.get("inventory_fingerprint") == requested_fingerprint
                 and current.get("model_shards") == (inspection.get("shards") or [])
+                and bool(current.get("resident_mode")) == resident_mode
+                and (not resident_mode or self._resident_unit_is_enabled())
             )
             if same_model:
                 return self.status()
@@ -1798,6 +1894,7 @@ class LlamaCppRuntimeManager:
             if state.get("build_patch_version") != QWEN3NEXT_PATCH_VERSION:
                 raise RuntimeError("llama_qwen3next_patch_rebuild_required")
         if switching_active_model:
+            self._disable_resident_unit()
             stopped = self._systemctl("stop", UNIT_NAME, timeout=35.0)
             if stopped.returncode != 0:
                 raise RuntimeError("llama_systemd_stop_failed")
@@ -1808,13 +1905,11 @@ class LlamaCppRuntimeManager:
         self._write_runtime_unit(
             model_path, roots, context_size, gpu_layers,
             preflight["runtime_memory_max_bytes"], execution_plan=preflight,
+            resident_mode=resident_mode,
         )
         if self._systemctl("daemon-reload").returncode != 0:
             raise RuntimeError("llama_systemd_reload_failed")
-        started = self._systemctl("start", UNIT_NAME, timeout=20.0)
-        if started.returncode != 0:
-            detail = " ".join(part for part in (started.stderr, started.stdout) if part).strip()
-            raise RuntimeError("llama_systemd_start_failed:" + detail[:160])
+
         stat_payload = json.dumps(inspection.get("shards") or [], sort_keys=True, separators=(",", ":"))
         stat_fingerprint = hashlib.sha256(stat_payload.encode("utf-8")).hexdigest()
         model_id = self.model_id_for(model_root, relative_path)
@@ -1832,7 +1927,22 @@ class LlamaCppRuntimeManager:
             execution_profile=str(preflight.get("execution_profile") or "generic_gguf_resident"),
             last_smoke_test={"status": "not_run", "model_relative_path": relative_path},
             autostart=False,
+            resident_mode=resident_mode,
+            resident_enabled=False,
+            resident_enable_error="",
+            resident_enabled_at=0,
+            last_warmup={"status": "pending" if resident_mode else "not_requested"},
         )
+        started = self._systemctl("--no-block", "start", UNIT_NAME, timeout=8.0)
+        if started.returncode != 0:
+            detail = " ".join(part for part in (started.stderr, started.stdout) if part).strip()
+            self._write_state(
+                "built",
+                last_smoke_test={"status": "not_run", "reason": "systemd_start_failed"},
+                last_warmup={"status": "failed", "error": "llama_systemd_start_failed"},
+                resident_enabled=False, autostart=False,
+            )
+            raise RuntimeError("llama_systemd_start_failed:" + detail[:160])
         return self.status()
 
     def stop(self) -> dict[str, Any]:
@@ -1840,17 +1950,224 @@ class LlamaCppRuntimeManager:
             raise RuntimeError("systemd_user_unavailable")
         if not self._unit_owned(self.unit_path, UNIT_MARKER):
             raise RuntimeError("llama_service_not_managed")
+        self._disable_resident_unit()
         result = self._systemctl("stop", UNIT_NAME, timeout=35.0)
         if result.returncode != 0:
             raise RuntimeError("llama_systemd_stop_failed")
         self._write_state(
             "built", service_stopped_at=int(time.time()),
             last_smoke_test={"status": "not_run", "reason": "runtime_stopped"},
+            last_warmup={"status": "not_run", "reason": "runtime_stopped"},
+            resident_mode=False, resident_enabled=False, resident_enable_error="", autostart=False,
         )
         return self.status()
 
+    def _resident_pre_start(self) -> int:
+        """Invalidate prior-session readiness before systemd starts a resident model."""
+        state = self._read_state()
+        if state.get("resident_mode") is not True:
+            return 0
+        state["last_smoke_test"] = {
+            "status": "not_run",
+            "reason": "resident_session_start",
+            "backend": "llama.cpp",
+            "local_only": True,
+        }
+        state["last_warmup"] = {
+            "status": "pending",
+            "reason": "resident_session_start",
+        }
+        state["resident_enable_error"] = ""
+        state["resident_enabled"] = self._resident_unit_is_enabled()
+        state["autostart"] = state["resident_enabled"]
+        state["resident_session_started_at"] = int(time.time())
+        _atomic_json(self.state_path, state)
+        return 0
+
+    def _resident_post_start(self) -> int:
+        """Wait for the loopback server, then validate and prewarm this session."""
+        state = self._read_state()
+        if state.get("resident_mode") is not True:
+            return 0
+        deadline = time.monotonic() + 15 * 60
+        while time.monotonic() < deadline:
+            if self._server_health():
+                break
+            time.sleep(1.0)
+        else:
+            latest = self._read_state()
+            latest["last_smoke_test"] = {
+                "status": "failed",
+                "error": "llama_resident_health_timeout",
+                "validated_at": int(time.time()),
+                "backend": "llama.cpp",
+                "local_only": True,
+            }
+            latest["last_warmup"] = {
+                "status": "failed",
+                "error": "llama_resident_health_timeout",
+                "completed_at": int(time.time()),
+                "backend": "llama.cpp",
+                "local_only": True,
+            }
+            _atomic_json(self.state_path, latest)
+            # Keep the process alive for diagnostics; StartLimit protects only
+            # genuine process crashes, not a slow or temporarily unhealthy model.
+            return 0
+        try:
+            self.smoke_test()
+        except Exception:
+            # smoke_test persists the detailed failure state. Do not make a
+            # transient warm-up failure restart a healthy inference process.
+            return 0
+        return 0
+
+    def warmup(self, timeout: float | None = None) -> dict[str, Any]:
+        """Prime a bounded inference path and record latency without storing content."""
+        current = self._read_state()
+        relative_path = str(current.get("model_relative_path") or "")
+        model_id = str(current.get("model_id") or "")
+        smoke = current.get("last_smoke_test") if isinstance(current.get("last_smoke_test"), dict) else {}
+
+        def persist_failure(reason: str, started_ns: int) -> dict[str, Any]:
+            result = {
+                "status": "failed",
+                "model_id": model_id,
+                "model_relative_path": relative_path,
+                "error": reason,
+                "duration_ms": round((time.perf_counter_ns() - started_ns) / 1_000_000, 3),
+                "completed_at": int(time.time()),
+                "backend": "llama.cpp",
+                "local_only": True,
+            }
+            latest = self._read_state()
+            latest["last_warmup"] = result
+            latest["resident_enabled"] = self._resident_unit_is_enabled()
+            latest["autostart"] = latest["resident_enabled"]
+            _atomic_json(self.state_path, latest)
+            return result
+
+        started_ns = time.perf_counter_ns()
+        if not relative_path or not model_id:
+            return persist_failure("llama_model_not_active", started_ns)
+        if smoke.get("status") != "passed" or smoke.get("model_id") != model_id:
+            return persist_failure("llama_smoke_test_required_before_warmup", started_ns)
+        if not self._unit_owned(self.unit_path, UNIT_MARKER) or self._systemd_state(UNIT_NAME) not in {"active", "activating"}:
+            return persist_failure("llama_runtime_not_managed", started_ns)
+        if not self._server_health():
+            return persist_failure("llama_server_not_healthy", started_ns)
+
+        execution_profile = str(current.get("execution_profile") or "")
+        if timeout is None:
+            timeout = (
+                QWEN3NEXT_SMOKE_TEST_TIMEOUT_SECONDS
+                if execution_profile == "qwen3next_mmap_cpu_moe_demand_paged"
+                else SMOKE_TEST_DEFAULT_TIMEOUT_SECONDS
+            )
+        payload = {
+            "model": "local",
+            "messages": [{
+                "role": "user",
+                "content": "Escreva uma função Python soma(a, b) que retorne a soma de dois inteiros. Responda apenas com código.",
+            }],
+            "temperature": 0,
+            "max_tokens": 8,
+            "stream": True,
+        }
+        request = urllib.request.Request(
+            self.base_url + "/v1/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            method="POST",
+        )
+        first_fragment_ns: int | None = None
+        has_content = False
+        completion_tokens: int | None = None
+        try:
+            with self._opener.open(request, timeout=timeout) as response:
+                for raw_line in response:
+                    if len(raw_line) > 65536:
+                        return persist_failure("llama_warmup_event_too_large", started_ns)
+                    try:
+                        line = raw_line.decode("utf-8", errors="strict").strip()
+                    except UnicodeDecodeError:
+                        return persist_failure("llama_warmup_response_invalid", started_ns)
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if not data:
+                        continue
+                    if data == "[DONE]":
+                        break
+                    try:
+                        event = json.loads(data)
+                    except json.JSONDecodeError:
+                        return persist_failure("llama_warmup_response_invalid", started_ns)
+                    if not isinstance(event, dict):
+                        continue
+                    usage = event.get("usage")
+                    if isinstance(usage, dict):
+                        value = usage.get("completion_tokens")
+                        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                            completion_tokens = value
+                    choices = event.get("choices")
+                    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                        continue
+                    delta = choices[0].get("delta")
+                    piece = delta.get("content", "") if isinstance(delta, dict) else ""
+                    if isinstance(piece, list):
+                        piece = "".join(
+                            str(part.get("text") or "")
+                            for part in piece if isinstance(part, dict)
+                        )
+                    if isinstance(piece, str) and piece:
+                        has_content = True
+                        if first_fragment_ns is None:
+                            first_fragment_ns = time.perf_counter_ns()
+        except urllib.error.HTTPError as exc:
+            return persist_failure("llama_warmup_http_" + str(int(exc.code)), started_ns)
+        except (TimeoutError, OSError, urllib.error.URLError):
+            return persist_failure("llama_warmup_connection_or_timeout", started_ns)
+
+        completed_ns = time.perf_counter_ns()
+        if not has_content or first_fragment_ns is None:
+            return persist_failure("llama_warmup_empty_response", started_ns)
+
+        result = {
+            "status": "passed",
+            "model_id": model_id,
+            "model_relative_path": relative_path,
+            "first_fragment_ms": round((first_fragment_ns - started_ns) / 1_000_000, 3),
+            "duration_ms": round((completed_ns - started_ns) / 1_000_000, 3),
+            "completion_tokens": completion_tokens,
+            "completed_at": int(time.time()),
+            "backend": "llama.cpp",
+            "local_only": True,
+            "content_persisted": False,
+        }
+        latest = self._read_state()
+        latest["last_warmup"] = result
+        latest["resident_enabled"] = False
+        latest["autostart"] = False
+
+        if latest.get("resident_mode") is True:
+            if self._resident_unit_is_enabled():
+                enabled, error = True, ""
+            else:
+                enabled, error = self._enable_resident_unit()
+            latest["resident_enabled"] = enabled
+            latest["autostart"] = enabled
+            latest["resident_enabled_at"] = int(time.time()) if enabled else 0
+            latest["resident_enable_error"] = error
+        _atomic_json(self.state_path, latest)
+        return {
+            **result,
+            "resident_enabled": bool(latest.get("resident_enabled")),
+            "resident_enable_error": str(latest.get("resident_enable_error") or ""),
+        }
+
     def smoke_test(self, timeout: float | None = None) -> dict[str, Any]:
-        if not self._unit_owned(self.unit_path, UNIT_MARKER) or self._systemd_state(UNIT_NAME) != "active":
+        if not self._unit_owned(self.unit_path, UNIT_MARKER) or self._systemd_state(UNIT_NAME) not in {"active", "activating"}:
             raise RuntimeError("llama_runtime_not_managed")
         if not self._server_health():
             raise RuntimeError("llama_server_not_healthy")
@@ -1913,8 +2230,7 @@ class LlamaCppRuntimeManager:
             fail("llama_smoke_test_response_invalid")
         if not isinstance(content, str) or not content.strip():
             fail("llama_smoke_test_empty_response")
-        # A valid non-empty completion proves the local inference path. Prompt adherence
-        # is tracked separately and must not turn working inference into a false failure.
+
         state = {
             "status": "passed",
             "model_id": model_id,
@@ -1928,7 +2244,28 @@ class LlamaCppRuntimeManager:
         }
         current["last_smoke_test"] = state
         _atomic_json(self.state_path, current)
-        return state
+
+        warmup_result: dict[str, Any] | None = None
+        if current.get("resident_mode") is True:
+            warmup_result = self.warmup(timeout=timeout)
+            if warmup_result.get("status") != "passed":
+                # Keep the user-selected session target enabled for a later retry.
+                # The model remains diagnosable, but is not marked resident-ready.
+                latest = self._read_state()
+                latest["resident_enabled"] = self._resident_unit_is_enabled()
+                latest["resident_enable_error"] = str(warmup_result.get("error") or "llama_warmup_failed")
+                latest["autostart"] = latest["resident_enabled"]
+                _atomic_json(self.state_path, latest)
+
+        latest = self._read_state()
+        response_state = {
+            **state,
+            "last_warmup": latest.get("last_warmup", {"status": "not_requested"}),
+            "resident_mode": bool(latest.get("resident_mode")),
+            "resident_enabled": bool(latest.get("resident_enabled")),
+            "resident_enable_error": str(latest.get("resident_enable_error") or ""),
+        }
+        return response_state
 
     def chat_completion(
         self, model_id: str, messages: list[dict[str, str]], *,
@@ -2147,10 +2484,16 @@ class LlamaCppRuntimeManager:
         }
 
     def _build_worker_cli(self) -> int:
-        if len(sys.argv) > 1 and sys.argv[1] == "--build-worker":
-            manager = LlamaCppRuntimeManager()
+        if len(sys.argv) <= 1:
+            return 0
+        manager = LlamaCppRuntimeManager()
+        if sys.argv[1] == "--build-worker":
             return manager.build_worker()
-        return 0
+        if sys.argv[1] == "--resident-pre-start":
+            return manager._resident_pre_start()
+        if sys.argv[1] == "--resident-post-start":
+            return manager._resident_post_start()
+        return 2
 
 
 def _build_worker_main() -> int:

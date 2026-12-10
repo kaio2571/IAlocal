@@ -177,7 +177,7 @@ Falhas ao enfileirar o build preservam a resposta original do systemd no estado 
 - `GET /v1/chat/models` — inclui um modelo llama.cpp somente quando os gates forem aprovados.
 - `POST /v1/chat/stream` — usa o adaptador local OpenAI-compatible quando o ID selecionado começa com `llama.cpp:`.
 
-O servidor escuta apenas em `127.0.0.1`, porta `8085`. A unit não possui seção de autostart e não carrega modelos durante a inicialização do sistema.
+O servidor escuta apenas em `127.0.0.1`, porta `8085`. Por padrão, a unit permanece manual (`Restart=no`, sem seção `[Install]`). A opção **Manter modelo pré-carregado na sessão** envia `resident_mode=true` e habilita `Restart=on-failure`, `RestartSec=5` e `WantedBy=default.target` somente depois de health, smoke test e warm-up aprovados. O serviço inicia quando a sessão do usuário systemd é iniciada; não exige nem ativa `loginctl enable-linger`. Ele mantém o processo, o contexto e alocações do runtime, mas não bloqueia os pesos inteiros na RAM; o page cache do Linux continua recuperável sob pressão. O botão **Descarregar modelo** desabilita o alvo de inicialização automática.
 
 ## Capacidades e limitações declaradas
 
@@ -239,3 +239,8 @@ Quando o Agent anuncia um GGUF ativo, saudável e validado pelo smoke test, esse
 Na primeira inicialização após a disponibilidade de um GGUF validado, `llama.cpp` é o backend preferido. Uma escolha explícita do usuário é persistida separadamente e prevalece enquanto existir um modelo pronto daquele backend. O seletor, a atividade cognitiva e o cronômetro até o primeiro fragmento identificam o executor efetivamente selecionado.
 
 A indicação de espera pelo primeiro fragmento não é uma medição de progresso interno do modelo. Em Qwen3-Coder-Next demand-paged, o prefill e a leitura sob demanda podem prolongar o TTFT; é necessário correlacionar o tempo com page faults, pressão de memória e I/O do host.
+
+
+## Residência opcional do modelo
+
+O modo de residência é opt-in (`resident_mode=true` na API de start). Ele configura supervisão `Restart=on-failure` e um alvo de instalação na sessão systemd do usuário. O modo padrão continua manual e não habilita autostart. O processo persistente mantém o contexto e as alocações do runtime; ele não faz `mlock` de todo o GGUF e não garante que todas as páginas de arquivo permaneçam em RAM. O kernel ainda pode recuperar páginas frias sob pressão. O warm-up é uma requisição curta em streaming após o smoke test. São registrados TTFT observado, duração total e quantidade de tokens quando o servidor fornece usage; prompt e resposta não são persistidos. Na inicialização de cada sessão, `ExecStartPre` invalida a validação anterior; depois que `/health` responde, `ExecStartPost` executa smoke test e warm-up antes de o serviço concluir sua ativação. A habilitação do alvo `default.target` é realizada pelo Agent fora do sandbox do servidor, somente após os dois gates passarem. Isso não habilita `loginctl linger`: o serviço começa na sessão do usuário. Falhas de warm-up deixam a inferência diagnóstica disponível, mas não marcam o modelo como `resident_ready`.
