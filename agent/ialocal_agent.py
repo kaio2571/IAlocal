@@ -4440,8 +4440,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                         received_chars += amount
                         emit({"type": "progress", "phase": "generating", "received_chars": received_chars,
                               "message": "Recebendo a estrutura dos arquivos do Ollama."})
-                    def thinking_progress(chunk: str) -> None:
-                        emit({"type": "thinking", "content": chunk})
+                    thinking_started = False
+                    def thinking_progress(_chunk: str) -> None:
+                        nonlocal thinking_started
+                        if not thinking_started:
+                            thinking_started = True
+                            emit({"type": "thinking"})
                     artifact_context = payload.get("artifact_context")
                     if artifact_context is not None:
                         emit({"type": "status", "phase": "planning_edit",
@@ -4458,8 +4462,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                     emit({"type": "complete", "result": result})
                 else:
                     backend_label = "llama.cpp" if is_llama_cpp else "Ollama"
-                    emit({"type": "status", "phase": "generating", "backend": backend_label,
-                          "message": "Enviando a solicitação ao " + backend_label + " e aguardando os primeiros fragmentos."})
+                    if is_llama_cpp:
+                        emit({"type": "status", "phase": "generating", "backend": backend_label,
+                              "message": "Preparando sua resposta no executor local."})
                     guard = generation_guard.GenerationGuard()
                     def chunk(delta: str, metadata: dict[str, Any] | None) -> None:
                         if metadata and metadata.get("channel") == "thinking":
