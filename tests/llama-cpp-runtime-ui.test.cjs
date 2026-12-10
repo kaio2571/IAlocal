@@ -11,13 +11,13 @@ const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf
 const llamaRuntime = fs.readFileSync(path.join(root, "agent", "llama_cpp_runtime.py"), "utf8");
 
 for (const id of [
-  "llamaRuntimePanel", "llamaModelSelect", "llamaRuntimeProfileSummary",
+  "llamaRuntimePanel", "llamaModelSelect", "llamaRuntimeProfileSummary", "llamaResidentMode",
   "llamaRuntimeAutoLoadButton", "llamaRuntimeStopButton", "llamaRuntimeState",
   "llamaAdvancedDetails", "llamaAdvancedSummary", "llamaManualProfileToggle",
   "llamaManualProfileFields", "llamaContextSize", "llamaGpuLayers",
   "llamaMoeCacheMiB", "llamaMoeCacheCpuShare",
   "llamaRuntimeBuildButton", "llamaRuntimePreflightButton",
-  "llamaRuntimeSmokeButton", "llamaRuntimeDetails",
+  "llamaRuntimeSmokeButton", "llamaRuntimeWarmupButton", "llamaRuntimeDetails",
   "llamaRuntimeBuildOutputPanel", "llamaRuntimeBuildOutput", "llamaRuntimeBuildOutputStatus"
 ]) {
   assert.match(modelsHtml, new RegExp('id="' + id + '"'), "Modelos page must expose " + id);
@@ -54,4 +54,16 @@ assert.match(appCss, /\.llama-runtime-advanced/);
 assert.match(agent, /def llama_cpp_chat_models\(/);
 assert.match(agent, /"inference_validated": True/);
 assert.match(agent, /"llama_runtime_busy"/);
+
+assert.match(modelsHtml, /id="llamaResidentMode"[^>]*checked/, "the resident-session control must default enabled for explicit model loading");
+assert.match(modelsHtml, /id="llamaRuntimeWarmupButton"/, "model panel must expose a warm-up retry");
+assert.match(appJs, /resident_mode:residentMode/, "the load workflow must pass the resident preference");
+assert.match(appJs, /llamaRuntimeFetch\("\/warmup"/, "the UI must invoke the measured warm-up endpoint");
+assert.match(appJs, /last_warmup\?\.status==="passed"/, "resident readiness must require successful warm-up");
+assert.match(appJs, /resident_enabled/, "resident readiness must require systemd enable confirmation");
+assert.match(agent, /"\/v1\/models\/gguf\/runtime\/warmup"/, "Agent must expose a protected warm-up POST route");
+assert.match(llamaRuntime, /def warmup\(/, "runtime must implement a measured warm-up");
+assert.match(llamaRuntime, /first_fragment_ms/, "warm-up must record first-fragment latency");
+assert.match(llamaRuntime, /self\._systemctl\("enable", UNIT_NAME/, "session autostart must be enabled after successful gates");
+
 console.log("llama.cpp adaptive runtime UI and chat integration contracts: PASS");
