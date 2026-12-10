@@ -2800,6 +2800,51 @@ class ChatGenerationPipelineTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["prompt_eval_duration_ns"], 20)
         self.assertEqual(result["metrics"]["eval_duration_ns"], 40)
 
+    def test_ollama_stream_reports_first_activity_and_visible_content_metrics(self):
+        events = [
+            {"message": {"thinking": "analisando"}},
+            {"message": {"content": "resposta"}},
+            {
+                "message": {}, "done": True,
+                "eval_count": 12, "prompt_eval_count": 24,
+                "load_duration": 100_000_000,
+                "prompt_eval_duration": 200_000_000,
+                "eval_duration": 400_000_000,
+                "total_duration": 750_000_000,
+            },
+        ]
+
+        class FakeResponse:
+            def __init__(self):
+                self.lines = iter(json.dumps(event).encode("utf-8") for event in events)
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self): return next(self.lines, b"")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        chunks = []
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3:14b"}], True)), \\
+             mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192), \\
+             mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            result = agent.ollama_chat(
+                "qwen3:14b", [{"role": "user", "content": "resuma o pedido"}],
+                think=True,
+                on_chunk=lambda chunk, metadata: chunks.append((chunk, metadata)),
+            )
+
+        first_activity = next(meta for _chunk, meta in chunks if meta and meta.get("phase") == "first_activity")
+        first_fragment = next(meta for _chunk, meta in chunks if meta and meta.get("phase") == "first_fragment")
+        self.assertEqual(first_activity["channel"], "thinking")
+        self.assertGreaterEqual(first_activity["first_activity_ms"], 0)
+        self.assertGreaterEqual(first_fragment["first_fragment_ms"], first_activity["first_activity_ms"])
+        self.assertEqual(chunks[-1][1]["phase"], "complete")
+        self.assertEqual(result["metrics"]["load_duration_ns"], 100_000_000)
+        self.assertEqual(result["metrics"]["prompt_eval_duration_ns"], 200_000_000)
+        self.assertEqual(result["metrics"]["eval_duration_ns"], 400_000_000)
+        self.assertEqual(result["metrics"]["observed_output_tokens_per_second"], 30.0)
+        self.assertEqual(result["metrics"]["observed_prompt_tokens_per_second"], 120.0)
+
     def test_structured_file_generation_forwards_first_fragment_and_completion_metrics(self):
         generated = {
             "summary": "Página pronta.",
@@ -2823,7 +2868,7 @@ class ChatGenerationPipelineTests(unittest.TestCase):
 
         class FakeResponse:
             def __init__(self):
-                self.lines = iter(json.dumps(event, ensure_ascii=False).encode("utf-8") + b"\\n" for event in events)
+                self.lines = iter(json.dumps(event, ensure_ascii=False).encode("utf-8") + b"\n" for event in events)
             def __enter__(self): return self
             def __exit__(self, *args): return False
             def readline(self): return next(self.lines, b"")
