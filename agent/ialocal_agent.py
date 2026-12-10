@@ -62,7 +62,7 @@ import gguf_inspector
 import gguf_integrity
 import llama_cpp_runtime
 
-VERSION = "0.31.14"
+VERSION = "0.31.15"
 HOST = "127.0.0.1"
 PORT = 47653
 _OLLAMA_PULL_GUARD = threading.Lock()
@@ -4433,7 +4433,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                         emit({"type": "status", "phase": "preparing",
                               "message": "Preparando o modelo e organizando o pedido."})
                 if is_files:
-                    emit({"type": "status", "phase": "preparing", "message": "Organizando a estrutura dos arquivos solicitados."})
                     received_chars = 0
                     guard = generation_guard.GenerationGuard()
                     def progress(amount: int) -> None:
