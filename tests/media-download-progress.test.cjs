@@ -67,6 +67,28 @@ for (const status of ["downloaded_unprepared","completed","ready","downloaded","
   assert.equal(view.visible,false, status + " must not display an active progress bar");
 }
 
+const presentationStart = app.indexOf("function getMediaCatalogInstallPresentation(");
+const presentationEnd = app.indexOf("\nfunction setupMediaModelCatalog()", presentationStart);
+assert.ok(presentationStart >= 0 && presentationEnd > presentationStart,
+  "TTS installation presentation must remain an independently testable helper");
+const presentation = new Function(app.slice(presentationStart, presentationEnd) +
+  "; return getMediaCatalogInstallPresentation;")();
+for (const status of ["failed", "interrupted", "cancelled", "uninstalled"]) {
+  const state = presentation("tts", "piper-cadu-medium", {status}, true, false);
+  assert.equal(state.disabled, false, status + " TTS attempts must be retryable");
+  assert.equal(state.action, "download", status + " TTS attempts must start a fresh pull");
+  assert.equal(state.label, status === "failed" ? "Tentar novamente" : "Retomar download");
+}
+const installedReloadStart = app.indexOf("async function loadInstalledModels(){");
+const installedReloadEnd = app.indexOf("\nasync function startDownload(", installedReloadStart);
+assert.ok(installedReloadStart >= 0 && installedReloadEnd > installedReloadStart,
+  "TTS installed inventory must reconcile jobs and history after reload");
+const installedReload = app.slice(installedReloadStart, installedReloadEnd);
+assert.match(installedReload, /const attention=Array\.isArray\(data\.attention\)/, "TTS inventory must recover jobs requiring attention");
+assert.match(installedReload, /const history=Array\.isArray\(data\.history\)/, "TTS inventory must recover failed, cancelled and interrupted history");
+assert.match(installedReload, /installedById/, "real installed files must remain the source of truth over stale history");
+assert.match(installedReload, /Retomar download/, "history-only TTS attempts must have an explicit retry action");
+
 assert.match(app, /result\.attention/);
 assert.match(app, /result\.history/);
 assert.match(app, /mediaDownloadHistoryDetails/);

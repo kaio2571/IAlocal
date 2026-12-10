@@ -20,6 +20,7 @@ on:
       - "tests/chat-history.test.cjs"
       - "tests/chat-composer.browser.py"
       - "tests/llama-runtime-adaptive.browser.py"
+      - "tests/model-download-queue.browser.py"
       - ".github/workflows/chat-composer-web-quality.yml"
   pull_request:
     branches: [main]
@@ -38,6 +39,7 @@ on:
       - "tests/chat-history.test.cjs"
       - "tests/chat-composer.browser.py"
       - "tests/llama-runtime-adaptive.browser.py"
+      - "tests/model-download-queue.browser.py"
       - ".github/workflows/chat-composer-web-quality.yml"
 
 permissions:
@@ -78,6 +80,8 @@ jobs:
         run: python tests/ia-roadmap-integration.browser.py
       - name: Run Chromium smoke tests for adaptive llama.cpp runtime (V2)
         run: python tests/llama-runtime-adaptive.browser.py
+      - name: Run Chromium smoke tests for persistent Ollama download lifecycle (V2)
+        run: python tests/model-download-queue.browser.py
 
       - name: Upload static and browser evidence
         if: always()

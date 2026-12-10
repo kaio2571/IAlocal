@@ -62,12 +62,11 @@ import environment_provisioner
 import gguf_inspector
 import gguf_integrity
 import llama_cpp_runtime
+import ollama_download_manager
 
-VERSION = "0.31.16"
+VERSION = "0.31.17"
 HOST = "127.0.0.1"
 PORT = 47653
-_OLLAMA_PULL_GUARD = threading.Lock()
-_OLLAMA_PULL_LOCKS: dict[str, threading.Lock] = {}
 _VOICE_RUNTIME_LOCK = threading.Lock()
 _ATTACHMENT_CONTEXT_SEMAPHORE = threading.BoundedSemaphore(value=1)
 _VOICE_RUNTIME_PROCESS: subprocess.Popen[Any] | None = None
@@ -158,6 +157,7 @@ _POST_ROUTES = frozenset({
     "/v1/models/gguf/runtime/warmup",
     "/v1/models/gguf/runtime/residency/enable",
     "/v1/models/pull",
+    "/v1/models/pulls/cancel",
     "/v1/models/media/download",
     "/v1/models/media/cancel",
     "/v1/models/media/prepare",
@@ -794,8 +794,13 @@ def validate_ollama_model_name(value: Any) -> str:
     return model
 
 
-def ollama_pull_model(model: str, on_progress: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
-    """Pull one validated model from the local Ollama registry and forward progress."""
+def ollama_pull_model(
+    model: str,
+    on_progress: Callable[[dict[str, Any]], None],
+    *,
+    cancel_event: Any = None,
+) -> dict[str, Any]:
+    """Pull from Ollama, keeping cancellation responsive without blocking UI clients."""
     model = validate_ollama_model_name(model)
     request = urllib.request.Request(
         "http://127.0.0.1:11434/api/pull",
@@ -809,53 +814,103 @@ def ollama_pull_model(model: str, on_progress: Callable[[dict[str, Any]], None])
     last_status = "Iniciando instalação"
     try:
         with opener.open(request, timeout=60) as response:
-            while True:
-                line = response.readline(1_000_001)
-                if not line:
-                    break
-                if len(line) > 1_000_000:
-                    raise RuntimeError("ollama_pull_response_too_large")
-                try:
-                    event = json.loads(line.decode("utf-8"))
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    raise RuntimeError("ollama_pull_invalid_stream") from None
-                if not isinstance(event, dict):
-                    continue
-                if event.get("error"):
-                    raise RuntimeError("ollama_pull_failed")
-                last_status = str(event.get("status") or last_status)[:160]
-                digest_value = event.get("digest")
-                event_digest = digest_value.strip()[:96] if isinstance(digest_value, str) else ""
-                if event_digest != current_digest:
-                    current_digest = event_digest
-                    completed = total = 0
-                if not current_digest and last_status.lower() not in {"success"}:
-                    # Manifest, verification and manifest-writing steps are not
-                    # byte-transfer progress. Never carry a completed blob's 100%.
-                    completed = total = 0
-                if isinstance(event.get("completed"), (int, float)) and not isinstance(event.get("completed"), bool):
-                    completed = max(0, int(event["completed"]))
-                if isinstance(event.get("total"), (int, float)) and not isinstance(event.get("total"), bool):
-                    total = max(0, int(event["total"]))
-                if total > 0:
-                    completed = min(completed, total)
-                on_progress({
-                    "status": last_status,
-                    "digest": current_digest,
-                    "progress_scope": "digest" if current_digest else "stage",
-                    "completed": completed,
-                    "total": total,
-                })
+            # Do not turn a quiet but healthy model transfer into a timeout. A
+            # small watcher shuts down the local socket only after explicit cancel.
+            cancel_socket = None
+            try:
+                cancel_socket = response.fp.raw._sock
+            except (AttributeError, OSError, ValueError):
+                pass
+            watcher_stop = threading.Event()
+            watcher = None
+            if cancel_event is not None and cancel_socket is not None:
+                def interrupt_read_on_cancel() -> None:
+                    while not watcher_stop.wait(0.1):
+                        if cancel_event.is_set():
+                            try:
+                                cancel_socket.shutdown(socket.SHUT_RDWR)
+                            except OSError:
+                                pass
+                            return
+                watcher = threading.Thread(
+                    target=interrupt_read_on_cancel,
+                    name="ialocal-ollama-cancel-watch",
+                    daemon=True,
+                )
+                watcher.start()
+            try:
+                while True:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise RuntimeError("ollama_pull_cancelled")
+                    line = response.readline(1_000_001)
+                    if not line:
+                        break
+                    if len(line) > 1_000_000:
+                        raise RuntimeError("ollama_pull_response_too_large")
+                    try:
+                        event = json.loads(line.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        raise RuntimeError("ollama_pull_invalid_stream") from None
+                    if not isinstance(event, dict):
+                        continue
+                    if event.get("error"):
+                        raise RuntimeError("ollama_pull_failed")
+                    last_status = str(event.get("status") or last_status)[:160]
+                    digest_value = event.get("digest")
+                    event_digest = digest_value.strip()[:96] if isinstance(digest_value, str) else ""
+                    if event_digest != current_digest:
+                        current_digest = event_digest
+                        completed = total = 0
+                    if not current_digest and last_status.lower() not in {"success"}:
+                        completed = total = 0
+                    if isinstance(event.get("completed"), (int, float)) and not isinstance(event.get("completed"), bool):
+                        completed = max(0, int(event["completed"]))
+                    if isinstance(event.get("total"), (int, float)) and not isinstance(event.get("total"), bool):
+                        total = max(0, int(event["total"]))
+                    if total > 0:
+                        completed = min(completed, total)
+                    on_progress({
+                        "status": last_status,
+                        "digest": current_digest,
+                        "progress_scope": "digest" if current_digest else "stage",
+                        "completed": completed,
+                        "total": total,
+                    })
+            finally:
+                watcher_stop.set()
+                if watcher is not None:
+                    watcher.join(timeout=0.5)
     except urllib.error.HTTPError:
         raise RuntimeError("ollama_pull_failed") from None
     except (OSError, urllib.error.URLError, TimeoutError):
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("ollama_pull_cancelled") from None
         raise ConnectionError("ollama_unavailable") from None
+    if cancel_event is not None and cancel_event.is_set():
+        raise RuntimeError("ollama_pull_cancelled")
     if not last_status.lower().startswith(("success", "pull complete")) and last_status.lower() not in {"success", "pull complete"}:
-        # Ollama streams a final success status; EOF without it is not a completed install.
+        # EOF without Ollama's terminal success status is not a completed install.
         raise RuntimeError("ollama_pull_incomplete")
     return {"model": model, "status": last_status, "completed": completed, "total": total}
 
 
+def _ollama_pull_manager(
+    ai_root: Path, models: list[dict[str, Any]], online: bool
+) -> ollama_download_manager.OllamaDownloadManager:
+    def register_installation(model: str) -> None:
+        weights_root = os.environ.get("OLLAMA_MODELS", "").strip()
+        model_organization.create_layout(ai_root)
+        model_organization.register_model(ai_root, model, weights_root)
+        model_organization.record_installation(ai_root, model, weights_root)
+
+    return ollama_download_manager.OllamaDownloadManager(
+        ai_root,
+        pull=ollama_pull_model,
+        validate_model=validate_ollama_model_name,
+        installed_models=[str(item.get("name") or "") for item in models],
+        ollama_online=online,
+        on_complete=register_installation,
+    )
 
 
 def ollama_chat_models() -> dict[str, Any]:
@@ -2539,7 +2594,22 @@ def _annotate_model_provenance(models: list[dict[str, Any]]) -> list[dict[str, A
 def collect_inventory() -> dict[str, Any]:
     ollama_roots = _ollama_roots()
     ollama_models, ollama_online = _ollama_api()
-    if not ollama_models:
+    if ollama_online:
+        # /api/tags is the live source of truth, including an authoritative empty
+        # inventory. Prune provenance for models removed outside IAlocal.
+        ai_root = Path(os.environ.get(
+            "IALOCAL_AI_ROOT",
+            str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
+        )).expanduser()
+        try:
+            model_organization.reconcile_installations(
+                ai_root, [str(item.get("name") or "") for item in ollama_models]
+            )
+        except (OSError, ValueError):
+            pass
+    else:
+        # Offline: keep local manifests as a discovery fallback, but do not infer
+        # that absent online state means a model was uninstalled.
         for root in ollama_roots:
             ollama_models.extend(_ollama_manifest_models(root))
     ollama_models = _deduplicate_models(ollama_models)
@@ -3473,6 +3543,27 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "catalog_job_not_found"})
             except Exception as exc:
                 self._json(500, {"error": "catalog_job_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/models/pulls":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                installed_models, online = _ollama_api()
+                manager = _ollama_pull_manager(ai_root, installed_models, online)
+                self._json(200, manager.list())
+            except Exception as exc:
+                self._json(500, {"error": "ollama_download_list_failed", "message": type(exc).__name__})
+        elif route.startswith("/v1/models/pulls/"):
+            job_id = route.rsplit("/", 1)[-1]
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                installed_models, online = _ollama_api()
+                manager = _ollama_pull_manager(ai_root, installed_models, online)
+                self._json(200, manager.status(job_id))
+            except ValueError:
+                self._json(400, {"error": "invalid_ollama_job_id"})
+            except FileNotFoundError:
+                self._json(404, {"error": "ollama_download_not_found"})
+            except Exception as exc:
+                self._json(500, {"error": "ollama_download_status_failed", "message": type(exc).__name__})
         elif route == "/v1/models/media/downloads":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -3488,6 +3579,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                 installer = voice_install_manager.VoiceInstallManager(ai_root, Path(__file__).resolve().parent, media_model_manager.MEDIA_MODELS["tts"])
                 inventory = installer.installed()
                 inventory["jobs"] = downloads.get("jobs", [])
+                inventory["attention"] = downloads.get("attention", [])
+                inventory["history"] = downloads.get("history", [])
                 self._json(200, inventory)
             except Exception as exc:
                 self._json(500, {"error": "voice_inventory_failed", "message": type(exc).__name__})
@@ -4213,6 +4306,25 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
 
 
+        if route == "/v1/models/pulls/cancel":
+            job_id = payload.get("job_id")
+            if not isinstance(job_id, str):
+                self._json(400, {"error": "invalid_ollama_job_id"})
+                return
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                installed_models, online = _ollama_api()
+                manager = _ollama_pull_manager(ai_root, installed_models, online)
+                state = manager.cancel(job_id)
+                self._json(202 if state.get("status") == "cancelling" else 200, state)
+            except ValueError:
+                self._json(400, {"error": "invalid_ollama_job_id"})
+            except FileNotFoundError:
+                self._json(404, {"error": "ollama_download_not_found"})
+            except Exception as exc:
+                self._json(500, {"error": "ollama_download_cancel_failed", "message": type(exc).__name__})
+            return
+
         if route == "/v1/models/pull":
             try:
                 model = validate_ollama_model_name(payload.get("model"))
@@ -4220,54 +4332,47 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(400, {"error": "invalid_model_name"})
                 return
 
-            with _OLLAMA_PULL_GUARD:
-                pull_lock = _OLLAMA_PULL_LOCKS.setdefault(model.casefold(), threading.Lock())
-            if not pull_lock.acquire(blocking=False):
-                self._json(409, {"error": "ollama_model_download_in_progress"})
-                return
             try:
                 installed_models, online = _ollama_api()
                 if not online:
                     self._json(503, {"error": "ollama_unavailable"})
                     return
-                if any(str(item.get("name") or "").casefold() == model.casefold() for item in installed_models):
-                    self._json(409, {"error": "ollama_model_already_installed"})
-                    return
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                manager = _ollama_pull_manager(ai_root, installed_models, online)
+                job = manager.start(model)
+            except RuntimeError as exc:
+                code = str(exc)
+                allowed = {
+                    "ollama_model_already_installed", "ollama_download_lock_unavailable",
+                    "ollama_download_storage_unsafe", "ollama_pull_start_failed",
+                    "ollama_download_state_corrupt",
+                }
+                self._json(409, {"error": code if code in allowed else "ollama_pull_failed"})
+                return
+            except ConnectionError:
+                self._json(503, {"error": "ollama_unavailable"})
+                return
+            except ValueError:
+                self._json(400, {"error": "invalid_model_name"})
+                return
+            except Exception:
+                self._json(500, {"error": "ollama_pull_start_failed"})
+                return
 
-                self.send_response(200)
-                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self._cors_headers()
-                self.end_headers()
-
-                def emit_pull(event: dict[str, Any]) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self._cors_headers()
+            self.end_headers()
+            try:
+                for event in manager.stream(str(job["job_id"])):
                     line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
                     self.wfile.write(line)
                     self.wfile.flush()
-
-                try:
-                    emit_pull({"type": "status", "status": "Conectando ao Ollama local"})
-                    result = ollama_pull_model(model, lambda progress: emit_pull({"type": "progress", **progress}))
-                    try:
-                        ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                        weights_root = os.environ.get("OLLAMA_MODELS", "").strip()
-                        model_organization.create_layout(ai_root)
-                        model_organization.register_model(ai_root, model, weights_root)
-                        model_organization.record_installation(ai_root, model, weights_root)
-                    except (OSError, ValueError) as exc:
-                        print(f"IAlocal: model installed but provenance registration failed: {type(exc).__name__}", flush=True)
-                    emit_pull({"type": "complete", "result": result})
-                except ConnectionError:
-                    try: emit_pull({"type": "error", "error": "ollama_unavailable"})
-                    except (BrokenPipeError, ConnectionResetError): pass
-                except RuntimeError as exc:
-                    try: emit_pull({"type": "error", "error": str(exc) if str(exc) in {"ollama_pull_incomplete", "ollama_pull_invalid_stream", "ollama_pull_response_too_large"} else "ollama_pull_failed"})
-                    except (BrokenPipeError, ConnectionResetError): pass
-                except (BrokenPipeError, ConnectionResetError):
-                    return
-            finally:
-                pull_lock.release()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                # Browser disconnects detach the subscriber, not the durable download.
+                return
             return
 
         if route == "/v1/settings/gpu":

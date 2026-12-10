@@ -5,6 +5,7 @@ import io
 import json
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -505,6 +506,49 @@ class OllamaModelPullTests(unittest.TestCase):
         self.assertEqual(progress[4]["progress_scope"], "stage")
         self.assertEqual(progress[5]["completed"], 0)
         self.assertEqual(progress[5]["total"], 0)
+
+    def test_pull_explicit_cancellation_interrupts_a_blocked_socket_read(self):
+        entered_read = threading.Event()
+        socket_closed = threading.Event()
+        cancel_event = threading.Event()
+
+        class FakeSocket:
+            def shutdown(self, _how):
+                socket_closed.set()
+
+        class FakeResponse:
+            def __init__(self):
+                self.fp = SimpleNamespace(raw=SimpleNamespace(_sock=FakeSocket()))
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self, _limit):
+                entered_read.set()
+                if not socket_closed.wait(2.0):
+                    raise AssertionError("cancel watcher did not interrupt socket read")
+                raise OSError("socket closed")
+
+        opener = mock.Mock()
+        opener.open.return_value = FakeResponse()
+        outcome = []
+
+        def run():
+            try:
+                agent.ollama_pull_model("qwen3:4b", lambda _event: None, cancel_event=cancel_event)
+            except Exception as exc:
+                outcome.append(exc)
+
+        with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+            worker = threading.Thread(target=run)
+            worker.start()
+            self.assertTrue(entered_read.wait(1.0))
+            cancel_event.set()
+            worker.join(timeout=2.0)
+
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(socket_closed.is_set())
+        self.assertEqual(len(outcome), 1)
+        self.assertIsInstance(outcome[0], RuntimeError)
+        self.assertEqual(str(outcome[0]), "ollama_pull_cancelled")
 
     def test_pull_rejects_incomplete_stream(self):
         class FakeResponse:
@@ -1346,6 +1390,22 @@ class HttpSecurityTests(unittest.TestCase):
         })
         self.assertEqual(status, 403)
         self.assertIn(b"client_header_required", body)
+
+    def test_ollama_download_cancel_route_is_allowlisted_and_calls_durable_manager(self):
+        job_id = "f" * 32
+        expected = {"job_id": job_id, "model": "qwen3:4b", "status": "cancelled"}
+        manager = mock.Mock()
+        manager.cancel.return_value = expected
+        with mock.patch.object(agent, "_ollama_api", return_value=([], True)), \
+             mock.patch.object(agent, "_ollama_pull_manager", return_value=manager):
+            status, _, body = self.request("POST", "/v1/models/pulls/cancel", {
+                "Host": f"{agent.HOST}:{self.port}",
+                "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, {"job_id": job_id})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        manager.cancel.assert_called_once_with(job_id)
 
     def test_media_download_route_uses_allowlisted_local_manager(self):
         expected = {
@@ -2891,6 +2951,86 @@ class ChatGenerationPipelineTests(unittest.TestCase):
         self.assertEqual(metrics[-1]["phase"], "complete")
         self.assertEqual(result["metrics"]["eval_duration_ns"], 1_000_000_000)
         self.assertEqual(result["metrics"]["observed_output_tokens_per_second"], 450.0)
+
+
+class OllamaInventoryAuthorityTests(unittest.TestCase):
+    def _collect(self, root, online):
+        patches = [
+            mock.patch.object(agent, "_ollama_roots", return_value=[root]),
+            mock.patch.object(agent, "_ollama_api", return_value=([], online)),
+            mock.patch.object(agent, "_huggingface_models", return_value=[]),
+            mock.patch.object(agent, "_other_model_files", return_value=[]),
+            mock.patch.object(agent, "_installed_flatpak_apps", return_value=[]),
+            mock.patch.object(agent, "_python_libraries", return_value=[]),
+            mock.patch.object(agent, "_gpu_info", return_value=[]),
+            mock.patch.object(agent, "_disk_info", return_value=[]),
+            mock.patch.object(agent, "_executors", return_value=[]),
+            mock.patch.object(agent, "_cpu_info", return_value={}),
+            mock.patch.object(agent, "_memory_info", return_value={}),
+        ]
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10]:
+            return agent.collect_inventory()
+
+    def _manifest_root(self, root):
+        manifest = root / "manifests" / "registry.ollama.ai" / "library" / "qwen3" / "4b"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({
+            "layers": [{"mediaType": "application/vnd.ollama.image.model", "size": 1234}]
+        }), encoding="utf-8")
+
+    def test_online_empty_ollama_tags_are_authoritative_over_stale_manifests(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._manifest_root(root)
+            inventory = self._collect(root, online=True)
+            self.assertFalse(any(str(item.get("source", "")).startswith("ollama") for item in inventory["models"]))
+
+    def test_offline_ollama_uses_manifest_fallback_for_local_discovery(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._manifest_root(root)
+            inventory = self._collect(root, online=False)
+            ollama = [item for item in inventory["models"] if item.get("source") == "ollama-manifest"]
+            self.assertEqual([item["name"] for item in ollama], ["qwen3:4b"])
+
+
+class OllamaInstallationProvenanceReconciliationTests(unittest.TestCase):
+    def test_online_inventory_prunes_only_missing_ialocal_installation_records(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            path = root / "Catalog" / "ollama-installations.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({
+                "schema_version": 1,
+                "models": {
+                    "qwen3:4b": {"installed_by": "IAlocal"},
+                    "llama3.1:8b": {"installed_by": "IAlocal"},
+                },
+            }), encoding="utf-8")
+
+            stale = agent.model_organization.reconcile_installations(root, ["qwen3:4b"])
+
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(stale, ["llama3.1:8b"])
+            self.assertEqual(set(payload["models"]), {"qwen3:4b"})
+            self.assertEqual(payload["reconciliation_source"], "ollama_api_tags")
+            self.assertTrue(payload.get("reconciled_at"))
+
+    def test_offline_or_missing_inventory_does_not_modify_provenance(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            path = root / "Catalog" / "ollama-installations.json"
+            path.parent.mkdir(parents=True)
+            original = {
+                "schema_version": 1,
+                "models": {"qwen3:4b": {"installed_by": "IAlocal"}},
+            }
+            path.write_text(json.dumps(original), encoding="utf-8")
+            # Callers must not invoke this method while offline; an empty list is
+            # intentionally authoritative only when supplied from /api/tags.
+            stale = agent.model_organization.reconcile_installations(root, ["qwen3:4b"])
+            self.assertEqual(stale, [])
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["models"], original["models"])
 
 
 if __name__ == "__main__":

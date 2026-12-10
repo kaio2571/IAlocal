@@ -334,6 +334,22 @@ def _directory_bytes(directory: Path) -> tuple[int, int]:
     return total, count
 
 
+def _directory_has_regular_file(directory: Path) -> bool:
+    """Stop at the first regular payload file; do not rescan multi-GB models."""
+    if not directory.is_dir() or directory.is_symlink():
+        return False
+    for current, dirs, files in os.walk(directory, followlinks=False):
+        dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
+        for name in files:
+            candidate = Path(current) / name
+            try:
+                if not candidate.is_symlink() and stat.S_ISREG(candidate.stat(follow_symlinks=False).st_mode):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
 def _assert_confined_path(root: Path, path: Path, *, directory: bool = False) -> None:
     """Reject pre-existing symlinks and non-directory parents before writing managed downloads."""
     root = Path(root).resolve()
@@ -730,14 +746,69 @@ class MediaDownloadManager:
             raise RuntimeError("media_download_state_corrupt") from None
         if state.get("status") in {"completed", "ready", "downloaded_unprepared", "downloaded"}:
             category_folder = "TTS" if state.get("category") == "tts" else "Image"
-            target = Path(str(state.get("target") or self.root / "Models" / "Downloads" / category_folder / str(state.get("model_id") or "")))
-            registry = self.root / "Models" / "Registry" / category_folder / (str(state.get("model_id") or "") + ".json")
-            if not target.is_dir() and not registry.is_file():
+            model_id = str(state.get("model_id") or "")
+            target = Path(str(state.get("target") or self.root / "Models" / "Downloads" / category_folder / model_id))
+            registry = self.root / "Models" / "Registry" / category_folder / (model_id + ".json")
+            try:
+                _assert_confined_path(self.root, target, directory=True)
+                _assert_confined_path(self.root, registry.parent, directory=True)
+                _assert_confined_path(self.root, registry)
+            except RuntimeError:
+                state.update({
+                    "status": "failed", "stage": "verification_failed",
+                    "stage_label": "Armazenamento não seguro",
+                    "error": "media_download_storage_unsafe",
+                    "activated": False, "progress_indeterminate": False, "updated_at": _now(),
+                })
+                _write_json(path, state)
+                return state
+
+            receipt: dict[str, Any] = {}
+            if registry.is_file() and not registry.is_symlink():
+                try:
+                    value = json.loads(registry.read_text(encoding="utf-8"))
+                    if isinstance(value, dict):
+                        receipt = value
+                except (OSError, ValueError):
+                    receipt = {}
+            plan = state.get("download_plan") or receipt.get("download_plan") or []
+            target_exists = target.is_dir() and not target.is_symlink()
+            if plan:
+                complete = target_exists and _download_plan_complete(target, plan)
+                has_files = _directory_has_regular_file(target) if target_exists else False
+                integrity = "complete" if complete else ("incomplete" if has_files else "missing")
+            else:
+                integrity = "complete" if target_exists and _directory_has_regular_file(target) else "missing"
+
+            if integrity == "missing":
                 state.update({
                     "status": "uninstalled", "stage": "uninstalled",
                     "stage_label": "Modelo desinstalado",
-                    "progress_indeterminate": False, "updated_at": _now(),
+                    "error": "managed_model_files_missing",
+                    "activated": False, "progress_indeterminate": False, "updated_at": _now(),
                 })
+                if receipt:
+                    receipt.update({
+                        "status": "uninstalled", "activated": False,
+                        "uninstalled_at": state["updated_at"],
+                        "uninstall_reason": "managed_model_files_missing",
+                    })
+                    _write_json(registry, receipt)
+                _write_json(path, state)
+                return state
+            if integrity == "incomplete":
+                state.update({
+                    "status": "failed", "stage": "verification_failed",
+                    "stage_label": "Arquivos do modelo incompletos",
+                    "error": "media_download_artifacts_incomplete",
+                    "activated": False, "progress_indeterminate": False, "updated_at": _now(),
+                })
+                if receipt:
+                    receipt.update({
+                        "status": "failed", "activated": False,
+                        "verification_error": "media_download_artifacts_incomplete",
+                    })
+                    _write_json(registry, receipt)
                 _write_json(path, state)
                 return state
         if state.get("status") == "running":
