@@ -239,3 +239,8 @@ Quando o Agent anuncia um GGUF ativo, saudável e validado pelo smoke test, esse
 Na primeira inicialização após a disponibilidade de um GGUF validado, `llama.cpp` é o backend preferido. Uma escolha explícita do usuário é persistida separadamente e prevalece enquanto existir um modelo pronto daquele backend. O seletor, a atividade cognitiva e o cronômetro até o primeiro fragmento identificam o executor efetivamente selecionado.
 
 A indicação de espera pelo primeiro fragmento não é uma medição de progresso interno do modelo. Em Qwen3-Coder-Next demand-paged, o prefill e a leitura sob demanda podem prolongar o TTFT; é necessário correlacionar o tempo com page faults, pressão de memória e I/O do host.
+
+
+## Residência opcional do modelo
+
+O modo de residência é opt-in (`resident_mode=true` na API de start). Ele configura supervisão `Restart=on-failure` e um alvo de instalação na sessão systemd do usuário. O modo padrão continua manual e não habilita autostart. O processo persistente mantém o contexto e as alocações do runtime; ele não faz `mlock` de todo o GGUF e não garante que todas as páginas de arquivo permaneçam em RAM. O kernel ainda pode recuperar páginas frias sob pressão. O warm-up deve ser uma requisição curta após `/health` e antes do estado `ready`, com latência e resultado registrados separadamente do smoke test de homologação.
