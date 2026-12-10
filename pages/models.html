@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Modelos</title><link rel="stylesheet" href="../assets/app.css?v=llama-cpp-runtime-0.1.0&llamaRuntime=adaptive-0.7.0">
+<title>IAlocal — Modelos</title><link rel="stylesheet" href="../assets/app.css?v=llama-cpp-runtime-0.1.0&llamaRuntime=adaptive-0.8.0">
 </head><body data-page="models">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -38,6 +38,8 @@
     <button id="llamaRuntimeAutoLoadButton" class="primary" type="button">Preparar e carregar modelo</button>
     <button id="llamaRuntimeStopButton" class="uninstall-button" type="button" data-llama-runtime-action>Descarregar modelo</button>
   </div>
+  <label class="llama-runtime-manual-toggle"><input id="llamaResidentMode" type="checkbox" checked> Manter modelo pré-carregado na sessão (iniciar ao entrar no Linux e reiniciar após falha)</label>
+  <p class="note">O processo e o contexto permanecem ativos; páginas frias ainda podem ser recuperadas pelo Linux sob pressão de memória. Descarregar o modelo também desativa a inicialização automática.</p>
   <div id="llamaRuntimeState" class="llama-runtime-state" role="status" aria-live="polite">Consultando estado do runtime…</div>
   <section id="llamaRuntimeBuildOutputPanel" class="llama-runtime-build-output-panel" aria-label="Saída da compilação llama.cpp" hidden>
     <div class="llama-runtime-build-output-heading"><strong>Saída da compilação</strong><span id="llamaRuntimeBuildOutputStatus">Aguardando</span></div>
@@ -61,6 +63,7 @@
         <button id="llamaRuntimeBuildButton" class="uninstall-button" type="button" data-llama-runtime-action>Preparar llama.cpp</button>
         <button id="llamaRuntimePreflightButton" class="uninstall-button" type="button" data-llama-runtime-action>Verificar capacidade</button>
         <button id="llamaRuntimeSmokeButton" class="uninstall-button" type="button" data-llama-runtime-action>Testar inferência</button>
+         <button id="llamaRuntimeWarmupButton" class="uninstall-button" type="button" data-llama-runtime-action>Aquecer novamente</button>
       </div>
       <pre id="llamaRuntimeDetails" class="llama-runtime-details">Diagnósticos técnicos e registros do runtime aparecem aqui.</pre>
     </div>
