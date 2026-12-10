@@ -2893,5 +2893,46 @@ class ChatGenerationPipelineTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["observed_output_tokens_per_second"], 450.0)
 
 
+class OllamaInventoryAuthorityTests(unittest.TestCase):
+    def _collect(self, root, online):
+        patches = [
+            mock.patch.object(agent, "_ollama_roots", return_value=[root]),
+            mock.patch.object(agent, "_ollama_api", return_value=([], online)),
+            mock.patch.object(agent, "_huggingface_models", return_value=[]),
+            mock.patch.object(agent, "_other_model_files", return_value=[]),
+            mock.patch.object(agent, "_installed_flatpak_apps", return_value=[]),
+            mock.patch.object(agent, "_python_libraries", return_value=[]),
+            mock.patch.object(agent, "_gpu_info", return_value=[]),
+            mock.patch.object(agent, "_disk_info", return_value=[]),
+            mock.patch.object(agent, "_executors", return_value=[]),
+            mock.patch.object(agent, "_cpu_info", return_value={}),
+            mock.patch.object(agent, "_memory_info", return_value={}),
+        ]
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10]:
+            return agent.collect_inventory()
+
+    def _manifest_root(self, root):
+        manifest = root / "manifests" / "registry.ollama.ai" / "library" / "qwen3" / "4b"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({
+            "layers": [{"mediaType": "application/vnd.ollama.image.model", "size": 1234}]
+        }), encoding="utf-8")
+
+    def test_online_empty_ollama_tags_are_authoritative_over_stale_manifests(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._manifest_root(root)
+            inventory = self._collect(root, online=True)
+            self.assertFalse(any(str(item.get("source", "")).startswith("ollama") for item in inventory["models"]))
+
+    def test_offline_ollama_uses_manifest_fallback_for_local_discovery(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._manifest_root(root)
+            inventory = self._collect(root, online=False)
+            ollama = [item for item in inventory["models"] if item.get("source") == "ollama-manifest"]
+            self.assertEqual([item["name"] for item in ollama], ["qwen3:4b"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
