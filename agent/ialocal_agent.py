@@ -1661,7 +1661,7 @@ def ollama_chat_file_edits(
     generation_guard_instance = guard or generation_guard.GenerationGuard()
 
     def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
-        if metadata is not None and on_metrics is not None:
+        if metadata is not None and metadata.get("phase") and on_metrics is not None:
             on_metrics(metadata)
         if metadata and metadata.get("channel") == "thinking":
             if chunk and on_thinking:
