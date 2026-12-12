@@ -6609,7 +6609,7 @@ function setupStoreDownloadOverlay(){
 
 function setupModelStore(){
   const list=$("modelStoreList"),search=$("modelStoreSearch"),customForm=$("modelStoreCustomForm"),customInput=$("modelStoreCustomName"),customAccordion=$("modelStoreCustomAccordion");
-  const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),progressPercent=$("modelPullPercent"),progressTrack=$("modelPullTrack"),downloadCenter=$("storeDownloadCenter"),refresh=$("modelStoreRefresh"),cancelPull=$("modelPullCancel");
+  const notice=$("modelStoreNotice"),progress=$("modelPullProgress"),progressLabel=$("modelPullLabel"),progressBar=$("modelPullBar"),progressPercent=$("modelPullPercent"),progressTrack=$("modelPullTrack"),downloadCenter=$("storeDownloadCenter"),refresh=$("modelStoreRefresh"),cancelPull=$("modelPullCancel"),clearHistoryButton=$("clearDownloadHistory");
   if(!list||!customForm)return;
   setupStoreDownloadOverlay();
   const ollamaPullsUrl="http://127.0.0.1:47653/v1/models/pulls";
@@ -6783,6 +6783,29 @@ function setupModelStore(){
       return data;
     }catch{return null;}
   }
+  async function clearRecentDownloadHistory(){
+    if(!window.confirm("Apagar o histórico recente de downloads? Tarefas em andamento, modelos instalados e arquivos baixados serão preservados."))return;
+    if(clearHistoryButton){clearHistoryButton.disabled=true;clearHistoryButton.textContent="Limpando…";}
+    try{
+      const response=await fetch("http://127.0.0.1:47653/v1/models/downloads/clear-history",{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",body:"{}"
+      });
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+      await refreshOllamaQueue();
+      window.dispatchEvent(new CustomEvent("ialocal:download-history-cleared",{detail:result}));
+      const removed=Number(result.deleted)||0;
+      const active=Number(result.preserved_active)||0;
+      setNotice("Histórico limpo · "+removed+" registros removidos · "+active+" downloads ativos preservados. Modelos e arquivos foram mantidos.","success");
+    }catch(error){
+      setNotice("Não foi possível limpar o histórico: "+(error.message||"falha no Agent"),"error");
+    }finally{
+      if(clearHistoryButton){clearHistoryButton.disabled=false;clearHistoryButton.textContent="Limpar histórico";}
+    }
+  }
+  clearHistoryButton?.addEventListener("click",()=>{void clearRecentDownloadHistory();});
   async function refreshInstalled(){
     try{
       const response=await fetch(CHAT_MODELS_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"});
@@ -7401,6 +7424,9 @@ async function refreshDownloadCenter(){
  render();
  return result;
 }
+window.addEventListener("ialocal:download-history-cleared",()=>{
+ void refreshDownloadCenter().then(()=>loadInstalledModels()).catch(()=>{});
+});
 function sleep(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
 async function pollJob(job,view){
  if(!job.job_id||pollingJobs.has(job.job_id))return;
