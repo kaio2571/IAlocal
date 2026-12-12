@@ -324,11 +324,11 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         }
         choice = {"recipe": "sd1-checkpoint", "model": model}
         mask_png = (
-            b"\\x89PNG\\r\\n\\x1a\\n"
-            + b"\\x00\\x00\\x00\\rIHDR"
+            b"\x89PNG\r\n\x1a\n"
+            + b"\x00\x00\x00\rIHDR"
             + (768).to_bytes(4, "big")
             + (512).to_bytes(4, "big")
-            + b"\\x08\\x06\\x00\\x00\\x00"
+            + b"\x08\x06\x00\x00\x00"
             + b"mask-fixture"
         )
         mask_url = "data:image/png;base64," + base64.b64encode(mask_png).decode("ascii")
@@ -419,11 +419,11 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
             "backend": "ComfyUI",
         }
         wrong_size_mask = (
-            b"\\x89PNG\\r\\n\\x1a\\n"
-            + b"\\x00\\x00\\x00\\rIHDR"
+            b"\x89PNG\r\n\x1a\n"
+            + b"\x00\x00\x00\rIHDR"
             + (512).to_bytes(4, "big")
             + (512).to_bytes(4, "big")
-            + b"\\x08\\x06\\x00\\x00\\x00"
+            + b"\x08\x06\x00\x00\x00"
         )
         base = {
             "model": model,
