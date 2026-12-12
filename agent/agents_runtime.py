@@ -447,6 +447,11 @@ class AgentWorkspace:
             score = sum(1 for term in terms if term in text.casefold())
             ranked.append((score, index, fact))
         ranked.sort(key=lambda item: (-item[0], -item[1]))
+        if terms:
+            matched = [item for item in ranked if item[0] > 0]
+            ranked = matched if matched else ranked[:3]
+        else:
+            ranked = ranked[:3]
         selected: list[dict[str, Any]] = []
         used = 0
         for _score, _index, fact in ranked:
