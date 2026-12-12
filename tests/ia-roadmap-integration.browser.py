@@ -358,7 +358,7 @@ def main() -> int:
             assert page.locator("#agentList").count() == 1, "Agents page must expose the persistent registry"
             assert page.locator("#agentEditor").is_hidden(), "New profile editor should begin collapsed"
             assert page.locator("#agentExecution").is_hidden(), "Execution console should begin collapsed"
-            assert page.locator("#agentModel option[value='qwen3:4b']").count() == 0
+            assert page.locator("#agentModel option[value='qwen3:4b']").count() == 1
             assert page.locator("#agentsRegistryPath").inner_text() == "Agents/Registry/"
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
