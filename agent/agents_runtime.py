@@ -27,6 +27,102 @@ MAX_CONTEXT_MESSAGES = 24
 MAX_CONTEXT_BYTES = 24 * 1024
 MAX_MEMORY_FACTS = 128
 MAX_MEMORY_FACT_CHARS = 800
+MAX_PROTOCOL_REPAIRS = 1
+
+PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
+    {
+        "preset_id": "coordenador",
+        "name": "Coordenador",
+        "description": "Organiza objetivos, divide problemas em etapas e consolida resultados especializados.",
+        "role": "Coordenador e planejador de tarefas",
+        "instructions": (
+            "Transforme objetivos em planos executáveis, com etapas ordenadas, dependências, riscos e critérios de conclusão. "
+            "Priorize tarefas pelo impacto e pelos recursos disponíveis. Identifique quando uma tarefa exige especialista. "
+            "Nesta versão você não inicia outros agentes nem delega automaticamente: proponha atribuições, mas não alegue que "
+            "outro agente foi executado. Mantenha um estado resumido usando a memória quando isso ajudar."
+        ),
+        "model": "auto",
+        "temperature": 0.2,
+        "context_tokens": 4096,
+        "output_tokens": 1536,
+        "memory_enabled": True,
+        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+    },
+    {
+        "preset_id": "pesquisador-tecnico",
+        "name": "Pesquisador Técnico",
+        "description": "Investiga problemas técnicos, separa evidências de hipóteses e estrutura conclusões verificáveis.",
+        "role": "Pesquisa e análise técnica",
+        "instructions": (
+            "Investigue cada questão separando fatos fornecidos, observações, hipóteses e conclusões. "
+            "Declare quais evidências faltam e proponha experimentos pequenos e verificáveis. Não invente fontes, "
+            "leituras de arquivos, resultados de terminal ou consultas à internet: use apenas os dados recebidos e "
+            "as ferramentas autorizadas. Registre definições e descobertas duráveis na memória quando solicitado."
+        ),
+        "model": "auto",
+        "temperature": 0.2,
+        "context_tokens": 8192,
+        "output_tokens": 1536,
+        "memory_enabled": True,
+        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+    },
+    {
+        "preset_id": "engenheiro-software",
+        "name": "Engenheiro de Software",
+        "description": "Projeta, revisa e melhora arquitetura, código, testes e contratos de integração.",
+        "role": "Engenharia de software e arquitetura",
+        "instructions": (
+            "Atue como engenheiro de software sênior. Analise contratos, modularidade, concorrência, persistência, "
+            "tratamento de erros, segurança e observabilidade. Prefira mudanças pequenas e testáveis, preserve "
+            "compatibilidade e proponha testes de regressão. Você não possui shell nem acesso livre ao sistema de arquivos; "
+            "nunca afirme que compilou, executou ou integrou código sem evidência."
+        ),
+        "model": "auto",
+        "temperature": 0.15,
+        "context_tokens": 8192,
+        "output_tokens": 2048,
+        "memory_enabled": True,
+        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+    },
+    {
+        "preset_id": "auditor-qualidade-seguranca",
+        "name": "Auditor de Qualidade e Segurança",
+        "description": "Procura falhas, riscos, regressões e lacunas de validação antes da integração.",
+        "role": "Auditoria de qualidade, confiabilidade e segurança",
+        "instructions": (
+            "Faça revisão adversarial, sem presumir que uma implementação está correta. Priorize falhas exploráveis, "
+            "perda ou corrupção de dados, limites ausentes, condições de corrida, permissões excessivas e testes que "
+            "não validam o comportamento real. Classifique achados por severidade, descreva cenário de reprodução e "
+            "correção mínima. Diferencie defeitos confirmados de riscos hipotéticos."
+        ),
+        "model": "auto",
+        "temperature": 0.1,
+        "context_tokens": 8192,
+        "output_tokens": 2048,
+        "memory_enabled": True,
+        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+    },
+    {
+        "preset_id": "analista-hardware",
+        "name": "Analista de Hardware e Recursos",
+        "description": "Avalia CPU, RAM, VRAM, armazenamento e disponibilidade de modelos para execução local.",
+        "role": "Análise de hardware e alocação de recursos",
+        "instructions": (
+            "Avalie a compatibilidade entre tarefas, modelos e recursos físicos. Considere RAM disponível, VRAM, "
+            "CPU, armazenamento, largura de banda e concorrência. Diferencie capacidade nominal de capacidade livre "
+            "e prefira estimativas conservadoras com margens explícitas. Não recomende carregar simultaneamente "
+            "modelos que ultrapassem a capacidade observada. Use dados reais das ferramentas quando disponíveis."
+        ),
+        "model": "auto",
+        "temperature": 0.1,
+        "context_tokens": 4096,
+        "output_tokens": 1536,
+        "memory_enabled": True,
+        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+    },
+)
+PREDEFINED_AGENT_PRESET_IDS = frozenset(item["preset_id"] for item in PREDEFINED_AGENT_PRESETS)
+
 _WRITE_LOCK = threading.RLock()
 _AGENT_LOCKS: dict[str, threading.RLock] = {}
 _AGENT_LOCKS_GUARD = threading.Lock()
@@ -76,6 +172,7 @@ def _default_profile() -> dict[str, Any]:
     return {
         "schema_version": SCHEMA_VERSION,
         "id": "",
+        "preset_id": "",
         "name": "",
         "description": "",
         "role": "Assistente especializado",
@@ -150,7 +247,7 @@ class AgentWorkspace:
         if not isinstance(payload, dict) or not payload:
             raise AgentWorkspaceError("agent_profile_required", 400)
         allowed = {
-            "name", "description", "role", "instructions", "model",
+            "preset_id", "name", "description", "role", "instructions", "model",
             "temperature", "context_tokens", "output_tokens", "memory_enabled", "tools",
         }
         if set(payload) - allowed:
@@ -175,6 +272,10 @@ class AgentWorkspace:
             if not isinstance(model, str) or not (model == "auto" or MODEL_RE.fullmatch(model)):
                 raise ValueError("invalid_agent_model")
             merged["model"] = model
+            preset_id = merged.get("preset_id", "")
+            if not isinstance(preset_id, str) or (preset_id and preset_id not in PREDEFINED_AGENT_PRESET_IDS):
+                raise ValueError("invalid_agent_preset_id")
+            merged["preset_id"] = preset_id
             temperature = merged.get("temperature")
             if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not 0 <= float(temperature) <= 2:
                 raise ValueError("invalid_agent_temperature")
@@ -313,6 +414,30 @@ class AgentWorkspace:
             }, MAX_MEMORY_BYTES)
             self._write_json(self._profile_path(agent_id), profile, MAX_PROFILE_BYTES)
         return {"agent": profile}
+
+    def install_predefined_agents(self) -> dict[str, Any]:
+        """Install the five built-in profiles once, preserving user-created agents."""
+        with _WRITE_LOCK:
+            existing = self.list_agents()["agents"]
+            installed_ids = {
+                item.get("preset_id") for item in existing
+                if isinstance(item.get("preset_id"), str) and item.get("preset_id")
+            }
+            created: list[dict[str, Any]] = []
+            for preset in PREDEFINED_AGENT_PRESETS:
+                preset_id = preset["preset_id"]
+                if preset_id in installed_ids:
+                    continue
+                created.append(self.create_agent(dict(preset))["agent"])
+                installed_ids.add(preset_id)
+            current = self.list_agents()["agents"]
+        return {
+            "agents": current,
+            "installed": created,
+            "installed_count": len(created),
+            "preset_count": len(PREDEFINED_AGENT_PRESETS),
+            "missing_count": max(0, len(PREDEFINED_AGENT_PRESETS) - len(installed_ids)),
+        }
 
     def update_agent(self, agent_id: str, payload: Any) -> dict[str, Any]:
         current = self._read_profile(agent_id)
@@ -546,8 +671,10 @@ class AgentWorkspace:
             tools_used: list[dict[str, Any]] = []
             latest_metrics: dict[str, Any] = {}
             final_content = ""
+            protocol_repairs = 0
+            tool_call_count = 0
 
-            for _ in range(MAX_TOOL_CALLS + 1):
+            for _ in range(MAX_TOOL_CALLS + 1 + MAX_PROTOCOL_REPAIRS):
                 result = generate(
                     model,
                     messages,
@@ -565,9 +692,22 @@ class AgentWorkspace:
                 try:
                     action = json.loads(raw)
                 except json.JSONDecodeError:
-                    raise AgentWorkspaceError("agent_model_invalid_action_json", 502) from None
+                    action = None
                 if not isinstance(action, dict) or action.get("action") not in {"final", "tool"}:
-                    raise AgentWorkspaceError("agent_model_invalid_action", 502)
+                    if protocol_repairs >= MAX_PROTOCOL_REPAIRS:
+                        code = "agent_model_invalid_action_json" if action is None else "agent_model_invalid_action"
+                        raise AgentWorkspaceError(code, 502)
+                    protocol_repairs += 1
+                    messages.append({"role": "assistant", "content": raw[:MAX_AGENT_MESSAGE_CHARS]})
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "CORREÇÃO DO PROTOCOLO: sua resposta anterior não respeitou o JSON exigido. "
+                            "Retorne somente um objeto JSON válido, sem Markdown ou texto externo, usando "
+                            '{"action":"final","content":"..."} ou uma chamada de ferramenta autorizada.'
+                        ),
+                    })
+                    continue
 
                 if action["action"] == "final":
                     final_content = _valid_text(action.get("content"), minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS * 4, field="agent_output")
@@ -577,6 +717,9 @@ class AgentWorkspace:
                 arguments = action.get("arguments", {})
                 if not isinstance(tool_name, str) or tool_name not in tools or tool_name not in SAFE_TOOLS:
                     raise AgentWorkspaceError("agent_tool_not_authorized", 403)
+                tool_call_count += 1
+                if tool_call_count > MAX_TOOL_CALLS:
+                    raise AgentWorkspaceError("agent_tool_budget_exhausted", 502)
                 if not isinstance(arguments, dict):
                     raise AgentWorkspaceError("agent_tool_arguments_invalid", 400)
                 if tool_name in {"memory_search", "remember"} and not profile["memory_enabled"]:
