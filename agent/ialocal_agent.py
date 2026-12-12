@@ -4048,7 +4048,31 @@ class AgentHandler(BaseHTTPRequestHandler):
                 backend = payload.get("backend", "comfyui")
                 if backend == "stable-diffusion.cpp":
                     ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
-                    result = stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).generate(payload)
+                    sd_cpp_manager = stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root)
+                    source = payload.get("source_image")
+                    source_image_data = None
+                    if source is not None:
+                        if (
+                            not isinstance(source, dict)
+                            or set(source) != {"filename", "subfolder", "type", "backend"}
+                            or not isinstance(source.get("filename"), str)
+                            or not isinstance(source.get("subfolder"), str)
+                            or source.get("type") != "output"
+                            or source.get("backend") not in {"ComfyUI", "stable-diffusion.cpp"}
+                        ):
+                            raise ValueError("invalid_image_edit_source")
+                        if source["backend"] == "stable-diffusion.cpp":
+                            source_image_data = sd_cpp_manager.view_image(
+                                source["filename"], source["subfolder"], source["type"]
+                            )
+                        else:
+                            source_image_data = image_generation.ImageGenerationManager().view_image(
+                                source["filename"], source["subfolder"], source["type"]
+                            )
+                    result = (
+                        sd_cpp_manager.generate(payload, source_image_data=source_image_data)
+                        if source_image_data is not None else sd_cpp_manager.generate(payload)
+                    )
                 elif backend in ("comfyui", None):
                     image_manager = image_generation.ImageGenerationManager()
                     source = payload.get("source_image")
