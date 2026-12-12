@@ -300,22 +300,10 @@ def main() -> int:
             assert persisted_reference["strength"]=="0.42", persisted_reference
             assert len(image_view_requests)==1, f"Reference image should be loaded only once: {image_view_requests}"
 
-            # Native Vulkan references expose localized masking; ComfyUI references do not use this UI.
-            mask_toggle=page.locator("#chatImageMaskToggle")
-            assert mask_toggle.is_visible(), "Vulkan reference should expose the localized mask editor"
-            mask_toggle.click()
-            mask_editor=page.locator("#chatImageMaskEditor")
-            mask_editor.wait_for(state="visible",timeout=5000)
-            mask_canvas=page.locator("#chatImageMaskCanvas")
-            assert mask_canvas.evaluate("(node) => node.width === 1 && node.height === 1")
-            mask_box=mask_canvas.bounding_box()
-            assert mask_box and mask_box["width"]>0 and mask_box["height"]>0
-            page.mouse.click(mask_box["x"]+mask_box["width"]/2,mask_box["y"]+mask_box["height"]/2)
-            assert "Máscara pronta" in page.locator("#chatImageMaskStatus").inner_text()
-            page.locator("#chatImageMaskClear").click()
-            assert "Máscara limpa" in page.locator("#chatImageMaskStatus").inner_text()
-            page.locator("#chatImageMaskClose").click()
-            assert mask_editor.is_hidden()
+            # Image editing remains conversational: no manual brush or mask editor is exposed.
+            assert page.locator("#chatImageMaskToggle").count()==0
+            assert page.locator("#chatImageMaskEditor").count()==0
+            assert page.locator("#chatImageMaskCanvas").count()==0
 
             page.locator("#chatImageReferenceClearButton").click()
             assert page.locator("#chatImageReferenceBar").is_hidden()
