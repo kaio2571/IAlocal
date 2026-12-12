@@ -28,6 +28,7 @@
     invalid_message: "Escreva uma mensagem válida.",
     ollama_unavailable: "O Ollama está desligado ou não respondeu. Inicie o serviço local.",
     ollama_model_not_available: "O modelo selecionado não está instalado no Ollama.",
+    ollama_no_chat_model_available: "Nenhum modelo de conversa está instalado. Instale um modelo de texto na Loja; embeddings não conversam.",
     ollama_timeout: "O modelo demorou além do limite de execução.",
     invalid_request_size: "A solicitação ultrapassou o limite permitido."
   };
@@ -219,8 +220,8 @@
       const modelLabel = agent.model === "auto" ? "Automático" : agent.model;
       meta.textContent = modelLabel + " · memória isolada";
     }
-    if (send) send.disabled = busy || !online;
-    if (input) input.disabled = busy || !online;
+    if (send) send.disabled = busy || !online || !models.length;
+    if (input) input.disabled = busy || !online || !models.length;
     renderMessages(agent.history || []);
     setRunState(busy ? "Processando…" : (online ? "Pronto" : "Aguardando Ollama"), busy ? "busy" : (online ? "ready" : "offline"));
   }
@@ -230,7 +231,7 @@
     const send = $("agentSend");
     const create = $("agentCreateSubmit");
     const input = $("agentMessage");
-    if (send) send.disabled = busy || !online || !selectedAgent();
+    if (send) send.disabled = busy || !online || !models.length || !selectedAgent();
     if (create) create.disabled = busy;
     if (input) input.disabled = busy || !online;
     const refresh = $("agentRefresh");
@@ -306,6 +307,10 @@
     if (!agent || !message || busy) return;
     if (!online) {
       setNotice("O Ollama não está disponível. Inicie o runtime antes de enviar uma tarefa.", "error");
+      return;
+    }
+    if (!models.length) {
+      setNotice("Instale um modelo de conversa na Loja antes de enviar uma tarefa.", "error");
       return;
     }
     setBusy(true);
