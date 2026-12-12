@@ -122,6 +122,18 @@ def main() -> int:
             assert page.locator("#storageDiskList .storage-disk-card").count()==2
             assert page.locator("#storageDiskList .storage-partition-card").count()==4
             assert page.locator("#storageDiskList .storage-partition-progress[role='progressbar']").count()==4
+            disk_visual = page.locator("#storageDiskList .storage-disk-card").first.evaluate("""node => {
+              const card = getComputedStyle(node);
+              const partition = getComputedStyle(node.querySelector('.storage-partition-card'));
+              const track = getComputedStyle(node.querySelector('.storage-disk-track'));
+              return {diskRadius:card.borderRadius,partitionRadius:partition.borderRadius,
+                partitionMinHeight:partition.minHeight,trackHeight:track.height,
+                partitionBackground:partition.backgroundColor};
+            }""")
+            assert disk_visual["diskRadius"] == "15px", f"Disk visual treatment missing: {disk_visual}"
+            assert disk_visual["partitionRadius"] == "12px", f"Partition visual treatment missing: {disk_visual}"
+            assert disk_visual["partitionMinHeight"] == "176px", f"Partition cards must keep aligned height: {disk_visual}"
+            assert disk_visual["trackHeight"] == "19px", f"Partition distribution track styling missing: {disk_visual}"
             assert page.locator("#storageTreemap .storage-map-tile").count()>=3
             assert page.locator("#storageEntryList .storage-entry-row").count()>=3
             assert page.locator("#storageEntryCount").inner_text().endswith("itens")

@@ -14,7 +14,7 @@ for (const id of [
 ]) {
   assert.ok(html.includes('id="' + id + '"'), "storage page must expose " + id);
 }
-assert.match(html, /storage-explorer-ux-0\.4\.0/);
+assert.match(html, /storage-explorer-ux-0\.5\.0/);
 assert.match(html, /Discos e modelos/);
 assert.match(app, /\/v1\/storage\/overview/);
 assert.match(app, /\/v1\/storage\/browse\?path=/);
@@ -39,6 +39,11 @@ assert.match(app, /storageCurrentPath\.replace/);
 assert.match(css, /\.storage-overview-summary/);
 assert.match(css, /\.storage-stat-card/);
 assert.match(css, /\.storage-partition-progress/);
+assert.match(css, /\.storage-disk-card\{\s*gap:16px/);
+assert.match(css, /\.storage-partition-card\{\s*position:relative/);
+assert.match(css, /min-height:176px/);
+assert.match(css, /\.storage-partition-open:focus-visible/);
+assert.match(css, /@media\(max-width:620px\)/);
 assert.match(css, /\.storage-treemap\{position:relative;display:block/);
 assert.match(css, /\.storage-map-tile\{position:absolute/);
 assert.doesNotMatch(css, /flex-wrap:wrap;gap:8px;width:100%/);

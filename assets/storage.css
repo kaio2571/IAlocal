@@ -190,3 +190,228 @@ body[data-page="storage"] .storage-map-empty strong{font-size:.82rem}
 body[data-page="storage"] .storage-map-empty span{color:#858585;font-size:.68rem}
 @media(max-width:620px){body[data-page="storage"] .storage-treemap{height:320px;min-height:320px}body[data-page="storage"] .storage-map-tile.is-large{padding:8px}}
 @media(prefers-reduced-motion:reduce){body[data-page="storage"] .storage-map-tile::before{transition:none}}
+
+/* Storage disk/partition cards — visual refinement only; treemap and explorer remain untouched. */
+body[data-page="storage"] .storage-disk-card{
+  gap:16px;
+  padding:20px;
+  border:1px solid #3a4045;
+  border-radius:15px;
+  background:
+    radial-gradient(ellipse at 0 0,rgba(111,145,166,.075),transparent 48%),
+    linear-gradient(145deg,#1a1d20 0%,#141618 58%,#111315 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.045),0 9px 24px rgba(0,0,0,.16);
+}
+body[data-page="storage"] .storage-disk-heading{gap:18px}
+body[data-page="storage"] .storage-disk-heading-main{gap:13px}
+body[data-page="storage"] .storage-disk-icon{
+  width:46px;height:46px;flex-basis:46px;
+  border:1px solid #46515a;border-radius:13px;
+  background:linear-gradient(145deg,#2a333a,#20262b);
+  color:#dce5eb;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 8px rgba(0,0,0,.16);
+}
+body[data-page="storage"] .storage-disk-icon svg{width:21px;height:21px}
+body[data-page="storage"] .storage-disk-info{gap:5px}
+body[data-page="storage"] .storage-disk-info strong{
+  color:#f4f6f7;font-size:.98rem;font-weight:740;letter-spacing:-.025em;
+}
+body[data-page="storage"] .storage-disk-info span{
+  color:#9da8af;font-size:.7rem;line-height:1.45;
+}
+body[data-page="storage"] .storage-disk-capacity{
+  gap:4px;min-width:112px;padding:9px 12px;
+  border:1px solid #343d43;border-radius:10px;
+  background:rgba(255,255,255,.025);
+}
+body[data-page="storage"] .storage-disk-capacity strong{
+  color:#f0f3f5;font-size:1rem;font-weight:720;letter-spacing:-.025em;
+}
+body[data-page="storage"] .storage-disk-capacity small{
+  color:#8c989f;font-size:.55rem;letter-spacing:.16em;
+}
+body[data-page="storage"] .storage-disk-map-heading{
+  align-items:center;gap:12px;padding:0 2px;
+  color:#a8b1b7;font-size:.68rem;font-weight:620;
+}
+body[data-page="storage"] .storage-disk-map-heading span:first-child{letter-spacing:.01em}
+body[data-page="storage"] .storage-disk-map-heading span:last-child{
+  padding:4px 8px;border:1px solid #343a3e;border-radius:20px;
+  background:#1a1d20;color:#a8b1b7;font-size:.6rem;font-weight:650;
+}
+body[data-page="storage"] .storage-disk-track{
+  height:19px;gap:2px;padding:3px;
+  border:1px solid #3d454a;border-radius:8px;
+  background:#252a2e;
+  box-shadow:inset 0 2px 4px rgba(0,0,0,.28);
+}
+body[data-page="storage"] .storage-partition-segment{
+  border-radius:3px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.2),inset 0 -1px 0 rgba(0,0,0,.16);
+}
+body[data-page="storage"] .storage-partition-segment.is-unallocated{
+  background:repeating-linear-gradient(135deg,#858b8e 0,#858b8e 4px,#3b4145 4px,#3b4145 8px);
+}
+body[data-page="storage"] .storage-disk-partitions{
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));
+  gap:11px;align-items:stretch;
+}
+body[data-page="storage"] .storage-partition-card{
+  position:relative;
+  grid-template-rows:auto auto 1fr auto;
+  gap:11px;min-height:176px;
+  padding:15px 16px;
+  border:1px solid #363d42;border-radius:12px;
+  background:
+    linear-gradient(145deg,rgba(255,255,255,.025),transparent 58%),
+    #141719;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.035);
+  transition:border-color .18s ease,background .18s ease,box-shadow .18s ease,transform .18s ease;
+}
+body[data-page="storage"] .storage-partition-card:hover{
+  border-color:#53616a;
+  background:
+    linear-gradient(145deg,rgba(255,255,255,.04),transparent 58%),
+    #171b1e;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 6px 16px rgba(0,0,0,.14);
+  transform:translateY(-1px);
+}
+body[data-page="storage"] .storage-partition-card.is-active{
+  border-color:#788e9c;
+  background:
+    linear-gradient(145deg,rgba(124,157,176,.09),transparent 64%),
+    #191e22;
+  box-shadow:0 0 0 1px rgba(139,169,187,.14),inset 0 1px 0 rgba(255,255,255,.055);
+}
+body[data-page="storage"] .storage-partition-heading{gap:10px;min-height:24px}
+body[data-page="storage"] .storage-partition-ident{gap:9px}
+body[data-page="storage"] .storage-partition-color{
+  width:11px;height:11px;flex-basis:11px;border-radius:4px;
+  border:1px solid rgba(255,255,255,.3);
+  box-shadow:0 0 0 3px rgba(255,255,255,.035);
+}
+body[data-page="storage"] .storage-partition-ident strong{
+  color:#eef1f3;font-size:.8rem;font-weight:730;letter-spacing:.005em;
+}
+body[data-page="storage"] .storage-partition-size{
+  padding:4px 8px;border:1px solid #343b40;border-radius:7px;
+  background:#1b2024;color:#e1e6e9;font-size:.69rem;font-weight:680;
+}
+body[data-page="storage"] .storage-partition-meta{
+  align-items:center;gap:7px 10px;color:#a2adb4;font-size:.65rem;
+}
+body[data-page="storage"] .storage-partition-filesystem{
+  padding:4px 7px;border:1px solid #343c41;border-radius:6px;
+  background:#1b2023;color:#bec8ce;font-size:.62rem;font-weight:650;
+}
+body[data-page="storage"] .storage-partition-mountpoint{
+  max-width:62%;padding:4px 7px;overflow:hidden;
+  border:1px solid #2d363c;border-radius:6px;
+  background:#171d21;color:#a9bbc6;text-align:right;
+  text-overflow:ellipsis;white-space:nowrap;
+}
+body[data-page="storage"] .storage-partition-usage{
+  align-self:end;gap:7px;margin-top:0;
+}
+body[data-page="storage"] .storage-partition-usage-heading{
+  color:#96a1a8;font-size:.63rem;font-weight:620;
+}
+body[data-page="storage"] .storage-partition-usage-heading strong{
+  padding:3px 7px;border:1px solid #34414a;border-radius:6px;
+  background:#1c252b;color:#dce6eb;font-size:.67rem;font-weight:720;
+}
+body[data-page="storage"] .storage-partition-progress{
+  height:8px;border:1px solid rgba(255,255,255,.045);
+  background:#30373c;box-shadow:inset 0 1px 2px rgba(0,0,0,.3);
+}
+body[data-page="storage"] .storage-partition-progress span{
+  background:linear-gradient(90deg,#718a9a,#a8bdca);
+  box-shadow:0 0 8px rgba(127,159,178,.15);
+}
+body[data-page="storage"] .storage-partition-capacity{
+  color:#87939a;font-size:.61rem;
+}
+body[data-page="storage"] .storage-partition-capacity strong{
+  color:#c7d0d5;font-weight:680;
+}
+body[data-page="storage"] .storage-partition-actions{
+  align-self:end;gap:9px;margin-top:0;padding-top:1px;
+}
+body[data-page="storage"] .storage-partition-open{
+  min-height:35px;padding:0 12px;
+  border-color:#4a5963;border-radius:8px;
+  background:linear-gradient(180deg,#29343b,#222b31);
+  color:#ecf1f4;font-size:.67rem;font-weight:680;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07);
+}
+body[data-page="storage"] .storage-partition-open:hover{
+  border-color:#728794;background:linear-gradient(180deg,#35444d,#29343b);
+}
+body[data-page="storage"] .storage-partition-open>span:last-child{
+  color:#bfccd3;font-size:1rem;
+}
+body[data-page="storage"] .storage-partition-unmounted{
+  display:inline-flex;align-items:center;min-height:32px;padding:0 9px;
+  border:1px solid #3b4145;border-radius:7px;
+  background:#1b2023;color:#adb5ba;font-size:.63rem;font-weight:620;
+}
+body[data-page="storage"] .storage-mountpoint-details{
+  color:#adb7bd;font-size:.64rem;
+}
+body[data-page="storage"] .storage-mountpoint-details summary{
+  display:inline-flex;align-items:center;min-height:32px;padding:0 8px;
+  border:1px solid transparent;border-radius:7px;
+  color:#aebbc3;font-size:.63rem;font-weight:620;
+  transition:background .16s ease,border-color .16s ease;
+}
+body[data-page="storage"] .storage-mountpoint-details summary:hover{
+  border-color:#38444b;background:#1c2429;color:#e0e8ec;
+}
+body[data-page="storage"] .storage-mountpoint-details[open]{
+  gap:7px;padding:10px;border-color:#3b464c;border-radius:9px;
+  background:#171d21;
+}
+body[data-page="storage"] .storage-mountpoint-details button{
+  min-height:31px;border-color:#3b464c;border-radius:7px;
+  background:#20282d;color:#d6e0e5;
+}
+body[data-page="storage"] .storage-mountpoint-details button:hover{
+  border-color:#667b88;background:#29343b;
+}
+body[data-page="storage"] .storage-partition-open:focus-visible,
+body[data-page="storage"] .storage-mountpoint-details summary:focus-visible,
+body[data-page="storage"] .storage-mountpoint-details button:focus-visible{
+  outline:2px solid #9bb7c7;outline-offset:3px;
+}
+@media(max-width:960px){
+  body[data-page="storage"] .storage-disk-card{padding:17px}
+  body[data-page="storage"] .storage-disk-partitions{
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));
+  }
+}
+@media(max-width:620px){
+  body[data-page="storage"] .storage-disk-card{gap:13px;padding:13px}
+  body[data-page="storage"] .storage-disk-heading{align-items:center;gap:9px}
+  body[data-page="storage"] .storage-disk-heading-main{gap:9px}
+  body[data-page="storage"] .storage-disk-icon{width:39px;height:39px;flex-basis:39px;border-radius:11px}
+  body[data-page="storage"] .storage-disk-info strong{font-size:.88rem}
+  body[data-page="storage"] .storage-disk-info span{font-size:.62rem}
+  body[data-page="storage"] .storage-disk-capacity{min-width:0;padding:7px 8px}
+  body[data-page="storage"] .storage-disk-capacity strong{font-size:.78rem}
+  body[data-page="storage"] .storage-disk-map-heading{font-size:.64rem}
+  body[data-page="storage"] .storage-disk-track{height:16px}
+  body[data-page="storage"] .storage-disk-partitions{grid-template-columns:minmax(0,1fr);gap:9px}
+  body[data-page="storage"] .storage-partition-card{min-height:166px;padding:13px}
+}
+@media(max-width:380px){
+  body[data-page="storage"] .storage-disk-heading{align-items:flex-start}
+  body[data-page="storage"] .storage-disk-capacity{padding:6px}
+  body[data-page="storage"] .storage-disk-capacity strong{font-size:.7rem}
+  body[data-page="storage"] .storage-partition-meta{align-items:flex-start}
+  body[data-page="storage"] .storage-partition-mountpoint{max-width:58%}
+}
+@media(prefers-reduced-motion:reduce){
+  body[data-page="storage"] .storage-partition-card,
+  body[data-page="storage"] .storage-mountpoint-details summary{transition:none}
+  body[data-page="storage"] .storage-partition-card:hover{transform:none}
+}
