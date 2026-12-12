@@ -24,7 +24,7 @@ MAX_AGENT_MESSAGE_CHARS = 16_000
 MAX_AGENT_INSTRUCTIONS_CHARS = 12_000
 MAX_TOOL_CALLS = 4
 MAX_CONTEXT_MESSAGES = 24
-MAX_CONTEXT_BYTES = 96 * 1024
+MAX_CONTEXT_BYTES = 24 * 1024
 MAX_MEMORY_FACTS = 128
 MAX_MEMORY_FACT_CHARS = 800
 _WRITE_LOCK = threading.RLock()
@@ -437,6 +437,29 @@ class AgentWorkspace:
         return results
 
     @staticmethod
+    def _select_memory_facts(facts: list[Any], query: str, *, limit: int = 10, max_chars: int = 6000) -> list[dict[str, Any]]:
+        terms = [part.casefold() for part in re.findall(r"[A-Za-zÀ-ÿ0-9_]{2,}", query)[:24]]
+        ranked: list[tuple[int, int, dict[str, Any]]] = []
+        for index, fact in enumerate(facts):
+            if not isinstance(fact, dict) or not isinstance(fact.get("text"), str):
+                continue
+            text = fact["text"]
+            score = sum(1 for term in terms if term in text.casefold())
+            ranked.append((score, index, fact))
+        ranked.sort(key=lambda item: (-item[0], -item[1]))
+        selected: list[dict[str, Any]] = []
+        used = 0
+        for _score, _index, fact in ranked:
+            text = fact["text"]
+            if len(text) > max_chars or used + len(text) > max_chars:
+                continue
+            selected.append(fact)
+            used += len(text)
+            if len(selected) >= limit:
+                break
+        return selected
+
+    @staticmethod
     def _build_system_prompt(profile: dict[str, Any], memory: dict[str, Any], enabled_tools: list[str]) -> str:
         facts = memory.get("facts", []) if profile.get("memory_enabled") else []
         memory_text = "\n".join("- " + str(item.get("text", "")) for item in facts if isinstance(item, dict))
@@ -491,6 +514,10 @@ class AgentWorkspace:
                     raise AgentWorkspaceError("agent_model_not_available", 409)
 
             memory = self.read_memory(agent_id)
+            memory_for_prompt = dict(memory)
+            memory_for_prompt["facts"] = self._select_memory_facts(
+                memory["facts"], user_message
+            ) if profile["memory_enabled"] else []
             context = memory["messages"][-MAX_CONTEXT_MESSAGES:] if profile["memory_enabled"] else []
             tools = list(profile["tools"])
             handlers = tool_handlers or {}
@@ -507,7 +534,7 @@ class AgentWorkspace:
             }
             run_started = _now()
             messages: list[dict[str, str]] = [
-                {"role": "system", "content": self._build_system_prompt(profile, memory, tools)},
+                {"role": "system", "content": self._build_system_prompt(profile, memory_for_prompt, tools)},
                 *context,
                 {"role": "user", "content": user_message},
             ]
