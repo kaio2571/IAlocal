@@ -2909,6 +2909,14 @@ function setupChat(){
   const imageEditStrengthSelect=$("chatImageEditStrengthSelect");
   const imageReferenceBar=$("chatImageReferenceBar"),imageReferenceLabel=$("chatImageReferenceLabel");
   const imageReferenceClearButton=$("chatImageReferenceClearButton");
+  const imageMaskToggle=$("chatImageMaskToggle");
+  const imageMaskEditor=$("chatImageMaskEditor");
+  const imageMaskSource=$("chatImageMaskSource");
+  const imageMaskCanvas=$("chatImageMaskCanvas");
+  const imageMaskBrushSize=$("chatImageMaskBrushSize");
+  const imageMaskClearButton=$("chatImageMaskClear");
+  const imageMaskCloseButton=$("chatImageMaskClose");
+  const imageMaskStatus=$("chatImageMaskStatus");
   if(!select||!form||!input||!send||!messagesNode)return;
   if(!imageModelSelect||!window.IAlocalChatImageGeneration)console.warn("IAlocal: controle de geração de imagens não foi carregado.");
   const chatHistory=loadChatHistory();
@@ -2935,6 +2943,15 @@ function setupChat(){
   let availableImageModels=[];
   const chatImageObjectUrls=new Map();
   const chatImagePendingLoads=new Map();
+  let pendingImageEditMaskDataUrl="";
+  let pendingImageEditMaskReferenceKey="";
+  let imageMaskEditorReferenceKey="";
+  let imageMaskPointerId=null;
+  let imageMaskLastPoint=null;
+  let imageMaskHasPaint=false;
+  const imageMaskSourceCanvas=document.createElement("canvas");
+  let imageMaskSourceContext=null;
+  let imageMaskOverlayContext=null;
   function scrollChatToLatest(force=false){
     const immersive=document.body.classList.contains("avatar-conversation-open");
     if(!force&&(!generationActive||(!immersive&&!followLatestDuringGeneration)))return;
@@ -3403,6 +3420,7 @@ function setupChat(){
         chatHistory.conversations=chatHistory.conversations.filter(item=>item.id!==conversation.id);
         if(activeConversation.id===conversation.id){
           activeConversation=createChatConversation(select.value||state.model||"");
+          resetChatImageMask();
           pinnedChatImageReference=null;
           stagedAttachments=[];renderChatAttachments();
           state.model=activeConversation.model;
@@ -3424,6 +3442,7 @@ function setupChat(){
     const selectedConversation=chatHistory.conversations.find(item=>item.id===id);
     if(!selectedConversation)return;
     const switchingConversation=activeConversation.id!==selectedConversation.id;
+    if(switchingConversation)resetChatImageMask();
     activeConversation=selectedConversation;
     pinnedChatImageReference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(activeConversation.imageEditReference)||null;
     if(switchingConversation)stagedAttachments=[];
@@ -3849,11 +3868,43 @@ function setupChat(){
     if(input)input.placeholder=reference
       ?"Descreva o que deseja alterar nesta imagem…"
       :"Escreva sua mensagem…";
-    if(imageEditStrengthSelect)imageEditStrengthSelect.disabled=busy||!imageReferenceAvailable();
+    const availableReference=imageReferenceAvailable();
+    if(imageEditStrengthSelect)imageEditStrengthSelect.disabled=busy||!availableReference;
+    const canMask=availableReference?.backend==="stable-diffusion.cpp";
+    if(imageMaskToggle){
+      imageMaskToggle.hidden=!canMask;
+      imageMaskToggle.disabled=busy||!canMask;
+      imageMaskToggle.setAttribute("aria-pressed",String(Boolean(imageMaskEditor&&!imageMaskEditor.hidden)));
+      imageMaskToggle.textContent=availableReference&&pendingImageEditMaskDataUrl&&
+        pendingImageEditMaskReferenceKey===imageReferenceKey(availableReference)
+        ?"Editar máscara":"Pintar área";
+    }
+  }
+  function resetChatImageMask(){
+    pendingImageEditMaskDataUrl="";
+    pendingImageEditMaskReferenceKey="";
+    imageMaskEditorReferenceKey="";
+    imageMaskHasPaint=false;
+    imageMaskPointerId=null;
+    imageMaskLastPoint=null;
+    if(imageMaskEditor)imageMaskEditor.hidden=true;
+    if(imageMaskSource)imageMaskSource.removeAttribute("src");
+    if(imageMaskCanvas){
+      const context=imageMaskCanvas.getContext("2d");
+      if(context)context.clearRect(0,0,imageMaskCanvas.width,imageMaskCanvas.height);
+    }
+    if(imageMaskSourceContext&&imageMaskSourceCanvas.width&&imageMaskSourceCanvas.height){
+      imageMaskSourceContext.fillStyle="#000";
+      imageMaskSourceContext.fillRect(0,0,imageMaskSourceCanvas.width,imageMaskSourceCanvas.height);
+    }
+    if(imageMaskStatus)imageMaskStatus.textContent="Azul = regenerar. Áreas sem pintura = preservar.";
+    updateChatImageReferenceBar();
   }
   function setChatImageEditReference(image,modelHint=""){
     const reference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(image,modelHint);
     if(!reference)return;
+    const previousReference=imageReferenceAvailable();
+    if(!previousReference||imageReferenceKey(previousReference)!==imageReferenceKey(reference))resetChatImageMask();
     pinnedChatImageReference=reference;
     activeConversation.imageEditReference=reference;
     saveChatState(state);
@@ -3864,6 +3915,7 @@ function setupChat(){
     input.focus();
   }
   function clearChatImageEditReference(){
+    resetChatImageMask();
     pinnedChatImageReference=null;
     activeConversation.imageEditReference=null;
     saveChatState(state);
@@ -3921,6 +3973,8 @@ function setupChat(){
         image_edit_source_unavailable:"O executor que gerou a imagem-base não está disponível para recuperar a referência.",
         invalid_image_edit_strength:"A intensidade da edição está fora do intervalo permitido.",
         invalid_image_edit_dimensions:"A referência precisa ter largura e altura entre 256 e 1536 pixels, em múltiplos de 64, para este modelo.",
+        invalid_image_edit_mask:"A máscara de edição não é um PNG válido ou excede o limite permitido.",
+        invalid_image_edit_mask_dimensions:"A máscara precisa ter exatamente as mesmas dimensões da imagem-base.",
         comfyui_invalid_response:"O ComfyUI retornou uma resposta inválida.",
         comfyui_invalid_image_response:"O arquivo retornado não é uma imagem PNG, JPEG ou WebP válida.",
         comfyui_installation_not_found:"Não encontramos uma instalação local do ComfyUI. Instale o executor e abra o Estúdio para configurá-lo.",
@@ -3958,6 +4012,135 @@ function setupChat(){
     })();
     chatImagePendingLoads.set(key,pending);
     try{return await pending;}finally{chatImagePendingLoads.delete(key);}
+  }
+  async function openChatImageMaskEditor(){
+    const reference=imageReferenceAvailable();
+    if(!reference||reference.backend!=="stable-diffusion.cpp"){
+      setNotice("A máscara localizada está disponível para referências do executor Vulkan.");
+      return;
+    }
+    const key=imageReferenceKey(reference);
+    try{
+      setNotice("Carregando a imagem-base para pintar a área de edição…");
+      const imageUrl=await loadChatImageUrl(reference);
+      const image=new Image();
+      image.decoding="async";
+      image.src=imageUrl;
+      if(typeof image.decode==="function")await image.decode();
+      else await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;});
+      if(imageReferenceKey(imageReferenceAvailable()||{})!==key)return;
+      if(imageMaskEditorReferenceKey!==key){
+        resetChatImageMask();
+        imageMaskEditorReferenceKey=key;
+        const width=image.naturalWidth,height=image.naturalHeight;
+        imageMaskSourceCanvas.width=width;
+        imageMaskSourceCanvas.height=height;
+        imageMaskSourceContext=imageMaskSourceCanvas.getContext("2d",{willReadFrequently:true});
+        imageMaskSourceContext.fillStyle="#000";
+        imageMaskSourceContext.fillRect(0,0,width,height);
+        if(imageMaskCanvas){
+          imageMaskCanvas.width=width;
+          imageMaskCanvas.height=height;
+          imageMaskOverlayContext=imageMaskCanvas.getContext("2d");
+          imageMaskOverlayContext.clearRect(0,0,width,height);
+        }
+        imageMaskHasPaint=false;
+      }
+      if(imageMaskSource)imageMaskSource.src=imageUrl;
+      if(imageMaskEditor)imageMaskEditor.hidden=false;
+      updateChatImageReferenceBar();
+      setNotice("Pinte em azul a área que deve ser regenerada. O restante da imagem será protegido.");
+    }catch(error){
+      setNotice(error.message||"Não foi possível abrir o editor de máscara.");
+    }
+  }
+  function closeChatImageMaskEditor(){
+    if(imageMaskEditor)imageMaskEditor.hidden=true;
+    updateChatImageReferenceBar();
+  }
+  function clearChatImageMask(){
+    if(!imageMaskSourceContext||!imageMaskCanvas)return;
+    imageMaskSourceContext.fillStyle="#000";
+    imageMaskSourceContext.fillRect(0,0,imageMaskSourceCanvas.width,imageMaskSourceCanvas.height);
+    if(imageMaskOverlayContext)imageMaskOverlayContext.clearRect(0,0,imageMaskCanvas.width,imageMaskCanvas.height);
+    imageMaskHasPaint=false;
+    pendingImageEditMaskDataUrl="";
+    pendingImageEditMaskReferenceKey="";
+    if(imageMaskStatus)imageMaskStatus.textContent="Máscara limpa. Pinte a área que deseja regenerar.";
+    updateChatImageReferenceBar();
+  }
+  function imageMaskPoint(event){
+    if(!imageMaskCanvas)return null;
+    const rect=imageMaskCanvas.getBoundingClientRect();
+    if(!rect.width||!rect.height)return null;
+    return {
+      x:(event.clientX-rect.left)*imageMaskCanvas.width/rect.width,
+      y:(event.clientY-rect.top)*imageMaskCanvas.height/rect.height
+    };
+  }
+  function drawImageMaskStroke(from,to){
+    if(!imageMaskSourceContext||!imageMaskOverlayContext||!imageMaskCanvas)return;
+    const brush=Math.max(8,Number(imageMaskBrushSize?.value||72));
+    const draw=(context,color)=>{
+      context.save();
+      context.lineCap="round";
+      context.lineJoin="round";
+      context.strokeStyle=color;
+      context.fillStyle=color;
+      context.lineWidth=brush;
+      if(from&&to&&Math.hypot(to.x-from.x,to.y-from.y)>0.1){
+        context.beginPath();
+        context.moveTo(from.x,from.y);
+        context.lineTo(to.x,to.y);
+        context.stroke();
+      }else{
+        context.beginPath();
+        context.arc(to.x,to.y,brush/2,0,Math.PI*2);
+        context.fill();
+      }
+      context.restore();
+    };
+    draw(imageMaskSourceContext,"#fff");
+    draw(imageMaskOverlayContext,"rgba(54,157,255,.42)");
+    imageMaskHasPaint=true;
+  }
+  function commitChatImageMask(){
+    if(!imageMaskHasPaint||!imageMaskSourceCanvas.width)return;
+    const reference=imageReferenceAvailable();
+    if(!reference||reference.backend!=="stable-diffusion.cpp")return;
+    const dataUrl=imageMaskSourceCanvas.toDataURL("image/png");
+    if(dataUrl.length>1900000){
+      if(imageMaskStatus)imageMaskStatus.textContent="A máscara ficou muito grande. Reduza a área pintada ou a espessura do pincel.";
+      return;
+    }
+    pendingImageEditMaskDataUrl=dataUrl;
+    pendingImageEditMaskReferenceKey=imageReferenceKey(reference);
+    if(imageMaskStatus)imageMaskStatus.textContent="Máscara pronta. Azul = regenerar; sem pintura = preservar.";
+    updateChatImageReferenceBar();
+  }
+  function startChatImageMaskStroke(event){
+    if(!imageMaskEditor||imageMaskEditor.hidden||!imageMaskCanvas||event.button!==0)return;
+    const point=imageMaskPoint(event);
+    if(!point)return;
+    event.preventDefault();
+    imageMaskPointerId=event.pointerId;
+    imageMaskLastPoint=point;
+    imageMaskCanvas.setPointerCapture?.(event.pointerId);
+    drawImageMaskStroke(point,point);
+  }
+  function moveChatImageMaskStroke(event){
+    if(imageMaskPointerId!==event.pointerId||!imageMaskLastPoint)return;
+    const point=imageMaskPoint(event);
+    if(!point)return;
+    event.preventDefault();
+    drawImageMaskStroke(imageMaskLastPoint,point);
+    imageMaskLastPoint=point;
+  }
+  function endChatImageMaskStroke(event){
+    if(imageMaskPointerId!==event.pointerId)return;
+    imageMaskPointerId=null;
+    imageMaskLastPoint=null;
+    commitChatImageMask();
   }
   function renderGeneratedChatImage(target,image,modelHint=""){
     const figure=document.createElement("figure");
@@ -4999,13 +5182,21 @@ function setupChat(){
       const imageLabel=selectedImage.label||selectedImage.name;
       const useVulkan=selectedImage.model_type==="stable-diffusion.cpp";
       const backendLabel=useVulkan?"stable-diffusion.cpp · Vulkan":"ComfyUI";
+      const imageEditMaskDataUrl=imageEditSource&&useVulkan&&pendingImageEditMaskDataUrl&&
+        pendingImageEditMaskReferenceKey===imageReferenceKey(imageEditSource)
+        ?pendingImageEditMaskDataUrl:"";
+      const maskPromptInstruction=imageEditMaskDataUrl
+        ?" The white mask is the only area that may be regenerated. Preserve all unmasked pixels and their composition."
+        :"";
       const imagePrompt=imageEditSource
-        ?"Use the supplied image as the fixed visual base. Preserve the same scene identity, spatial layout, exact placement of existing trees and objects, camera angle, framing, perspective, background, lighting, palette and recognizable details. Do not replace, rearrange, restage or redesign existing elements. Change only what is necessary for the requested edit and integrate it naturally. Keep the original scene recognizable at first glance. Requested edit: "+effectiveContent
+        ?"Use the supplied image as the fixed visual base. Preserve the same scene identity, spatial layout, exact placement of existing trees and objects, camera angle, framing, perspective, background, lighting, palette and recognizable details. Do not replace, rearrange, restage or redesign existing elements. Change only what is necessary for the requested edit and integrate it naturally. Keep the original scene recognizable at first glance."+maskPromptInstruction+" Requested edit: "+effectiveContent
         :effectiveContent;
       setThinking(true,(imageEditSource?"Editando imagem com ":"Enviando prompt ao executor visual · ")+imageLabel);
       setCognitiveStatus(imageEditSource?"Edição da imagem de referência":"Executor visual local",backendLabel+" · "+imageLabel,"active");
       setNotice(imageEditSource
-        ?"Enviando a imagem anterior e as alterações solicitadas ao "+backendLabel+"…"
+        ?(imageEditMaskDataUrl
+          ?"Enviando a imagem-base e a máscara de edição ao "+backendLabel+"…"
+          :"Enviando a imagem anterior e as alterações solicitadas ao "+backendLabel+"…")
         :"Enviando o pedido ao "+backendLabel+" usando "+imageLabel+"…");
       const generationPayload=useVulkan?{
         backend:"stable-diffusion.cpp",
@@ -5013,7 +5204,8 @@ function setupChat(){
         prompt:imagePrompt,
         ...(imageEditSource?{
           source_image:imageEditSource,
-          edit_strength:Number(imageEditStrengthSelect?.value||0.30)
+          edit_strength:Number(imageEditStrengthSelect?.value||0.30),
+          ...(imageEditMaskDataUrl?{mask_image:imageEditMaskDataUrl}:{})
         }:{width:512,height:512}),
         negative_prompt:"",
         steps:20,cfg:7,seed:-1
@@ -5095,6 +5287,7 @@ function setupChat(){
       };
       state.messages.push(assistant);
       state.messages=state.messages.slice(-40);
+      resetChatImageMask();
       pinnedChatImageReference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(assistant.image,assistant.model)||null;
       activeConversation.imageEditReference=pinnedChatImageReference;
       saveChatState(state);
@@ -5687,6 +5880,21 @@ function setupChat(){
     });
   }
   if(imageReferenceClearButton)imageReferenceClearButton.addEventListener("click",clearChatImageEditReference);
+  if(imageMaskToggle)imageMaskToggle.addEventListener("click",()=>{
+    if(imageMaskEditor&&!imageMaskEditor.hidden)closeChatImageMaskEditor();
+    else void openChatImageMaskEditor();
+  });
+  if(imageMaskClearButton)imageMaskClearButton.addEventListener("click",clearChatImageMask);
+  if(imageMaskCloseButton)imageMaskCloseButton.addEventListener("click",closeChatImageMaskEditor);
+  if(imageMaskCanvas){
+    imageMaskCanvas.addEventListener("pointerdown",startChatImageMaskStroke);
+    imageMaskCanvas.addEventListener("pointermove",moveChatImageMaskStroke);
+    imageMaskCanvas.addEventListener("pointerup",endChatImageMaskStroke);
+    imageMaskCanvas.addEventListener("pointercancel",endChatImageMaskStroke);
+    imageMaskCanvas.addEventListener("lostpointercapture",event=>{
+      if(imageMaskPointerId===event.pointerId)endChatImageMaskStroke(event);
+    });
+  }
   window.addEventListener("pagehide",()=>{
     for(const url of chatImageObjectUrls.values())URL.revokeObjectURL(url);
     chatImageObjectUrls.clear();
@@ -5696,6 +5904,7 @@ function setupChat(){
     stopSpeech();
     saveChatState(state);
     activeConversation=createChatConversation(select.value||state.model||"");
+    resetChatImageMask();
     pinnedChatImageReference=null;
     stagedAttachments=[];renderChatAttachments();
     state.model=activeConversation.model;

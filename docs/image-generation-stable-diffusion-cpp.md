@@ -77,6 +77,8 @@ Receitas que precisam de múltiplos componentes obrigatórios ou grupos \`requir
 
 O fluxo nativo **image-to-image** é suportado para os checkpoints SD 1.x, SD 2.x e SDXL simples publicados por esse catálogo. O Agent usa a API assíncrona nativa \`POST /sdcpp/v1/img_gen\`, enviando \`init_image\`, \`strength\`, \`width\` e \`height\`; a imagem é transmitida como data URL PNG/JPEG, validada localmente e limitada a 20 MiB. Como essa rota não infere as dimensões a partir de \`init_image\`, o Agent lê largura e altura do cabeçalho da referência validada e exige dimensões entre 256 e 1536 pixels, múltiplas de 64. Assim, a edição usa a geometria original sem redimensionamento silencioso. O ComfyUI não é necessário para editar imagens originalmente geradas pelo executor Vulkan. Essa capacidade não amplia o catálogo para arquiteturas ou workflows que não estejam anunciados.
 
+O Chat também oferece **edição localizada por máscara** para referências originadas no executor Vulkan. O usuário pinta em azul a região que deve ser regenerada; o navegador cria um PNG monocromático com a mesma largura/altura da imagem-base e envia somente essa máscara ao Agent. O Agent valida PNG, tamanho, cabeçalho e dimensões antes de encaminhá-la como `mask_image` para `POST /sdcpp/v1/img_gen`. O upstream transforma a máscara em uma máscara de denoise: pixels brancos (valor acima de 0,5) indicam a região editável, pixels pretos preservam o restante. O modo é opcional; sem máscara, a edição continua usando image-to-image global. A máscara limita espacialmente a regeneração, mas não garante que cada objeto/personagem solicitado seja semanticamente perfeito; isso ainda depende do checkpoint e do prompt.
+
 
 ### Identificação segura da arquitetura dos checkpoints
 
@@ -142,7 +144,7 @@ A UI apresenta os dois backends em grupos separados. A escolha de modelo visual 
 
 ### Automatizada
 
-A suíte específica cobre descoberta de dependências e dispositivo Vulkan, rejeição de Vulkan por software, catálogo de receitas, validação de parâmetros, payload nativo, polling de jobs, validação/persistência PNG, permissões de arquivos, limites de recursos, unidades de terceiros e caminhos com symlinks. Também cobre a codificação de \`init_image\`, a extração e validação das dimensões do cabeçalho PNG/JPEG, o envio explícito de largura/altura, a intensidade e a recuperação de referências entre os dois executores.
+A suíte específica cobre descoberta de dependências e dispositivo Vulkan, rejeição de Vulkan por software, catálogo de receitas, validação de parâmetros, payload nativo, polling de jobs, validação/persistência PNG, permissões de arquivos, limites de recursos, unidades de terceiros e caminhos com symlinks. Também cobre a codificação de \`init_image\`, a extração e validação das dimensões do cabeçalho PNG/JPEG, o envio explícito de largura/altura, a intensidade, as máscaras PNG com dimensões correspondentes e a recuperação de referências entre os dois executores.
 
 O teste Chromium simula os contratos HTTP do ComfyUI e do backend Vulkan, confirma a seleção dos dois e percorre a entrega de imagem pelo Agent. Isso valida a integração do navegador com contratos simulados; não substitui a execução do binário real.
 
