@@ -391,7 +391,11 @@ def main() -> int:
             assert page.locator("#agentCount").inner_text() == "5 agentes"
             assert page.locator("#agentList").count() == 1, "Agents page must expose the persistent registry"
             assert page.locator("#agentEditor").is_hidden(), "New profile editor should begin collapsed"
-            assert page.locator("#agentExecution").is_hidden(), "Execution console should begin collapsed"
+            assert not page.locator("#agentExecution").is_hidden(), "The first predefined agent should be ready for execution"
+            assert page.locator("#agentSelectedName").inner_text() in {
+                "Analista de Hardware e Recursos", "Auditor de Qualidade e Segurança",
+                "Coordenador", "Engenheiro de Software", "Pesquisador Técnico",
+            }
             assert page.locator("#agentModel option[value='qwen3:4b']").count() == 1
             assert page.locator("#agentsRegistryPath").inner_text() == "Agents/Registry/"
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
