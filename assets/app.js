@@ -3866,11 +3866,43 @@ function setupChat(){
     if(input)input.placeholder=reference
       ?"Descreva o que deseja alterar nesta imagem…"
       :"Escreva sua mensagem…";
-    if(imageEditStrengthSelect)imageEditStrengthSelect.disabled=busy||!imageReferenceAvailable();
+    const availableReference=imageReferenceAvailable();
+    if(imageEditStrengthSelect)imageEditStrengthSelect.disabled=busy||!availableReference;
+    const canMask=availableReference?.backend==="stable-diffusion.cpp";
+    if(imageMaskToggle){
+      imageMaskToggle.hidden=!canMask;
+      imageMaskToggle.disabled=busy||!canMask;
+      imageMaskToggle.setAttribute("aria-pressed",String(Boolean(imageMaskEditor&&!imageMaskEditor.hidden)));
+      imageMaskToggle.textContent=pendingImageEditMaskDataUrl&&
+        pendingImageEditMaskReferenceKey===imageReferenceKey(availableReference)
+        ?"Editar máscara":"Pintar área";
+    }
+  }
+  function resetChatImageMask(){
+    pendingImageEditMaskDataUrl="";
+    pendingImageEditMaskReferenceKey="";
+    imageMaskEditorReferenceKey="";
+    imageMaskHasPaint=false;
+    imageMaskPointerId=null;
+    imageMaskLastPoint=null;
+    if(imageMaskEditor)imageMaskEditor.hidden=true;
+    if(imageMaskSource)imageMaskSource.removeAttribute("src");
+    if(imageMaskCanvas){
+      const context=imageMaskCanvas.getContext("2d");
+      if(context)context.clearRect(0,0,imageMaskCanvas.width,imageMaskCanvas.height);
+    }
+    if(imageMaskSourceContext&&imageMaskSourceCanvas.width&&imageMaskSourceCanvas.height){
+      imageMaskSourceContext.fillStyle="#000";
+      imageMaskSourceContext.fillRect(0,0,imageMaskSourceCanvas.width,imageMaskSourceCanvas.height);
+    }
+    if(imageMaskStatus)imageMaskStatus.textContent="Azul = regenerar. Áreas sem pintura = preservar.";
+    updateChatImageReferenceBar();
   }
   function setChatImageEditReference(image,modelHint=""){
     const reference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(image,modelHint);
     if(!reference)return;
+    const previousReference=imageReferenceAvailable();
+    if(!previousReference||imageReferenceKey(previousReference)!==imageReferenceKey(reference))resetChatImageMask();
     pinnedChatImageReference=reference;
     activeConversation.imageEditReference=reference;
     saveChatState(state);
@@ -3881,6 +3913,7 @@ function setupChat(){
     input.focus();
   }
   function clearChatImageEditReference(){
+    resetChatImageMask();
     pinnedChatImageReference=null;
     activeConversation.imageEditReference=null;
     saveChatState(state);
