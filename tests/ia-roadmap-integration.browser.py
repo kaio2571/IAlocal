@@ -411,7 +411,7 @@ def main() -> int:
             assert page.locator("#agentSelectedName").inner_text() == "Analista de teste"
             page.locator("#agentTask").fill("Verifique se o agente está operacional.")
             page.locator("#agentRunButton").click()
-            page.get_by_text("Agente de teste concluiu a tarefa.", exact=True).wait_for(state="visible", timeout=10000)
+            page.locator("#agentRunOutput").get_by_text("Agente de teste concluiu a tarefa.", exact=True).wait_for(state="visible", timeout=10000)
             assert page.locator("#agentResultModel").inner_text() == "qwen3:4b"
             assert page.locator(".agents-run-history-item").count() == 1
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/" + agent_id + "/run" for call in calls)
