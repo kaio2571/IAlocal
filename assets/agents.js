@@ -224,7 +224,13 @@
         list.append(makeText("p", "agents-empty", "Este agente ainda não recebeu tarefas."));
         return;
       }
-      for (const run of data.runs) list.append(renderRunCard(run));
+      for (const run of data.runs) {
+        list.append(renderRunCard(run));
+        // Resume observing durable queued/running jobs after a browser reload.
+        if (run.status === "queued" || run.status === "running") {
+          void pollRun(run.id, agentId);
+        }
+      }
     } catch (error) {
       list.replaceChildren(makeText("p", "agent-run-error", error.message));
     }
