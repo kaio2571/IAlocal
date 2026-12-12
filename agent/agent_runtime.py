@@ -515,7 +515,9 @@ class AgentRuntimeManager:
         while not self._closed.is_set():
             run_id = self._queue.get()
             try:
-                if run_id is None:
+                if run_id is None or self._closed.is_set():
+                    # Leave any unclaimed durable task in "queued" state so
+                    # the next Agent process can recover it from disk.
                     return
                 self._execute_run(run_id)
             finally:
