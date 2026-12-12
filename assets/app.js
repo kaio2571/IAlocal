@@ -3884,6 +3884,21 @@ function setupChat(){
   function imageModelSelection(){
     return window.IAlocalChatImageGeneration?.resolveModelSelection(imageModelSelect?.value||"auto",availableImageModels)||null;
   }
+  function getImageEditModelHint(reference,messages=state.messages){
+    const key=imageReferenceKey(reference);
+    if(!key)return "";
+    const api=window.IAlocalChatImageGeneration;
+    if(!api)return "";
+    for(let index=messages.length-1;index>=0;index--){
+      const message=messages[index];
+      if(!message||message.role!=="assistant"||!message.image)continue;
+      const candidate=api.normalizeImageEditSource(message.image,message.model||"");
+      if(candidate&&imageReferenceKey(candidate)===key){
+        return typeof message.image.model==="string"?message.image.model.trim():"";
+      }
+    }
+    return "";
+  }
   function imageReferenceKey(image){
     return [image.filename,image.subfolder||"",image.type||"output"].join("|");
   }
@@ -4960,10 +4975,23 @@ function setupChat(){
     let flushPendingStreamRender=()=>{};
     try{
     if(imageRequested){
-      const selectedImage=await ensureImageRuntime(
-        imageEditSource?null:imageModelSelection(),
-        {preferComfyUi:Boolean(imageEditSource)}
-      );
+      const sourceBackend=imageEditSource?.backend||"";
+      const runtimeSelection=imageEditSource
+        ?{model_type:sourceBackend==="stable-diffusion.cpp"?"stable-diffusion.cpp":"checkpoint"}
+        :imageModelSelection();
+      const runtimeSelectionResult=await ensureImageRuntime(runtimeSelection,{
+        preferComfyUi:Boolean(imageEditSource&&sourceBackend==="ComfyUI")
+      });
+      const selectedImage=imageEditSource
+        ?window.IAlocalChatImageGeneration.resolveImageEditModelSelection(
+          imageEditSource,getImageEditModelHint(imageEditSource),availableImageModels
+        )
+        :runtimeSelectionResult;
+      if(!selectedImage){
+        throw new Error(sourceBackend==="stable-diffusion.cpp"
+          ?"O checkpoint que gerou esta imagem não está mais disponível no executor Vulkan. Reative o mesmo modelo no Estúdio antes de editar."
+          :"O modelo que gerou esta imagem não está mais disponível no ComfyUI. Reative o mesmo modelo no Estúdio antes de editar.");
+      }
       const imageLabel=selectedImage.label||selectedImage.name;
       const useVulkan=selectedImage.model_type==="stable-diffusion.cpp";
       const backendLabel=useVulkan?"stable-diffusion.cpp · Vulkan":"ComfyUI";
@@ -4973,14 +5001,18 @@ function setupChat(){
       setThinking(true,(imageEditSource?"Editando imagem com ":"Enviando prompt ao executor visual · ")+imageLabel);
       setCognitiveStatus(imageEditSource?"Edição da imagem de referência":"Executor visual local",backendLabel+" · "+imageLabel,"active");
       setNotice(imageEditSource
-        ?"Enviando a imagem anterior e as alterações solicitadas ao ComfyUI local…"
+        ?"Enviando a imagem anterior e as alterações solicitadas ao "+backendLabel+"…"
         :"Enviando o pedido ao "+backendLabel+" usando "+imageLabel+"…");
       const generationPayload=useVulkan?{
         backend:"stable-diffusion.cpp",
         model:selectedImage.model,
         prompt:imagePrompt,
+        ...(imageEditSource?{
+          source_image:imageEditSource,
+          edit_strength:Number(imageEditStrengthSelect?.value||0.30)
+        }:{width:512,height:512}),
         negative_prompt:"",
-        width:512,height:512,steps:20,cfg:7,seed:-1
+        steps:20,cfg:7,seed:-1
       }:{
         backend:"comfyui",
         prompt:imagePrompt,
@@ -5053,7 +5085,7 @@ function setupChat(){
         },
         activity:[...cognitiveEvents,{
           label:imageEditSource?"Edição de imagem concluída":"Geração de imagem concluída",
-          detail:backendLabel+" · "+imageLabel+" · 512×512",
+          detail:backendLabel+" · "+imageLabel+" · "+(imageEditSource?"dimensões da referência preservadas":"512×512"),
           kind:"done"
         }].slice(-12)
       };
@@ -5064,7 +5096,11 @@ function setupChat(){
       saveChatState(state);
       updateChatImageReferenceBar();
       renderMessages();
-      finishCognitivePanel(imageEditSource?"Imagem editada":"Imagem gerada",backendLabel+" · "+imageLabel+" · 512×512.","done");
+      finishCognitivePanel(
+        imageEditSource?"Imagem editada":"Imagem gerada",
+        backendLabel+" · "+imageLabel+" · "+(imageEditSource?"dimensões originais preservadas":"512×512")+".",
+        "done"
+      );
       setNotice((imageEditSource?"Imagem editada":"Imagem gerada")+" e adicionada à conversa · "+backendLabel+" · "+imageLabel+".");
     }else if(fileRequested){
         setThinking(true,"Ollama está gerando os arquivos solicitados…");
