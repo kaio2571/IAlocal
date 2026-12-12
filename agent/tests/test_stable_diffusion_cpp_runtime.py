@@ -13,7 +13,7 @@ import stable_diffusion_cpp_runtime as runtime
 import image_model_compatibility
 
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"fixture-image-data"
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + (768).to_bytes(4, "big") + (512).to_bytes(4, "big") + b"\x08\x06\x00\x00\x00" + b"fixture-image-data"
 JOB_ID = "job_19ab_00000001"
 
 
@@ -346,8 +346,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["status"], "queued")
         self.assertEqual(request["init_image"], "data:image/png;base64," + base64.b64encode(PNG).decode("ascii"))
         self.assertEqual(request["strength"], 0.42)
-        self.assertNotIn("width", request)
-        self.assertNotIn("height", request)
+        self.assertEqual(request["width"], 768)
+        self.assertEqual(request["height"], 512)
         self.assertEqual(request["model"], model)
         self.assertEqual(request["sample_params"]["sample_steps"], 18)
         load_source.assert_called_once_with(source["filename"], "sdcpp", "output")
@@ -395,6 +395,32 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
                 valid_payload,
                 source_image_data=(b"<svg/>", "image/svg+xml"),
             )
+
+    def test_image_edit_rejects_dimensions_outside_native_checkpoint_constraints(self):
+        model = {
+            "recipe": "sd1-checkpoint",
+            "models": {"model": "checkpoints/sd15.safetensors"},
+        }
+        source = {
+            "filename": "ComfyUI_output_00001.png",
+            "subfolder": "",
+            "type": "output",
+            "backend": "ComfyUI",
+        }
+        invalid_png = (
+            b"\x89PNG\r\n\x1a\n"
+            + b"\x00\x00\x00\rIHDR"
+            + (770).to_bytes(4, "big")
+            + (512).to_bytes(4, "big")
+            + b"\x08\x06\x00\x00\x00"
+        )
+        with self.assertRaisesRegex(ValueError, "invalid_image_edit_dimensions"):
+            self.manager.generate({
+                "model": model,
+                "prompt": "edit reference",
+                "source_image": source,
+                "edit_strength": 0.30,
+            }, source_image_data=(invalid_png, "image/png"))
 
     def test_generation_rejects_model_not_in_live_catalog(self):
         with mock.patch.object(self.manager, "models", return_value={"choices": []}), \
