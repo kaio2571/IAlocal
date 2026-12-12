@@ -3813,10 +3813,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                     self._json(200, result)
             except agents_runtime.AgentWorkspaceError as exc:
                 self._json(exc.status, {"error": exc.code})
-            except ValueError:
-                self._json(400, {"error": "invalid_agent_request"})
             except chat_context_budget.ChatContextBudgetError as exc:
                 self._json(422, {"error": exc.code, "details": exc.details})
+            except ValueError:
+                self._json(400, {"error": "invalid_agent_request"})
             except FileNotFoundError:
                 self._json(404, {"error": "agent_model_not_available"})
             except ConnectionError:
