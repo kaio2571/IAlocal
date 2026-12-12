@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import threading
 from functools import partial
@@ -156,7 +157,12 @@ def main() -> int:
                     model: "qwen3:4b",
                     messages: [
                       {role: "user", content: "Quero conversar com o rosto."},
-                      {role: "assistant", content: "Esta resposta anterior não deve exibir o botão do avatar.", model: "qwen3:4b"},
+                      {
+                        role: "assistant",
+                        content: "Floresta original gerada no Chat.",
+                        model: "ComfyUI · SD 1.5",
+                        image: {filename:"IAlocal_00001_.png",subfolder:"",type:"output",backend:"ComfyUI"}
+                      },
                       {role: "user", content: "Mostre a nova resposta."},
                       {
                         role: "assistant",
@@ -213,6 +219,15 @@ def main() -> int:
                 status=200,content_type="application/javascript",body=avatar_renderer_module
             ))
 
+            image_view_requests: list[str] = []
+            one_pixel_png = base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pYQAAAAASUVORK5CYII="
+            )
+            def serve_generated_image(route: Any) -> None:
+                image_view_requests.append(route.request.url)
+                route.fulfill(status=200,content_type="image/png",body=one_pixel_png)
+            page.route("http://127.0.0.1:47653/v1/images/view?*",serve_generated_image)
+
             avatar_stream_requests: list[dict[str, Any]] = []
             def capture_avatar_control_request(route: Any) -> None:
                 try:
@@ -262,8 +277,40 @@ def main() -> int:
                     animations="disabled",
                 )
 
-            # Verify actual client-side state changes without requiring an installed Agent.
+            # Pin an older generated image as the visual base for the next edit.
             page.set_viewport_size({"width": 1440, "height": 900})
+            edit_reference = page.locator(".chat-image-edit-reference")
+            edit_reference.wait_for(state="visible",timeout=10000)
+            assert page.locator(".chat-message.assistant .chat-image-edit-reference").count()==1
+            assert page.locator("#chatImageReferenceBar").is_hidden()
+            assert page.locator("#chatImageEditStrengthSelect").is_disabled()
+            edit_reference.click()
+            page.locator("#chatImageReferenceBar").wait_for(state="visible",timeout=5000)
+            assert "IAlocal_00001_.png" in page.locator("#chatImageReferenceLabel").inner_text()
+            assert page.locator("#chatImageEditStrengthSelect").is_enabled()
+            assert page.locator("#chatImageEditStrengthSelect").input_value()=="0.30"
+            page.locator("#chatImageEditStrengthSelect").select_option("0.42")
+            persisted_reference = page.evaluate("""() => {
+              const history=JSON.parse(localStorage.getItem("ialocal.chat.history.v1"));
+              const conversation=history.conversations.find(item=>item.id===history.activeId);
+              return {reference:conversation?.imageEditReference,strength:localStorage.getItem("ialocal.chat.image_edit_strength.v1")};
+            }""")
+            assert persisted_reference["reference"]["filename"]=="IAlocal_00001_.png", persisted_reference
+            assert persisted_reference["reference"]["backend"]=="ComfyUI", persisted_reference
+            assert persisted_reference["strength"]=="0.42", persisted_reference
+            assert len(image_view_requests)==1, f"Reference image should be loaded only once: {image_view_requests}"
+            page.locator("#chatImageReferenceClearButton").click()
+            assert page.locator("#chatImageReferenceBar").is_hidden()
+            cleared_history = page.evaluate("""() => {
+              const history=JSON.parse(localStorage.getItem("ialocal.chat.history.v1"));
+              return history.conversations.find(item=>item.id===history.activeId)?.imageEditReference ?? null;
+            }""")
+            assert cleared_history is None, f"Clearing a pinned reference must persist: {cleared_history}"
+            page.locator(".chat-image-edit-reference").click()
+            page.locator("#chatImageReferenceBar").wait_for(state="visible",timeout=5000)
+            assert page.locator(".chat-image-edit-reference").get_attribute("aria-pressed")=="true"
+
+            # Verify actual client-side state changes without requiring an installed Agent.
             think = page.locator("#chatThinkToggle")
             assert think.get_attribute("aria-pressed") == "false"
             think.click()
@@ -376,6 +423,7 @@ def main() -> int:
             after_history = page.evaluate("""() => JSON.parse(localStorage.getItem("ialocal.chat.history.v1"))""")
             assert after_history["activeId"] == before_history["activeId"]
             assert after_history["conversations"][0]["messages"] == before_history["conversations"][0]["messages"]
+            assert after_history["conversations"][0]["imageEditReference"]["filename"]=="IAlocal_00001_.png"
 
             # Check the responsive dialog on a narrow phone and close with the visible button.
             page.set_viewport_size({"width": 390, "height": 844})
