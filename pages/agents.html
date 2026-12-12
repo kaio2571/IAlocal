@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Criação, configuração e execução de agentes especializados no computador local.">
 <title>IAlocal — Agentes</title>
-<link rel="stylesheet" href="../assets/app.css?v=agents-runtime-v1-0.1.0">
+<link rel="stylesheet" href="../assets/app.css?v=agents-runtime-v1-0.2.0">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -29,7 +29,10 @@
   <section class="panel agents-panel agents-runtime-panel" aria-label="Gerenciamento de agentes">
     <div class="agents-runtime-topbar">
       <div><strong>Registro de agentes</strong><p>Quantidade não limitada por configuração: cada perfil e sua memória são armazenados separadamente no workspace.</p></div>
-      <button id="agentNewButton" class="agents-primary-button" type="button"><span data-lucide="plus" aria-hidden="true"></span>Novo agente</button>
+      <div class="agents-runtime-topbar-actions">
+        <button id="agentInstallPresetsButton" class="agents-secondary-button" type="button"><span data-lucide="users" aria-hidden="true"></span>Instalar 5 agentes</button>
+        <button id="agentNewButton" class="agents-primary-button" type="button"><span data-lucide="plus" aria-hidden="true"></span>Novo agente</button>
+      </div>
     </div>
     <div class="agents-runtime-grid">
       <aside class="agents-registry-column">
@@ -90,7 +93,7 @@
 </main>
 </div>
 </div>
-<script src="../assets/agents-runtime.js?v=0.1.0" defer></script>
+<script src="../assets/agents-runtime.js?v=0.2.0" defer></script>
 <script src="../assets/app.js?v=chat-image-reference-edit-0.1.0" defer></script>
 </body>
 </html>

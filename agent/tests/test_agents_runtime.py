@@ -47,6 +47,81 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(workspace.list_agents()["count"], 0)
             self.assertFalse(instance.exists())
 
+    def test_five_predefined_agents_install_idempotently(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            first = workspace.install_predefined_agents()
+            self.assertEqual(first["installed_count"], 5)
+            self.assertEqual(first["preset_count"], 5)
+            self.assertEqual(first["missing_count"], 0)
+            self.assertEqual(len(first["agents"]), 5)
+            self.assertEqual(
+                {item["preset_id"] for item in first["agents"]},
+                set(agents_runtime.PREDEFINED_AGENT_PRESET_IDS),
+            )
+            second = workspace.install_predefined_agents()
+            self.assertEqual(second["installed_count"], 0)
+            self.assertEqual(len(second["agents"]), 5)
+            self.assertEqual(len({item["id"] for item in second["agents"]}), 5)
+
+    def test_preset_install_preserves_custom_agents_and_fills_missing_presets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            custom = workspace.create_agent(self._profile("Meu agente"))["agent"]
+            first = workspace.install_predefined_agents()
+            self.assertEqual(first["installed_count"], 5)
+            self.assertEqual(len(first["agents"]), 6)
+            self.assertTrue(any(item["id"] == custom["id"] for item in first["agents"]))
+            preset = next(item for item in first["agents"] if item["preset_id"] == "coordenador")
+            workspace.delete_agent(preset["id"])
+            repaired = workspace.install_predefined_agents()
+            self.assertEqual(repaired["installed_count"], 1)
+            self.assertEqual(len(repaired["agents"]), 6)
+            self.assertTrue(any(item["preset_id"] == "coordenador" for item in repaired["agents"]))
+
+    def test_protocol_retries_one_malformed_model_response(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            agent_id = workspace.create_agent(self._profile())["agent"]["id"]
+            calls = []
+
+            def fake_generate(model, messages, **kwargs):
+                calls.append(messages[-1]["content"])
+                if len(calls) == 1:
+                    return {"content": "{malformed json", "metrics": {}}
+                self.assertIn("CORREÇÃO DO PROTOCOLO", messages[-1]["content"])
+                return {"content": json.dumps({
+                    "action": "final", "content": "Resposta recuperada após correção do protocolo."
+                }), "metrics": {"eval_count": 8}}
+
+            result = workspace.run_agent(
+                agent_id, "Responda de forma objetiva.",
+                available_models=[{"name": "qwen3:4b", "ready": True}],
+                generate=fake_generate,
+            )
+            self.assertTrue(result["success"])
+            self.assertEqual(len(calls), 2)
+            self.assertIn("recuperada", result["run"]["output"])
+
+    def test_protocol_repair_budget_is_bounded(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            agent_id = workspace.create_agent(self._profile())["agent"]["id"]
+            calls = []
+
+            def fake_generate(*args, **kwargs):
+                calls.append(1)
+                return {"content": "not-json", "metrics": {}}
+
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_agent(
+                    agent_id, "Não pode entrar em loop.",
+                    available_models=[{"name": "qwen3:4b", "ready": True}],
+                    generate=fake_generate,
+                )
+            self.assertEqual(caught.exception.code, "agent_model_invalid_action_json")
+            self.assertEqual(len(calls), 1 + agents_runtime.MAX_PROTOCOL_REPAIRS)
+
     def test_multibyte_instructions_fit_the_validated_profile_limit(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
