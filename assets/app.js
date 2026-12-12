@@ -3403,10 +3403,11 @@ function setupChat(){
         chatHistory.conversations=chatHistory.conversations.filter(item=>item.id!==conversation.id);
         if(activeConversation.id===conversation.id){
           activeConversation=createChatConversation(select.value||state.model||"");
+          pinnedChatImageReference=null;
           stagedAttachments=[];renderChatAttachments();
           state.model=activeConversation.model;
           state.messages=[];
-          stagedAttachments=[];renderChatAttachments();
+          updateChatImageReferenceBar();
           renderMessages();
           showConversationView();
         }
@@ -3848,7 +3849,7 @@ function setupChat(){
     if(input)input.placeholder=reference
       ?"Descreva o que deseja alterar nesta imagem…"
       :"Escreva sua mensagem…";
-    if(imageEditStrengthSelect)imageEditStrengthSelect.disabled=busy||!reference;
+    if(imageEditStrengthSelect)imageEditStrengthSelect.disabled=busy||!imageReferenceAvailable();
   }
   function setChatImageEditReference(image,modelHint=""){
     const reference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(image,modelHint);
