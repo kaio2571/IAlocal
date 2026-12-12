@@ -65,7 +65,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 
-VERSION = "0.31.23"
+VERSION = "0.31.24"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -176,6 +176,7 @@ _POST_ROUTES = frozenset({
     "/v1/settings/gpu",
     "/v1/settings/preferences",
     "/v1/agents",
+    "/v1/agents/presets/install",
     "/v1/runtime",
     "/v1/runtime/input",
     "/v1/runtime/stop",
@@ -3756,6 +3757,20 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
 
 
+
+        if route == "/v1/agents/presets/install":
+            try:
+                if payload:
+                    raise agents_runtime.AgentWorkspaceError("agent_preset_install_payload_must_be_empty", 400)
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                result = agents_runtime.AgentWorkspace(ai_root).install_predefined_agents()
+                self._json(200, result)
+            except agents_runtime.AgentWorkspaceError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except Exception as exc:
+                logging.getLogger("ialocal.agents").exception("Predefined agent installation failed")
+                self._json(500, {"error": "agent_preset_install_failed", "message": type(exc).__name__})
+            return
 
         if route == "/v1/agents":
             try:
