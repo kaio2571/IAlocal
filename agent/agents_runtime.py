@@ -1,0 +1,564 @@
+#!/usr/bin/env python3
+"""Persistent, isolated agent profiles and local tool-assisted execution."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import stat
+import threading
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+SCHEMA_VERSION = 1
+AGENT_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$")
+SAFE_TOOLS = frozenset({"system_status", "model_inventory", "memory_search", "remember"})
+MAX_PROFILE_BYTES = 32 * 1024
+MAX_MEMORY_BYTES = 256 * 1024
+MAX_RUN_BYTES = 512 * 1024
+MAX_AGENT_MESSAGE_CHARS = 16_000
+MAX_AGENT_INSTRUCTIONS_CHARS = 12_000
+MAX_TOOL_CALLS = 4
+MAX_CONTEXT_MESSAGES = 24
+MAX_MEMORY_FACTS = 128
+MAX_MEMORY_FACT_CHARS = 800
+_WRITE_LOCK = threading.RLock()
+_AGENT_LOCKS: dict[str, threading.RLock] = {}
+_AGENT_LOCKS_GUARD = threading.Lock()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _agent_lock(agent_id: str) -> threading.RLock:
+    with _AGENT_LOCKS_GUARD:
+        return _AGENT_LOCKS.setdefault(agent_id, threading.RLock())
+
+
+def _valid_text(value: Any, *, minimum: int, maximum: int, field: str, allow_empty: bool = False) -> str:
+    if not isinstance(value, str):
+        raise ValueError("invalid_" + field)
+    text = value.strip()
+    if (not allow_empty and len(text) < minimum) or len(text) > maximum:
+        raise ValueError("invalid_" + field)
+    if any(ord(char) < 32 and char not in "\n\r\t" for char in text):
+        raise ValueError("invalid_" + field)
+    return text
+
+
+def _default_profile() -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "id": "",
+        "name": "",
+        "description": "",
+        "role": "Assistente especializado",
+        "instructions": "Ajude o usuário com precisão. Declare incertezas e não invente resultados.",
+        "model": "auto",
+        "temperature": 0.2,
+        "context_tokens": 4096,
+        "output_tokens": 1024,
+        "memory_enabled": True,
+        "tools": [],
+        "created_at": "",
+        "updated_at": "",
+    }
+
+
+class AgentWorkspaceError(RuntimeError):
+    def __init__(self, code: str, status: int = 400) -> None:
+        super().__init__(code)
+        self.code = code
+        self.status = status
+
+
+class AgentWorkspace:
+    """Agent registry and isolated instance state below the persistent AI workspace.
+
+    The registry has no configured agent-count ceiling. The filesystem and local
+    hardware remain the natural capacity boundaries.
+    """
+
+    def __init__(self, ai_root: str | Path) -> None:
+        self.ai_root = Path(ai_root).expanduser()
+        self.agents_root = self.ai_root / "Agents"
+        self.registry_dir = self.agents_root / "Registry"
+        self.instances_dir = self.agents_root / "Instances"
+
+    def _ensure_directory(self, path: Path, *, create: bool) -> None:
+        if path.is_symlink():
+            raise RuntimeError("agent_storage_symlink_rejected")
+        if create:
+            path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if path.exists():
+            if not path.is_dir():
+                raise RuntimeError("agent_storage_directory_invalid")
+            os.chmod(path, 0o700)
+
+    def _prepare_storage(self, *, create: bool = False) -> None:
+        self._ensure_directory(self.agents_root, create=create)
+        self._ensure_directory(self.registry_dir, create=create)
+        self._ensure_directory(self.instances_dir, create=create)
+
+    def _profile_path(self, agent_id: str) -> Path:
+        self._validate_id(agent_id)
+        return self.registry_dir / (agent_id + ".json")
+
+    def _instance_dir(self, agent_id: str) -> Path:
+        self._validate_id(agent_id)
+        return self.instances_dir / agent_id
+
+    @staticmethod
+    def _validate_id(agent_id: Any) -> str:
+        if not isinstance(agent_id, str) or not AGENT_ID_RE.fullmatch(agent_id):
+            raise AgentWorkspaceError("invalid_agent_id", 400)
+        return agent_id
+
+    @staticmethod
+    def _normalize_profile(payload: Any, *, existing: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not isinstance(payload, dict) or not payload:
+            raise AgentWorkspaceError("agent_profile_required", 400)
+        allowed = {
+            "name", "description", "role", "instructions", "model",
+            "temperature", "context_tokens", "output_tokens", "memory_enabled", "tools",
+        }
+        if set(payload) - allowed:
+            raise AgentWorkspaceError("unknown_agent_profile_field", 400)
+        merged = dict(_default_profile())
+        if existing:
+            merged.update(existing)
+        merged.update(payload)
+
+        try:
+            merged["name"] = _valid_text(merged.get("name"), minimum=1, maximum=80, field="agent_name")
+            merged["description"] = _valid_text(
+                merged.get("description", ""), minimum=0, maximum=500,
+                field="agent_description", allow_empty=True,
+            )
+            merged["role"] = _valid_text(merged.get("role"), minimum=1, maximum=120, field="agent_role")
+            merged["instructions"] = _valid_text(
+                merged.get("instructions"), minimum=1, maximum=MAX_AGENT_INSTRUCTIONS_CHARS,
+                field="agent_instructions",
+            )
+            model = merged.get("model")
+            if not isinstance(model, str) or not (model == "auto" or MODEL_RE.fullmatch(model)):
+                raise ValueError("invalid_agent_model")
+            merged["model"] = model
+            temperature = merged.get("temperature")
+            if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not 0 <= float(temperature) <= 2:
+                raise ValueError("invalid_agent_temperature")
+            merged["temperature"] = round(float(temperature), 2)
+            context_tokens = merged.get("context_tokens")
+            if type(context_tokens) is not int or not 2048 <= context_tokens <= 32768:
+                raise ValueError("invalid_agent_context_tokens")
+            output_tokens = merged.get("output_tokens")
+            if type(output_tokens) is not int or not 128 <= output_tokens <= 4096:
+                raise ValueError("invalid_agent_output_tokens")
+            if type(merged.get("memory_enabled")) is not bool:
+                raise ValueError("invalid_agent_memory_enabled")
+            tools = merged.get("tools")
+            if not isinstance(tools, list) or len(tools) != len(set(tools)) or any(
+                not isinstance(item, str) or item not in SAFE_TOOLS for item in tools
+            ):
+                raise ValueError("invalid_agent_tools")
+            merged["tools"] = sorted(tools)
+        except (TypeError, ValueError) as exc:
+            code = str(exc) if str(exc).startswith("invalid_") else "invalid_agent_profile"
+            raise AgentWorkspaceError(code, 400) from None
+
+        return merged
+
+    @staticmethod
+    def _read_json(path: Path, maximum: int) -> dict[str, Any]:
+        if path.is_symlink():
+            raise RuntimeError("agent_storage_symlink_rejected")
+        try:
+            metadata = path.stat()
+        except FileNotFoundError:
+            raise
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > maximum:
+            raise RuntimeError("agent_storage_file_invalid")
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            raise RuntimeError("agent_storage_file_corrupt") from None
+        if not isinstance(document, dict):
+            raise RuntimeError("agent_storage_document_invalid")
+        return document
+
+    @staticmethod
+    def _write_json(path: Path, document: dict[str, Any], maximum: int) -> None:
+        parent = path.parent
+        if parent.is_symlink():
+            raise RuntimeError("agent_storage_symlink_rejected")
+        parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(parent, 0o700)
+        if path.is_symlink():
+            raise RuntimeError("agent_storage_symlink_rejected")
+        encoded = (json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        if len(encoded) > maximum:
+            raise AgentWorkspaceError("agent_storage_limit_reached", 413)
+        temporary = parent / (".agent-" + uuid.uuid4().hex + ".tmp")
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(encoded)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, path)
+            os.chmod(path, 0o600)
+            try:
+                directory_fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            except OSError:
+                pass
+        finally:
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+
+    def _read_profile(self, agent_id: str) -> dict[str, Any]:
+        self._prepare_storage()
+        path = self._profile_path(agent_id)
+        try:
+            profile = self._read_json(path, MAX_PROFILE_BYTES)
+        except FileNotFoundError:
+            raise AgentWorkspaceError("agent_not_found", 404) from None
+        if profile.get("schema_version") != SCHEMA_VERSION or profile.get("id") != agent_id:
+            raise RuntimeError("agent_profile_corrupt")
+        return profile
+
+    def list_agents(self) -> dict[str, Any]:
+        self._prepare_storage(create=True)
+        agents: list[dict[str, Any]] = []
+        for path in self.registry_dir.glob("*.json"):
+            if path.is_symlink() or not AGENT_ID_RE.fullmatch(path.stem):
+                continue
+            try:
+                profile = self._read_json(path, MAX_PROFILE_BYTES)
+                if profile.get("schema_version") == SCHEMA_VERSION and profile.get("id") == path.stem:
+                    agents.append(profile)
+            except (OSError, RuntimeError, ValueError):
+                continue
+        agents.sort(key=lambda item: (str(item.get("name", "")).casefold(), str(item.get("created_at", ""))))
+        return {
+            "agents": agents,
+            "count": len(agents),
+            "registry_path": str(self.registry_dir),
+            "instances_path": str(self.instances_dir),
+            "storage": "persistent-local-workspace",
+            "agent_count_limit": None,
+            "available_tools": [
+                {"id": "system_status", "label": "Estado do hardware", "description": "Lê CPU, memória e GPUs detectadas."},
+                {"id": "model_inventory", "label": "Inventário de modelos", "description": "Lista modelos locais prontos para inferência."},
+                {"id": "memory_search", "label": "Buscar memória", "description": "Pesquisa fatos salvos na memória isolada deste agente."},
+                {"id": "remember", "label": "Salvar memória", "description": "Salva uma informação na memória isolada deste agente."},
+            ],
+        }
+
+    def get_agent(self, agent_id: str) -> dict[str, Any]:
+        profile = self._read_profile(agent_id)
+        memory = self.read_memory(agent_id)
+        return {"agent": profile, "memory": memory, "runs": self.list_runs(agent_id, limit=10)}
+
+    def create_agent(self, payload: Any) -> dict[str, Any]:
+        profile = self._normalize_profile(payload)
+        now = _now()
+        agent_id = uuid.uuid4().hex
+        profile.update({"schema_version": SCHEMA_VERSION, "id": agent_id, "created_at": now, "updated_at": now})
+        self._prepare_storage(create=True)
+        instance_dir = self._instance_dir(agent_id)
+        with _WRITE_LOCK:
+            self._ensure_directory(instance_dir, create=True)
+            self._ensure_directory(instance_dir / "runs", create=True)
+            self._write_json(instance_dir / "memory.json", {
+                "schema_version": SCHEMA_VERSION, "facts": [], "messages": [], "updated_at": now,
+            }, MAX_MEMORY_BYTES)
+            self._write_json(self._profile_path(agent_id), profile, MAX_PROFILE_BYTES)
+        return {"agent": profile}
+
+    def update_agent(self, agent_id: str, payload: Any) -> dict[str, Any]:
+        current = self._read_profile(agent_id)
+        profile = self._normalize_profile(payload, existing=current)
+        profile.update({
+            "schema_version": SCHEMA_VERSION, "id": agent_id,
+            "created_at": current.get("created_at") or _now(), "updated_at": _now(),
+        })
+        with _WRITE_LOCK:
+            self._write_json(self._profile_path(agent_id), profile, MAX_PROFILE_BYTES)
+        return {"agent": profile}
+
+    def delete_agent(self, agent_id: str) -> dict[str, Any]:
+        self._read_profile(agent_id)
+        profile_path = self._profile_path(agent_id)
+        instance_dir = self._instance_dir(agent_id)
+        with _WRITE_LOCK:
+            if profile_path.is_symlink() or instance_dir.is_symlink():
+                raise RuntimeError("agent_storage_symlink_rejected")
+            profile_path.unlink(missing_ok=True)
+            if instance_dir.exists():
+                shutil.rmtree(instance_dir)
+        return {"success": True, "deleted_agent_id": agent_id}
+
+    def _memory_path(self, agent_id: str) -> Path:
+        return self._instance_dir(agent_id) / "memory.json"
+
+    def read_memory(self, agent_id: str) -> dict[str, Any]:
+        self._read_profile(agent_id)
+        path = self._memory_path(agent_id)
+        if not path.exists():
+            return {"facts": [], "messages": [], "updated_at": ""}
+        memory = self._read_json(path, MAX_MEMORY_BYTES)
+        if memory.get("schema_version") != SCHEMA_VERSION:
+            raise RuntimeError("agent_memory_corrupt")
+        return {
+            "facts": memory.get("facts", []) if isinstance(memory.get("facts"), list) else [],
+            "messages": memory.get("messages", []) if isinstance(memory.get("messages"), list) else [],
+            "updated_at": str(memory.get("updated_at") or ""),
+        }
+
+    def _write_memory(self, agent_id: str, memory: dict[str, Any]) -> None:
+        self._write_json(self._memory_path(agent_id), {
+            "schema_version": SCHEMA_VERSION,
+            "facts": memory.get("facts", []),
+            "messages": memory.get("messages", []),
+            "updated_at": _now(),
+        }, MAX_MEMORY_BYTES)
+
+    def clear_memory(self, agent_id: str) -> dict[str, Any]:
+        self._read_profile(agent_id)
+        with _agent_lock(agent_id), _WRITE_LOCK:
+            self._write_memory(agent_id, {"facts": [], "messages": []})
+        return {"success": True, "agent_id": agent_id, "memory": {"facts": [], "messages": []}}
+
+    def _remember(self, agent_id: str, text: str) -> dict[str, Any]:
+        value = _valid_text(text, minimum=1, maximum=MAX_MEMORY_FACT_CHARS, field="memory_fact")
+        with _agent_lock(agent_id), _WRITE_LOCK:
+            memory = self.read_memory(agent_id)
+            facts = memory["facts"]
+            if not any(str(item.get("text", "")).casefold() == value.casefold() for item in facts if isinstance(item, dict)):
+                facts.append({"id": uuid.uuid4().hex, "text": value, "created_at": _now()})
+            memory["facts"] = facts[-MAX_MEMORY_FACTS:]
+            memory["messages"] = memory["messages"][-MAX_CONTEXT_MESSAGES:]
+            self._write_memory(agent_id, memory)
+        return {"saved": True, "fact": value}
+
+    def _search_memory(self, agent_id: str, query: str) -> dict[str, Any]:
+        terms = [part.casefold() for part in re.findall(r"[A-Za-zÀ-ÿ0-9_]{2,}", query)[:12]]
+        facts = self.read_memory(agent_id)["facts"]
+        if not terms:
+            return {"matches": []}
+        ranked = []
+        for fact in facts:
+            if not isinstance(fact, dict):
+                continue
+            text = str(fact.get("text") or "")
+            score = sum(1 for term in terms if term in text.casefold())
+            if score:
+                ranked.append((score, text))
+        ranked.sort(key=lambda item: (-item[0], item[1]))
+        return {"matches": [item[1] for item in ranked[:8]]}
+
+    def list_runs(self, agent_id: str, limit: int = 20) -> list[dict[str, Any]]:
+        self._read_profile(agent_id)
+        if type(limit) is not int or not 1 <= limit <= 50:
+            raise AgentWorkspaceError("invalid_agent_run_limit", 400)
+        run_dir = self._instance_dir(agent_id) / "runs"
+        if run_dir.is_symlink():
+            raise RuntimeError("agent_storage_symlink_rejected")
+        if not run_dir.is_dir():
+            return []
+        paths = sorted(
+            (path for path in run_dir.glob("*.json") if not path.is_symlink()),
+            key=lambda path: path.name,
+            reverse=True,
+        )[:limit]
+        results = []
+        for path in paths:
+            try:
+                item = self._read_json(path, MAX_RUN_BYTES)
+                results.append({
+                    "id": item.get("id"), "status": item.get("status"),
+                    "input": item.get("input"), "output": item.get("output"),
+                    "model": item.get("model"), "started_at": item.get("started_at"),
+                    "finished_at": item.get("finished_at"), "tools_used": item.get("tools_used", []),
+                    "metrics": item.get("metrics", {}),
+                })
+            except (OSError, RuntimeError, ValueError):
+                continue
+        return results
+
+    @staticmethod
+    def _build_system_prompt(profile: dict[str, Any], memory: dict[str, Any], enabled_tools: list[str]) -> str:
+        facts = memory.get("facts", []) if profile.get("memory_enabled") else []
+        memory_text = "\n".join("- " + str(item.get("text", "")) for item in facts if isinstance(item, dict))
+        tool_lines = {
+            "system_status": "system_status: consulta CPU, memória e GPUs locais.",
+            "model_inventory": "model_inventory: lista os modelos locais prontos para inferência.",
+            "memory_search": "memory_search: pesquisa fatos já salvos na memória deste agente.",
+            "remember": "remember: salva um fato curto na memória persistente deste agente.",
+        }
+        tools_description = "\n".join("- " + tool_lines[item] for item in enabled_tools if item in tool_lines)
+        return (
+            "Você é um agente local especializado executado pelo IAlocal.\n"
+            "IDENTIDADE: " + profile["name"] + "\n"
+            "FUNÇÃO: " + profile["role"] + "\n"
+            "DESCRIÇÃO: " + (profile.get("description") or "Sem descrição adicional.") + "\n"
+            "INSTRUÇÕES DO PERFIL:\n" + profile["instructions"] + "\n"
+            "MEMÓRIA PERSISTENTE DO AGENTE:\n" + (memory_text or "(vazia)") + "\n"
+            "FERRAMENTAS AUTORIZADAS:\n" + (tools_description or "(nenhuma)") + "\n"
+            "POLÍTICA: use somente os dados e ferramentas acima; não afirme ter executado ações que não ocorreram. "
+            "Não invente resultados. Ferramentas são locais e limitadas à lista autorizada.\n"
+            "PROTOCOLO OBRIGATÓRIO: responda em JSON conforme o schema. Para responder, use "
+            '{"action":"final","content":"resposta para o usuário"}. Para usar uma ferramenta, use '
+            '{"action":"tool","tool":"nome_da_ferramenta","arguments":{}}. '
+            "Faça uma chamada de ferramenta por vez, examine o resultado e depois conclua. "
+            "Nunca escreva texto fora do JSON."
+        )
+
+    def run_agent(
+        self,
+        agent_id: str,
+        message: Any,
+        *,
+        available_models: list[dict[str, Any]],
+        generate: Callable[..., dict[str, Any]],
+        tool_handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] | None = None,
+    ) -> dict[str, Any]:
+        user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_message")
+        with _agent_lock(agent_id):
+            profile = self._read_profile(agent_id)
+            ready_models = [
+                item for item in available_models
+                if isinstance(item, dict) and item.get("ready") is True and item.get("backend") != "llama.cpp"
+                and isinstance(item.get("name"), str) and MODEL_RE.fullmatch(item["name"])
+            ]
+            if not ready_models:
+                raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
+            if profile["model"] == "auto":
+                model = ready_models[0]["name"]
+            else:
+                model = profile["model"]
+                if not any(item["name"] == model for item in ready_models):
+                    raise AgentWorkspaceError("agent_model_not_available", 409)
+
+            memory = self.read_memory(agent_id)
+            context = memory["messages"][-MAX_CONTEXT_MESSAGES:] if profile["memory_enabled"] else []
+            tools = list(profile["tools"])
+            handlers = tool_handlers or {}
+            schema = {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["final", "tool"] if tools else ["final"]},
+                    "content": {"type": "string"},
+                    "tool": {"type": "string"},
+                    "arguments": {"type": "object"},
+                },
+                "required": ["action"],
+                "additionalProperties": False,
+            }
+            messages: list[dict[str, str]] = [
+                {"role": "system", "content": self._build_system_prompt(profile, memory, tools)},
+                *context,
+                {"role": "user", "content": user_message},
+            ]
+            tools_used: list[dict[str, Any]] = []
+            latest_metrics: dict[str, Any] = {}
+            final_content = ""
+
+            for _ in range(MAX_TOOL_CALLS + 1):
+                result = generate(
+                    model,
+                    messages,
+                    format_schema=schema,
+                    options={
+                        "temperature": profile["temperature"],
+                        "num_ctx": profile["context_tokens"],
+                        "num_predict": profile["output_tokens"],
+                    },
+                )
+                raw = result.get("content") if isinstance(result, dict) else None
+                if not isinstance(raw, str) or not raw.strip():
+                    raise AgentWorkspaceError("agent_model_empty_response", 502)
+                latest_metrics = result.get("metrics") if isinstance(result.get("metrics"), dict) else {}
+                try:
+                    action = json.loads(raw)
+                except json.JSONDecodeError:
+                    raise AgentWorkspaceError("agent_model_invalid_action_json", 502) from None
+                if not isinstance(action, dict) or action.get("action") not in {"final", "tool"}:
+                    raise AgentWorkspaceError("agent_model_invalid_action", 502)
+
+                if action["action"] == "final":
+                    final_content = _valid_text(action.get("content"), minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS * 4, field="agent_output")
+                    break
+
+                tool_name = action.get("tool")
+                arguments = action.get("arguments", {})
+                if not isinstance(tool_name, str) or tool_name not in tools or tool_name not in SAFE_TOOLS:
+                    raise AgentWorkspaceError("agent_tool_not_authorized", 403)
+                if not isinstance(arguments, dict):
+                    raise AgentWorkspaceError("agent_tool_arguments_invalid", 400)
+                if tool_name in {"memory_search", "remember"} and not profile["memory_enabled"]:
+                    raise AgentWorkspaceError("agent_memory_disabled", 409)
+                if tool_name == "memory_search":
+                    tool_result = self._search_memory(agent_id, _valid_text(
+                        arguments.get("query"), minimum=1, maximum=240, field="memory_query"
+                    ))
+                elif tool_name == "remember":
+                    tool_result = self._remember(agent_id, _valid_text(
+                        arguments.get("text"), minimum=1, maximum=MAX_MEMORY_FACT_CHARS, field="memory_fact"
+                    ))
+                else:
+                    handler = handlers.get(tool_name)
+                    if handler is None:
+                        raise AgentWorkspaceError("agent_tool_unavailable", 503)
+                    tool_result = handler(arguments)
+                    if not isinstance(tool_result, dict):
+                        raise AgentWorkspaceError("agent_tool_invalid_result", 502)
+                tools_used.append({"tool": tool_name, "result": tool_result})
+                messages.append({"role": "assistant", "content": raw})
+                messages.append({
+                    "role": "system",
+                    "content": "RESULTADO DA FERRAMENTA " + tool_name + ": " + json.dumps(
+                        tool_result, ensure_ascii=False, separators=(",", ":")
+                    ),
+                })
+            if not final_content:
+                raise AgentWorkspaceError("agent_tool_budget_exhausted", 502)
+
+            finished = _now()
+            run_id = uuid.uuid4().hex
+            run_record = {
+                "schema_version": SCHEMA_VERSION, "id": run_id, "agent_id": agent_id,
+                "status": "completed", "input": user_message, "output": final_content,
+                "model": model, "tools_used": tools_used, "metrics": latest_metrics,
+                "started_at": finished, "finished_at": finished,
+            }
+            instance_dir = self._instance_dir(agent_id)
+            run_dir = instance_dir / "runs"
+            self._ensure_directory(run_dir, create=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            with _WRITE_LOCK:
+                self._write_json(run_dir / (stamp + "-" + run_id + ".json"), run_record, MAX_RUN_BYTES)
+                if profile["memory_enabled"]:
+                    updated_memory = self.read_memory(agent_id)
+                    updated_memory["messages"] = (
+                        updated_memory["messages"] + [
+                            {"role": "user", "content": user_message},
+                            {"role": "assistant", "content": final_content},
+                        ]
+                    )[-MAX_CONTEXT_MESSAGES:]
+                    self._write_memory(agent_id, updated_memory)
+            return {
+                "success": True, "run": run_record, "agent": profile,
+                "memory": self.read_memory(agent_id) if profile["memory_enabled"] else {"facts": [], "messages": []},
+            }
