@@ -101,7 +101,7 @@ class AgentRuntimeTests(unittest.TestCase):
         })
         queued = self.manager.submit_task(profile["id"], "Execute uma tarefa curta.")
         completed = self.wait_for_run(queued["id"])
-        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["status"], "completed", completed.get("error"))
         self.assertEqual(completed["runtime_parameters"]["context_tokens"], 2048)
         self.assertEqual(completed["runtime_parameters"]["output_tokens"], 1024)
 
@@ -315,14 +315,14 @@ class AgentRuntimeTests(unittest.TestCase):
                 "historical user context " + ("u" * 7_500) + str(index),
                 "historical assistant context " + ("a" * 7_500) + str(index),
             )
-        messages = self.manager._build_messages(
+        messages, effective_context, effective_output = self.manager._build_messages(
             profile,
             "Responda somente com um resumo curto.",
             profile["id"],
         )
         self.assertEqual([item["role"] for item in messages], ["system", "user"])
         plan = agent_runtime.chat_context_budget.plan_chat_context(
-            messages, context_tokens=2048, output_tokens=512,
+            messages, context_tokens=effective_context, output_tokens=effective_output,
         )
         self.assertEqual(plan["status"], "accepted")
         self.assertLessEqual(plan["estimated_total_with_reserve"], 2048)
