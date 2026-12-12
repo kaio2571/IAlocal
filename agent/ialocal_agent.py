@@ -3511,11 +3511,20 @@ class AgentHandler(BaseHTTPRequestHandler):
                 for profile in store.list_agents():
                     profiles.append({**profile, "history": store.read_history(profile["id"])})
                 models, online = _ollama_api()
+                chat_models = [
+                    item for item in models
+                    if isinstance(item, dict)
+                    and isinstance(item.get("name"), str)
+                    and not any(
+                        marker in item["name"].casefold()
+                        for marker in ("embed", "embedding", "rerank")
+                    )
+                ]
                 self._json(200, {
                     "agents": profiles,
                     "models": [
                         {"name": item["name"], "size_bytes": int(item.get("size_bytes") or 0)}
-                        for item in models if isinstance(item, dict) and isinstance(item.get("name"), str)
+                        for item in chat_models
                     ],
                     "online": online,
                     "memory_limit_messages": simple_agent.MAX_HISTORY_MESSAGES,
