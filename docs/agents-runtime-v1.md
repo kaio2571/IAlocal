@@ -32,6 +32,8 @@ Não existe máximo artificial de perfis ou de tarefas pendentes. A quantidade r
 
 A primeira implementação usa um único worker de inferência compartilhado. Isso mantém várias identidades e memórias independentes sem iniciar simultaneamente vários carregamentos de modelos no mesmo computador. As tarefas ficam em fila persistente, e a ordem é preservada. Se o Agent reiniciar, tarefas ainda enfileiradas são recuperadas; uma tarefa que estava em execução é marcada como interrompida, sem ser repetida automaticamente.
 
+O contexto configurado em cada perfil é um teto desejado. Antes da execução, o Agent consulta os metadados do modelo e a estimativa conservadora de RAM disponível, aplica o menor contexto seguro e ajusta a reserva de saída. A memória antiga é reduzida para caber no contrato compartilhado de admissão de contexto; o arquivo completo continua salvo.
+
 A concorrência adaptativa por RAM/VRAM e carga do runtime é uma evolução posterior. O serializador inicial é uma proteção operacional, não um limite de quantidade de agentes.
 
 ## Limites explícitos da primeira base
