@@ -85,7 +85,7 @@
   }
 
   function versionAtLeast(current, minimum) {
-    const parse = value => String(value || "").match(/\\d+/g)?.map(Number) || [];
+    const parse = value => String(value || "").match(/\d+/g)?.map(Number) || [];
     const left = parse(current);
     const right = parse(minimum);
     if (!left.length || !right.length) return false;
