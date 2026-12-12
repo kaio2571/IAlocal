@@ -387,8 +387,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         request = post.call_args.args[1]
         self.assertEqual(request["init_image"], "data:image/png;base64," + base64.b64encode(PNG).decode("ascii"))
         self.assertEqual(request["strength"], 0.30)
-        self.assertNotIn("width", request)
-        self.assertNotIn("height", request)
+        self.assertEqual(request["width"], 768)
+        self.assertEqual(request["height"], 512)
 
         with self.assertRaisesRegex(ValueError, "invalid_image_edit_source"):
             self.manager.generate(
