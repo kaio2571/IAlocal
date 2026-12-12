@@ -25,6 +25,115 @@
   let active = false;
   let currentObjectUrl = "";
   let availableChoices = [];
+  const IMAGE_SETTINGS_PENDING_KEY = "ialocal.image-studio.settings.pending.v1";
+  const DEFAULT_IMAGE_PREFERENCES = {
+    chat_model:"auto",chat_edit_strength:"0.30",
+    chat_width:512,chat_height:512,chat_steps:20,chat_cfg:7,chat_seed:0,chat_negative_prompt:"",
+    studio_model:"auto",studio_prompt:"",studio_negative_prompt:"",
+    studio_width:512,studio_height:512,studio_steps:20,studio_cfg:7,studio_seed:0
+  };
+  let imagePreferences = {...DEFAULT_IMAGE_PREFERENCES};
+  let settingsWriteQueue = Promise.resolve();
+  let preferredStudioModel = "auto";
+
+  function normalizeImagePreferences(value) {
+    const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};
+    const next={...DEFAULT_IMAGE_PREFERENCES};
+    const modelPattern=/^[A-Za-z0-9_./:%|+@ -]{1,512}$/;
+    for(const key of ["chat_model","studio_model"])
+      if(typeof source[key]==="string"&&(source[key]==="auto"||modelPattern.test(source[key])))next[key]=source[key];
+    if(["0.30","0.42","0.60"].includes(source.chat_edit_strength))next.chat_edit_strength=source.chat_edit_strength;
+    for(const key of ["chat_width","chat_height","studio_width","studio_height"]){const n=Number(source[key]);if(Number.isInteger(n)&&n>=256&&n<=1536&&n%64===0)next[key]=n;}
+    for(const key of ["chat_steps","studio_steps"]){const n=Number(source[key]);if(Number.isInteger(n)&&n>=1&&n<=50)next[key]=n;}
+    for(const key of ["chat_cfg","studio_cfg"]){const n=Number(source[key]);if(Number.isFinite(n)&&n>=1&&n<=20)next[key]=n;}
+    for(const key of ["chat_seed","studio_seed"]){const n=Number(source[key]);if(Number.isInteger(n)&&n>=0&&n<=4294967295)next[key]=n;}
+    for(const key of ["studio_prompt","studio_negative_prompt","chat_negative_prompt"]){const limit=key==="studio_prompt"?4000:2000;if(typeof source[key]==="string"&&source[key].length<=limit)next[key]=source[key];}
+    return next;
+  }
+
+  function collectStudioPreferences() {
+    return {
+      studio_model:checkpoint?.value||preferredStudioModel||"auto",
+      studio_prompt:$("imagePrompt")?.value||"",
+      studio_negative_prompt:$("imageNegativePrompt")?.value||"",
+      studio_width:Number($("imageWidth")?.value||imagePreferences.studio_width),
+      studio_height:Number($("imageHeight")?.value||imagePreferences.studio_height),
+      studio_steps:Number($("imageSteps")?.value||imagePreferences.studio_steps),
+      studio_cfg:Number($("imageCfg")?.value||imagePreferences.studio_cfg),
+      studio_seed:Number($("imageSeed")?.value||imagePreferences.studio_seed)
+    };
+  }
+
+  function setPersistenceStatus(message, ok) {
+    const target=$("imageSettingsPersistence");
+    if(!target)return;
+    target.textContent=message;
+    target.dataset.state=ok?"ok":"error";
+  }
+
+  async function loadImagePreferences() {
+    let localPending={};
+    try{localPending=JSON.parse(localStorage.getItem(IMAGE_SETTINGS_PENDING_KEY)||"{}")||{};}catch{}
+    try {
+      const data=await request("/v1/settings/preferences");
+      const server=normalizeImagePreferences(data.settings?.image_generation);
+      if(localPending&&typeof localPending==="object"&&Object.keys(localPending).length){
+        const pending=normalizeImagePreferences({...server,...localPending});
+        const saved=await request("/v1/settings/preferences",{method:"POST",body:JSON.stringify({image_generation:pending})});
+        imagePreferences=normalizeImagePreferences(saved.settings?.image_generation);
+        localStorage.removeItem(IMAGE_SETTINGS_PENDING_KEY);
+      }else{
+        imagePreferences=server;
+      }
+      preferredStudioModel=imagePreferences.studio_model;
+      setPersistenceStatus("Configurações de geração salvas neste computador.",true);
+    } catch(error) {
+      imagePreferences=normalizeImagePreferences(localPending);
+      preferredStudioModel=imagePreferences.studio_model;
+      setPersistenceStatus("Agent indisponível · configurações mantidas temporariamente neste navegador.",false);
+    }
+    applyStudioPreferences();
+  }
+
+  function applyStudioPreferences() {
+    const values={
+      imagePrompt:imagePreferences.studio_prompt,
+      imageNegativePrompt:imagePreferences.studio_negative_prompt,
+      imageWidth:String(imagePreferences.studio_width),
+      imageHeight:String(imagePreferences.studio_height),
+      imageSteps:String(imagePreferences.studio_steps),
+      imageCfg:String(imagePreferences.studio_cfg),
+      imageSeed:String(imagePreferences.studio_seed)
+    };
+    for(const [id,value] of Object.entries(values)){const node=$(id);if(node)node.value=value;}
+  }
+
+  function persistImagePreferences(patch) {
+    imagePreferences=normalizeImagePreferences({...imagePreferences,...patch});
+    preferredStudioModel=imagePreferences.studio_model;
+    try{localStorage.setItem(IMAGE_SETTINGS_PENDING_KEY,JSON.stringify(imagePreferences));}catch{}
+    settingsWriteQueue=settingsWriteQueue.catch(()=>{}).then(async()=>{
+      try{
+        const data=await request("/v1/settings/preferences",{method:"POST",body:JSON.stringify({image_generation:imagePreferences})});
+        imagePreferences=normalizeImagePreferences(data.settings?.image_generation);
+        try{localStorage.removeItem(IMAGE_SETTINGS_PENDING_KEY);}catch{}
+        setPersistenceStatus("Configurações de geração salvas neste computador.",true);
+      }catch(error){
+        setPersistenceStatus("Não foi possível gravar no Agent · cópia temporária neste navegador.",false);
+      }
+    });
+  }
+
+  function bindPreferencePersistence() {
+    for(const id of ["imagePrompt","imageNegativePrompt","imageWidth","imageHeight","imageSteps","imageCfg","imageSeed"]){
+      const node=$(id);
+      node?.addEventListener("change",()=>persistImagePreferences(collectStudioPreferences()));
+    }
+    checkpoint?.addEventListener("change",()=>{
+      preferredStudioModel=checkpoint.value||"auto";
+      persistImagePreferences({studio_model:preferredStudioModel});
+    });
+  }
 
   async function request(path, options = {}) {
     const response = await fetch(AGENT + path, {
@@ -306,7 +415,7 @@
 
   async function refresh() {
     generate.disabled = true;
-    const selectedValue = checkpoint.value;
+    const selectedValue = checkpoint.value || preferredStudioModel;
     const choices = [];
     let comfyRuntime = null;
     let sdCppRuntime = null;
@@ -372,9 +481,9 @@
         }
         checkpoint.append(group);
       }
-      checkpoint.value = choices.some(item => item.value === selectedValue)
-        ? selectedValue
-        : choices[0].value;
+      checkpoint.value=choices.some(item=>item.value===preferredStudioModel)
+        ?preferredStudioModel
+        :choices.some(item=>item.value===selectedValue)?selectedValue:choices[0].value;
       setStatus(
         "Modelos locais disponíveis · " + comfyChoices.length + " ComfyUI · " +
         stableChoices.length + " Vulkan.",
@@ -479,6 +588,7 @@
   generate.addEventListener("click", async () => {
     if (active) return;
     const prompt = $("imagePrompt").value.trim();
+    persistImagePreferences(collectStudioPreferences());
     if (!prompt) {
       jobStatus.textContent = "Informe um prompt antes de gerar.";
       jobStatus.dataset.state = "error";
@@ -562,5 +672,5 @@
   window.addEventListener("beforeunload", () => {
     if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
   });
-  refresh();
+  void loadImagePreferences().then(()=>{bindPreferencePersistence();return refresh();});
 })();
