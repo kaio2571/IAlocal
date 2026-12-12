@@ -2647,6 +2647,7 @@ body[data-page="agents"] .agents-runtime-page{max-width:1420px}
 body[data-page="agents"] .agents-runtime-page [hidden]{display:none!important}
 .agents-runtime-panel{padding:clamp(15px,2vw,23px);overflow:hidden}
 .agents-runtime-topbar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-bottom:15px;border-bottom:1px solid rgba(255,255,255,.08)}
+.agents-runtime-topbar-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;min-width:0}
 .agents-runtime-topbar>div{min-width:0}
 .agents-runtime-topbar>div>strong{display:block;color:#eee;font-size:.88rem}
 .agents-runtime-topbar>div>p{margin:5px 0 0;color:#858585;font-size:.64rem;line-height:1.55}
