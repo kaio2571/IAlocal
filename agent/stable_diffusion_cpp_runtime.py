@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -80,6 +81,54 @@ def _reject_symlink_components(path: Path, reason: str) -> None:
         current = current / part
         if current.is_symlink():
             raise RuntimeError(reason)
+
+
+def _image_dimensions(raw: bytes, mime: str) -> tuple[int, int]:
+    """Read bounded PNG/JPEG headers without loading image pixels or extra dependencies."""
+    if mime == "image/png":
+        if (
+            len(raw) < 24
+            or not raw.startswith(b"\x89PNG\r\n\x1a\n")
+            or raw[12:16] != b"IHDR"
+        ):
+            raise ValueError("invalid_image_edit_source")
+        return struct.unpack(">II", raw[16:24])
+
+    if mime == "image/jpeg" and raw.startswith(b"\xff\xd8"):
+        offset = 2
+        sof_markers = {
+            0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+            0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF,
+        }
+        while offset + 4 <= len(raw):
+            if raw[offset] != 0xFF:
+                offset += 1
+                continue
+            while offset < len(raw) and raw[offset] == 0xFF:
+                offset += 1
+            if offset >= len(raw):
+                break
+            marker = raw[offset]
+            offset += 1
+            if marker in {0xD8, 0xD9, 0x01, *range(0xD0, 0xD8)}:
+                if marker == 0xD9:
+                    break
+                continue
+            if offset + 2 > len(raw):
+                break
+            segment_length = struct.unpack(">H", raw[offset:offset + 2])[0]
+            if segment_length < 2 or offset + segment_length > len(raw):
+                break
+            if marker in sof_markers:
+                if segment_length < 7:
+                    break
+                height, width = struct.unpack(">HH", raw[offset + 3:offset + 7])
+                return width, height
+            if marker == 0xDA:
+                break
+            offset += segment_length
+
+    raise ValueError("invalid_image_edit_source")
 
 
 def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
@@ -950,10 +999,16 @@ class StableDiffusionCppRuntimeManager:
             raise RuntimeError("sd_cpp_systemd_restart_failed")
         return self.status()
 
-    def generate(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def generate(
+        self,
+        payload: dict[str, Any],
+        *,
+        source_image_data: tuple[bytes, str] | None = None,
+    ) -> dict[str, Any]:
         prompt = payload.get("prompt")
         negative = payload.get("negative_prompt", "")
         selection = payload.get("model")
+        source = payload.get("source_image")
         width = payload.get("width", 512)
         height = payload.get("height", 512)
         steps = payload.get("steps", 20)
@@ -982,6 +1037,70 @@ class StableDiffusionCppRuntimeManager:
         selected_files = selection.get("models")
         if not isinstance(recipe_id, str) or not RECIPE_ID_RE.fullmatch(recipe_id) or not isinstance(selected_files, dict):
             raise ValueError("invalid_image_model_selection")
+        if source is not None:
+            if not isinstance(source, dict) or set(source) != {"filename", "subfolder", "type", "backend"}:
+                raise ValueError("invalid_image_edit_source")
+            filename = source.get("filename")
+            subfolder = source.get("subfolder")
+            source_backend = source.get("backend")
+            if (
+                not isinstance(filename, str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,180}", filename)
+                or filename in (".", "..")
+                or not isinstance(subfolder, str)
+                or source.get("type") != "output"
+                or source_backend not in {"ComfyUI", "stable-diffusion.cpp"}
+            ):
+                raise ValueError("invalid_image_edit_source")
+            source_parts = subfolder.replace("\\", "/").split("/") if subfolder else []
+            if not all(
+                part not in ("", ".", "..")
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,100}", part)
+                for part in source_parts
+            ):
+                raise ValueError("invalid_image_edit_source")
+            if source_image_data is None:
+                if source_backend != "stable-diffusion.cpp":
+                    raise ValueError("image_edit_source_unavailable")
+                source_image_data = self.view_image(filename, "/".join(source_parts), "output")
+        elif source_image_data is not None:
+            raise ValueError("invalid_image_edit_source")
+
+        encoded_source = None
+        edit_strength = payload.get("edit_strength", 0.30)
+        if source is not None:
+            if (
+                isinstance(edit_strength, bool)
+                or not isinstance(edit_strength, (int, float))
+                or not 0.15 <= float(edit_strength) <= 0.75
+            ):
+                raise ValueError("invalid_image_edit_strength")
+            if (
+                not isinstance(source_image_data, tuple)
+                or len(source_image_data) != 2
+                or not isinstance(source_image_data[0], bytes)
+                or not source_image_data[0]
+                or len(source_image_data[0]) > MAX_IMAGE_BYTES
+            ):
+                raise ValueError("invalid_image_edit_source")
+            raw_image, content_type = source_image_data
+            mime = str(content_type or "").split(";", 1)[0].strip().lower()
+            valid_signatures = {
+                "image/png": raw_image.startswith(b"\x89PNG\r\n\x1a\n"),
+                "image/jpeg": raw_image.startswith(b"\xff\xd8\xff"),
+            }
+            if mime not in valid_signatures or not valid_signatures[mime]:
+                raise ValueError("invalid_image_edit_source")
+            source_width, source_height = _image_dimensions(raw_image, mime)
+            if (
+                not 256 <= source_width <= 1536
+                or not 256 <= source_height <= 1536
+                or source_width % 64
+                or source_height % 64
+            ):
+                raise ValueError("invalid_image_edit_dimensions")
+            encoded_source = "data:" + mime + ";base64," + base64.b64encode(raw_image).decode("ascii")
+
         available = self.models()
         choice = next(
             (
@@ -996,8 +1115,6 @@ class StableDiffusionCppRuntimeManager:
             "prompt": prompt.strip(),
             "negative_prompt": negative.strip(),
             "model": choice["model"],
-            "width": width,
-            "height": height,
             "seed": seed,
             "batch_count": 1,
             "sample_params": {
@@ -1006,6 +1123,17 @@ class StableDiffusionCppRuntimeManager:
             },
             "output_format": "png",
         }
+        if encoded_source is not None:
+            # The async native API does not infer dimensions from init_image;
+            # derive them from the validated header to preserve source geometry.
+            body["init_image"] = encoded_source
+            body["width"] = source_width
+            body["height"] = source_height
+            body["strength"] = float(edit_strength)
+        else:
+            body["width"] = width
+            body["height"] = height
+
         result = self._json("/sdcpp/v1/img_gen", body)
         job_id = result.get("id") if isinstance(result, dict) else None
         if not isinstance(job_id, str) or not JOB_ID_RE.fullmatch(job_id):

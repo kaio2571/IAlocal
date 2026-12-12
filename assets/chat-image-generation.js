@@ -279,6 +279,27 @@
     return selected ? Object.assign({}, selected) : null;
   }
 
+  function resolveImageEditModelSelection(source, modelHint, models) {
+    const reference = normalizeImageEditSource(source);
+    if (!reference) return null;
+    const expectedType = reference.backend === "stable-diffusion.cpp"
+      ? "stable-diffusion.cpp" : null;
+    const available = (Array.isArray(models) ? models : []).filter(item =>
+      item && (expectedType
+        ? item.model_type === expectedType
+        : item.model_type === "checkpoint" || item.model_type === "diffusers")
+    );
+    if (!available.length) return null;
+
+    const hint = typeof modelHint === "string" ? modelHint.trim() : "";
+    if (hint) {
+      const matching = available.find(item => item.label === hint || item.name === hint);
+      return matching ? Object.assign({}, matching) : null;
+    }
+    const selected = available.find(item => item.auto_recommended === true) || available[0];
+    return Object.assign({}, selected);
+  }
+
   function canShowStableDiffusionCppStart(runtime = {}) {
     const state = runtime && typeof runtime === "object" ? runtime : {};
     if (state.available === true) {
@@ -306,7 +327,7 @@
 
   return {
     normalizeText, isGenerationRequest, isImageEditRequest, getImageEditSource, normalizeImageEditSource, safeCheckpointName, buildAvailableModels,
-    buildStableDiffusionCppModels, resolveModelSelection, canShowStableDiffusionCppStart,
+    buildStableDiffusionCppModels, resolveModelSelection, resolveImageEditModelSelection, canShowStableDiffusionCppStart,
     normalizeImageReference, isSupportedImageMime
   };
 });

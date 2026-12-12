@@ -181,6 +181,41 @@ assert.equal(image.buildStableDiffusionCppModels({
 assert.equal(image.resolveModelSelection(stable[0].value, stable).model_type, "stable-diffusion.cpp");
 assert.equal(image.resolveModelSelection("sdcpp|sd1-checkpoint|missing", stable), null);
 
+const sourceVulkanReference = image.getImageEditSource(previousVulkanImage);
+const sourceVulkanModel = {
+  ...stable[1],
+  label: "Stable Diffusion XL · realistic-vision-v6.safetensors",
+  name: "realistic-vision-v6.safetensors"
+};
+assert.deepEqual(
+  image.resolveImageEditModelSelection(
+    sourceVulkanReference,
+    sourceVulkanModel.label,
+    [stable[0], sourceVulkanModel]
+  ),
+  sourceVulkanModel,
+  "Vulkan references must keep the checkpoint that generated the source image"
+);
+assert.equal(
+  image.resolveImageEditModelSelection(
+    sourceVulkanReference,
+    sourceVulkanModel.label,
+    [{ model_type: "checkpoint", name: "sd15.safetensors" }]
+  ),
+  null,
+  "a Vulkan reference must never be silently routed to ComfyUI"
+);
+const sourceComfyReference = image.getImageEditSource(previousComfyUiImage);
+const sourceComfyModel = { model_type: "checkpoint", name: "sd15.safetensors", label: "sd15.safetensors" };
+assert.deepEqual(
+  image.resolveImageEditModelSelection(sourceComfyReference, "sd15.safetensors", [
+    sourceComfyModel,
+    sourceVulkanModel
+  ]),
+  sourceComfyModel,
+  "ComfyUI references must remain on a ComfyUI-compatible model"
+);
+
 assert.deepEqual(
   image.normalizeImageReference({ filename: "IAlocal_00001_.png", subfolder: "", type: "output" }),
   { filename: "IAlocal_00001_.png", subfolder: "", type: "output" }
