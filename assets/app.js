@@ -106,6 +106,7 @@ const CHAT_STREAM_URL = "http://127.0.0.1:47653/v1/chat/stream";
 const CHAT_IMAGE_BASE_URL = "http://127.0.0.1:47653/v1/images";
 const CHAT_IMAGE_MODEL_KEY = "ialocal.chat.image-model.v1";
 const CHAT_IMAGE_EDIT_STRENGTH_KEY = "ialocal.chat.image_edit_strength.v1";
+const IMAGE_GENERATION_MIRROR_KEY = "ialocal.image-generation.mirror.v1";
 const CHAT_FILES_STREAM_URL = "http://127.0.0.1:47653/v1/chat/files/stream";
 const CHAT_SPEECH_URL = "http://127.0.0.1:47653/v1/speech";
 const CHAT_ATTACHMENTS_INGEST_URL = "http://127.0.0.1:47653/v1/chat/attachments/ingest";
@@ -264,6 +265,24 @@ function normalizeImageGenerationSettings(value){
   for(const key of ["chat_negative_prompt","studio_prompt","studio_negative_prompt"]){const limit=key==="studio_prompt"?4000:2000;if(typeof source[key]==="string"&&source[key].length<=limit)output[key]=source[key];}
   return output;
 }
+function normalizeImageGenerationPatch(value){
+  if(!value||typeof value!=="object"||Array.isArray(value))return {};
+  const normalized=normalizeImageGenerationSettings(value);
+  const patch={};
+  for(const key of Object.keys(value)){
+    if(Object.prototype.hasOwnProperty.call(DEFAULT_IMAGE_GENERATION_SETTINGS,key))patch[key]=normalized[key];
+  }
+  return patch;
+}
+function readImageGenerationMirror(){
+  try{
+    const parsed=JSON.parse(localStorage.getItem(IMAGE_GENERATION_MIRROR_KEY)||"null");
+    return normalizeImageGenerationSettings(parsed);
+  }catch{return {...DEFAULT_IMAGE_GENERATION_SETTINGS};}
+}
+function writeImageGenerationMirror(value){
+  try{localStorage.setItem(IMAGE_GENERATION_MIRROR_KEY,JSON.stringify(normalizeImageGenerationSettings(value)));}catch{}
+}
 const DEFAULT_LOCAL_SETTINGS = Object.freeze({
   chat_font_size:DEFAULT_CHAT_FONT_SIZE,chat_think_enabled:false,chat_auto_speak:false,
   sidebar_pinned_open:false,image_generation:DEFAULT_IMAGE_GENERATION_SETTINGS
@@ -303,7 +322,7 @@ function readPendingLocalSettings(){
     if(typeof parsed.chat_think_enabled==="boolean")pending.chat_think_enabled=parsed.chat_think_enabled;
     if(typeof parsed.chat_auto_speak==="boolean")pending.chat_auto_speak=parsed.chat_auto_speak;
     if(typeof parsed.sidebar_pinned_open==="boolean")pending.sidebar_pinned_open=parsed.sidebar_pinned_open;
-    if(parsed.image_generation&&typeof parsed.image_generation==="object"&&!Array.isArray(parsed.image_generation))pending.image_generation=normalizeImageGenerationSettings(parsed.image_generation);
+    if(parsed.image_generation&&typeof parsed.image_generation==="object"&&!Array.isArray(parsed.image_generation))pending.image_generation=normalizeImageGenerationPatch(parsed.image_generation);
     return pending;
   }catch{return {};}
 }
@@ -321,11 +340,12 @@ function syncLegacyLocalSettings(settings){
   const image=normalizeImageGenerationSettings(settings.image_generation);
   try{localStorage.setItem(CHAT_IMAGE_MODEL_KEY,image.chat_model);}catch{}
   try{localStorage.setItem(CHAT_IMAGE_EDIT_STRENGTH_KEY,image.chat_edit_strength);}catch{}
+  writeImageGenerationMirror(image);
 }
 function getImageGenerationSettings(){return normalizeImageGenerationSettings(localSettings.image_generation);}
 function saveImageGenerationSettings(patch){
   if(!patch||typeof patch!=="object"||Array.isArray(patch))return;
-  saveLocalPreference("image_generation",{...getImageGenerationSettings(),...patch});
+  saveLocalPreference("image_generation",patch);
 }
 function setLocalSettingsStatus(message,available=false){
   const card=$("settingsPersistenceCard");
@@ -411,7 +431,7 @@ async function loadLocalSettings(){
       true
     );
   }catch(error){
-    localSettings={...DEFAULT_LOCAL_SETTINGS,...(serverSettings||legacy),...pending,image_generation:normalizeImageGenerationSettings(pending.image_generation||serverSettings?.image_generation||legacy.image_generation)};
+    localSettings={...DEFAULT_LOCAL_SETTINGS,...(serverSettings||legacy),...pending,image_generation:normalizeImageGenerationSettings({...readImageGenerationMirror(),...pending.image_generation,...legacy.image_generation})};
     localSettingsLoaded=true;
     localSettingsAvailable=false;
     syncLegacyLocalSettings(localSettings);
@@ -424,14 +444,16 @@ async function loadLocalSettings(){
 }
 function saveLocalPreference(key,value){
   if(!Object.prototype.hasOwnProperty.call(DEFAULT_LOCAL_SETTINGS,key))return;
-  if(key==="image_generation")value=normalizeImageGenerationSettings(value);
+  if(key==="image_generation")value=normalizeImageGenerationPatch(value);
   if(key==="chat_font_size"&&(!Number.isInteger(value)||value<12||value>20))return;
   if((key==="chat_think_enabled"||key==="chat_auto_speak"||key==="sidebar_pinned_open")&&typeof value!=="boolean")return;
-  localSettings={...localSettings,[key]:value};
+  localSettings=key==="image_generation"
+    ?{...localSettings,image_generation:{...getImageGenerationSettings(),...value}}
+    :{...localSettings,[key]:value};
   localSettingsLoaded=true;
   syncLegacyLocalSettings(localSettings);
   const pending=readPendingLocalSettings();
-  pending[key]=key==="image_generation"?{...normalizeImageGenerationSettings(pending.image_generation),...value}:value;
+  pending[key]=key==="image_generation"?{...(pending.image_generation||{}),...value}:value;
   writePendingLocalSettings(pending);
   if(!localSettingsAvailable)return;
   localSettingsWriteQueue=localSettingsWriteQueue.catch(()=>{}).then(async()=>{
