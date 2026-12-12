@@ -329,8 +329,8 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
             "type": "output",
             "backend": "stable-diffusion.cpp",
         }
-        with mock.patch.object(self.manager, "models", return_value={"choices": [choice]}), \\
-             mock.patch.object(self.manager, "view_image", return_value=(PNG, "image/png")) as load_source, \\
+        with mock.patch.object(self.manager, "models", return_value={"choices": [choice]}), \
+             mock.patch.object(self.manager, "view_image", return_value=(PNG, "image/png")) as load_source, \
              mock.patch.object(self.manager, "_json", return_value={"id": JOB_ID}) as post:
             result = self.manager.generate({
                 "backend": "stable-diffusion.cpp",
