@@ -121,6 +121,31 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             self.assertEqual(again["studio_prompt"], "cinematic forest")
             self.assertEqual(again["chat_model"], "sdcpp|sdxl-checkpoint|@shared/checkpoints/model.safetensors")
 
+    def test_chat_preference_updates_do_not_reset_studio_generation_profile(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            store = settings_store.IAlocalSettingsStore(temporary)
+            store.update({"image_generation": {
+                "studio_model": "checkpoint|illustration/model.safetensors",
+                "studio_prompt": "A detailed forest at dusk",
+                "studio_negative_prompt": "blurry, low detail",
+                "studio_width": 1024, "studio_height": 768,
+                "studio_steps": 32, "studio_cfg": 6.5, "studio_seed": 24680,
+            }})
+            store.update({"image_generation": {
+                "chat_model": "sdcpp|sdxl-checkpoint|@shared/checkpoints/model.safetensors",
+                "chat_edit_strength": "0.42",
+            }})
+            persisted = store.read()["settings"]["image_generation"]
+            self.assertEqual(persisted["studio_model"], "checkpoint|illustration/model.safetensors")
+            self.assertEqual(persisted["studio_prompt"], "A detailed forest at dusk")
+            self.assertEqual(persisted["studio_negative_prompt"], "blurry, low detail")
+            self.assertEqual(persisted["studio_width"], 1024)
+            self.assertEqual(persisted["studio_height"], 768)
+            self.assertEqual(persisted["studio_steps"], 32)
+            self.assertEqual(persisted["studio_cfg"], 6.5)
+            self.assertEqual(persisted["studio_seed"], 24680)
+            self.assertEqual(persisted["chat_edit_strength"], "0.42")
+
     def test_schema_v1_preferences_are_read_and_upgraded_without_losing_values(self):
         with tempfile.TemporaryDirectory() as temporary:
             store = settings_store.IAlocalSettingsStore(temporary)
