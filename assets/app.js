@@ -457,7 +457,7 @@ const titles = {
   library:["Biblioteca","Arquivos gerados","Reúna, pesquise, visualize o código e baixe os arquivos criados nas conversas."],
   executors:["Executores","Ferramentas de execução","Veja quais runtimes e ferramentas estão instalados ou ativos."],
   hardware:["Hardware","Recursos do computador","Processador, memória e aceleradores gráficos detectados localmente."],
-  storage:["Armazenamento","Discos e modelos","Veja os discos encontrados e onde os modelos estão armazenados."],
+  storage:["Armazenamento","Discos e modelos","Compare a capacidade dos discos, acompanhe o espaço disponível e explore o conteúdo de cada volume."],
   software:["Software","Bibliotecas e ambiente","Bibliotecas Python e informações técnicas reconhecidas pelo agente."],
   chat:["Chat","Conversa local","Converse diretamente com os modelos servidos pelo Ollama neste computador."],
   setup:["Configuração","Preparar ambiente local","Instale, verifique e gerencie os componentes locais do IAlocal."]
@@ -1527,9 +1527,26 @@ async function storageRequest(url){
   if(!response.ok)throw new Error(response.status===403?"Acesso fora dos volumes montados.":response.status===404?"O caminho não está mais disponível.":"Falha ao consultar o armazenamento ("+response.status+").");
   return response.json();
 }
+function renderStorageOverviewSummary(disks,volumes){
+  const target=$("storageOverviewSummary");if(!target)return;
+  const mounted=[...new Map((Array.isArray(volumes)?volumes:[]).map((volume,index)=>[
+    String(volume.disk_name||"")+":"+String(volume.partition_name||index),volume
+  ])).values()];
+  const total=disks.reduce((sum,disk)=>sum+Math.max(0,Number(disk.size_bytes)||0),0);
+  const used=mounted.reduce((sum,volume)=>sum+Math.max(0,Number(volume.used_bytes)||0),0);
+  const free=mounted.reduce((sum,volume)=>sum+Math.max(0,Number(volume.free_bytes)||0),0);
+  const stats=[
+    ["Discos físicos",String(disks.length),disks.length===1?"dispositivo identificado":"dispositivos identificados"],
+    ["Capacidade instalada",bytes(total),"somatório dos dispositivos"],
+    ["Em uso",bytes(used),"em partições montadas"],
+    ["Espaço livre",bytes(free),"em partições montadas"]
+  ];
+  target.innerHTML=stats.map(stat=>'<article class="storage-stat-card"><span class="storage-stat-label">'+esc(stat[0])+'</span><strong>'+esc(stat[1])+'</strong><small>'+esc(stat[2])+'</small></article>').join("");
+}
 function renderStorageDisks(disks){
   const target=$("storageDiskList");if(!target)return;
   const volumes=storageOverviewCache?.volumes||[];
+  renderStorageOverviewSummary(disks,volumes);
   const volumeIndexFor=(diskName,partitionName)=>volumes.findIndex(volume=>volume.disk_name===diskName&&volume.partition_name===partitionName);
   target.innerHTML=disks.length?disks.map(disk=>{
     const partitions=Array.isArray(disk.partitions)?disk.partitions:[];
@@ -1540,23 +1557,24 @@ function renderStorageDisks(disks){
       const size=Math.max(0,Number(part.size_bytes)||0);
       const percent=size/diskSize*100;
       const hue=(205+index*47)%360;
-      return '<span class="storage-partition-segment" style="flex:0 0 '+percent.toFixed(6)+'%;--tile-hue:'+hue+'" title="'+esc(part.name||"Partição")+' · '+esc(bytes(size))+'"></span>';
-    }).join("")+(unallocated>0?'<span class="storage-partition-segment is-unallocated" style="flex:0 0 '+(unallocated/diskSize*100).toFixed(6)+'%" title="Espaço não particionado · '+esc(bytes(unallocated))+'"></span>':"");
-    const cards=partitions.map(part=>{
-      const index=volumeIndexFor(disk.name,part.name);
-      const volume=index>=0?volumes[index]:null;
+      return '<span class="storage-partition-segment" style="flex:0 0 '+percent.toFixed(6)+'%;--tile-hue:'+hue+'" title="'+esc(part.name||"Partição")+' · '+esc(bytes(size))+'" aria-hidden="true"></span>';
+    }).join("")+(unallocated>0?'<span class="storage-partition-segment is-unallocated" style="flex:0 0 '+(unallocated/diskSize*100).toFixed(6)+'%" title="Espaço não particionado · '+esc(bytes(unallocated))+'" aria-hidden="true"></span>':"");
+    const cards=partitions.map((part,index)=>{
+      const volumeIndex=volumeIndexFor(disk.name,part.name);
+      const volume=volumeIndex>=0?volumes[volumeIndex]:null;
       const paths=Array.isArray(part.mountpoints)?part.mountpoints:[];
       const mountpoint=volume?.mountpoint||part.primary_mountpoint||paths[0]||"";
       const aliases=paths.filter(path=>path&&path!==mountpoint);
       const usedPercent=volume&&volume.total_bytes?Math.min(100,Math.max(0,volume.used_bytes/volume.total_bytes*100)):0;
       const active=!!(storageCurrentVolume&&storageCurrentVolume.disk_name===disk.name&&storageCurrentVolume.partition_name===part.name);
+      const hue=(205+index*47)%360;
       const pathText=mountpoint||"Não montada";
-      const openButton=volume?'<button type="button" class="storage-partition-open" data-storage-volume="'+index+'" aria-label="Explorar '+esc(part.name)+' em '+esc(mountpoint)+'">Explorar volume</button>':'<span class="storage-partition-unmounted">Sem ponto de montagem</span>';
-      const aliasDetails=aliases.length?'<details class="storage-mountpoint-details"><summary>'+aliases.length+' ponto(s) adicional(is)</summary>'+aliases.map(path=>'<button type="button" data-storage-volume-path="'+esc(path)+'" data-storage-volume-index="'+index+'">'+esc(path)+'</button>').join("")+'</details>':"";
-      const usage=volume?'<div class="storage-partition-usage"><span style="width:'+usedPercent.toFixed(2)+'%"></span></div><small>'+esc(bytes(volume.used_bytes))+' usados · '+esc(bytes(volume.free_bytes))+' livres</small>':"";
-      return '<article class="storage-partition-card'+(active?' is-active':'')+'"><div class="storage-partition-heading"><strong>'+esc(part.name||"Partição")+'</strong><span>'+esc(bytes(part.size_bytes))+'</span></div><div class="storage-partition-meta">'+esc(part.filesystem||"Sistema de arquivos não identificado")+' · '+esc(pathText)+'</div>'+usage+'<div class="storage-partition-actions">'+openButton+aliasDetails+'</div></article>';
+      const openButton=volume?'<button type="button" class="storage-partition-open" data-storage-volume="'+volumeIndex+'" aria-label="Explorar '+esc(part.name)+' em '+esc(mountpoint)+'"><span>Explorar</span><span aria-hidden="true">→</span></button>':'<span class="storage-partition-unmounted">Não montada</span>';
+      const aliasDetails=aliases.length?'<details class="storage-mountpoint-details"><summary>Outros pontos ('+aliases.length+')</summary>'+aliases.map(path=>'<button type="button" data-storage-volume-path="'+esc(path)+'" data-storage-volume-index="'+volumeIndex+'">'+esc(path)+'</button>').join("")+'</details>':"";
+      const usage=volume?'<div class="storage-partition-usage"><div class="storage-partition-usage-heading"><span>Uso do volume</span><strong>'+usedPercent.toFixed(0)+'%</strong></div><div class="storage-partition-progress" role="progressbar" aria-label="Uso de '+esc(part.name)+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+usedPercent.toFixed(0)+'" aria-valuetext="'+usedPercent.toFixed(1)+'% usado"><span style="width:'+usedPercent.toFixed(2)+'%"></span></div><div class="storage-partition-capacity"><span><strong>'+esc(bytes(volume.used_bytes))+'</strong> usados</span><span><strong>'+esc(bytes(volume.free_bytes))+'</strong> livres</span></div></div>':"";
+      return '<article class="storage-partition-card'+(active?' is-active':'')+'"><div class="storage-partition-heading"><div class="storage-partition-ident"><span class="storage-partition-color" style="--tile-hue:'+hue+'" aria-hidden="true"></span><strong>'+esc(part.name||"Partição")+'</strong></div><span class="storage-partition-size">'+esc(bytes(part.size_bytes))+'</span></div><div class="storage-partition-meta"><span class="storage-partition-filesystem">'+esc(part.filesystem||"Sistema de arquivos não identificado")+'</span><span class="storage-partition-mountpoint">'+esc(pathText)+'</span></div>'+usage+'<div class="storage-partition-actions">'+openButton+aliasDetails+'</div></article>';
     }).join("");
-    return '<article class="storage-disk-card"><div class="storage-disk-heading"><span class="storage-disk-icon">'+lucideSvg("hard-drive")+'</span><div class="storage-disk-info"><strong>'+esc(disk.name||disk.path||"Disco")+'</strong><span>'+esc(disk.model||"Modelo não identificado")+' · '+esc(bytes(disk.size_bytes))+' · '+esc(disk.transport||"transporte desconhecido")+'</span></div></div><div class="storage-disk-track" role="img" aria-label="Distribuição proporcional das partições do disco '+esc(disk.name)+'">'+(segments||'<span class="storage-partition-segment is-unallocated" style="flex:1"></span>')+'</div><div class="storage-disk-partitions">'+(cards||'<div class="empty-state">Nenhuma partição identificada neste disco.</div>')+'</div></article>';
+    return '<article class="storage-disk-card"><div class="storage-disk-heading"><div class="storage-disk-heading-main"><span class="storage-disk-icon">'+lucideSvg("hard-drive")+'</span><div class="storage-disk-info"><strong>'+esc(disk.name||disk.path||"Disco")+'</strong><span>'+esc(disk.model||"Modelo não identificado")+' · '+esc(disk.transport||"transporte desconhecido")+'</span></div></div><div class="storage-disk-capacity"><strong>'+esc(bytes(disk.size_bytes))+'</strong><small>CAPACIDADE</small></div></div><div class="storage-disk-map-heading"><span>Distribuição das partições</span><span>'+partitions.length+' '+(partitions.length===1?"partição":"partições")+'</span></div><div class="storage-disk-track" role="img" aria-label="Distribuição proporcional das partições do disco '+esc(disk.name)+'">'+(segments||'<span class="storage-partition-segment is-unallocated" style="flex:1"></span>')+'</div><div class="storage-disk-partitions">'+(cards||'<div class="empty-state">Nenhuma partição identificada neste disco.</div>')+'</div></article>';
   }).join(""):'<div class="empty-state">Nenhum dispositivo de bloco foi identificado.</div>';
 
   if(!target.dataset.bound){
@@ -1611,7 +1629,7 @@ async function browseStoragePath(path,sizeHint=0,volume=storageCurrentVolume){
     if(sequence!==storageBrowseSequence)return;
     if(status)status.textContent=error.message||"Não foi possível abrir esta localização.";
     const map=$("storageTreemap");if(map)map.innerHTML="";
-    const list=$("storageEntryList");if(list)list.innerHTML="";
+    const list=$("storageEntryList");if(list)list.innerHTML="";const count=$("storageEntryCount");if(count)count.textContent="— itens";
   }
 }
 function renderStorageDirectory(data){
@@ -1632,6 +1650,8 @@ function renderStorageDirectory(data){
     }
   }
   const entries=Array.isArray(data.entries)?data.entries:[];
+  const entryCount=$("storageEntryCount");
+  if(entryCount)entryCount.textContent=(data.truncated?entries.length+"+":String(entries.length))+" "+(entries.length===1?"item":"itens");
   const sum=entries.reduce((total,item)=>total+Math.max(0,Number(item.size_bytes)||0),0);
   const atRoot=!!volume&&data.path===volume.mountpoint;
   const denominator=atRoot?Math.max(1,Number(volume.total_bytes)||1):Math.max(1,Number(storageCurrentSize)||sum);
@@ -1643,16 +1663,19 @@ function renderStorageDirectory(data){
     const size=Math.max(0,Number(item.size_bytes)||0)*scale;
     const pct=Math.max(0,size/denominator*100);
     const directory=item.kind==="directory";
+    const density=pct>=30?"is-large":pct>=7?"is-medium":"is-compact";
     const hue=(205+index*47)%360;
-    const label=pct>=7?esc(item.name):"";
-    return directory?'<button type="button" class="storage-map-tile is-directory" data-storage-open="'+esc(item.name)+'" data-storage-size="'+Math.round(item.size_bytes||0)+'" data-storage-complete="'+(item.size_complete!==false)+'" style="flex-basis:'+pct.toFixed(4)+'%;--tile-hue:'+hue+'" title="'+esc(item.name)+' · '+esc(bytes(item.size_bytes))+(item.size_complete===false?' · estimativa parcial':'')+'"><span class="storage-tile-icon">'+lucideSvg("folder")+'</span><span class="storage-tile-name">'+label+'</span><small>'+esc(bytes(item.size_bytes))+'</small></button>':'<div class="storage-map-tile is-file" style="flex-basis:'+pct.toFixed(4)+'%;--tile-hue:'+hue+'" title="'+esc(item.name)+' · '+esc(bytes(item.size_bytes))+'"><span class="storage-tile-icon">'+lucideSvg("file")+'</span><span class="storage-tile-name">'+label+'</span><small>'+esc(bytes(item.size_bytes))+'</small></div>';
+    const label=pct>=5?esc(item.name):"";
+    const partial=item.size_complete===false;
+    const titleText=esc(item.name)+" · "+esc(bytes(item.size_bytes))+(partial?" · estimativa parcial":"");
+    return directory?'<button type="button" class="storage-map-tile is-directory '+density+'" data-storage-open="'+esc(item.name)+'" data-storage-size="'+Math.round(item.size_bytes||0)+'" data-storage-complete="'+(!partial)+'" style="flex-basis:'+pct.toFixed(4)+'%;--tile-hue:'+hue+'" title="'+titleText+'" aria-label="Abrir pasta '+esc(item.name)+', '+esc(bytes(item.size_bytes))+'"><span class="storage-tile-kicker">PASTA</span><span class="storage-tile-icon">'+lucideSvg("folder")+'</span><strong class="storage-tile-name">'+label+'</strong><small class="storage-tile-size">'+esc(bytes(item.size_bytes))+(partial?" · parcial":"")+'</small><span class="storage-tile-open">Explorar pasta <span aria-hidden="true">→</span></span></button>':'<div class="storage-map-tile is-file '+density+'" style="flex-basis:'+pct.toFixed(4)+'%;--tile-hue:'+hue+'" title="'+titleText+'"><span class="storage-tile-kicker">ARQUIVO</span><span class="storage-tile-icon">'+lucideSvg("file")+'</span><strong class="storage-tile-name">'+label+'</strong><small class="storage-tile-size">'+esc(bytes(item.size_bytes))+(partial?" · parcial":"")+'</small></div>';
   }).join("");
   const free=atRoot?Math.max(0,Number(volume.free_bytes)||0):0;
   const unknownPct=unknown/denominator*100,freePct=free/denominator*100;
-  const extras=(unknownPct>0.25?'<div class="storage-map-tile is-unknown" style="flex-basis:'+unknownPct.toFixed(4)+'%"><span class="storage-tile-name">Não detalhado</span><small>'+esc(bytes(unknown))+'</small></div>':'')+
-    (freePct>0.25?'<div class="storage-map-tile is-free" style="flex-basis:'+freePct.toFixed(4)+'%"><span class="storage-tile-name">Livre</span><small>'+esc(bytes(free))+'</small></div>':'');
+  const extras=(unknownPct>0.25?'<div class="storage-map-tile is-unknown is-compact" style="flex-basis:'+unknownPct.toFixed(4)+'%"><span class="storage-tile-kicker">VOLUME</span><strong class="storage-tile-name">Não detalhado</strong><small class="storage-tile-size">'+esc(bytes(unknown))+'</small></div>':"")+
+    (freePct>0.25?'<div class="storage-map-tile is-free is-compact" style="flex-basis:'+freePct.toFixed(4)+'%"><span class="storage-tile-kicker">VOLUME</span><strong class="storage-tile-name">Espaço livre</strong><small class="storage-tile-size">'+esc(bytes(free))+'</small></div>':"");
   if(map){
-    map.innerHTML=tiles+extras||'<div class="empty-state">Esta pasta está vazia ou não contém itens legíveis.</div>';
+    map.innerHTML=tiles+extras||'<div class="storage-map-empty"><strong>Nenhum item para exibir</strong><span>Esta pasta está vazia ou não contém itens legíveis.</span></div>';
     if(!map.dataset.bound){
       map.dataset.bound="1";
       map.addEventListener("click",event=>{
@@ -1666,8 +1689,12 @@ function renderStorageDirectory(data){
   if(list){
     list.innerHTML=entries.length?entries.map(item=>{
       const directory=item.kind==="directory";
-      return '<div class="storage-entry-row"><span class="storage-entry-kind">'+(directory?lucideSvg("folder"):item.kind==="symlink"?lucideSvg("link"):lucideSvg("file"))+'</span><span class="storage-entry-name">'+esc(item.name)+'</span><span class="storage-entry-size">'+esc(bytes(item.size_bytes))+(item.size_complete===false?' · parcial':'')+'</span>'+(directory?'<button type="button" class="text-button" data-storage-open="'+esc(item.name)+'" data-storage-size="'+Math.round(item.size_bytes||0)+'" data-storage-complete="'+(item.size_complete!==false)+'">Abrir</button>':'<span class="storage-entry-readonly">'+(item.kind==="symlink"?"Link não seguido":"Somente leitura")+'</span>')+'</div>';
-    }).join(""):'<div class="empty-state">Nenhum item nesta pasta.</div>';
+      const symlink=item.kind==="symlink";
+      const kindLabel=directory?"Pasta":symlink?"Link simbólico":"Arquivo";
+      const detail=symlink?"Destino não seguido por segurança":item.size_complete===false?"Tamanho estimado":"Leitura somente · metadados";
+      const sizeLabel=bytes(item.size_bytes);
+      return '<div class="storage-entry-row"><span class="storage-entry-kind">'+(directory?lucideSvg("folder"):symlink?lucideSvg("link"):lucideSvg("file"))+'</span><span class="storage-entry-main"><strong class="storage-entry-name">'+esc(item.name)+'</strong><small>'+kindLabel+' · '+detail+'</small></span><span class="storage-entry-size"><strong>'+esc(sizeLabel)+'</strong><small>'+(item.size_complete===false?"Parcial":"Tamanho")+'</small></span>'+(directory?'<button type="button" class="storage-entry-open" data-storage-open="'+esc(item.name)+'" data-storage-size="'+Math.round(item.size_bytes||0)+'" data-storage-complete="'+(item.size_complete!==false)+'">Abrir <span aria-hidden="true">→</span></button>':'<span class="storage-entry-readonly">'+(symlink?"Não seguido":"Somente leitura")+'</span>')+'</div>';
+    }).join(""):'<div class="storage-map-empty"><strong>Nenhum item nesta pasta</strong><span>Não há arquivos ou subpastas legíveis no caminho selecionado.</span></div>';
     if(!list.dataset.bound){
       list.dataset.bound="1";
       list.addEventListener("click",event=>{
@@ -1678,9 +1705,9 @@ function renderStorageDirectory(data){
       });
     }
   }
-  const partial=entries.some(item=>item.size_complete===false);
-  if(status)status.textContent=(partial||data.truncated?"Leitura parcial — alguns tamanhos são estimativas limitadas para manter a interface responsiva. ":"Leitura concluída. ")+entries.length+" itens · atualização automática a cada 10 segundos.";
-  const updated=$("storageUpdatedAt");if(updated)updated.textContent="Atualizado em "+new Date(data.generated_at||Date.now()).toLocaleTimeString();
+  const partial=entries.some(item=>item.size_complete===false)||data.truncated;
+  if(status)status.textContent=(partial?"Leitura parcial · alguns tamanhos são estimativas ou há mais itens que o limite de exibição. ":"Leitura concluída. ")+entries.length+(entries.length===1?" item exibido.":" itens exibidos.");
+  const updated=$("storageUpdatedAt");if(updated)updated.textContent="Atualizado às "+new Date(data.generated_at||Date.now()).toLocaleTimeString();
 }
 async function refreshStorageExplorer(){
   try{
