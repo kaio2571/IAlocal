@@ -6,7 +6,7 @@ Este documento descreve a primeira implementação executável do workspace de a
 
 Cada agente possui um perfil próprio com nome, especialidade, descrição, instruções permanentes, modelo Ollama selecionado, temperatura, contexto, limite de saída, política de memória e ferramentas autorizadas.
 
-O usuário pode criar, editar, excluir e executar perfis na página **Agentes**. Cada execução registra entrada, saída, modelo, ferramentas utilizadas, métricas e timestamps. Os fatos e as últimas interações ficam isolados por agente; limpar a memória não apaga o histórico de execuções.
+O usuário pode criar, editar, excluir e executar perfis na página **Agentes**. Cada execução concluída registra entrada, saída, modelo, ferramentas utilizadas, métricas e timestamps. Os fatos e as últimas interações ficam isolados por agente. As últimas mensagens são limitadas em bytes para caber no orçamento de contexto; fatos relevantes são selecionados para cada tarefa em vez de inserir toda a memória no prompt. Limpar a memória não apaga o histórico de execuções concluídas.
 
 O registro não impõe um número máximo configurado de agentes. A capacidade prática é determinada pelo armazenamento local. O tamanho de contexto/memória de cada agente é validado para evitar arquivos de estado descontrolados.
 
