@@ -108,7 +108,7 @@ O Chat e o Estúdio reutilizam as rotas de saída já existentes:
 
 O adaptador envia \`POST /sdcpp/v1/img_gen\`, selecionando receita e IDs de componentes na requisição. Jobs usam IDs validados e a API nativa assíncrona de \`stable-diffusion.cpp\`. As imagens base64 são validadas como PNG, limitadas a 20 MiB e persistidas com permissões privadas antes da entrega ao navegador.
 
-Para editar uma imagem, a rota recebe somente a referência local do artefato e a intensidade \`edit_strength\` (0,15–0,75). O Agent valida a referência e lê os bytes no executor de origem; quando a origem é ComfyUI, usa sua rota local de visualização, e quando é Vulkan, lê o arquivo privado em \`state/image-generation/sd-cpp\`. O adaptador encaminha esses bytes em \`init_image\` e traduz \`edit_strength\` para \`strength\`. Não envia caminhos do host ao upstream, não incorpora base64 vindo diretamente do navegador e não força uma instalação de ComfyUI.
+Para editar uma imagem, a rota recebe somente a referência local do artefato e a intensidade \`edit_strength\` (0,15–0,75). O Agent valida a referência e lê os bytes no executor de origem; quando a origem é ComfyUI, usa sua rota local de visualização, e quando é Vulkan, lê o arquivo privado em \`Agents/ialocal-agent/state/image-generation/sd-cpp\`. O adaptador encaminha esses bytes em \`init_image\` e traduz \`edit_strength\` para \`strength\`. Não envia caminhos do host ao upstream, não incorpora base64 vindo diretamente do navegador e não força uma instalação de ComfyUI.
 
 O identificador de job do executor é prefixado com \`sdcpp_\` para não conflitar com IDs do ComfyUI. O histórico de conversas usa a mesma estrutura de referência de imagem e o mesmo endpoint local de visualização.
 
