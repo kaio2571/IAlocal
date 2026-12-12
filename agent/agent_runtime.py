@@ -519,15 +519,19 @@ class AgentRuntimeManager:
 
     def _execute_run(self, run_id: str) -> None:
         try:
-            run = self._load_run(run_id)
-            if run.get("status") != "queued":
-                return
-            profile = run.get("profile_snapshot")
-            if not isinstance(profile, dict):
-                raise AgentRuntimeError("agent_run_profile_missing", 500)
-            self._active_run_id = run_id
-            run.update({"status": "running", "started_at": _now(), "error": ""})
-            _write_json(self._run_path(run_id), run)
+            # Claim a queued run under the same lock used by profile deletion.
+            # This closes the race where a queued task starts as its profile is
+            # being deleted, which could otherwise recreate orphaned memory.
+            with self._lock:
+                run = self._load_run(run_id)
+                if run.get("status") != "queued":
+                    return
+                profile = run.get("profile_snapshot")
+                if not isinstance(profile, dict):
+                    raise AgentRuntimeError("agent_run_profile_missing", 500)
+                self._active_run_id = run_id
+                run.update({"status": "running", "started_at": _now(), "error": ""})
+                _write_json(self._run_path(run_id), run)
 
             agent_id = str(run.get("agent_id") or "")
             history = self._read_memory(agent_id)
