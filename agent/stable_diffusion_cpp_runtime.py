@@ -528,6 +528,11 @@ class StableDiffusionCppRuntimeManager:
         device = self._select_vulkan_device(devices)
         if not device:
             raise RuntimeError("sd_cpp_vulkan_device_not_found")
+        vae_policy = self.environ.get("IALOCAL_SD_CPP_VAE_BACKEND", "cpu").strip().lower()
+        if vae_policy not in {"cpu", "vulkan"}:
+            raise RuntimeError("sd_cpp_invalid_vae_backend")
+        vae_backend = "cpu" if vae_policy == "cpu" else device["name"]
+
         self._validate_service_dir()
         for path in (
             self.ai_root, self.ai_root / "Models", self.shared_model_root,
@@ -549,7 +554,9 @@ class StableDiffusionCppRuntimeManager:
             "--model-dir", str(self.private_model_root),
             "--model-dir", str(self.downloads_model_root),
             "--output-dir", str(self.output_dir / "engine-output"),
-            "--backend", "te=cpu,vae=" + device["name"] + ",diffusion=" + device["name"],
+            # CPU VAE avoids large GPU workspace allocations on low-VRAM cards;
+            # the diffusion graph remains accelerated by the selected Vulkan device.
+            "--backend", "te=cpu,vae=" + vae_backend + ",diffusion=" + device["name"],
             "--params-backend", "cpu",
             "--offload-to-cpu",
             "--max-vram", device["name"] + "=6",

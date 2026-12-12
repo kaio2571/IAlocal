@@ -543,6 +543,7 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("diffusion=Vulkan1", content)
         self.assertNotIn("diffusion=Vulkan0", content)
         self.assertIn("te=cpu", content)
+        self.assertIn("vae=cpu,diffusion=Vulkan1", content)
         self.assertIn("--offload-to-cpu", content)
         self.assertIn("--max-vram", content)
         self.assertIn("MemoryHigh=6G", content)
@@ -551,6 +552,24 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertIn("WorkingDirectory=" + str(self.manager.build_dir), content)
         self.assertNotIn('WorkingDirectory="', content)
         self.assertNotIn("0.0.0.0", content)
+
+    def test_runtime_unit_allows_vulkan_vae_override_for_large_memory_gpus(self):
+        self.create_binary()
+        self.manager.environ["IALOCAL_SD_CPP_VAE_BACKEND"] = "vulkan"
+        self.manager._write_unit([
+            {"name": "Vulkan1", "description": "AMD Radeon RX 7900 XTX"},
+        ])
+        content = self.manager.unit_path.read_text(encoding="utf-8")
+        self.assertIn("vae=Vulkan1,diffusion=Vulkan1", content)
+
+    def test_runtime_unit_rejects_unknown_vae_backend_override(self):
+        self.create_binary()
+        self.manager.environ["IALOCAL_SD_CPP_VAE_BACKEND"] = "cuda"
+        with self.assertRaisesRegex(RuntimeError, "sd_cpp_invalid_vae_backend"):
+            self.manager._write_unit([
+                {"name": "Vulkan1", "description": "AMD Radeon RX 5700 XT"},
+            ])
+        self.assertFalse(self.manager.unit_path.exists())
 
     def test_runtime_unit_rejects_symlinked_download_checkpoint_category(self):
         self.create_binary()
