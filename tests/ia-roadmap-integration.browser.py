@@ -757,8 +757,68 @@ def main() -> int:
                 missing: nodes.filter(node => !node.querySelector('svg path, svg circle, svg rect, svg line, svg polygon, svg polyline')).map(node => node.dataset.lucide)
               };
             }""")
-            assert icon_result["total"] > 0, "Setup page did not render local icon targets"
+            assert icon_result["total"] >= 25, f"Settings must use a consistent icon system across the controls: {icon_result}"
             assert not icon_result["missing"], f"Setup page has unresolved local icons: {icon_result}"
+
+            # Verify the five-destination navigation and the grouped, readable settings controls.
+            page.set_viewport_size({"width": 1440, "height": 900})
+            settings_layout = page.evaluate("""() => {
+              const nav = document.querySelector('.settings-jump-nav');
+              const avatar = document.querySelector('#avatarSettings .avatar-settings-layout');
+              const controls = document.querySelector('#avatarSettings .avatar-controls-card');
+              const groups = [...document.querySelectorAll('#avatarSettings .avatar-control-group')];
+              const checks = [...document.querySelectorAll('#avatarSettings .avatar-setting-check small')];
+              const rect = node => {
+                const box = node.getBoundingClientRect();
+                return {x:Math.round(box.x),y:Math.round(box.y),width:Math.round(box.width),height:Math.round(box.height)};
+              };
+              return {
+                nav: {
+                  links: nav.querySelectorAll('a').length,
+                  columns: getComputedStyle(nav).gridTemplateColumns.split(' ').length,
+                  numbered: [...nav.querySelectorAll('.settings-jump-index')].map(node => node.textContent.trim())
+                },
+                cardHeadings: document.querySelectorAll('.settings-card-heading-main .settings-card-symbol').length,
+                avatarColumns: getComputedStyle(avatar).gridTemplateColumns.split(' ').length,
+                controls: rect(controls),
+                groups: groups.map(group => ({
+                  title: group.querySelector('h4')?.textContent.trim(),
+                  icon: !!group.querySelector('.avatar-control-group-heading svg')
+                })),
+                descriptions: checks.map(node => ({
+                  whiteSpace: getComputedStyle(node).whiteSpace,
+                  lineClamp: getComputedStyle(node).webkitLineClamp
+                }))
+              };
+            }""")
+            assert settings_layout["nav"]["links"] == 5, f"All settings destinations must remain available: {settings_layout}"
+            assert settings_layout["nav"]["numbered"] == ["01","02","03","04","05"], (
+                f"Settings sections must have sequential destinations: {settings_layout}"
+            )
+            assert settings_layout["nav"]["columns"] == 5, (
+                f"Desktop settings navigation must have five columns: {settings_layout}"
+            )
+            assert settings_layout["cardHeadings"] >= 7, (
+                f"Operational settings cards must expose contextual icons: {settings_layout}"
+            )
+            assert settings_layout["avatarColumns"] == 2 and settings_layout["controls"]["width"] >= 390, (
+                f"Desktop avatar preview and controls must remain side by side with sufficient width: {settings_layout}"
+            )
+            assert len(settings_layout["groups"]) == 4 and all(group["icon"] for group in settings_layout["groups"]), (
+                f"Avatar controls must be divided into four icon-led groups: {settings_layout}"
+            )
+            assert all(item["whiteSpace"] == "normal" and item["lineClamp"] in ("none", "initial", "unset") for item in settings_layout["descriptions"]), (
+                f"Control explanations must wrap instead of being ellipsized: {settings_layout}"
+            )
+
+            page.locator("#avatarSettings .avatar-controls-card").hover()
+            hover_state = page.locator(".settings-card-grid .settings-card").evaluate_all(
+                "nodes => nodes.filter(node => !node.matches(':hover')).map(node => ({filter:getComputedStyle(node).filter,opacity:getComputedStyle(node).opacity}))"
+            )
+            assert all(item["filter"] == "none" and item["opacity"] == "1" for item in hover_state), (
+                f"Hover must not blur or fade unrelated settings: {hover_state}"
+            )
+            page.locator("#pageHeading").hover()
 
             # The avatar settings use restrained glass only on their two work panels.
             page.set_viewport_size({"width": 1440, "height": 900})
@@ -829,6 +889,14 @@ def main() -> int:
             page.locator("#avatarEnabled").evaluate("(node) => node.blur()")
 
             setup_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert page.locator(".settings-jump-nav").evaluate("(node) => getComputedStyle(node).gridTemplateColumns.split(' ').length") == 2, (
+                "Mobile settings navigation must retain a two-column index"
+            )
+            assert page.locator("#avatarSettings .avatar-settings-layout").evaluate("(node) => getComputedStyle(node).gridTemplateColumns.split(' ').length") == 1, (
+                "Avatar preview and controls must stack on mobile"
+            )
+            assert_no_horizontal_overflow(page, 390)
             page.set_viewport_size({"width": 1440, "height": 900})
             page.screenshot(path=str(ROOT / "artifacts" / "avatar-settings-desktop.png"), full_page=True, animations="disabled")
             follow_cursor = page.locator("#avatarFollowCursor")
