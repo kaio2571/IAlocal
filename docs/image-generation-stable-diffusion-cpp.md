@@ -73,7 +73,9 @@ Na primeira integração, o catálogo expõe somente receitas que exigem um úni
 - SD Turbo, quando a receita upstream corresponder ao formato simples;
 - SDXL e SDXL Turbo, quando a receita upstream corresponder ao formato simples.
 
-Receitas que precisam de múltiplos componentes obrigatórios ou grupos \`required_any\` não são anunciadas. FLUX, Qwen Image, edição, ControlNet, IP-Adapter, LoRA avançada e vídeo ficam fora desse primeiro fluxo; não se deve inferir compatibilidade apenas porque um peso está presente no disco.
+Receitas que precisam de múltiplos componentes obrigatórios ou grupos \`required_any\` não são anunciadas. FLUX, Qwen Image, ControlNet, IP-Adapter, LoRA avançada e vídeo ficam fora desse primeiro fluxo; não se deve inferir compatibilidade apenas porque um peso está presente no disco.
+
+O fluxo nativo **image-to-image** é suportado para os checkpoints SD 1.x, SD 2.x e SDXL simples publicados por esse catálogo. O Agent usa a API assíncrona nativa \`POST /sdcpp/v1/img_gen\`, enviando \`init_image\` e \`strength\`; a imagem é transmitida como data URL PNG/JPEG/WebP, validada localmente e limitada a 20 MiB. Em edições, largura e altura são omitidas para que o upstream infira a geometria da imagem-base. O ComfyUI não é necessário para editar imagens originalmente geradas pelo executor Vulkan. Essa capacidade não amplia o catálogo para arquiteturas ou workflows que não estejam anunciados.
 
 
 ### Identificação segura da arquitetura dos checkpoints
@@ -100,11 +102,13 @@ O Chat e o Estúdio reutilizam as rotas de saída já existentes:
 - \`GET /v1/images/sd-cpp/models\` — receitas e checkpoints elegíveis;
 - \`POST /v1/images/sd-cpp/build\` — compila a revisão upstream fixada sob demanda;
 - \`POST /v1/images/sd-cpp/start|stop|restart\` — controla somente a unidade gerenciada;
-- \`POST /v1/images/generate\` com \`backend: "stable-diffusion.cpp"\` — envia geração nativa assíncrona;
+- \`POST /v1/images/generate\` com \`backend: "stable-diffusion.cpp"\` — envia geração texto-para-imagem ou image-to-image nativa assíncrona quando há \`source_image\`;
 - \`GET /v1/images/history/{prompt_id}\` — acompanha o job;
 - \`GET /v1/images/view\` — entrega o PNG salvo no workspace.
 
 O adaptador envia \`POST /sdcpp/v1/img_gen\`, selecionando receita e IDs de componentes na requisição. Jobs usam IDs validados e a API nativa assíncrona de \`stable-diffusion.cpp\`. As imagens base64 são validadas como PNG, limitadas a 20 MiB e persistidas com permissões privadas antes da entrega ao navegador.
+
+Para editar uma imagem, a rota recebe somente a referência local do artefato e a intensidade \`edit_strength\` (0,15–0,75). O Agent valida a referência e lê os bytes no executor de origem; quando a origem é ComfyUI, usa sua rota local de visualização, e quando é Vulkan, lê o arquivo privado em \`state/image-generation/sd-cpp\`. O adaptador encaminha esses bytes em \`init_image\` e traduz \`edit_strength\` para \`strength\`. Não envia caminhos do host ao upstream, não incorpora base64 vindo diretamente do navegador e não força uma instalação de ComfyUI.
 
 O identificador de job do executor é prefixado com \`sdcpp_\` para não conflitar com IDs do ComfyUI. O histórico de conversas usa a mesma estrutura de referência de imagem e o mesmo endpoint local de visualização.
 
@@ -138,7 +142,7 @@ A UI apresenta os dois backends em grupos separados. A escolha de modelo visual 
 
 ### Automatizada
 
-A suíte específica cobre descoberta de dependências e dispositivo Vulkan, rejeição de Vulkan por software, catálogo de receitas, validação de parâmetros, payload nativo, polling de jobs, validação/persistência PNG, permissões de arquivos, limites de recursos, unidades de terceiros e caminhos com symlinks.
+A suíte específica cobre descoberta de dependências e dispositivo Vulkan, rejeição de Vulkan por software, catálogo de receitas, validação de parâmetros, payload nativo, polling de jobs, validação/persistência PNG, permissões de arquivos, limites de recursos, unidades de terceiros e caminhos com symlinks. Também cobre a codificação de \`init_image\`, a validação da intensidade, o envio sem largura/altura para preservar a geometria da referência e a recuperação de referências entre os dois executores.
 
 O teste Chromium simula os contratos HTTP do ComfyUI e do backend Vulkan, confirma a seleção dos dois e percorre a entrega de imagem pelo Agent. Isso valida a integração do navegador com contratos simulados; não substitui a execução do binário real.
 
