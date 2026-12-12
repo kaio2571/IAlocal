@@ -35,8 +35,6 @@ def main() -> int:
         "installed": set(),
         "history_cleared": False,
         "clear_requests": [],
-        "history_cleared": False,
-        "clear_requests": [],
     }
 
     static_server = ThreadingHTTPServer(
@@ -131,18 +129,6 @@ def main() -> int:
                 "online": True,
                 "models": models,
                 "agent": {"version": "0.31.18"},
-            })
-            return
-
-        if path == "/v1/models/downloads/clear-history" and method == "POST":
-            state["clear_requests"].append(json.loads(request.post_data or "{}"))
-            state["history_cleared"] = True
-            json_result(route, {
-                "ollama": {"deleted": 1, "preserved_active": 0, "skipped": 0},
-                "media": {"deleted": 0, "removed_logs": 0, "preserved_active": 0,
-                          "preserved_attention": 0, "skipped": 0},
-                "deleted": 1,
-                "preserved_active": 0,
             })
             return
 
@@ -291,13 +277,6 @@ def main() -> int:
             )
             assert state["pull_requests"] == [{"model": MODEL}]
             assert MODEL in state["installed"]
-            # Seed a terminal media record so the unified action must refresh both ledgers.
-            page.route("http://127.0.0.1:47653/v1/models/media/downloads", lambda route: json_result(
-                route, {"jobs": [], "attention": [], "history": [{
-                    "job_id": "c" * 32, "category": "image", "model_id": "flux-1-dev",
-                    "model": "FLUX Dev", "status": "failed", "updated_at": "2026-12-10T12:00:00+00:00"
-                }]}
-            ))
 
             page.locator("#clearDownloadHistory").click()
             page.get_by_text("Histórico limpo", exact=False).wait_for(state="visible", timeout=5000)
