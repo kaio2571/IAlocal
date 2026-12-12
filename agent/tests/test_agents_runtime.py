@@ -80,6 +80,7 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             def fake_generate(model, messages, **kwargs):
                 calls.append({"model": model, "messages": list(messages), "schema": kwargs.get("format_schema")})
+                self.assertEqual(messages[-1]["role"], "user")
                 if len(calls) == 1:
                     return {"content": json.dumps({
                         "action": "tool", "tool": "remember",
@@ -199,6 +200,8 @@ class AgentWorkspaceTests(unittest.TestCase):
                 self._profile(model="../outside"),
                 self._profile(temperature=9),
                 self._profile(context_tokens=1024),
+                self._profile(context_tokens=32768),
+                self._profile(output_tokens=128),
                 self._profile(output_tokens=99999),
             ]
             for profile in invalid_profiles:
