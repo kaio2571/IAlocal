@@ -3,6 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
 <title>IAlocal — Armazenamento</title><link rel="stylesheet" href="../assets/app.css?v=storage-disk-hierarchy-0.2.0&llamaRuntime=adaptive-0.5.0">
+<link rel="stylesheet" href="../assets/storage.css?v=storage-explorer-ux-0.3.0">
 </head><body data-page="storage">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -15,21 +16,35 @@
 <div class="workspace">
 <header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Armazenamento</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
 <main class="content">
-<div class="page-head"><div><div id="pageEyebrow" class="eyebrow">INVENTÁRIO / ARMAZENAMENTO EM TEMPO REAL</div><h1 id="pageHeading">Armazenamento</h1><p id="pageDescription" class="page-description">Volumes, espaço utilizado e navegação proporcional por pastas.</p></div></div>
+<div class="page-head"><div><div id="pageEyebrow" class="eyebrow">INVENTÁRIO / ARMAZENAMENTO</div><h1 id="pageHeading">Discos e modelos</h1><p id="pageDescription" class="page-description">Compare a capacidade dos discos, acompanhe o espaço disponível e explore o conteúdo de cada volume.</p></div></div>
 
 <div id="pageNotice" class="page-status" aria-live="polite"></div>
 <div id="pageContent" class="empty-state">Nenhum inventário nesta sessão. Volte ao início e clique em <strong>Examinar computador</strong> para começar.<br><a href="../index.html">Ir para o início</a></div>
 <div id="pageData" hidden>
-<section class="panel storage-panel">
-  <div class="panel-heading"><div><h2>Mapa de armazenamento</h2><span class="section-meta">Uso real dos volumes · leitura somente</span></div><button id="storageRefreshButton" class="text-button" type="button">Atualizar agora</button></div>
-  <div id="storageDiskList" class="storage-disk-list"></div>
-  <div class="storage-browser">
-    <div class="storage-browser-heading"><div><h3 id="storageCurrentTitle">Conteúdo do volume</h3><div id="storageBreadcrumb" class="storage-breadcrumb"></div></div><button id="storageUpButton" class="text-button" type="button" disabled>Voltar</button></div>
-    <div id="storageTreemap" class="storage-treemap" aria-label="Mapa proporcional de pastas e arquivos"></div>
-    <p id="storageBrowseStatus" class="storage-status" aria-live="polite">Aguardando leitura do armazenamento…</p>
-    <div id="storageEntryList" class="storage-entry-list"></div>
+<section class="panel storage-panel" aria-labelledby="storageDiskTitle">
+  <div class="panel-heading storage-panel-heading">
+    <div><span class="storage-section-kicker">VISÃO GERAL</span><h2 id="storageDiskTitle">Dispositivos físicos</h2><span class="section-meta">Capacidade, partições e utilização · leitura somente</span></div>
+    <button id="storageRefreshButton" class="storage-refresh-button" type="button"><span aria-hidden="true">↻</span> Atualizar</button>
   </div>
-  <p id="storageUpdatedAt" class="storage-updated-at"></p>
+  <div id="storageOverviewSummary" class="storage-overview-summary" aria-label="Resumo da capacidade de armazenamento">
+    <article class="storage-stat-card"><span class="storage-stat-label">Discos físicos</span><strong>—</strong><small>aguardando leitura</small></article>
+    <article class="storage-stat-card"><span class="storage-stat-label">Capacidade instalada</span><strong>—</strong><small>aguardando leitura</small></article>
+    <article class="storage-stat-card"><span class="storage-stat-label">Em uso</span><strong>—</strong><small>partições montadas</small></article>
+    <article class="storage-stat-card"><span class="storage-stat-label">Espaço livre</span><strong>—</strong><small>partições montadas</small></article>
+  </div>
+  <div class="storage-disk-list-heading"><div><h3>Mapa físico</h3><p>As cores conectam cada segmento ao cartão da partição correspondente.</p></div><div class="storage-map-legend"><span><i class="storage-legend-swatch is-partition"></i>Partição</span><span><i class="storage-legend-swatch is-unallocated"></i>Não particionado</span></div></div>
+  <div id="storageDiskList" class="storage-disk-list"></div>
+  <section class="storage-browser" aria-labelledby="storageCurrentTitle">
+    <div class="storage-browser-heading">
+      <div class="storage-browser-title"><span class="storage-section-kicker">EXPLORADOR LOCAL</span><h3 id="storageCurrentTitle">Conteúdo do volume</h3><div id="storageBreadcrumb" class="storage-breadcrumb" aria-label="Caminho atual"></div></div>
+      <div class="storage-browser-actions"><span class="storage-readonly-label">Somente leitura</span><button id="storageUpButton" class="storage-up-button" type="button" disabled>↑ Subir nível</button></div>
+    </div>
+    <div class="storage-treemap-heading"><div><span class="storage-section-kicker">MAPA PROPORCIONAL</span><p>O tamanho de cada bloco representa o espaço ocupado pelo item.</p></div><div class="storage-treemap-legend"><span><i class="storage-legend-swatch is-folder"></i>Pasta</span><span><i class="storage-legend-swatch is-file"></i>Arquivo</span><span><i class="storage-legend-swatch is-free"></i>Livre / não detalhado</span></div></div>
+    <div id="storageTreemap" class="storage-treemap" aria-label="Mapa proporcional de pastas e arquivos"></div>
+    <div class="storage-browser-feedback"><p id="storageBrowseStatus" class="storage-status" role="status" aria-live="polite">Aguardando leitura do armazenamento…</p><span id="storageUpdatedAt" class="storage-updated-at"></span></div>
+    <div class="storage-entry-heading"><div><h4>Conteúdo da pasta</h4><p>Abra uma pasta para continuar explorando.</p></div><span id="storageEntryCount" class="storage-entry-count">— itens</span></div>
+    <div id="storageEntryList" class="storage-entry-list"></div>
+  </section>
 </section>
 <section class="panel"><div class="panel-heading"><h2>Armazenamento de modelos</h2><span class="section-meta">Localizações reconhecidas</span></div><div id="storageModelList"></div></section>
 </div>
