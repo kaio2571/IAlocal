@@ -66,7 +66,7 @@ resolve_source_sha() {
 
   [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 }
-EXPECTED_AGENT_VERSION="0.31.22"
+EXPECTED_AGENT_VERSION="0.31.23"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -93,8 +93,8 @@ if [[ "$AI_ROOT" == /mnt/AILocal/* || "$AI_ROOT" == /mnt/AILocal ]]; then
   findmnt -T "$AI_ROOT" >/dev/null 2>&1 || fail "O volume de /mnt/AILocal não está montado."
 fi
 AGENT_ROOT="$AI_ROOT/Agents/ialocal-agent"
-mkdir -p "$AGENT_ROOT" "$AGENT_ROOT/config" "$AGENT_ROOT/state" "$AGENT_ROOT/logs" "$AGENT_ROOT/runtime" "$SERVICE_DIR" || fail "Não foi possível preparar o diretório isolado do agente."
-chmod 0700 "$AGENT_ROOT/config" || fail "Não foi possível proteger a pasta de configurações do IAlocal."
+mkdir -p "$AGENT_ROOT" "$AGENT_ROOT/config" "$AGENT_ROOT/state" "$AGENT_ROOT/logs" "$AGENT_ROOT/runtime" "$AI_ROOT/Agents/Registry" "$AI_ROOT/Agents/Memory" "$AI_ROOT/Agents/Runtime" "$SERVICE_DIR" || fail "Não foi possível preparar os diretórios persistentes dos agentes."
+chmod 0700 "$AGENT_ROOT/config" "$AI_ROOT/Agents/Registry" "$AI_ROOT/Agents/Memory" "$AI_ROOT/Agents/Runtime" || fail "Não foi possível proteger os diretórios persistentes dos agentes."
 APP_DIR="$AGENT_ROOT/app"
 AGENT_FILE="$APP_DIR/ialocal_agent.py"
 [[ -w "$(dirname "$APP_DIR")" ]] || fail "O diretório isolado do agente não permite escrita."
@@ -375,7 +375,7 @@ LogsDirectory=ialocal-agent
 LogsDirectoryMode=0700
 RuntimeDirectory=ialocal-agent
 RuntimeDirectoryMode=0700
-ReadWritePaths="$SERVICE_DIR" "$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Models" "$AI_ROOT/Caches/HuggingFace" "$AI_ROOT/Caches/Pip" "$AI_ROOT/Environments/TTS" "$AI_ROOT/Executors" "$AI_ROOT/Executors/TTS" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/config" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
+ReadWritePaths="$SERVICE_DIR" "$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Models" "$AI_ROOT/Caches/HuggingFace" "$AI_ROOT/Caches/Pip" "$AI_ROOT/Environments/TTS" "$AI_ROOT/Executors" "$AI_ROOT/Executors/TTS" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/config" "$AI_ROOT/Agents/ialocal-agent/logs" "$AI_ROOT/Agents/Registry" "$AI_ROOT/Agents/Memory" "$AI_ROOT/Agents/Runtime" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
 # Keep the Agent unprivileged. ProtectKernelTunables=yes remounts /sys read-only
 # and blocks AMDGPU power-cap writes even when udev grants the narrow group ACL.
 # With this disabled, normal kernel DAC permissions remain authoritative: only

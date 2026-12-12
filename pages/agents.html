@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Gerenciamento de agentes especializados com modelos locais.">
-<title>IAlocal — Agentes</title><link rel="stylesheet" href="../assets/app.css?v=agents-workspace-0.2&llamaRuntime=adaptive-0.7.0">
+<title>IAlocal — Agentes</title><link rel="stylesheet" href="../assets/app.css?v=agents-workspace-0.3&llamaRuntime=adaptive-0.7.0">
 </head><body data-page="agents">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -22,14 +22,113 @@
     </div>
     <div class="agents-page-mark" aria-label="Quatro blocos previstos para a arquitetura">
       <span class="agents-page-mark-icon" data-lucide="users" aria-hidden="true"></span>
-      <span class="agents-page-mark-copy"><strong>04 blocos</strong><small>ARQUITETURA PREVISTA</small></span>
+      <span class="agents-page-mark-copy"><strong>Sem teto fixo</strong><small>PERFIS PERSISTENTES</small></span>
     </div>
   </div>
 
   <div id="agentsNotice" class="page-status agents-notice" role="status" aria-live="polite">
     <span class="agents-notice-icon" data-lucide="activity" aria-hidden="true"></span>
-    <span id="agentsNoticeText">Painel informativo: a criação, edição e execução de agentes ainda não estão habilitadas nesta versão.</span>
+    <span id="agentsNoticeText">Conectando ao runtime local de agentes…</span>
   </div>
+
+  <section class="panel agents-panel agents-runtime-panel" aria-labelledby="agentsRuntimeTitle">
+    <div class="agents-section-heading">
+      <div class="agents-section-title">
+        <span class="agents-section-icon" data-lucide="activity" aria-hidden="true"></span>
+        <div>
+          <h2 id="agentsRuntimeTitle">Runtime operacional</h2>
+          <p>Crie perfis independentes e envie tarefas para modelos já instalados no computador.</p>
+        </div>
+      </div>
+      <div class="agents-runtime-heading-actions">
+        <span id="agentsRuntime" class="agents-runtime-counter">Conectando…</span>
+        <button id="agentsRefresh" class="agent-action-button" type="button">Atualizar</button>
+      </div>
+    </div>
+    <p class="agents-runtime-explainer">Cada agente mantém identidade, instruções, modelo e memória próprios. Não há um número máximo configurado de perfis ou tarefas em fila. O scheduler inicial executa uma inferência por vez para evitar disputa de RAM/VRAM; os pesos do modelo são compartilhados e não duplicados.</p>
+    <div class="agents-runtime-grid">
+      <section class="agent-runtime-column" aria-labelledby="agentsListTitle">
+        <div class="agent-runtime-subheading">
+          <h3 id="agentsListTitle">Seus agentes</h3>
+          <span class="agents-runtime-meta">REGISTRO LOCAL</span>
+        </div>
+        <div id="agentsList" class="agents-list" aria-live="polite">
+          <p class="agents-empty">Carregando perfis…</p>
+        </div>
+      </section>
+      <section class="agent-runtime-column" aria-labelledby="agentProfileTitle">
+        <div class="agent-runtime-subheading">
+          <h3 id="agentProfileTitle">Configurar perfil</h3>
+          <span class="agents-runtime-meta">IDENTIDADE + MODELO</span>
+        </div>
+        <form id="agentProfileForm" class="agent-profile-form">
+          <label for="agentName">Nome do agente</label>
+          <input id="agentName" name="name" type="text" maxlength="80" placeholder="Ex.: Pesquisador técnico" required>
+          <label for="agentPurpose">Função</label>
+          <input id="agentPurpose" name="purpose" type="text" maxlength="120" placeholder="Ex.: Investigar e sintetizar documentação" required>
+          <label for="agentInstructions">Instruções permanentes</label>
+          <textarea id="agentInstructions" name="instructions" rows="5" maxlength="12000" placeholder="Defina especialidade, método de trabalho, formato de resposta e limites do agente…" required></textarea>
+          <label for="agentModel">Modelo local</label>
+          <select id="agentModel" name="model" required disabled>
+            <option value="">Aguardando Ollama…</option>
+          </select>
+          <p id="agentModelHint" class="agent-form-hint">Os agentes compartilham os modelos instalados no Ollama.</p>
+          <div class="agent-runtime-form-row">
+            <div>
+              <label for="agentContextTokens">Contexto</label>
+              <select id="agentContextTokens" name="context_tokens">
+                <option value="2048">2.048 tokens</option>
+                <option value="4096" selected>4.096 tokens</option>
+                <option value="8192">8.192 tokens</option>
+                <option value="16384">16.384 tokens</option>
+              </select>
+            </div>
+            <div>
+              <label for="agentOutputTokens">Saída máxima</label>
+              <select id="agentOutputTokens" name="output_tokens">
+                <option value="512">512 tokens</option>
+                <option value="1024" selected>1.024 tokens</option>
+                <option value="2048">2.048 tokens</option>
+                <option value="4096">4.096 tokens</option>
+              </select>
+            </div>
+          </div>
+          <label for="agentTemperature">Temperatura</label>
+          <input id="agentTemperature" name="temperature" type="number" min="0" max="2" step="0.1" value="0.2">
+          <p class="agent-form-hint">O contexto escolhido é um teto: o Agent reduz automaticamente a janela e a saída conforme o modelo e a RAM disponíveis. Ferramentas do sistema ainda não são concedidas nesta base; a execução atual é texto + memória isolada.</p>
+          <div class="agent-profile-form-actions">
+            <button id="agentProfileSubmit" type="submit" disabled>Criar agente</button>
+            <button id="agentProfileCancel" class="agent-action-button" type="button" hidden>Cancelar edição</button>
+          </div>
+        </form>
+      </section>
+    </div>
+    <section id="agentExecutionPanel" class="agent-execution-panel" hidden aria-labelledby="agentSelectedName">
+      <div class="agent-runtime-subheading">
+        <div>
+          <h3 id="agentSelectedName">Agente selecionado</h3>
+          <p id="agentSelectedMeta" class="agent-form-hint"></p>
+        </div>
+        <span class="agents-runtime-meta">MEMÓRIA ISOLADA</span>
+      </div>
+      <form id="agentTaskForm" class="agent-task-form">
+        <label for="agentTaskInput">Nova tarefa</label>
+        <textarea id="agentTaskInput" rows="4" maxlength="20000" placeholder="Descreva o objetivo, o contexto e o resultado esperado…" required></textarea>
+        <div class="agent-task-actions">
+          <p class="agent-form-hint">A tarefa é salva antes de entrar na fila. O histórico e a memória deste agente permanecem no workspace.</p>
+          <button id="agentRunButton" type="submit" disabled>Executar tarefa</button>
+        </div>
+      </form>
+      <div id="agentTaskResult" class="agent-task-result" hidden></div>
+      <div class="agent-runtime-subheading agent-runs-heading">
+        <h3>Execuções recentes</h3>
+        <span class="agents-runtime-meta">HISTÓRICO PERSISTENTE</span>
+      </div>
+      <div id="agentRuns" class="agent-runs-list" aria-live="polite">
+        <p class="agents-empty">Selecione um agente para ver as tarefas.</p>
+      </div>
+    </section>
+  </section>
 
   <section class="panel agents-panel agents-architecture" aria-labelledby="agentsArchitectureTitle">
     <div class="agents-section-heading">
@@ -157,7 +256,7 @@
         <span class="agents-section-icon" data-lucide="folder" aria-hidden="true"></span>
         <div>
           <h2 id="agentsRegistryTitle">Registro local</h2>
-          <p>Local previsto para organizar os perfis e suas definições.</p>
+          <p>Registro e memória gerenciados pelo IAlocal Agent.</p>
         </div>
       </div>
       <span class="agents-section-meta">WORKSPACE LOCAL</span>
@@ -167,15 +266,15 @@
         <span class="agents-registry-label">CAMINHO DO REGISTRO</span>
         <div class="agents-registry-path">
           <span data-lucide="folder" aria-hidden="true"></span>
-          <code id="agentsRegistryPath">Agents/Registry/</code>
+          <code id="agentsRegistryPath">AI/Agents/Registry/</code>
         </div>
-        <p>Diretório reservado para a futura persistência dos perfis.</p>
+        <p>Perfis sem teto de quantidade configurado; a capacidade é limitada pelo armazenamento disponível.</p>
       </div>
       <div class="agents-registry-status">
         <span class="agents-registry-status-icon" data-lucide="activity" aria-hidden="true"></span>
         <div>
-          <strong>Preparação informativa</strong>
-          <p>Os diretórios persistentes serão preparados pelo instalador. A criação, edição, execução e sincronização de perfis ainda não estão habilitadas nesta primeira entrega.</p>
+          <strong>Persistência local ativa</strong>
+          <p>Definições, tarefas e memórias são gravadas pelo Agent em diretórios separados. Atualizações normais do IAlocal preservam estes dados.</p>
         </div>
       </div>
     </div>
@@ -187,4 +286,5 @@
 
   <footer><span>Gerenciamento local.</span><span>Modelos permanecem sob gestão do executor.</span></footer>
 </main>
-<script src="../assets/app.js?v=chat-image-reference-edit-0.1.0&rev=agents-workspace-0.2.0&llamaRuntime=adaptive-0.7.0" defer></script></body></html>
+<script src="../assets/app.js?v=chat-image-reference-edit-0.1.0&rev=agents-workspace-0.3.0&llamaRuntime=adaptive-0.7.0" defer></script>
+<script src="../assets/agents.js?v=agents-runtime-0.1.0" defer></script></body></html>

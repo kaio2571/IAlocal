@@ -85,8 +85,12 @@ def main() -> int:
     origin = f"http://127.0.0.1:{server.server_address[1]}"
     calls: list[dict[str, Any]] = []
     errors: list[str] = []
+    agent_profiles: list[dict[str, Any]] = []
+    agent_runs: dict[str, dict[str, Any]] = {}
+    agent_run_counter = 0
 
     def agent_mock(route: Any) -> None:
+        nonlocal agent_run_counter
         request = route.request
         url = urlsplit(request.url)
         method = request.method.upper()
@@ -170,6 +174,112 @@ def main() -> int:
                 }],
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/agents":
+            payload = {
+                "agents": agent_profiles,
+                "models": [{"name": "qwen3:4b", "size_bytes": 2_500_000_000}],
+                "ollama_online": True,
+                "runtime": {
+                    "scheduler": "single-local-inference-worker",
+                    "concurrency": 1,
+                    "pending_tasks": sum(1 for item in agent_runs.values() if item["status"] == "queued"),
+                    "active_run_id": None,
+                    "agent_count": len(agent_profiles),
+                    "agent_count_limit": None,
+                    "queue_limit": None,
+                },
+                "registry_directory": "AI/Agents/Registry",
+                "memory_directory": "AI/Agents/Memory",
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/agents/runs":
+            agent_id = url.query.split("agent_id=", 1)[1].split("&", 1)[0] if "agent_id=" in url.query else ""
+            runs = []
+            for item in agent_runs.values():
+                if agent_id and item["agent_id"] != agent_id:
+                    continue
+                runs.append({
+                    key: value for key, value in item.items()
+                    if key not in {"input", "output", "profile_snapshot"}
+                } | {
+                    "input_preview": item["input"][:500],
+                    "output_preview": item["output"][:1800],
+                })
+            payload = {"runs": runs[:30]}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path.startswith("/v1/agents/runs/"):
+            run_id = url.path.rsplit("/", 1)[-1]
+            run = agent_runs.get(run_id)
+            if run is None:
+                route.fulfill(status=404, headers={**cors, "Content-Type": "application/json"}, body='{"error":"agent_run_not_found"}')
+            else:
+                run["status"] = "completed"
+                run["output"] = "Resposta de teste do agente local."
+                run["finished_at"] = "2026-12-12T15:00:00+00:00"
+                payload = run
+                route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "POST" and url.path == "/v1/agents":
+            body = request.post_data_json or {}
+            action = body.get("action")
+            if action == "create":
+                agent = {
+                    "id": "a" * 32,
+                    "name": body["name"],
+                    "purpose": body["purpose"],
+                    "instructions": body["instructions"],
+                    "model": body["model"],
+                    "context_tokens": body["context_tokens"],
+                    "output_tokens": body["output_tokens"],
+                    "temperature": body["temperature"],
+                    "enabled": True,
+                    "created_at": "2026-12-12T15:00:00+00:00",
+                    "updated_at": "2026-12-12T15:00:00+00:00",
+                    "runtime_version": 1,
+                }
+                agent_profiles[:] = [agent]
+                payload = {"agent": agent}
+                route.fulfill(status=201, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+            elif action == "run":
+                agent_run_counter += 1
+                run_id = format(agent_run_counter, "032x")
+                agent = next((item for item in agent_profiles if item["id"] == body.get("agent_id")), None)
+                if agent is None:
+                    route.fulfill(status=404, headers={**cors, "Content-Type": "application/json"}, body='{"error":"agent_not_found"}')
+                else:
+                    run = {
+                        "id": run_id,
+                        "agent_id": agent["id"],
+                        "agent_name": agent["name"],
+                        "model": agent["model"],
+                        "input": body["task"],
+                        "output": "",
+                        "status": "queued",
+                        "error": "",
+                        "created_at": "2026-12-12T15:00:00+00:00",
+                        "started_at": None,
+                        "finished_at": None,
+                        "metrics": {},
+                        "runtime_parameters": {"context_tokens": 4096, "output_tokens": 1024},
+                    }
+                    agent_runs[run_id] = run
+                    payload = {
+                        "run": {key: value for key, value in run.items() if key not in {"input", "output"}},
+                        "runtime": {"pending_tasks": 1, "concurrency": 1, "agent_count_limit": None, "queue_limit": None},
+                    }
+                    route.fulfill(status=202, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+            elif action == "update":
+                agent = next((item for item in agent_profiles if item["id"] == body.get("agent_id")), None)
+                if agent is None:
+                    route.fulfill(status=404, headers={**cors, "Content-Type": "application/json"}, body='{"error":"agent_not_found"}')
+                else:
+                    agent.update({key: value for key, value in body.items() if key in {"name", "purpose", "instructions", "model", "context_tokens", "output_tokens", "temperature"}})
+                    payload = {"agent": agent}
+                    route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+            elif action == "delete":
+                agent_profiles[:] = [item for item in agent_profiles if item["id"] != body.get("agent_id")]
+                route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps({"deleted": True, "agent_id": body.get("agent_id")}))
+            else:
+                route.fulfill(status=400, headers={**cors, "Content-Type": "application/json"}, body='{"error":"invalid_agent_action"}')
         elif method == "GET" and url.path == "/v1/images/runtime":
             payload = {
                 "backend": "ComfyUI", "available": True, "managed": True,
@@ -294,17 +404,40 @@ def main() -> int:
             context = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
             page = context.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
+            page.route("http://127.0.0.1:47653/**", agent_mock)
 
             response = page.goto(f"{origin}/pages/agents.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Agents page failed to load"
             assert page.locator("h1#pageHeading").inner_text() == "Agentes especializados"
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
-            assert page.get_by_text("A criação, edição, execução e sincronização de perfis ainda não estão habilitadas", exact=False).count() == 1
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
+            for selector in (
+                "#agentProfileForm", "#agentName", "#agentPurpose", "#agentInstructions",
+                "#agentModel", "#agentTaskForm", "#agentTaskInput", "#agentsList",
+                "#agentExecutionPanel", "#agentsRuntime",
+            ):
+                assert page.locator(selector).count() == 1, f"Operational agents UI missing {selector}"
+            page.locator('#agentModel option[value="qwen3:4b"]').wait_for(state="attached", timeout=10000)
             assert page.locator(".agents-architecture-grid .agents-building-block").count() == 4, "Agents architecture must show four building blocks"
             assert page.locator(".agents-specialization-grid .agents-specialization-card").count() == 4, "Agents page must show four planned specializations"
-            assert page.locator(".agents-planned-tag").count() == 4, "Planned specializations must not appear as active agents"
-            assert page.locator("#agentsRegistryPath").inner_text() == "Agents/Registry/"
+            assert page.locator(".agents-planned-tag").count() == 4, "Planned specializations must remain clearly marked as planned"
+            assert page.locator("#agentsRegistryPath").inner_text() == "AI/Agents/Registry/"
+            page.locator("#agentName").fill("Agente Chromium")
+            page.locator("#agentPurpose").fill("Validar o runtime pelo navegador")
+            page.locator("#agentInstructions").fill("Responda de forma objetiva e informe limitações.")
+            page.locator("#agentModel").select_option("qwen3:4b")
+            page.locator("#agentContextTokens").select_option("4096")
+            page.locator("#agentOutputTokens").select_option("1024")
+            page.locator("#agentProfileSubmit").click()
+            page.locator(".agent-profile-name", has_text="Agente Chromium").wait_for(state="visible", timeout=10000)
+            page.locator(".agent-profile-select").click()
+            page.locator("#agentExecutionPanel").wait_for(state="visible")
+            page.locator("#agentTaskInput").fill("Execute uma tarefa de validação do agente.")
+            page.locator("#agentRunButton").click()
+            page.locator("#agentTaskResult").wait_for(state="visible", timeout=10000)
+            assert "Resposta de teste do agente local." in page.locator(".agent-result-content").inner_text()
+            assert any(call["path"] == "/v1/agents" and call["method"] == "POST" for call in calls)
+            assert any(call["path"].startswith("/v1/agents/runs/") for call in calls)
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 
@@ -552,7 +685,6 @@ def main() -> int:
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-cleared.png"), full_page=True, animations="disabled")
 
             # Exercise the shared card contract across all four Store catalog lists.
-            page.route("http://127.0.0.1:47653/**", agent_mock)
             response = page.goto(f"{origin}/pages/store.html", wait_until="domcontentloaded", timeout=30000)
             assert response and response.status == 200, "Store page failed to load"
 
