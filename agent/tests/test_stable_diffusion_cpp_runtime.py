@@ -323,6 +323,15 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
             "models": {"model": "checkpoints/sd15.safetensors"},
         }
         choice = {"recipe": "sd1-checkpoint", "model": model}
+        mask_png = (
+            b"\\x89PNG\\r\\n\\x1a\\n"
+            + b"\\x00\\x00\\x00\\rIHDR"
+            + (768).to_bytes(4, "big")
+            + (512).to_bytes(4, "big")
+            + b"\\x08\\x06\\x00\\x00\\x00"
+            + b"mask-fixture"
+        )
+        mask_url = "data:image/png;base64," + base64.b64encode(mask_png).decode("ascii")
         source = {
             "filename": "sdcpp_job_19ab_00000001_0.png",
             "subfolder": "sdcpp",
@@ -338,6 +347,7 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
                 "prompt": "add a small campfire while preserving the forest",
                 "source_image": source,
                 "edit_strength": 0.42,
+                "mask_image": mask_url,
                 "steps": 18,
                 "cfg": 6.5,
                 "seed": 0,
@@ -346,6 +356,7 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertEqual(result["status"], "queued")
         self.assertEqual(request["init_image"], "data:image/png;base64," + base64.b64encode(PNG).decode("ascii"))
         self.assertEqual(request["strength"], 0.42)
+        self.assertEqual(request["mask_image"], mask_url)
         self.assertEqual(request["width"], 768)
         self.assertEqual(request["height"], 512)
         self.assertEqual(request["model"], model)
@@ -394,6 +405,45 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
             self.manager.generate(
                 valid_payload,
                 source_image_data=(b"<svg/>", "image/svg+xml"),
+            )
+
+    def test_image_edit_rejects_masks_with_wrong_dimensions_or_invalid_data_url(self):
+        model = {
+            "recipe": "sd1-checkpoint",
+            "models": {"model": "checkpoints/sd15.safetensors"},
+        }
+        source = {
+            "filename": "ComfyUI_output_00001.png",
+            "subfolder": "",
+            "type": "output",
+            "backend": "ComfyUI",
+        }
+        wrong_size_mask = (
+            b"\\x89PNG\\r\\n\\x1a\\n"
+            + b"\\x00\\x00\\x00\\rIHDR"
+            + (512).to_bytes(4, "big")
+            + (512).to_bytes(4, "big")
+            + b"\\x08\\x06\\x00\\x00\\x00"
+        )
+        base = {
+            "model": model,
+            "prompt": "add a second person",
+            "source_image": source,
+            "edit_strength": 0.60,
+        }
+        with self.assertRaisesRegex(ValueError, "invalid_image_edit_mask"):
+            self.manager.generate(
+                {**base, "mask_image": "data:image/png;base64,not-base64"},
+                source_image_data=(PNG, "image/png"),
+            )
+        with self.assertRaisesRegex(ValueError, "invalid_image_edit_mask_dimensions"):
+            self.manager.generate(
+                {**base, "mask_image": "data:image/png;base64," + base64.b64encode(wrong_size_mask).decode("ascii")},
+                source_image_data=(PNG, "image/png"),
+            )
+        with self.assertRaisesRegex(ValueError, "invalid_image_edit_mask"):
+            self.manager.generate(
+                {"model": model, "prompt": "invalid mask", "mask_image": "data:image/png;base64,AA=="},
             )
 
     def test_image_edit_rejects_dimensions_outside_native_checkpoint_constraints(self):
