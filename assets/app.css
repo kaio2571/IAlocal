@@ -2755,7 +2755,7 @@ body[data-page="agents"] .agents-runtime-page footer{margin-top:18px}
 }
 @media(max-width:560px){
   .agents-runtime-topbar,.agents-selected-header{align-items:flex-start;flex-direction:column}
-  .agents-runtime-topbar .agents-primary-button{width:100%}
+  .agents-runtime-topbar-actions .agents-primary-button,.agents-runtime-topbar-actions .agents-secondary-button{width:100%}
   .agents-live-list,.agents-form-grid,.agents-tool-grid,.agents-runtime-lower-grid{grid-template-columns:1fr}
   .agents-field-wide{grid-column:auto}
   .agents-selected-actions{width:100%}
