@@ -21,6 +21,8 @@ import time
 import uuid
 from typing import Any, Callable
 
+import chat_context_budget
+
 AGENT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$")
 PROFILE_FIELDS = frozenset({
@@ -235,9 +237,16 @@ class AgentRuntimeManager:
         output_tokens = values.get("output_tokens", 1024)
         temperature = values.get("temperature", 0.2)
         enabled = values.get("enabled", True)
-        if type(context_tokens) is not int or not 2048 <= context_tokens <= 32768:
+        if (
+            type(context_tokens) is not int
+            or not 2048 <= context_tokens <= chat_context_budget.MAX_CONTEXT_TOKENS
+        ):
             raise AgentRuntimeError("invalid_agent_context_tokens", 400)
-        if type(output_tokens) is not int or not 64 <= output_tokens <= 8192:
+        if (
+            type(output_tokens) is not int
+            or not 64 <= output_tokens <= chat_context_budget.MAX_OUTPUT_TOKENS
+            or output_tokens >= context_tokens
+        ):
             raise AgentRuntimeError("invalid_agent_output_tokens", 400)
         if isinstance(temperature, bool) or not isinstance(temperature, (int, float)):
             raise AgentRuntimeError("invalid_agent_temperature", 400)
