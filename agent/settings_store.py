@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Private, atomic persistence for IAlocal UI preferences."""
+"""Private, atomic persistence for IAlocal UI and image-generation preferences."""
 from __future__ import annotations
-
 import json
+import math
 import os
+import re
 import shutil
 import stat
 import threading
@@ -11,23 +12,74 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+DEFAULT_IMAGE_GENERATION_SETTINGS: dict[str, Any] = {
+    "chat_model": "auto", "chat_edit_strength": "0.30",
+    "chat_width": 512, "chat_height": 512, "chat_steps": 20, "chat_cfg": 7.0, "chat_seed": 0,
+    "chat_negative_prompt": "",
+    "studio_model": "auto", "studio_prompt": "", "studio_negative_prompt": "",
+    "studio_width": 512, "studio_height": 512, "studio_steps": 20, "studio_cfg": 7.0, "studio_seed": 0,
+}
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "chat_font_size": 13,
-    "chat_think_enabled": False,
-    "chat_auto_speak": False,
-    "sidebar_pinned_open": False,
-    # None means no explicit GPU policy has been stored yet. The driver default
-    # remains untouched until the user chooses a percentage in the Hardware panel.
-    "gpu_power_percent": None,
+    "chat_font_size": 13, "chat_think_enabled": False, "chat_auto_speak": False,
+    "sidebar_pinned_open": False, "gpu_power_percent": None,
+    "image_generation": dict(DEFAULT_IMAGE_GENERATION_SETTINGS),
 }
 SETTING_KEYS = frozenset(DEFAULT_SETTINGS)
+IMAGE_GENERATION_STRING_FIELDS = {
+    "chat_model": 512, "studio_model": 512, "chat_negative_prompt": 2000,
+    "studio_prompt": 4000, "studio_negative_prompt": 2000,
+}
+MODEL_SELECTION_RE = re.compile(r"^[A-Za-z0-9_./:%|+@ -]{1,512}$")
 MAX_SETTINGS_BYTES = 64 * 1024
 _WRITE_LOCK = threading.RLock()
 
 
+def _default_settings() -> dict[str, Any]:
+    settings = dict(DEFAULT_SETTINGS)
+    settings["image_generation"] = dict(DEFAULT_IMAGE_GENERATION_SETTINGS)
+    return settings
+
+
+def _validate_image_generation_patch(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict) or not value:
+        raise ValueError("invalid_image_generation_settings")
+    unknown = set(value) - set(DEFAULT_IMAGE_GENERATION_SETTINGS)
+    if unknown:
+        raise ValueError("unknown_image_generation_setting")
+    normalized: dict[str, Any] = {}
+    for key, item in value.items():
+        if key in IMAGE_GENERATION_STRING_FIELDS:
+            if not isinstance(item, str) or len(item) > IMAGE_GENERATION_STRING_FIELDS[key] or any(ord(char) < 32 and ord(char) not in {9, 10} for char in item):
+                raise ValueError("invalid_" + key)
+            if key in {"chat_model", "studio_model"} and item != "auto" and not MODEL_SELECTION_RE.fullmatch(item):
+                raise ValueError("invalid_" + key)
+            normalized[key] = item
+        elif key == "chat_edit_strength":
+            if item not in {"0.30", "0.42", "0.60"}:
+                raise ValueError("invalid_chat_edit_strength")
+            normalized[key] = item
+        elif key in {"chat_width", "chat_height", "studio_width", "studio_height"}:
+            if type(item) is not int or not 256 <= item <= 1536 or item % 64:
+                raise ValueError("invalid_" + key)
+            normalized[key] = item
+        elif key in {"chat_steps", "studio_steps"}:
+            if type(item) is not int or not 1 <= item <= 50:
+                raise ValueError("invalid_" + key)
+            normalized[key] = item
+        elif key in {"chat_cfg", "studio_cfg"}:
+            if isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(float(item)) or not 1 <= float(item) <= 20:
+                raise ValueError("invalid_" + key)
+            normalized[key] = float(item)
+        elif key in {"chat_seed", "studio_seed"}:
+            if type(item) is not int or not 0 <= item <= 2**32 - 1:
+                raise ValueError("invalid_" + key)
+            normalized[key] = item
+    return normalized
+
+
 class IAlocalSettingsStore:
-    """Store small UI preferences below the installed IAlocal Agent config dir."""
+    """Store preferences below the persistent IAlocal AI workspace."""
 
     def __init__(self, ai_root: str | Path) -> None:
         self.ai_root = Path(ai_root).expanduser()
@@ -49,6 +101,9 @@ class IAlocalSettingsStore:
             elif key == "gpu_power_percent":
                 if value is not None and (type(value) is not int or not 30 <= value <= 100):
                     raise ValueError("invalid_gpu_power_percent")
+            elif key == "image_generation":
+                normalized[key] = _validate_image_generation_patch(value)
+                continue
             elif type(value) is not bool:
                 raise ValueError("invalid_boolean_setting")
             normalized[key] = value
@@ -69,38 +124,42 @@ class IAlocalSettingsStore:
         if self.settings_file.is_symlink():
             raise RuntimeError("settings_file_must_not_be_symlink")
         if not self.settings_file.exists():
-            return dict(DEFAULT_SETTINGS), False, False
+            return _default_settings(), False, False
         metadata = self.settings_file.stat()
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > MAX_SETTINGS_BYTES:
             raise RuntimeError("settings_file_invalid")
         try:
             document = json.loads(self.settings_file.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError):
-            return dict(DEFAULT_SETTINGS), True, True
-        if not isinstance(document, dict) or document.get("schema_version") != SCHEMA_VERSION:
-            return dict(DEFAULT_SETTINGS), True, True
+            return _default_settings(), True, True
+        version = document.get("schema_version") if isinstance(document, dict) else None
+        if not isinstance(document, dict) or version not in {1, SCHEMA_VERSION}:
+            return _default_settings(), True, True
         raw_settings = document.get("settings")
         if not isinstance(raw_settings, dict):
-            return dict(DEFAULT_SETTINGS), True, True
-        settings = dict(DEFAULT_SETTINGS)
-        for key in SETTING_KEYS:
-            value = raw_settings.get(key)
-            try:
-                settings.update(self._validate_patch({key: value}))
-            except ValueError:
-                # Ignore invalid individual values while preserving the rest of the file.
+            return _default_settings(), True, True
+        settings = _default_settings()
+        for key in SETTING_KEYS - {"image_generation"}:
+            if key not in raw_settings:
                 continue
+            try:
+                settings.update(self._validate_patch({key: raw_settings[key]}))
+            except ValueError:
+                continue
+        raw_image = raw_settings.get("image_generation")
+        if isinstance(raw_image, dict):
+            for key, item in raw_image.items():
+                try:
+                    settings["image_generation"].update(_validate_image_generation_patch({key: item}))
+                except (TypeError, ValueError):
+                    continue
         return settings, True, False
 
     def _response(self, settings: dict[str, Any], exists: bool, recovered: bool = False) -> dict[str, Any]:
         return {
-            "schema_version": SCHEMA_VERSION,
-            "settings": dict(settings),
-            "exists": exists,
-            "recovered": recovered,
-            "storage": "local-agent",
-            "config_directory": str(self.config_dir),
-            "settings_file": str(self.settings_file),
+            "schema_version": SCHEMA_VERSION, "settings": settings, "exists": exists,
+            "recovered": recovered, "storage": "local-agent",
+            "config_directory": str(self.config_dir), "settings_file": str(self.settings_file),
         }
 
     def read(self) -> dict[str, Any]:
@@ -119,12 +178,13 @@ class IAlocalSettingsStore:
             backup = self.config_dir / ("preferences.corrupt-" + uuid.uuid4().hex + ".json")
             shutil.copy2(self.settings_file, backup)
             os.chmod(backup, 0o600)
-        settings.update(normalized_patch)
-        document = {
-            "schema_version": SCHEMA_VERSION,
-            "settings": settings,
-        }
-        encoded = (json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        for key, value in normalized_patch.items():
+            if key == "image_generation":
+                settings["image_generation"].update(value)
+            else:
+                settings[key] = value
+        document = {"schema_version": SCHEMA_VERSION, "settings": settings}
+        encoded = (json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + chr(10)).encode("utf-8")
         if len(encoded) > MAX_SETTINGS_BYTES:
             raise ValueError("settings_file_too_large")
         temporary = self.config_dir / (".preferences-" + uuid.uuid4().hex + ".tmp")
