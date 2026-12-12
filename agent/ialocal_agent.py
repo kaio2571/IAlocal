@@ -3782,12 +3782,19 @@ class AgentHandler(BaseHTTPRequestHandler):
                     if set(payload) != {"message"}:
                         raise agents_runtime.AgentWorkspaceError("agent_run_requires_message_only", 400)
                     model_data = ollama_chat_models()
+                    def agent_system_status(args: dict[str, Any]) -> dict[str, Any]:
+                        snapshot = collect_hardware_snapshot()
+                        hardware = snapshot.get("hardware", {}) if isinstance(snapshot, dict) else {}
+                        if not isinstance(hardware, dict):
+                            hardware = {}
+                        return {
+                            "cpu": hardware.get("cpu", {}),
+                            "memory": hardware.get("memory", {}),
+                            "gpus": hardware.get("gpus", []),
+                        }
+
                     tool_handlers = {
-                        "system_status": lambda args: {
-                            "cpu": collect_hardware_snapshot().get("hardware", {}).get("cpu", {}),
-                            "memory": collect_hardware_snapshot().get("hardware", {}).get("memory", {}),
-                            "gpus": collect_hardware_snapshot().get("hardware", {}).get("gpus", []),
-                        },
+                        "system_status": agent_system_status,
                         "model_inventory": lambda args: {
                             "online": bool(model_data.get("online")),
                             "models": [
@@ -3806,6 +3813,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                     self._json(200, result)
             except agents_runtime.AgentWorkspaceError as exc:
                 self._json(exc.status, {"error": exc.code})
+            except ValueError:
+                self._json(400, {"error": "invalid_agent_request"})
             except chat_context_budget.ChatContextBudgetError as exc:
                 self._json(422, {"error": exc.code, "details": exc.details})
             except FileNotFoundError:
