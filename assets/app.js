@@ -3920,6 +3920,7 @@ function setupChat(){
         invalid_image_edit_source:"A imagem de referência não está mais disponível ou não passou pela validação local.",
         image_edit_source_unavailable:"O executor que gerou a imagem-base não está disponível para recuperar a referência.",
         invalid_image_edit_strength:"A intensidade da edição está fora do intervalo permitido.",
+        invalid_image_edit_dimensions:"A referência precisa ter largura e altura entre 256 e 1536 pixels, em múltiplos de 64, para este modelo.",
         comfyui_invalid_response:"O ComfyUI retornou uma resposta inválida.",
         comfyui_invalid_image_response:"O arquivo retornado não é uma imagem PNG, JPEG ou WebP válida.",
         comfyui_installation_not_found:"Não encontramos uma instalação local do ComfyUI. Instale o executor e abra o Estúdio para configurá-lo.",
