@@ -4,15 +4,19 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
+  const MINIMUM_AGENT_VERSION = "0.31.24";
   const $ = id => document.getElementById(id);
   const state = {
     agents: [], models: [], selected: null, editingId: null, busy: false,
-    registryPath: "Agents/Registry/"
+    registryPath: "Agents/Registry/", agentVersion: ""
   };
 
   const errors = {
     origin_or_host_not_allowed: "A origem local não foi autorizada pelo Agent.",
     client_header_required: "Atualize a interface do IAlocal para a versão atual.",
+    agent_unreachable: "Não foi possível acessar o Agent local. Verifique se o serviço está ativo e se o navegador autorizou o acesso à rede local.",
+    agent_api_missing: "O Agent local respondeu, mas não oferece a API de agentes necessária. Atualize o IAlocal Agent para a versão 0.31.24 ou superior.",
+    agent_preset_install_failed: "Não foi possível instalar os cinco perfis predefinidos. Verifique o armazenamento local e tente novamente.",
     ollama_unavailable: "O Ollama não está respondendo. Inicie o runtime local e tente novamente.",
     agent_ollama_model_unavailable: "Nenhum modelo Ollama pronto foi encontrado. Instale ou inicie um modelo local.",
     agent_model_not_available: "O modelo salvo neste perfil não está disponível. Escolha outro modelo nas configurações.",
@@ -43,27 +47,54 @@
   }
 
   async function request(path, options = {}) {
-    const response = await fetch(API + path, {
-      ...options,
-      mode: "cors",
-      credentials: "omit",
-      cache: "no-store",
-      targetAddressSpace: "loopback",
-      headers: {
-        [CLIENT_HEADER]: CLIENT_VALUE,
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
-        ...(options.headers || {})
-      }
-    });
+    let response;
+    try {
+      response = await fetch(API + path, {
+        ...options,
+        mode: "cors",
+        credentials: "omit",
+        cache: "no-store",
+        targetAddressSpace: "loopback",
+        headers: {
+          [CLIENT_HEADER]: CLIENT_VALUE,
+          ...(options.body ? { "Content-Type": "application/json" } : {}),
+          ...(options.headers || {})
+        }
+      });
+    } catch (cause) {
+      const detail = cause && cause.message ? " (" + cause.message + ")" : "";
+      const error = new Error(
+        "Não foi possível alcançar 127.0.0.1:47653. Confirme se o IAlocal Agent está ativo e autorize o acesso à rede local para https://kaio2571.github.io." + detail
+      );
+      error.code = "agent_unreachable";
+      error.cause = cause;
+      throw error;
+    }
     let payload = {};
     try { payload = await response.json(); } catch {}
     if (!response.ok) {
-      const error = new Error(errorMessage(payload.error, payload.detail || "Falha na comunicação com o IAlocal Agent."));
-      error.code = payload.error || "";
+      let code = payload.error || "";
+      if (path === "/v1/agents" && response.status === 404) code = "agent_api_missing";
+      const fallback = payload.detail || payload.message || ("O Agent respondeu HTTP " + response.status + " para " + path + ".");
+      const error = new Error(errorMessage(code, fallback));
+      error.code = code;
       error.status = response.status;
       throw error;
     }
     return payload;
+  }
+
+  function versionAtLeast(current, minimum) {
+    const parse = value => String(value || "").match(/\\d+/g)?.map(Number) || [];
+    const left = parse(current);
+    const right = parse(minimum);
+    if (!left.length || !right.length) return false;
+    for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+      const a = left[index] || 0;
+      const b = right[index] || 0;
+      if (a !== b) return a > b;
+    }
+    return true;
   }
 
   function setBusy(busy) {
@@ -76,7 +107,7 @@
     if (save) save.disabled = busy;
     if (create) create.disabled = busy;
     if (refresh) refresh.disabled = busy;
-    for (const id of ["agentEditButton", "agentDeleteButton", "agentClearMemoryButton", "agentCancelEdit", "agentEmptyCreateButton"]) {
+    for (const id of ["agentEditButton", "agentDeleteButton", "agentClearMemoryButton", "agentCancelEdit", "agentEmptyCreateButton", "agentInstallPresetsButton"]) {
       const control = $(id);
       if (control) control.disabled = busy;
     }
@@ -440,15 +471,40 @@
     }
   }
 
+  async function installPredefinedAgents() {
+    if (state.busy) return;
+    setBusy(true);
+    setNotice("Instalando os agentes predefinidos no workspace local…");
+    try {
+      const result = await request("/v1/agents/presets/install", {
+        method: "POST", body: JSON.stringify({})
+      });
+      await refreshRegistry();
+      const count = Number(result.installed_count) || 0;
+      setNotice(
+        count
+          ? count + " agente(s) predefinido(s) instalado(s). Os cinco perfis estão disponíveis no registro local."
+          : "Os cinco agentes predefinidos já estão instalados. Nenhum perfil duplicado foi criado.",
+        "ok"
+      );
+    } catch (error) {
+      setNotice(error.message || errorMessage("agent_preset_install_failed"), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function initialize() {
     const agentList = $("agentList");
     if (!agentList) return;
     $("agentNewButton").addEventListener("click", () => showEditor(emptyProfile()));
     $("agentEmptyCreateButton").addEventListener("click", () => showEditor(emptyProfile()));
+    $("agentInstallPresetsButton").addEventListener("click", installPredefinedAgents);
     $("agentRefreshButton").addEventListener("click", async () => {
       setBusy(true);
       try { await loadModels(); await refreshRegistry(); }
-      catch {} finally { setBusy(false); }
+      catch (error) { setNotice(error.message || "Não foi possível atualizar o registro.", "error"); }
+      finally { setBusy(false); }
     });
     $("agentEditor").addEventListener("submit", saveProfile);
     $("agentMemoryEnabled").addEventListener("change", syncMemoryToolInputs);
@@ -466,14 +522,49 @@
       const card = event.target.closest("button[data-agent-id]");
       if (card) void openAgent(card.dataset.agentId);
     });
-    setNotice("Consultando modelos e registro local…");
+
+    setNotice("Verificando versão e conexão com o IAlocal Agent…");
+    try {
+      const health = await request("/health");
+      state.agentVersion = String(health.version || "");
+      if (!versionAtLeast(state.agentVersion, MINIMUM_AGENT_VERSION)) {
+        setNotice(
+          "Agent local " + (state.agentVersion || "sem versão identificada") +
+          " incompatível. É necessária a versão " + MINIMUM_AGENT_VERSION +
+          " ou superior para o workspace de agentes e seus cinco perfis predefinidos. Atualize o Agent e recarregue esta página.",
+          "error"
+        );
+        return;
+      }
+    } catch (error) {
+      setNotice(error.message || errorMessage("agent_unreachable"), "error");
+      return;
+    }
+
+    setNotice("Conexão confirmada · Agent " + state.agentVersion + ". Carregando modelos e registro…");
     const modelsReady = await loadModels();
     try {
       await refreshRegistry();
-      if (!modelsReady || !state.models.length) {
-        setNotice("Registro disponível. Prepare um modelo Ollama para habilitar a execução dos agentes.", "warn");
+      if (!state.agents.length) {
+        setNotice("Registro vazio. Instalando os cinco agentes predefinidos…");
+        const seeded = await request("/v1/agents/presets/install", {
+          method: "POST", body: JSON.stringify({})
+        });
+        await refreshRegistry();
+        setNotice(
+          (Number(seeded.installed_count) || 0) + " agentes predefinidos instalados no workspace local.",
+          "ok"
+        );
       }
-    } catch {}
+      if (!modelsReady || !state.models.length) {
+        setNotice(
+          "Registro disponível. Prepare um modelo Ollama para habilitar a execução dos agentes.",
+          "warn"
+        );
+      }
+    } catch (error) {
+      setNotice(error.message || "O registro local não pôde ser carregado.", "error");
+    }
   }
 
   window.IAlocalAgents = { initialize };
