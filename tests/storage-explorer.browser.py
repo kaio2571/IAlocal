@@ -130,6 +130,21 @@ def main() -> int:
             page.get_by_role("button",name="Explorar sdb1 em /mnt/AILocal").click()
             page.get_by_role("heading",name="AILocal").wait_for(timeout=10000)
             assert page.locator("#storageBreadcrumb button").count()==1
+            assert page.locator("#storageTreemap").evaluate("(node) => getComputedStyle(node).position") == "relative"
+            assert page.locator("#storageTreemap .storage-map-tile").evaluate_all("(nodes) => nodes.every(node => getComputedStyle(node).position === 'absolute')")
+            proportionality = page.evaluate("""() => {
+              const area = name => {
+                const node = document.querySelector('#storageTreemap [data-storage-open="' + name + '"]');
+                if (!node) return 0;
+                const rect = node.getBoundingClientRect();
+                return rect.width * rect.height;
+              };
+              return {ai:area('AI'), models:area('Models')};
+            }""")
+            measured_ratio = proportionality["ai"] / proportionality["models"]
+            assert abs(measured_ratio - (82 / 24)) < 0.08, (
+                f"Treemap rectangles must preserve measured size ratio 82:24, got {measured_ratio:.3f}"
+            )
             page.locator('.storage-map-tile[data-storage-open="AI"]').click()
             page.get_by_role("heading",name="AI").wait_for(timeout=10000)
             assert page.locator("#storageBreadcrumb button").count()==2
