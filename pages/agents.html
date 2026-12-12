@@ -1,9 +1,12 @@
 <!doctype html>
-<html lang="pt-BR"><head>
+<html lang="pt-BR">
+<head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#080808"><meta name="description" content="Gerenciamento de agentes especializados com modelos locais.">
-<title>IAlocal — Agentes</title><link rel="stylesheet" href="../assets/app.css?v=agents-workspace-0.2&llamaRuntime=adaptive-0.7.0">
-</head><body data-page="agents">
+<meta name="theme-color" content="#080808"><meta name="description" content="Criação, configuração e execução de agentes especializados no computador local.">
+<title>IAlocal — Agentes</title>
+<link rel="stylesheet" href="../assets/app.css?v=agents-runtime-v1-0.1.0">
+</head>
+<body data-page="agents">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
 <a class="sidebar-brand" href="../index.html"><span class="brand-mark">I</span><span class="brand-name-wrap"><span class="brand-name">IAlocal</span><span class="brand-caption">Local AI inventory</span></span></a>
@@ -11,180 +14,83 @@
 <div class="nav-group"><p class="nav-label">Gerenciamento</p><nav class="sidebar-nav"><a class="nav-link" href="models.html" data-page-link="models" title="Modelos"><span class="nav-icon" aria-hidden="true">◇</span><span class="nav-text">Modelos</span></a><a class="nav-link" href="store.html" data-page-link="store" title="Loja de modelos"><span class="nav-icon" aria-hidden="true"></span><span class="nav-text">Loja de modelos</span></a><a class="nav-link active" href="agents.html" data-page-link="agents" title="Agentes" aria-current="page"><span class="nav-icon" aria-hidden="true"></span><span class="nav-text">Agentes</span></a><a class="nav-link" href="chat.html" data-page-link="chat" title="Chat"><span class="nav-icon" aria-hidden="true"></span><span class="nav-text">Chat</span></a><a class="nav-link" href="executors.html" data-page-link="executors" title="Executores"><span class="nav-icon" aria-hidden="true">↗</span><span class="nav-text">Executores</span></a></nav></div>
 <div class="nav-group"><p class="nav-label">Recursos</p><nav class="sidebar-nav"><a class="nav-link" href="hardware.html" data-page-link="hardware" title="Hardware"><span class="nav-icon" aria-hidden="true">▣</span><span class="nav-text">Hardware</span></a><a class="nav-link" href="storage.html" data-page-link="storage" title="Armazenamento"><span class="nav-icon" aria-hidden="true">▱</span><span class="nav-text">Armazenamento</span></a><a class="nav-link" href="library.html" data-page-link="library" title="Biblioteca"><span class="nav-icon" aria-hidden="true"></span><span class="nav-text">Biblioteca</span></a><a class="nav-link" href="software.html" data-page-link="software" title="Software"><span class="nav-icon" aria-hidden="true">⌘</span><span class="nav-text">Software</span></a><a class="nav-link" href="setup.html" data-page-link="setup" title="Configuração"><span class="nav-icon" aria-hidden="true"></span><span class="nav-text">Configuração</span></a></nav></div>
 <div class="sidebar-spacer"></div><div class="sidebar-agent"><div class="sidebar-agent-label">Conexão local</div><div class="sidebar-agent-row"><span class="sidebar-agent-name">IAlocal Agent</span><span id="sidebarAgentStatus" class="status">Aguardando</span></div><div id="sidebarAgentVersion" class="sidebar-agent-version">Aguardando análise</div><a class="sidebar-agent-link" href="../index.html#connectionSection">Configurar agente</a></div>
-</aside><div id="mobileBackdrop" class="mobile-backdrop"></div>
-<div class="workspace"><header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Agentes</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
-<main class="content agents-page">
+</aside>
+<div id="mobileBackdrop" class="mobile-backdrop"></div>
+<div class="workspace">
+<header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Agentes</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
+<main class="content agents-page agents-runtime-page">
   <div class="page-head agents-page-head">
-    <div>
-      <div id="pageEyebrow" class="eyebrow">INVENTÁRIO / AGENTES</div>
-      <h1 id="pageHeading">Agentes especializados</h1>
-      <p id="pageDescription" class="page-description">Organize perfis, ferramentas e memória isolada para fluxos especializados.</p>
-    </div>
-    <div class="agents-page-mark" aria-label="Quatro blocos previstos para a arquitetura">
-      <span class="agents-page-mark-icon" data-lucide="users" aria-hidden="true"></span>
-      <span class="agents-page-mark-copy"><strong>04 blocos</strong><small>ARQUITETURA PREVISTA</small></span>
-    </div>
+    <div><div id="pageEyebrow" class="eyebrow">AMBIENTE / AGENTES</div><h1 id="pageHeading">Agentes especializados</h1><p id="pageDescription" class="page-description">Crie perfis persistentes, conceda ferramentas locais e execute tarefas com memória isolada.</p></div>
+    <div class="agents-page-mark"><span class="agents-page-mark-icon" data-lucide="network" aria-hidden="true"></span><span class="agents-page-mark-copy"><strong id="agentCount">0 agentes</strong><small>REGISTRO LOCAL</small></span></div>
   </div>
 
-  <div id="agentsNotice" class="page-status agents-notice" role="status" aria-live="polite">
-    <span class="agents-notice-icon" data-lucide="activity" aria-hidden="true"></span>
-    <span id="agentsNoticeText">Painel informativo: a criação, edição e execução de agentes ainda não estão habilitadas nesta versão.</span>
-  </div>
+  <div id="agentsNotice" class="page-status agents-notice" role="status" aria-live="polite"><span class="agents-notice-icon" data-lucide="activity" aria-hidden="true"></span><span id="agentsNoticeText">Conectando ao IAlocal Agent…</span></div>
 
-  <section class="panel agents-panel agents-architecture" aria-labelledby="agentsArchitectureTitle">
-    <div class="agents-section-heading">
-      <div class="agents-section-title">
-        <span class="agents-section-icon" data-lucide="users" aria-hidden="true"></span>
-        <div>
-          <h2 id="agentsArchitectureTitle">Arquitetura dos agentes</h2>
-          <p>Quatro partes que definem o comportamento e o isolamento de cada agente.</p>
-        </div>
-      </div>
-      <span class="agents-section-meta">ESTRUTURA OPERACIONAL</span>
+  <section class="panel agents-panel agents-runtime-panel" aria-label="Gerenciamento de agentes">
+    <div class="agents-runtime-topbar">
+      <div><strong>Registro de agentes</strong><p>Quantidade não limitada por configuração: cada perfil e sua memória são armazenados separadamente no workspace.</p></div>
+      <button id="agentNewButton" class="agents-primary-button" type="button"><span data-lucide="plus" aria-hidden="true"></span>Novo agente</button>
     </div>
-    <p class="agents-section-description">Um agente é uma configuração operacional: seleciona um modelo, define uma função, instruções, ferramentas permitidas e política de memória. O mesmo modelo pode servir a vários agentes sem duplicar seus pesos.</p>
+    <div class="agents-runtime-grid">
+      <aside class="agents-registry-column">
+        <div class="agents-column-heading"><div><h2>Seus agentes</h2><p id="agentsRegistryPath">Agents/Registry/</p></div><button id="agentRefreshButton" class="agents-icon-button" type="button" title="Atualizar registro" aria-label="Atualizar registro"><span data-lucide="refresh-cw"></span></button></div>
+        <div id="agentList" class="agents-live-list" role="list" aria-live="polite"><div class="agents-empty-small">Lendo registro local…</div></div>
+        <div id="agentModelAvailability" class="agents-model-availability" role="status">Verificando modelos locais…</div>
+      </aside>
 
-    <div class="agents-architecture-grid">
-      <article class="agents-building-block">
-        <div class="agents-building-top">
-          <span class="agents-step-number">01</span>
-          <span class="agents-building-icon" data-lucide="user-round" aria-hidden="true"></span>
+      <section class="agents-console-column" aria-label="Configuração e execução">
+        <div id="agentEmptyState" class="agents-empty-state">
+          <span data-lucide="bot" aria-hidden="true"></span><h2>Monte seu primeiro agente</h2><p>Defina uma especialidade, escolha um modelo local e habilite apenas as ferramentas que ele pode utilizar.</p><button id="agentEmptyCreateButton" class="agents-primary-button" type="button"><span data-lucide="plus"></span>Criar agente</button>
         </div>
-        <div class="agents-building-copy">
-          <h3>Perfis</h3>
-          <p>Função, instruções, modelo-base e parâmetros de execução.</p>
-        </div>
-      </article>
-      <article class="agents-building-block">
-        <div class="agents-building-top">
-          <span class="agents-step-number">02</span>
-          <span class="agents-building-icon" data-lucide="users" aria-hidden="true"></span>
-        </div>
-        <div class="agents-building-copy">
-          <h3>Instâncias</h3>
-          <p>Agentes configurados e preparados para execução isolada.</p>
-        </div>
-      </article>
-      <article class="agents-building-block">
-        <div class="agents-building-top">
-          <span class="agents-step-number">03</span>
-          <span class="agents-building-icon" data-lucide="wrench" aria-hidden="true"></span>
-        </div>
-        <div class="agents-building-copy">
-          <h3>Ferramentas</h3>
-          <p>Capacidades concedidas explicitamente a cada perfil.</p>
-        </div>
-      </article>
-      <article class="agents-building-block">
-        <div class="agents-building-top">
-          <span class="agents-step-number">04</span>
-          <span class="agents-building-icon" data-lucide="hard-drive" aria-hidden="true"></span>
-        </div>
-        <div class="agents-building-copy">
-          <h3>Memória</h3>
-          <p>Dados separados por agente, com escopo e persistência próprios.</p>
-        </div>
-      </article>
-    </div>
-  </section>
 
-  <section class="panel agents-panel agents-specializations" aria-labelledby="agentsSpecializationsTitle">
-    <div class="agents-section-heading">
-      <div class="agents-section-title">
-        <span class="agents-section-icon" data-lucide="settings" aria-hidden="true"></span>
-        <div>
-          <h2 id="agentsSpecializationsTitle">Especializações previstas</h2>
-          <p>Funções compactas que podem compor fluxos especializados.</p>
-        </div>
-      </div>
-      <span class="agents-section-meta">04 FUNÇÕES PLANEJADAS</span>
-    </div>
+        <form id="agentEditor" class="agents-editor" hidden>
+          <div class="agents-section-heading"><div class="agents-section-title"><span class="agents-section-icon" data-lucide="sliders-horizontal"></span><div><h2 id="agentEditorTitle">Novo agente</h2><p>Perfil, modelo, parâmetros e permissões.</p></div></div><span id="agentEditorMode" class="agents-section-meta">NOVO PERFIL</span></div>
+          <div class="agents-form-grid">
+            <label class="agents-field agents-field-wide">Nome do agente<input id="agentName" name="name" maxlength="80" required placeholder="Ex.: Analista de código"></label>
+            <label class="agents-field">Especialidade / função<input id="agentRole" name="role" maxlength="120" required placeholder="Ex.: Engenheiro de software"></label>
+            <label class="agents-field">Modelo local<select id="agentModel" name="model"><option value="auto">Automático · primeiro modelo pronto</option></select></label>
+            <label class="agents-field agents-field-wide">Descrição<textarea id="agentDescription" name="description" maxlength="500" rows="2" placeholder="O que este agente deve resolver?"></textarea></label>
+            <label class="agents-field agents-field-wide">Instruções permanentes<textarea id="agentInstructions" name="instructions" maxlength="12000" rows="5" required></textarea><small>Estas instruções entram no contexto de todas as execuções deste agente.</small></label>
+            <label class="agents-field">Temperatura<input id="agentTemperature" name="temperature" type="number" min="0" max="2" step="0.1" value="0.2"></label>
+            <label class="agents-field">Contexto (tokens)<select id="agentContextTokens" name="context_tokens"><option>2048</option><option selected>4096</option><option>8192</option><option>12288</option><option>16384</option><option>24576</option><option>32768</option></select></label>
+            <label class="agents-field">Saída máxima (tokens)<select id="agentOutputTokens" name="output_tokens"><option>128</option><option>256</option><option selected>1024</option><option>2048</option><option>3072</option><option>4096</option></select></label>
+          </div>
+          <div class="agents-permissions">
+            <div class="agents-permission-heading"><div><strong>Memória persistente</strong><small>Histórico recente e fatos ficam isolados por agente.</small></div><label class="agents-switch"><input id="agentMemoryEnabled" type="checkbox" checked><span></span></label></div>
+            <div class="agents-tools-heading"><strong>Ferramentas autorizadas</strong><small>O agente só pode solicitar ferramentas que você habilitar.</small></div>
+            <div class="agents-tool-grid">
+              <label class="agents-tool-option"><input type="checkbox" name="agentTool" value="system_status"><span><strong>Estado do hardware</strong><small>CPU, memória e GPUs detectadas.</small></span></label>
+              <label class="agents-tool-option"><input type="checkbox" name="agentTool" value="model_inventory"><span><strong>Inventário de modelos</strong><small>Modelos locais prontos no Ollama.</small></span></label>
+              <label class="agents-tool-option"><input type="checkbox" name="agentTool" value="memory_search"><span><strong>Buscar memória</strong><small>Pesquisar fatos deste agente.</small></span></label>
+              <label class="agents-tool-option"><input type="checkbox" name="agentTool" value="remember"><span><strong>Salvar memória</strong><small>Guardar fatos para próximas tarefas.</small></span></label>
+            </div>
+          </div>
+          <div class="agents-form-actions"><button id="agentCancelEdit" class="agents-secondary-button" type="button">Cancelar</button><button id="agentSaveButton" class="agents-primary-button" type="submit">Salvar agente</button></div>
+        </form>
 
-    <div class="agents-specialization-grid">
-      <article class="agents-specialization-card">
-        <div class="agents-specialization-top">
-          <span class="agents-specialization-icon" data-lucide="search" aria-hidden="true"></span>
-          <span class="agents-planned-tag">Previsto</span>
-        </div>
-        <div class="agents-specialization-copy">
-          <h3>Classificador</h3>
-          <p>Classificação de solicitações, intenção e encaminhamento de tarefas.</p>
-        </div>
-        <div class="agents-specialization-foot"><span>Baixo custo de inferência</span></div>
-      </article>
-
-      <article class="agents-specialization-card">
-        <div class="agents-specialization-top">
-          <span class="agents-specialization-icon" data-lucide="refresh-cw" aria-hidden="true"></span>
-          <span class="agents-planned-tag">Previsto</span>
-        </div>
-        <div class="agents-specialization-copy">
-          <h3>Roteador</h3>
-          <p>Escolha de modelo, ferramenta ou fluxo adequado para cada tarefa.</p>
-        </div>
-        <div class="agents-specialization-foot"><span>Decisões curtas</span></div>
-      </article>
-
-      <article class="agents-specialization-card">
-        <div class="agents-specialization-top">
-          <span class="agents-specialization-icon" data-lucide="file-code" aria-hidden="true"></span>
-          <span class="agents-planned-tag">Previsto</span>
-        </div>
-        <div class="agents-specialization-copy">
-          <h3>Extrator</h3>
-          <p>Extração e normalização de dados em estruturas definidas.</p>
-        </div>
-        <div class="agents-specialization-foot"><span>Saída estruturada</span></div>
-      </article>
-
-      <article class="agents-specialization-card">
-        <div class="agents-specialization-top">
-          <span class="agents-specialization-icon" data-lucide="activity" aria-hidden="true"></span>
-          <span class="agents-planned-tag">Previsto</span>
-        </div>
-        <div class="agents-specialization-copy">
-          <h3>Monitor</h3>
-          <p>Observação de eventos e identificação de condições relevantes.</p>
-        </div>
-        <div class="agents-specialization-foot"><span>Execução sob demanda</span></div>
-      </article>
+        <section id="agentExecution" class="agents-execution" hidden>
+          <div class="agents-selected-header"><div><span class="agents-live-kicker">AGENTE SELECIONADO</span><h2 id="agentSelectedName">Agente</h2><p id="agentSelectedMeta"></p></div><div class="agents-selected-actions"><button id="agentEditButton" class="agents-secondary-button" type="button"><span data-lucide="settings-2"></span>Configurar</button><button id="agentDeleteButton" class="agents-danger-button" type="button"><span data-lucide="trash-2"></span>Excluir</button></div></div>
+          <form id="agentRunForm" class="agents-run-form">
+            <label for="agentTask">Tarefa</label>
+            <textarea id="agentTask" rows="4" maxlength="16000" required placeholder="Descreva o que este agente deve fazer…"></textarea>
+            <div class="agents-run-actions"><span id="agentRunStatus" role="status" aria-live="polite">Pronto para executar.</span><button id="agentRunButton" class="agents-primary-button" type="submit"><span data-lucide="play" aria-hidden="true"></span>Executar agente</button></div>
+          </form>
+          <section class="agents-result-section"><div class="agents-result-heading"><h3>Resultado</h3><span id="agentResultModel"></span></div><pre id="agentRunOutput" class="agents-run-output" aria-live="polite">As respostas e resultados das ferramentas aparecerão aqui.</pre><div id="agentToolsUsed" class="agents-tools-used"></div></section>
+          <div class="agents-runtime-lower-grid">
+            <section class="agents-memory-section"><div class="agents-result-heading"><div><h3>Memória deste agente</h3><p>Fatos isolados e persistentes.</p></div><button id="agentClearMemoryButton" class="agents-text-danger" type="button">Limpar memória</button></div><div id="agentMemoryList" class="agents-memory-list"><p>Nenhum fato salvo.</p></div></section>
+            <section class="agents-history-section"><div class="agents-result-heading"><div><h3>Execuções recentes</h3><p>Histórico persistido por agente.</p></div></div><div id="agentRunsList" class="agents-runs-list"><p>Nenhuma execução registrada.</p></div></section>
+          </div>
+        </section>
+      </section>
     </div>
   </section>
 
-  <section class="panel agents-panel agents-registry" aria-labelledby="agentsRegistryTitle">
-    <div class="agents-section-heading">
-      <div class="agents-section-title">
-        <span class="agents-section-icon" data-lucide="folder" aria-hidden="true"></span>
-        <div>
-          <h2 id="agentsRegistryTitle">Registro local</h2>
-          <p>Local previsto para organizar os perfis e suas definições.</p>
-        </div>
-      </div>
-      <span class="agents-section-meta">WORKSPACE LOCAL</span>
-    </div>
-    <div class="agents-registry-layout">
-      <div class="agents-registry-location">
-        <span class="agents-registry-label">CAMINHO DO REGISTRO</span>
-        <div class="agents-registry-path">
-          <span data-lucide="folder" aria-hidden="true"></span>
-          <code id="agentsRegistryPath">Agents/Registry/</code>
-        </div>
-        <p>Diretório reservado para a futura persistência dos perfis.</p>
-      </div>
-      <div class="agents-registry-status">
-        <span class="agents-registry-status-icon" data-lucide="activity" aria-hidden="true"></span>
-        <div>
-          <strong>Preparação informativa</strong>
-          <p>Os diretórios persistentes serão preparados pelo instalador. A criação, edição, execução e sincronização de perfis ainda não estão habilitadas nesta primeira entrega.</p>
-        </div>
-      </div>
-    </div>
-    <div class="agents-registry-actions setup-actions">
-      <a href="models.html"><span data-lucide="brain" aria-hidden="true"></span> Ver modelos instalados</a>
-      <a href="store.html"><span data-lucide="shopping-bag" aria-hidden="true"></span> Explorar modelos</a>
-    </div>
-  </section>
-
-  <footer><span>Gerenciamento local.</span><span>Modelos permanecem sob gestão do executor.</span></footer>
+  <p class="agents-runtime-footnote">Execução v1: modelos locais do Ollama. Chamadas de ferramentas são limitadas a funções locais autorizadas; não há execução arbitrária de shell nem acesso de rede pelo agente. O número de perfis não tem teto configurado; memória, inferência e paralelismo dependem dos recursos disponíveis no computador.</p>
+  <footer><span>Agentes executados localmente.</span><span>Dados persistidos em Agents/ · modelos compartilhados, sem duplicar pesos.</span></footer>
 </main>
-<script src="../assets/app.js?v=chat-image-reference-edit-0.1.0&rev=agents-workspace-0.2.0&llamaRuntime=adaptive-0.7.0" defer></script></body></html>
+</div>
+</div>
+<script src="../assets/agents-runtime.js?v=0.1.0" defer></script>
+<script src="../assets/app.js?v=agents-runtime-v1-0.1.0" defer></script>
+</body>
+</html>
