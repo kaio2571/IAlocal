@@ -511,6 +511,47 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             self.assertEqual(len(result["history"]), 1)
             self.assertEqual(result["history"][0]["job_id"], "2" * 32)
 
+    def test_clear_history_removes_terminal_metadata_and_logs_only(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = media.MediaDownloadManager(Path(temporary) / "AI", Path(__file__).resolve().parents[1])
+            manager.jobs_dir.mkdir(parents=True)
+            terminal_id = "a" * 32
+            active_id = "b" * 32
+            attention_id = "c" * 32
+            target = manager.root / "Models" / "Downloads" / "TTS" / "piper-cadu-medium"
+            target.mkdir(parents=True)
+            weights = target / "voice.onnx"
+            weights.write_bytes(b"voice weights")
+            registry = manager.root / "Models" / "Registry" / "TTS" / "piper-cadu-medium.json"
+            media._write_json(registry, {"status": "ready", "model_id": "piper-cadu-medium"})
+
+            states = [
+                {"job_id": terminal_id, "category": "image", "model_id": "stable-diffusion-1-5",
+                 "status": "cancelled", "updated_at": "2026-12-11T00:00:00+00:00"},
+                {"job_id": active_id, "category": "image", "model_id": "dreamshaper-8-lcm",
+                 "status": "running", "pid": 0},
+                {"job_id": attention_id, "category": "tts", "model_id": "piper-cadu-medium",
+                 "status": "downloaded_unprepared", "target": str(target), "download_plan": []},
+            ]
+            for state in states:
+                media._write_json(manager._state_path(state["job_id"]), state)
+            log_path = manager.jobs_dir / (terminal_id + ".log")
+            log_path.write_text("old worker log", encoding="utf-8")
+
+            result = manager.clear_history()
+
+            self.assertEqual(result["deleted"], 1)
+            self.assertEqual(result["removed_logs"], 1)
+            self.assertEqual(result["preserved_active"], 1)
+            self.assertEqual(result["preserved_attention"], 1)
+            self.assertFalse(manager._state_path(terminal_id).exists())
+            self.assertFalse(log_path.exists())
+            self.assertTrue(manager._state_path(active_id).exists())
+            self.assertTrue(manager._state_path(attention_id).exists())
+            self.assertTrue(weights.is_file())
+            self.assertEqual(weights.read_bytes(), b"voice weights")
+            self.assertTrue(registry.is_file())
+
     def test_worker_rejects_symlinked_source_subdirectory_before_snapshot_download(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
