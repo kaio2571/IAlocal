@@ -3420,6 +3420,7 @@ function setupChat(){
         chatHistory.conversations=chatHistory.conversations.filter(item=>item.id!==conversation.id);
         if(activeConversation.id===conversation.id){
           activeConversation=createChatConversation(select.value||state.model||"");
+          resetChatImageMask();
           pinnedChatImageReference=null;
           stagedAttachments=[];renderChatAttachments();
           state.model=activeConversation.model;
@@ -3441,6 +3442,7 @@ function setupChat(){
     const selectedConversation=chatHistory.conversations.find(item=>item.id===id);
     if(!selectedConversation)return;
     const switchingConversation=activeConversation.id!==selectedConversation.id;
+    if(switchingConversation)resetChatImageMask();
     activeConversation=selectedConversation;
     pinnedChatImageReference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(activeConversation.imageEditReference)||null;
     if(switchingConversation)stagedAttachments=[];
@@ -5274,6 +5276,7 @@ function setupChat(){
       };
       state.messages.push(assistant);
       state.messages=state.messages.slice(-40);
+      resetChatImageMask();
       pinnedChatImageReference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(assistant.image,assistant.model)||null;
       activeConversation.imageEditReference=pinnedChatImageReference;
       saveChatState(state);
@@ -5890,6 +5893,7 @@ function setupChat(){
     stopSpeech();
     saveChatState(state);
     activeConversation=createChatConversation(select.value||state.model||"");
+    resetChatImageMask();
     pinnedChatImageReference=null;
     stagedAttachments=[];renderChatAttachments();
     state.model=activeConversation.model;
