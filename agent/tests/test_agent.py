@@ -1278,9 +1278,21 @@ class HttpSecurityTests(unittest.TestCase):
                     "chat_font_size": 18,
                     "chat_think_enabled": True,
                     "sidebar_pinned_open": True,
+                    "image_generation": {
+                        "chat_model": "auto",
+                        "chat_edit_strength": "0.42",
+                        "studio_prompt": "x" * 4000,
+                        "studio_negative_prompt": "n" * 2000,
+                        "chat_negative_prompt": "c" * 2000,
+                        "studio_steps": 24
+                    },
                 })
                 self.assertEqual(status, 200)
-                self.assertEqual(json.loads(body)["settings"]["chat_font_size"], 18)
+                persisted = json.loads(body)["settings"]
+                self.assertEqual(persisted["chat_font_size"], 18)
+                self.assertEqual(persisted["image_generation"]["chat_edit_strength"], "0.42")
+                self.assertEqual(persisted["image_generation"]["studio_steps"], 24)
+                self.assertEqual(len(persisted["image_generation"]["studio_prompt"]), 4000)
 
                 status, _, body = self.request("GET", "/v1/settings/preferences", headers)
                 self.assertEqual(status, 200)
