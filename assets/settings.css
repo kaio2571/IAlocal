@@ -1,0 +1,420 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Settings page visual hierarchy: consistent navigation, card headers and readable controls. */
+
+body[data-page="setup"] .settings-page{
+  max-width:1200px;
+  padding-bottom:48px;
+}
+body[data-page="setup"] .settings-page-head{
+  align-items:flex-end;
+  padding-bottom:17px;
+  margin-bottom:16px;
+  border-bottom:1px solid rgba(255,255,255,.075);
+}
+body[data-page="setup"] .settings-page-head .eyebrow{
+  color:#a3a3a3;
+  letter-spacing:.16em;
+}
+body[data-page="setup"] .settings-local-mark{
+  border-color:#373737;
+  background:linear-gradient(145deg,#171717,#101010);
+}
+body[data-page="setup"] .settings-global-status{
+  margin-bottom:10px;
+  border-radius:10px;
+}
+
+/* Five direct destinations, each with a number, a Lucide symbol and a clear label. */
+body[data-page="setup"] .settings-jump-nav{
+  display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:9px;
+  margin:0 0 28px;
+}
+body[data-page="setup"] .settings-jump-nav a{
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:9px;
+  min-width:0;
+  min-height:48px;
+  padding:7px 11px;
+  border:1px solid #303030;
+  border-radius:9px;
+  background:linear-gradient(145deg,#171717,#101010);
+  color:#dedede;
+  font-size:.69rem;
+  font-weight:620;
+  text-decoration:none;
+  transition:background-color .16s ease,border-color .16s ease,transform .16s ease;
+}
+body[data-page="setup"] .settings-jump-nav a:hover{
+  transform:translateY(-1px);
+  border-color:#626262;
+  background:#1c1c1c;
+  color:#fff;
+}
+body[data-page="setup"] .settings-jump-nav a>svg{
+  width:16px;
+  height:16px;
+  flex:0 0 16px;
+  color:#c8c8c8;
+  stroke-width:1.8;
+}
+body[data-page="setup"] .settings-jump-index{
+  display:grid;
+  place-items:center;
+  width:23px;
+  height:23px;
+  flex:0 0 23px;
+  border:1px solid #363636;
+  border-radius:6px;
+  background:#202020;
+  color:#999;
+  font-size:.58rem;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:.04em;
+}
+body[data-page="setup"] .settings-section{
+  margin-top:34px;
+  scroll-margin-top:24px;
+}
+body[data-page="setup"] .settings-section-heading{
+  align-items:center;
+  gap:14px;
+  margin-bottom:16px;
+}
+body[data-page="setup"] .settings-section-icon{
+  width:43px;
+  height:43px;
+  flex-basis:43px;
+  border-color:#3b3b3b;
+  border-radius:12px;
+  background:linear-gradient(145deg,#222,#111);
+  color:#f0f0f0;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
+}
+body[data-page="setup"] .settings-section-icon svg{
+  width:19px;
+  height:19px;
+  stroke-width:1.8;
+}
+body[data-page="setup"] .settings-section-kicker{
+  color:#969696;
+}
+body[data-page="setup"] .settings-section-heading h2{
+  font-size:1.08rem;
+}
+body[data-page="setup"] .settings-section-heading p{
+  max-width:740px;
+  color:#999;
+}
+body[data-page="setup"] .settings-card-grid{
+  gap:15px;
+}
+body[data-page="setup"] .panel.settings-card{
+  padding:19px;
+  border-color:#343434;
+  border-radius:12px;
+  background:linear-gradient(155deg,#171717 0%,#101010 78%);
+  box-shadow:0 10px 26px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.025);
+}
+body[data-page="setup"] .settings-card-heading{
+  align-items:center;
+  gap:12px;
+  margin-bottom:13px;
+}
+body[data-page="setup"] .settings-card-heading-main{
+  display:flex;
+  align-items:center;
+  gap:11px;
+  min-width:0;
+}
+body[data-page="setup"] .settings-card-heading-main>div{
+  min-width:0;
+}
+body[data-page="setup"] .settings-card-heading-main .settings-card-index{
+  margin-bottom:4px;
+  color:#898989;
+}
+body[data-page="setup"] .settings-card-heading-main h3{
+  line-height:1.25;
+}
+body[data-page="setup"] .settings-card-symbol{
+  width:37px;
+  height:37px;
+  flex:0 0 37px;
+  border-color:#3b3b3b;
+  border-radius:10px;
+  background:linear-gradient(145deg,#222,#151515);
+  color:#e2e2e2;
+}
+body[data-page="setup"] .settings-card-symbol svg{
+  width:17px;
+  height:17px;
+  stroke-width:1.8;
+}
+body[data-page="setup"] .settings-card-heading>.status{
+  max-width:48%;
+  overflow-wrap:anywhere;
+  text-align:right;
+}
+body[data-page="setup"] .settings-card .panel-description{
+  color:#a5a5a5;
+  line-height:1.65;
+}
+body[data-page="setup"] .settings-card .setup-grid{
+  gap:8px;
+}
+body[data-page="setup"] .settings-card .setup-check{
+  border:1px solid rgba(255,255,255,.065);
+  background:rgba(255,255,255,.025);
+}
+body[data-page="setup"] .settings-voice-control{
+  margin-top:16px;
+}
+body[data-page="setup"] .settings-voice-actions{
+  margin-top:12px;
+}
+body[data-page="setup"] .settings-voice-status{
+  padding:11px 12px;
+  border-radius:8px;
+}
+body[data-page="setup"] .settings-persistence-card{
+  margin-bottom:14px;
+  border-radius:11px;
+}
+
+/* Keep every setting readable. Hover may lift one card, but must not blur other sections. */
+@media(hover:hover) and (pointer:fine){
+  body[data-page="setup"] .settings-card-grid .settings-card{
+    filter:none!important;
+    opacity:1!important;
+    transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease;
+  }
+  body[data-page="setup"] .settings-card-grid .settings-card:hover{
+    transform:translateY(-2px);
+    border-color:#565656;
+    box-shadow:0 15px 34px rgba(0,0,0,.27),inset 0 1px 0 rgba(255,255,255,.035);
+  }
+}
+
+/* Avatar controls: group actions by purpose and allow complete descriptions to wrap. */
+body[data-page="setup"] #avatarSettings .avatar-settings-layout{
+  grid-template-columns:minmax(0,1.03fr) minmax(0,.97fr);
+  gap:16px;
+  align-items:stretch;
+}
+body[data-page="setup"] #avatarSettings .avatar-preview-card,
+body[data-page="setup"] #avatarSettings .avatar-controls-card{
+  min-width:0;
+  border-radius:14px;
+}
+body[data-page="setup"] #avatarSettings .avatar-controls-card{
+  padding:17px;
+}
+body[data-page="setup"] #avatarSettings .avatar-control-groups{
+  display:grid;
+  gap:0;
+}
+body[data-page="setup"] #avatarSettings .avatar-control-group{
+  min-width:0;
+  padding:13px 0 0;
+  margin:12px 0 0;
+  border-top:1px solid rgba(255,255,255,.085);
+}
+body[data-page="setup"] #avatarSettings .avatar-control-group:first-child{
+  padding-top:0;
+  margin-top:0;
+  border-top:0;
+}
+body[data-page="setup"] #avatarSettings .avatar-control-group-heading{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  min-width:0;
+  margin-bottom:9px;
+}
+body[data-page="setup"] #avatarSettings .avatar-control-group-heading>span{
+  display:grid;
+  place-items:center;
+  width:29px;
+  height:29px;
+  flex:0 0 29px;
+  border:1px solid rgba(255,255,255,.12);
+  border-radius:8px;
+  background:rgba(255,255,255,.045);
+  color:#dedede;
+}
+body[data-page="setup"] #avatarSettings .avatar-control-group-heading>span svg{
+  width:15px;
+  height:15px;
+  stroke-width:1.8;
+}
+body[data-page="setup"] #avatarSettings .avatar-control-group-heading>div{
+  display:grid;
+  gap:3px;
+  min-width:0;
+}
+body[data-page="setup"] #avatarSettings .avatar-control-group-heading h4{
+  margin:0;
+  color:#ececec;
+  font-size:.7rem;
+  font-weight:680;
+  line-height:1.25;
+}
+body[data-page="setup"] #avatarSettings .avatar-control-group-heading p{
+  margin:0;
+  color:#929292;
+  font-size:.59rem;
+  line-height:1.4;
+}
+body[data-page="setup"] #avatarSettings .avatar-setting-check{
+  align-items:flex-start;
+  gap:10px;
+  min-height:0;
+  margin:6px 0 0;
+  padding:9px 10px;
+  border-color:rgba(255,255,255,.09);
+  border-radius:9px;
+  background:rgba(255,255,255,.028);
+}
+body[data-page="setup"] #avatarSettings .avatar-setting-check input{
+  margin-top:2px;
+}
+body[data-page="setup"] #avatarSettings .avatar-setting-check>span{
+  display:grid;
+  align-items:start;
+  gap:4px;
+  min-width:0;
+}
+body[data-page="setup"] #avatarSettings .avatar-setting-check strong{
+  color:#f0f0f0;
+  font-size:.69rem;
+  line-height:1.35;
+}
+body[data-page="setup"] #avatarSettings .avatar-setting-check small{
+  display:block;
+  min-width:0;
+  overflow:visible;
+  color:#a3a3a3;
+  font-size:.61rem;
+  line-height:1.45;
+  text-overflow:clip;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  -webkit-line-clamp:unset;
+  -webkit-box-orient:initial;
+}
+body[data-page="setup"] #avatarSettings .avatar-range-grid{
+  gap:8px;
+  margin-top:0;
+}
+body[data-page="setup"] #avatarSettings .avatar-setting-range{
+  min-height:68px;
+  padding:9px 10px;
+  border-color:rgba(255,255,255,.09);
+  border-radius:9px;
+  background:rgba(255,255,255,.03);
+}
+body[data-page="setup"] #avatarSettings .avatar-setting-range label{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  font-size:.62rem;
+  line-height:1.35;
+}
+body[data-page="setup"] #avatarSettings .avatar-setting-range label svg{
+  width:13px;
+  height:13px;
+  flex:0 0 13px;
+  color:#bdbdbd;
+  stroke-width:1.8;
+}
+body[data-page="setup"] #avatarSettings .avatar-control-group-compact{
+  padding-bottom:0;
+}
+body[data-page="setup"] #avatarSettings .avatar-expression-tests{
+  margin-top:0;
+  border-radius:9px;
+}
+body[data-page="setup"] #avatarSettings .settings-footnote{
+  margin-top:13px;
+  line-height:1.5;
+}
+
+/* The five destinations and the two-column controls adapt before labels become cramped. */
+@media(max-width:1050px){
+  body[data-page="setup"] .settings-jump-nav{
+    grid-template-columns:repeat(3,minmax(0,1fr));
+  }
+  body[data-page="setup"] #avatarSettings .avatar-settings-layout{
+    grid-template-columns:minmax(0,1fr);
+  }
+}
+@media(max-width:780px){
+  body[data-page="setup"] .settings-page-head{
+    padding-bottom:14px;
+  }
+  body[data-page="setup"] .settings-section{
+    margin-top:27px;
+  }
+  body[data-page="setup"] .settings-section-heading{
+    align-items:flex-start;
+  }
+  body[data-page="setup"] .settings-card-grid{
+    grid-template-columns:minmax(0,1fr);
+  }
+  body[data-page="setup"] .panel.settings-card{
+    padding:16px;
+  }
+}
+@media(max-width:560px){
+  body[data-page="setup"] .settings-jump-nav{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:7px;
+  }
+  body[data-page="setup"] .settings-jump-nav a{
+    min-height:45px;
+    padding:7px 8px;
+    gap:7px;
+    font-size:.65rem;
+  }
+  body[data-page="setup"] .settings-jump-index{
+    width:21px;
+    height:21px;
+    flex-basis:21px;
+  }
+  body[data-page="setup"] .settings-section-heading{
+    gap:10px;
+  }
+  body[data-page="setup"] .settings-section-icon{
+    width:37px;
+    height:37px;
+    flex-basis:37px;
+  }
+  body[data-page="setup"] #avatarSettings .avatar-controls-card{
+    padding:13px;
+  }
+  body[data-page="setup"] #avatarSettings .avatar-setting-check{
+    padding:9px;
+  }
+}
+@media(max-width:360px){
+  body[data-page="setup"] .settings-jump-nav a{
+    gap:6px;
+    font-size:.62rem;
+  }
+  body[data-page="setup"] #avatarSettings .avatar-range-grid{
+    grid-template-columns:minmax(0,1fr);
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  body[data-page="setup"] .settings-jump-nav a,
+  body[data-page="setup"] .settings-card-grid .settings-card{
+    transition:none;
+  }
+  body[data-page="setup"] .settings-card-grid .settings-card:hover{
+    transform:none;
+  }
+}
