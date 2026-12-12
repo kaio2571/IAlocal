@@ -268,16 +268,18 @@ class AgentRuntimeTests(unittest.TestCase):
             backup.rename(registry)
             outside.rmdir()
             self.skipTest("Symlinks are unavailable on this platform")
-        self.manager = agent_runtime.AgentRuntimeManager(
-            self.temporary.name,
-            chat=lambda *args, **kwargs: {"content": "ok", "metrics": {}},
-            model_catalog=lambda: ([{"name": "qwen3:4b"}], True),
-        )
         try:
             # Initialization validates the registry ancestor and refuses the link.
-            self.fail("The manager should reject a symlinked registry directory.")
+            unexpected_manager = agent_runtime.AgentRuntimeManager(
+                self.temporary.name,
+                chat=lambda *args, **kwargs: {"content": "ok", "metrics": {}},
+                model_catalog=lambda: ([{"name": "qwen3:4b"}], True),
+            )
         except agent_runtime.AgentRuntimeError as error:
             self.assertEqual(error.code, "agent_storage_symlink_rejected")
+        else:
+            unexpected_manager.shutdown()
+            self.fail("The manager should reject a symlinked registry directory.")
         finally:
             registry.unlink(missing_ok=True)
             backup.rename(registry)
