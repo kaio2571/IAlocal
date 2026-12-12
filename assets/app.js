@@ -738,14 +738,19 @@ function setScanMessage(message){const node=$("scanState");if(node)node.textCont
 function setPageNotice(message){const node=$("pageNotice");if(node)node.textContent=message||"";}
 function setupAgentsPage(){
   const notice = $("agentsNotice");
-  if (!notice) return;
-  notice.className = "page-status agents-notice";
-  notice.setAttribute("role", "status");
-  notice.setAttribute("aria-live", "polite");
-  const message = $("agentsNoticeText");
-  const text = "Painel informativo: a criação, edição e execução de agentes ainda não estão habilitadas nesta versão.";
-  if (message) message.textContent = text;
-  else notice.textContent = text;
+  if (notice) {
+    notice.className = "page-status agents-notice";
+    notice.setAttribute("role", "status");
+    notice.setAttribute("aria-live", "polite");
+  }
+  if (typeof window.setupIAlocalAgents === "function") {
+    window.setupIAlocalAgents();
+  } else {
+    const message = $("agentsNoticeText");
+    const text = "O módulo de agentes não foi carregado. Atualize a página e verifique a instalação.";
+    if (message) message.textContent = text;
+    else if (notice) notice.textContent = text;
+  }
 }
 function setNavActive(){
   document.querySelectorAll("[data-page-link]").forEach(link=>{
