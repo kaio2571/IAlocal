@@ -247,7 +247,7 @@ class AgentRuntimeManager:
             raise AgentRuntimeError("invalid_agent_context_tokens", 400)
         if (
             type(output_tokens) is not int
-            or not 64 <= output_tokens <= chat_context_budget.MAX_OUTPUT_TOKENS
+            or not adaptive_token_manager.MIN_OUTPUT_TOKENS <= output_tokens <= chat_context_budget.MAX_OUTPUT_TOKENS
             or output_tokens >= context_tokens
         ):
             raise AgentRuntimeError("invalid_agent_output_tokens", 400)
