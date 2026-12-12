@@ -1037,8 +1037,8 @@ class StableDiffusionCppRuntimeManager:
             raw_image, content_type = source_image_data
             mime = str(content_type or "").split(";", 1)[0].strip().lower()
             valid_signatures = {
-                "image/png": raw_image.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
-                "image/jpeg": raw_image.startswith(b"\\xff\\xd8\\xff"),
+                "image/png": raw_image.startswith(b"\x89PNG\r\n\x1a\n"),
+                "image/jpeg": raw_image.startswith(b"\xff\xd8\xff"),
                 "image/webp": len(raw_image) >= 12 and raw_image.startswith(b"RIFF") and raw_image[8:12] == b"WEBP",
             }
             if mime not in valid_signatures or not valid_signatures[mime]:
