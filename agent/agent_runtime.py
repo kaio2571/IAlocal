@@ -489,6 +489,7 @@ class AgentRuntimeManager:
             raise AgentRuntimeError("agent_memory_write_failed", 503) from None
 
     def _recover_runs(self) -> None:
+        queued: list[tuple[str, str]] = []
         for path in self.runs_dir.glob("*.json"):
             if path.is_symlink() or not AGENT_ID_RE.fullmatch(path.stem):
                 continue
@@ -498,7 +499,7 @@ class AgentRuntimeManager:
                 continue
             status = run.get("status")
             if status == "queued":
-                self._queue.put(path.stem)
+                queued.append((str(run.get("created_at") or ""), path.stem))
             elif status == "running":
                 run.update({
                     "status": "failed",
@@ -506,6 +507,9 @@ class AgentRuntimeManager:
                     "finished_at": _now(),
                 })
                 _write_json(path, run)
+        # Rebuild the in-memory queue in durable creation order.
+        for _, run_id in sorted(queued):
+            self._queue.put(run_id)
 
     def _worker_loop(self) -> None:
         while not self._closed.is_set():
