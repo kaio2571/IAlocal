@@ -380,6 +380,16 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
                     source_image_data=(PNG, "image/png"),
                 )
 
+        with mock.patch.object(self.manager, "models", return_value={"choices": [choice]}), \
+             mock.patch.object(self.manager, "_json", return_value={"id": JOB_ID}) as post:
+            result = self.manager.generate(valid_payload, source_image_data=(PNG, "image/png"))
+        self.assertEqual(result["status"], "queued")
+        request = post.call_args.args[1]
+        self.assertEqual(request["init_image"], "data:image/png;base64," + base64.b64encode(PNG).decode("ascii"))
+        self.assertEqual(request["strength"], 0.30)
+        self.assertNotIn("width", request)
+        self.assertNotIn("height", request)
+
         with self.assertRaisesRegex(ValueError, "invalid_image_edit_source"):
             self.manager.generate(
                 valid_payload,
