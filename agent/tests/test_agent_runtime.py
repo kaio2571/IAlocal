@@ -167,6 +167,122 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertTrue(self.manager.delete_agent(profile["id"])["deleted"])
         self.assertEqual(self.manager.list_agents(), [])
 
+    def test_queued_task_is_recovered_after_agent_restart(self):
+        profile = self.create_profile()
+        self.manager.shutdown()
+        run_id = agent_runtime.uuid.uuid4().hex
+        run = {
+            "id": run_id,
+            "agent_id": profile["id"],
+            "agent_name": profile["name"],
+            "model": profile["model"],
+            "input": "Tarefa aguardando durante reinício.",
+            "output": "",
+            "status": "queued",
+            "error": "",
+            "created_at": agent_runtime._now(),
+            "started_at": None,
+            "finished_at": None,
+            "metrics": {},
+            "profile_snapshot": {
+                key: profile[key] for key in (
+                    "name", "purpose", "instructions", "model",
+                    "context_tokens", "output_tokens", "temperature",
+                )
+            },
+        }
+        agent_runtime._write_json(self.manager._run_path(run_id), run)
+        self.manager = agent_runtime.AgentRuntimeManager(
+            self.temporary.name,
+            chat=lambda model, messages, **kwargs: {
+                "content": "Retomada: " + messages[-1]["content"], "metrics": {},
+            },
+            model_catalog=lambda: ([{"name": "qwen3:4b"}], True),
+        )
+        resumed = self.wait_for_run(run_id)
+        self.assertEqual(resumed["status"], "completed")
+        self.assertIn("Tarefa aguardando", resumed["output"])
+
+    def test_interrupted_running_task_is_not_replayed_after_restart(self):
+        profile = self.create_profile()
+        self.manager.shutdown()
+        run_id = agent_runtime.uuid.uuid4().hex
+        run = {
+            "id": run_id,
+            "agent_id": profile["id"],
+            "agent_name": profile["name"],
+            "model": profile["model"],
+            "input": "Tarefa interrompida.",
+            "output": "",
+            "status": "running",
+            "error": "",
+            "created_at": agent_runtime._now(),
+            "started_at": agent_runtime._now(),
+            "finished_at": None,
+            "metrics": {},
+            "profile_snapshot": {
+                key: profile[key] for key in (
+                    "name", "purpose", "instructions", "model",
+                    "context_tokens", "output_tokens", "temperature",
+                )
+            },
+        }
+        agent_runtime._write_json(self.manager._run_path(run_id), run)
+        self.manager = agent_runtime.AgentRuntimeManager(
+            self.temporary.name,
+            chat=lambda *args, **kwargs: self.fail("Uma tarefa interrupted não pode ser repetida automaticamente."),
+            model_catalog=lambda: ([{"name": "qwen3:4b"}], True),
+        )
+        recovered = self.manager.get_run(run_id)
+        self.assertEqual(recovered["status"], "failed")
+        self.assertEqual(recovered["error"], "agent_runtime_restarted")
+
+    def test_memory_context_reads_only_a_bounded_tail(self):
+        profile = self.create_profile()
+        memory_path = self.manager._memory_path(profile["id"])
+        for index in range(150):
+            self.manager._append_memory(
+                profile["id"], agent_runtime.uuid.uuid4().hex,
+                "contexto antigo " + str(index),
+                "resposta antiga " + str(index),
+            )
+        loaded = self.manager._read_memory(profile["id"])
+        self.assertEqual(len(loaded), agent_runtime.MEMORY_TURNS_TO_LOAD * 2)
+        self.assertIn("resposta antiga 149", loaded[-1]["content"])
+        self.assertLessEqual(
+            max(len(item["content"]) for item in loaded),
+            agent_runtime.MAX_MEMORY_MESSAGE_CHARS,
+        )
+
+    def test_profile_storage_rejects_a_symlinked_registry_parent(self):
+        profile = self.create_profile()
+        registry = self.manager.registry_dir
+        backup = registry.with_name("Registry-real")
+        outside = Path(self.temporary.name).parent / (Path(self.temporary.name).name + "-outside")
+        outside.mkdir()
+        self.manager.shutdown()
+        registry.rename(backup)
+        try:
+            registry.symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            backup.rename(registry)
+            outside.rmdir()
+            self.skipTest("Symlinks are unavailable on this platform")
+        self.manager = agent_runtime.AgentRuntimeManager(
+            self.temporary.name,
+            chat=lambda *args, **kwargs: {"content": "ok", "metrics": {}},
+            model_catalog=lambda: ([{"name": "qwen3:4b"}], True),
+        )
+        try:
+            # Initialization validates the registry ancestor and refuses the link.
+            self.fail("The manager should reject a symlinked registry directory.")
+        except agent_runtime.AgentRuntimeError as error:
+            self.assertEqual(error.code, "agent_storage_symlink_rejected")
+        finally:
+            registry.unlink(missing_ok=True)
+            backup.rename(registry)
+            outside.rmdir()
+
     def test_invalid_ids_and_empty_tasks_are_rejected(self):
         with self.assertRaises(agent_runtime.AgentRuntimeError):
             self.manager.get_run("../outside")
