@@ -167,6 +167,29 @@ class AgentWorkspaceTests(unittest.TestCase):
                 ))
             self.assertEqual(caught.exception.code, "invalid_agent_memory_tools")
 
+    def test_relevant_memory_selection_is_bounded_and_prioritized(self):
+        facts = [
+            {"id": "1", "text": "O agente trabalha com arquitetura de software."},
+            {"id": "2", "text": "A floresta fica perto do rio."},
+            {"id": "3", "text": "O projeto usa Rust e Vulkan para o runtime."},
+            {"id": "4", "text": "O modelo preferido é Qwen3."},
+        ]
+        selected = agents_runtime.AgentWorkspace._select_memory_facts(
+            facts, "Como está o runtime Rust Vulkan?"
+        )
+        self.assertEqual([item["id"] for item in selected], ["3"])
+        selected_without_match = agents_runtime.AgentWorkspace._select_memory_facts(
+            facts, "assunto sem relação com os fatos"
+        )
+        self.assertLessEqual(len(selected_without_match), 3)
+        selected_with_empty_query = agents_runtime.AgentWorkspace._select_memory_facts(
+            facts, ""
+        )
+        self.assertEqual([item["id"] for item in selected_with_empty_query], ["4", "3", "2"])
+        large_facts = [{"text": "x" * 3500}, {"text": "y" * 3500}]
+        bounded = agents_runtime.AgentWorkspace._select_memory_facts(large_facts, "")
+        self.assertEqual(sum(len(item["text"]) for item in bounded), 3500)
+
     def test_profile_rejects_unknown_or_dangerous_tool_names(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
