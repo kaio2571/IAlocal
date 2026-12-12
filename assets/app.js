@@ -6795,6 +6795,12 @@ function setupModelStore(){
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
       await refreshOllamaQueue();
+      const mediaHistoryDetails=$("mediaDownloadHistoryDetails");
+      const mediaHistory=$("mediaDownloadHistory");
+      const mediaHistorySummary=$("mediaDownloadHistorySummary");
+      if(mediaHistory)mediaHistory.replaceChildren();
+      if(mediaHistoryDetails)mediaHistoryDetails.hidden=true;
+      if(mediaHistorySummary)mediaHistorySummary.textContent="Histórico recente · 0";
       window.dispatchEvent(new CustomEvent("ialocal:download-history-cleared",{detail:result}));
       const removed=Number(result.deleted)||0;
       const active=Number(result.preserved_active)||0;
