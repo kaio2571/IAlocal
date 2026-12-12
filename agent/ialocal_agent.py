@@ -3303,7 +3303,10 @@ def _agent_runtime_manager(ai_root: Path) -> agent_runtime.AgentRuntimeManager:
         manager = _AGENT_RUNTIME_MANAGERS.get(key)
         if manager is None:
             manager = agent_runtime.AgentRuntimeManager(
-                root, chat=ollama_chat, model_catalog=_ollama_api,
+                root,
+                chat=ollama_chat,
+                model_catalog=_ollama_api,
+                context_window=ollama_attachment_context_window,
             )
             _AGENT_RUNTIME_MANAGERS[key] = manager
         return manager
