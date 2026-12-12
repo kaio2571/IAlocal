@@ -147,6 +147,7 @@ def main() -> int:
             )
             page.locator('.storage-map-tile[data-storage-open="AI"]').click()
             page.get_by_role("heading",name="AI").wait_for(timeout=10000)
+            page.locator("#storageBreadcrumb button").nth(1).wait_for(timeout=10000)
             assert page.locator("#storageBreadcrumb button").count()==2
             page.locator("#storageUpButton").click()
             page.get_by_role("heading",name="AILocal").wait_for(timeout=10000)
