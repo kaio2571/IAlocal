@@ -31,6 +31,7 @@
     "model_organization.py",
     "self_update.py",
     "settings_store.py",
+    "simple_agent.py",
     "stable_diffusion_cpp_runtime.py",
     "universal_model_catalog.py",
     "voice_install_manager.py",
