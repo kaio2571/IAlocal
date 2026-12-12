@@ -277,6 +277,13 @@ def main() -> int:
             )
             assert state["pull_requests"] == [{"model": MODEL}]
             assert MODEL in state["installed"]
+            # Seed a terminal media record so the unified action must refresh both ledgers.
+            page.route("http://127.0.0.1:47653/v1/models/media/downloads", lambda route: json_result(
+                route, {"jobs": [], "attention": [], "history": [{
+                    "job_id": "c" * 32, "category": "image", "model_id": "flux-1-dev",
+                    "model": "FLUX Dev", "status": "failed", "updated_at": "2026-12-10T12:00:00+00:00"
+                }]}
+            ))
 
             page.locator("#clearDownloadHistory").click()
             page.get_by_text("Histórico limpo", exact=False).wait_for(state="visible", timeout=5000)
