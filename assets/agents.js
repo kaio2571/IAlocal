@@ -303,6 +303,10 @@
       output_tokens: Number($("agentOutputTokens").value),
       temperature: Number($("agentTemperature").value)
     };
+    if (payload.output_tokens >= payload.context_tokens) {
+      setNotice("A reserva de saída precisa ser menor que a janela de contexto escolhida.", "error");
+      return;
+    }
     if (state.editingId) payload.agent_id = state.editingId;
     const button = $("agentProfileSubmit");
     button.disabled = true;
