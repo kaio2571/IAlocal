@@ -277,6 +277,18 @@ class AgentRuntimeManager:
             _write_json(self._profile_path(agent_id), document)
         return document
 
+    def _has_pending_runs(self, agent_id: str) -> bool:
+        for path in self.runs_dir.glob("*.json"):
+            if path.is_symlink() or not AGENT_ID_RE.fullmatch(path.stem):
+                continue
+            try:
+                run = _read_json(path, MAX_RUN_BYTES)
+            except (AgentRuntimeError, OSError):
+                continue
+            if run.get("agent_id") == agent_id and run.get("status") in {"queued", "running"}:
+                return True
+        return False
+
     def update_agent(self, payload: Any) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise AgentRuntimeError("agent_profile_required", 400)
@@ -286,7 +298,7 @@ class AgentRuntimeManager:
             raise AgentRuntimeError("agent_profile_patch_required", 400)
         with self._lock:
             previous = self._load_profile(agent_id)
-            if any(run.get("status") in {"queued", "running"} for run in self.list_runs(agent_id, limit=1000)):
+            if self._has_pending_runs(agent_id):
                 # Profile snapshots make queued work safe; disabling is still allowed,
                 # but changing identity/model while work waits is confusing.
                 if "model" in patch:
@@ -306,7 +318,7 @@ class AgentRuntimeManager:
         agent_id = self._validate_agent_id(agent_id)
         with self._lock:
             profile = self._load_profile(agent_id)
-            if any(run.get("status") in {"queued", "running"} for run in self.list_runs(agent_id, limit=1000)):
+            if self._has_pending_runs(agent_id):
                 raise AgentRuntimeError("agent_has_pending_tasks", 409)
             for path in (self._profile_path(agent_id), self._memory_path(agent_id)):
                 if path.is_symlink():
@@ -360,7 +372,8 @@ class AgentRuntimeManager:
     def _public_run(run: dict[str, Any], include_output: bool = True) -> dict[str, Any]:
         public = {key: value for key, value in run.items() if key != "profile_snapshot"}
         if not include_output:
-            public.pop("input", None)
+            task = str(public.pop("input", "") or "")
+            public["input_preview"] = task[:500]
             output = str(public.get("output") or "")
             public["output_preview"] = output[:1800]
             public.pop("output", None)
