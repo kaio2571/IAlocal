@@ -79,6 +79,32 @@ class AgentRuntimeTests(unittest.TestCase):
         finally:
             second.shutdown()
 
+    def test_requested_context_is_capped_by_local_model_capacity(self):
+        self.manager.shutdown()
+        self.manager = agent_runtime.AgentRuntimeManager(
+            self.temporary.name,
+            chat=lambda model, messages, **kwargs: {
+                "content": "Executado com orçamento adaptado.",
+                "metrics": {},
+                "observed_options": kwargs.get("options", {}),
+            },
+            model_catalog=lambda: ([{"name": "qwen3:4b"}], True),
+            context_window=lambda model: 2048,
+        )
+        profile = self.manager.create_agent({
+            "name": "Agente adaptativo",
+            "purpose": "Validação de recursos",
+            "instructions": "Use o orçamento de inferência fornecido.",
+            "model": "qwen3:4b",
+            "context_tokens": 16384,
+            "output_tokens": 4096,
+        })
+        queued = self.manager.submit_task(profile["id"], "Execute uma tarefa curta.")
+        completed = self.wait_for_run(queued["id"])
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["runtime_parameters"]["context_tokens"], 2048)
+        self.assertEqual(completed["runtime_parameters"]["output_tokens"], 1024)
+
     def test_task_executes_and_is_persisted(self):
         profile = self.create_profile()
         queued = self.manager.submit_task(profile["id"], "Explique a memória RAM.")
