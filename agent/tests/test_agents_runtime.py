@@ -47,6 +47,14 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(workspace.list_agents()["count"], 0)
             self.assertFalse(instance.exists())
 
+    def test_multibyte_instructions_fit_the_validated_profile_limit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            profile = self._profile(instructions="🧠" * 12000)
+            created = workspace.create_agent(profile)["agent"]
+            loaded = workspace.get_agent(created["id"])["agent"]
+            self.assertEqual(len(loaded["instructions"]), 12000)
+
     def test_registry_has_no_fixed_agent_count_ceiling(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
