@@ -179,7 +179,7 @@ class AgentWorkspaceTests(unittest.TestCase):
         )
         self.assertEqual([item["id"] for item in selected], ["3"])
         selected_without_match = agents_runtime.AgentWorkspace._select_memory_facts(
-            facts, "assunto sem relação com os fatos"
+            facts, "zebra astronomia distante"
         )
         self.assertLessEqual(len(selected_without_match), 3)
         selected_with_empty_query = agents_runtime.AgentWorkspace._select_memory_facts(
