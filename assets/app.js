@@ -5180,13 +5180,21 @@ function setupChat(){
       const imageLabel=selectedImage.label||selectedImage.name;
       const useVulkan=selectedImage.model_type==="stable-diffusion.cpp";
       const backendLabel=useVulkan?"stable-diffusion.cpp · Vulkan":"ComfyUI";
+      const imageEditMaskDataUrl=imageEditSource&&useVulkan&&pendingImageEditMaskDataUrl&&
+        pendingImageEditMaskReferenceKey===imageReferenceKey(imageEditSource)
+        ?pendingImageEditMaskDataUrl:"";
+      const maskPromptInstruction=imageEditMaskDataUrl
+        ?" The white mask is the only area that may be regenerated. Preserve all unmasked pixels and their composition."
+        :"";
       const imagePrompt=imageEditSource
-        ?"Use the supplied image as the fixed visual base. Preserve the same scene identity, spatial layout, exact placement of existing trees and objects, camera angle, framing, perspective, background, lighting, palette and recognizable details. Do not replace, rearrange, restage or redesign existing elements. Change only what is necessary for the requested edit and integrate it naturally. Keep the original scene recognizable at first glance. Requested edit: "+effectiveContent
+        ?"Use the supplied image as the fixed visual base. Preserve the same scene identity, spatial layout, exact placement of existing trees and objects, camera angle, framing, perspective, background, lighting, palette and recognizable details. Do not replace, rearrange, restage or redesign existing elements. Change only what is necessary for the requested edit and integrate it naturally. Keep the original scene recognizable at first glance."+maskPromptInstruction+" Requested edit: "+effectiveContent
         :effectiveContent;
       setThinking(true,(imageEditSource?"Editando imagem com ":"Enviando prompt ao executor visual · ")+imageLabel);
       setCognitiveStatus(imageEditSource?"Edição da imagem de referência":"Executor visual local",backendLabel+" · "+imageLabel,"active");
       setNotice(imageEditSource
-        ?"Enviando a imagem anterior e as alterações solicitadas ao "+backendLabel+"…"
+        ?(imageEditMaskDataUrl
+          ?"Enviando a imagem-base e a máscara de edição ao "+backendLabel+"…"
+          :"Enviando a imagem anterior e as alterações solicitadas ao "+backendLabel+"…")
         :"Enviando o pedido ao "+backendLabel+" usando "+imageLabel+"…");
       const generationPayload=useVulkan?{
         backend:"stable-diffusion.cpp",
@@ -5194,7 +5202,8 @@ function setupChat(){
         prompt:imagePrompt,
         ...(imageEditSource?{
           source_image:imageEditSource,
-          edit_strength:Number(imageEditStrengthSelect?.value||0.30)
+          edit_strength:Number(imageEditStrengthSelect?.value||0.30),
+          ...(imageEditMaskDataUrl?{mask_image:imageEditMaskDataUrl}:{})
         }:{width:512,height:512}),
         negative_prompt:"",
         steps:20,cfg:7,seed:-1
