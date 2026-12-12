@@ -4009,6 +4009,135 @@ function setupChat(){
     chatImagePendingLoads.set(key,pending);
     try{return await pending;}finally{chatImagePendingLoads.delete(key);}
   }
+  async function openChatImageMaskEditor(){
+    const reference=imageReferenceAvailable();
+    if(!reference||reference.backend!=="stable-diffusion.cpp"){
+      setNotice("A máscara localizada está disponível para referências do executor Vulkan.");
+      return;
+    }
+    const key=imageReferenceKey(reference);
+    try{
+      setNotice("Carregando a imagem-base para pintar a área de edição…");
+      const imageUrl=await loadChatImageUrl(reference);
+      const image=new Image();
+      image.decoding="async";
+      image.src=imageUrl;
+      if(typeof image.decode==="function")await image.decode();
+      else await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;});
+      if(imageReferenceKey(imageReferenceAvailable()||{})!==key)return;
+      if(imageMaskEditorReferenceKey!==key){
+        resetChatImageMask();
+        imageMaskEditorReferenceKey=key;
+        const width=image.naturalWidth,height=image.naturalHeight;
+        imageMaskSourceCanvas.width=width;
+        imageMaskSourceCanvas.height=height;
+        imageMaskSourceContext=imageMaskSourceCanvas.getContext("2d",{willReadFrequently:true});
+        imageMaskSourceContext.fillStyle="#000";
+        imageMaskSourceContext.fillRect(0,0,width,height);
+        if(imageMaskCanvas){
+          imageMaskCanvas.width=width;
+          imageMaskCanvas.height=height;
+          imageMaskOverlayContext=imageMaskCanvas.getContext("2d");
+          imageMaskOverlayContext.clearRect(0,0,width,height);
+        }
+        imageMaskHasPaint=false;
+      }
+      if(imageMaskSource)imageMaskSource.src=imageUrl;
+      if(imageMaskEditor)imageMaskEditor.hidden=false;
+      updateChatImageReferenceBar();
+      setNotice("Pinte em azul a área que deve ser regenerada. O restante da imagem será protegido.");
+    }catch(error){
+      setNotice(error.message||"Não foi possível abrir o editor de máscara.");
+    }
+  }
+  function closeChatImageMaskEditor(){
+    if(imageMaskEditor)imageMaskEditor.hidden=true;
+    updateChatImageReferenceBar();
+  }
+  function clearChatImageMask(){
+    if(!imageMaskSourceContext||!imageMaskCanvas)return;
+    imageMaskSourceContext.fillStyle="#000";
+    imageMaskSourceContext.fillRect(0,0,imageMaskSourceCanvas.width,imageMaskSourceCanvas.height);
+    if(imageMaskOverlayContext)imageMaskOverlayContext.clearRect(0,0,imageMaskCanvas.width,imageMaskCanvas.height);
+    imageMaskHasPaint=false;
+    pendingImageEditMaskDataUrl="";
+    pendingImageEditMaskReferenceKey="";
+    if(imageMaskStatus)imageMaskStatus.textContent="Máscara limpa. Pinte a área que deseja regenerar.";
+    updateChatImageReferenceBar();
+  }
+  function imageMaskPoint(event){
+    if(!imageMaskCanvas)return null;
+    const rect=imageMaskCanvas.getBoundingClientRect();
+    if(!rect.width||!rect.height)return null;
+    return {
+      x:(event.clientX-rect.left)*imageMaskCanvas.width/rect.width,
+      y:(event.clientY-rect.top)*imageMaskCanvas.height/rect.height
+    };
+  }
+  function drawImageMaskStroke(from,to){
+    if(!imageMaskSourceContext||!imageMaskOverlayContext||!imageMaskCanvas)return;
+    const brush=Math.max(8,Number(imageMaskBrushSize?.value||72));
+    const draw=(context,color)=>{
+      context.save();
+      context.lineCap="round";
+      context.lineJoin="round";
+      context.strokeStyle=color;
+      context.fillStyle=color;
+      context.lineWidth=brush;
+      if(from&&to&&Math.hypot(to.x-from.x,to.y-from.y)>0.1){
+        context.beginPath();
+        context.moveTo(from.x,from.y);
+        context.lineTo(to.x,to.y);
+        context.stroke();
+      }else{
+        context.beginPath();
+        context.arc(to.x,to.y,brush/2,0,Math.PI*2);
+        context.fill();
+      }
+      context.restore();
+    };
+    draw(imageMaskSourceContext,"#fff");
+    draw(imageMaskOverlayContext,"rgba(54,157,255,.42)");
+    imageMaskHasPaint=true;
+  }
+  function commitChatImageMask(){
+    if(!imageMaskHasPaint||!imageMaskSourceCanvas.width)return;
+    const reference=imageReferenceAvailable();
+    if(!reference||reference.backend!=="stable-diffusion.cpp")return;
+    const dataUrl=imageMaskSourceCanvas.toDataURL("image/png");
+    if(dataUrl.length>1900000){
+      if(imageMaskStatus)imageMaskStatus.textContent="A máscara ficou muito grande. Reduza a área pintada ou a espessura do pincel.";
+      return;
+    }
+    pendingImageEditMaskDataUrl=dataUrl;
+    pendingImageEditMaskReferenceKey=imageReferenceKey(reference);
+    if(imageMaskStatus)imageMaskStatus.textContent="Máscara pronta. Azul = regenerar; sem pintura = preservar.";
+    updateChatImageReferenceBar();
+  }
+  function startChatImageMaskStroke(event){
+    if(!imageMaskEditor||imageMaskEditor.hidden||!imageMaskCanvas||event.button!==0)return;
+    const point=imageMaskPoint(event);
+    if(!point)return;
+    event.preventDefault();
+    imageMaskPointerId=event.pointerId;
+    imageMaskLastPoint=point;
+    imageMaskCanvas.setPointerCapture?.(event.pointerId);
+    drawImageMaskStroke(point,point);
+  }
+  function moveChatImageMaskStroke(event){
+    if(imageMaskPointerId!==event.pointerId||!imageMaskLastPoint)return;
+    const point=imageMaskPoint(event);
+    if(!point)return;
+    event.preventDefault();
+    drawImageMaskStroke(imageMaskLastPoint,point);
+    imageMaskLastPoint=point;
+  }
+  function endChatImageMaskStroke(event){
+    if(imageMaskPointerId!==event.pointerId)return;
+    imageMaskPointerId=null;
+    imageMaskLastPoint=null;
+    commitChatImageMask();
+  }
   function renderGeneratedChatImage(target,image,modelHint=""){
     const figure=document.createElement("figure");
     figure.className="chat-generated-image";
