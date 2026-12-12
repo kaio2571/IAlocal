@@ -73,6 +73,7 @@ assert.equal(image.isGenerationRequest("crie uma imagem para meu site"), true,
 assert.equal(image.isImageEditRequest("mude de assunto", previousComfyUiImage), false);
 assert.equal(image.isImageEditRequest("deixe essa floresta pegando fogo", previousComfyUiImage), true);
 assert.equal(image.isImageEditRequest("recrie a mesma floresta com um incêndio ao fundo", previousComfyUiImage), true);
+assert.equal(image.isImageEditRequest("set the same forest on fire", previousComfyUiImage), true);
 assert.equal(image.isImageEditRequest("adicione chamas às árvores", previousComfyUiImage), true);
 assert.equal(image.isImageEditRequest("regerar", previousComfyUiImage), true);
 assert.equal(image.isImageEditRequest("crie uma nova imagem do zero de uma floresta", previousComfyUiImage), false);
