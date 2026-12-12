@@ -52,8 +52,10 @@ def _validate_image_generation_patch(value: Any) -> dict[str, Any]:
         if key in IMAGE_GENERATION_STRING_FIELDS:
             if not isinstance(item, str) or len(item) > IMAGE_GENERATION_STRING_FIELDS[key] or any(ord(char) < 32 and ord(char) not in {9, 10} for char in item):
                 raise ValueError("invalid_" + key)
-            if key in {"chat_model", "studio_model"} and item != "auto" and not MODEL_SELECTION_RE.fullmatch(item):
-                raise ValueError("invalid_" + key)
+            if key in {"chat_model", "studio_model"} and item != "auto":
+                path_parts = re.split(r"[|/]", item)
+                if not MODEL_SELECTION_RE.fullmatch(item) or any(part in {"", ".", ".."} for part in path_parts):
+                    raise ValueError("invalid_" + key)
             normalized[key] = item
         elif key == "chat_edit_strength":
             if item not in {"0.30", "0.42", "0.60"}:
