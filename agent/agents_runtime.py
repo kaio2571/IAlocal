@@ -180,10 +180,10 @@ class AgentWorkspace:
                 raise ValueError("invalid_agent_temperature")
             merged["temperature"] = round(float(temperature), 2)
             context_tokens = merged.get("context_tokens")
-            if type(context_tokens) is not int or not 2048 <= context_tokens <= 32768:
+            if type(context_tokens) is not int or not 2048 <= context_tokens <= 16384:
                 raise ValueError("invalid_agent_context_tokens")
             output_tokens = merged.get("output_tokens")
-            if type(output_tokens) is not int or not 128 <= output_tokens <= 4096:
+            if type(output_tokens) is not int or not 512 <= output_tokens <= 4096:
                 raise ValueError("invalid_agent_output_tokens")
             if type(merged.get("memory_enabled")) is not bool:
                 raise ValueError("invalid_agent_memory_enabled")
@@ -599,7 +599,7 @@ class AgentWorkspace:
                 tools_used.append({"tool": tool_name, "result": tool_result})
                 messages.append({"role": "assistant", "content": raw})
                 messages.append({
-                    "role": "system",
+                    "role": "user",
                     "content": "RESULTADO DA FERRAMENTA " + tool_name + ": " + json.dumps(
                         tool_result, ensure_ascii=False, separators=(",", ":")
                     ),
