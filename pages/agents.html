@@ -100,6 +100,79 @@
     <div><span data-lucide="shield-check" aria-hidden="true"></span><strong>Escopo seguro</strong><small>Sem execução de comandos</small></div>
   </section>
 
+  <section class="panel agents-panel agents-architecture" aria-labelledby="agentsArchitectureTitle">
+    <div class="agents-section-heading">
+      <div class="agents-section-title">
+        <span class="agents-section-icon" data-lucide="users" aria-hidden="true"></span>
+        <div>
+          <h2 id="agentsArchitectureTitle">Arquitetura dos agentes</h2>
+          <p>Os blocos que definem o comportamento e o isolamento de cada instância.</p>
+        </div>
+      </div>
+      <span class="agents-section-meta">ESTRUTURA OPERACIONAL</span>
+    </div>
+    <p class="agents-section-description">Um agente combina perfil, instância de execução, ferramentas autorizadas e memória. Esta primeira versão já entrega perfil, execução conversacional e memória persistente; ferramentas externas serão habilitadas separadamente.</p>
+    <div class="agents-architecture-grid">
+      <article class="agents-building-block">
+        <div class="agents-building-top"><span class="agents-step-number">01</span><span class="agents-building-icon" data-lucide="user-round" aria-hidden="true"></span></div>
+        <div class="agents-building-copy"><h3>Perfis</h3><p>Nome, instruções, modelo-base e parâmetros de execução.</p></div>
+      </article>
+      <article class="agents-building-block">
+        <div class="agents-building-top"><span class="agents-step-number">02</span><span class="agents-building-icon" data-lucide="users" aria-hidden="true"></span></div>
+        <div class="agents-building-copy"><h3>Instâncias</h3><p>Agentes configurados com identidade e execução independentes.</p></div>
+      </article>
+      <article class="agents-building-block">
+        <div class="agents-building-top"><span class="agents-step-number">03</span><span class="agents-building-icon" data-lucide="wrench" aria-hidden="true"></span></div>
+        <div class="agents-building-copy"><h3>Ferramentas</h3><p>Capacidades concedidas explicitamente a cada perfil, por política.</p></div>
+      </article>
+      <article class="agents-building-block">
+        <div class="agents-building-top"><span class="agents-step-number">04</span><span class="agents-building-icon" data-lucide="hard-drive" aria-hidden="true"></span></div>
+        <div class="agents-building-copy"><h3>Memória</h3><p>Histórico separado por agente, com persistência e limite definidos.</p></div>
+      </article>
+    </div>
+  </section>
+
+  <section class="panel agents-panel agents-specializations" aria-labelledby="agentsSpecializationsTitle">
+    <div class="agents-section-heading">
+      <div class="agents-section-title">
+        <span class="agents-section-icon" data-lucide="settings" aria-hidden="true"></span>
+        <div><h2 id="agentsSpecializationsTitle">Especializações futuras</h2><p>Funções que podem ser adicionadas sem alterar a base do agente.</p></div>
+      </div>
+      <span class="agents-section-meta">04 FUNÇÕES PLANEJADAS</span>
+    </div>
+    <div class="agents-specialization-grid">
+      <article class="agents-specialization-card"><div class="agents-specialization-top"><span class="agents-specialization-icon" data-lucide="search" aria-hidden="true"></span><span class="agents-planned-tag">Previsto</span></div><div class="agents-specialization-copy"><h3>Classificador</h3><p>Identificação de intenção e classificação de solicitações.</p></div><div class="agents-specialization-foot"><span>Baixo custo de inferência</span></div></article>
+      <article class="agents-specialization-card"><div class="agents-specialization-top"><span class="agents-specialization-icon" data-lucide="refresh-cw" aria-hidden="true"></span><span class="agents-planned-tag">Previsto</span></div><div class="agents-specialization-copy"><h3>Roteador</h3><p>Seleção de modelo, ferramenta ou fluxo adequado para cada tarefa.</p></div><div class="agents-specialization-foot"><span>Decisões curtas</span></div></article>
+      <article class="agents-specialization-card"><div class="agents-specialization-top"><span class="agents-specialization-icon" data-lucide="file-code" aria-hidden="true"></span><span class="agents-planned-tag">Previsto</span></div><div class="agents-specialization-copy"><h3>Extrator</h3><p>Extração e normalização de dados em estruturas definidas.</p></div><div class="agents-specialization-foot"><span>Saída estruturada</span></div></article>
+      <article class="agents-specialization-card"><div class="agents-specialization-top"><span class="agents-specialization-icon" data-lucide="activity" aria-hidden="true"></span><span class="agents-planned-tag">Previsto</span></div><div class="agents-specialization-copy"><h3>Monitor</h3><p>Observação de eventos e identificação de condições relevantes.</p></div><div class="agents-specialization-foot"><span>Execução sob demanda</span></div></article>
+    </div>
+  </section>
+
+  <section class="panel agents-panel agents-registry" aria-labelledby="agentsRegistryTitle">
+    <div class="agents-section-heading">
+      <div class="agents-section-title">
+        <span class="agents-section-icon" data-lucide="folder" aria-hidden="true"></span>
+        <div><h2 id="agentsRegistryTitle">Registro local</h2><p>Local persistente para perfis e estado das instâncias.</p></div>
+      </div>
+      <span class="agents-section-meta">WORKSPACE LOCAL</span>
+    </div>
+    <div class="agents-registry-layout">
+      <div class="agents-registry-location">
+        <span class="agents-registry-label">CAMINHO DO REGISTRO</span>
+        <div class="agents-registry-path"><span data-lucide="folder" aria-hidden="true"></span><code id="agentsRegistryPath">Agents/Registry/</code></div>
+        <p>Perfis e estado de conversação são armazenados no diretório de dados do IAlocal.</p>
+      </div>
+      <div class="agents-registry-status">
+        <span class="agents-registry-status-icon" data-lucide="activity" aria-hidden="true"></span>
+        <div><strong>Base funcional</strong><p>Criação, execução conversacional e memória persistente já estão disponíveis. Edição avançada, ferramentas externas e sincronização serão adicionadas em etapas próprias.</p></div>
+      </div>
+    </div>
+    <div class="agents-registry-actions setup-actions">
+      <a href="models.html"><span data-lucide="brain" aria-hidden="true"></span> Ver modelos instalados</a>
+      <a href="store.html"><span data-lucide="shopping-bag" aria-hidden="true"></span> Explorar modelos</a>
+    </div>
+  </section>
+
   <footer><span>Agentes locais do IAlocal.</span><span>Ferramentas e autonomia ampliada serão adicionadas em etapas validadas.</span></footer>
 </main>
 <script src="../assets/app.js?v=chat-image-reference-edit-0.1.0&rev=agents-workspace-0.3.0&llamaRuntime=adaptive-0.7.0" defer></script><script src="../assets/agents.js?v=simple-agent-0.1.0" defer></script></body></html>
