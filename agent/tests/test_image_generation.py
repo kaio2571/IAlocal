@@ -121,8 +121,33 @@ class ImageGenerationTests(unittest.TestCase):
         self.assertEqual(workflow["5"]["inputs"]["pixels"], ["4", 0])
         self.assertEqual(workflow["6"]["class_type"], "KSampler")
         self.assertEqual(workflow["6"]["inputs"]["latent_image"], ["5", 0])
-        self.assertEqual(workflow["6"]["inputs"]["denoise"], 0.55)
+        self.assertEqual(workflow["6"]["inputs"]["denoise"], 0.30)
         self.assertEqual(workflow["8"]["class_type"], "SaveImage")
+
+
+    def test_generate_uses_requested_image_edit_strength(self):
+        manager = image_generation.ImageGenerationManager()
+        source_png = b"\x89PNG\r\n\x1a\n" + b"reference"
+        payload = {
+            "prompt": "Keep the forest layout and add controlled flames.",
+            "checkpoint": "sd15.safetensors",
+            "edit_strength": 0.42,
+            "source_image": {
+                "filename": "IAlocal_00001_.png", "subfolder": "", "type": "output", "backend": "ComfyUI",
+            },
+        }
+        with mock.patch.object(manager, "models", return_value={"checkpoints": ["sd15.safetensors"]}), \
+             mock.patch.object(manager, "view_image", return_value=(source_png, "image/png")), \
+             mock.patch.object(manager, "_upload_input_image", return_value="ialocal-edit-reference.png"), \
+             mock.patch.object(manager, "_json", return_value={"prompt_id": "9" * 32}) as request:
+            manager.generate(payload)
+        self.assertEqual(request.call_args.args[1]["prompt"]["6"]["inputs"]["denoise"], 0.42)
+
+    def test_generate_rejects_out_of_range_image_edit_strength(self):
+        manager = image_generation.ImageGenerationManager()
+        for value in (True, "0.4", 0.0, 0.149, 0.751, 1.0):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "invalid_image_edit_strength"):
+                manager.generate({"prompt": "edit", "checkpoint": "sd15.safetensors", "edit_strength": value})
 
     def test_generate_accepts_validated_image_bytes_from_stable_diffusion_cpp(self):
         manager = image_generation.ImageGenerationManager()
