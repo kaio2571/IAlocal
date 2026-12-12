@@ -296,7 +296,7 @@ def main() -> int:
               return {reference:conversation?.imageEditReference,strength:localStorage.getItem("ialocal.chat.image_edit_strength.v1")};
             }""")
             assert persisted_reference["reference"]["filename"]=="sdcpp_job_19ab_00000001_0.png", persisted_reference
-            assert persisted_reference["reference"]["backend"]=="ComfyUI", persisted_reference
+            assert persisted_reference["reference"]["backend"]=="stable-diffusion.cpp", persisted_reference
             assert persisted_reference["strength"]=="0.42", persisted_reference
             assert len(image_view_requests)==1, f"Reference image should be loaded only once: {image_view_requests}"
 
