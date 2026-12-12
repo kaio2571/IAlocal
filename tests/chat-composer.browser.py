@@ -225,7 +225,7 @@ def main() -> int:
             )
             def serve_generated_image(route: Any) -> None:
                 image_view_requests.append(route.request.url)
-                route.fulfill(status=200,content_type="image/png",body=one_pixel_png)
+                route.fulfill(status=200,content_type="image/png",headers={"Access-Control-Allow-Origin":"*"},body=one_pixel_png)
             page.route("http://127.0.0.1:47653/v1/images/view?*",serve_generated_image)
 
             avatar_stream_requests: list[dict[str, Any]] = []
