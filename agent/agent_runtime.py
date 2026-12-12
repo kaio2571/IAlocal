@@ -144,6 +144,7 @@ class AgentRuntimeManager:
         ai_root: str | Path,
         chat: Callable[..., dict[str, Any]],
         model_catalog: Callable[[], tuple[list[dict[str, Any]], bool]],
+        context_window: Callable[[str], int] | None = None,
     ) -> None:
         self.ai_root = Path(ai_root).expanduser().resolve()
         self.agents_root = self.ai_root / "Agents"
@@ -153,6 +154,7 @@ class AgentRuntimeManager:
         self.runs_dir = self.runtime_dir / "runs"
         self.chat = chat
         self.model_catalog = model_catalog
+        self.context_window = context_window
         self._lock = threading.RLock()
         self._queue: queue.Queue[str | None] = queue.Queue()
         self._closed = threading.Event()
@@ -470,7 +472,32 @@ class AgentRuntimeManager:
         except (OSError, UnicodeError):
             raise AgentRuntimeError("agent_memory_read_failed", 503) from None
 
-    def _build_messages(self, profile: dict[str, Any], task: str, agent_id: str) -> list[dict[str, str]]:
+    def _effective_generation_budgets(self, profile: dict[str, Any]) -> tuple[int, int]:
+        requested_context = int(profile["context_tokens"])
+        requested_output = int(profile["output_tokens"])
+        selected_context = requested_context
+        if self.context_window is not None:
+            try:
+                model_context = self.context_window(str(profile["model"]))
+            except Exception:
+                model_context = 4096
+            if type(model_context) is not int or model_context < chat_context_budget.MIN_CONTEXT_TOKENS:
+                model_context = 4096
+            selected_context = min(
+                requested_context,
+                model_context,
+                chat_context_budget.MAX_CONTEXT_TOKENS,
+            )
+        selected_output = min(
+            requested_output,
+            chat_context_budget.MAX_OUTPUT_TOKENS,
+            selected_context // 2,
+        )
+        return selected_context, selected_output
+
+    def _build_messages(
+        self, profile: dict[str, Any], task: str, agent_id: str,
+    ) -> tuple[list[dict[str, str]], int, int]:
         system_prompt = (
             "Você é o agente local identificado pelo perfil abaixo.\n"
             "Função: " + str(profile.get("purpose") or "") + "\n"
@@ -481,8 +508,7 @@ class AgentRuntimeManager:
             "Quando a tarefa exigir uma capacidade que não foi conectada, explique isso claramente."
         )
         memory = self._read_memory(agent_id)
-        context_tokens = int(profile["context_tokens"])
-        output_tokens = int(profile["output_tokens"])
+        context_tokens, output_tokens = self._effective_generation_budgets(profile)
         user_message = {"role": "user", "content": task}
         while True:
             messages = [
@@ -498,7 +524,7 @@ class AgentRuntimeManager:
                     context_tokens=context_tokens,
                     output_tokens=output_tokens,
                 )
-                return messages
+                return messages, context_tokens, output_tokens
             except chat_context_budget.ChatContextBudgetError:
                 if not memory:
                     raise AgentRuntimeError("agent_task_exceeds_context_budget", 413) from None
@@ -584,13 +610,18 @@ class AgentRuntimeManager:
 
             agent_id = str(run.get("agent_id") or "")
             task = str(run.get("input") or "")
-            messages = self._build_messages(profile, task, agent_id)
+            messages, effective_context, effective_output = self._build_messages(profile, task, agent_id)
+            run["runtime_parameters"] = {
+                "context_tokens": effective_context,
+                "output_tokens": effective_output,
+            }
+            _write_json(self._run_path(run_id), run)
             result = self.chat(
                 str(profile["model"]),
                 messages,
                 options={
-                    "num_ctx": int(profile["context_tokens"]),
-                    "num_predict": int(profile["output_tokens"]),
+                    "num_ctx": effective_context,
+                    "num_predict": effective_output,
                     "temperature": float(profile["temperature"]),
                 },
                 timeout=900.0,
