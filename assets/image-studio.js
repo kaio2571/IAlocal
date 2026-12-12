@@ -135,10 +135,14 @@
     try {
       const data=await request("/v1/settings/preferences");
       const server=normalizeImagePreferences(data.settings?.image_generation);
-      if(Object.keys(pendingPatch).length){
-        const saved=await request("/v1/settings/preferences",{method:"POST",body:JSON.stringify({image_generation:pendingPatch})});
+      // The browser mirror is a recovery source only when the durable Agent
+      // file is absent or has been recovered from corruption.
+      const recoveryPatch=(!data.exists||data.recovered)?readImagePreferencesMirror():{};
+      const restorePatch={...recoveryPatch,...pendingPatch};
+      if(Object.keys(restorePatch).length){
+        const saved=await request("/v1/settings/preferences",{method:"POST",body:JSON.stringify({image_generation:restorePatch})});
         imagePreferences=normalizeImagePreferences(saved.settings?.image_generation);
-        clearPendingImagePreferences(pendingPatch);
+        clearPendingImagePreferences(restorePatch);
       }else{
         imagePreferences=server;
       }
