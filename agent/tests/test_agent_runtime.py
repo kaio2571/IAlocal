@@ -276,6 +276,31 @@ class AgentRuntimeTests(unittest.TestCase):
             agent_runtime.MAX_MEMORY_MESSAGE_CHARS,
         )
 
+    def test_memory_is_trimmed_to_the_shared_context_budget(self):
+        profile = self.create_profile()
+        profile = self.manager.update_agent({
+            "agent_id": profile["id"],
+            "context_tokens": 2048,
+            "output_tokens": 512,
+        })
+        for index in range(4):
+            self.manager._append_memory(
+                profile["id"], agent_runtime.uuid.uuid4().hex,
+                "historical user context " + ("u" * 7_500) + str(index),
+                "historical assistant context " + ("a" * 7_500) + str(index),
+            )
+        messages = self.manager._build_messages(
+            profile,
+            "Responda somente com um resumo curto.",
+            profile["id"],
+        )
+        self.assertEqual([item["role"] for item in messages], ["system", "user"])
+        plan = agent_runtime.chat_context_budget.plan_chat_context(
+            messages, context_tokens=2048, output_tokens=512,
+        )
+        self.assertEqual(plan["status"], "accepted")
+        self.assertLessEqual(plan["estimated_total_with_reserve"], 2048)
+
     def test_profile_storage_rejects_a_symlinked_registry_parent(self):
         profile = self.create_profile()
         registry = self.manager.registry_dir
