@@ -427,8 +427,13 @@ def main() -> int:
 
             preset_install_failure["code"] = "agent_storage_permissions_unsupported"
             page.locator("#agentInstallPresetsButton").click()
-            assert "sistema de arquivos" in page.locator("#agentsNoticeText").inner_text().lower()
-            assert "OSError" not in page.locator("#agentsNoticeText").inner_text()
+            page.wait_for_function(
+                """() => (document.querySelector("#agentsNoticeText")?.textContent || "")
+                    .toLowerCase().includes("sistema de arquivos")""",
+                timeout=10000,
+            )
+            storage_notice = page.locator("#agentsNoticeText").inner_text()
+            assert "OSError" not in storage_notice
             preset_install_failure["code"] = ""
 
             page.set_viewport_size({"width": 1440, "height": 900})
