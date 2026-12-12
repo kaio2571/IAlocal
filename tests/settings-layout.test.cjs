@@ -7,6 +7,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "pages", "setup.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const settingsCss = fs.readFileSync(path.join(root, "assets", "settings.css"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 
@@ -79,12 +80,29 @@ assert.match(css, /\.settings-card-grid\{display:grid;grid-template-columns:repe
 assert.match(css, /\.settings-card-grid>\.panel\.settings-card\{margin:0;align-self:stretch\}/,
   "settings cards must ignore the generic adjacent-panel margin and stretch to the same row height");
 assert.match(css, /\.settings-card\{[^}]*border-radius:9px/);
-assert.match(css, /body:has\(\.settings-card:hover\) \.settings-card-grid \.settings-card:not\(:hover\)/,
-  "every non-hovered settings card across all sections must blur while any settings card is hovered");
-assert.match(css, /filter:blur\(1\.5px\)/,
-  "the inactive settings cards must receive the intended blur");
-assert.match(css, /@media\(hover:hover\) and \(pointer:fine\)/,
-  "the focus-and-blur effect must be limited to pointer devices with hover support");
+assert.match(settingsCss, /filter:none!important/,
+  "settings cards must remain readable when another card is hovered");
+assert.match(settingsCss, /\.settings-card-grid \.settings-card:hover/,
+  "hover may lift the active card without obscuring unrelated settings");
+assert.match(settingsCss, /@media\(hover:hover\) and \(pointer:fine\)/,
+  "card lift effects must be limited to devices with hover support");
+assert.match(html, /assets\/settings\.css\?v=settings-visual-hierarchy-0\.2\.0/);
+assert.match(html, /settings-jump-index">01[\s\S]*?settings-jump-index">05/,
+  "the five settings destinations must have sequential section numbers");
+assert.equal((html.match(/class="avatar-control-group(?: |")/g)||[]).length, 4,
+  "avatar settings must group interaction, voice, tuning and preview controls");
+assert.match(html, /id="avatarInteractionTitle"/);
+assert.match(html, /id="avatarVoiceTitle"/);
+assert.match(html, /id="avatarTuningTitle"/);
+assert.match(html, /id="avatarExpressionTitle"/);
+assert.match(settingsCss, /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/,
+  "desktop settings navigation must have five destinations");
+assert.match(settingsCss, /avatar-setting-check small\{[\s\S]*?white-space:normal/,
+  "avatar descriptions must wrap instead of being clipped");
+assert.match(settingsCss, /@media\(max-width:560px\)[\s\S]*?settings-jump-nav\{[\s\S]*?grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
+  "settings navigation must adapt to a two-column mobile index");
+assert.match(settingsCss, /@media\(max-width:1050px\)[\s\S]*?avatar-settings-layout\{[\s\S]*?grid-template-columns:minmax\(0,1fr\)/,
+  "avatar preview and controls must stack before tablet columns become cramped");
 assert.match(css, /@media\(max-width:900px\)\{[\s\S]*?\.settings-card-grid\{grid-template-columns:minmax\(0,1fr\)\}/);
 
 const sharedPages = [
