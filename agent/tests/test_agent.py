@@ -1172,7 +1172,7 @@ class HttpSecurityTests(unittest.TestCase):
                 "backend": "stable-diffusion.cpp",
             },
         }
-        source_bytes = b"\\x89PNG\\r\\n\\x1a\\n" + b"reference"
+        source_bytes = b"\x89PNG\r\n\x1a\n" + b"reference"
         with mock.patch.object(agent.stable_diffusion_cpp_runtime, "StableDiffusionCppRuntimeManager") as manager_class:
             manager_class.return_value.generate.return_value = expected
             manager_class.return_value.view_image.return_value = (source_bytes, "image/png")
