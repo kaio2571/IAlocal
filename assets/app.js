@@ -245,6 +245,7 @@ const CHAT_FONT_SIZE_KEY = "ialocal.chat.font-size";
 const SIDEBAR_PIN_KEY = "ialocal.sidebar.pinned-open.v1";
 const LOCAL_SETTINGS_URL = "http://127.0.0.1:47653/v1/settings/preferences";
 const LOCAL_SETTINGS_PENDING_KEY = "ialocal.settings.pending.v1";
+const LEGACY_IMAGE_STUDIO_PENDING_KEY = "ialocal.image-studio.settings.pending.v1";
 const DEFAULT_CHAT_FONT_SIZE = 13;
 const DEFAULT_IMAGE_GENERATION_SETTINGS = Object.freeze({
   chat_model:"auto",chat_edit_strength:"0.30",
@@ -277,8 +278,8 @@ function normalizeImageGenerationPatch(value){
 function readImageGenerationMirror(){
   try{
     const parsed=JSON.parse(localStorage.getItem(IMAGE_GENERATION_MIRROR_KEY)||"null");
-    return normalizeImageGenerationSettings(parsed);
-  }catch{return {...DEFAULT_IMAGE_GENERATION_SETTINGS};}
+    return normalizeImageGenerationPatch(parsed);
+  }catch{return {};}
 }
 function writeImageGenerationMirror(value){
   try{localStorage.setItem(IMAGE_GENERATION_MIRROR_KEY,JSON.stringify(normalizeImageGenerationSettings(value)));}catch{}
@@ -293,7 +294,14 @@ let localSettingsAvailable = false;
 let localSettingsWriteQueue = Promise.resolve();
 
 function readLegacyLocalSettings(){
-  const settings={...DEFAULT_LOCAL_SETTINGS};
+  // Return only values explicitly saved by older clients. Including the full
+  // image-generation defaults here would overwrite real Studio preferences.
+  const settings={
+    chat_font_size:DEFAULT_CHAT_FONT_SIZE,
+    chat_think_enabled:false,
+    chat_auto_speak:false,
+    sidebar_pinned_open:false
+  };
   try{
     const font=Number(localStorage.getItem(CHAT_FONT_SIZE_KEY));
     if(Number.isInteger(font)&&font>=12&&font<=20)settings.chat_font_size=font;
@@ -314,22 +322,34 @@ function readLegacyLocalSettings(){
   return settings;
 }
 function readPendingLocalSettings(){
+  let parsed={};
+  try{parsed=JSON.parse(localStorage.getItem(LOCAL_SETTINGS_PENDING_KEY)||"{}")||{};}catch{}
+  if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))parsed={};
+  const pending={};
+  if(Number.isInteger(parsed.chat_font_size)&&parsed.chat_font_size>=12&&parsed.chat_font_size<=20)pending.chat_font_size=parsed.chat_font_size;
+  if(typeof parsed.chat_think_enabled==="boolean")pending.chat_think_enabled=parsed.chat_think_enabled;
+  if(typeof parsed.chat_auto_speak==="boolean")pending.chat_auto_speak=parsed.chat_auto_speak;
+  if(typeof parsed.sidebar_pinned_open==="boolean")pending.sidebar_pinned_open=parsed.sidebar_pinned_open;
+  if(parsed.image_generation&&typeof parsed.image_generation==="object"&&!Array.isArray(parsed.image_generation)){
+    const imagePatch=normalizeImageGenerationPatch(parsed.image_generation);
+    if(Object.keys(imagePatch).length)pending.image_generation=imagePatch;
+  }
+  // Migrate the Studio-only queue written by earlier releases into the shared
+  // queue. Values already in the shared queue win because they are newer.
   try{
-    const parsed=JSON.parse(localStorage.getItem(LOCAL_SETTINGS_PENDING_KEY)||"{}");
-    if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))return {};
-    const pending={};
-    if(Number.isInteger(parsed.chat_font_size)&&parsed.chat_font_size>=12&&parsed.chat_font_size<=20)pending.chat_font_size=parsed.chat_font_size;
-    if(typeof parsed.chat_think_enabled==="boolean")pending.chat_think_enabled=parsed.chat_think_enabled;
-    if(typeof parsed.chat_auto_speak==="boolean")pending.chat_auto_speak=parsed.chat_auto_speak;
-    if(typeof parsed.sidebar_pinned_open==="boolean")pending.sidebar_pinned_open=parsed.sidebar_pinned_open;
-    if(parsed.image_generation&&typeof parsed.image_generation==="object"&&!Array.isArray(parsed.image_generation))pending.image_generation=normalizeImageGenerationPatch(parsed.image_generation);
-    return pending;
-  }catch{return {};}
+    const legacyImage=JSON.parse(localStorage.getItem(LEGACY_IMAGE_STUDIO_PENDING_KEY)||"{}");
+    const legacyPatch=normalizeImageGenerationPatch(legacyImage);
+    if(Object.keys(legacyPatch).length){
+      pending.image_generation={...legacyPatch,...(pending.image_generation||{})};
+    }
+  }catch{}
+  return pending;
 }
 function writePendingLocalSettings(settings){
   try{
     if(settings&&Object.keys(settings).length)localStorage.setItem(LOCAL_SETTINGS_PENDING_KEY,JSON.stringify(settings));
     else localStorage.removeItem(LOCAL_SETTINGS_PENDING_KEY);
+    localStorage.removeItem(LEGACY_IMAGE_STUDIO_PENDING_KEY);
   }catch{}
 }
 function syncLegacyLocalSettings(settings){
@@ -410,13 +430,31 @@ async function loadLocalSettings(){
     serverSettings=data.settings;
     let migrated=false;
     if(!data.exists||data.recovered){
-      data=await requestLocalSettings("POST",{...legacy,...pending});migrated=true;
-    }else if(Object.keys(pending).length){
-      data=await requestLocalSettings("POST",pending);
-    }else if(legacy.image_generation&&Object.keys(legacy.image_generation).length){
+      // Recover from the durable Agent file when possible, then the browser
+      // mirror, legacy keys, and finally the latest offline pending changes.
+      const recoveryImagePatch={
+        ...readImageGenerationMirror(),
+        ...(legacy.image_generation||{}),
+        ...(pending.image_generation||{})
+      };
+      const initialPatch={...legacy,...pending};
+      if(Object.keys(recoveryImagePatch).length)initialPatch.image_generation=recoveryImagePatch;
+      data=await requestLocalSettings("POST",initialPatch);
+      migrated=true;
+    }else{
       const savedImage=normalizeImageGenerationSettings(data.settings.image_generation);
-      if(savedImage.chat_model==="auto"&&savedImage.chat_edit_strength==="0.30"){
-        data=await requestLocalSettings("POST",{image_generation:legacy.image_generation});migrated=true;
+      const legacyImagePatch={};
+      for(const [key,value] of Object.entries(legacy.image_generation||{})){
+        // Migrate an old browser-only preference only when the Agent has no
+        // non-default value for that exact field.
+        if(savedImage[key]===DEFAULT_IMAGE_GENERATION_SETTINGS[key])legacyImagePatch[key]=value;
+      }
+      const patchToSave={...pending};
+      const imagePatch={...legacyImagePatch,...(pending.image_generation||{})};
+      if(Object.keys(imagePatch).length)patchToSave.image_generation=imagePatch;
+      if(Object.keys(patchToSave).length){
+        data=await requestLocalSettings("POST",patchToSave);
+        migrated=Object.keys(legacyImagePatch).length>0;
       }
     }
     localSettings={...DEFAULT_LOCAL_SETTINGS,...data.settings,image_generation:normalizeImageGenerationSettings(data.settings.image_generation)};
@@ -431,7 +469,15 @@ async function loadLocalSettings(){
       true
     );
   }catch(error){
-    localSettings={...DEFAULT_LOCAL_SETTINGS,...(serverSettings||legacy),...pending,image_generation:normalizeImageGenerationSettings({...readImageGenerationMirror(),...pending.image_generation,...legacy.image_generation})};
+    localSettings={
+      ...DEFAULT_LOCAL_SETTINGS,...(serverSettings||legacy),...pending,
+      image_generation:normalizeImageGenerationSettings({
+        ...(serverSettings?.image_generation||{}),
+        ...(legacy.image_generation||{}),
+        ...readImageGenerationMirror(),
+        ...(pending.image_generation||{})
+      })
+    };
     localSettingsLoaded=true;
     localSettingsAvailable=false;
     syncLegacyLocalSettings(localSettings);
