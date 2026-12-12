@@ -47,7 +47,7 @@ As unidades são separadas:
 | Build | um job CMake; prioridade reduzida com `Nice=10` | MemoryHigh 6 GiB; MemoryMax 8 GiB |
 | Inferência | executada sob demanda | MemoryHigh 6 GiB; MemoryMax 8 GiB |
 
-O servidor usa \`te=cpu\`, VAE e diffusion em Vulkan, \`--offload-to-cpu\`, \`--params-backend cpu\` e um teto inicial de 6 GiB de VRAM. O TTL de residência dos pesos é de 60 segundos. Esses limites são conservadores para deixar espaço ao sistema, à interface e a outros serviços locais; não são uma promessa de desempenho ou compatibilidade para todo modelo.
+O servidor usa `te=cpu`, `vae=cpu` e diffusion em Vulkan, `--offload-to-cpu`, `--params-backend cpu` e um teto inicial de 6 GiB de VRAM. O VAE permanece na CPU por padrão para evitar que sua etapa de preparação exija uma grande alocação contígua na VRAM; a difusão continua acelerada pela GPU. Em equipamentos com VRAM folgada, a execução do VAE pode ser explicitamente movida para Vulkan definindo `IALOCAL_SD_CPP_VAE_BACKEND=vulkan` no ambiente do Agent antes de regenerar/reiniciar a unidade. O TTL de residência dos pesos é de 60 segundos. Esses limites são conservadores para deixar espaço ao sistema, à interface e a outros serviços locais; não são uma promessa de desempenho ou compatibilidade para todo modelo.
 
 A compilação não é habilitada no login. Depois que o usuário inicia o build, o estado e o log ficam no workspace:
 
