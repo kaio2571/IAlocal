@@ -4315,11 +4315,16 @@ class AgentHandler(BaseHTTPRequestHandler):
                 media_result = media_model_manager.MediaDownloadManager(
                     ai_root, Path(__file__).resolve().parent
                 ).clear_history()
+                partial_failures = int(ollama_result.get("skipped") or 0) + int(media_result.get("skipped") or 0)
                 self._json(200, {
+                    "ok": partial_failures == 0,
                     "ollama": ollama_result,
                     "media": media_result,
                     "deleted": ollama_result["deleted"] + media_result["deleted"],
+                    "removed_logs": media_result["removed_logs"],
                     "preserved_active": ollama_result["preserved_active"] + media_result["preserved_active"],
+                    "preserved_attention": media_result["preserved_attention"],
+                    "skipped": partial_failures,
                 })
             except Exception as exc:
                 self._json(500, {
