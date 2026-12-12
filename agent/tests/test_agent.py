@@ -1165,6 +1165,7 @@ class HttpSecurityTests(unittest.TestCase):
             "prompt": "Preserve the original image and add two people.",
             "model": {"recipe": "sd1-checkpoint", "models": {"model": "checkpoints/sd15.safetensors"}},
             "edit_strength": 0.42,
+            "mask_image": "data:image/png;base64," + ("A" * 12000),
             "source_image": {
                 "filename": "sdcpp_job_19ab_00000001_0.png",
                 "subfolder": "sdcpp",
