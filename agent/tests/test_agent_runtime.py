@@ -120,6 +120,16 @@ class AgentRuntimeTests(unittest.TestCase):
         with self.assertRaises(agent_runtime.AgentRuntimeError) as error:
             self.manager.update_agent({"agent_id": profile["id"], "context_tokens": 10})
         self.assertEqual(error.exception.code, "invalid_agent_context_tokens")
+        with self.assertRaises(agent_runtime.AgentRuntimeError) as output_error:
+            self.manager.update_agent({
+                "agent_id": profile["id"], "context_tokens": 2048, "output_tokens": 2048,
+            })
+        self.assertEqual(output_error.exception.code, "invalid_agent_output_tokens")
+        with self.assertRaises(agent_runtime.AgentRuntimeError) as excessive_error:
+            self.manager.update_agent({
+                "agent_id": profile["id"], "context_tokens": 32768,
+            })
+        self.assertEqual(excessive_error.exception.code, "invalid_agent_context_tokens")
 
     def test_model_must_be_installed_and_ollama_must_be_online(self):
         with self.assertRaises(agent_runtime.AgentRuntimeError) as missing:
