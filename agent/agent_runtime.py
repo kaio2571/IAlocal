@@ -21,6 +21,7 @@ import time
 import uuid
 from typing import Any, Callable
 
+import adaptive_token_manager
 import chat_context_budget
 
 AGENT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -481,7 +482,7 @@ class AgentRuntimeManager:
                 model_context = self.context_window(str(profile["model"]))
             except Exception:
                 model_context = 4096
-            if type(model_context) is not int or model_context < chat_context_budget.MIN_CONTEXT_TOKENS:
+            if type(model_context) is not int or model_context < adaptive_token_manager.MIN_CONTEXT_TOKENS:
                 model_context = 4096
             selected_context = min(
                 requested_context,
