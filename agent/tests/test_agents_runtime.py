@@ -1,5 +1,5 @@
 import json
-import os
+import shutil
 import stat
 import tempfile
 import unittest
@@ -142,6 +142,30 @@ class AgentWorkspaceTests(unittest.TestCase):
                     generate=lambda *args, **kwargs: {"content": "{}"},
                 )
             self.assertEqual(caught.exception.code, "agent_ollama_model_unavailable")
+
+    def test_instance_directory_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            agent_id = workspace.create_agent(self._profile())["agent"]["id"]
+            instance_dir = Path(temporary, "Agents", "Instances", agent_id)
+            shutil.rmtree(instance_dir)
+            outside = Path(temporary, "outside")
+            outside.mkdir()
+            try:
+                instance_dir.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are unavailable on this platform")
+            with self.assertRaisesRegex(RuntimeError, "agent_storage_symlink_rejected"):
+                workspace.read_memory(agent_id)
+
+    def test_memory_tools_cannot_be_enabled_when_memory_is_disabled(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.create_agent(self._profile(
+                    memory_enabled=False, tools=["memory_search"]
+                ))
+            self.assertEqual(caught.exception.code, "invalid_agent_memory_tools")
 
     def test_profile_rejects_unknown_or_dangerous_tool_names(self):
         with tempfile.TemporaryDirectory() as temporary:
