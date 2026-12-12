@@ -163,6 +163,11 @@ class AgentRuntimeTests(unittest.TestCase):
                 "agent_id": profile["id"], "context_tokens": 2048, "output_tokens": 2048,
             })
         self.assertEqual(output_error.exception.code, "invalid_agent_output_tokens")
+        with self.assertRaises(agent_runtime.AgentRuntimeError) as low_output_error:
+            self.manager.update_agent({
+                "agent_id": profile["id"], "output_tokens": 128,
+            })
+        self.assertEqual(low_output_error.exception.code, "invalid_agent_output_tokens")
         with self.assertRaises(agent_runtime.AgentRuntimeError) as excessive_error:
             self.manager.update_agent({
                 "agent_id": profile["id"], "context_tokens": 32768,
