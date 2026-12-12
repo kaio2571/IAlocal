@@ -553,7 +553,7 @@ const titles = {
   home:["Início","IA local. Sob seu controle.","Descubra o potencial do seu computador, explore modelos e conecte ferramentas de execução em um ambiente pensado para manter o trabalho perto de você."],
   overview:["Visão geral","Resumo do computador","Uma visão rápida dos recursos de IA encontrados nesta máquina."],
   models:["Modelos","Modelos instalados","Consulte e gerencie os modelos reconhecidos nos armazenamentos locais."],
-  agents:["Agentes","Agente local","Crie agentes com identidade, modelo local e memória persistente."],
+  agents:["Agentes","Agentes especializados","Crie agentes com identidade, modelo local e memória persistente."],
   store:["Loja","Descubra modelos","Explore modelos disponíveis no Ollama e instale-os no runtime local."],
   model:["Loja","Detalhes do modelo","Requisitos, compatibilidade, instalação e evidências do modelo selecionado."],
   library:["Biblioteca","Arquivos gerados","Reúna, pesquise, visualize o código e baixe os arquivos criados nas conversas."],
