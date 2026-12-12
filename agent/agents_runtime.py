@@ -466,6 +466,7 @@ class AgentWorkspace:
                 "required": ["action"],
                 "additionalProperties": False,
             }
+            run_started = _now()
             messages: list[dict[str, str]] = [
                 {"role": "system", "content": self._build_system_prompt(profile, memory, tools)},
                 *context,
@@ -541,7 +542,7 @@ class AgentWorkspace:
                 "schema_version": SCHEMA_VERSION, "id": run_id, "agent_id": agent_id,
                 "status": "completed", "input": user_message, "output": final_content,
                 "model": model, "tools_used": tools_used, "metrics": latest_metrics,
-                "started_at": finished, "finished_at": finished,
+                "started_at": run_started, "finished_at": finished,
             }
             instance_dir = self._instance_dir(agent_id)
             run_dir = instance_dir / "runs"
