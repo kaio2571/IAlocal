@@ -188,8 +188,17 @@
     document.querySelectorAll('input[name="agentTool"]').forEach(input => {
       input.checked = selected.has(input.value);
     });
+    syncMemoryToolInputs();
     $("agentSaveButton").textContent = editingId ? "Salvar alterações" : "Criar agente";
     $("agentName").focus();
+  }
+
+  function syncMemoryToolInputs() {
+    const enabled = $("agentMemoryEnabled")?.checked !== false;
+    document.querySelectorAll('input[name="agentTool"][value="memory_search"],input[name="agentTool"][value="remember"]').forEach(input => {
+      input.disabled = !enabled;
+      if (!enabled) input.checked = false;
+    });
   }
 
   function showEmptyState() {
@@ -435,6 +444,7 @@
       catch {} finally { setBusy(false); }
     });
     $("agentEditor").addEventListener("submit", saveProfile);
+    $("agentMemoryEnabled").addEventListener("change", syncMemoryToolInputs);
     $("agentCancelEdit").addEventListener("click", () => {
       if (state.selected) renderSelected();
       else showEmptyState();
