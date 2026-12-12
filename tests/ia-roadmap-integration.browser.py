@@ -404,6 +404,7 @@ def main() -> int:
             context = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
             page = context.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
+            page.route("http://127.0.0.1:47653/**", agent_mock)
 
             response = page.goto(f"{origin}/pages/agents.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Agents page failed to load"
@@ -684,7 +685,6 @@ def main() -> int:
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-cleared.png"), full_page=True, animations="disabled")
 
             # Exercise the shared card contract across all four Store catalog lists.
-            page.route("http://127.0.0.1:47653/**", agent_mock)
             response = page.goto(f"{origin}/pages/store.html", wait_until="domcontentloaded", timeout=30000)
             assert response and response.status == 200, "Store page failed to load"
 
