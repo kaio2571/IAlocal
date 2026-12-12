@@ -77,6 +77,7 @@ def _ensure_directory(path: Path) -> None:
 
 
 def _read_json(path: Path, max_bytes: int) -> dict[str, Any]:
+    _ensure_directory(path.parent)
     try:
         info = path.lstat()
     except FileNotFoundError:
@@ -424,6 +425,7 @@ class AgentRuntimeManager:
 
     def _read_memory(self, agent_id: str) -> list[dict[str, str]]:
         path = self._memory_path(agent_id)
+        _ensure_directory(path.parent)
         if path.is_symlink():
             raise AgentRuntimeError("agent_memory_symlink_rejected", 503)
         if not path.exists():
@@ -461,6 +463,7 @@ class AgentRuntimeManager:
 
     def _append_memory(self, agent_id: str, run_id: str, task: str, answer: str) -> None:
         path = self._memory_path(agent_id)
+        _ensure_directory(path.parent)
         if path.is_symlink():
             raise AgentRuntimeError("agent_memory_symlink_rejected", 503)
         # Claimed runs are never replayed automatically after an interruption,
