@@ -147,7 +147,14 @@ class ImageGenerationTests(unittest.TestCase):
         manager = image_generation.ImageGenerationManager()
         for value in (True, "0.4", 0.0, 0.149, 0.751, 1.0):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "invalid_image_edit_strength"):
-                manager.generate({"prompt": "edit", "checkpoint": "sd15.safetensors", "edit_strength": value})
+                manager.generate({
+                    "prompt": "edit",
+                    "checkpoint": "sd15.safetensors",
+                    "edit_strength": value,
+                    "source_image": {
+                        "filename": "IAlocal_00001_.png", "subfolder": "", "type": "output", "backend": "ComfyUI",
+                    },
+                })
 
     def test_generate_accepts_validated_image_bytes_from_stable_diffusion_cpp(self):
         manager = image_generation.ImageGenerationManager()
