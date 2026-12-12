@@ -3873,7 +3873,7 @@ function setupChat(){
       imageMaskToggle.hidden=!canMask;
       imageMaskToggle.disabled=busy||!canMask;
       imageMaskToggle.setAttribute("aria-pressed",String(Boolean(imageMaskEditor&&!imageMaskEditor.hidden)));
-      imageMaskToggle.textContent=pendingImageEditMaskDataUrl&&
+      imageMaskToggle.textContent=availableReference&&pendingImageEditMaskDataUrl&&
         pendingImageEditMaskReferenceKey===imageReferenceKey(availableReference)
         ?"Editar máscara":"Pintar área";
     }
@@ -5866,6 +5866,21 @@ function setupChat(){
     });
   }
   if(imageReferenceClearButton)imageReferenceClearButton.addEventListener("click",clearChatImageEditReference);
+  if(imageMaskToggle)imageMaskToggle.addEventListener("click",()=>{
+    if(imageMaskEditor&&!imageMaskEditor.hidden)closeChatImageMaskEditor();
+    else void openChatImageMaskEditor();
+  });
+  if(imageMaskClearButton)imageMaskClearButton.addEventListener("click",clearChatImageMask);
+  if(imageMaskCloseButton)imageMaskCloseButton.addEventListener("click",closeChatImageMaskEditor);
+  if(imageMaskCanvas){
+    imageMaskCanvas.addEventListener("pointerdown",startChatImageMaskStroke);
+    imageMaskCanvas.addEventListener("pointermove",moveChatImageMaskStroke);
+    imageMaskCanvas.addEventListener("pointerup",endChatImageMaskStroke);
+    imageMaskCanvas.addEventListener("pointercancel",endChatImageMaskStroke);
+    imageMaskCanvas.addEventListener("lostpointercapture",event=>{
+      if(imageMaskPointerId===event.pointerId)endChatImageMaskStroke(event);
+    });
+  }
   window.addEventListener("pagehide",()=>{
     for(const url of chatImageObjectUrls.values())URL.revokeObjectURL(url);
     chatImageObjectUrls.clear();
