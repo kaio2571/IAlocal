@@ -215,8 +215,12 @@ class ImageGenerationManager:
             raise ValueError("invalid_cfg")
 
         source = payload.get("source_image")
+        edit_strength = payload.get("edit_strength", 0.30)
         uploaded_image = None
         if source is not None:
+            if (isinstance(edit_strength, bool) or not isinstance(edit_strength, (int, float))
+                    or not 0.15 <= float(edit_strength) <= 0.75):
+                raise ValueError("invalid_image_edit_strength")
             if not isinstance(source, dict) or set(source) != {"filename", "subfolder", "type", "backend"}:
                 raise ValueError("invalid_image_edit_source")
             filename = source.get("filename")
@@ -261,7 +265,7 @@ class ImageGenerationManager:
                 "5": {"class_type": "VAEEncode", "inputs": {"pixels": ["4", 0], "vae": ["1", 2]}},
                 "6": {"class_type": "KSampler", "inputs": {
                     "seed": seed, "steps": steps, "cfg": float(cfg), "sampler_name": "euler",
-                    "scheduler": "normal", "denoise": 0.55, "model": ["1", 0],
+                    "scheduler": "normal", "denoise": float(edit_strength), "model": ["1", 0],
                     "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["5", 0],
                 }},
                 "7": {"class_type": "VAEDecode", "inputs": {"samples": ["6", 0], "vae": ["1", 2]}},

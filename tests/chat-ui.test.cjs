@@ -43,7 +43,7 @@ assert.doesNotMatch(css, /@media\s*\(\s*prefers-reduced-transparency/i);
 assert.doesNotMatch(avatarCss, /@media\s*\(\s*prefers-reduced-transparency/i);
 assert.match(html, /rel="icon" type="image\/svg\+xml" href="\.\.\/favicon\.svg"/);
 assert.match(favicon, /<svg[^>]+viewBox="0 0 64 64"/);
-assert.match(html, /app\.css\?v=chat-rendering-fix-0\.2\.0/);
+assert.match(html, /app\.css\?v=chat-image-reference-edit-0\.1\.0/);
 assert.match(html, /avatar-conversation\.css\?v=0\.2\.0/);
 assert.match(html, /chat-artifact-surgical-edit-0\.1\.0/);
 assert.match(html, /chatBackendRouting=0\.1\.0/, "the browser must load the backend-aware chat bundle");

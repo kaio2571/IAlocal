@@ -81,48 +81,57 @@
     });
   }
 
-  function getImageEditSource(messages = []) {
+  function normalizeImageEditSource(image, modelHint = "") {
+    const reference = normalizeImageReference(image);
+    if (!reference) return null;
+    const explicitBackend = typeof image.backend === "string" ? image.backend : "";
+    if (explicitBackend && !["ComfyUI", "stable-diffusion.cpp"].includes(explicitBackend)) return null;
+    const hint = normalizeText([modelHint, image.model].filter(Boolean).join(" "));
+    const backend = explicitBackend ||
+      (reference.subfolder === "sdcpp" || hint.includes("stable-diffusion.cpp")
+        ? "stable-diffusion.cpp" : "ComfyUI");
+    return { ...reference, backend };
+  }
+
+  function getImageEditSource(messages = [], preferredSource = null) {
+    const preferred = normalizeImageEditSource(preferredSource);
+    if (preferred) return preferred;
     if (!Array.isArray(messages)) return null;
-    // Only the most recent assistant turn may supply an implicit visual reference.
+    // An explicitly selected image wins; otherwise only the latest assistant turn may supply the reference.
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const message = messages[index];
       if (!message || message.role !== "assistant") continue;
       if (!message.image || typeof message.image !== "object") return null;
-      const reference = normalizeImageReference(message.image);
-      if (!reference) return null;
-      const modelHint = normalizeText(message.model || "");
-      const backend = message.image.backend === "stable-diffusion.cpp" ||
-        message.image.subfolder === "sdcpp" || modelHint.includes("stable-diffusion.cpp")
-        ? "stable-diffusion.cpp" : "ComfyUI";
-      return { ...reference, backend };
+      return normalizeImageEditSource(message.image, message.model || "");
     }
     return null;
   }
 
-  function isImageEditRequest(value, messages = []) {
+  function isImageEditRequest(value, messages = [], preferredSource = null) {
     const text = normalizeText(value);
-    if (!text || !getImageEditSource(messages)) return false;
+    if (!text || !getImageEditSource(messages, preferredSource)) return false;
     if (/^(?:como|por que|porque|o que|qual|quais|voce sabe como)\b/.test(text)) return false;
     if (/^(?:voce\s+)?(?:consegue|pode|e possivel|da para|sabe)\b/.test(text)) return false;
     if (/\b(?:mude de assunto|troque de assunto|deixe para depois|coloque na fila)\b/.test(text)) return false;
+    if (/\b(?:nova imagem|imagem nova|do zero|sem usar (?:a )?(?:imagem|referencia) anterior|uma imagem diferente|outra imagem independente)\b/.test(text)) return false;
     if (/\b(?:site|pagina|codigo|programa|jogo|aplicativo|app|arquivo|script|documento|planilha|interface|componente|botao)\b/.test(text)
         && /\b(?:no site|na pagina|no codigo|no programa|no jogo|no aplicativo|no app|no arquivo|no script|na interface|no componente)\b/.test(text)) {
       return false;
     }
-    const editAction = /\b(?:adicione|adiciona|adicionar|acrescente|acrescentar|coloque|coloca|colocar|insira|inserir|inclua|incluir|remova|remover|retire|retirar|tire|tirar|troque|trocar|substitua|substituir|mude|mudar|altere|alterar|modifique|modificar|transforme|transformar|edite|editar|ajuste|ajustar|melhore|melhorar|deixe|deixar|aumente|aumentar|diminua|diminuir|reduza|reduzir|amplie|ampliar|recorte|recortar|gire|girar|clareie|clarear|escureca|escurecer|remove|add|change|replace|edit|make|put|place)\b/;
+    const editAction = /\b(?:adicione|adiciona|adicionar|acrescente|acrescentar|coloque|coloca|colocar|insira|inserir|inclua|incluir|remova|remover|retire|retirar|tire|tirar|troque|trocar|substitua|substituir|mude|mudar|altere|alterar|modifique|modificar|transforme|transformar|edite|editar|ajuste|ajustar|melhore|melhorar|deixe|deixar|aumente|aumentar|diminua|diminuir|reduza|reduzir|amplie|ampliar|recorte|recortar|gire|girar|clareie|clarear|escureca|escurecer|recrie|recriar|regerar|regenere|regenerar|refaca|refazer|varie|variar|gere|gerar|crie|criar|faca|fazer|faz|create|generate|draw|edit|make|put|place|set|add|remove|change|replace)\b/;
     if (!editAction.test(text)) return false;
-    const editTarget = /\b(?:pessoas?|homens?|mulheres?|criancas?|bebes?|animais?|cachorros?|caes|gatos?|passaros?|arvores?|flores?|carros?|objetos?|roupas?|acessorios?|praia|mar|oceano|ceu|nuvens?|montanhas?|florestas?|cidades?|casas?|predios?|cores?|luz|iluminacao|fundo|cenario|composicao|imagem|foto|rosto|cabelo|roupa|sombras?|contraste|resolucao|nitidez|realismo|estilo|elementos?|sorriso|sorrindo|sentado|sentada|andando|correndo|olhando|segurando|enquadramento|perspectiva|horizonte|areia|agua|ondas?)\b/;
+    const editTarget = /\b(?:pessoas?|homens?|mulheres?|criancas?|bebes?|animais?|cachorros?|caes|gatos?|passaros?|arvores?|flores?|carros?|objetos?|roupas?|acessorios?|praia|mar|oceano|ceu|nuvens?|montanhas?|florestas?|floresta|cidades?|casas?|predios?|cores?|luz|iluminacao|fundo|cenario|cena|composicao|imagem|foto|rosto|cabelo|roupa|sombras?|contraste|resolucao|nitidez|realismo|estilo|elementos?|sorriso|sorrindo|sentado|sentada|andando|correndo|olhando|segurando|enquadramento|perspectiva|horizonte|areia|agua|ondas?|fogo|chamas?|incendio|fumaca|neve|chuva|raios?|tempestade|por do sol|nascer do sol|clima|monstro|castelo|cidade|forest|fire|flames|smoke|snow|rain|storm)\b/;
     const qualityTarget = /\b(?:mais|menos|melhor|pior|realista|realismo|claro|clara|escuro|escura|vivo|vibrante|minimalista|detalhado|detalhada|nitido|nitida|suave|brilhante|feliz|triste|sorridente)\b/;
-    return editTarget.test(text) || qualityTarget.test(text);
+    const standaloneVariation = /\b(?:regerar|recriar|refazer|gerar outra versao|fazer uma variacao|criar uma variacao)\b/.test(text);
+    return editTarget.test(text) || qualityTarget.test(text) || standaloneVariation;
   }
-
-  function isGenerationRequest(value, messages = []) {
+  function isGenerationRequest(value, messages = [], preferredSource = null) {
     const normalized = normalizeText(value);
     if (!normalized) return false;
     // Correct one typo or adjacent transposition only for visual-medium terms.
     // Preserve the existing negative-intent checks and software-artifact routing.
     const text = normalizeVisualTargetTypos(normalized);
-    if (isImageEditRequest(text, messages)) return true;
+    if (isImageEditRequest(text, messages, preferredSource)) return true;
 
     // Questions about capability or instructions stay in the conversational model.
     if (/^(?:como|por que|porque|o que|qual|quais|voce sabe como)\b/.test(text)) return false;
@@ -296,7 +305,7 @@
   }
 
   return {
-    normalizeText, isGenerationRequest, isImageEditRequest, getImageEditSource, safeCheckpointName, buildAvailableModels,
+    normalizeText, isGenerationRequest, isImageEditRequest, getImageEditSource, normalizeImageEditSource, safeCheckpointName, buildAvailableModels,
     buildStableDiffusionCppModels, resolveModelSelection, canShowStableDiffusionCppStart,
     normalizeImageReference, isSupportedImageMime
   };

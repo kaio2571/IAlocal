@@ -71,6 +71,22 @@ assert.equal(image.isGenerationRequest("crie um site com fotos da praia"), false
 assert.equal(image.isGenerationRequest("crie uma imagem para meu site"), true,
   "an explicit image request remains visual even when the image is intended for a website");
 assert.equal(image.isImageEditRequest("mude de assunto", previousComfyUiImage), false);
+assert.equal(image.isImageEditRequest("deixe essa floresta pegando fogo", previousComfyUiImage), true);
+assert.equal(image.isImageEditRequest("recrie a mesma floresta com um incêndio ao fundo", previousComfyUiImage), true);
+assert.equal(image.isImageEditRequest("set the same forest on fire", previousComfyUiImage), true);
+assert.equal(image.isImageEditRequest("adicione chamas às árvores", previousComfyUiImage), true);
+assert.equal(image.isImageEditRequest("regerar", previousComfyUiImage), true);
+assert.equal(image.isImageEditRequest("crie uma nova imagem do zero de uma floresta", previousComfyUiImage), false);
+assert.equal(image.isGenerationRequest("crie uma nova imagem do zero de uma floresta", previousComfyUiImage), true);
+const selectedOlderImage = image.normalizeImageEditSource({
+  filename: "IAlocal_00001_.png", subfolder: "", type: "output", backend: "ComfyUI"
+});
+assert.deepEqual(image.getImageEditSource([
+  { role: "assistant", content: "A resposta mais recente é texto." }
+], selectedOlderImage), selectedOlderImage);
+assert.equal(image.normalizeImageEditSource({
+  filename: "image.png", subfolder: "", type: "output", backend: "remote-provider"
+}), null);
 assert.equal(image.isGenerationRequest("coloque o botão no site"), false,
   "UI or code commands must not be reclassified as visual scene generation");
 const previousVulkanImage = [{
