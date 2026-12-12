@@ -20,6 +20,22 @@ Os dados são escritos dentro do workspace de IA:
 
 Diretórios são criados com permissão privada (0700) e arquivos com permissão 0600. Escritas usam arquivo temporário, `fsync` e substituição atômica. Os dados ficam fora da pasta do aplicativo que é substituída durante atualizações regulares do Agent.
 
+## Cinco agentes predefinidos
+
+Na primeira conexão compatível, se o registro estiver vazio, o IAlocal instala automaticamente cinco perfis locais:
+
+| Perfil | Responsabilidade principal |
+| --- | --- |
+| Coordenador | Planejamento, decomposição de objetivos, dependências e critérios de conclusão. |
+| Pesquisador Técnico | Investigação técnica, separação entre evidência e hipótese e experimentos verificáveis. |
+| Engenheiro de Software | Arquitetura, contratos, código, testes, concorrência e persistência. |
+| Auditor de Qualidade e Segurança | Revisão adversarial, análise de risco, severidade e regressões. |
+| Analista de Hardware e Recursos | Compatibilidade de modelos, CPU, RAM, VRAM, armazenamento e concorrência. |
+
+A instalação é idempotente: o identificador `preset_id` é persistido no perfil, e recarregar a página não cria cópias. O botão **Instalar 5 agentes** instala apenas os perfis predefinidos ausentes e preserva agentes personalizados. O endpoint local é `POST /v1/agents/presets/install`.
+
+A versão mínima do Agent para esta interface é **0.31.24**. A página consulta `GET /health` antes de usar o workspace e informa a versão quando o Agent está desatualizado. Falhas de rede local, incompatibilidade de API e erros HTTP são apresentados separadamente.
+
 ## Execução e ferramentas
 
 A versão inicial usa o caminho de inferência Ollama já existente no Agent. O modelo é selecionado a partir dos modelos locais marcados como prontos; o perfil pode escolher um modelo específico ou usar `auto`.
@@ -62,6 +78,27 @@ O identificador de agente é um UUID hexadecimal de 32 caracteres. O backend rej
 - A interface apresenta o resultado após a conclusão da solicitação; streaming incremental específico para tarefas de agente será uma evolução posterior.
 - O contexto conversacional recente é limitado por bytes e quantidade de mensagens. O histórico de execução é gravado em arquivos individuais.
 - A capacidade de inferência e a concorrência continuam dependentes do runtime e dos recursos locais.
+
+## Benchmark de 10.000 passos
+
+O benchmark `agent/benchmarks/agents_runtime_benchmark.py` executa 10.000 operações no workspace persistente, distribuídas entre os cinco perfis, em 100 blocos de 100 passos. A cada checkpoint verifica:
+
+- quantidade esperada de execuções e integridade do histórico;
+- isolamento de memória por agente e limites de fatos/contexto;
+- permissões privadas de diretórios e arquivos;
+- recuperação de protocolo limitada a uma tentativa.
+
+Cada bloco injeta uma resposta JSON malformada na primeira chamada de uma execução; o runtime deve solicitar uma correção de protocolo e concluir sem entrar em loop. O benchmark registra latência p50/p95, throughput, falhas injetadas/recuperadas e invariantes por checkpoint. O relatório JSON é guardado como artefato do workflow.
+
+**Limite de interpretação:** o benchmark usa um callback determinístico de modelo simulado. Ele mede o runtime, persistência, memória, histórico e protocolo de ferramentas; não mede a qualidade semântica do Qwen nem o desempenho de inferência real de Ollama/GPU. Para medir inferência real é necessário um benchmark separado no Zyphon com modelo e parâmetros fixados.
+
+Execução local:
+
+```bash
+python agent/benchmarks/agents_runtime_benchmark.py \
+  --steps 10000 --checkpoint 100 \
+  --report /tmp/agents-runtime-benchmark-10k.json
+```
 
 ## Testes
 
