@@ -1074,7 +1074,11 @@ class StableDiffusionCppRuntimeManager:
             raise ValueError("invalid_image_edit_source")
 
         encoded_source = None
+        encoded_mask = None
         edit_strength = payload.get("edit_strength", 0.30)
+        mask_data_url = payload.get("mask_image")
+        if source is None and mask_data_url is not None:
+            raise ValueError("invalid_image_edit_mask")
         if source is not None:
             if (
                 isinstance(edit_strength, bool)
@@ -1108,6 +1112,30 @@ class StableDiffusionCppRuntimeManager:
                 raise ValueError("invalid_image_edit_dimensions")
             encoded_source = "data:" + mime + ";base64," + base64.b64encode(raw_image).decode("ascii")
 
+            if mask_data_url is not None:
+                if (
+                    not isinstance(mask_data_url, str)
+                    or len(mask_data_url) > ((MAX_IMAGE_BYTES + 2) // 3) * 4 + 64
+                ):
+                    raise ValueError("invalid_image_edit_mask")
+                match = re.fullmatch(r"data:image/png;base64,([A-Za-z0-9+/]+={0,2})", mask_data_url)
+                if not match:
+                    raise ValueError("invalid_image_edit_mask")
+                try:
+                    raw_mask = base64.b64decode(match.group(1), validate=True)
+                except (binascii.Error, ValueError):
+                    raise ValueError("invalid_image_edit_mask") from None
+                if (
+                    not raw_mask
+                    or len(raw_mask) > MAX_IMAGE_BYTES
+                    or not raw_mask.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+                ):
+                    raise ValueError("invalid_image_edit_mask")
+                mask_width, mask_height = _image_dimensions(raw_mask, "image/png")
+                if (mask_width, mask_height) != (source_width, source_height):
+                    raise ValueError("invalid_image_edit_mask_dimensions")
+                encoded_mask = "data:image/png;base64," + base64.b64encode(raw_mask).decode("ascii")
+
         available = self.models()
         choice = next(
             (
@@ -1137,6 +1165,8 @@ class StableDiffusionCppRuntimeManager:
             body["width"] = source_width
             body["height"] = source_height
             body["strength"] = float(edit_strength)
+            if encoded_mask is not None:
+                body["mask_image"] = encoded_mask
         else:
             body["width"] = width
             body["height"] = height
