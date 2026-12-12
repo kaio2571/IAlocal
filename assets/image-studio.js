@@ -25,7 +25,8 @@
   let active = false;
   let currentObjectUrl = "";
   let availableChoices = [];
-  const IMAGE_SETTINGS_PENDING_KEY = "ialocal.image-studio.settings.pending.v1";
+  const IMAGE_SETTINGS_PENDING_KEY = "ialocal.settings.pending.v1";
+  const LEGACY_IMAGE_SETTINGS_PENDING_KEY = "ialocal.image-studio.settings.pending.v1";
   const IMAGE_SETTINGS_MIRROR_KEY = "ialocal.image-generation.mirror.v1";
   const DEFAULT_IMAGE_PREFERENCES = {
     chat_model:"auto",chat_edit_strength:"0.30",
@@ -63,8 +64,46 @@
   }
 
   function readImagePreferencesMirror() {
-    try{return normalizeImagePreferences(JSON.parse(localStorage.getItem(IMAGE_SETTINGS_MIRROR_KEY)||"null"));}
-    catch{return {...DEFAULT_IMAGE_PREFERENCES};}
+    try{return normalizeImagePreferencesPatch(JSON.parse(localStorage.getItem(IMAGE_SETTINGS_MIRROR_KEY)||"null"));}
+    catch{return {};}
+  }
+
+  function readPendingImagePreferences() {
+    let shared={};
+    try{shared=JSON.parse(localStorage.getItem(IMAGE_SETTINGS_PENDING_KEY)||"{}")||{};}catch{}
+    let legacy={};
+    try{legacy=JSON.parse(localStorage.getItem(LEGACY_IMAGE_SETTINGS_PENDING_KEY)||"{}")||{};}catch{}
+    const sharedPatch=normalizeImagePreferencesPatch(shared?.image_generation);
+    const legacyPatch=normalizeImagePreferencesPatch(legacy);
+    return {...legacyPatch,...sharedPatch};
+  }
+
+  function writePendingImagePreferences(patch) {
+    let root={};
+    try{root=JSON.parse(localStorage.getItem(IMAGE_SETTINGS_PENDING_KEY)||"{}")||{};}catch{}
+    if(!root||typeof root!=="object"||Array.isArray(root))root={};
+    root.image_generation={...readPendingImagePreferences(),...normalizeImagePreferencesPatch(patch)};
+    try{
+      localStorage.setItem(IMAGE_SETTINGS_PENDING_KEY,JSON.stringify(root));
+      localStorage.removeItem(LEGACY_IMAGE_SETTINGS_PENDING_KEY);
+    }catch{}
+  }
+
+  function clearPendingImagePreferences(savedPatch) {
+    let root={};
+    try{root=JSON.parse(localStorage.getItem(IMAGE_SETTINGS_PENDING_KEY)||"{}")||{};}catch{}
+    if(!root||typeof root!=="object"||Array.isArray(root))root={};
+    const pending=normalizeImagePreferencesPatch(root.image_generation);
+    for(const [key,value] of Object.entries(savedPatch||{})){
+      if(JSON.stringify(pending[key])===JSON.stringify(value))delete pending[key];
+    }
+    if(Object.keys(pending).length)root.image_generation=pending;
+    else delete root.image_generation;
+    try{
+      if(Object.keys(root).length)localStorage.setItem(IMAGE_SETTINGS_PENDING_KEY,JSON.stringify(root));
+      else localStorage.removeItem(IMAGE_SETTINGS_PENDING_KEY);
+      localStorage.removeItem(LEGACY_IMAGE_SETTINGS_PENDING_KEY);
+    }catch{}
   }
 
   function writeImagePreferencesMirror(value) {
@@ -92,16 +131,14 @@
   }
 
   async function loadImagePreferences() {
-    let localPending={};
-    try{localPending=JSON.parse(localStorage.getItem(IMAGE_SETTINGS_PENDING_KEY)||"{}")||{};}catch{}
-    const pendingPatch=normalizeImagePreferencesPatch(localPending);
+    const pendingPatch=readPendingImagePreferences();
     try {
       const data=await request("/v1/settings/preferences");
       const server=normalizeImagePreferences(data.settings?.image_generation);
       if(Object.keys(pendingPatch).length){
         const saved=await request("/v1/settings/preferences",{method:"POST",body:JSON.stringify({image_generation:pendingPatch})});
         imagePreferences=normalizeImagePreferences(saved.settings?.image_generation);
-        localStorage.removeItem(IMAGE_SETTINGS_PENDING_KEY);
+        clearPendingImagePreferences(pendingPatch);
       }else{
         imagePreferences=server;
       }
@@ -135,29 +172,21 @@
     imagePreferences=normalizeImagePreferences({...imagePreferences,...normalizedPatch});
     preferredStudioModel=imagePreferences.studio_model;
     writeImagePreferencesMirror(imagePreferences);
-    let pending={};
-    try{pending=JSON.parse(localStorage.getItem(IMAGE_SETTINGS_PENDING_KEY)||"{}")||{};}catch{}
-    pending={...pending,...normalizedPatch};
-    try{localStorage.setItem(IMAGE_SETTINGS_PENDING_KEY,JSON.stringify(pending));}catch{}
+    writePendingImagePreferences(normalizedPatch);
     settingsWriteQueue=settingsWriteQueue.catch(()=>{}).then(async()=>{
-      const pendingNow=(()=>{try{return JSON.parse(localStorage.getItem(IMAGE_SETTINGS_PENDING_KEY)||"{}")||{};}catch{return {};}})();
-      const patchNow=normalizeImagePreferencesPatch(pendingNow);
+      const patchNow=readPendingImagePreferences();
       if(!Object.keys(patchNow).length)return;
       try{
         const data=await request("/v1/settings/preferences",{method:"POST",body:JSON.stringify({image_generation:patchNow})});
         imagePreferences=normalizeImagePreferences(data.settings?.image_generation);
         writeImagePreferencesMirror(imagePreferences);
-        const stillPending=(()=>{try{return JSON.parse(localStorage.getItem(IMAGE_SETTINGS_PENDING_KEY)||"{}")||{};}catch{return {};}})();
-        for(const [key,value] of Object.entries(patchNow)){
-          if(JSON.stringify(stillPending[key])===JSON.stringify(value))delete stillPending[key];
-        }
-        if(Object.keys(stillPending).length)localStorage.setItem(IMAGE_SETTINGS_PENDING_KEY,JSON.stringify(stillPending));
-        else localStorage.removeItem(IMAGE_SETTINGS_PENDING_KEY);
+        clearPendingImagePreferences(patchNow);
         setPersistenceStatus("Configurações de geração salvas neste computador.",true);
       }catch(error){
         setPersistenceStatus("Não foi possível gravar no Agent · cópia temporária neste navegador.",false);
       }
     });
+    return settingsWriteQueue;
   }
 
   function bindPreferencePersistence() {
