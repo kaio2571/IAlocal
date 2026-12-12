@@ -109,6 +109,12 @@
     return agents.find((item) => item.id === selectedAgentId) || null;
   }
 
+  function canRun(agent) {
+    if (!online || !agent) return false;
+    if (agent.model === "auto") return models.length > 0;
+    return models.some((model) => model.name === agent.model);
+  }
+
   function renderModelOptions() {
     const select = $("agentModel");
     if (!select) return;
@@ -220,10 +226,10 @@
       const modelLabel = agent.model === "auto" ? "Automático" : agent.model;
       meta.textContent = modelLabel + " · memória isolada";
     }
-    if (send) send.disabled = busy || !online || !models.length;
-    if (input) input.disabled = busy || !online || !models.length;
+    if (send) send.disabled = busy || !canRun(agent);
+    if (input) input.disabled = busy || !canRun(agent);
     renderMessages(agent.history || []);
-    setRunState(busy ? "Processando…" : (online ? "Pronto" : "Aguardando Ollama"), busy ? "busy" : (online ? "ready" : "offline"));
+    setRunState(busy ? "Processando…" : (canRun(agent) ? "Pronto" : (online ? "Sem modelo" : "Aguardando Ollama")), busy ? "busy" : (canRun(agent) ? "ready" : "offline"));
   }
 
   function setBusy(value) {
@@ -231,7 +237,7 @@
     const send = $("agentSend");
     const create = $("agentCreateSubmit");
     const input = $("agentMessage");
-    if (send) send.disabled = busy || !online || !models.length || !selectedAgent();
+    if (send) send.disabled = busy || !canRun(selectedAgent());
     if (create) create.disabled = busy;
     if (input) input.disabled = busy || !online;
     const refresh = $("agentRefresh");
@@ -311,6 +317,10 @@
     }
     if (!models.length) {
       setNotice("Instale um modelo de conversa na Loja antes de enviar uma tarefa.", "error");
+      return;
+    }
+    if (!canRun(agent)) {
+      setNotice("O modelo definido neste agente não está instalado. Edite o perfil ou crie outro agente com um modelo disponível.", "error");
       return;
     }
     setBusy(true);
