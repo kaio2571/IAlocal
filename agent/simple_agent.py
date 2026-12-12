@@ -113,6 +113,8 @@ class SimpleAgentStore:
         instructions: str = DEFAULT_INSTRUCTIONS,
     ) -> dict[str, Any]:
         clean_name = _valid_text(name, field="name", maximum=MAX_NAME_CHARS)
+        if "/" in clean_name or "\\" in clean_name or clean_name in {".", ".."}:
+            raise SimpleAgentError("invalid_name")
         clean_model = _valid_text(model, field="model", maximum=200)
         if clean_model != "auto" and not MODEL_RE.fullmatch(clean_model):
             raise SimpleAgentError("invalid_model")
