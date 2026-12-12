@@ -1158,6 +1158,37 @@ class HttpSecurityTests(unittest.TestCase):
             "prompt": "a landscape", "checkpoint": "sd15.safetensors"
         })
 
+    def test_image_generation_route_uses_vulkan_image_as_native_vulkan_edit_source(self):
+        expected = {"backend": "stable-diffusion.cpp", "prompt_id": "sdcpp_job_19ab_00000001", "status": "queued"}
+        payload = {
+            "backend": "stable-diffusion.cpp",
+            "prompt": "Preserve the original image and add two people.",
+            "model": {"recipe": "sd1-checkpoint", "models": {"model": "checkpoints/sd15.safetensors"}},
+            "edit_strength": 0.42,
+            "source_image": {
+                "filename": "sdcpp_job_19ab_00000001_0.png",
+                "subfolder": "sdcpp",
+                "type": "output",
+                "backend": "stable-diffusion.cpp",
+            },
+        }
+        source_bytes = b"\\x89PNG\\r\\n\\x1a\\n" + b"reference"
+        with mock.patch.object(agent.stable_diffusion_cpp_runtime, "StableDiffusionCppRuntimeManager") as manager_class:
+            manager_class.return_value.generate.return_value = expected
+            manager_class.return_value.view_image.return_value = (source_bytes, "image/png")
+            status, _, body = self.request("POST", "/v1/images/generate", {
+                "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+            }, payload)
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body), expected)
+        manager_class.return_value.view_image.assert_called_once_with(
+            "sdcpp_job_19ab_00000001_0.png", "sdcpp", "output"
+        )
+        manager_class.return_value.generate.assert_called_once_with(
+            payload, source_image_data=(source_bytes, "image/png")
+        )
+
     def test_image_generation_route_uses_vulkan_image_as_comfyui_edit_source(self):
         expected = {"backend": "ComfyUI", "prompt_id": "b" * 32, "status": "queued"}
         payload = {
