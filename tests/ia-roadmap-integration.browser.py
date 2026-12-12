@@ -106,7 +106,10 @@ def main() -> int:
             return
         calls.append({"method": method, "path": url.path})
         payload: Any
-        if method == "GET" and url.path == "/v1/chat/models":
+        if method == "GET" and url.path == "/health":
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.24"}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/chat/models":
             payload = {
                 "online": True,
                 "models": [{"name": "qwen3:4b", "family": "qwen3", "backend": "ollama", "ready": True}],
@@ -125,34 +128,61 @@ def main() -> int:
                 ],
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "POST" and url.path == "/v1/agents/presets/install":
+            presets = [
+                ("coordenador", "Coordenador", "Coordenador e planejador de tarefas"),
+                ("pesquisador-tecnico", "Pesquisador Técnico", "Pesquisa e análise técnica"),
+                ("engenheiro-software", "Engenheiro de Software", "Engenharia de software e arquitetura"),
+                ("auditor-qualidade-seguranca", "Auditor de Qualidade e Segurança", "Auditoria de qualidade e segurança"),
+                ("analista-hardware", "Analista de Hardware e Recursos", "Análise de hardware"),
+            ]
+            for index, (preset_id, name, role) in enumerate(presets, start=1):
+                if not any(item.get("preset_id") == preset_id for item in agents_fixture):
+                    agents_fixture.append({
+                        "schema_version": 1, "id": f"{index:032x}", "preset_id": preset_id,
+                        "name": name, "role": role, "description": "Perfil predefinido para teste.",
+                        "instructions": "Analise com precisão e declare incertezas.",
+                        "model": "auto", "temperature": 0.2, "context_tokens": 4096,
+                        "output_tokens": 1024, "memory_enabled": True, "tools": [],
+                        "created_at": "2026-12-12T15:00:00Z", "updated_at": "2026-12-12T15:00:00Z",
+                    })
+            payload = {
+                "agents": agents_fixture, "installed_count": 5,
+                "preset_count": 5, "missing_count": 0,
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "POST" and url.path == "/v1/agents":
             profile = {
                 **request.post_data_json, "schema_version": 1, "id": agent_id,
                 "created_at": "2026-12-12T15:00:00Z", "updated_at": "2026-12-12T15:00:00Z",
             }
-            agents_fixture[:] = [profile]
+            agents_fixture.append(profile)
             payload = {"agent": profile}
             route.fulfill(status=201, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "GET" and url.path == "/v1/agents/" + agent_id:
+        elif method == "GET" and url.path.startswith("/v1/agents/") and url.path.count("/") == 3 and not url.path.endswith("/runs"):
+            selected_id = url.path.rsplit("/", 1)[-1]
+            selected_agent = next((item for item in agents_fixture if item.get("id") == selected_id), {})
             payload = {
-                "agent": agents_fixture[0] if agents_fixture else {},
+                "agent": selected_agent,
                 "memory": agent_memory_fixture,
                 "runs": agent_runs_fixture[-10:],
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "GET" and url.path == "/v1/agents/" + agent_id + "/runs":
+        elif method == "GET" and url.path.endswith("/runs") and url.path.startswith("/v1/agents/"):
             payload = {"runs": agent_runs_fixture[-20:]}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "POST" and url.path == "/v1/agents/" + agent_id + "/run":
+        elif method == "POST" and url.path.startswith("/v1/agents/") and url.path.endswith("/run"):
+            run_agent_id = url.path.split("/")[-2]
+            selected_agent = next((item for item in agents_fixture if item.get("id") == run_agent_id), {})
             task = request.post_data_json["message"]
             run = {
-                "schema_version": 1, "id": agent_run_id, "agent_id": agent_id,
+                "schema_version": 1, "id": agent_run_id, "agent_id": run_agent_id,
                 "status": "completed", "input": task, "output": "Agente de teste concluiu a tarefa.",
                 "model": "qwen3:4b", "tools_used": [], "metrics": {"eval_count": 12},
                 "started_at": "2026-12-12T15:00:01Z", "finished_at": "2026-12-12T15:00:02Z",
             }
             agent_runs_fixture.append(run)
-            payload = {"success": True, "agent": agents_fixture[0], "run": run, "memory": agent_memory_fixture}
+            payload = {"success": True, "agent": selected_agent, "run": run, "memory": agent_memory_fixture}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/environment/status":
             payload = {
@@ -356,6 +386,9 @@ def main() -> int:
             assert page.get_by_text("A criação, edição, execução e sincronização de perfis ainda não estão habilitadas", exact=False).count() == 0
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
             assert page.locator("#agentNewButton").count() == 1, "Agents page must expose profile creation"
+            assert page.locator("#agentInstallPresetsButton").count() == 1, "Agents page must expose five preset installation"
+            assert page.locator("#agentList .agents-live-card").count() == 5, "Five predefined agents should be installed on an empty registry"
+            assert page.locator("#agentCount").inner_text() == "5 agentes"
             assert page.locator("#agentList").count() == 1, "Agents page must expose the persistent registry"
             assert page.locator("#agentEditor").is_hidden(), "New profile editor should begin collapsed"
             assert page.locator("#agentExecution").is_hidden(), "Execution console should begin collapsed"
