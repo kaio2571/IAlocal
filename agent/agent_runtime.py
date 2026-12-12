@@ -29,7 +29,7 @@ PROFILE_FIELDS = frozenset({
     "name", "purpose", "instructions", "model", "context_tokens",
     "output_tokens", "temperature", "enabled",
 })
-MAX_PROFILE_BYTES = 32 * 1024
+MAX_PROFILE_BYTES = 64 * 1024
 MAX_RUN_BYTES = 2 * 1024 * 1024
 MAX_TASK_CHARS = 20_000
 MAX_MEMORY_MESSAGE_CHARS = 8_000
