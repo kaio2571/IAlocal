@@ -101,7 +101,53 @@ def main() -> int:
             return
         calls.append({"method": method, "path": url.path})
         payload: Any
-        if method == "GET" and url.path == "/v1/environment/status":
+        if method == "GET" and url.path == "/v1/agents":
+            payload = {
+                "agents": [{
+                    "id": "a" * 32,
+                    "name": "Agente inicial",
+                    "model": "auto",
+                    "instructions": "Responda com clareza.",
+                    "created_at": "2026-12-12T00:00:00+00:00",
+                    "updated_at": "2026-12-12T00:00:00+00:00",
+                    "history": [],
+                }],
+                "models": [{"name": "qwen3:4b", "size_bytes": 2_500_000_000}],
+                "online": True,
+                "memory_limit_messages": 16,
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "POST" and url.path == "/v1/agents/run":
+            body = request.post_data_json
+            assert body["agent_id"] == "a" * 32
+            assert body["message"] == "Quem é você?"
+            payload = {
+                "success": True,
+                "agent": {"id": "a" * 32, "name": "Agente inicial", "model": "auto"},
+                "model": "qwen3:4b",
+                "reply": "Resposta fixture do agente.",
+                "history": [
+                    {"role": "user", "content": body["message"]},
+                    {"role": "assistant", "content": "Resposta fixture do agente."},
+                ],
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "POST" and url.path == "/v1/agents/create":
+            body = request.post_data_json
+            assert body["name"] == "Agente de teste"
+            assert body["model"] == "auto"
+            assert "especialista" in body["instructions"]
+            profile = {
+                "id": "b" * 32,
+                "name": body["name"],
+                "model": body["model"],
+                "instructions": body["instructions"],
+                "created_at": "2026-12-12T00:00:00+00:00",
+                "updated_at": "2026-12-12T00:00:00+00:00",
+            }
+            payload = {"success": True, "agent": profile}
+            route.fulfill(status=201, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/environment/status":
             payload = {
                 "schema_version": 1, "manifest_version": "1.0.0", "agent_version": "0.29.0",
                 "status": "ready", "scope": "local-read-only",
@@ -299,12 +345,27 @@ def main() -> int:
             assert response and response.status == 200, "Agents page failed to load"
             assert page.locator("h1#pageHeading").inner_text() == "Agentes especializados"
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
-            assert page.get_by_text("A criação, edição, execução e sincronização de perfis ainda não estão habilitadas", exact=False).count() == 1
+            page.locator("#agentsNoticeText").wait_for(state="visible", timeout=10000)
+            page.locator("#agentList .agent-list-item").wait_for(state="visible", timeout=10000)
+            assert "Agente local pronto" in page.locator("#agentsNoticeText").inner_text()
+            assert page.locator("#agentCreateForm").count() == 1, "Agents page must expose profile creation"
+            assert page.locator("#agentMessageForm").count() == 1, "Agents page must expose the conversation composer"
+            assert page.locator("#agentModel option[value='qwen3:4b']").count() == 1, "Installed chat models must be selectable"
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
             assert page.locator(".agents-architecture-grid .agents-building-block").count() == 4, "Agents architecture must show four building blocks"
             assert page.locator(".agents-specialization-grid .agents-specialization-card").count() == 4, "Agents page must show four planned specializations"
             assert page.locator(".agents-planned-tag").count() == 4, "Planned specializations must not appear as active agents"
             assert page.locator("#agentsRegistryPath").inner_text() == "Agents/Registry/"
+            page.locator("#agentMessage").fill("Quem é você?")
+            page.locator("#agentSend").click()
+            page.locator(".agent-message-assistant").wait_for(state="visible", timeout=10000)
+            assert "Resposta fixture do agente." in page.locator(".agent-message-assistant").inner_text()
+            page.locator("#agentCreateDetails summary").click()
+            page.locator("#agentName").fill("Agente de teste")
+            page.locator("#agentInstructions").fill("Você é especialista em testes de interface.")
+            page.locator("#agentCreateSubmit").click()
+            page.wait_for_function("document.querySelectorAll('#agentList .agent-list-item').length === 2", timeout=10000)
+            assert page.locator("#agentActiveName").inner_text() == "Agente de teste"
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 

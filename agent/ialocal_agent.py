@@ -46,6 +46,7 @@ import voice_install_manager
 import universal_model_catalog
 import self_update
 import settings_store
+import simple_agent
 import attachment_store
 import attachment_processor
 import attachment_uploads
@@ -64,7 +65,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 
-VERSION = "0.31.22"
+VERSION = "0.31.23"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -164,6 +165,8 @@ _POST_ROUTES = frozenset({
     "/v1/models/media/prepare",
     "/v1/models/media/uninstall",
     "/v1/voice/activate",
+    "/v1/agents/create",
+    "/v1/agents/run",
     "/v1/chat",
     "/v1/chat/files",
     "/v1/chat/stream",
@@ -3499,6 +3502,36 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, llama_cpp_runtime.LlamaCppRuntimeManager(ai_root).status())
             except Exception as exc:
                 self._json(503, {"error": "llama_runtime_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/agents":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                store = simple_agent.SimpleAgentStore(ai_root)
+                store.ensure_default_agent()
+                profiles = []
+                for profile in store.list_agents():
+                    profiles.append({**profile, "history": store.read_history(profile["id"])})
+                models, online = _ollama_api()
+                chat_models = [
+                    item for item in models
+                    if isinstance(item, dict)
+                    and isinstance(item.get("name"), str)
+                    and not any(
+                        marker in item["name"].casefold()
+                        for marker in ("embed", "embedding", "rerank")
+                    )
+                ]
+                self._json(200, {
+                    "agents": profiles,
+                    "models": [
+                        {"name": item["name"], "size_bytes": int(item.get("size_bytes") or 0)}
+                        for item in chat_models
+                    ],
+                    "online": online,
+                    "memory_limit_messages": simple_agent.MAX_HISTORY_MESSAGES,
+                })
+            except Exception as exc:
+                logging.getLogger("ialocal.agents").exception("GET /v1/agents failed")
+                self._json(500, {"error": "agent_registry_failed", "message": type(exc).__name__})
         elif route == "/v1/chat/models":
             try:
                 self._json(200, ollama_chat_models())
@@ -3722,6 +3755,85 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
 
 
+
+        if route == "/v1/agents/create":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                store = simple_agent.SimpleAgentStore(ai_root)
+                profile = store.create_agent(
+                    payload.get("name"),
+                    payload.get("model", "auto"),
+                    payload.get("instructions", simple_agent.DEFAULT_INSTRUCTIONS),
+                )
+                self._json(201, {"success": True, "agent": profile})
+            except simple_agent.SimpleAgentError as exc:
+                status = 409 if str(exc) == "agent_limit_reached" else 400
+                self._json(status, {"error": str(exc)})
+            except Exception as exc:
+                logging.getLogger("ialocal.agents").exception("POST /v1/agents/create failed")
+                self._json(500, {"error": "agent_create_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/agents/run":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                store = simple_agent.SimpleAgentStore(ai_root)
+
+                def resolve_smallest_model() -> str:
+                    available, online = _ollama_api()
+                    if not online:
+                        raise ConnectionError("ollama_unavailable")
+                    # Embedding and reranking models do not provide chat completion.
+                    chat_models = [
+                        item for item in available
+                        if not any(
+                            marker in str(item.get("name") or "").casefold()
+                            for marker in ("embed", "embedding", "rerank")
+                        )
+                    ]
+                    if not chat_models:
+                        raise FileNotFoundError("ollama_no_chat_model_available")
+                    selected = min(
+                        chat_models,
+                        key=lambda item: (
+                            int(item.get("size_bytes") or 0) <= 0,
+                            int(item.get("size_bytes") or 0) if int(item.get("size_bytes") or 0) > 0 else 2**63,
+                            str(item.get("name") or "").casefold(),
+                        ),
+                    )
+                    name = selected.get("name")
+                    if not isinstance(name, str) or not name:
+                        raise ConnectionError("ollama_model_unavailable")
+                    return name
+
+                result = store.run(
+                    payload.get("agent_id"),
+                    payload.get("message"),
+                    resolve_model=resolve_smallest_model,
+                    chat=lambda model, messages: ollama_chat(
+                        model, messages, think=False, timeout=180
+                    ),
+                )
+                self._json(200, {"success": True, **result})
+            except simple_agent.SimpleAgentError as exc:
+                self._json(400, {"error": str(exc)})
+            except FileNotFoundError as exc:
+                error_code = "ollama_no_chat_model_available" if str(exc) == "ollama_no_chat_model_available" else "ollama_model_not_available"
+                self._json(404, {"error": error_code})
+            except ConnectionError:
+                self._json(503, {"error": "ollama_unavailable"})
+            except TimeoutError:
+                self._json(504, {"error": "ollama_timeout"})
+            except chat_context_budget.ChatContextBudgetError as exc:
+                self._json(422, {"error": exc.code, "details": exc.details})
+            except RuntimeError as exc:
+                code = str(exc)
+                safe_code = code if code in {"agent_empty_response", "agent_registry_unreadable", "agent_history_unreadable"} else "agent_generation_failed"
+                self._json(502, {"error": safe_code})
+            except Exception as exc:
+                logging.getLogger("ialocal.agents").exception("POST /v1/agents/run failed")
+                self._json(500, {"error": "agent_run_failed", "message": type(exc).__name__})
+            return
 
         if route.startswith("/v1/models/gguf/runtime/"):
             action = route.rsplit("/", 1)[-1]

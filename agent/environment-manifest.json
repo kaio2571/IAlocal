@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.28",
-  "agent_version": "0.31.22",
+  "manifest_version": "1.0.29",
+  "agent_version": "0.31.23",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -31,6 +31,7 @@
     "model_organization.py",
     "self_update.py",
     "settings_store.py",
+    "simple_agent.py",
     "stable_diffusion_cpp_runtime.py",
     "universal_model_catalog.py",
     "voice_install_manager.py",
