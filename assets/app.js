@@ -2909,6 +2909,14 @@ function setupChat(){
   const imageEditStrengthSelect=$("chatImageEditStrengthSelect");
   const imageReferenceBar=$("chatImageReferenceBar"),imageReferenceLabel=$("chatImageReferenceLabel");
   const imageReferenceClearButton=$("chatImageReferenceClearButton");
+  const imageMaskToggle=$("chatImageMaskToggle");
+  const imageMaskEditor=$("chatImageMaskEditor");
+  const imageMaskSource=$("chatImageMaskSource");
+  const imageMaskCanvas=$("chatImageMaskCanvas");
+  const imageMaskBrushSize=$("chatImageMaskBrushSize");
+  const imageMaskClearButton=$("chatImageMaskClear");
+  const imageMaskCloseButton=$("chatImageMaskClose");
+  const imageMaskStatus=$("chatImageMaskStatus");
   if(!select||!form||!input||!send||!messagesNode)return;
   if(!imageModelSelect||!window.IAlocalChatImageGeneration)console.warn("IAlocal: controle de geração de imagens não foi carregado.");
   const chatHistory=loadChatHistory();
@@ -2935,6 +2943,15 @@ function setupChat(){
   let availableImageModels=[];
   const chatImageObjectUrls=new Map();
   const chatImagePendingLoads=new Map();
+  let pendingImageEditMaskDataUrl="";
+  let pendingImageEditMaskReferenceKey="";
+  let imageMaskEditorReferenceKey="";
+  let imageMaskPointerId=null;
+  let imageMaskLastPoint=null;
+  let imageMaskHasPaint=false;
+  const imageMaskSourceCanvas=document.createElement("canvas");
+  let imageMaskSourceContext=null;
+  let imageMaskOverlayContext=null;
   function scrollChatToLatest(force=false){
     const immersive=document.body.classList.contains("avatar-conversation-open");
     if(!force&&(!generationActive||(!immersive&&!followLatestDuringGeneration)))return;
