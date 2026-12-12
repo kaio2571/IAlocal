@@ -28,6 +28,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": True,
                 "gpu_power_percent": 80,
+                "image_generation": dict(settings_store.DEFAULT_IMAGE_GENERATION_SETTINGS),
             })
             second = settings_store.IAlocalSettingsStore(temporary)
             loaded = second.read()
@@ -38,6 +39,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": True,
                 "gpu_power_percent": 80,
+                "image_generation": dict(settings_store.DEFAULT_IMAGE_GENERATION_SETTINGS),
             })
             self.assertTrue(loaded["settings_file"].endswith("config/preferences.json"))
             self.assertEqual(loaded["settings"]["image_generation"]["chat_model"], "auto")
@@ -53,6 +55,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": False,
                 "gpu_power_percent": None,
+                "image_generation": dict(settings_store.DEFAULT_IMAGE_GENERATION_SETTINGS),
             })
 
     def test_invalid_and_unknown_settings_are_rejected(self):
