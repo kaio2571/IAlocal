@@ -8,6 +8,8 @@ const root = path.join(__dirname, "..");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const detail = fs.readFileSync(path.join(root, "pages", "model.html"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
+const ollamaManager = fs.readFileSync(path.join(root, "agent", "ollama_download_manager.py"), "utf8");
+const mediaManager = fs.readFileSync(path.join(root, "agent", "media_model_manager.py"), "utf8");
 
 const start = app.indexOf("async function consumeOllamaPullStream");
 const end = app.indexOf("\nfunction ollamaPullErrorMessage", start);
@@ -89,7 +91,8 @@ function responseFromChunks(chunks, options = {}) {
   assert.ok(app.includes('fetch("http://127.0.0.1:47653/v1/models/downloads/clear-history"'), "Store must call the unified backend history cleanup endpoint");
   assert.ok(app.includes('clearHistoryButton=$("clearDownloadHistory")'), "Store must expose a single clear-history control");
   assert.ok(agent.includes('"/v1/models/downloads/clear-history"'), "Agent POST allowlist must authorize history cleanup");
-  assert.ok(agent.includes('def clear_history(self)'), "download managers must own lifecycle-safe history cleanup");
+  assert.ok(ollamaManager.includes("def clear_history(self)"), "Ollama ledger must own lifecycle-safe history cleanup");
+  assert.ok(mediaManager.includes("def clear_history(self)"), "media manager must own lifecycle-safe history cleanup");
   assert.ok(app.includes("function cancelOllamaJob(jobId)"), "Store must expose durable job cancellation");
   assert.ok(agent.includes('"/v1/models/pulls/cancel"'), "Agent POST allowlist must authorize the explicit cancellation route");
   assert.ok(agent.includes('elif route == "/v1/models/pulls":'), "Agent must expose the durable Ollama queue");
