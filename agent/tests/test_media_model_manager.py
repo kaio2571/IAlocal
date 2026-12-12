@@ -552,6 +552,45 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             self.assertEqual(weights.read_bytes(), b"voice weights")
             self.assertTrue(registry.is_file())
 
+    def test_clear_history_removes_terminal_records_and_logs_but_preserves_models_and_attention(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            manager = media.MediaDownloadManager(root, Path(__file__).resolve().parents[1])
+            manager.jobs_dir.mkdir(parents=True)
+            active_id = "a" * 32
+            terminal_id = "b" * 32
+            attention_id = "c" * 32
+            target = root / "Models" / "Downloads" / "TTS" / "kokoro-82m"
+            target.mkdir(parents=True)
+            weights = target / "weights.gguf"
+            weights.write_bytes(b"model weights")
+            registry = root / "Models" / "Registry" / "TTS" / "kokoro-82m.json"
+            registry.parent.mkdir(parents=True)
+            media._write_json(registry, {"status": "ready", "model_id": "kokoro-82m"})
+            states = [
+                {"job_id": active_id, "category": "image", "model_id": "flux-1-dev", "status": "running", "pid": 12345},
+                {"job_id": terminal_id, "category": "image", "model_id": "flux-1-dev", "status": "failed"},
+                {"job_id": attention_id, "category": "tts", "model_id": "kokoro-82m", "status": "downloaded_unprepared"},
+            ]
+            for state in states:
+                media._write_json(manager._state_path(state["job_id"]), state)
+            log = manager.jobs_dir / (terminal_id + ".log")
+            log.write_text("old worker output", encoding="utf-8")
+
+            with mock.patch.object(media, "_managed_download_alive", return_value=True):
+                result = manager.clear_history()
+
+            self.assertEqual(result["deleted"], 1)
+            self.assertEqual(result["removed_logs"], 1)
+            self.assertEqual(result["preserved_active"], 1)
+            self.assertEqual(result["preserved_attention"], 1)
+            self.assertFalse(manager._state_path(terminal_id).exists())
+            self.assertFalse(log.exists())
+            self.assertTrue(manager._state_path(active_id).exists())
+            self.assertTrue(manager._state_path(attention_id).exists())
+            self.assertEqual(weights.read_bytes(), b"model weights")
+            self.assertEqual(json.loads(registry.read_text(encoding="utf-8"))["status"], "ready")
+
     def test_worker_rejects_symlinked_source_subdirectory_before_snapshot_download(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
