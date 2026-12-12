@@ -3360,6 +3360,13 @@ class AgentHandler(BaseHTTPRequestHandler):
             requested_path = urlparse(self.path).path
             if re.fullmatch(r"/v1/chat/uploads/[0-9a-f]{32}/chunks/[0-9]+", requested_path):
                 required_headers.add("x-ialocal-chunk-sha256")
+            elif not (
+                requested_path == "/v1/agents"
+                or re.fullmatch(r"/v1/agents/[a-f0-9]{32}/(update|delete|run|memory/clear)", requested_path)
+                or _post_route_allowed(requested_path)
+            ):
+                self._json(405, {"error": "method_not_allowed"}, cors=False)
+                return
         if not required_headers.issubset(requested):
             self._json(403, {"error": "required_request_headers_missing"}, cors=False)
             return
