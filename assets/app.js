@@ -737,15 +737,12 @@ function setAgentScanningStatus(){
 function setScanMessage(message){const node=$("scanState");if(node)node.textContent=message;}
 function setPageNotice(message){const node=$("pageNotice");if(node)node.textContent=message||"";}
 function setupAgentsPage(){
-  const notice = $("agentsNotice");
-  if (!notice) return;
-  notice.className = "page-status agents-notice";
-  notice.setAttribute("role", "status");
-  notice.setAttribute("aria-live", "polite");
-  const message = $("agentsNoticeText");
-  const text = "Painel informativo: a criação, edição e execução de agentes ainda não estão habilitadas nesta versão.";
-  if (message) message.textContent = text;
-  else notice.textContent = text;
+  if(window.IAlocalAgents&&typeof window.IAlocalAgents.initialize==="function"){
+    void window.IAlocalAgents.initialize();
+    return;
+  }
+  const notice=$("agentsNoticeText");
+  if(notice)notice.textContent="O módulo de gerenciamento de agentes não foi carregado. Atualize a página.";
 }
 function setNavActive(){
   document.querySelectorAll("[data-page-link]").forEach(link=>{

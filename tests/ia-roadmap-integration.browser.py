@@ -85,6 +85,11 @@ def main() -> int:
     origin = f"http://127.0.0.1:{server.server_address[1]}"
     calls: list[dict[str, Any]] = []
     errors: list[str] = []
+    agent_id = "a" * 32
+    agent_run_id = "b" * 32
+    agents_fixture: list[dict[str, Any]] = []
+    agent_memory_fixture: dict[str, Any] = {"facts": [], "messages": [], "updated_at": ""}
+    agent_runs_fixture: list[dict[str, Any]] = []
 
     def agent_mock(route: Any) -> None:
         request = route.request
@@ -101,7 +106,55 @@ def main() -> int:
             return
         calls.append({"method": method, "path": url.path})
         payload: Any
-        if method == "GET" and url.path == "/v1/environment/status":
+        if method == "GET" and url.path == "/v1/chat/models":
+            payload = {
+                "online": True,
+                "models": [{"name": "qwen3:4b", "family": "qwen3", "backend": "ollama", "ready": True}],
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/agents":
+            payload = {
+                "agents": agents_fixture, "count": len(agents_fixture),
+                "registry_path": "Agents/Registry/", "instances_path": "Agents/Instances/",
+                "storage": "persistent-local-workspace", "agent_count_limit": None,
+                "available_tools": [
+                    {"id": "system_status", "label": "Estado do hardware"},
+                    {"id": "model_inventory", "label": "Inventário de modelos"},
+                    {"id": "memory_search", "label": "Buscar memória"},
+                    {"id": "remember", "label": "Salvar memória"},
+                ],
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "POST" and url.path == "/v1/agents":
+            profile = {
+                **request.post_data_json, "schema_version": 1, "id": agent_id,
+                "created_at": "2026-12-12T15:00:00Z", "updated_at": "2026-12-12T15:00:00Z",
+            }
+            agents_fixture[:] = [profile]
+            payload = {"agent": profile}
+            route.fulfill(status=201, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/agents/" + agent_id:
+            payload = {
+                "agent": agents_fixture[0] if agents_fixture else {},
+                "memory": agent_memory_fixture,
+                "runs": agent_runs_fixture[-10:],
+            }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/agents/" + agent_id + "/runs":
+            payload = {"runs": agent_runs_fixture[-20:]}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "POST" and url.path == "/v1/agents/" + agent_id + "/run":
+            task = request.post_data_json["message"]
+            run = {
+                "schema_version": 1, "id": agent_run_id, "agent_id": agent_id,
+                "status": "completed", "input": task, "output": "Agente de teste concluiu a tarefa.",
+                "model": "qwen3:4b", "tools_used": [], "metrics": {"eval_count": 12},
+                "started_at": "2026-12-12T15:00:01Z", "finished_at": "2026-12-12T15:00:02Z",
+            }
+            agent_runs_fixture.append(run)
+            payload = {"success": True, "agent": agents_fixture[0], "run": run, "memory": agent_memory_fixture}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/environment/status":
             payload = {
                 "schema_version": 1, "manifest_version": "1.0.0", "agent_version": "0.29.0",
                 "status": "ready", "scope": "local-read-only",
@@ -294,19 +347,37 @@ def main() -> int:
             context = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
             page = context.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
+            page.route("http://127.0.0.1:47653/**", agent_mock)
 
             response = page.goto(f"{origin}/pages/agents.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Agents page failed to load"
             assert page.locator("h1#pageHeading").inner_text() == "Agentes especializados"
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
-            assert page.get_by_text("A criação, edição, execução e sincronização de perfis ainda não estão habilitadas", exact=False).count() == 1
+            assert page.get_by_text("A criação, edição, execução e sincronização de perfis ainda não estão habilitadas", exact=False).count() == 0
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
-            assert page.locator(".agents-architecture-grid .agents-building-block").count() == 4, "Agents architecture must show four building blocks"
-            assert page.locator(".agents-specialization-grid .agents-specialization-card").count() == 4, "Agents page must show four planned specializations"
-            assert page.locator(".agents-planned-tag").count() == 4, "Planned specializations must not appear as active agents"
+            assert page.locator("#agentNewButton").count() == 1, "Agents page must expose profile creation"
+            assert page.locator("#agentList").count() == 1, "Agents page must expose the persistent registry"
+            assert page.locator("#agentEditor").is_hidden(), "New profile editor should begin collapsed"
+            assert page.locator("#agentExecution").is_hidden(), "Execution console should begin collapsed"
+            assert page.locator("#agentModel option[value='qwen3:4b']").count() == 1
             assert page.locator("#agentsRegistryPath").inner_text() == "Agents/Registry/"
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
+
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.locator("#agentNewButton").click()
+            page.locator("#agentEditor").wait_for(state="visible")
+            page.locator("#agentName").fill("Analista de teste")
+            page.locator("#agentModel").select_option("qwen3:4b")
+            page.locator("#agentSaveButton").click()
+            page.locator("#agentExecution").wait_for(state="visible", timeout=10000)
+            assert page.locator("#agentSelectedName").inner_text() == "Analista de teste"
+            page.locator("#agentTask").fill("Verifique se o agente está operacional.")
+            page.locator("#agentRunButton").click()
+            page.get_by_text("Agente de teste concluiu a tarefa.", exact=True).wait_for(state="visible", timeout=10000)
+            assert page.locator("#agentResultModel").inner_text() == "qwen3:4b"
+            assert page.locator(".agents-run-history-item").count() == 1
+            assert any(call["method"] == "POST" and call["path"] == "/v1/agents/" + agent_id + "/run" for call in calls)
 
             page.set_viewport_size({"width": 1440, "height": 900})
             blocked_preview_requests: list[str] = []
@@ -552,7 +623,6 @@ def main() -> int:
             page.screenshot(path=str(ROOT / "artifacts" / "generated-library-cleared.png"), full_page=True, animations="disabled")
 
             # Exercise the shared card contract across all four Store catalog lists.
-            page.route("http://127.0.0.1:47653/**", agent_mock)
             response = page.goto(f"{origin}/pages/store.html", wait_until="domcontentloaded", timeout=30000)
             assert response and response.status == 200, "Store page failed to load"
 
