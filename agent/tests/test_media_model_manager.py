@@ -523,6 +523,7 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
             weights = target / "voice.onnx"
             weights.write_bytes(b"voice weights")
             registry = manager.root / "Models" / "Registry" / "TTS" / "piper-cadu-medium.json"
+            registry.parent.mkdir(parents=True, exist_ok=True)
             media._write_json(registry, {"status": "ready", "model_id": "piper-cadu-medium"})
 
             states = [
