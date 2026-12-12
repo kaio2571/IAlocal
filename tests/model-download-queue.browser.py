@@ -33,6 +33,8 @@ def main() -> int:
         "cancel_requests": [],
         "pull_requests": [],
         "installed": set(),
+        "history_cleared": False,
+        "clear_requests": [],
     }
 
     static_server = ThreadingHTTPServer(
@@ -78,7 +80,7 @@ def main() -> int:
             "is_installed": state["status"] == "completed",
         }
         active = [current] if state["status"] in {"running", "cancelling"} else []
-        history = [current] if state["status"] not in {"running", "cancelling"} else []
+        history = [] if state["history_cleared"] else ([current] if state["status"] not in {"running", "cancelling"} else [])
         return {"online": True, "jobs": active, "history": history}
 
     def agent_route(route: Any) -> None:
@@ -126,7 +128,19 @@ def main() -> int:
             json_result(route, {
                 "online": True,
                 "models": models,
-                "agent": {"version": "0.31.17"},
+                "agent": {"version": "0.31.18"},
+            })
+            return
+
+        if path == "/v1/models/downloads/clear-history" and method == "POST":
+            state["clear_requests"].append(json.loads(request.post_data or "{}"))
+            state["history_cleared"] = True
+            json_result(route, {
+                "ollama": {"deleted": 1, "preserved_active": 0, "skipped": 0},
+                "media": {"deleted": 0, "removed_logs": 0, "preserved_active": 0,
+                          "preserved_attention": 0, "skipped": 0},
+                "deleted": 1,
+                "preserved_active": 0,
             })
             return
 
@@ -234,6 +248,7 @@ def main() -> int:
             ))
             page = context.new_page()
             page.on("pageerror", lambda error: browser_errors.append(str(error)))
+            page.on("dialog", lambda dialog: dialog.accept())
             page.goto(base_url + "/pages/store.html", wait_until="domcontentloaded")
             page.locator("#storeDownloadToggle").focus()
             page.locator("#storeDownloadToggle").press("Enter")
@@ -262,6 +277,12 @@ def main() -> int:
             )
             assert state["pull_requests"] == [{"model": MODEL}]
             assert MODEL in state["installed"]
+
+            page.locator("#clearDownloadHistory").click()
+            page.get_by_text("Histórico limpo", exact=False).wait_for(state="visible", timeout=5000)
+            page.locator("#ollamaDownloadHistoryDetails").wait_for(state="hidden", timeout=5000)
+            assert state["clear_requests"] == [{}]
+            assert MODEL in state["installed"], "clearing the history must not uninstall model weights"
             assert not browser_errors, "Browser runtime errors: " + "; ".join(browser_errors)
 
             artifacts = ROOT / "artifacts"
