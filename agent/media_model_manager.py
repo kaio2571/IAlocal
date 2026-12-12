@@ -926,6 +926,7 @@ class MediaDownloadManager:
         skipped = 0
         with _START_LOCK:
             with self._manager_lock():
+                _assert_confined_path(self.root, self.jobs_dir, directory=True)
                 self.jobs_dir.mkdir(parents=True, exist_ok=True)
                 for path in self.jobs_dir.iterdir():
                     if path.suffix != ".json" or path.is_symlink() or not JOB_ID_RE.fullmatch(path.stem):
