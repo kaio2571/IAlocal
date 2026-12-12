@@ -14,7 +14,7 @@ for (const id of [
 ]) {
   assert.ok(html.includes('id="' + id + '"'), "storage page must expose " + id);
 }
-assert.match(html, /storage-explorer-ux-0\.4\.0/);
+assert.match(html, /storage-explorer-ux-0\.5\.0/);
 assert.match(html, /Discos e modelos/);
 assert.match(app, /\/v1\/storage\/overview/);
 assert.match(app, /\/v1\/storage\/browse\?path=/);
