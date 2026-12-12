@@ -2562,3 +2562,82 @@ body[data-page="agents"] .agents-page-head{align-items:center;gap:28px;margin-bo
   opacity:.6;
   cursor:wait;
 }
+
+/* Persistent image-to-image references in Chat */
+.chat-image-reference-bar{
+  display:flex;align-items:center;gap:9px;min-width:0;
+  margin:0 0 9px;padding:8px 10px;
+  border:1px solid #38536a;border-radius:8px;
+  background:linear-gradient(110deg,rgba(57,91,116,.18),rgba(24,34,42,.62));
+  color:#dce8ef;
+}
+.chat-image-reference-bar[hidden]{display:none}
+.chat-image-reference-state{display:grid;place-items:center;flex:0 0 auto;color:#9bbbd0}
+.chat-image-reference-state svg{width:16px;height:16px}
+.chat-image-reference-label{min-width:0;overflow:hidden;color:#d3e0e7;font-size:.65rem;font-weight:620;text-overflow:ellipsis;white-space:nowrap}
+.chat-image-reference-clear{
+  flex:0 0 auto;min-height:27px;margin-left:auto;padding:0 8px;
+  border:1px solid #455b69;border-radius:6px;background:#18252d;
+  color:#b7c8d1;font:inherit;font-size:.6rem;font-weight:620;cursor:pointer;
+}
+.chat-image-reference-clear:hover{border-color:#7592a4;background:#22333d;color:#fff}
+.chat-image-reference-clear:focus-visible,
+.chat-image-edit-reference:focus-visible{outline:2px solid #9bbbd0;outline-offset:3px}
+.chat-image-edit-strength-picker{
+  display:flex;align-items:center;gap:7px;min-width:0;min-height:38px;
+  padding:4px 9px;border:1px solid #343434;border-radius:7px;
+  background:#151515;color:#ddd;
+}
+.chat-image-edit-strength-picker:focus-within{border-color:#777}
+.chat-image-edit-strength-label{display:grid;gap:2px;min-width:0}
+.chat-image-edit-strength-label small{color:#858585;font-size:.58rem;line-height:1}
+.chat-image-edit-strength-label select{
+  width:132px;max-width:100%;min-width:0;padding:0 15px 0 0;
+  border:0;outline:0;background:transparent;color:#eee;
+  font:inherit;font-size:.66rem;text-overflow:ellipsis;
+}
+.chat-image-edit-strength-label select option{background:#151515;color:#eee}
+.chat-image-edit-strength-label select:disabled{opacity:.45;cursor:not-allowed}
+.chat-image-edit-strength-picker:has(select:disabled){opacity:.68}
+.chat-image-edit-reference{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  min-height:32px;padding:0 11px;border:1px solid #425d70;
+  border-radius:7px;background:linear-gradient(180deg,#1d2a33,#17232b);
+  color:#d4e2ea;font:inherit;font-size:.64rem;font-weight:650;cursor:pointer;
+  transition:background .15s ease,border-color .15s ease,color .15s ease;
+}
+.chat-image-edit-reference:hover{border-color:#7897aa;background:#293b47;color:#fff}
+.chat-image-edit-reference[aria-pressed="true"]{
+  border-color:#6e8d9f;background:#263b48;color:#f1f7fa;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
+}
+.chat-image-edit-reference[aria-pressed="true"]::before{
+  content:"✓";font-size:.78rem;font-weight:800;
+}
+.chat-image-generated-image-actions .chat-image-edit-reference{white-space:nowrap}
+.chat-generated-image-actions .chat-image-edit-reference{order:-1}
+.chat-generated-image-actions{align-items:center}
+.chat-image-download,.chat-image-studio-action{min-height:32px}
+@media(max-width:1150px){
+  .chat-image-model-tools{grid-template-columns:minmax(0,1fr) minmax(0,155px) auto}
+  .chat-image-edit-strength-picker{width:100%;box-sizing:border-box}
+  .chat-image-edit-strength-label{width:100%}
+  .chat-image-edit-strength-label select{width:100%}
+}
+@media(max-width:560px){
+  .chat-image-model-tools{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .chat-image-edit-strength-picker{min-width:0}
+  .chat-image-edit-strength-label select{font-size:.62rem}
+  .chat-image-reference-bar{align-items:flex-start;gap:7px;padding:7px 8px}
+  .chat-image-reference-label{white-space:normal;overflow-wrap:anywhere}
+  .chat-image-reference-clear{min-height:26px;padding:0 6px}
+}
+@media(max-width:360px){
+  .chat-image-model-tools{grid-template-columns:minmax(0,1fr)}
+  .chat-image-model-picker,.chat-image-edit-strength-picker{width:100%}
+  .chat-image-reference-bar{flex-wrap:wrap}
+  .chat-image-reference-clear{margin-left:auto}
+}
+@media(prefers-reduced-motion:reduce){
+  .chat-image-edit-reference{transition:none}
+}
