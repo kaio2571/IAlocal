@@ -86,6 +86,10 @@ function responseFromChunks(chunks, options = {}) {
   assert.ok(app.includes('const ollamaPullsUrl="http://127.0.0.1:47653/v1/models/pulls"') || app.includes('const detailPullsUrl="http://127.0.0.1:47653/v1/models/pulls"'), "detail and Store must use the Agent queue API");
   assert.ok(app.includes('setInterval(()=>{void refreshOllamaQueue();},2500)'), "Store must reconcile queue state after reload and while the page remains open");
   assert.ok(app.includes("function renderOllamaQueue(data)"), "Store must render active tasks and durable history");
+  assert.ok(app.includes('fetch("http://127.0.0.1:47653/v1/models/downloads/clear-history"'), "Store must call the unified backend history cleanup endpoint");
+  assert.ok(app.includes('clearHistoryButton=$("clearDownloadHistory")'), "Store must expose a single clear-history control");
+  assert.ok(agent.includes('"/v1/models/downloads/clear-history"'), "Agent POST allowlist must authorize history cleanup");
+  assert.ok(agent.includes('def clear_history(self)'), "download managers must own lifecycle-safe history cleanup");
   assert.ok(app.includes("function cancelOllamaJob(jobId)"), "Store must expose durable job cancellation");
   assert.ok(agent.includes('"/v1/models/pulls/cancel"'), "Agent POST allowlist must authorize the explicit cancellation route");
   assert.ok(agent.includes('elif route == "/v1/models/pulls":'), "Agent must expose the durable Ollama queue");
