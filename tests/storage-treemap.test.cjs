@@ -14,7 +14,7 @@ for (const id of [
 ]) {
   assert.ok(html.includes('id="' + id + '"'), "storage page must expose " + id);
 }
-assert.match(html, /storage-explorer-ux-0\.3\.0/);
+assert.match(html, /storage-explorer-ux-0\.4\.0/);
 assert.match(html, /Discos e modelos/);
 assert.match(app, /\/v1\/storage\/overview/);
 assert.match(app, /\/v1\/storage\/browse\?path=/);
@@ -30,12 +30,18 @@ assert.match(app, /storageOverviewSummary/);
 assert.match(app, /aria-valuenow=/);
 assert.match(app, /storage-entry-main/);
 assert.doesNotMatch(app, /renderStorageVolumes|storageVolumeList/);
-assert.match(app, /flex-basis:\x27\+pct\.toFixed\(4\)\+\x27%/);
+assert.match(app, /function storageSquarify\(/);
+assert.match(app, /data-storage-area-percent=/);
+assert.match(app, /weightBytes/);
+assert.doesNotMatch(app, /flex-basis:\x27\+pct\.toFixed\(4\)\+\x27%/);
 assert.match(app, /window\.setInterval\(refreshStorageExplorer,10000\)/);
 assert.match(app, /storageCurrentPath\.replace/);
 assert.match(css, /\.storage-overview-summary/);
 assert.match(css, /\.storage-stat-card/);
 assert.match(css, /\.storage-partition-progress/);
+assert.match(css, /\.storage-treemap\{position:relative;display:block/);
+assert.match(css, /\.storage-map-tile\{position:absolute/);
+assert.doesNotMatch(css, /flex-wrap:wrap;gap:8px;width:100%/);
 assert.match(css, /\.storage-map-tile\.is-directory/);
 assert.match(css, /\.storage-partition-segment/);
 assert.match(css, /\.storage-entry-row/);

@@ -1632,6 +1632,64 @@ async function browseStoragePath(path,sizeHint=0,volume=storageCurrentVolume){
     const list=$("storageEntryList");if(list)list.innerHTML="";const count=$("storageEntryCount");if(count)count.textContent="— itens";
   }
 }
+function storageSquarify(items){
+  const valid=(Array.isArray(items)?items:[])
+    .map(item=>({...item,area:Math.max(0,Number(item.weightBytes)||0)}))
+    .filter(item=>item.area>0)
+    .sort((a,b)=>b.area-a.area);
+  const total=valid.reduce((sum,item)=>sum+item.area,0);
+  if(!valid.length||total<=0)return [];
+  valid.forEach(item=>{item.area=item.area/total*10000;});
+  const placed=[];
+  let remaining=valid.slice();
+  let rect={x:0,y:0,w:100,h:100};
+  const sumArea=row=>row.reduce((sum,item)=>sum+item.area,0);
+  function worst(row,side){
+    if(!row.length||side<=0)return Infinity;
+    const sum=sumArea(row);
+    let min=Infinity,max=0;
+    for(const item of row){min=Math.min(min,item.area);max=Math.max(max,item.area);}
+    if(min<=0||sum<=0)return Infinity;
+    const side2=side*side,sum2=sum*sum;
+    return Math.max(side2*max/sum2,sum2/(side2*min));
+  }
+  function placeRow(row){
+    if(!row.length||rect.w<=0||rect.h<=0)return;
+    const area=sumArea(row);
+    if(rect.w>=rect.h){
+      const stripWidth=Math.min(rect.w,area/rect.h);
+      let cursorY=rect.y;
+      for(const item of row){
+        const itemHeight=stripWidth>0?item.area/stripWidth:0;
+        placed.push({item,x:rect.x,y:cursorY,w:stripWidth,h:itemHeight});
+        cursorY+=itemHeight;
+      }
+      rect={x:rect.x+stripWidth,y:rect.y,w:Math.max(0,rect.w-stripWidth),h:rect.h};
+    }else{
+      const stripHeight=Math.min(rect.h,area/rect.w);
+      let cursorX=rect.x;
+      for(const item of row){
+        const itemWidth=stripHeight>0?item.area/stripHeight:0;
+        placed.push({item,x:cursorX,y:rect.y,w:itemWidth,h:stripHeight});
+        cursorX+=itemWidth;
+      }
+      rect={x:rect.x,y:rect.y+stripHeight,w:rect.w,h:Math.max(0,rect.h-stripHeight)};
+    }
+  }
+  let row=[];
+  while(remaining.length){
+    const candidate=remaining[0];
+    const side=Math.min(rect.w,rect.h);
+    if(!row.length||worst(row.concat(candidate),side)<=worst(row,side)){
+      row.push(remaining.shift());
+    }else{
+      placeRow(row);
+      row=[];
+    }
+  }
+  placeRow(row);
+  return placed.map(part=>({...part,areaPercent:part.w*part.h/100}));
+}
 function renderStorageDirectory(data){
   const volume=storageCurrentVolume;
   const title=$("storageCurrentTitle"),map=$("storageTreemap"),list=$("storageEntryList"),status=$("storageBrowseStatus");
@@ -1659,23 +1717,49 @@ function renderStorageDirectory(data){
   const displayedSum=Math.min(sum,knownUsed);
   const scale=sum>knownUsed&&sum>0?knownUsed/sum:1;
   const unknown=Math.max(0,knownUsed-displayedSum);
-  const tiles=entries.map((item,index)=>{
-    const size=Math.max(0,Number(item.size_bytes)||0)*scale;
-    const pct=Math.max(0,size/denominator*100);
-    const directory=item.kind==="directory";
-    const density=pct>=30?"is-large":pct>=7?"is-medium":"is-compact";
-    const hue=(205+index*47)%360;
-    const label=pct>=5?esc(item.name):"";
-    const partial=item.size_complete===false;
-    const titleText=esc(item.name)+" · "+esc(bytes(item.size_bytes))+(partial?" · estimativa parcial":"");
-    return directory?'<button type="button" class="storage-map-tile is-directory '+density+'" data-storage-open="'+esc(item.name)+'" data-storage-size="'+Math.round(item.size_bytes||0)+'" data-storage-complete="'+(!partial)+'" style="flex-basis:'+pct.toFixed(4)+'%;--tile-hue:'+hue+'" title="'+titleText+'" aria-label="Abrir pasta '+esc(item.name)+', '+esc(bytes(item.size_bytes))+'"><span class="storage-tile-kicker">PASTA</span><span class="storage-tile-icon">'+lucideSvg("folder")+'</span><strong class="storage-tile-name">'+label+'</strong><small class="storage-tile-size">'+esc(bytes(item.size_bytes))+(partial?" · parcial":"")+'</small><span class="storage-tile-open">Explorar pasta <span aria-hidden="true">→</span></span></button>':'<div class="storage-map-tile is-file '+density+'" style="flex-basis:'+pct.toFixed(4)+'%;--tile-hue:'+hue+'" title="'+titleText+'"><span class="storage-tile-kicker">ARQUIVO</span><span class="storage-tile-icon">'+lucideSvg("file")+'</span><strong class="storage-tile-name">'+label+'</strong><small class="storage-tile-size">'+esc(bytes(item.size_bytes))+(partial?" · parcial":"")+'</small></div>';
-  }).join("");
   const free=atRoot?Math.max(0,Number(volume.free_bytes)||0):0;
-  const unknownPct=unknown/denominator*100,freePct=free/denominator*100;
-  const extras=(unknownPct>0.25?'<div class="storage-map-tile is-unknown is-compact" style="flex-basis:'+unknownPct.toFixed(4)+'%"><span class="storage-tile-kicker">VOLUME</span><strong class="storage-tile-name">Não detalhado</strong><small class="storage-tile-size">'+esc(bytes(unknown))+'</small></div>':"")+
-    (freePct>0.25?'<div class="storage-map-tile is-free is-compact" style="flex-basis:'+freePct.toFixed(4)+'%"><span class="storage-tile-kicker">VOLUME</span><strong class="storage-tile-name">Espaço livre</strong><small class="storage-tile-size">'+esc(bytes(free))+'</small></div>':"");
+  const mapItems=entries.map(item=>{
+    const measured=Math.max(0,Number(item.size_bytes)||0);
+    return {kind:item.kind==="directory"?"directory":item.kind==="symlink"?"symlink":"file",
+      name:item.name,sizeBytes:measured,weightBytes:measured*scale,
+      complete:item.size_complete!==false,item};
+  }).filter(item=>item.weightBytes>0);
+  if(unknown>0){
+    const unknownEntries=entries.filter(item=>item.kind==="directory"&&item.size_complete===false&&!(Number(item.size_bytes)>0)).length;
+    const unknownName=data.truncated?"Itens não listados":unknownEntries?"Tamanho não medido":"Não detalhado";
+    mapItems.push({kind:"unknown",name:unknownName,sizeBytes:unknown,weightBytes:unknown,complete:false,
+      detail:unknownEntries?unknownEntries+" diretório(s) sem medição completa":"Espaço sem detalhamento individual"});
+  }
+  if(free>0)mapItems.push({kind:"free",name:"Espaço livre",sizeBytes:free,weightBytes:free,complete:true,detail:"Capacidade livre no volume"});
+  const layout=storageSquarify(mapItems);
+  const tiles=layout.map(({item,x,y,w,h,areaPercent})=>{
+    const density=areaPercent>=12?"is-large":areaPercent>=3.5?"is-medium":areaPercent>=1.1?"is-compact":"is-micro";
+    const style='left:'+x.toFixed(4)+'%;top:'+y.toFixed(4)+'%;width:'+w.toFixed(4)+'%;height:'+h.toFixed(4)+'%;--tile-hue:207';
+    const area='data-storage-area-bytes="'+Math.round(item.weightBytes)+'" data-storage-area-percent="'+areaPercent.toFixed(4)+'"';
+    const label=item.kind==="unknown"?(item.detail||"Espaço sem detalhamento"):item.kind==="free"?"Capacidade livre":item.name;
+    const detail=item.kind==="unknown"?"Área residual do volume":item.kind==="free"?"Livre":item.complete?"Tamanho medido":"Estimativa parcial";
+    const titleText=esc(label)+" · "+esc(bytes(item.sizeBytes))+" · "+detail;
+    if(item.kind==="directory"){
+      const showName=areaPercent>=.8?esc(item.name):"";
+      const showSize=areaPercent>=2.2?'<small class="storage-tile-size">'+esc(bytes(item.sizeBytes))+(item.complete?"":" · parcial")+'</small>':"";
+      const showIcon=areaPercent>=2.2?'<span class="storage-tile-icon">'+lucideSvg("folder")+'</span>':"";
+      const action=areaPercent>=12?'<span class="storage-tile-open">Explorar pasta <span aria-hidden="true">→</span></span>':"";
+      return '<button type="button" class="storage-map-tile is-directory '+density+'" data-storage-open="'+esc(item.name)+'" data-storage-size="'+Math.round(item.sizeBytes)+'" data-storage-complete="'+item.complete+'" '+area+' style="'+style+'" title="'+titleText+'" aria-label="Abrir pasta '+esc(item.name)+', '+esc(bytes(item.sizeBytes))+'"><span class="storage-tile-kicker">PASTA</span>'+showIcon+'<strong class="storage-tile-name">'+showName+'</strong>'+showSize+action+'</button>';
+    }
+    if(item.kind==="file"||item.kind==="symlink"){
+      const icon=areaPercent>=2.2?'<span class="storage-tile-icon">'+lucideSvg(item.kind==="symlink"?"link":"file")+'</span>':"";
+      const showName=areaPercent>=1.2?esc(item.name):"";
+      const showSize=areaPercent>=2.2?'<small class="storage-tile-size">'+esc(bytes(item.sizeBytes))+'</small>':"";
+      return '<div class="storage-map-tile is-file '+density+'" '+area+' style="'+style+'" title="'+titleText+'"><span class="storage-tile-kicker">'+(item.kind==="symlink"?"LINK":"ARQUIVO")+'</span>'+icon+'<strong class="storage-tile-name">'+showName+'</strong>'+showSize+'</div>';
+    }
+    const className=item.kind==="free"?"is-free":"is-unknown";
+    const showName=areaPercent>=1.2?esc(item.name):"";
+    const showSize=areaPercent>=2.2?'<small class="storage-tile-size">'+esc(bytes(item.sizeBytes))+'</small>':"";
+    return '<div class="storage-map-tile '+className+' '+density+'" '+area+' style="'+style+'" title="'+titleText+'"><span class="storage-tile-kicker">VOLUME</span><strong class="storage-tile-name">'+showName+'</strong>'+showSize+'</div>';
+  }).join("");
   if(map){
-    map.innerHTML=tiles+extras||'<div class="storage-map-empty"><strong>Nenhum item para exibir</strong><span>Esta pasta está vazia ou não contém itens legíveis.</span></div>';
+    map.innerHTML=tiles||'<div class="storage-map-empty"><strong>Nenhum item para exibir</strong><span>Esta pasta está vazia ou não contém itens legíveis.</span></div>';
+    map.setAttribute("aria-label","Treemap proporcional do conteúdo de "+data.path);
     if(!map.dataset.bound){
       map.dataset.bound="1";
       map.addEventListener("click",event=>{
@@ -1688,8 +1772,7 @@ function renderStorageDirectory(data){
   }
   if(list){
     list.innerHTML=entries.length?entries.map(item=>{
-      const directory=item.kind==="directory";
-      const symlink=item.kind==="symlink";
+      const directory=item.kind==="directory",symlink=item.kind==="symlink";
       const kindLabel=directory?"Pasta":symlink?"Link simbólico":"Arquivo";
       const detail=symlink?"Destino não seguido por segurança":item.size_complete===false?"Tamanho estimado":"Leitura somente · metadados";
       const sizeLabel=bytes(item.size_bytes);
@@ -1706,7 +1789,7 @@ function renderStorageDirectory(data){
     }
   }
   const partial=entries.some(item=>item.size_complete===false)||data.truncated;
-  if(status)status.textContent=(partial?"Leitura parcial · alguns tamanhos são estimativas ou há mais itens que o limite de exibição. ":"Leitura concluída. ")+entries.length+(entries.length===1?" item exibido.":" itens exibidos.");
+  if(status)status.textContent=(partial?"Leitura parcial · itens sem tamanho concluído são agrupados na área não detalhada. ":"Leitura concluída. ")+entries.length+(entries.length===1?" item exibido.":" itens exibidos.");
   const updated=$("storageUpdatedAt");if(updated)updated.textContent="Atualizado às "+new Date(data.generated_at||Date.now()).toLocaleTimeString();
 }
 async function refreshStorageExplorer(){
