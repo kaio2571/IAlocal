@@ -1420,6 +1420,8 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(payload["media"], media_result)
         ollama_manager.clear_history.assert_called_once_with()
         media_manager.clear_history.assert_called_once_with()
+        ollama_manager.clear_history.assert_called_once_with()
+
 
     def test_ollama_download_cancel_route_is_allowlisted_and_calls_durable_manager(self):
         job_id = "f" * 32
