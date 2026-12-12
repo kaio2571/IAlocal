@@ -25,6 +25,7 @@
     agent_tool_budget_exhausted: "O agente atingiu o orçamento de chamadas de ferramenta sem concluir a resposta.",
     agent_generation_timeout: "A geração local excedeu o tempo limite.",
     agent_generation_failed: "O executor local não conseguiu concluir a tarefa.",
+    chat_context_budget_exceeded: "A tarefa, as instruções e a memória excedem o contexto configurado. Aumente o contexto ou reduza o conteúdo enviado.",
     agent_profile_required: "Preencha o nome e as instruções do agente.",
     agent_storage_limit_reached: "O armazenamento de agentes atingiu o limite de segurança para este arquivo.",
     invalid_agent_request: "Algum campo do pedido de agente é inválido."
