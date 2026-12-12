@@ -1128,7 +1128,7 @@ class StableDiffusionCppRuntimeManager:
                 if (
                     not raw_mask
                     or len(raw_mask) > MAX_IMAGE_BYTES
-                    or not raw_mask.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+                    or not raw_mask.startswith(b"\x89PNG\r\n\x1a\n")
                 ):
                     raise ValueError("invalid_image_edit_mask")
                 mask_width, mask_height = _image_dimensions(raw_mask, "image/png")
