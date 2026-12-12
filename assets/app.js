@@ -2210,7 +2210,7 @@ function normalizeChatMessages(items){
       if(item.fileEditMode==="surgical")normalized.fileEditMode="surgical";
       if(typeof item.snapshotId==="string"&&/^[a-f0-9]{64}$/.test(item.snapshotId))normalized.snapshotId=item.snapshotId;
       if(item.role==="assistant"&&item.image&&window.IAlocalChatImageGeneration){
-        const reference=window.IAlocalChatImageGeneration.normalizeImageReference(item.image);
+        const reference=window.IAlocalChatImageGeneration.normalizeImageEditSource(item.image,item.model||"");
         if(reference)normalized.image={
           ...reference,
           model:typeof item.image.model==="string"?item.image.model.slice(0,160):"ComfyUI",
@@ -2290,7 +2290,7 @@ function createChatConversation(model="",messages=[]){
   const normalizedMessages=normalizeChatMessages(messages);
   const firstUser=normalizedMessages.find(item=>item.role==="user");
   const now=Date.now();
-  return {id:createChatId(),title:firstUser?deriveChatTitle(firstUser.content):"Nova conversa",createdAt:now,updatedAt:now,model:model||"",messages:normalizedMessages,attachments:[]};
+  return {id:createChatId(),title:firstUser?deriveChatTitle(firstUser.content):"Nova conversa",createdAt:now,updatedAt:now,model:model||"",messages:normalizedMessages,attachments:[],imageEditReference:null};
 }
 function normalizeChatAttachmentReferences(items){
   return (Array.isArray(items)?items:[])
@@ -2313,7 +2313,8 @@ function normalizeChatConversation(item){
     createdAt,updatedAt:Number(item.updatedAt)||createdAt,
     model:typeof item.model==="string"?item.model:"",
     messages,
-    attachments:normalizeChatAttachmentReferences(item.attachments)
+    attachments:normalizeChatAttachmentReferences(item.attachments),
+    imageEditReference:window.IAlocalChatImageGeneration?.normalizeImageEditSource(item.imageEditReference)||null
   };
 }
 function loadChatHistory(){
@@ -2905,12 +2906,21 @@ function setupChat(){
   const select=$("chatModelSelect"),refresh=$("chatRefreshButton"),form=$("chatForm"),input=$("chatInput"),send=$("chatSendButton"),messagesNode=$("chatMessages"),notice=$("chatNotice"),runtime=$("chatRuntimeStatus"),newButton=$("chatNewButton"),sendLabel=$("chatSendLabel"),autoSpeakToggle=$("chatAutoSpeakToggle");
   const attachmentInput=$("chatAttachmentInput"),attachmentButton=$("chatAttachmentButton"),attachmentList=$("chatAttachmentList");
   const imageModelSelect=$("chatImageModelSelect"),imageModelStatus=$("chatImageModelStatus");
+  const imageEditStrengthSelect=$("chatImageEditStrengthSelect");
+  const imageReferenceBar=$("chatImageReferenceBar"),imageReferenceLabel=$("chatImageReferenceLabel");
+  const imageReferenceClearButton=$("chatImageReferenceClearButton");
   if(!select||!form||!input||!send||!messagesNode)return;
   if(!imageModelSelect||!window.IAlocalChatImageGeneration)console.warn("IAlocal: controle de geração de imagens não foi carregado.");
   const chatHistory=loadChatHistory();
   let activeConversation=chatHistory.conversations.find(item=>item.id===chatHistory.activeId)||chatHistory.conversations[0]||createChatConversation(chatHistory.model||"");
   const state={model:activeConversation.model||chatHistory.model||"",messages:activeConversation.messages.slice(-40)};
+  let pinnedChatImageReference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(activeConversation.imageEditReference)||null;
   const chatBackendLabel=item=>item?.backend==="llama.cpp"?"llama.cpp":"Ollama";
+  const CHAT_IMAGE_EDIT_STRENGTH_KEY="ialocal.chat.image_edit_strength.v1";
+  if(imageEditStrengthSelect){
+    const savedStrength=safeGet(CHAT_IMAGE_EDIT_STRENGTH_KEY);
+    imageEditStrengthSelect.value=["0.30","0.42","0.60"].includes(savedStrength)?savedStrength:"0.30";
+  }
   let stagedAttachments=[];
   let generationActive=false;
   let followLatestDuringGeneration=true;
@@ -3295,6 +3305,7 @@ function setupChat(){
     activeConversation.model=currentState.model||"";
     activeConversation.messages=currentState.messages.slice(-40);
     activeConversation.attachments=normalizeChatAttachmentReferences(activeConversation.attachments);
+    activeConversation.imageEditReference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(pinnedChatImageReference)||null;
     if(firstUser&&(!activeConversation.title||activeConversation.title==="Nova conversa"))activeConversation.title=deriveChatTitle(firstUser.content);
     else if(!firstUser)activeConversation.title="Nova conversa";
     activeConversation.updatedAt=Date.now();
@@ -3413,11 +3424,13 @@ function setupChat(){
     if(!selectedConversation)return;
     const switchingConversation=activeConversation.id!==selectedConversation.id;
     activeConversation=selectedConversation;
+    pinnedChatImageReference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(activeConversation.imageEditReference)||null;
     if(switchingConversation)stagedAttachments=[];
     renderChatAttachments();
     state.model=activeConversation.model||"";
     state.messages=activeConversation.messages.slice(-40);
     if(state.model&&Array.from(select.options).some(option=>option.value===state.model))select.value=state.model;
+    updateChatImageReferenceBar();
     renderMessages();
     showConversationView();
     setNotice("Conversa restaurada do histórico local.");
@@ -3819,12 +3832,53 @@ function setupChat(){
   }
   function setNotice(message){notice.textContent=message||"";}
 
+  function imageReferenceAvailable(){
+    const api=window.IAlocalChatImageGeneration;
+    return api?.normalizeImageEditSource(pinnedChatImageReference)||
+      api?.getImageEditSource(state.messages)||null;
+  }
+  function updateChatImageReferenceBar(){
+    if(!imageReferenceBar)return;
+    const reference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(pinnedChatImageReference);
+    imageReferenceBar.hidden=!reference;
+    if(imageReferenceLabel&&reference){
+      imageReferenceLabel.textContent="Referência ativa · "+reference.filename;
+      imageReferenceLabel.title="O próximo pedido de edição usará exatamente este arquivo como imagem-base.";
+    }
+    if(input)input.placeholder=reference
+      ?"Descreva o que deseja alterar nesta imagem…"
+      :"Escreva sua mensagem…";
+    if(imageEditStrengthSelect)imageEditStrengthSelect.disabled=busy||!reference;
+  }
+  function setChatImageEditReference(image,modelHint=""){
+    const reference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(image,modelHint);
+    if(!reference)return;
+    pinnedChatImageReference=reference;
+    activeConversation.imageEditReference=reference;
+    saveChatState(state);
+    updateChatImageReferenceBar();
+    renderMessages();
+    setNotice("Imagem selecionada como referência. O próximo pedido usará esta cena como base.");
+    updateSendState();
+    input.focus();
+  }
+  function clearChatImageEditReference(){
+    pinnedChatImageReference=null;
+    activeConversation.imageEditReference=null;
+    saveChatState(state);
+    updateChatImageReferenceBar();
+    renderMessages();
+    setNotice("Seleção fixa removida. A imagem mais recente da conversa poderá ser usada automaticamente.");
+    updateSendState();
+    input.focus();
+  }
   function isImageGenerationRequest(value,messages=state.messages){
-    return window.IAlocalChatImageGeneration?.isGenerationRequest(value,messages)===true;
+    return window.IAlocalChatImageGeneration?.isGenerationRequest(value,messages,pinnedChatImageReference)===true;
   }
   function getImageEditSource(value,messages=state.messages){
     const api=window.IAlocalChatImageGeneration;
-    return api?.isImageEditRequest(value,messages)===true?api.getImageEditSource(messages):null;
+    return api?.isImageEditRequest(value,messages,pinnedChatImageReference)===true
+      ?api.getImageEditSource(messages,pinnedChatImageReference):null;
   }
   function imageModelSelection(){
     return window.IAlocalChatImageGeneration?.resolveModelSelection(imageModelSelect?.value||"auto",availableImageModels)||null;
@@ -3885,7 +3939,7 @@ function setupChat(){
     chatImagePendingLoads.set(key,pending);
     try{return await pending;}finally{chatImagePendingLoads.delete(key);}
   }
-  function renderGeneratedChatImage(target,image){
+  function renderGeneratedChatImage(target,image,modelHint=""){
     const figure=document.createElement("figure");
     figure.className="chat-generated-image";
     const preview=document.createElement("img");
@@ -3897,6 +3951,21 @@ function setupChat(){
     status.textContent="Carregando imagem salva no executor local…";
     const actions=document.createElement("div");
     actions.className="chat-generated-image-actions";
+    const reference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(image,modelHint);
+    if(reference){
+      const isActive=Boolean(
+        window.IAlocalChatImageGeneration.normalizeImageEditSource(pinnedChatImageReference)&&
+        imageReferenceKey(reference)===imageReferenceKey(pinnedChatImageReference)
+      );
+      const edit=document.createElement("button");
+      edit.type="button";
+      edit.className="chat-image-edit-reference";
+      edit.textContent=isActive?"Referência ativa":"Editar esta imagem";
+      edit.setAttribute("aria-pressed",String(isActive));
+      edit.setAttribute("aria-label",(isActive?"Referência visual ativa: ":"Selecionar como referência para edição: ")+reference.filename);
+      edit.addEventListener("click",()=>setChatImageEditReference(image,modelHint));
+      actions.appendChild(edit);
+    }
     const download=document.createElement("a");
     download.className="chat-image-download";
     download.textContent="Baixar imagem";
@@ -4143,6 +4212,7 @@ function setupChat(){
     else if(imageAttachmentBlocked)setNotice("A geração de imagens pelo Chat é texto-para-imagem. Remova os anexos ou use o Estúdio para outro fluxo.");
     select.disabled=busy||availableModels.length===0;
     if(imageModelSelect)imageModelSelect.disabled=busy||!imageGenerationReady;
+    if(imageEditStrengthSelect)imageEditStrengthSelect.disabled=busy||!imageReferenceAvailable();
     if(modelPickerButton)modelPickerButton.disabled=busy;
     if(modelPickerPanel&&!modelPickerPanel.hidden)renderModelPicker();
     else if(modelPickerCurrent){const current=availableModels.find(item=>item.name===select.value);modelPickerCurrent.textContent=current?.label||current?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");}
@@ -4461,7 +4531,7 @@ function setupChat(){
         renderGeneratedFiles(bubble,item.files,item.summary||item.content);
       }else{
         renderChatMessageContent(bubble,item.content,markdownRenderer,item.role==="assistant");
-        if(item.role==="assistant"&&item.image)renderGeneratedChatImage(bubble,item.image);
+        if(item.role==="assistant"&&item.image)renderGeneratedChatImage(bubble,item.image,item.model||"");
       }
       article.appendChild(bubble);
 
@@ -4897,7 +4967,7 @@ function setupChat(){
       const useVulkan=selectedImage.model_type==="stable-diffusion.cpp";
       const backendLabel=useVulkan?"stable-diffusion.cpp · Vulkan":"ComfyUI";
       const imagePrompt=imageEditSource
-        ?"Preserve the original image's scene, composition, camera angle, lighting, colors and visual style. Keep all existing elements unless the requested change requires otherwise. Apply only this edit: "+effectiveContent
+        ?"Use the supplied image as the fixed visual base. Preserve the same scene identity, spatial layout, exact placement of existing trees and objects, camera angle, framing, perspective, background, lighting, palette and recognizable details. Do not replace, rearrange, restage or redesign existing elements. Change only what is necessary for the requested edit and integrate it naturally. Keep the original scene recognizable at first glance. Requested edit: "+effectiveContent
         :effectiveContent;
       setThinking(true,(imageEditSource?"Editando imagem com ":"Enviando prompt ao executor visual · ")+imageLabel);
       setCognitiveStatus(imageEditSource?"Edição da imagem de referência":"Executor visual local",backendLabel+" · "+imageLabel,"active");
@@ -4913,7 +4983,10 @@ function setupChat(){
       }:{
         backend:"comfyui",
         prompt:imagePrompt,
-        ...(imageEditSource?{source_image:imageEditSource}:{}),
+        ...(imageEditSource?{
+          source_image:imageEditSource,
+          edit_strength:Number(imageEditStrengthSelect?.value||0.30)
+        }:{}),
         model_type:selectedImage.model_type,
         ...(selectedImage.model_type==="diffusers"?{model:selectedImage.model}:{checkpoint:selectedImage.name}),
         negative_prompt:"",
@@ -4985,7 +5058,11 @@ function setupChat(){
       };
       state.messages.push(assistant);
       state.messages=state.messages.slice(-40);
-      saveChatState(state);renderMessages();
+      pinnedChatImageReference=window.IAlocalChatImageGeneration?.normalizeImageEditSource(assistant.image,assistant.model)||null;
+      activeConversation.imageEditReference=pinnedChatImageReference;
+      saveChatState(state);
+      updateChatImageReferenceBar();
+      renderMessages();
       finishCognitivePanel(imageEditSource?"Imagem editada":"Imagem gerada",backendLabel+" · "+imageLabel+" · 512×512.","done");
       setNotice((imageEditSource?"Imagem editada":"Imagem gerada")+" e adicionada à conversa · "+backendLabel+" · "+imageLabel+".");
     }else if(fileRequested){
@@ -5561,6 +5638,14 @@ function setupChat(){
       updateSendState();
     });
   }
+  if(imageEditStrengthSelect){
+    imageEditStrengthSelect.addEventListener("change",()=>{
+      if(["0.30","0.42","0.60"].includes(imageEditStrengthSelect.value)){
+        safeSet(CHAT_IMAGE_EDIT_STRENGTH_KEY,imageEditStrengthSelect.value);
+      }
+    });
+  }
+  if(imageReferenceClearButton)imageReferenceClearButton.addEventListener("click",clearChatImageEditReference);
   window.addEventListener("pagehide",()=>{
     for(const url of chatImageObjectUrls.values())URL.revokeObjectURL(url);
     chatImageObjectUrls.clear();
@@ -5570,9 +5655,11 @@ function setupChat(){
     stopSpeech();
     saveChatState(state);
     activeConversation=createChatConversation(select.value||state.model||"");
+    pinnedChatImageReference=null;
     stagedAttachments=[];renderChatAttachments();
     state.model=activeConversation.model;
     state.messages=[];
+    updateChatImageReferenceBar();
     renderMessages();
     showConversationView();
     setNotice("Nova conversa iniciada. As conversas anteriores continuam salvas no histórico.");
@@ -5580,6 +5667,7 @@ function setupChat(){
   });
   renderChatHistory();
   showConversationView();
+  updateChatImageReferenceBar();
   renderMessages();loadModels();void refreshImageModels();
 }
 
