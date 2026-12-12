@@ -50,6 +50,9 @@ assert.match(api, /VERSION = "0\.31\.23"/);
 assert.match(api, /"\/v1\/agents"/);
 assert.match(api, /AgentRuntimeManager\(/);
 assert.match(api, /chat=ollama_chat/);
+assert.match(api, /context_window=ollama_attachment_context_window/);
+assert.match(runtime, /_effective_generation_budgets/);
+assert.match(runtime, /chat_context_budget\.plan_chat_context/);
 assert.match(api, /action == "create"/);
 assert.match(api, /action == "run"/);
 
