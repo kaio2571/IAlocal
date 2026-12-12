@@ -38,8 +38,28 @@
     <div id="chatImageReferenceBar" class="chat-image-reference-bar" aria-live="polite" hidden>
       <span class="chat-image-reference-state" data-lucide="image"></span>
       <span id="chatImageReferenceLabel" class="chat-image-reference-label">Referência visual ativa</span>
+      <button id="chatImageMaskToggle" class="chat-image-mask-toggle" type="button" hidden>Pintar área</button>
       <button id="chatImageReferenceClearButton" class="chat-image-reference-clear" type="button">Limpar seleção</button>
     </div>
+    <section id="chatImageMaskEditor" class="chat-image-mask-editor" aria-label="Editor de máscara da imagem" hidden>
+      <div class="chat-image-mask-toolbar">
+        <div class="chat-image-mask-instructions">
+          <strong>Área a regenerar</strong>
+          <span>Pinte em azul onde deseja adicionar ou alterar elementos. O restante da imagem será preservado.</span>
+        </div>
+        <label class="chat-image-mask-brush" for="chatImageMaskBrushSize">
+          <span>Pincel</span>
+          <input id="chatImageMaskBrushSize" type="range" min="16" max="160" step="4" value="72">
+        </label>
+        <button id="chatImageMaskClear" class="chat-image-mask-action" type="button">Limpar máscara</button>
+        <button id="chatImageMaskClose" class="chat-image-mask-action" type="button">Fechar</button>
+      </div>
+      <div class="chat-image-mask-stage">
+        <img id="chatImageMaskSource" alt="Imagem-base para edição localizada" draggable="false">
+        <canvas id="chatImageMaskCanvas" aria-label="Pinte a área que será regenerada"></canvas>
+      </div>
+      <p id="chatImageMaskStatus" class="chat-image-mask-status" role="status" aria-live="polite">Azul = regenerar. Áreas sem pintura = preservar.</p>
+    </section>
     <div id="chatAttachmentList" class="chat-attachment-list" aria-label="Anexos desta conversa" aria-live="polite" hidden></div>
     <input id="chatAttachmentInput" type="file" multiple aria-label="Arquivos para anexar" accept=".txt,.md,.csv,.json,.docx,.xlsx,.pptx,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.py,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.htm,.css,.scss,.sh,.bash,.rs,.toml,.yaml,.yml,.xml,.sql,.c,.h,.cc,.cpp,.hpp,.java,.go,.rb,.php,.swift,.kt,.kts" hidden>
     <textarea id="chatInput" rows="1" maxlength="131072" placeholder="Escreva sua mensagem…" aria-label="Sua mensagem" disabled></textarea>
