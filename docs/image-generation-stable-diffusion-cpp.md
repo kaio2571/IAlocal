@@ -174,3 +174,13 @@ Não declarar suporte efetivo da RX 5700 XT, desempenho ou qualidade de imagem a
 As sete operações de controle do ComfyUI e do stable-diffusion.cpp possuem entradas explícitas na política de POST do Agent. A autorização é feita por correspondência exata de rota; endpoints desconhecidos, extensões por prefixo e caminhos adicionais continuam rejeitados. As verificações de Host, Origin e cabeçalho do cliente local permanecem obrigatórias.
 
 A regressão é coberta por testes unitários que verificam as sete rotas permitidas, a rejeição de caminhos não reconhecidos e a preservação dos padrões limitados de upload de anexos. Essa correção valida a autorização e o roteamento HTTP; não substitui o build upstream, o teste de inicialização nem a geração física na GPU.
+
+## Persistência das configurações de geração
+
+As configurações do gerador visual são armazenadas pelo IAlocal Agent em:
+
+`AI/Agents/ialocal-agent/config/preferences.json`
+
+O arquivo fica fora da pasta `app/` substituída pelo instalador durante atualizações. O instalador troca o pacote em `AI/Agents/ialocal-agent/app` por uma nova release e preserva `config/`, `state/` e `logs/`. Assim, a seleção de modelo do Chat e do Estúdio, intensidade de edição, prompt e prompt negativo, largura, altura, steps, CFG e seed permanecem no workspace local.
+
+O schema 2 migra os arquivos de preferências schema 1 sem descartar as configurações existentes. A escrita continua atômica, com diretório `0700`, arquivo `0600` e atualização parcial dos campos, evitando que uma alteração isolada apague as demais preferências. A interface mantém uma cópia pendente no navegador apenas como fallback quando o Agent estiver indisponível; ela é sincronizada quando a conexão retorna.
