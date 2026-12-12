@@ -113,6 +113,11 @@ class AgentWorkspace:
         self._validate_id(agent_id)
         return self.instances_dir / agent_id
 
+    def _ensure_instance_directory(self, agent_id: str, *, create: bool) -> Path:
+        path = self._instance_dir(agent_id)
+        self._ensure_directory(path, create=create)
+        return path
+
     @staticmethod
     def _validate_id(agent_id: Any) -> str:
         if not isinstance(agent_id, str) or not AGENT_ID_RE.fullmatch(agent_id):
@@ -166,6 +171,8 @@ class AgentWorkspace:
                 not isinstance(item, str) or item not in SAFE_TOOLS for item in tools
             ):
                 raise ValueError("invalid_agent_tools")
+            if not merged["memory_enabled"] and any(item in {"memory_search", "remember"} for item in tools):
+                raise ValueError("invalid_agent_memory_tools")
             merged["tools"] = sorted(tools)
         except (TypeError, ValueError) as exc:
             code = str(exc) if str(exc).startswith("invalid_") else "invalid_agent_profile"
@@ -293,7 +300,7 @@ class AgentWorkspace:
             "schema_version": SCHEMA_VERSION, "id": agent_id,
             "created_at": current.get("created_at") or _now(), "updated_at": _now(),
         })
-        with _WRITE_LOCK:
+        with _agent_lock(agent_id), _WRITE_LOCK:
             self._write_json(self._profile_path(agent_id), profile, MAX_PROFILE_BYTES)
         return {"agent": profile}
 
@@ -301,12 +308,14 @@ class AgentWorkspace:
         self._read_profile(agent_id)
         profile_path = self._profile_path(agent_id)
         instance_dir = self._instance_dir(agent_id)
-        with _WRITE_LOCK:
+        with _agent_lock(agent_id), _WRITE_LOCK:
             if profile_path.is_symlink() or instance_dir.is_symlink():
                 raise RuntimeError("agent_storage_symlink_rejected")
             profile_path.unlink(missing_ok=True)
             if instance_dir.exists():
                 shutil.rmtree(instance_dir)
+        with _AGENT_LOCKS_GUARD:
+            _AGENT_LOCKS.pop(agent_id, None)
         return {"success": True, "deleted_agent_id": agent_id}
 
     def _memory_path(self, agent_id: str) -> Path:
@@ -314,7 +323,8 @@ class AgentWorkspace:
 
     def read_memory(self, agent_id: str) -> dict[str, Any]:
         self._read_profile(agent_id)
-        path = self._memory_path(agent_id)
+        instance_dir = self._ensure_instance_directory(agent_id, create=False)
+        path = instance_dir / "memory.json"
         if not path.exists():
             return {"facts": [], "messages": [], "updated_at": ""}
         memory = self._read_json(path, MAX_MEMORY_BYTES)
@@ -327,7 +337,8 @@ class AgentWorkspace:
         }
 
     def _write_memory(self, agent_id: str, memory: dict[str, Any]) -> None:
-        self._write_json(self._memory_path(agent_id), {
+        instance_dir = self._ensure_instance_directory(agent_id, create=True)
+        self._write_json(instance_dir / "memory.json", {
             "schema_version": SCHEMA_VERSION,
             "facts": memory.get("facts", []),
             "messages": memory.get("messages", []),
@@ -372,7 +383,8 @@ class AgentWorkspace:
         self._read_profile(agent_id)
         if type(limit) is not int or not 1 <= limit <= 50:
             raise AgentWorkspaceError("invalid_agent_run_limit", 400)
-        run_dir = self._instance_dir(agent_id) / "runs"
+        instance_dir = self._ensure_instance_directory(agent_id, create=False)
+        run_dir = instance_dir / "runs"
         if run_dir.is_symlink():
             raise RuntimeError("agent_storage_symlink_rejected")
         if not run_dir.is_dir():
@@ -544,7 +556,7 @@ class AgentWorkspace:
                 "model": model, "tools_used": tools_used, "metrics": latest_metrics,
                 "started_at": run_started, "finished_at": finished,
             }
-            instance_dir = self._instance_dir(agent_id)
+            instance_dir = self._ensure_instance_directory(agent_id, create=True)
             run_dir = instance_dir / "runs"
             self._ensure_directory(run_dir, create=True)
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
