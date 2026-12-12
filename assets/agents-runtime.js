@@ -75,6 +75,11 @@
     if (save) save.disabled = busy;
     if (create) create.disabled = busy;
     if (refresh) refresh.disabled = busy;
+    for (const id of ["agentEditButton", "agentDeleteButton", "agentClearMemoryButton", "agentCancelEdit", "agentEmptyCreateButton"]) {
+      const control = $(id);
+      if (control) control.disabled = busy;
+    }
+    document.querySelectorAll(".agents-live-card").forEach(card => { card.disabled = busy; });
   }
 
   function formatTime(value) {
@@ -135,6 +140,7 @@
         button.type = "button";
         button.className = "agents-live-card" + (state.selected?.id === agent.id ? " is-active" : "");
         button.dataset.agentId = agent.id;
+        button.disabled = state.busy;
         const initial = document.createElement("span");
         initial.className = "agents-live-avatar";
         initial.textContent = (agent.name || "A").trim().slice(0, 1).toUpperCase();
