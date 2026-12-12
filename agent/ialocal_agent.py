@@ -3772,10 +3772,20 @@ class AgentHandler(BaseHTTPRequestHandler):
 
                 def resolve_smallest_model() -> str:
                     available, online = _ollama_api()
-                    if not online or not available:
+                    if not online:
                         raise ConnectionError("ollama_unavailable")
+                    # Embedding and reranking models do not provide chat completion.
+                    chat_models = [
+                        item for item in available
+                        if not any(
+                            marker in str(item.get("name") or "").casefold()
+                            for marker in ("embed", "embedding", "rerank")
+                        )
+                    ]
+                    if not chat_models:
+                        raise FileNotFoundError("ollama_no_chat_model_available")
                     selected = min(
-                        available,
+                        chat_models,
                         key=lambda item: (
                             int(item.get("size_bytes") or 0) <= 0,
                             int(item.get("size_bytes") or 0) if int(item.get("size_bytes") or 0) > 0 else 2**63,
@@ -3798,8 +3808,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, {"success": True, **result})
             except simple_agent.SimpleAgentError as exc:
                 self._json(400, {"error": str(exc)})
-            except FileNotFoundError:
-                self._json(404, {"error": "ollama_model_not_available"})
+            except FileNotFoundError as exc:
+                error_code = "ollama_no_chat_model_available" if str(exc) == "ollama_no_chat_model_available" else "ollama_model_not_available"
+                self._json(404, {"error": error_code})
             except ConnectionError:
                 self._json(503, {"error": "ollama_unavailable"})
             except TimeoutError:
