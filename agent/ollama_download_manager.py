@@ -543,11 +543,14 @@ class OllamaDownloadManager:
                         if not stat.S_ISREG(path.lstat().st_mode):
                             skipped += 1
                             continue
-                        state = self._reconcile(self._read(path.stem))
+                        state = self._read(path.stem)
                     except (OSError, ValueError, RuntimeError):
                         skipped += 1
                         continue
                     status = state.get("status")
+                    if status in ACTIVE_STATUSES:
+                        state = self._reconcile(state)
+                        status = state.get("status")
                     if status in ACTIVE_STATUSES:
                         preserved_active += 1
                         continue
@@ -559,6 +562,16 @@ class OllamaDownloadManager:
                         deleted += 1
                     except FileNotFoundError:
                         continue
+                    except OSError:
+                        skipped += 1
+                        continue
+                    log_path = self.jobs_dir / (path.stem + ".log")
+                    try:
+                        log_info = log_path.lstat()
+                        if stat.S_ISREG(log_info.st_mode) and not stat.S_ISLNK(log_info.st_mode):
+                            log_path.unlink()
+                    except FileNotFoundError:
+                        pass
                     except OSError:
                         skipped += 1
         return {
