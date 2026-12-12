@@ -107,6 +107,18 @@ class AgentRuntimeTests(unittest.TestCase):
         third_messages = self.calls[2]["messages"]
         self.assertTrue(any("Contexto privado do primeiro agente." in item["content"] for item in third_messages))
 
+    def test_unicode_profile_instructions_round_trip_with_utf8_storage(self):
+        instructions = "🧠" * 12_000
+        profile = self.manager.create_agent({
+            "name": "Agente Unicode",
+            "purpose": "Teste de persistência UTF-8",
+            "instructions": instructions,
+            "model": "qwen3:4b",
+        })
+        loaded = self.manager._load_profile(profile["id"])
+        self.assertEqual(loaded["instructions"], instructions)
+        self.assertIn(profile["id"], {item["id"] for item in self.manager.list_agents()})
+
     def test_profile_update_preserves_identity_and_validates_parameters(self):
         profile = self.create_profile()
         updated = self.manager.update_agent({
