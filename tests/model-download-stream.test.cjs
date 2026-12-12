@@ -94,6 +94,11 @@ function responseFromChunks(chunks, options = {}) {
   assert.ok(ollamaManager.includes("def clear_history(self)"), "Ollama ledger must own lifecycle-safe history cleanup");
   assert.ok(mediaManager.includes("def clear_history(self)"), "media manager must own lifecycle-safe history cleanup");
   assert.ok(app.includes("function cancelOllamaJob(jobId)"), "Store must expose durable job cancellation");
+  assert.ok(app.includes("function clearRecentDownloadHistory()"), "Store must expose a unified history-cleanup action");
+  assert.ok(app.includes("/v1/models/downloads/clear-history"), "cleanup must use the Agent's single local endpoint");
+  assert.ok(app.includes("ialocal:download-history-cleared"), "media queue must refresh after unified cleanup");
+  assert.ok(fs.readFileSync(path.join(root, "pages", "store.html"), "utf8").includes('id="clearDownloadHistory"'),
+    "download center must expose an explicit clear-history button");
   assert.ok(agent.includes('"/v1/models/pulls/cancel"'), "Agent POST allowlist must authorize the explicit cancellation route");
   assert.ok(agent.includes('elif route == "/v1/models/pulls":'), "Agent must expose the durable Ollama queue");
   assert.ok(agent.includes('elif route.startswith("/v1/models/pulls/")'), "Agent must expose individual persisted job status");
