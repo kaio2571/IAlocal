@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#080808">
   <title>IAlocal — Estúdio de imagens</title>
-  <link rel="stylesheet" href="../assets/app.css?v=image-studio-vulkan-0.2.1&llamaRuntime=adaptive-0.7.0">
+  <link rel="stylesheet" href="../assets/app.css?v=image-studio-vulkan-0.2.1&llamaRuntime=adaptive-0.7.0&imageSettings=persistent-0.1.0">
   <style>
     .image-studio{max-width:1160px;margin:0 auto;padding:28px 22px 56px}
     .image-studio-head{display:flex;justify-content:space-between;gap:18px;align-items:flex-start;margin-bottom:22px}
@@ -83,6 +83,7 @@
         <h3>Modelos compartilhados pelo catálogo</h3>
         <div id="imageModelLibrary" class="image-studio-note" aria-live="polite">Consultando biblioteca local…</div>
         <p class="image-studio-note">Os executores leem os mesmos pesos do workspace. Modelos ativados pelo catálogo são compartilhados por symlink; não são copiados para uma segunda instalação.</p>
+        <div id="imageSettingsPersistence" class="image-studio-status" role="status" aria-live="polite">Carregando configurações persistentes…</div>
         <label for="imageCheckpoint">Modelo visual disponível</label>
         <select id="imageCheckpoint"><option value="">Carregando…</option></select>
         <label for="imagePrompt">Prompt</label>
@@ -114,6 +115,6 @@
     </div>
   </main>
   <script src="../assets/chat-image-generation.js?v=0.2.2" defer></script>
-  <script src="../assets/image-studio.js?v=0.2.2" defer></script>
+  <script src="../assets/image-studio.js?v=persistent-image-settings-0.1.0" defer></script>
 </body>
 </html>
