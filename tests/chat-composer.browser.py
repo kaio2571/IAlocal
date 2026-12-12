@@ -160,8 +160,8 @@ def main() -> int:
                       {
                         role: "assistant",
                         content: "Floresta original gerada no Chat.",
-                        model: "ComfyUI · SD 1.5",
-                        image: {filename:"IAlocal_00001_.png",subfolder:"",type:"output",backend:"ComfyUI"}
+                        model: "stable-diffusion.cpp · Vulkan · SD 1.x",
+                        image: {filename:"sdcpp_job_19ab_00000001_0.png",subfolder:"sdcpp",type:"output"}
                       },
                       {role: "user", content: "Mostre a nova resposta."},
                       {
@@ -286,7 +286,7 @@ def main() -> int:
             assert page.locator("#chatImageEditStrengthSelect").is_disabled()
             edit_reference.click()
             page.locator("#chatImageReferenceBar").wait_for(state="visible",timeout=5000)
-            assert "IAlocal_00001_.png" in page.locator("#chatImageReferenceLabel").inner_text()
+            assert "sdcpp_job_19ab_00000001_0.png" in page.locator("#chatImageReferenceLabel").inner_text()
             assert page.locator("#chatImageEditStrengthSelect").is_enabled()
             assert page.locator("#chatImageEditStrengthSelect").input_value()=="0.30"
             page.locator("#chatImageEditStrengthSelect").select_option("0.42")
@@ -295,10 +295,28 @@ def main() -> int:
               const conversation=history.conversations.find(item=>item.id===history.activeId);
               return {reference:conversation?.imageEditReference,strength:localStorage.getItem("ialocal.chat.image_edit_strength.v1")};
             }""")
-            assert persisted_reference["reference"]["filename"]=="IAlocal_00001_.png", persisted_reference
+            assert persisted_reference["reference"]["filename"]=="sdcpp_job_19ab_00000001_0.png", persisted_reference
             assert persisted_reference["reference"]["backend"]=="ComfyUI", persisted_reference
             assert persisted_reference["strength"]=="0.42", persisted_reference
             assert len(image_view_requests)==1, f"Reference image should be loaded only once: {image_view_requests}"
+
+            # Native Vulkan references expose localized masking; ComfyUI references do not use this UI.
+            mask_toggle=page.locator("#chatImageMaskToggle")
+            assert mask_toggle.is_visible(), "Vulkan reference should expose the localized mask editor"
+            mask_toggle.click()
+            mask_editor=page.locator("#chatImageMaskEditor")
+            mask_editor.wait_for(state="visible",timeout=5000)
+            mask_canvas=page.locator("#chatImageMaskCanvas")
+            assert mask_canvas.evaluate("(node) => node.width === 1 && node.height === 1")
+            mask_box=mask_canvas.bounding_box()
+            assert mask_box and mask_box["width"]>0 and mask_box["height"]>0
+            page.mouse.click(mask_box["x"]+mask_box["width"]/2,mask_box["y"]+mask_box["height"]/2)
+            assert "Máscara pronta" in page.locator("#chatImageMaskStatus").inner_text()
+            page.locator("#chatImageMaskClear").click()
+            assert "Máscara limpa" in page.locator("#chatImageMaskStatus").inner_text()
+            page.locator("#chatImageMaskClose").click()
+            assert mask_editor.is_hidden()
+
             page.locator("#chatImageReferenceClearButton").click()
             assert page.locator("#chatImageReferenceBar").is_hidden()
             cleared_history = page.evaluate("""() => {
@@ -423,7 +441,7 @@ def main() -> int:
             after_history = page.evaluate("""() => JSON.parse(localStorage.getItem("ialocal.chat.history.v1"))""")
             assert after_history["activeId"] == before_history["activeId"]
             assert after_history["conversations"][0]["messages"] == before_history["conversations"][0]["messages"]
-            assert after_history["conversations"][0]["imageEditReference"]["filename"]=="IAlocal_00001_.png"
+            assert after_history["conversations"][0]["imageEditReference"]["filename"]=="sdcpp_job_19ab_00000001_0.png"
 
             # Check the responsive dialog on a narrow phone and close with the visible button.
             page.set_viewport_size({"width": 390, "height": 844})
