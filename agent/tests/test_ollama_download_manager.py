@@ -206,6 +206,21 @@ class OllamaDownloadLifecycleTests(unittest.TestCase):
         self.assertTrue(manager._path(active_id).exists())
         self.assertEqual(weights.read_bytes(), b"model weights")
 
+    def test_clear_history_removes_only_terminal_attempt_logs(self):
+        manager = self.manager(lambda *_args, **_kwargs: {"status": "success"})
+        manager.jobs_dir.mkdir(parents=True, exist_ok=True)
+        job_id = "d" * 32
+        manager._write({
+            "job_id": job_id, "model": "qwen3:4b",
+            "status": "failed", "error": "ollama_pull_failed",
+        })
+        log_path = manager.jobs_dir / (job_id + ".log")
+        log_path.write_text("worker output", encoding="utf-8")
+        result = manager.clear_history()
+        self.assertEqual(result["deleted"], 1)
+        self.assertFalse(manager._path(job_id).exists())
+        self.assertFalse(log_path.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
