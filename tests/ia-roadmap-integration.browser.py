@@ -90,6 +90,7 @@ def main() -> int:
     agents_fixture: list[dict[str, Any]] = []
     agent_memory_fixture: dict[str, Any] = {"facts": [], "messages": [], "updated_at": ""}
     agent_runs_fixture: list[dict[str, Any]] = []
+    preset_install_failure = {"code": ""}
 
     def agent_mock(route: Any) -> None:
         request = route.request
@@ -129,6 +130,14 @@ def main() -> int:
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "POST" and url.path == "/v1/agents/presets/install":
+            if preset_install_failure["code"]:
+                payload = {
+                    "error": preset_install_failure["code"],
+                    "filesystem_error": "OSError",
+                    "errno": 95,
+                }
+                route.fulfill(status=507, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+                return
             presets = [
                 ("coordenador", "Coordenador", "Coordenador e planejador de tarefas"),
                 ("pesquisador-tecnico", "Pesquisador Técnico", "Pesquisa e análise técnica"),
@@ -415,6 +424,17 @@ def main() -> int:
             assert page.locator("#agentResultModel").inner_text() == "qwen3:4b"
             assert page.locator(".agents-run-history-item").count() == 1
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/" + agent_id + "/run" for call in calls)
+
+            preset_install_failure["code"] = "agent_storage_permissions_unsupported"
+            page.locator("#agentInstallPresetsButton").click()
+            page.wait_for_function(
+                """() => (document.querySelector("#agentsNoticeText")?.textContent || "")
+                    .toLowerCase().includes("sistema de arquivos")""",
+                timeout=10000,
+            )
+            storage_notice = page.locator("#agentsNoticeText").inner_text()
+            assert "OSError" not in storage_notice
+            preset_install_failure["code"] = ""
 
             page.set_viewport_size({"width": 1440, "height": 900})
             blocked_preview_requests: list[str] = []

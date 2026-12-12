@@ -18,7 +18,7 @@ Os dados são escritos dentro do workspace de IA:
 - `AI/Agents/Instances/<agent-id>/memory.json`: fatos e contexto conversacional recente.
 - `AI/Agents/Instances/<agent-id>/runs/<timestamp>-<run-id>.json`: histórico de execuções.
 
-Diretórios são criados com permissão privada (0700) e arquivos com permissão 0600. Escritas usam arquivo temporário, `fsync` e substituição atômica. Os dados ficam fora da pasta do aplicativo que é substituída durante atualizações regulares do Agent.
+Diretórios são criados com permissão privada (0700) e arquivos com permissão 0600. O runtime verifica primeiro o modo efetivo do filesystem e só chama `chmod` quando o modo privado ainda não está aplicado; isso evita falhas desnecessárias em volumes montados que já apresentam as máscaras 0700/0600, mas não implementam `chmod`. Se o filesystem não conseguir garantir esses modos, a gravação é bloqueada com um erro específico. Escritas usam arquivo temporário, `fsync` e substituição atômica. Os dados ficam fora da pasta do aplicativo que é substituída durante atualizações regulares do Agent.
 
 ## Cinco agentes predefinidos
 

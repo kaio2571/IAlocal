@@ -4,6 +4,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -46,6 +47,37 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(workspace.delete_agent(agent_id)["success"])
             self.assertEqual(workspace.list_agents()["count"], 0)
             self.assertFalse(instance.exists())
+
+    def test_preset_creation_skips_chmod_when_mount_modes_are_already_private(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            with patch.object(agents_runtime.os, "chmod", side_effect=OSError("chmod unsupported")) as chmod:
+                result = workspace.install_predefined_agents()
+            self.assertEqual(result["installed_count"], 5)
+            self.assertEqual(workspace.list_agents()["count"], 5)
+            chmod.assert_not_called()
+
+    def test_storage_reports_unsupported_permissions_only_when_mode_is_not_private(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "shared"
+            directory.mkdir()
+            agents_runtime.os.chmod(directory, 0o755)
+            with patch.object(agents_runtime.os, "chmod", side_effect=OSError(95, "Operation not supported")):
+                with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                    agents_runtime.AgentWorkspace._ensure_private_mode(directory, 0o700)
+            self.assertEqual(caught.exception.code, "agent_storage_permissions_unsupported")
+            self.assertEqual(caught.exception.status, 507)
+
+    def test_storage_error_code_classifies_read_only_and_permission_failures(self):
+        import errno
+        self.assertEqual(
+            agents_runtime.storage_error_code(OSError(errno.EROFS, "Read-only file system")),
+            "agent_storage_read_only",
+        )
+        self.assertEqual(
+            agents_runtime.storage_error_code(OSError(errno.EACCES, "Permission denied")),
+            "agent_storage_permission_denied",
+        )
 
     def test_five_predefined_agents_install_idempotently(self):
         with tempfile.TemporaryDirectory() as temporary:
