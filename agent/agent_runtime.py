@@ -30,8 +30,9 @@ PROFILE_FIELDS = frozenset({
 MAX_PROFILE_BYTES = 32 * 1024
 MAX_RUN_BYTES = 2 * 1024 * 1024
 MAX_TASK_CHARS = 20_000
-MAX_MEMORY_MESSAGE_CHARS = 32_000
-MEMORY_TURNS_TO_LOAD = 8
+MAX_MEMORY_MESSAGE_CHARS = 8_000
+MAX_MEMORY_READ_BYTES = 512 * 1024
+MEMORY_TURNS_TO_LOAD = 4
 
 
 class AgentRuntimeError(Exception):
@@ -48,20 +49,27 @@ def _now() -> str:
 
 
 def _ensure_directory(path: Path) -> None:
-    if path.is_symlink():
-        raise AgentRuntimeError("agent_storage_symlink_rejected", 503)
-    if path.exists():
+    # Walk every component with lstat: a symlink in an ancestor such as
+    # AI/Agents must not redirect profile or memory writes elsewhere.
+    path = Path(os.path.abspath(path))
+    parts = path.parts
+    cursor = Path(parts[0])
+    for part in parts[1:]:
+        cursor = cursor / part
         try:
-            info = path.lstat()
+            info = cursor.lstat()
+        except FileNotFoundError:
+            try:
+                cursor.mkdir(mode=0o700)
+                info = cursor.lstat()
+            except OSError:
+                raise AgentRuntimeError("agent_storage_unavailable", 503) from None
         except OSError:
             raise AgentRuntimeError("agent_storage_unavailable", 503) from None
+        if stat.S_ISLNK(info.st_mode):
+            raise AgentRuntimeError("agent_storage_symlink_rejected", 503)
         if not stat.S_ISDIR(info.st_mode):
             raise AgentRuntimeError("agent_storage_path_invalid", 503)
-    else:
-        try:
-            path.mkdir(parents=True, exist_ok=True, mode=0o700)
-        except OSError:
-            raise AgentRuntimeError("agent_storage_unavailable", 503) from None
     try:
         os.chmod(path, 0o700)
     except OSError:
@@ -425,11 +433,16 @@ class AgentRuntimeManager:
             if not stat.S_ISREG(info.st_mode):
                 raise AgentRuntimeError("agent_memory_file_invalid", 503)
             recent: deque[dict[str, str]] = deque(maxlen=MEMORY_TURNS_TO_LOAD * 2)
-            with path.open("r", encoding="utf-8") as stream:
-                for line in stream:
+            # Read only the tail. The complete history remains durable, while
+            # the context admission cost stays bounded as the agent learns.
+            with path.open("rb") as stream:
+                if info.st_size > MAX_MEMORY_READ_BYTES:
+                    stream.seek(info.st_size - MAX_MEMORY_READ_BYTES)
+                    stream.readline()  # Drop a possibly truncated first record.
+                for raw_line in stream:
                     try:
-                        entry = json.loads(line)
-                    except json.JSONDecodeError:
+                        entry = json.loads(raw_line.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
                         continue
                     if (
                         isinstance(entry, dict)
@@ -450,14 +463,8 @@ class AgentRuntimeManager:
         path = self._memory_path(agent_id)
         if path.is_symlink():
             raise AgentRuntimeError("agent_memory_symlink_rejected", 503)
-        # Idempotency guard for a crash between memory append and run completion.
-        if path.exists():
-            try:
-                with path.open("r", encoding="utf-8") as stream:
-                    if any(run_id in line for line in stream):
-                        return
-            except OSError:
-                raise AgentRuntimeError("agent_memory_read_failed", 503) from None
+        # Claimed runs are never replayed automatically after an interruption,
+        # so the worker appends each run's memory once without rescanning history.
         entries = (
             {"run_id": run_id, "role": "user", "content": task[:MAX_MEMORY_MESSAGE_CHARS], "created_at": _now()},
             {"run_id": run_id, "role": "assistant", "content": answer[:MAX_MEMORY_MESSAGE_CHARS], "created_at": _now()},
