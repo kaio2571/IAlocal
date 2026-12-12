@@ -192,3 +192,17 @@ Novos testes cobrem:
 
 A execução de CI e os gates de navegador devem ser registrados no commit/PR desta alteração. Download real em hardware local, cancelamento físico contra a instância Ollama do Zyphon, retomada de blobs e inspeção do espaço livre no armazenamento do usuário continuam exigindo validação operacional no host; não são inferidos de testes simulados.
 
+## 10. Limpeza unificada do histórico — 2026-12-11
+
+A Central de Downloads oferece uma única ação para limpar o histórico Ollama e os registros dos downloads especializados.
+
+- O Agent expõe `POST /v1/models/downloads/clear-history`, protegido pela allowlist de rotas POST e pelo cabeçalho local do cliente.
+- O ledger Ollama remove somente registros terminais; jobs `running`/`cancelling` são preservados. A remoção ocorre sob o mesmo lock global e `flock` usado pelo worker.
+- O gerenciador Hugging Face remove somente JSONs/logs de tentativas terminais. Downloads ativos e tarefas `downloaded_unprepared` permanecem disponíveis para acompanhamento/preparação.
+- A limpeza não remove modelos, pesos, blobs Ollama, diretórios de staging, caches, recibos do Registry ou proveniência de instalação.
+- Arquivos inválidos, caminhos não regulares e registros não reconhecidos são ignorados de forma conservadora; falhas de remoção são contabilizadas como ignoradas.
+- O botão pede confirmação, mostra o total removido e atualiza a fila/histórico sem recarregar a página.
+
+### Validação
+
+Testes de regressão cobrem remoção de estados terminais, preservação de tarefas ativas, preservação de preparação pendente e integridade dos pesos/recibos. O gate Chromium deve confirmar a ação pela interface e que o inventário de modelos permanece intacto. Nenhum modelo real é removido por esta operação.

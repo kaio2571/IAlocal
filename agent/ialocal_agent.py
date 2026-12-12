@@ -64,7 +64,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 
-VERSION = "0.31.17"
+VERSION = "0.31.18"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -158,6 +158,7 @@ _POST_ROUTES = frozenset({
     "/v1/models/gguf/runtime/residency/enable",
     "/v1/models/pull",
     "/v1/models/pulls/cancel",
+    "/v1/models/downloads/clear-history",
     "/v1/models/media/download",
     "/v1/models/media/cancel",
     "/v1/models/media/prepare",
@@ -4305,6 +4306,32 @@ class AgentHandler(BaseHTTPRequestHandler):
                 upstream.close()
             return
 
+
+        if route == "/v1/models/downloads/clear-history":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                installed_models, online = _ollama_api()
+                ollama_result = _ollama_pull_manager(ai_root, installed_models, online).clear_history()
+                media_result = media_model_manager.MediaDownloadManager(
+                    ai_root, Path(__file__).resolve().parent
+                ).clear_history()
+                partial_failures = int(ollama_result.get("skipped") or 0) + int(media_result.get("skipped") or 0)
+                self._json(200, {
+                    "ok": partial_failures == 0,
+                    "ollama": ollama_result,
+                    "media": media_result,
+                    "deleted": ollama_result["deleted"] + media_result["deleted"],
+                    "removed_logs": media_result["removed_logs"],
+                    "preserved_active": ollama_result["preserved_active"] + media_result["preserved_active"],
+                    "preserved_attention": media_result["preserved_attention"],
+                    "skipped": partial_failures,
+                })
+            except Exception as exc:
+                self._json(500, {
+                    "error": "download_history_clear_failed",
+                    "message": type(exc).__name__,
+                })
+            return
 
         if route == "/v1/models/pulls/cancel":
             job_id = payload.get("job_id")

@@ -529,3 +529,54 @@ class OllamaDownloadManager:
         history.sort(key=lambda item: str(item.get("updated_at") or ""), reverse=True)
         return {"online": self.ollama_online, "jobs": jobs[:8], "history": history[:20]}
 
+    def clear_history(self) -> dict[str, int]:
+        """Remove terminal pull records without touching Ollama model blobs."""
+        deleted = 0
+        preserved_active = 0
+        skipped = 0
+        with _LOCK:
+            with self._lock():
+                for path in self.jobs_dir.iterdir():
+                    if path.suffix != ".json" or path.is_symlink() or not JOB_ID_RE.fullmatch(path.stem):
+                        continue
+                    try:
+                        if not stat.S_ISREG(path.lstat().st_mode):
+                            skipped += 1
+                            continue
+                        state = self._read(path.stem)
+                    except (OSError, ValueError, RuntimeError):
+                        skipped += 1
+                        continue
+                    status = state.get("status")
+                    if status in ACTIVE_STATUSES:
+                        state = self._reconcile(state)
+                        status = state.get("status")
+                    if status in ACTIVE_STATUSES:
+                        preserved_active += 1
+                        continue
+                    if status not in TERMINAL_STATUSES:
+                        skipped += 1
+                        continue
+                    try:
+                        path.unlink()
+                        deleted += 1
+                    except FileNotFoundError:
+                        continue
+                    except OSError:
+                        skipped += 1
+                        continue
+                    log_path = self.jobs_dir / (path.stem + ".log")
+                    try:
+                        log_info = log_path.lstat()
+                        if stat.S_ISREG(log_info.st_mode) and not stat.S_ISLNK(log_info.st_mode):
+                            log_path.unlink()
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        skipped += 1
+        return {
+            "deleted": deleted,
+            "preserved_active": preserved_active,
+            "skipped": skipped,
+        }
+

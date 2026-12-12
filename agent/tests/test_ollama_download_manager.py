@@ -166,5 +166,61 @@ class OllamaDownloadLifecycleTests(unittest.TestCase):
             manager.start("qwen3:4b")
 
 
+    def test_clear_history_removes_only_terminal_records(self):
+        manager = self.manager(lambda *_args, **_kwargs: {"status": "success"})
+        manager.jobs_dir.mkdir(parents=True, exist_ok=True)
+        active_id = "a" * 32
+        terminal_id = "b" * 32
+        manager._write({
+            "job_id": active_id, "model": "qwen3:4b",
+            "status": "running", "agent_pid": __import__("os").getpid(),
+            "started_at": "2026-12-11T00:00:00+00:00",
+            "updated_at": "2026-12-11T00:00:00+00:00",
+        })
+        manager._write({
+            "job_id": terminal_id, "model": "llama3.2:latest",
+            "status": "failed", "error": "ollama_pull_failed",
+            "started_at": "2026-12-11T00:00:00+00:00",
+            "updated_at": "2026-12-11T00:00:01+00:00",
+        })
+        weights = self.root / "Models" / "ollama" / "preserve.bin"
+        weights.parent.mkdir(parents=True)
+        weights.write_bytes(b"model weights")
+        worker_release = threading.Event()
+        worker = threading.Thread(target=worker_release.wait, daemon=True)
+        worker.start()
+        with downloads._LOCK:
+            downloads._ACTIVE[active_id] = {"thread": worker}
+
+        try:
+            result = manager.clear_history()
+        finally:
+            with downloads._LOCK:
+                downloads._ACTIVE.pop(active_id, None)
+            worker_release.set()
+            worker.join(timeout=1.0)
+
+        self.assertEqual(result["deleted"], 1)
+        self.assertEqual(result["preserved_active"], 1)
+        self.assertFalse(manager._path(terminal_id).exists())
+        self.assertTrue(manager._path(active_id).exists())
+        self.assertEqual(weights.read_bytes(), b"model weights")
+
+    def test_clear_history_removes_only_terminal_attempt_logs(self):
+        manager = self.manager(lambda *_args, **_kwargs: {"status": "success"})
+        manager.jobs_dir.mkdir(parents=True, exist_ok=True)
+        job_id = "d" * 32
+        manager._write({
+            "job_id": job_id, "model": "qwen3:4b",
+            "status": "failed", "error": "ollama_pull_failed",
+        })
+        log_path = manager.jobs_dir / (job_id + ".log")
+        log_path.write_text("worker output", encoding="utf-8")
+        result = manager.clear_history()
+        self.assertEqual(result["deleted"], 1)
+        self.assertFalse(manager._path(job_id).exists())
+        self.assertFalse(log_path.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -917,6 +917,65 @@ class MediaDownloadManager:
             "history": history[:12],
         }
 
+    def clear_history(self) -> dict[str, int]:
+        """Remove terminal attempt metadata/logs, never model data or receipts."""
+        deleted = 0
+        removed_logs = 0
+        preserved_active = 0
+        preserved_attention = 0
+        skipped = 0
+        with _START_LOCK:
+            with self._manager_lock():
+                _assert_confined_path(self.root, self.jobs_dir, directory=True)
+                self.jobs_dir.mkdir(parents=True, exist_ok=True)
+                for path in self.jobs_dir.iterdir():
+                    if path.suffix != ".json" or path.is_symlink() or not JOB_ID_RE.fullmatch(path.stem):
+                        continue
+                    try:
+                        if not stat.S_ISREG(path.lstat().st_mode):
+                            skipped += 1
+                            continue
+                        state = self.status(path.stem, advance_prepare=False)
+                    except (OSError, ValueError, RuntimeError):
+                        skipped += 1
+                        continue
+                    status = state.get("status")
+                    if status in {"running", "preparing"}:
+                        preserved_active += 1
+                        continue
+                    # Downloaded-but-unprepared jobs carry a pending user action.
+                    if status == "downloaded_unprepared":
+                        preserved_attention += 1
+                        continue
+                    if status not in {"completed", "ready", "failed", "interrupted", "cancelled", "downloaded", "uninstalled"}:
+                        skipped += 1
+                        continue
+                    try:
+                        path.unlink()
+                        deleted += 1
+                    except FileNotFoundError:
+                        continue
+                    except OSError:
+                        skipped += 1
+                        continue
+                    log_path = self.jobs_dir / (path.stem + ".log")
+                    try:
+                        log_info = log_path.lstat()
+                        if stat.S_ISREG(log_info.st_mode) and not stat.S_ISLNK(log_info.st_mode):
+                            log_path.unlink()
+                            removed_logs += 1
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        skipped += 1
+        return {
+            "deleted": deleted,
+            "removed_logs": removed_logs,
+            "preserved_active": preserved_active,
+            "preserved_attention": preserved_attention,
+            "skipped": skipped,
+        }
+
     def cancel(self, job_id: str) -> dict[str, Any]:
         path = self._state_path(job_id)
         if not path.is_file():

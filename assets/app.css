@@ -2543,3 +2543,22 @@ body[data-page="agents"] .agents-page-head{align-items:center;gap:28px;margin-bo
 @media(prefers-reduced-motion:reduce){
   .chat-message-streaming .chat-bubble::after{animation:none;opacity:.65}
 }
+
+
+/* Unified download-history action */
+.store-download-actions{
+  display:flex;
+  justify-content:flex-end;
+  align-items:center;
+  gap:8px;
+  padding:8px 0;
+}
+.media-download-clear-history{
+  min-height:34px;
+  padding:6px 12px;
+  font-size:12px;
+}
+.media-download-clear-history:disabled{
+  opacity:.6;
+  cursor:wait;
+}
