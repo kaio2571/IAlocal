@@ -40,6 +40,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 "gpu_power_percent": 80,
             })
             self.assertTrue(loaded["settings_file"].endswith("config/preferences.json"))
+            self.assertEqual(loaded["settings"]["image_generation"]["chat_model"], "auto")
 
     def test_partial_update_preserves_other_preferences(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -87,6 +88,66 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             self.assertEqual(loaded["settings"]["gpu_power_percent"], 75)
             second.update({"chat_font_size": 17})
             self.assertEqual(second.read()["settings"]["gpu_power_percent"], 75)
+
+    def test_image_generation_preferences_survive_partial_updates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            first = settings_store.IAlocalSettingsStore(temporary)
+            first.update({"image_generation": {
+                "chat_model": "sdcpp|sdxl-checkpoint|@shared/checkpoints/model.safetensors",
+                "chat_edit_strength": "0.42", "studio_model": "checkpoint|portrait/model.safetensors",
+                "studio_prompt": "cinematic forest", "studio_negative_prompt": "blurry",
+                "studio_width": 1024, "studio_height": 768, "studio_steps": 30,
+                "studio_cfg": 6.5, "studio_seed": 12345,
+            }})
+            first.update({"chat_font_size": 18})
+            second = settings_store.IAlocalSettingsStore(temporary)
+            loaded = second.read()["settings"]["image_generation"]
+            self.assertEqual(loaded["chat_model"], "sdcpp|sdxl-checkpoint|@shared/checkpoints/model.safetensors")
+            self.assertEqual(loaded["chat_edit_strength"], "0.42")
+            self.assertEqual(loaded["studio_model"], "checkpoint|portrait/model.safetensors")
+            self.assertEqual(loaded["studio_prompt"], "cinematic forest")
+            self.assertEqual(loaded["studio_negative_prompt"], "blurry")
+            self.assertEqual(loaded["studio_width"], 1024)
+            self.assertEqual(loaded["studio_height"], 768)
+            self.assertEqual(loaded["studio_steps"], 30)
+            self.assertEqual(loaded["studio_cfg"], 6.5)
+            self.assertEqual(loaded["studio_seed"], 12345)
+            second.update({"image_generation": {"studio_steps": 12}})
+            again = second.read()["settings"]["image_generation"]
+            self.assertEqual(again["studio_steps"], 12)
+            self.assertEqual(again["studio_prompt"], "cinematic forest")
+            self.assertEqual(again["chat_model"], "sdcpp|sdxl-checkpoint|@shared/checkpoints/model.safetensors")
+
+    def test_schema_v1_preferences_are_read_and_upgraded_without_losing_values(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            store = settings_store.IAlocalSettingsStore(temporary)
+            store.config_dir.mkdir(parents=True)
+            store.settings_file.write_text(json.dumps({"schema_version": 1, "settings": {
+                "chat_font_size": 19, "chat_think_enabled": True
+            }}), encoding="utf-8")
+            loaded = store.read()
+            self.assertEqual(loaded["settings"]["chat_font_size"], 19)
+            self.assertTrue(loaded["settings"]["chat_think_enabled"])
+            self.assertEqual(loaded["settings"]["image_generation"]["studio_width"], 512)
+            store.update({"image_generation": {"studio_width": 1024}})
+            persisted = json.loads(store.settings_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted["schema_version"], 2)
+            self.assertEqual(persisted["settings"]["chat_font_size"], 19)
+            self.assertEqual(persisted["settings"]["image_generation"]["studio_width"], 1024)
+
+    def test_image_generation_preferences_reject_invalid_values(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            store = settings_store.IAlocalSettingsStore(temporary)
+            invalid = [
+                {"chat_model": "../escape"}, {"chat_edit_strength": "0.99"},
+                {"studio_width": 1000}, {"studio_height": 2048}, {"studio_steps": 0},
+                {"studio_cfg": float("nan")}, {"studio_seed": -1},
+                {"studio_prompt": "x" * 4001}, {"unexpected": True},
+            ]
+            for patch in invalid:
+                with self.subTest(patch=list(patch)):
+                    with self.assertRaises(ValueError):
+                        store.update({"image_generation": patch})
 
     def test_settings_file_and_directory_have_private_permissions(self):
         with tempfile.TemporaryDirectory() as temporary:
