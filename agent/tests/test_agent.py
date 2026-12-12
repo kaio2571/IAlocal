@@ -1396,28 +1396,11 @@ class HttpSecurityTests(unittest.TestCase):
         expected = {"job_id": job_id, "model": "qwen3:4b", "status": "cancelled"}
         manager = mock.Mock()
         manager.cancel.return_value = expected
-        with mock.patch.object(agent, "_ollama_api", return_value=([], True)), \
-             mock.patch.object(agent, "_ollama_pull_manager", return_value=manager):
-            status, _, body = self.request("POST", "/v1/models/pulls/cancel", {
-                "Host": f"{agent.HOST}:{self.port}",
-                "Origin": agent.PUBLIC_ORIGIN,
-                agent.CLIENT_HEADER: agent.CLIENT_VALUE,
-            }, {"job_id": job_id})
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), expected)
-        manager.cancel.assert_called_once_with(job_id)
-
-    def test_download_history_cleanup_route_is_allowlisted_and_preserves_manager_contract(self):
-        ollama_result = {"deleted": 2, "preserved_active": 1, "skipped": 0}
-        media_result = {"deleted": 3, "removed_logs": 3, "preserved_active": 1,
-                        "preserved_attention": 1, "skipped": 0}
-        ollama_manager = mock.Mock()
-        ollama_manager.clear_history.return_value = ollama_result
-        media_manager = mock.Mock()
-        media_manager.clear_history.return_value = media_result
-        with mock.patch.object(agent, "_ollama_api", return_value=([], True)), \\
-             mock.patch.object(agent, "_ollama_pull_manager", return_value=ollama_manager), \\
-             mock.patch.object(agent.media_model_manager, "MediaDownloadManager", return_value=media_manager):
+        with (
+            mock.patch.object(agent, "_ollama_api", return_value=([], True)),
+            mock.patch.object(agent, "_ollama_pull_manager", return_value=ollama_manager),
+            mock.patch.object(agent.media_model_manager, "MediaDownloadManager", return_value=media_manager),
+        ):
             status, _, body = self.request("POST", "/v1/models/downloads/clear-history", {
                 "Host": f"{agent.HOST}:{self.port}",
                 "Origin": agent.PUBLIC_ORIGIN,
