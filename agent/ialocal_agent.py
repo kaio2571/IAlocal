@@ -65,7 +65,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 
-VERSION = "0.31.24"
+VERSION = "0.31.25"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -3656,6 +3656,12 @@ class AgentHandler(BaseHTTPRequestHandler):
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                 self._json(200, agents_runtime.AgentWorkspace(ai_root).list_agents())
+            except OSError as exc:
+                self._json(507, {
+                    "error": agents_runtime.storage_error_code(exc),
+                    "filesystem_error": type(exc).__name__,
+                    "errno": exc.errno,
+                })
             except Exception as exc:
                 self._json(503, {"error": "agent_registry_read_failed", "message": type(exc).__name__})
         elif re.fullmatch(r"/v1/agents/[a-f0-9]{32}", route):
@@ -3767,6 +3773,13 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, result)
             except agents_runtime.AgentWorkspaceError as exc:
                 self._json(exc.status, {"error": exc.code})
+            except OSError as exc:
+                logging.getLogger("ialocal.agents").exception("Predefined agent storage operation failed")
+                self._json(507, {
+                    "error": agents_runtime.storage_error_code(exc),
+                    "filesystem_error": type(exc).__name__,
+                    "errno": exc.errno,
+                })
             except Exception as exc:
                 logging.getLogger("ialocal.agents").exception("Predefined agent installation failed")
                 self._json(500, {"error": "agent_preset_install_failed", "message": type(exc).__name__})
@@ -3778,6 +3791,13 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(201, agents_runtime.AgentWorkspace(ai_root).create_agent(payload))
             except agents_runtime.AgentWorkspaceError as exc:
                 self._json(exc.status, {"error": exc.code})
+            except OSError as exc:
+                logging.getLogger("ialocal.agents").exception("Agent profile storage operation failed")
+                self._json(507, {
+                    "error": agents_runtime.storage_error_code(exc),
+                    "filesystem_error": type(exc).__name__,
+                    "errno": exc.errno,
+                })
             except Exception as exc:
                 logging.getLogger("ialocal.agents").exception("Agent creation failed")
                 self._json(500, {"error": "agent_create_failed", "message": type(exc).__name__})
