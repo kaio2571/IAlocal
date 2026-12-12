@@ -1,0 +1,177 @@
+import json
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import agents_runtime
+
+
+class AgentWorkspaceTests(unittest.TestCase):
+    def _profile(self, name="Agent Alpha", **updates):
+        value = {
+            "name": name,
+            "description": "Agent de teste",
+            "role": "Analista",
+            "instructions": "Analise com precisão e declare incertezas.",
+            "model": "auto",
+            "temperature": 0.2,
+            "context_tokens": 4096,
+            "output_tokens": 1024,
+            "memory_enabled": True,
+            "tools": [],
+        }
+        value.update(updates)
+        return value
+
+    def test_create_update_delete_agent_and_private_storage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            created = workspace.create_agent(self._profile())
+            agent = created["agent"]
+            agent_id = agent["id"]
+            self.assertRegex(agent_id, r"^[a-f0-9]{32}$")
+            self.assertEqual(workspace.list_agents()["count"], 1)
+            self.assertTrue(Path(temporary, "Agents", "Registry", agent_id + ".json").is_file())
+            instance = Path(temporary, "Agents", "Instances", agent_id)
+            self.assertTrue((instance / "memory.json").is_file())
+            self.assertEqual(stat.S_IMODE(instance.stat().st_mode), 0o700)
+            saved = workspace.update_agent(agent_id, {"name": "Agent Beta", "temperature": 0.7})["agent"]
+            self.assertEqual(saved["name"], "Agent Beta")
+            self.assertEqual(saved["created_at"], agent["created_at"])
+            self.assertEqual(saved["temperature"], 0.7)
+            self.assertTrue(workspace.delete_agent(agent_id)["success"])
+            self.assertEqual(workspace.list_agents()["count"], 0)
+            self.assertFalse(instance.exists())
+
+    def test_registry_has_no_fixed_agent_count_ceiling(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            for index in range(48):
+                workspace.create_agent(self._profile("Agent " + str(index)))
+            listing = workspace.list_agents()
+            self.assertEqual(listing["count"], 48)
+            self.assertIsNone(listing["agent_count_limit"])
+
+    def test_agent_memory_is_isolated_and_can_be_cleared(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            first = workspace.create_agent(self._profile("Memory A"))["agent"]["id"]
+            second = workspace.create_agent(self._profile("Memory B"))["agent"]["id"]
+            workspace._remember(first, "O projeto Alpha usa memoria adaptativa.")
+            self.assertEqual(len(workspace.read_memory(first)["facts"]), 1)
+            self.assertEqual(workspace.read_memory(second)["facts"], [])
+            found = workspace._search_memory(first, "projeto Alpha")
+            self.assertEqual(len(found["matches"]), 1)
+            workspace.clear_memory(first)
+            self.assertEqual(workspace.read_memory(first)["facts"], [])
+            self.assertEqual(workspace.read_memory(second)["facts"], [])
+
+    def test_agent_run_executes_only_enabled_tools_and_persists_history(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            agent_id = workspace.create_agent(self._profile(
+                tools=["remember", "memory_search"]
+            ))["agent"]["id"]
+            calls = []
+
+            def fake_generate(model, messages, **kwargs):
+                calls.append({"model": model, "messages": list(messages), "schema": kwargs.get("format_schema")})
+                if len(calls) == 1:
+                    return {"content": json.dumps({
+                        "action": "tool", "tool": "remember",
+                        "arguments": {"text": "O usuario prefere respostas tecnicas e objetivas."},
+                    }), "metrics": {"eval_count": 12}}
+                if len(calls) == 2:
+                    return {"content": json.dumps({
+                        "action": "tool", "tool": "memory_search",
+                        "arguments": {"query": "respostas objetivas"},
+                    }), "metrics": {"eval_count": 15}}
+                return {"content": json.dumps({
+                    "action": "final", "content": "Vou manter as respostas tecnicas e objetivas."
+                }), "metrics": {"eval_count": 20}}
+
+            result = workspace.run_agent(
+                agent_id, "Como devo responder?",
+                available_models=[{"name": "qwen3:4b", "ready": True}],
+                generate=fake_generate,
+            )
+            self.assertTrue(result["success"])
+            self.assertEqual(result["run"]["model"], "qwen3:4b")
+            self.assertEqual(len(result["run"]["tools_used"]), 2)
+            self.assertEqual(len(calls), 3)
+            self.assertIn("tecnicas e objetivas", result["run"]["output"])
+            memory = workspace.read_memory(agent_id)
+            self.assertEqual(len(memory["facts"]), 1)
+            self.assertEqual([item["role"] for item in memory["messages"]], ["user", "assistant"])
+            runs = workspace.list_runs(agent_id)
+            self.assertEqual(len(runs), 1)
+            self.assertEqual(runs[0]["id"], result["run"]["id"])
+
+    def test_disabled_or_unavailable_tools_cannot_execute(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            agent_id = workspace.create_agent(self._profile(tools=[]))["agent"]["id"]
+
+            def fake_generate(model, messages, **kwargs):
+                return {"content": json.dumps({
+                    "action": "tool", "tool": "remember",
+                    "arguments": {"text": "nao autorizado"},
+                }), "metrics": {}}
+
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_agent(
+                    agent_id, "Salve isso.",
+                    available_models=[{"name": "qwen3:4b", "ready": True}],
+                    generate=fake_generate,
+                )
+            self.assertEqual(caught.exception.code, "agent_tool_not_authorized")
+            self.assertEqual(workspace.read_memory(agent_id)["facts"], [])
+
+    def test_execution_requires_ready_ollama_model(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            agent_id = workspace.create_agent(self._profile())["agent"]["id"]
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_agent(
+                    agent_id, "Execute.",
+                    available_models=[{"name": "gguf-model", "ready": True, "backend": "llama.cpp"}],
+                    generate=lambda *args, **kwargs: {"content": "{}"},
+                )
+            self.assertEqual(caught.exception.code, "agent_ollama_model_unavailable")
+
+    def test_profile_rejects_unknown_or_dangerous_tool_names(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            invalid_profiles = [
+                self._profile(tools=["shell"]),
+                self._profile(tools=["system_status", "system_status"]),
+                self._profile(model="../outside"),
+                self._profile(temperature=9),
+                self._profile(context_tokens=1024),
+                self._profile(output_tokens=99999),
+            ]
+            for profile in invalid_profiles:
+                with self.subTest(profile=profile):
+                    with self.assertRaises(agents_runtime.AgentWorkspaceError):
+                        workspace.create_agent(profile)
+
+    def test_invalid_agent_ids_and_oversized_messages_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            with self.assertRaises(agents_runtime.AgentWorkspaceError):
+                workspace.get_agent("../outside")
+            agent_id = workspace.create_agent(self._profile())["agent"]["id"]
+            with self.assertRaises(ValueError):
+                workspace.run_agent(
+                    agent_id, "x" * (agents_runtime.MAX_AGENT_MESSAGE_CHARS + 1),
+                    available_models=[{"name": "qwen3:4b", "ready": True}],
+                    generate=lambda *args, **kwargs: {"content": "{}"},
+                )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
