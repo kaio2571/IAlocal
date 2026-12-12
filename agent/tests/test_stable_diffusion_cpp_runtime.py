@@ -317,6 +317,75 @@ class StableDiffusionCppRuntimeTests(unittest.TestCase):
         self.assertEqual(request["sample_params"]["guidance"]["txt_cfg"], 6.5)
         self.assertEqual(request["output_format"], "png")
 
+    def test_image_edit_submits_native_init_image_and_preserves_source_dimensions(self):
+        model = {
+            "recipe": "sd1-checkpoint",
+            "models": {"model": "checkpoints/sd15.safetensors"},
+        }
+        choice = {"recipe": "sd1-checkpoint", "model": model}
+        source = {
+            "filename": "sdcpp_job_19ab_00000001_0.png",
+            "subfolder": "sdcpp",
+            "type": "output",
+            "backend": "stable-diffusion.cpp",
+        }
+        with mock.patch.object(self.manager, "models", return_value={"choices": [choice]}), \\
+             mock.patch.object(self.manager, "view_image", return_value=(PNG, "image/png")) as load_source, \\
+             mock.patch.object(self.manager, "_json", return_value={"id": JOB_ID}) as post:
+            result = self.manager.generate({
+                "backend": "stable-diffusion.cpp",
+                "model": model,
+                "prompt": "add a small campfire while preserving the forest",
+                "source_image": source,
+                "edit_strength": 0.42,
+                "steps": 18,
+                "cfg": 6.5,
+                "seed": 0,
+            })
+        request = post.call_args.args[1]
+        self.assertEqual(result["status"], "queued")
+        self.assertEqual(request["init_image"], "data:image/png;base64," + base64.b64encode(PNG).decode("ascii"))
+        self.assertEqual(request["strength"], 0.42)
+        self.assertNotIn("width", request)
+        self.assertNotIn("height", request)
+        self.assertEqual(request["model"], model)
+        self.assertEqual(request["sample_params"]["sample_steps"], 18)
+        load_source.assert_called_once_with(source["filename"], "sdcpp", "output")
+
+    def test_image_edit_accepts_comfyui_source_bytes_but_rejects_invalid_inputs(self):
+        model = {
+            "recipe": "sd1-checkpoint",
+            "models": {"model": "checkpoints/sd15.safetensors"},
+        }
+        source = {
+            "filename": "ComfyUI_output_00001.png",
+            "subfolder": "",
+            "type": "output",
+            "backend": "ComfyUI",
+        }
+        choice = {"recipe": "sd1-checkpoint", "model": model}
+        valid_payload = {
+            "model": model,
+            "prompt": "edit the reference",
+            "source_image": source,
+            "edit_strength": 0.30,
+        }
+        with self.assertRaisesRegex(ValueError, "image_edit_source_unavailable"):
+            self.manager.generate(valid_payload)
+
+        for strength in (True, "0.30", 0.1, 0.9):
+            with self.subTest(strength=strength), self.assertRaisesRegex(ValueError, "invalid_image_edit_strength"):
+                self.manager.generate(
+                    {**valid_payload, "edit_strength": strength},
+                    source_image_data=(PNG, "image/png"),
+                )
+
+        with self.assertRaisesRegex(ValueError, "invalid_image_edit_source"):
+            self.manager.generate(
+                valid_payload,
+                source_image_data=(b"<svg/>", "image/svg+xml"),
+            )
+
     def test_generation_rejects_model_not_in_live_catalog(self):
         with mock.patch.object(self.manager, "models", return_value={"choices": []}), \
              mock.patch.object(self.manager, "_json") as request:
