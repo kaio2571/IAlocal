@@ -2,6 +2,7 @@
 """Persistent, isolated agent profiles and local tool-assisted execution."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -195,6 +196,21 @@ class AgentWorkspaceError(RuntimeError):
         self.status = status
 
 
+def storage_error_code(error: OSError) -> str:
+    """Map filesystem failures to stable, actionable API errors without exposing paths."""
+    if error.errno in {errno.EACCES, errno.EPERM}:
+        return "agent_storage_permission_denied"
+    if error.errno == errno.EROFS:
+        return "agent_storage_read_only"
+    if error.errno in {errno.ENOSPC, getattr(errno, "EDQUOT", -1)}:
+        return "agent_storage_full"
+    if error.errno in {getattr(errno, "EOPNOTSUPP", -1), getattr(errno, "ENOTSUP", -1)}:
+        return "agent_storage_permissions_unsupported"
+    if error.errno in {errno.ENOENT, errno.ENOTDIR}:
+        return "agent_storage_path_unavailable"
+    return "agent_storage_io_failed"
+
+
 class AgentWorkspace:
     """Agent registry and isolated instance state below the persistent AI workspace.
 
@@ -208,6 +224,30 @@ class AgentWorkspace:
         self.registry_dir = self.agents_root / "Registry"
         self.instances_dir = self.agents_root / "Instances"
 
+    @staticmethod
+    def _ensure_private_mode(path: Path, expected_mode: int) -> None:
+        """Enforce private POSIX permissions, but avoid unsupported no-op chmod calls.
+
+        Some mounted filesystems expose stable 0600/0700 modes through mount masks
+        while rejecting chmod(2). Existing correct modes are already safe and must
+        not make profile creation fail.
+        """
+        metadata = path.stat()
+        if stat.S_IMODE(metadata.st_mode) == expected_mode:
+            return
+        try:
+            os.chmod(path, expected_mode)
+        except OSError as exc:
+            try:
+                current_mode = stat.S_IMODE(path.stat().st_mode)
+            except OSError:
+                current_mode = -1
+            if current_mode == expected_mode:
+                return
+            raise AgentWorkspaceError(storage_error_code(exc), 507) from None
+        if stat.S_IMODE(path.stat().st_mode) != expected_mode:
+            raise AgentWorkspaceError("agent_storage_permissions_not_enforced", 507)
+
     def _ensure_directory(self, path: Path, *, create: bool) -> None:
         if path.is_symlink():
             raise RuntimeError("agent_storage_symlink_rejected")
@@ -216,7 +256,7 @@ class AgentWorkspace:
         if path.exists():
             if not path.is_dir():
                 raise RuntimeError("agent_storage_directory_invalid")
-            os.chmod(path, 0o700)
+            self._ensure_private_mode(path, 0o700)
 
     def _prepare_storage(self, *, create: bool = False) -> None:
         self._ensure_directory(self.agents_root, create=create)
@@ -326,7 +366,7 @@ class AgentWorkspace:
         if parent.is_symlink():
             raise RuntimeError("agent_storage_symlink_rejected")
         parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(parent, 0o700)
+        AgentWorkspace._ensure_private_mode(parent, 0o700)
         if path.is_symlink():
             raise RuntimeError("agent_storage_symlink_rejected")
         encoded = (json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
@@ -340,7 +380,7 @@ class AgentWorkspace:
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary, path)
-            os.chmod(path, 0o600)
+            AgentWorkspace._ensure_private_mode(path, 0o600)
             try:
                 directory_fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
                 try:
