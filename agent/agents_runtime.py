@@ -24,6 +24,7 @@ MAX_AGENT_MESSAGE_CHARS = 16_000
 MAX_AGENT_INSTRUCTIONS_CHARS = 12_000
 MAX_TOOL_CALLS = 4
 MAX_CONTEXT_MESSAGES = 24
+MAX_CONTEXT_BYTES = 96 * 1024
 MAX_MEMORY_FACTS = 128
 MAX_MEMORY_FACT_CHARS = 800
 _WRITE_LOCK = threading.RLock()
@@ -49,6 +50,26 @@ def _valid_text(value: Any, *, minimum: int, maximum: int, field: str, allow_emp
     if any(ord(char) < 32 and char not in "\n\r\t" for char in text):
         raise ValueError("invalid_" + field)
     return text
+
+
+def _bounded_messages(messages: Any) -> list[dict[str, str]]:
+    if not isinstance(messages, list):
+        return []
+    selected: list[dict[str, str]] = []
+    used = 0
+    for item in reversed(messages[-MAX_CONTEXT_MESSAGES:]):
+        if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+            continue
+        content = item.get("content")
+        if not isinstance(content, str) or not content.strip():
+            continue
+        encoded_size = len(content.encode("utf-8"))
+        if encoded_size > 32 * 1024 or used + encoded_size > MAX_CONTEXT_BYTES:
+            continue
+        selected.append({"role": item["role"], "content": content})
+        used += encoded_size
+    selected.reverse()
+    return selected
 
 
 def _default_profile() -> dict[str, Any]:
@@ -330,9 +351,15 @@ class AgentWorkspace:
         memory = self._read_json(path, MAX_MEMORY_BYTES)
         if memory.get("schema_version") != SCHEMA_VERSION:
             raise RuntimeError("agent_memory_corrupt")
+        facts = memory.get("facts", []) if isinstance(memory.get("facts"), list) else []
+        facts = [
+            item for item in facts
+            if isinstance(item, dict) and isinstance(item.get("text"), str)
+            and 1 <= len(item["text"]) <= MAX_MEMORY_FACT_CHARS
+        ][-MAX_MEMORY_FACTS:]
         return {
-            "facts": memory.get("facts", []) if isinstance(memory.get("facts"), list) else [],
-            "messages": memory.get("messages", []) if isinstance(memory.get("messages"), list) else [],
+            "facts": facts,
+            "messages": _bounded_messages(memory.get("messages")),
             "updated_at": str(memory.get("updated_at") or ""),
         }
 
@@ -340,8 +367,8 @@ class AgentWorkspace:
         instance_dir = self._ensure_instance_directory(agent_id, create=True)
         self._write_json(instance_dir / "memory.json", {
             "schema_version": SCHEMA_VERSION,
-            "facts": memory.get("facts", []),
-            "messages": memory.get("messages", []),
+            "facts": memory.get("facts", [])[-MAX_MEMORY_FACTS:],
+            "messages": _bounded_messages(memory.get("messages")),
             "updated_at": _now(),
         }, MAX_MEMORY_BYTES)
 
@@ -359,7 +386,7 @@ class AgentWorkspace:
             if not any(str(item.get("text", "")).casefold() == value.casefold() for item in facts if isinstance(item, dict)):
                 facts.append({"id": uuid.uuid4().hex, "text": value, "created_at": _now()})
             memory["facts"] = facts[-MAX_MEMORY_FACTS:]
-            memory["messages"] = memory["messages"][-MAX_CONTEXT_MESSAGES:]
+            memory["messages"] = _bounded_messages(memory["messages"])
             self._write_memory(agent_id, memory)
         return {"saved": True, "fact": value}
 
@@ -472,7 +499,7 @@ class AgentWorkspace:
                 "properties": {
                     "action": {"type": "string", "enum": ["final", "tool"] if tools else ["final"]},
                     "content": {"type": "string"},
-                    "tool": {"type": "string"},
+                    "tool": {"type": "string", "enum": tools or [""]},
                     "arguments": {"type": "object"},
                 },
                 "required": ["action"],
@@ -564,12 +591,12 @@ class AgentWorkspace:
                 self._write_json(run_dir / (stamp + "-" + run_id + ".json"), run_record, MAX_RUN_BYTES)
                 if profile["memory_enabled"]:
                     updated_memory = self.read_memory(agent_id)
-                    updated_memory["messages"] = (
+                    updated_memory["messages"] = _bounded_messages(
                         updated_memory["messages"] + [
                             {"role": "user", "content": user_message},
                             {"role": "assistant", "content": final_content},
                         ]
-                    )[-MAX_CONTEXT_MESSAGES:]
+                    )
                     self._write_memory(agent_id, updated_memory)
             return {
                 "success": True, "run": run_record, "agent": profile,
