@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Chat</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><link rel="stylesheet" href="../assets/app.css?v=chat-image-reference-edit-0.1.0&llamaRuntime=adaptive-0.8.0&streamCaret=0.1.0&imageMask=0.1.0">
+<title>IAlocal — Chat</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><link rel="stylesheet" href="../assets/app.css?v=chat-image-reference-edit-0.1.0&llamaRuntime=adaptive-0.8.0&streamCaret=0.1.0&chatImageEdit=0.2.0">
 <link rel="stylesheet" href="../assets/avatar/avatar-conversation.css?v=0.2.0">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
@@ -38,28 +38,8 @@
     <div id="chatImageReferenceBar" class="chat-image-reference-bar" aria-live="polite" hidden>
       <span class="chat-image-reference-state" data-lucide="image"></span>
       <span id="chatImageReferenceLabel" class="chat-image-reference-label">Referência visual ativa</span>
-      <button id="chatImageMaskToggle" class="chat-image-mask-toggle" type="button" hidden>Pintar área</button>
       <button id="chatImageReferenceClearButton" class="chat-image-reference-clear" type="button">Limpar seleção</button>
     </div>
-    <section id="chatImageMaskEditor" class="chat-image-mask-editor" aria-label="Editor de máscara da imagem" hidden>
-      <div class="chat-image-mask-toolbar">
-        <div class="chat-image-mask-instructions">
-          <strong>Área a regenerar</strong>
-          <span>Pinte em azul onde deseja adicionar ou alterar elementos. O restante da imagem será preservado.</span>
-        </div>
-        <label class="chat-image-mask-brush" for="chatImageMaskBrushSize">
-          <span>Pincel</span>
-          <input id="chatImageMaskBrushSize" type="range" min="16" max="160" step="4" value="72">
-        </label>
-        <button id="chatImageMaskClear" class="chat-image-mask-action" type="button">Limpar máscara</button>
-        <button id="chatImageMaskClose" class="chat-image-mask-action" type="button">Fechar</button>
-      </div>
-      <div class="chat-image-mask-stage">
-        <img id="chatImageMaskSource" alt="Imagem-base para edição localizada" draggable="false">
-        <canvas id="chatImageMaskCanvas" aria-label="Pinte a área que será regenerada"></canvas>
-      </div>
-      <p id="chatImageMaskStatus" class="chat-image-mask-status" role="status" aria-live="polite">Azul = regenerar. Áreas sem pintura = preservar.</p>
-    </section>
     <div id="chatAttachmentList" class="chat-attachment-list" aria-label="Anexos desta conversa" aria-live="polite" hidden></div>
     <input id="chatAttachmentInput" type="file" multiple aria-label="Arquivos para anexar" accept=".txt,.md,.csv,.json,.docx,.xlsx,.pptx,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.py,.js,.mjs,.cjs,.ts,.tsx,.jsx,.html,.htm,.css,.scss,.sh,.bash,.rs,.toml,.yaml,.yml,.xml,.sql,.c,.h,.cc,.cpp,.hpp,.java,.go,.rb,.php,.swift,.kt,.kts" hidden>
     <textarea id="chatInput" rows="1" maxlength="131072" placeholder="Escreva sua mensagem…" aria-label="Sua mensagem" disabled></textarea>
@@ -192,6 +172,6 @@
 <script src="../assets/live-speech.js?v=neural-speech-emoji-face-state-0.2.0" defer></script>
 <script src="../assets/chat-image-generation.js?v=chat-image-vulkan-native-0.1.0" defer></script>
 <script src="../assets/chat-stream-buffer.js?v=chat-stream-buffer-0.1.0" defer></script>
-<script src="../assets/app.js?v=chat-image-reference-edit-0.1.0&imageVulkanEdit=0.1.0&rev=chat-artifact-surgical-edit-0.1.0&imageMask=0.1.0&llamaRuntime=adaptive-0.7.0&chatBackendRouting=0.1.0&chatLatencyMetrics=0.2.0&chatGenerationFeedback=0.1.0&streamFrames=0.1.0" defer></script>
+<script src="../assets/app.js?v=chat-image-reference-edit-0.1.0&imageVulkanEdit=0.1.0&rev=chat-artifact-surgical-edit-0.1.0&chatImageEdit=0.2.0&llamaRuntime=adaptive-0.7.0&chatBackendRouting=0.1.0&chatLatencyMetrics=0.2.0&chatGenerationFeedback=0.1.0&streamFrames=0.1.0" defer></script>
 <script type="module" src="../assets/avatar/avatar-chat.mjs?v=0.9.0"></script>
 </body></html>
