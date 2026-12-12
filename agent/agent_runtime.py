@@ -470,6 +470,40 @@ class AgentRuntimeManager:
         except (OSError, UnicodeError):
             raise AgentRuntimeError("agent_memory_read_failed", 503) from None
 
+    def _build_messages(self, profile: dict[str, Any], task: str, agent_id: str) -> list[dict[str, str]]:
+        system_prompt = (
+            "Você é o agente local identificado pelo perfil abaixo.\n"
+            "Função: " + str(profile.get("purpose") or "") + "\n"
+            "Nome: " + str(profile.get("name") or "") + "\n\n"
+            "Instruções permanentes do perfil:\n" + str(profile.get("instructions") or "") + "\n\n"
+            "Limites operacionais: nesta primeira versão você só pode responder por texto. "
+            "Não afirme ter executado ferramentas, comandos, alterações de arquivos ou ações externas. "
+            "Quando a tarefa exigir uma capacidade que não foi conectada, explique isso claramente."
+        )
+        memory = self._read_memory(agent_id)
+        context_tokens = int(profile["context_tokens"])
+        output_tokens = int(profile["output_tokens"])
+        user_message = {"role": "user", "content": task}
+        while True:
+            messages = [
+                {"role": "system", "content": system_prompt},
+                *memory,
+                user_message,
+            ]
+            try:
+                # Use the exact shared Chat admission contract, not a character
+                # guess. Drop oldest memory turns until the current task fits.
+                chat_context_budget.plan_chat_context(
+                    messages,
+                    context_tokens=context_tokens,
+                    output_tokens=output_tokens,
+                )
+                return messages
+            except chat_context_budget.ChatContextBudgetError:
+                if not memory:
+                    raise AgentRuntimeError("agent_task_exceeds_context_budget", 413) from None
+                memory = memory[2:] if len(memory) >= 2 else memory[1:]
+
     def _append_memory(self, agent_id: str, run_id: str, task: str, answer: str) -> None:
         path = self._memory_path(agent_id)
         _ensure_directory(path.parent)
@@ -549,19 +583,8 @@ class AgentRuntimeManager:
                 _write_json(self._run_path(run_id), run)
 
             agent_id = str(run.get("agent_id") or "")
-            history = self._read_memory(agent_id)
-            system_prompt = (
-                "Você é o agente local identificado pelo perfil abaixo.\n"
-                "Função: " + str(profile.get("purpose") or "") + "\n"
-                "Nome: " + str(profile.get("name") or "") + "\n\n"
-                "Instruções permanentes do perfil:\n" + str(profile.get("instructions") or "") + "\n\n"
-                "Limites operacionais: nesta primeira versão você só pode responder por texto. "
-                "Não afirme ter executado ferramentas, comandos, alterações de arquivos ou ações externas. "
-                "Quando a tarefa exigir uma capacidade que não foi conectada, explique isso claramente."
-            )
-            messages = [{"role": "system", "content": system_prompt}]
-            messages.extend(history)
-            messages.append({"role": "user", "content": str(run.get("input") or "")})
+            task = str(run.get("input") or "")
+            messages = self._build_messages(profile, task, agent_id)
             result = self.chat(
                 str(profile["model"]),
                 messages,
@@ -575,7 +598,7 @@ class AgentRuntimeManager:
             output = result.get("content") if isinstance(result, dict) else None
             if not isinstance(output, str) or not output.strip():
                 raise AgentRuntimeError("agent_empty_response", 502)
-            self._append_memory(agent_id, run_id, str(run.get("input") or ""), output)
+            self._append_memory(agent_id, run_id, task, output)
             run.update({
                 "status": "completed",
                 "output": output,
@@ -590,6 +613,8 @@ class AgentRuntimeManager:
             self._fail_run(run_id, "ollama_unavailable")
         except AgentRuntimeError as exc:
             self._fail_run(run_id, exc.code)
+        except chat_context_budget.ChatContextBudgetError:
+            self._fail_run(run_id, "agent_task_exceeds_context_budget")
         except (TimeoutError, OSError):
             self._fail_run(run_id, "agent_execution_timeout_or_io_error")
         except Exception:
