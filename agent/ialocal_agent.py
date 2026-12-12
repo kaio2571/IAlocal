@@ -3656,6 +3656,8 @@ class AgentHandler(BaseHTTPRequestHandler):
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                 self._json(200, agents_runtime.AgentWorkspace(ai_root).list_agents())
+            except agents_runtime.AgentWorkspaceError as exc:
+                self._json(exc.status, {"error": exc.code})
             except OSError as exc:
                 self._json(507, {
                     "error": agents_runtime.storage_error_code(exc),
