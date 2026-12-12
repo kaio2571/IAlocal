@@ -90,6 +90,7 @@ def main() -> int:
     agent_run_counter = 0
 
     def agent_mock(route: Any) -> None:
+        nonlocal agent_run_counter
         request = route.request
         url = urlsplit(request.url)
         method = request.method.upper()
