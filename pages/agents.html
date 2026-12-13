@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Agentes locais especializados, conversa colaborativa e coordenação de tarefas no IAlocal.">
 <title>IAlocal — Agentes</title>
-<link rel="stylesheet" href="../assets/app.css?v=agents-team-v2-0.3.0">
+<link rel="stylesheet" href="../assets/app.css?v=agents-team-only-0.3.0">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -20,125 +20,70 @@
 <header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Agentes</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
 <main class="content agents-page agents-runtime-page">
   <div class="page-head agents-page-head">
-    <div><div id="pageEyebrow" class="eyebrow">AMBIENTE / AGENTES</div><h1 id="pageHeading">Agentes especializados</h1><p id="pageDescription" class="page-description">Crie perfis persistentes, converse com agentes individuais ou envie um único pedido para uma equipe colaborativa.</p></div>
-    <div class="agents-page-mark"><span class="agents-page-mark-icon" data-lucide="network" aria-hidden="true"></span><span class="agents-page-mark-copy"><strong id="agentCount">0 agentes</strong><small>REGISTRO LOCAL</small></span></div>
+    <div>
+      <div id="pageEyebrow" class="eyebrow">COLABORAÇÃO / AGENTES LOCAIS</div>
+      <h1 id="pageHeading">Conversa compartilhada</h1>
+      <p id="pageDescription" class="page-description">Envie uma solicitação. Os agentes organizam o trabalho, colaboram no mesmo contexto, revisam os resultados e entregam uma resposta consolidada.</p>
+    </div>
   </div>
 
-  <div id="agentsNotice" class="page-status agents-notice" role="status" aria-live="polite"><span class="agents-notice-icon" data-lucide="activity" aria-hidden="true"></span><span id="agentsNoticeText">Conectando ao IAlocal Agent…</span></div>
+  <div id="agentsNotice" class="page-status agents-notice" role="status" aria-live="polite">
+    <span class="agents-notice-icon" data-lucide="activity" aria-hidden="true"></span>
+    <span id="agentsNoticeText">Conectando ao IAlocal Agent…</span>
+  </div>
 
-  <section class="panel agents-panel agents-runtime-panel" aria-label="Gerenciamento de agentes">
-    <div class="agents-runtime-topbar">
-      <div><strong>Registro de agentes</strong><p>Quantidade não limitada por configuração: cada perfil e sua memória são armazenados separadamente no workspace.</p></div>
-      <div class="agents-runtime-topbar-actions">
-        <button id="agentInstallPresetsButton" class="agents-secondary-button" type="button"><span data-lucide="users" aria-hidden="true"></span>Instalar 5 agentes</button>
-        <button id="agentNewButton" class="agents-primary-button" type="button"><span data-lucide="plus" aria-hidden="true"></span>Novo agente</button>
-      </div>
-    </div>
-    <div class="agents-runtime-grid">
-      <aside class="agents-registry-column">
-        <div class="agents-column-heading"><div><h2>Seus agentes</h2><p id="agentsRegistryPath">Agents/Registry/</p></div><button id="agentRefreshButton" class="agents-icon-button" type="button" title="Atualizar registro" aria-label="Atualizar registro"><span data-lucide="refresh-cw"></span></button></div>
-        <div id="agentList" class="agents-live-list" role="list" aria-live="polite"><div class="agents-empty-small">Lendo registro local…</div></div>
-        <div id="agentModelAvailability" class="agents-model-availability" role="status">Verificando modelos locais…</div>
-      </aside>
-
-      <section class="agents-console-column" aria-label="Configuração e execução">
-        <section id="agentTeamConsole" class="agents-team-console" aria-labelledby="agentTeamTitle">
-          <div class="agents-team-heading">
-            <div>
-              <span class="agents-live-kicker">ORQUESTRAÇÃO LOCAL</span>
-              <h2 id="agentTeamTitle">Conversa em equipe</h2>
-              <p>Envie um único pedido. O Coordenador planeja, os especialistas trabalham, o Auditor revisa e o Coordenador consolida.</p>
-            </div>
-            <span class="agents-team-mode"><span data-lucide="network" aria-hidden="true"></span> MULTIAGENTE</span>
-          </div>
-          <form id="agentTeamRunForm" class="agents-team-form">
-            <label for="agentTeamTask">O que a equipe deve resolver?</label>
-            <textarea id="agentTeamTask" rows="4" maxlength="16000" required placeholder="Descreva seu objetivo uma única vez. O Coordenador vai distribuir as subtarefas e reunir os resultados…"></textarea>
-            <div class="agents-team-controls">
-              <label for="agentTeamParallelism">Execuções simultâneas
-                <select id="agentTeamParallelism">
-                  <option value="auto" selected>Automático · conforme hardware</option>
-                  <option value="1">1 · sequencial</option>
-                  <option value="2">Até 2</option>
-                  <option value="3">Até 3</option>
-                  <option value="4">Até 4</option>
-                </select>
-              </label>
-              <div class="agents-team-submit">
-                <span id="agentTeamAvailability">Verificando equipe disponível…</span>
-                <button id="agentTeamRunButton" class="agents-primary-button" type="submit" disabled><span data-lucide="send" aria-hidden="true"></span>Enviar para a equipe</button>
-              </div>
-            </div>
-          </form>
-          <div id="agentTeamStatus" class="agents-team-status" role="status" aria-live="polite">A equipe está pronta para receber um único pedido.</div>
-          <section id="agentTeamResult" class="agents-team-result" hidden>
-            <div class="agents-result-heading">
-              <div><h3 id="agentTeamResultTitle">Resposta da equipe</h3><p id="agentTeamMeta"></p></div>
-            </div>
-            <pre id="agentTeamOutput" class="agents-team-output" aria-live="polite">A resposta consolidada aparecerá aqui.</pre>
-            <div class="agents-team-timeline-wrap">
-              <strong>Quadro de colaboração</strong>
-              <div id="agentTeamTimeline" class="agents-team-timeline"></div>
-            </div>
-          </section>
-          <section class="agents-team-history-section">
-            <div class="agents-result-heading"><div><h3>Conversas recentes da equipe</h3><p>Planos, relatórios, revisões e sínteses salvos localmente.</p></div></div>
-            <div id="agentTeamHistory" class="agents-team-history"><p>Nenhuma conversa colaborativa registrada.</p></div>
-          </section>
-        </section>
-
-        <div id="agentEmptyState" class="agents-empty-state">
-          <span data-lucide="bot" aria-hidden="true"></span><h2>Monte seu primeiro agente</h2><p>Defina uma especialidade, escolha um modelo local e habilite apenas as ferramentas que ele pode utilizar.</p><button id="agentEmptyCreateButton" class="agents-primary-button" type="button"><span data-lucide="plus"></span>Criar agente</button>
+  <section class="panel agents-panel agents-runtime-panel" aria-label="Conversa compartilhada dos agentes">
+    <section id="agentTeamConsole" class="agents-team-console" aria-labelledby="agentTeamTitle">
+      <div class="agents-team-heading">
+        <div>
+          <span class="agents-live-kicker">ORQUESTRAÇÃO AUTÔNOMA</span>
+          <h2 id="agentTeamTitle">Uma equipe. Um contexto compartilhado.</h2>
+          <p>O Coordenador interpreta o objetivo e distribui tarefas. Os especialistas trabalham em paralelo quando os recursos permitem. O Auditor faz a revisão cruzada e o Coordenador consolida a resposta.</p>
         </div>
+        <span class="agents-team-mode"><span data-lucide="network" aria-hidden="true"></span> EQUIPE AUTÔNOMA</span>
+      </div>
 
-        <form id="agentEditor" class="agents-editor" hidden>
-          <div class="agents-section-heading"><div class="agents-section-title"><span class="agents-section-icon" data-lucide="sliders-horizontal"></span><div><h2 id="agentEditorTitle">Novo agente</h2><p>Perfil, modelo, parâmetros e permissões.</p></div></div><span id="agentEditorMode" class="agents-section-meta">NOVO PERFIL</span></div>
-          <div class="agents-form-grid">
-            <label class="agents-field agents-field-wide">Nome do agente<input id="agentName" name="name" maxlength="80" required placeholder="Ex.: Analista de código"></label>
-            <label class="agents-field">Especialidade / função<input id="agentRole" name="role" maxlength="120" required placeholder="Ex.: Engenheiro de software"></label>
-            <label class="agents-field">Modelo local<select id="agentModel" name="model"><option value="auto">Automático · primeiro modelo pronto</option></select></label>
-            <label class="agents-field agents-field-wide">Descrição<textarea id="agentDescription" name="description" maxlength="500" rows="2" placeholder="O que este agente deve resolver?"></textarea></label>
-            <label class="agents-field agents-field-wide">Instruções permanentes<textarea id="agentInstructions" name="instructions" maxlength="12000" rows="5" required></textarea><small>Estas instruções entram no contexto de todas as execuções deste agente.</small></label>
-            <label class="agents-field">Temperatura<input id="agentTemperature" name="temperature" type="number" min="0" max="2" step="0.1" value="0.2"></label>
-            <label class="agents-field">Contexto (tokens)<select id="agentContextTokens" name="context_tokens"><option>2048</option><option selected>4096</option><option>8192</option><option>12288</option><option>16384</option></select></label>
-            <label class="agents-field">Saída máxima (tokens)<select id="agentOutputTokens" name="output_tokens"><option>512</option><option selected>1024</option><option>2048</option><option>3072</option><option>4096</option></select></label>
+      <form id="agentTeamRunForm" class="agents-team-form">
+        <label for="agentTeamTask">O que precisamos resolver?</label>
+        <textarea id="agentTeamTask" rows="5" maxlength="24000" required placeholder="Descreva seu objetivo, problema ou ideia. A equipe decide como dividir e executar o trabalho…"></textarea>
+        <div class="agents-team-controls">
+          <div class="agents-team-submit">
+            <span id="agentTeamAvailability">Preparando os agentes e verificando os modelos locais…</span>
+            <button id="agentTeamRunButton" class="agents-primary-button" type="submit" disabled>
+              <span data-lucide="send" aria-hidden="true"></span>Enviar para a equipe
+            </button>
           </div>
-          <div class="agents-permissions">
-            <div class="agents-permission-heading"><div><strong>Memória persistente</strong><small>Histórico recente e fatos ficam isolados por agente.</small></div><label class="agents-switch"><input id="agentMemoryEnabled" type="checkbox" checked><span></span></label></div>
-            <div class="agents-tools-heading"><strong>Ferramentas autorizadas</strong><small>O agente só pode solicitar ferramentas que você habilitar.</small></div>
-            <div class="agents-tool-grid">
-              <label class="agents-tool-option"><input type="checkbox" name="agentTool" value="system_status"><span><strong>Estado do hardware</strong><small>CPU, memória e GPUs detectadas.</small></span></label>
-              <label class="agents-tool-option"><input type="checkbox" name="agentTool" value="model_inventory"><span><strong>Inventário de modelos</strong><small>Modelos locais prontos no Ollama.</small></span></label>
-              <label class="agents-tool-option"><input type="checkbox" name="agentTool" value="memory_search"><span><strong>Buscar memória</strong><small>Pesquisar fatos deste agente.</small></span></label>
-              <label class="agents-tool-option"><input type="checkbox" name="agentTool" value="remember"><span><strong>Salvar memória</strong><small>Guardar fatos para próximas tarefas.</small></span></label>
-            </div>
-          </div>
-          <div class="agents-form-actions"><button id="agentCancelEdit" class="agents-secondary-button" type="button">Cancelar</button><button id="agentSaveButton" class="agents-primary-button" type="submit">Salvar agente</button></div>
-        </form>
+        </div>
+      </form>
 
-        <section id="agentExecution" class="agents-execution" hidden>
-          <div class="agents-selected-header"><div><span class="agents-live-kicker">AGENTE SELECIONADO</span><h2 id="agentSelectedName">Agente</h2><p id="agentSelectedMeta"></p></div><div class="agents-selected-actions"><button id="agentEditButton" class="agents-secondary-button" type="button"><span data-lucide="settings-2"></span>Configurar</button><button id="agentDeleteButton" class="agents-danger-button" type="button"><span data-lucide="trash-2"></span>Excluir</button></div></div>
-          <form id="agentRunForm" class="agents-run-form">
-            <label for="agentTask">Tarefa</label>
-            <textarea id="agentTask" rows="4" maxlength="16000" required placeholder="Descreva o que este agente deve fazer…"></textarea>
-            <div class="agents-run-actions"><span id="agentRunStatus" role="status" aria-live="polite">Pronto para executar.</span><button id="agentRunButton" class="agents-primary-button" type="submit"><span data-lucide="play" aria-hidden="true"></span>Executar agente</button></div>
-          </form>
-          <section class="agents-result-section"><div class="agents-result-heading"><h3>Resultado</h3><span id="agentResultModel"></span></div><pre id="agentRunOutput" class="agents-run-output" aria-live="polite">As respostas e resultados das ferramentas aparecerão aqui.</pre><div id="agentToolsUsed" class="agents-tools-used"></div></section>
-          <div class="agents-runtime-lower-grid">
-            <section class="agents-memory-section"><div class="agents-result-heading"><div><h3>Memória deste agente</h3><p>Fatos isolados e persistentes.</p></div><button id="agentClearMemoryButton" class="agents-text-danger" type="button">Limpar memória</button></div><div id="agentMemoryList" class="agents-memory-list"><p>Nenhum fato salvo.</p></div></section>
-            <section class="agents-history-section"><div class="agents-result-heading"><div><h3>Execuções recentes</h3><p>Histórico persistido por agente.</p></div></div><div id="agentRunsList" class="agents-runs-list"><p>Nenhuma execução registrada.</p></div></section>
-          </div>
-        </section>
+      <div id="agentTeamStatus" class="agents-team-status" role="status" aria-live="polite">A equipe está sendo preparada.</div>
+
+      <section id="agentTeamResult" class="agents-team-result" hidden>
+        <div class="agents-result-heading">
+          <div><h3 id="agentTeamResultTitle">Resposta da equipe</h3><p id="agentTeamMeta"></p></div>
+        </div>
+        <pre id="agentTeamOutput" class="agents-team-output" aria-live="polite">A resposta consolidada aparecerá aqui.</pre>
+        <div class="agents-team-timeline-wrap">
+          <strong>Conversa e colaboração</strong>
+          <div id="agentTeamTimeline" class="agents-team-timeline"></div>
+        </div>
       </section>
-    </div>
+
+      <section class="agents-team-history-section">
+        <div class="agents-result-heading">
+          <div><h3>Histórico compartilhado</h3><p>Conversas, planos, relatórios, revisões e respostas recuperáveis neste dispositivo.</p></div>
+        </div>
+        <div id="agentTeamHistory" class="agents-team-history"><p>Nenhuma conversa registrada.</p></div>
+      </section>
+    </section>
   </section>
 
-  <p class="agents-runtime-footnote">Execução local via Ollama. Uma conversa em equipe usa o Coordenador para planejar, especialistas para investigar, o Auditor para revisar e o Coordenador para consolidar. As mensagens são mediadas e persistidas localmente; concorrência respeita CPU, RAM e VRAM observadas. Chamadas de ferramentas são limitadas a funções autorizadas, sem shell arbitrário nem rede pelo agente.</p>
-  <footer><span>Agentes executados localmente.</span><span>Dados persistidos em Agents/ · modelos compartilhados, sem duplicar pesos.</span></footer>
+  <p class="agents-runtime-footnote">A equipe usa modelos locais já instalados, sem duplicar pesos. A concorrência é calculada automaticamente a partir dos recursos disponíveis. Os papéis internos não precisam de configuração manual e não oferecem execução individual pela interface.</p>
+  <footer><span>Colaboração executada localmente.</span><span>Histórico compartilhado persistido no dispositivo.</span></footer>
 </main>
 </div>
 </div>
-<script src="../assets/agents-runtime.js?v=0.2.5" defer></script>
+<script src="../assets/agents-runtime.js?v=team-only-0.3.0" defer></script>
 <script src="../assets/app.js?v=chat-image-reference-edit-0.1.0" defer></script>
 </body>
 </html>
