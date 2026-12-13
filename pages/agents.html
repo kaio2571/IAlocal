@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Criação, configuração e execução de agentes especializados no computador local.">
 <title>IAlocal — Agentes</title>
-<link rel="stylesheet" href="../assets/app.css?v=agents-runtime-v1-0.2.0">
+<link rel="stylesheet" href="../assets/app.css?v=agents-team-v2-0.3.0">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -42,6 +42,51 @@
       </aside>
 
       <section class="agents-console-column" aria-label="Configuração e execução">
+        <section id="agentTeamConsole" class="agents-team-console" aria-labelledby="agentTeamTitle">
+          <div class="agents-team-heading">
+            <div>
+              <span class="agents-live-kicker">ORQUESTRAÇÃO LOCAL</span>
+              <h2 id="agentTeamTitle">Conversa em equipe</h2>
+              <p>Envie um único pedido. O Coordenador planeja, os especialistas trabalham, o Auditor revisa e o Coordenador consolida.</p>
+            </div>
+            <span class="agents-team-mode"><span data-lucide="network" aria-hidden="true"></span> MULTIAGENTE</span>
+          </div>
+          <form id="agentTeamRunForm" class="agents-team-form">
+            <label for="agentTeamTask">O que a equipe deve resolver?</label>
+            <textarea id="agentTeamTask" rows="4" maxlength="16000" required placeholder="Descreva seu objetivo uma única vez. O Coordenador vai distribuir as subtarefas e reunir os resultados…"></textarea>
+            <div class="agents-team-controls">
+              <label for="agentTeamParallelism">Execuções simultâneas
+                <select id="agentTeamParallelism">
+                  <option value="auto" selected>Automático · conforme hardware</option>
+                  <option value="1">1 · sequencial</option>
+                  <option value="2">Até 2</option>
+                  <option value="3">Até 3</option>
+                  <option value="4">Até 4</option>
+                </select>
+              </label>
+              <div class="agents-team-submit">
+                <span id="agentTeamAvailability">Verificando equipe disponível…</span>
+                <button id="agentTeamRunButton" class="agents-primary-button" type="submit" disabled><span data-lucide="send" aria-hidden="true"></span>Enviar para a equipe</button>
+              </div>
+            </div>
+          </form>
+          <div id="agentTeamStatus" class="agents-team-status" role="status" aria-live="polite">A equipe está pronta para receber um único pedido.</div>
+          <section id="agentTeamResult" class="agents-team-result" hidden>
+            <div class="agents-result-heading">
+              <div><h3 id="agentTeamResultTitle">Resposta da equipe</h3><p id="agentTeamMeta"></p></div>
+            </div>
+            <pre id="agentTeamOutput" class="agents-team-output" aria-live="polite">A resposta consolidada aparecerá aqui.</pre>
+            <div class="agents-team-timeline-wrap">
+              <strong>Quadro de colaboração</strong>
+              <div id="agentTeamTimeline" class="agents-team-timeline"></div>
+            </div>
+          </section>
+          <section class="agents-team-history-section">
+            <div class="agents-result-heading"><div><h3>Conversas recentes da equipe</h3><p>Planos, relatórios, revisões e sínteses salvos localmente.</p></div></div>
+            <div id="agentTeamHistory" class="agents-team-history"><p>Nenhuma conversa colaborativa registrada.</p></div>
+          </section>
+        </section>
+
         <div id="agentEmptyState" class="agents-empty-state">
           <span data-lucide="bot" aria-hidden="true"></span><h2>Monte seu primeiro agente</h2><p>Defina uma especialidade, escolha um modelo local e habilite apenas as ferramentas que ele pode utilizar.</p><button id="agentEmptyCreateButton" class="agents-primary-button" type="button"><span data-lucide="plus"></span>Criar agente</button>
         </div>
@@ -93,7 +138,7 @@
 </main>
 </div>
 </div>
-<script src="../assets/agents-runtime.js?v=0.2.2" defer></script>
+<script src="../assets/agents-runtime.js?v=0.2.3" defer></script>
 <script src="../assets/app.js?v=chat-image-reference-edit-0.1.0" defer></script>
 </body>
 </html>
