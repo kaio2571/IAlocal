@@ -66,7 +66,7 @@ resolve_source_sha() {
 
   [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 }
-EXPECTED_AGENT_VERSION="0.31.25"
+EXPECTED_AGENT_VERSION="0.31.26"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -246,7 +246,9 @@ mkdir -p \
   "$AI_ROOT/FineTuning" \
   "$AI_ROOT/Logs" \
   "$AI_ROOT/Memory/AI-Memory" \
-  "$AI_ROOT/Providers" || fail "Não foi possível criar a estrutura de diretórios."
+  "$AI_ROOT/Providers" \
+  "$AI_ROOT/Agents/Registry" \
+  "$AI_ROOT/Agents/Instances" || fail "Não foi possível criar a estrutura de diretórios."
 
 log "Instalando o IAlocal Agent a partir de um pacote temporário validado."
 mkdir -p "$SERVICE_DIR" "$AGENT_ROOT/releases"
@@ -375,7 +377,7 @@ LogsDirectory=ialocal-agent
 LogsDirectoryMode=0700
 RuntimeDirectory=ialocal-agent
 RuntimeDirectoryMode=0700
-ReadWritePaths="$SERVICE_DIR" "$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Models" "$AI_ROOT/Caches/HuggingFace" "$AI_ROOT/Caches/Pip" "$AI_ROOT/Environments/TTS" "$AI_ROOT/Executors" "$AI_ROOT/Executors/TTS" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/config" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
+ReadWritePaths="$SERVICE_DIR" "$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Models" "$AI_ROOT/Caches/HuggingFace" "$AI_ROOT/Caches/Pip" "$AI_ROOT/Environments/TTS" "$AI_ROOT/Executors" "$AI_ROOT/Executors/TTS" "$AI_ROOT/Agents/Registry" "$AI_ROOT/Agents/Instances" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/config" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
 # Keep the Agent unprivileged. ProtectKernelTunables=yes remounts /sys read-only
 # and blocks AMDGPU power-cap writes even when udev grants the narrow group ACL.
 # With this disabled, normal kernel DAC permissions remain authoritative: only
