@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.29";
+  const MINIMUM_AGENT_VERSION = "0.31.30";
   const $ = id => document.getElementById(id);
   const state = {
     agents: [], models: [], selected: null, editingId: null, busy: false,
@@ -15,7 +15,7 @@
     origin_or_host_not_allowed: "A origem local não foi autorizada pelo Agent.",
     client_header_required: "Atualize a interface do IAlocal para a versão atual.",
     agent_unreachable: "Não foi possível acessar o Agent local. Verifique se o serviço está ativo e se o navegador autorizou o acesso à rede local.",
-    agent_api_missing: "O Agent local respondeu, mas não oferece a API de agentes necessária. Atualize o IAlocal Agent para a versão 0.31.29 ou superior.",
+    agent_api_missing: "O Agent local respondeu, mas não oferece a API de agentes necessária. Atualize o IAlocal Agent para a versão 0.31.30 ou superior.",
     agent_preset_install_failed: "Não foi possível instalar os cinco perfis predefinidos.",
     agent_storage_permission_denied: "O Agent não tem permissão para gravar no armazenamento configurado. Verifique o proprietário e as permissões da pasta de dados do IAlocal.",
     agent_storage_permissions_unsupported: "O sistema de arquivos não permite ajustar as permissões privadas dos agentes. Use um volume que preserve permissões POSIX ou configure-o com diretórios 0700 e arquivos 0600.",
