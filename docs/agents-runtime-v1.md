@@ -34,8 +34,8 @@ A colaboração é mediada pelo quadro persistente da sessão, não por um canal
 O primeiro bootstrap após a atualização executa AgentWorkspace.migrate_to_team_only():
 
 - garante os cinco papéis internos;
-- remove perfis personalizados antigos e suas instâncias, memórias e execuções individuais;
-- limpa, uma única vez, as memórias individuais legadas dos cinco papéis;
+- remove perfis personalizados antigos, configurações manuais, memórias e execuções individuais;
+- normaliza os cinco papéis aos presets do runtime, desativa memória privada e ferramentas de memória individual e remove seu estado técnico/execuções antigas;
 - mantém intactos os arquivos de sessões compartilhadas em AI/Agents/Teams;
 - registra a conclusão em AI/Agents/Teams/team-only-migration-v1.json para não repetir a limpeza.
 
@@ -45,10 +45,10 @@ A migração é idempotente. Se ocorrer uma falha antes da gravação do marcado
 
 - AI/Agents/Registry/<agent-id>.json: identidades internas dos cinco papéis.
 - AI/Agents/Instances/<agent-id>/: estado técnico utilizado internamente durante a execução, incluindo registros de chamadas dos modelos.
-- AI/Agents/Teams/<session-id>.json: pedido original, plano, participantes, concorrência efetiva, relatórios, mensagens mediadas, revisão, síntese e falhas.
+- AI/Agents/Teams/<session-id>.json: pedido original, plano, participantes, concorrência efetiva, relatórios, mensagens mediadas, revisão, síntese e falhas. Este é o histórico persistente compartilhado entre os papéis.
 - AI/Agents/Teams/team-only-migration-v1.json: marcador de migração, sem conteúdo de conversas.
 
-As sessões compartilhadas não são apagadas pela migração nem pela atualização normal do Agent.
+As sessões compartilhadas não são apagadas pela migração nem pela atualização normal do Agent. Os papéis internos não mantêm memórias independentes: a conversa compartilhada é a fonte de contexto persistente.
 
 ## API pública do runtime de equipe
 
