@@ -564,7 +564,7 @@ class AgentWorkspace:
     @staticmethod
     def _is_software_artifact_request(message: str) -> bool:
         return bool(re.search(
-            r"\\b(html|css|javascript|typescript|python|rust|java|c\\+\\+|c#|codigo|código|programar|programacao|programação|software|site|pagina web|página web|jogo|game|aplicativo|aplicacao|aplicação|script|implementar|desenvolver|desenvolva|crie um app|crie um jogo)\\b",
+            r"(html|css|javascript|typescript|python|rust|java|c\\+\\+|c#|codigo|código|programar|programacao|programação|software|site|pagina web|página web|jogo|game|aplicativo|aplicacao|aplicação|script|implementar|desenvolver|desenvolva|crie um app|crie um jogo)",
             message,
             re.IGNORECASE,
         ))
@@ -861,12 +861,19 @@ class AgentWorkspace:
         try:
             agents = self.list_agents()["agents"]
             coordinator = next((item for item in agents if item.get("preset_id") == "coordenador"), None)
-            specialists = [item for item in agents if item.get("id") != (coordinator or {}).get("id")]
+            audit_profile = next(
+                (item for item in agents if item.get("preset_id") == "auditor-qualidade-seguranca"),
+                None,
+            )
+            specialists = [
+                item for item in agents
+                if item.get("id") != (coordinator or {}).get("id")
+                and item.get("preset_id") != "auditor-qualidade-seguranca"
+            ]
             preferred_order = {
                 "pesquisador-tecnico": 0,
                 "engenheiro-software": 1,
                 "analista-hardware": 2,
-                "auditor-qualidade-seguranca": 3,
             }
             specialists.sort(key=lambda item: (preferred_order.get(item.get("preset_id"), 10), item.get("name", "").casefold()))
             specialists = specialists[:MAX_TEAM_SPECIALISTS]
@@ -929,9 +936,15 @@ class AgentWorkspace:
                     "Não afirme que outros agentes executaram ações."
                 )
                 try:
+                    software_artifact = (
+                        self._is_software_artifact_request(user_message)
+                        and profile.get("preset_id") == "engenheiro-software"
+                    )
                     result = self.run_agent(
                         profile["id"], task_input,
                         available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                        context_tokens_override=8192 if software_artifact else None,
+                        output_tokens_override=4096 if software_artifact else None,
                     )
                     return profile["id"], result, ""
                 except Exception as exc:
@@ -974,70 +987,6 @@ class AgentWorkspace:
                 session["finished_at"] = _now()
                 self._write_team_session(session)
                 raise AgentWorkspaceError("agent_team_no_specialist_completed", 502)
-
-            reports = [
-                {
-                    "agent": value["profile"]["name"],
-                    "role": value["profile"]["role"],
-                    "status": "completed",
-                    "report": str(value["run"].get("output", ""))[:1800],
-                }
-                for value in execution_results.values()
-            ]
-            failed_reports = [
-                {"agent": item["name"], "role": item["role"], "status": "failed", "error": item["error"]}
-                for item in session["participants"] if item["status"] != "completed"
-            ]
-            audit_profile = next(
-                (item for item in agents if item.get("preset_id") == "auditor-qualidade-seguranca"),
-                None,
-            )
-            if audit_profile is not None:
-                audit_input = (
-                    "REVISÃO CRUZADA DA EQUIPE\nPEDIDO ORIGINAL:\n" + user_message[:6000]
-                    + "\n\nRELATÓRIOS COMPARTILHADOS:\n" + json.dumps(reports, ensure_ascii=False)
-                    + "\n\nEXECUÇÕES QUE FALHARAM:\n" + json.dumps(failed_reports, ensure_ascii=False)
-                    + "\n\nRevise criticamente os relatórios. Procure contradições, afirmações sem evidência, "
-                    "lacunas e riscos. Distinga fatos de hipóteses. Não reexecute tarefas nem invente verificações."
-                )
-                try:
-                    audit_result = self.run_agent(
-                        audit_profile["id"], audit_input,
-                        available_models=available_models, generate=generate, tool_handlers=tool_handlers,
-                        context_tokens_override=8192,
-                    )
-                    audit_run = audit_result["run"]
-                    session["reviews"].append({
-                        "agent_id": audit_profile["id"],
-                        "agent": audit_profile["name"],
-                        "status": "completed",
-                        "run_id": audit_run.get("id", ""),
-                        "output": str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                    })
-                    session["messages"].append({
-                        "stage": "peer_review",
-                        "from_agent_id": audit_profile["id"],
-                        "from_agent": audit_profile["name"],
-                        "to_agent_ids": [coordinator["id"]],
-                        "content": str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                        "created_at": _now(),
-                    })
-                except Exception as exc:
-                    audit_text = ""
-                    session["reviews"].append({
-                        "agent_id": audit_profile["id"],
-                        "agent": audit_profile["name"],
-                        "status": "failed",
-                        "error": str(getattr(exc, "code", type(exc).__name__))[:160],
-                    })
-                    session["errors"].append({
-                        "agent_id": audit_profile["id"],
-                        "error": str(getattr(exc, "code", type(exc).__name__))[:160],
-                    })
-            else:
-                audit_text = ""
-            if session["reviews"] and session["reviews"][0].get("status") == "completed":
-                audit_text = str(session["reviews"][0].get("output", ""))[:MAX_TEAM_REPORT_CHARS]
 
             prioritize_software = self._is_software_artifact_request(user_message)
             reports = [
