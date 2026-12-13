@@ -400,7 +400,7 @@ def main() -> int:
                 for call in calls
             ), "The browser must never call individual-profile APIs."
             page.locator("#agentTeamHistory .agents-team-history-item").click()
-            page.get_by_text("Conversa anterior carregada com resultados parciais.", exact=False).wait_for(state="visible", timeout=10000)
+            page.get_by_text("Execução anterior carregada com resultados parciais.", exact=False).wait_for(state="visible", timeout=10000)
             assert any(call["method"] == "GET" and call["path"] == "/v1/agents/team/sessions/" + team_session_id for call in calls)
 
             bootstrap_failure["code"] = "agent_storage_permissions_unsupported"
