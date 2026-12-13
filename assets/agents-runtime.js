@@ -316,6 +316,14 @@
   }
 
   async function initialize() {
+    const heading = $("pageHeading");
+    if (heading) heading.textContent = "Conversa compartilhada";
+    const description = $("pageDescription");
+    if (description) description.textContent = "Envie uma solicitação; a equipe organiza o trabalho, compartilha relatórios, faz revisão cruzada e consolida a resposta.";
+    const eyebrow = $("pageEyebrow");
+    if (eyebrow) eyebrow.textContent = "COLABORAÇÃO / AGENTES LOCAIS";
+    document.title = "IAlocal — Conversa compartilhada";
+
     const form = $("agentTeamRunForm");
     if (!form) return;
     form.addEventListener("submit", runTeam);
