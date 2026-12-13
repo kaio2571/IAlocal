@@ -1465,7 +1465,6 @@ class HttpSecurityTests(unittest.TestCase):
         ):
             status, _, body = self.request("POST", "/v1/agents/team/run", headers, {
                 "message": "Analise o estado do projeto.",
-                "max_parallel": 2,
             })
         self.assertTrue(agent._post_route_allowed("/v1/agents/team/run"))
         self.assertEqual(status, 200)
@@ -1474,7 +1473,7 @@ class HttpSecurityTests(unittest.TestCase):
         run_team.assert_called_once()
         args = run_team.call_args.kwargs
         self.assertEqual(run_team.call_args.args[0], "Analise o estado do projeto.")
-        self.assertEqual(args["max_parallel"], 2)
+        self.assertEqual(args["max_parallel"], "auto")
         self.assertEqual(args["resource_snapshot"], hardware["hardware"])
         self.assertIn("qwen3:4b", [item["name"] for item in args["available_models"]])
 
