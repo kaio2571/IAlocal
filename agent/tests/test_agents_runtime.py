@@ -156,6 +156,13 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             profiles = workspace.list_agents()["agents"]
             coordinator = next(item for item in profiles if item["preset_id"] == "coordenador")
+            customized = dict(coordinator)
+            customized.update({"model": "qwen3:4b", "temperature": 0.9, "tools": ["shell"]})
+            workspace._write_json(
+                workspace._profile_path(coordinator["id"]),
+                customized,
+                agents_runtime.MAX_PROFILE_BYTES,
+            )
             workspace._remember(legacy["id"], "memória privada antiga")
             workspace._remember(coordinator["id"], "memória individual antiga")
             old_runs = workspace._ensure_instance_directory(coordinator["id"], create=True) / "runs"
@@ -189,6 +196,12 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             coordinator_profile = next(item for item in remaining if item["preset_id"] == "coordenador")
             coordinator_id = coordinator_profile["id"]
+            self.assertEqual(coordinator_profile["model"], "auto")
+            self.assertEqual(coordinator_profile["temperature"], 0.2)
+            self.assertEqual(
+                coordinator_profile["tools"],
+                next(item for item in agents_runtime.PREDEFINED_AGENT_PRESETS if item["preset_id"] == "coordenador")["tools"],
+            )
             self.assertNotIn("não inicia outros agentes", coordinator_profile["instructions"])
             self.assertIn("distribua subtarefas", coordinator_profile["instructions"])
             self.assertEqual(workspace.read_memory(coordinator_id)["facts"], [])
