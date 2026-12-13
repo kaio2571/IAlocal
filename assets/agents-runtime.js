@@ -675,6 +675,7 @@
     } catch (error) {
       if (status) status.textContent = "Não foi possível concluir a conversa colaborativa.";
       if (output) output.textContent = error.message || "Falha na execução da equipe.";
+      await loadTeamHistory();
       setNotice(error.message || "Falha na execução colaborativa.", "error");
     } finally {
       setBusy(false);
