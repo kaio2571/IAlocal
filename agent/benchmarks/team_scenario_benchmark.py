@@ -189,10 +189,16 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                 }
 
             if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                review = {
+                    "verdict": "approve",
+                    "summary": f"Revisão independente do cenário {active_step}: evidências e lacunas registradas.",
+                    "findings": [],
+                    "must_fix": [],
+                }
                 return {
                     "content": json.dumps({
                         "action": "final",
-                        "content": f"Revisão independente do cenário {active_step}: evidências e lacunas registradas.",
+                        "content": json.dumps(review, ensure_ascii=False),
                     }, ensure_ascii=False),
                     "metrics": {"eval_count": 18},
                 }
