@@ -1988,6 +1988,21 @@ class AgentWorkspace:
                                 })
                                 persist_progress()
                     audit_payload = self._parse_team_audit_output(audit_text)
+                    if audit_payload is None:
+                        session["errors"].append({
+                            "agent_id": audit_profile["id"],
+                            "error": "agent_team_audit_unverified",
+                            "phase": "peer_review_validation",
+                        })
+                    elif audit_payload["verdict"] != "approve":
+                        session["errors"].append({
+                            "agent_id": audit_profile["id"],
+                            "error": "agent_team_audit_requires_changes",
+                            "phase": "peer_review_validation",
+                            "verdict": audit_payload["verdict"],
+                            "must_fix": audit_payload["must_fix"],
+                        })
+                    persist_progress()
                 except Exception as exc:
             else:
                 audit_text = ""
