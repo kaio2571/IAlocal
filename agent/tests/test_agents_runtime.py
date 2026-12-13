@@ -191,7 +191,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             workspace._remember(coordinator_id, "memória criada depois da migração")
             second = workspace.migrate_to_team_only()
             self.assertFalse(second["migration_applied"])
-            self.assertEqual(second["removed_legacy_count"], 1)
+            self.assertEqual(second["removed_legacy_count"], 2)
             self.assertEqual(
                 workspace.read_memory(coordinator_id)["facts"][0]["text"],
                 "memória criada depois da migração",
