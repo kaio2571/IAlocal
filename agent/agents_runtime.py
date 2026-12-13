@@ -33,7 +33,7 @@ MAX_PROTOCOL_REPAIRS = 1
 MAX_TEAM_SPECIALISTS = 4
 MAX_TEAM_PARALLELISM = 4
 MAX_TEAM_SESSION_BYTES = 1_500_000
-MAX_TEAM_REPORT_CHARS = 12000
+MAX_TEAM_REPORT_CHARS = 24000
 MAX_TEAM_FALLBACK_OUTPUT_CHARS = 64000
 MAX_TEAM_SESSIONS = 30
 
@@ -570,6 +570,34 @@ class AgentWorkspace:
         ))
 
     @staticmethod
+    def _is_html_artifact_request(message: str) -> bool:
+        return bool(re.search(
+            r"(?:\\bhtml\\b|\\blanding\\s+page\\b|\\bp[aá]gina\\s+(?:de\\s+vendas|web)\\b|\\bsite\\b)",
+            message,
+            re.IGNORECASE,
+        ))
+
+    @staticmethod
+    def _is_complete_html_document(output: str) -> bool:
+        if not isinstance(output, str) or not output.strip():
+            return False
+        lowered = output.casefold()
+        return bool(
+            re.search(r"<!doctype\\s+html|<html(?:\\s|>)", lowered)
+            and re.search(r"<body(?:\\s|>)", lowered)
+            and "</body>" in lowered
+            and "</html>" in lowered
+        )
+
+    @staticmethod
+    def _safe_exception_detail(exc: Exception, *, maximum: int = 240) -> str:
+        detail = " ".join(str(exc).split())
+        label = type(exc).__name__
+        if detail and detail != label:
+            label += ": " + detail
+        return label[:maximum]
+
+    @staticmethod
     def _build_team_fallback_output(
         user_message: str,
         plan: dict[str, Any],
@@ -927,26 +955,71 @@ class AgentWorkspace:
 
             def execute_assignment(assignment: dict[str, str]) -> tuple[str, dict[str, Any] | None, str]:
                 profile = profiles_by_id[assignment["agent_id"]]
+                software_artifact = (
+                    self._is_software_artifact_request(user_message)
+                    and profile.get("preset_id") == "engenheiro-software"
+                )
+                html_artifact = software_artifact and self._is_html_artifact_request(user_message)
                 task_input = (
                     "PEDIDO ORIGINAL DO USUÁRIO (contexto comum da equipe):\n"
                     + user_message
                     + "\n\nSUA ATRIBUIÇÃO ESPECÍFICA:\n"
                     + assignment["task"]
-                    + "\n\nEntregue análise, evidências disponíveis, lacunas, riscos e recomendação. "
-                    "Não afirme que outros agentes executaram ações."
-                )
-                try:
-                    software_artifact = (
-                        self._is_software_artifact_request(user_message)
-                        and profile.get("preset_id") == "engenheiro-software"
+                    + (
+                        "\n\nIMPLEMENTAÇÃO OBRIGATÓRIA: entregue agora um documento HTML5 completo e autocontido, "
+                        "não um título, plano, descrição ou explicação. Inclua <!doctype html>, <html lang='pt-BR'>, "
+                        "<head> com meta viewport e <title>, <body> com a página de vendas completa, CSS responsivo "
+                        "em <style> e JavaScript somente quando necessário. Como o usuário não informou produto, "
+                        "preço nem marca, use textos editáveis claramente identificados como placeholders; não invente "
+                        "preços, depoimentos, garantias ou resultados. Termine com </body></html>. "
+                        "A resposta final deve conter o código HTML integral."
+                        if html_artifact else
+                        "\n\nEntregue o artefato de software completo, funcional e executável, não apenas um plano. "
+                        "Inclua instruções mínimas de uso e declare dependências."
+                        if software_artifact else
+                        "\n\nEntregue análise, evidências disponíveis, lacunas, riscos e recomendação. "
+                        "Não afirme que outros agentes executaram ações."
                     )
+                )
+                software_context = (
+                    "Você é o Engenheiro de Software executando uma atribuição de implementação. "
+                    "Produza o artefato solicitado no próprio campo content. Não responda apenas com o título "
+                    "do documento, um plano, um resumo ou a frase que descreve o artefato. "
+                    "Não invente testes ou execução física."
+                ) if software_artifact else ""
+                if html_artifact:
+                    software_context += (
+                        " Para este pedido, é obrigatório devolver o documento HTML completo com doctype, "
+                        "html, head, body e fechamento </html>. Use placeholders explícitos para informações "
+                        "comerciais desconhecidas. Se sua primeira resposta não tiver o documento completo, "
+                        "corrija-a e gere o HTML integral."
+                    )
+                try:
                     result = self.run_agent(
                         profile["id"], task_input,
                         available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                         context_tokens_override=8192 if software_artifact else None,
                         output_tokens_override=4096 if software_artifact else None,
                         include_memory_context=not software_artifact,
+                        system_context=software_context,
                     )
+                    if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
+                        retry_input = (
+                            task_input
+                            + "\n\nA RESPOSTA ANTERIOR FOI REJEITADA: ela não continha um documento HTML completo. "
+                            "Gere agora o código integral, começando com <!doctype html> e terminando com </html>. "
+                            "Não repita o título nem descreva o que faria; escreva a página de vendas."
+                        )
+                        result = self.run_agent(
+                            profile["id"], retry_input,
+                            available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                            context_tokens_override=8192,
+                            output_tokens_override=4096,
+                            include_memory_context=False,
+                            system_context=software_context + " A tentativa anterior não passou na validação estrutural. Gere o código HTML completo agora.",
+                        )
+                    if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
+                        return profile["id"], None, "agent_html_artifact_incomplete"
                     return profile["id"], result, ""
                 except Exception as exc:
                     return profile["id"], None, str(getattr(exc, "code", type(exc).__name__))[:160]
@@ -998,7 +1071,7 @@ class AgentWorkspace:
                     "status": "completed",
                     "report": str(value["run"].get("output", ""))[
                         :(
-                            8000 if prioritize_software and value["profile"].get("preset_id") == "engenheiro-software"
+                            24000 if prioritize_software and value["profile"].get("preset_id") == "engenheiro-software"
                             else 1800
                         )
                     ],
@@ -1053,7 +1126,7 @@ class AgentWorkspace:
                     })
                 except Exception as exc:
                     audit_text = ""
-                    error_code = str(getattr(exc, "code", type(exc).__name__))[:160]
+                    error_code = self._safe_exception_detail(exc)
                     session["reviews"].append({
                         "agent_id": audit_profile["id"],
                         "agent": audit_profile["name"],
@@ -1103,7 +1176,7 @@ class AgentWorkspace:
                     coordinator["id"], final_input,
                     available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                     context_tokens_override=8192,
-                    output_tokens_override=4096,
+                    output_tokens_override=2048,
                     include_memory_context=False,
                     system_context=(
                         "O IAlocal já executou o plano desta sessão e reuniu os relatórios abaixo. "
@@ -1114,11 +1187,29 @@ class AgentWorkspace:
                     ),
                 )
             except Exception as exc:
-                synthesis_error = str(getattr(exc, "code", type(exc).__name__))[:160]
+                synthesis_error = self._safe_exception_detail(exc)
                 session["errors"].append({
                     "agent_id": coordinator["id"],
                     "error": synthesis_error,
                 })
+                try:
+                    final_result = self.run_agent(
+                        coordinator["id"], final_input,
+                        available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                        context_tokens_override=8192,
+                        output_tokens_override=1024,
+                        include_memory_context=False,
+                        system_context=(
+                            "REPETIÇÃO DE CONTINGÊNCIA: a primeira chamada de síntese falhou. "
+                            "Produza uma síntese curta baseada apenas no plano, relatórios e revisão fornecidos. "
+                            "Não invente fatos nem alegue ações não registradas."
+                        ),
+                    )
+                    session["synthesis_retry"] = "reduced_output_budget"
+                except Exception as retry_exc:
+                    retry_detail = self._safe_exception_detail(retry_exc)
+                    synthesis_error = (synthesis_error + " | retry: " + retry_detail)[:480]
+                    session["errors"][-1]["error"] = synthesis_error
 
             if final_result is not None:
                 final_run = final_result["run"]
@@ -1128,6 +1219,22 @@ class AgentWorkspace:
                 session["coordinator_model"] = final_run.get("model", "")
                 final_stage = "final"
                 final_sender = coordinator["name"]
+                if prioritize_software:
+                    engineer_report = next(
+                        (
+                            str(item.get("report", ""))
+                            for item in reports
+                            if item.get("preset_id") == "engenheiro-software"
+                        ),
+                        "",
+                    )
+                    if self._is_html_artifact_request(user_message) and self._is_complete_html_document(engineer_report):
+                        final_output += (
+                            "\n\n## Documento HTML completo produzido pelo Engenheiro de Software\n\n"
+                            + engineer_report
+                        )
+                        session["finalization_mode"] = "coordinator_model_with_artifact"
+                        final_stage = "final_artifact"
             else:
                 final_output = self._build_team_fallback_output(
                     user_message,
