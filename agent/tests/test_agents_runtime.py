@@ -250,7 +250,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 calls.append(messages[-1]["content"])
                 if len(calls) == 1:
                     return {"content": "{malformed json", "metrics": {}}
-                self.assertIn("CORREÇÃO DO PROTOCOLO", messages[-1]["content"])
+                self.assertIn("CORREÇÃO OBRIGATÓRIA DO PROTOCOLO", messages[-1]["content"])
                 return {"content": json.dumps({
                     "action": "final", "content": "Resposta recuperada após correção do protocolo."
                 }), "metrics": {"eval_count": 8}}
@@ -1079,7 +1079,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             self.assertTrue(result["success"])
             self.assertEqual(result["session"]["plan_source"], "fallback_specialty_policy")
-            self.assertEqual(len(result["session"]["participants"]), 3)
+            self.assertEqual(len(result["session"]["participants"]), 2)
+            selected_roles = {item["role"] for item in result["session"]["participants"]}
+            self.assertIn("Pesquisa e análise técnica", selected_roles)
 
     def test_team_falls_back_when_coordinator_planner_generation_raises(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -1118,7 +1120,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(result["success"])
             self.assertEqual(session["plan_source"], "fallback_planner_error")
             self.assertEqual(session["planner_metrics"]["planner_error"], "TimeoutError")
-            self.assertEqual(len(session["participants"]), 3)
+            self.assertEqual(len(session["participants"]), 2)
+            selected_roles = {item["role"] for item in session["participants"]}
+            self.assertIn("Pesquisa e análise técnica", selected_roles)
             self.assertEqual(session["status"], "completed")
 
     def test_team_run_rejects_when_a_team_is_already_running(self):
