@@ -68,13 +68,10 @@ class InstallerSourceResolutionTests(unittest.TestCase):
 
     def test_agent_workspace_directories_are_created_before_systemd_sandbox_starts(self):
         source = self.installer_source
-        lines = source.splitlines()
-        mkdir_start = next(index for index, line in enumerate(lines) if line.startswith("mkdir -p"))
-        mkdir_end = next(
-            index for index in range(mkdir_start, len(lines))
-            if '|| fail "Não foi possível criar a estrutura de diretórios."' in lines[index]
-        )
-        workspace_setup = "\n".join(lines[mkdir_start:mkdir_end + 1])
+        workspace_setup = source.split(
+            "# Create the shared workspace without moving or deleting any existing model weights.",
+            1,
+        )[1].split('log "Instalando o IAlocal Agent', 1)[0]
         self.assertIn('"$AI_ROOT/Agents/Registry"', workspace_setup)
         self.assertIn('"$AI_ROOT/Agents/Instances"', workspace_setup)
 
