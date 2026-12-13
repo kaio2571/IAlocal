@@ -60,7 +60,7 @@
       button.disabled = state.busy || !state.ready;
       button.innerHTML = state.busy
         ? '<span data-lucide="loader-circle" aria-hidden="true"></span>Equipe trabalhando…'
-        : '<span data-lucide="send" aria-hidden="true"></span>Enviar para a equipe';
+        : '<span data-lucide="send" aria-hidden="true"></span>Enviar';
     }
     if (window.lucide && typeof window.lucide.createIcons === "function") {
       window.lucide.createIcons();
@@ -226,29 +226,38 @@
     const meta = $("agentTeamMeta");
     const timeline = $("agentTeamTimeline");
     const heading = $("agentTeamResultTitle");
+    const userMessage = $("agentTeamUserMessage");
+    const userPrompt = $("agentTeamUserPrompt");
+    const welcome = $("agentTeamWelcome");
     if (!result || !output || !meta || !timeline) return;
+
+    if (userPrompt) userPrompt.textContent = String(session.message || "Tarefa da equipe");
+    if (userMessage) userMessage.hidden = false;
+    if (welcome) welcome.hidden = true;
     result.hidden = false;
-    output.textContent = session.final_output || "A equipe não produziu uma síntese final.";
+    output.textContent = session.final_output || "A equipe não produziu um resultado final.";
     renderTeamArtifacts(session.artifacts);
+
     if (heading) {
       heading.textContent = session.finalization_mode === "fallback_reports"
-        ? "Resposta preservada dos especialistas"
-        : (session.status === "partial" ? "Resultado parcial" : "Resposta da equipe");
+        ? "Resultados preservados dos especialistas"
+        : (session.status === "partial" ? "Resultado parcial da equipe" : "Resultado da equipe");
     }
+
     const participants = Array.isArray(session.participants) ? session.participants : [];
     const completed = participants.filter(item => item.status === "completed").length;
     const parallel = session.parallelism || {};
     meta.textContent = [
-      participants.length + " especialistas",
-      completed + " relatórios concluídos",
-      "concorrência adaptativa: " + (parallel.effective || 1),
+      completed + "/" + participants.length + " especialistas concluídos",
+      "concorrência " + (parallel.effective || 1),
       session.finalization_mode === "fallback_reports"
         ? "consolidação de contingência"
         : (session.finalization_mode === "coordinator_model_with_artifact"
-          ? "artefato do Engenheiro preservado"
+          ? "artefato preservado"
           : "síntese do Coordenador"),
       formatTime(session.finished_at || session.created_at)
-    ].join(" · ");
+    ].filter(Boolean).join(" · ");
+
     timeline.replaceChildren();
     const messages = Array.isArray(session.messages) ? session.messages : [];
     for (const entry of messages) {
@@ -266,6 +275,7 @@
       card.append(top, content);
       timeline.append(card);
     }
+
     for (const participant of participants.filter(item => item.status !== "completed")) {
       const card = document.createElement("article");
       card.className = "agents-team-event is-warning";
@@ -281,12 +291,24 @@
       card.append(top, content);
       timeline.append(card);
     }
+
+    const count = $("agentTeamTimelineCount");
+    if (count) {
+      const eventCount = messages.length + participants.filter(item => item.status !== "completed").length;
+      count.textContent = eventCount + (eventCount === 1 ? " evento registrado" : " eventos registrados");
+    }
+    const details = $("agentTeamTimelineDetails");
+    if (details) details.open = false;
+    const monitor = $("agentTeamMonitor");
+    if (monitor) monitor.scrollTop = monitor.scrollHeight;
   }
 
   function renderTeamHistory(sessions) {
     const list = $("agentTeamHistory");
     if (!list) return;
     list.replaceChildren();
+    const count = $("agentTeamHistoryCount");
+    if (count) count.textContent = String(Array.isArray(sessions) ? sessions.length : 0);
     if (!Array.isArray(sessions) || !sessions.length) {
       const empty = document.createElement("p");
       empty.textContent = "As conversas compartilhadas concluídas aparecerão aqui.";
@@ -309,6 +331,14 @@
       button.append(heading, detail);
       list.append(button);
     }
+  }
+
+  function setHistoryOpen(open) {
+    const panel = $("agentTeamHistoryPanel");
+    const button = $("agentTeamHistoryToggle");
+    if (!panel || !button) return;
+    panel.hidden = !open;
+    button.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
   async function loadTeamHistory({ openLatest = false } = {}) {
@@ -338,6 +368,7 @@
       const data = await request("/v1/agents/team/sessions/" + encodeURIComponent(sessionId));
       const session = data.session || {};
       renderTeamSession(session);
+      setHistoryOpen(false);
       setNotice(
         session.status === "partial"
           ? "Conversa anterior carregada com resultados parciais."
@@ -357,11 +388,21 @@
     const status = $("agentTeamStatus");
     const output = $("agentTeamOutput");
     const result = $("agentTeamResult");
+    const welcome = $("agentTeamWelcome");
+    const userMessage = $("agentTeamUserMessage");
+    const userPrompt = $("agentTeamUserPrompt");
+    const resultTitle = $("agentTeamResultTitle");
+    if (userPrompt) userPrompt.textContent = message;
+    if (userMessage) userMessage.hidden = false;
+    if (welcome) welcome.hidden = true;
     setBusy(true);
-    if (status) status.textContent = "Coordenador planejando · avaliando especialistas e recursos locais…";
-    if (output) output.textContent = "A equipe está preparando o plano de trabalho.";
+    if (status) status.textContent = "Executando planejamento, especialistas e revisão cruzada…";
+    if (resultTitle) resultTitle.textContent = "Equipe em execução";
+    if (output) output.textContent = "O Coordenador está organizando a tarefa e distribuindo o trabalho. Os resultados serão reunidos aqui quando a execução terminar.";
     if (result) result.hidden = false;
     $("agentTeamTimeline").replaceChildren();
+    const timelineCount = $("agentTeamTimelineCount");
+    if (timelineCount) timelineCount.textContent = "Execução em andamento";
     try {
       const data = await request("/v1/agents/team/run", {
         method: "POST",
@@ -401,13 +442,7 @@
   }
 
   async function initialize() {
-    const heading = $("pageHeading");
-    if (heading) heading.textContent = "Conversa compartilhada";
-    const description = $("pageDescription");
-    if (description) description.textContent = "Envie uma solicitação; a equipe organiza o trabalho, compartilha relatórios, faz revisão cruzada e consolida a resposta.";
-    const eyebrow = $("pageEyebrow");
-    if (eyebrow) eyebrow.textContent = "COLABORAÇÃO / AGENTES LOCAIS";
-    document.title = "IAlocal — Conversa compartilhada";
+    document.title = "IAlocal — Agentes";
 
     const form = $("agentTeamRunForm");
     if (!form) return;
@@ -416,6 +451,11 @@
       const item = event.target.closest("button[data-team-session-id]");
       if (item) void openTeamSession(item.dataset.teamSessionId);
     });
+    $("agentTeamHistoryToggle").addEventListener("click", () => {
+      const panel = $("agentTeamHistoryPanel");
+      setHistoryOpen(Boolean(panel && panel.hidden));
+    });
+    $("agentTeamHistoryClose").addEventListener("click", () => setHistoryOpen(false));
     setBusy(false);
     setNotice("Verificando conexão e versão do IAlocal Agent…");
     try {
@@ -447,7 +487,7 @@
         $("agentTeamStatus").textContent = "A equipe está pronta para receber sua solicitação.";
         const removed = Number(bootstrap.removed_legacy_count) || 0;
         const cleanup = removed ? " " + removed + " perfil(is) legado(s) removido(s)." : "";
-        setNotice("Conversa compartilhada pronta · cinco papéis internos sincronizados." + cleanup, "ok");
+        setNotice("Equipe pronta · cinco papéis internos sincronizados." + cleanup, "ok");
         await loadTeamHistory({ openLatest: true });
       }
       setBusy(false);
