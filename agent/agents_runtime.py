@@ -1752,67 +1752,270 @@ class AgentWorkspace:
                         "created_at": _now(),
                     })
                 persist_progress(begin_peer_review)
-                audit_input = (
-                    "REVISÃO CRUZADA DA EQUIPE\nPEDIDO ORIGINAL:\n" + user_message[:3000]
-                    + "\n\nRELATÓRIOS COMPARTILHADOS:\n" + json.dumps(
-                        [
-                            {**item, "report": str(item.get("report", ""))[:1200]}
-                            for item in reports
-                        ],
-                        ensure_ascii=False,
+                def build_audit_input(review_round: int) -> str:
+                    return (
+                        "REVISÃO CRUZADA DA EQUIPE · RODADA " + str(review_round) + "\n"
+                        "PEDIDO ORIGINAL:\n" + user_message[:3000]
+                        + "\n\nPLANO E CRITÉRIOS:\n" + json.dumps(plan, ensure_ascii=False)[:5000]
+                        + "\n\nRELATÓRIOS COMPARTILHADOS:\n" + json.dumps(
+                            [
+                                {**item, "report": str(item.get("report", ""))[:5000]}
+                                for item in reports
+                            ],
+                            ensure_ascii=False,
+                        )[:18000]
+                        + "\n\nEXECUÇÕES QUE FALHARAM:\n" + json.dumps(failed_reports, ensure_ascii=False)
+                        + "\n\nARTEFATOS E VALIDAÇÕES ESTÁTICAS:\n"
+                        + json.dumps([
+                            {
+                                "filename": item.get("filename"),
+                                "sha256": item.get("sha256"),
+                                "validation": item.get("validation"),
+                                "content_excerpt": str(item.get("content", ""))[:8000],
+                            } for item in session.get("artifacts", [])
+                        ], ensure_ascii=False)[:10000]
+                        + "\n\nRevise o trabalho real, não a descrição do trabalho. Verifique aderência ao pedido, "
+                        "requisitos, casos de borda, evidências, consistência dos relatórios, riscos e limitações. "
+                        "Não declare teste executado sem evidência. Responda em JSON com verdict=approve, revise ou blocked; "
+                        "summary; findings [{severity,title,evidence,recommendation}]; must_fix[]. "
+                        "Use approve somente se não houver correção bloqueadora. "
+                        "Na rodada 2, confirme se cada item obrigatório foi efetivamente corrigido."
                     )
-                    + "\n\nEXECUÇÕES QUE FALHARAM:\n" + json.dumps(failed_reports, ensure_ascii=False)
-                    + "\n\nRevise criticamente os relatórios. Procure contradições, afirmações sem evidência, "
-                    "lacunas e riscos. Distinga fatos de hipóteses. Não reexecute tarefas nem invente verificações."
+
+                audit_contract = (
+                    "Você é o Auditor independente. O campo content da resposta final deve conter somente um objeto "
+                    "JSON válido com as chaves verdict, summary, findings e must_fix. verdict deve ser approve, revise "
+                    "ou blocked. Cada finding contém severity (critical/high/medium/low/info), title, evidence e "
+                    "recommendation. must_fix é uma lista de correções obrigatórias. Não aprove por cortesia; se não "
+                    "conseguir verificar o conteúdo, use revise ou blocked e explique a limitação."
                 )
+                audit_input = build_audit_input(1)
+                audit_result = None
+                audit_run = None
+                audit_payload = None
+                audit_text = ""
                 try:
-                    audit_result = self.run_agent(
-                        audit_profile["id"], audit_input,
-                        available_models=available_models, generate=generate, tool_handlers=tool_handlers,
-                        context_tokens_override=8192,
-                        output_tokens_override=2048,
-                        include_memory_context=False,
-                    )
-                    audit_run = audit_result["run"]
-                    session["reviews"].append({
+                    for audit_attempt in range(2):
+                        current_contract = audit_contract
+                        if audit_attempt:
+                            current_contract += (
+                                " A resposta anterior não cumpriu o contrato JSON. Reavalie e devolva o objeto "
+                                "estruturado exigido; não copie texto repetitivo."
+                            )
+                            audit_input += "\n\nRESPOSTA ANTERIOR NÃO ESTRUTURADA:\n" + audit_text[:3000]
+                        audit_result = self.run_agent(
+                            audit_profile["id"], audit_input,
+                            available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                            context_tokens_override=8192,
+                            output_tokens_override=2048,
+                            include_memory_context=False,
+                            system_context=current_contract,
+                        )
+                        audit_run = audit_result["run"]
+                        audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
+                        audit_payload = self._parse_team_audit_output(audit_text)
+                        if audit_payload is not None:
+                            break
+
+                    review_record = {
                         "agent_id": audit_profile["id"],
                         "agent": audit_profile["name"],
-                        "status": "completed",
-                        "run_id": audit_run.get("id", ""),
-                        "output": str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                    })
+                        "status": "completed" if audit_payload else "unverified",
+                        "verdict": audit_payload["verdict"] if audit_payload else "unverified",
+                        "findings": audit_payload["findings"] if audit_payload else [],
+                        "must_fix": audit_payload["must_fix"] if audit_payload else [],
+                        "summary": audit_payload["summary"] if audit_payload else "O Auditor não entregou revisão estruturada verificável.",
+                        "run_id": audit_run.get("id", "") if audit_run else "",
+                        "output": audit_text,
+                    }
+                    session["reviews"].append(review_record)
                     session["messages"].append({
                         "stage": "peer_review",
                         "from_agent_id": audit_profile["id"],
                         "from_agent": audit_profile["name"],
                         "to_agent_ids": [coordinator["id"]],
-                        "content": str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                        "content": audit_text,
                         "created_at": _now(),
                     })
                     persist_progress()
+
+                    # One bounded feedback cycle: Engineer revises from actual Auditor findings.
+                    if (
+                        audit_payload
+                        and audit_payload["verdict"] == "revise"
+                        and audit_payload["must_fix"]
+                        and prioritize_software
+                    ):
+                        engineer = next(
+                            (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
+                            None,
+                        )
+                        engineer_state = next(
+                            (item for item in session["participants"] if engineer and item["agent_id"] == engineer["id"]),
+                            None,
+                        )
+                        if engineer and engineer_state and engineer_state.get("status") == "completed":
+                            def begin_engineer_revision() -> None:
+                                engineer_state["status"] = "running"
+                                engineer_state["stage"] = "revision"
+                                session["messages"].append({
+                                    "stage": "engineer_revision_started",
+                                    "from_agent_id": engineer["id"],
+                                    "from_agent": engineer["name"],
+                                    "to_agent_ids": [audit_profile["id"], coordinator["id"]],
+                                    "content": "Engenheiro recebeu achados obrigatórios do Auditor e iniciou uma rodada de correção.",
+                                    "created_at": _now(),
+                                })
+                            persist_progress(begin_engineer_revision)
+                            upstream = [
+                                {"agent": item["agent"], "role": item["role"], "report": item["report"][:5000]}
+                                for item in reports if item.get("preset_id") != "engenheiro-software"
+                            ]
+                            previous_engineer_report = str(next(
+                                (item["report"] for item in reports if item.get("preset_id") == "engenheiro-software"),
+                                "",
+                            ))
+                            revision_input = (
+                                "RODADA DE REVISÃO DE ENGENHARIA · 1/1\nPEDIDO ORIGINAL:\n" + user_message[:4000]
+                                + "\n\nRELATÓRIOS DE REQUISITOS E PESQUISA:\n"
+                                + json.dumps(upstream, ensure_ascii=False)[:9000]
+                                + "\n\nENTREGA ANTERIOR (referência):\n" + previous_engineer_report[:12000]
+                                + "\n\nACHADOS BLOQUEADORES DO AUDITOR:\n"
+                                + json.dumps(audit_payload["must_fix"], ensure_ascii=False)
+                                + "\n\nCorrija os achados sem remover requisitos já atendidos. Entregue novamente o "
+                                "artefato completo ou relatório atualizado. Declare o que não conseguiu corrigir."
+                            )
+                            try:
+                                revised = self.run_agent(
+                                    engineer["id"], revision_input,
+                                    available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                                    context_tokens_override=12288 if html_artifact_requested else 8192,
+                                    output_tokens_override=2048 if html_artifact_requested else 4096,
+                                    include_memory_context=False,
+                                    system_context=(
+                                        "Você está na única rodada de revisão depois de uma auditoria independente. "
+                                        "Resolva cada must_fix, preserve características úteis da entrega anterior e "
+                                        "não alegue testes que não executou."
+                                    ),
+                                    artifact_mode=html_artifact_requested,
+                                )
+                                revised_output = str(revised["run"].get("output", ""))
+                                if html_artifact_requested:
+                                    if not self._is_complete_html_document(revised_output):
+                                        raise AgentWorkspaceError("agent_html_revision_incomplete", 502)
+                                    validation = artifact_validator.validate_artifact("index.html", "html", revised_output)
+                                    if validation.get("status") == "failed":
+                                        raise AgentWorkspaceError("agent_html_revision_validation_failed", 502)
+                                    artifact_bytes = revised_output.encode("utf-8")
+                                    session["artifacts"] = [{
+                                        "artifact_id": uuid.uuid4().hex,
+                                        "filename": "index.html",
+                                        "language": "html",
+                                        "mime_type": "text/html",
+                                        "content": revised_output,
+                                        "size_bytes": len(artifact_bytes),
+                                        "sha256": hashlib.sha256(artifact_bytes).hexdigest(),
+                                        "validation": validation,
+                                        "source_agent_id": engineer["id"],
+                                        "source_agent": engineer["name"],
+                                        "revision": 1,
+                                        "created_at": _now(),
+                                    }]
+                                engineer_report = next(
+                                    (item for item in reports if item.get("preset_id") == "engenheiro-software"),
+                                    None,
+                                )
+                                if engineer_report is not None:
+                                    engineer_report["report"] = revised_output
+                                execution_results[engineer["id"]]["run"] = revised["run"]
+                                def record_engineer_revision() -> None:
+                                    engineer_state.update({
+                                        "status": "completed",
+                                        "stage": "specialist",
+                                        "run_id": revised["run"].get("id", ""),
+                                        "model": revised["run"].get("model", ""),
+                                        "output": revised_output[:MAX_TEAM_REPORT_CHARS],
+                                        "revision_count": 1,
+                                        "finished_at": _now(),
+                                    })
+                                    session["messages"].append({
+                                        "stage": "engineer_revision",
+                                        "from_agent_id": engineer["id"],
+                                        "from_agent": engineer["name"],
+                                        "to_agent_ids": [audit_profile["id"], coordinator["id"]],
+                                        "content": revised_output[:MAX_TEAM_REPORT_CHARS],
+                                        "created_at": _now(),
+                                    })
+                                persist_progress(record_engineer_revision)
+
+                                audit_result = self.run_agent(
+                                    audit_profile["id"], build_audit_input(2),
+                                    available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                                    context_tokens_override=8192,
+                                    output_tokens_override=2048,
+                                    include_memory_context=False,
+                                    system_context=audit_contract + " Esta é a segunda e última rodada. Verifique a correção de cada must_fix.",
+                                )
+                                audit_run = audit_result["run"]
+                                audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
+                                revised_audit = self._parse_team_audit_output(audit_text)
+                                review_record.update({
+                                    "status": "completed" if revised_audit else "unverified",
+                                    "verdict": revised_audit["verdict"] if revised_audit else "unverified",
+                                    "findings": revised_audit["findings"] if revised_audit else [],
+                                    "must_fix": revised_audit["must_fix"] if revised_audit else [],
+                                    "summary": revised_audit["summary"] if revised_audit else "A segunda revisão não pôde ser validada.",
+                                    "revision_run_id": audit_run.get("id", ""),
+                                    "revision_output": audit_text,
+                                })
+                                session["messages"].append({
+                                    "stage": "peer_review_revision",
+                                    "from_agent_id": audit_profile["id"],
+                                    "from_agent": audit_profile["name"],
+                                    "to_agent_ids": [coordinator["id"]],
+                                    "content": audit_text,
+                                    "created_at": _now(),
+                                })
+                                persist_progress()
+                            except Exception as revision_exc:
+                                detail = self._safe_exception_detail(revision_exc)
+                                engineer_state["status"] = "failed"
+                                engineer_state["error"] = "engineer_revision_failed: " + detail
+                                session["errors"].append({
+                                    "agent_id": engineer["id"],
+                                    "error": engineer_state["error"],
+                                    "phase": "engineer_revision",
+                                })
+                                persist_progress()
+                    audit_payload = self._parse_team_audit_output(audit_text)
                 except Exception as exc:
-                    audit_text = ""
-                    error_code = self._safe_exception_detail(exc)
-                    session["reviews"].append({
-                        "agent_id": audit_profile["id"],
-                        "agent": audit_profile["name"],
-                        "status": "failed",
-                        "error": error_code,
-                    })
-                    session["errors"].append({
-                        "agent_id": audit_profile["id"],
-                        "error": error_code,
-                    })
-                    persist_progress()
             else:
                 audit_text = ""
-            if session["reviews"] and session["reviews"][0].get("status") == "completed":
-                audit_text = str(session["reviews"][0].get("output", ""))[:MAX_TEAM_REPORT_CHARS]
+            if session["reviews"]:
+                latest_review = session["reviews"][-1]
+                audit_text = (
+                    json.dumps({
+                        "verdict": latest_review.get("verdict"),
+                        "summary": latest_review.get("summary"),
+                        "findings": latest_review.get("findings", []),
+                        "must_fix": latest_review.get("must_fix", []),
+                    }, ensure_ascii=False)
+                    if latest_review.get("status") == "completed"
+                    else "AUDITORIA NÃO VERIFICADA: " + str(
+                        latest_review.get("summary") or latest_review.get("error") or "sem revisão estruturada"
+                    )
+                )[:MAX_TEAM_REPORT_CHARS]
 
             compact_plan = {
                 "objective": str(plan.get("objective") or "")[:500],
                 "assignments": [
-                    {"agent_id": item.get("agent_id"), "task": str(item.get("task") or "")[:400]}
+                    {
+                        "agent_id": item.get("agent_id"),
+                        "task": str(item.get("task") or "")[:400],
+                        "depends_on": item.get("depends_on", []),
+                        "deliverable": item.get("deliverable", ""),
+                        "acceptance_criteria": item.get("acceptance_criteria", []),
+                    }
                     for item in plan.get("assignments", []) if isinstance(item, dict)
                 ],
             }
