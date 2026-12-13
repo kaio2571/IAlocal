@@ -16,6 +16,7 @@ class InstallerSourceResolutionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         source = INSTALLER.read_text(encoding="utf-8")
+        cls.installer_source = source
         match = re.search(r"(?ms)^resolve_source_sha\(\) \{\n.*?^\}", source)
         if not match:
             raise AssertionError("resolve_source_sha() was not found in agent/install.sh")
@@ -51,6 +52,29 @@ class InstallerSourceResolutionTests(unittest.TestCase):
             [shutil.which("bash") or "/bin/bash", "-c", command, "test", str(self.function_file), source_ref],
             env=env, capture_output=True, text=True, timeout=15, check=False,
         )
+
+    def test_agent_systemd_service_can_write_agent_registry_and_instances(self):
+        source = self.installer_source
+        service_block = source.split('cat > "$AGENT_SERVICE" <<EOF', 1)[1].split("\nEOF", 1)[0]
+        read_write_line = next(
+            (line for line in service_block.splitlines() if line.startswith("ReadWritePaths=")),
+            "",
+        )
+        self.assertTrue(read_write_line, "Agent service must declare explicit writable paths")
+        self.assertIn('"$AI_ROOT/Agents/Registry"', read_write_line)
+        self.assertIn('"$AI_ROOT/Agents/Instances"', read_write_line)
+        self.assertIn("ProtectSystem=strict", service_block)
+        self.assertIn("ProtectHome=read-only", service_block)
+
+    def test_agent_workspace_directories_are_created_before_systemd_sandbox_starts(self):
+        source = self.installer_source
+        self.assertIn('"$AI_ROOT/Agents/Registry"', source)
+        self.assertIn('"$AI_ROOT/Agents/Instances"', source)
+        mkdir_start = source.index('mkdir -p \\n  "$AI_ROOT/Backups"')
+        mkdir_end = source.index('|| fail "Não foi possível criar a estrutura de diretórios."', mkdir_start)
+        workspace_setup = source[mkdir_start:mkdir_end]
+        self.assertIn('"$AI_ROOT/Agents/Registry"', workspace_setup)
+        self.assertIn('"$AI_ROOT/Agents/Instances"', workspace_setup)
 
     def test_git_transport_resolves_branch_without_calling_rest_api(self):
         self.executable("git", 'printf "%s\\trefs/heads/main\\n" "$TEST_SHA"\n')
