@@ -53,8 +53,8 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "temperature": 0.2,
         "context_tokens": 4096,
         "output_tokens": 1536,
-        "memory_enabled": True,
-        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+        "memory_enabled": False,
+        "tools": ["system_status", "model_inventory"],
     },
     {
         "preset_id": "pesquisador-tecnico",
@@ -71,8 +71,8 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "temperature": 0.2,
         "context_tokens": 8192,
         "output_tokens": 1536,
-        "memory_enabled": True,
-        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+        "memory_enabled": False,
+        "tools": ["system_status", "model_inventory"],
     },
     {
         "preset_id": "engenheiro-software",
@@ -89,8 +89,8 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "temperature": 0.15,
         "context_tokens": 8192,
         "output_tokens": 2048,
-        "memory_enabled": True,
-        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+        "memory_enabled": False,
+        "tools": ["system_status", "model_inventory"],
     },
     {
         "preset_id": "auditor-qualidade-seguranca",
@@ -107,8 +107,8 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "temperature": 0.1,
         "context_tokens": 8192,
         "output_tokens": 2048,
-        "memory_enabled": True,
-        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+        "memory_enabled": False,
+        "tools": ["system_status", "model_inventory"],
     },
     {
         "preset_id": "analista-hardware",
@@ -125,8 +125,8 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "temperature": 0.1,
         "context_tokens": 4096,
         "output_tokens": 1536,
-        "memory_enabled": True,
-        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+        "memory_enabled": False,
+        "tools": ["system_status", "model_inventory"],
     },
 )
 PREDEFINED_AGENT_PRESET_IDS = frozenset(item["preset_id"] for item in PREDEFINED_AGENT_PRESETS)
@@ -439,8 +439,6 @@ class AgentWorkspace:
             "available_tools": [
                 {"id": "system_status", "label": "Estado do hardware", "description": "Lê CPU, memória e GPUs detectadas."},
                 {"id": "model_inventory", "label": "Inventário de modelos", "description": "Lista modelos locais prontos para inferência."},
-                {"id": "memory_search", "label": "Buscar memória", "description": "Pesquisa fatos salvos na memória isolada deste agente."},
-                {"id": "remember", "label": "Salvar memória", "description": "Salva uma informação na memória isolada deste agente."},
             ],
         }
 
