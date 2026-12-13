@@ -273,6 +273,8 @@ class AgentWorkspaceTests(unittest.TestCase):
             workspace.install_predefined_agents()
             profiles = workspace.list_agents()["agents"]
             by_preset = {item["preset_id"]: item for item in profiles}
+            workspace._remember(by_preset["engenheiro-software"]["id"], "MEMORY_SENTINEL_ENGINEER: prior HTML preference.")
+            workspace._remember(by_preset["coordenador"]["id"], "MEMORY_SENTINEL_COORDINATOR: prior team synthesis preference.")
             engineer_options = []
             coordinator_options = []
             synthesis_attempts = []
@@ -297,11 +299,13 @@ class AgentWorkspaceTests(unittest.TestCase):
                     "Agente",
                 )
                 if identity == "Engenheiro de Software":
+                    self.assertNotIn("MEMORY_SENTINEL_ENGINEER", system)
                     engineer_options.append(kwargs.get("options", {}))
                     answer = "<!doctype html><html><body><canvas id='snake'></canvas><script>/* jogo funcional */</script></body></html>"
                 elif "REVISÃO CRUZADA DA EQUIPE" in latest:
                     answer = "Auditoria: o código está presente; executar no navegador para validar."
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    self.assertNotIn("MEMORY_SENTINEL_COORDINATOR", system)
                     synthesis_attempts.append(1)
                     coordinator_options.append(kwargs.get("options", {}))
                     raise TimeoutError("coordinator_synthesis_failed")
