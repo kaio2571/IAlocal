@@ -85,14 +85,9 @@ def main() -> int:
     origin = f"http://127.0.0.1:{server.server_address[1]}"
     calls: list[dict[str, Any]] = []
     errors: list[str] = []
-    agent_id = "a" * 32
-    agent_run_id = "b" * 32
     team_session_id = "c" * 32
     team_sessions_fixture: list[dict[str, Any]] = []
-    agents_fixture: list[dict[str, Any]] = []
-    agent_memory_fixture: dict[str, Any] = {"facts": [], "messages": [], "updated_at": ""}
-    agent_runs_fixture: list[dict[str, Any]] = []
-    preset_install_failure = {"code": ""}
+    bootstrap_failure = {"code": ""}
 
     def agent_mock(route: Any) -> None:
         request = route.request
@@ -110,7 +105,7 @@ def main() -> int:
         calls.append({"method": method, "path": url.path})
         payload: Any
         if method == "GET" and url.path == "/health":
-            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.30"}
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.31"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/chat/models":
             payload = {
@@ -124,48 +119,18 @@ def main() -> int:
         elif method == "GET" and url.path == "/v1/agents/team/sessions/" + team_session_id:
             payload = {"session": team_sessions_fixture[-1] if team_sessions_fixture else {}}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "GET" and url.path == "/v1/agents":
-            payload = {
-                "agents": agents_fixture, "count": len(agents_fixture),
-                "registry_path": "Agents/Registry/", "instances_path": "Agents/Instances/",
-                "storage": "persistent-local-workspace", "agent_count_limit": None,
-                "available_tools": [
-                    {"id": "system_status", "label": "Estado do hardware"},
-                    {"id": "model_inventory", "label": "Inventário de modelos"},
-                    {"id": "memory_search", "label": "Buscar memória"},
-                    {"id": "remember", "label": "Salvar memória"},
-                ],
-            }
-            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "POST" and url.path == "/v1/agents/presets/install":
-            if preset_install_failure["code"]:
+        elif method == "POST" and url.path == "/v1/agents/team/bootstrap":
+            if bootstrap_failure["code"]:
                 payload = {
-                    "error": preset_install_failure["code"],
+                    "error": bootstrap_failure["code"],
                     "filesystem_error": "OSError",
                     "errno": 95,
                 }
                 route.fulfill(status=507, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
                 return
-            presets = [
-                ("coordenador", "Coordenador", "Coordenador e planejador de tarefas"),
-                ("pesquisador-tecnico", "Pesquisador Técnico", "Pesquisa e análise técnica"),
-                ("engenheiro-software", "Engenheiro de Software", "Engenharia de software e arquitetura"),
-                ("auditor-qualidade-seguranca", "Auditor de Qualidade e Segurança", "Auditoria de qualidade e segurança"),
-                ("analista-hardware", "Analista de Hardware e Recursos", "Análise de hardware"),
-            ]
-            for index, (preset_id, name, role) in enumerate(presets, start=1):
-                if not any(item.get("preset_id") == preset_id for item in agents_fixture):
-                    agents_fixture.append({
-                        "schema_version": 1, "id": f"{index:032x}", "preset_id": preset_id,
-                        "name": name, "role": role, "description": "Perfil predefinido para teste.",
-                        "instructions": "Analise com precisão e declare incertezas.",
-                        "model": "auto", "temperature": 0.2, "context_tokens": 4096,
-                        "output_tokens": 1024, "memory_enabled": True, "tools": [],
-                        "created_at": "2026-12-12T15:00:00Z", "updated_at": "2026-12-12T15:00:00Z",
-                    })
             payload = {
-                "agents": agents_fixture, "installed_count": 5,
-                "preset_count": 5, "missing_count": 0,
+                "success": True, "agents_count": 5, "installed_count": 5,
+                "removed_legacy_count": 1, "migration_applied": True,
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "POST" and url.path == "/v1/agents/team/run":
@@ -199,39 +164,6 @@ def main() -> int:
             }
             team_sessions_fixture.append(session)
             payload = {"success": True, "session": session}
-            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "POST" and url.path == "/v1/agents":
-            profile = {
-                **request.post_data_json, "schema_version": 1, "id": agent_id,
-                "created_at": "2026-12-12T15:00:00Z", "updated_at": "2026-12-12T15:00:00Z",
-            }
-            agents_fixture.append(profile)
-            payload = {"agent": profile}
-            route.fulfill(status=201, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "GET" and url.path.startswith("/v1/agents/") and url.path.count("/") == 3 and not url.path.endswith("/runs"):
-            selected_id = url.path.rsplit("/", 1)[-1]
-            selected_agent = next((item for item in agents_fixture if item.get("id") == selected_id), {})
-            payload = {
-                "agent": selected_agent,
-                "memory": agent_memory_fixture,
-                "runs": agent_runs_fixture[-10:],
-            }
-            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "GET" and url.path.endswith("/runs") and url.path.startswith("/v1/agents/"):
-            payload = {"runs": agent_runs_fixture[-20:]}
-            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "POST" and url.path.startswith("/v1/agents/") and url.path.endswith("/run"):
-            run_agent_id = url.path.split("/")[-2]
-            selected_agent = next((item for item in agents_fixture if item.get("id") == run_agent_id), {})
-            task = request.post_data_json["message"]
-            run = {
-                "schema_version": 1, "id": agent_run_id, "agent_id": run_agent_id,
-                "status": "completed", "input": task, "output": "Agente de teste concluiu a tarefa.",
-                "model": "qwen3:4b", "tools_used": [], "metrics": {"eval_count": 12},
-                "started_at": "2026-12-12T15:00:01Z", "finished_at": "2026-12-12T15:00:02Z",
-            }
-            agent_runs_fixture.append(run)
-            payload = {"success": True, "agent": selected_agent, "run": run, "memory": agent_memory_fixture}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/environment/status":
             payload = {
@@ -430,45 +362,21 @@ def main() -> int:
 
             response = page.goto(f"{origin}/pages/agents.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Agents page failed to load"
-            assert page.locator("h1#pageHeading").inner_text() == "Agentes especializados"
+            assert page.locator("h1#pageHeading").inner_text() == "Conversa compartilhada"
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
-            assert page.get_by_text("A criação, edição, execução e sincronização de perfis ainda não estão habilitadas", exact=False).count() == 0
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
-            assert page.locator("#agentNewButton").count() == 1, "Agents page must expose profile creation"
-            assert page.locator("#agentInstallPresetsButton").count() == 1, "Agents page must expose five preset installation"
-            assert page.locator("#agentList .agents-live-card").count() == 5, "Five predefined agents should be installed on an empty registry"
-            assert page.locator("#agentCount").inner_text() == "5 agentes"
-            assert page.locator("#agentList").count() == 1, "Agents page must expose the persistent registry"
-            assert page.locator("#agentEditor").is_hidden(), "New profile editor should begin collapsed"
-            assert not page.locator("#agentExecution").is_hidden(), "The first predefined agent should be ready for execution"
-            assert page.locator("#agentSelectedName").inner_text() in {
-                "Analista de Hardware e Recursos", "Auditor de Qualidade e Segurança",
-                "Coordenador", "Engenheiro de Software", "Pesquisador Técnico",
-            }
-            assert page.locator("#agentModel option[value='qwen3:4b']").count() == 1
-            assert page.locator("#agentsRegistryPath").inner_text() == "Agents/Registry/"
-            assert page.locator("#agentTeamRunButton").count() == 1, "Agents page must expose one-prompt team execution"
-            assert not page.locator("#agentTeamRunButton").is_disabled(), "Installed profiles must enable the collaborative team"
+            for legacy_selector in (
+                "#agentNewButton", "#agentInstallPresetsButton", "#agentList", "#agentEditor",
+                "#agentExecution", "#agentTask", "#agentModel", "#agentTeamParallelism",
+            ):
+                assert page.locator(legacy_selector).count() == 0, f"Legacy agent control still present: {legacy_selector}"
+            page.locator("#agentTeamRunButton").wait_for(state="visible", timeout=10000)
+            assert not page.locator("#agentTeamRunButton").is_disabled(), "Shared chat should enable after automatic bootstrap"
+            assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/bootstrap" for call in calls)
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 
-            page.set_viewport_size({"width": 1440, "height": 900})
-            page.locator("#agentNewButton").click()
-            page.locator("#agentEditor").wait_for(state="visible")
-            page.locator("#agentName").fill("Analista de teste")
-            page.locator("#agentModel").select_option("qwen3:4b")
-            page.locator("#agentSaveButton").click()
-            page.locator("#agentExecution").wait_for(state="visible", timeout=10000)
-            assert page.locator("#agentSelectedName").inner_text() == "Analista de teste"
-            page.locator("#agentTask").fill("Verifique se o agente está operacional.")
-            page.locator("#agentRunButton").click()
-            page.locator("#agentRunOutput").get_by_text("Agente de teste concluiu a tarefa.", exact=True).wait_for(state="visible", timeout=10000)
-            assert page.locator("#agentResultModel").inner_text() == "qwen3:4b"
-            assert page.locator(".agents-run-history-item").count() == 1
-            assert any(call["method"] == "POST" and call["path"] == "/v1/agents/" + agent_id + "/run" for call in calls)
-
             page.locator("#agentTeamTask").fill("Analise a arquitetura e consolide recomendações.")
-            page.locator("#agentTeamParallelism").select_option("auto")
             page.locator("#agentTeamRunButton").click()
             page.wait_for_function(
                 """() => (document.querySelector("#agentTeamOutput")?.textContent || "")
@@ -478,14 +386,28 @@ def main() -> int:
             assert "A equipe concluiu a tarefa colaborativa." in page.locator("#agentTeamOutput").inner_text()
             assert page.locator("#agentTeamResultTitle").inner_text() == "Resposta preservada dos especialistas"
             assert "Síntese do Coordenador indisponível" in page.locator("#agentTeamStatus").inner_text()
-            assert "O Coordenador não concluiu a síntese" in page.locator("#agentsNoticeText").inner_text()
+            assert "Os relatórios dos especialistas foram preservados" in page.locator("#agentsNoticeText").inner_text()
             assert page.locator("#agentTeamTimeline .agents-team-event").count() == 4
             assert page.locator("#agentTeamTimeline .agents-team-event").last.locator(".agents-team-event-head span").inner_text() == "Consolidação de contingência"
             assert page.locator("#agentTeamHistory .agents-team-history-item").count() == 1
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/run" for call in calls)
+            assert not any(
+                call["path"] == "/v1/agents" or call["path"].startswith("/v1/agents/") and "/team/" not in call["path"]
+                for call in calls
+            ), "The browser must never call individual-profile APIs."
             page.locator("#agentTeamHistory .agents-team-history-item").click()
             page.get_by_text("Conversa anterior carregada com resultados parciais.", exact=False).wait_for(state="visible", timeout=10000)
             assert any(call["method"] == "GET" and call["path"] == "/v1/agents/team/sessions/" + team_session_id for call in calls)
+
+            bootstrap_failure["code"] = "agent_storage_permissions_unsupported"
+            page.reload(wait_until="networkidle")
+            page.wait_for_function(
+                """() => (document.querySelector("#agentsNoticeText")?.textContent || "")
+                    .toLowerCase().includes("permissões privadas")""",
+                timeout=10000,
+            )
+            assert page.locator("#agentTeamRunButton").is_disabled(), "Team chat must stay disabled when bootstrap fails"
+            bootstrap_failure["code"] = ""
 
             preset_install_failure["code"] = "agent_storage_permissions_unsupported"
             page.locator("#agentInstallPresetsButton").click()
