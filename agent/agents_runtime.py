@@ -489,7 +489,6 @@ class AgentWorkspace:
             "missing_count": max(0, len(PREDEFINED_AGENT_PRESETS) - len(installed_ids)),
         }
 
-    @staticmethod
     def migrate_to_team_only(self) -> dict[str, Any]:
         """Converge o workspace legado para papéis internos e conversa compartilhada.
 
@@ -546,6 +545,7 @@ class AgentWorkspace:
                 "migration_applied": migrated,
             }
 
+    @staticmethod
     def _team_parallelism(
         resource_snapshot: Any,
         requested: Any,
