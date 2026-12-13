@@ -274,6 +274,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             profiles = workspace.list_agents()["agents"]
             by_preset = {item["preset_id"]: item for item in profiles}
             engineer_options = []
+            coordinator_options = []
             synthesis_attempts = []
 
             def fake_generate(model, messages, **kwargs):
@@ -302,6 +303,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                     answer = "Auditoria: o código está presente; executar no navegador para validar."
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
                     synthesis_attempts.append(1)
+                    coordinator_options.append(kwargs.get("options", {}))
                     raise TimeoutError("coordinator_synthesis_failed")
                 else:
                     answer = f"Relatório de {identity}: requisitos e riscos registrados."
@@ -326,6 +328,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertNotIn("Auditor de Qualidade e Segurança", participant_names)
             self.assertEqual(len(synthesis_attempts), 1)
             self.assertEqual(engineer_options[0]["num_predict"], 4096)
+            self.assertEqual(coordinator_options[0]["num_predict"], 4096)
             self.assertIn("<!doctype html>", session["final_output"])
             self.assertIn("jogo funcional", session["final_output"])
             self.assertEqual(session["messages"][-1]["stage"], "final_fallback")
