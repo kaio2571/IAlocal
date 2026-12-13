@@ -2170,7 +2170,9 @@ class AgentWorkspace:
             "MEMÓRIA PERSISTENTE DO AGENTE:\n" + (memory_text or "(vazia)") + "\n"
             "FERRAMENTAS AUTORIZADAS:\n" + (tools_description or "(nenhuma)") + "\n"
             "POLÍTICA: use somente os dados e ferramentas acima; não afirme ter executado ações que não ocorreram. "
-            "Não invente resultados. Ferramentas são locais e limitadas à lista autorizada.\n"
+            "Não invente resultados. Ferramentas são locais e limitadas à lista autorizada. "
+            "Toda resposta JSON exige content não vazio; em ações tool, content resume a chamada e tool/arguments "
+            "transportam os parâmetros.\n"
             "PROTOCOLO OBRIGATÓRIO: responda em JSON conforme o schema. Para responder, use "
             '{"action":"final","content":"resposta para o usuário"}. Para usar uma ferramenta, use '
             '{"action":"tool","tool":"nome_da_ferramenta","arguments":{}}. '
@@ -2243,11 +2245,11 @@ class AgentWorkspace:
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "enum": actions if artifact_mode else ["final", "tool"] if tools else ["final"]},
-                    "content": {"type": "string"},
+                    "content": {"type": "string", "minLength": 1},
                     "tool": {"type": "string", "enum": tools or [""]},
                     "arguments": {"type": "object"},
                 },
-                "required": ["action"],
+                "required": ["action", "content"],
                 "additionalProperties": False,
             }
             run_started = _now()
@@ -2278,6 +2280,23 @@ class AgentWorkspace:
             maximum_calls = MAX_TOOL_CALLS + 1 + MAX_PROTOCOL_REPAIRS + MAX_GENERATION_REPAIRS + (
                 MAX_ARTIFACT_CHUNKS if artifact_mode else 0
             )
+
+            def request_protocol_repair(raw_response: str, reason: str) -> bool:
+                nonlocal protocol_repairs
+                if protocol_repairs >= MAX_PROTOCOL_REPAIRS:
+                    return False
+                protocol_repairs += 1
+                messages.append({"role": "assistant", "content": raw_response[:MAX_AGENT_MESSAGE_CHARS]})
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "CORREÇÃO OBRIGATÓRIA DO PROTOCOLO: " + reason + " "
+                        "Retorne um objeto JSON completo com action e content não vazio. "
+                        "Para action=tool, inclua também tool autorizado e arguments como objeto. "
+                        "Para artefatos, use artifact_chunk até concluir o documento e final no último trecho."
+                    ),
+                })
+                return True
 
             for _ in range(maximum_calls):
                 stream_guard = generation_guard.GenerationGuard(
@@ -2342,30 +2361,28 @@ class AgentWorkspace:
                     action = {"action": "final", "content": raw}
                 allowed_actions = {"final", "tool", "artifact_chunk"} if artifact_mode else {"final", "tool"}
                 if not isinstance(action, dict) or action.get("action") not in allowed_actions:
-                    if protocol_repairs >= MAX_PROTOCOL_REPAIRS:
+                    if not request_protocol_repair(
+                        raw,
+                        "A resposta anterior não respeitou o schema JSON ou trouxe uma ação desconhecida."
+                    ):
                         code = "agent_model_invalid_action_json" if action is None else "agent_model_invalid_action"
                         raise AgentWorkspaceError(code, 502)
-                    protocol_repairs += 1
-                    messages.append({"role": "assistant", "content": raw[:MAX_AGENT_MESSAGE_CHARS]})
-                    messages.append({
-                        "role": "user",
-                        "content": (
-                            "CORREÇÃO DO PROTOCOLO: sua resposta anterior não respeitou o JSON exigido. "
-                            "Retorne somente um objeto JSON válido, sem Markdown ou texto externo, usando "
-                            + (
-                                '{"action":"artifact_chunk","content":"trecho HTML"} ou '
-                                if artifact_mode else ""
-                            )
-                            + '{"action":"final","content":"..."} ou uma chamada de ferramenta autorizada.'
-                        ),
-                    })
                     continue
 
                 if action["action"] in {"final", "artifact_chunk"}:
                     maximum_output = MAX_TEAM_ARTIFACT_CHARS if artifact_mode else MAX_AGENT_MESSAGE_CHARS * 4
-                    generated_content = _valid_text(
-                        action.get("content"), minimum=1, maximum=maximum_output, field="agent_output"
-                    )
+                    try:
+                        generated_content = _valid_text(
+                            action.get("content"), minimum=1, maximum=maximum_output, field="agent_output"
+                        )
+                    except ValueError:
+                        reason = (
+                            "O campo content estava ausente, vazio ou excedeu o limite. "
+                            + ("Divida o HTML em trechos menores." if artifact_mode else "Produza conteúdo textual útil.")
+                        )
+                        if request_protocol_repair(raw, reason):
+                            continue
+                        raise AgentWorkspaceError("agent_model_invalid_output", 502) from None
                     if not artifact_mode and self._is_repetitive_output(generated_content):
                         if generation_repairs >= MAX_GENERATION_REPAIRS:
                             raise AgentWorkspaceError("agent_generation_loop_detected", 502)
@@ -2400,7 +2417,15 @@ class AgentWorkspace:
 
                 tool_name = action.get("tool")
                 arguments = action.get("arguments", {})
-                if not isinstance(tool_name, str) or tool_name not in tools or tool_name not in SAFE_TOOLS:
+                if (
+                    not isinstance(tool_name, str) or tool_name not in tools or tool_name not in SAFE_TOOLS
+                    or not isinstance(arguments, dict)
+                ):
+                    if request_protocol_repair(
+                        raw,
+                        "A ação tool não contém ferramenta autorizada e arguments como objeto."
+                    ):
+                        continue
                     raise AgentWorkspaceError("agent_tool_not_authorized", 403)
                 tool_call_count += 1
                 if tool_call_count > MAX_TOOL_CALLS:
