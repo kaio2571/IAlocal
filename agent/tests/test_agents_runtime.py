@@ -267,6 +267,80 @@ class AgentWorkspaceTests(unittest.TestCase):
                 profile = by_preset[preset_id]
                 self.assertGreaterEqual(len(workspace.list_runs(profile["id"])), 1)
 
+    def test_team_code_request_requires_software_engineer_and_preserves_reports_on_synthesis_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            profiles = workspace.list_agents()["agents"]
+            by_preset = {item["preset_id"]: item for item in profiles}
+            workspace._remember(by_preset["engenheiro-software"]["id"], "MEMORY_SENTINEL_ENGINEER: prior HTML preference.")
+            workspace._remember(by_preset["coordenador"]["id"], "MEMORY_SENTINEL_COORDINATOR: prior team synthesis preference.")
+            engineer_options = []
+            coordinator_options = []
+            synthesis_attempts = []
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Criar um jogo da cobrinha em HTML.",
+                            "tasks": [
+                                {"agent_id": by_preset["pesquisador-tecnico"]["id"], "task": "Identifique requisitos essenciais de um jogo da cobrinha."},
+                                {"agent_id": by_preset["analista-hardware"]["id"], "task": "Verifique restrições de execução local."},
+                            ],
+                        }),
+                        "metrics": {},
+                    }
+
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "Agente",
+                )
+                if identity == "Engenheiro de Software":
+                    self.assertNotIn("MEMORY_SENTINEL_ENGINEER", system)
+                    engineer_options.append(kwargs.get("options", {}))
+                    answer = "<!doctype html><html><body><canvas id='snake'></canvas><script>/* jogo funcional */</script></body></html>"
+                elif "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    answer = "Auditoria: o código está presente; executar no navegador para validar."
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    self.assertNotIn("MEMORY_SENTINEL_COORDINATOR", system)
+                    synthesis_attempts.append(1)
+                    coordinator_options.append(kwargs.get("options", {}))
+                    raise TimeoutError("coordinator_synthesis_failed")
+                else:
+                    answer = f"Relatório de {identity}: requisitos e riscos registrados."
+                return {
+                    "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                    "metrics": {},
+                }
+
+            result = workspace.run_team(
+                "Me faça um HTML de um jogo da cobrinha.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            session = result["session"]
+            participant_names = [item["name"] for item in session["participants"]]
+            self.assertTrue(result["success"])
+            self.assertEqual(session["status"], "partial")
+            self.assertEqual(session["finalization_mode"], "fallback_reports")
+            self.assertEqual(session["synthesis_error"], "TimeoutError")
+            self.assertIn("Engenheiro de Software", participant_names)
+            self.assertNotIn("Auditor de Qualidade e Segurança", participant_names)
+            self.assertEqual(len(synthesis_attempts), 1)
+            self.assertEqual(engineer_options[0]["num_predict"], 4096)
+            self.assertEqual(coordinator_options[0]["num_predict"], 4096)
+            self.assertIn("<!doctype html>", session["final_output"])
+            self.assertIn("jogo funcional", session["final_output"])
+            self.assertEqual(session["messages"][-1]["stage"], "final_fallback")
+            saved = workspace.get_team_session(session["id"])["session"]
+            self.assertIn("<!doctype html>", saved["final_output"])
+            self.assertEqual(saved["finalization_mode"], "fallback_reports")
+            self.assertTrue(any(item["stage"] == "peer_review" for item in saved["messages"]))
+
     def test_team_parallelism_is_adaptive_and_bounded_by_observed_resources(self):
         low_resources = {
             "cpu": {"logical_threads": 12},
@@ -318,7 +392,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             self.assertTrue(result["success"])
             self.assertEqual(result["session"]["plan_source"], "fallback_specialty_policy")
-            self.assertEqual(len(result["session"]["participants"]), 4)
+            self.assertEqual(len(result["session"]["participants"]), 3)
 
     def test_team_falls_back_when_coordinator_planner_generation_raises(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -352,7 +426,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(result["success"])
             self.assertEqual(session["plan_source"], "fallback_planner_error")
             self.assertEqual(session["planner_metrics"]["planner_error"], "TimeoutError")
-            self.assertEqual(len(session["participants"]), 4)
+            self.assertEqual(len(session["participants"]), 3)
             self.assertEqual(session["status"], "completed")
 
     def test_team_run_rejects_when_a_team_is_already_running(self):
