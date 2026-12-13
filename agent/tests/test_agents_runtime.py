@@ -3,6 +3,7 @@ import shutil
 import stat
 import tempfile
 import unittest
+import threading
 from pathlib import Path
 from unittest.mock import patch
 
@@ -346,7 +347,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertIn("Síntese consolidada", session["final_output"])
             self.assertEqual(session["parallelism"]["effective"], 1)
             self.assertEqual(len(planner_calls), 1)
-            self.assertEqual(len(session["messages"]), 6)
+            self.assertEqual(len(session["messages"]), 8)
+            self.assertTrue(any(item["stage"] == "peer_review_started" for item in session["messages"]))
+            self.assertTrue(any(item["stage"] == "synthesis_started" for item in session["messages"]))
             self.assertTrue(any("PEDIDO ORIGINAL DO USUÁRIO" in prompt for _, prompt in worker_inputs))
             self.assertTrue(any("REVISÃO CRUZADA DA EQUIPE" in prompt for _, prompt in worker_inputs))
             self.assertTrue(any("SÍNTESE FINAL DA EQUIPE" in prompt for _, prompt in worker_inputs))
@@ -366,6 +369,80 @@ class AgentWorkspaceTests(unittest.TestCase):
             ):
                 profile = by_preset[preset_id]
                 self.assertGreaterEqual(len(workspace.list_runs(profile["id"])), 1)
+
+    def test_team_session_checkpoints_are_readable_while_specialists_are_running(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            by_preset = {item["preset_id"]: item for item in workspace.list_agents()["agents"]}
+            specialist_started = threading.Event()
+            allow_specialist_to_finish = threading.Event()
+            outcomes = []
+            failures = []
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Testar progresso persistido.",
+                            "tasks": [
+                                {"agent_id": by_preset["pesquisador-tecnico"]["id"], "task": "Investigue o fluxo."},
+                                {"agent_id": by_preset["engenheiro-software"]["id"], "task": "Verifique a implementação."},
+                            ],
+                        }),
+                        "metrics": {"eval_count": 12},
+                    }
+                if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    answer = "Auditoria concluída."
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    answer = "Síntese final concluída."
+                else:
+                    specialist_started.set()
+                    if not allow_specialist_to_finish.wait(timeout=10):
+                        raise TimeoutError("test release was not signaled")
+                    answer = "Relatório especializado concluído."
+                return {
+                    "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                    "metrics": {"eval_count": 8},
+                }
+
+            def run_team():
+                try:
+                    outcomes.append(workspace.run_team(
+                        "Acompanhe o progresso dos especialistas.",
+                        available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                        generate=fake_generate,
+                    ))
+                except Exception as exc:
+                    failures.append(exc)
+
+            thread = threading.Thread(target=run_team, daemon=True)
+            thread.start()
+            try:
+                self.assertTrue(specialist_started.wait(timeout=8), "a specialist should enter inference")
+                history = workspace.list_team_sessions()["sessions"]
+                self.assertTrue(history, "the in-flight session must be visible in the history endpoint")
+                session_id = history[0]["id"]
+                active = workspace.get_team_session(session_id)["session"]
+                self.assertEqual(active["status"], "executing")
+                self.assertIn("running", [item["status"] for item in active["participants"]])
+                self.assertGreater(active.get("progress_revision", 0), 0)
+                self.assertIsNone(active.get("finished_at") or None)
+            finally:
+                allow_specialist_to_finish.set()
+                thread.join(timeout=20)
+
+            self.assertFalse(thread.is_alive(), "team execution should finish after releasing the fake model")
+            self.assertFalse(failures, str(failures))
+            self.assertEqual(len(outcomes), 1)
+            final_session = workspace.get_team_session(outcomes[0]["session"]["id"])["session"]
+            self.assertEqual(final_session["status"], "completed")
+            self.assertGreater(final_session["progress_revision"], active["progress_revision"])
+            self.assertEqual(final_session["participants"][0]["status"], "completed")
+            self.assertTrue(any(item["stage"] == "peer_review_started" for item in final_session["messages"]))
+            self.assertTrue(any(item["stage"] == "synthesis_started" for item in final_session["messages"]))
 
     def test_team_code_request_requires_software_engineer_and_preserves_reports_on_synthesis_failure(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -11,7 +11,16 @@
     ready: false,
     agentVersion: "",
     teamSessions: [],
-    artifactUrls: []
+    artifactUrls: [],
+    markdownRenderer: null,
+    monitorPollTimer: null,
+    pollingEnabled: false,
+    pollingInFlight: false,
+    currentMessage: "",
+    runStartedAt: 0,
+    monitorSessionId: "",
+    lastMonitorUpdatedAt: "",
+    monitorRecovered: false
   };
 
   const errors = {
@@ -59,9 +68,18 @@
     if (button) {
       button.disabled = state.busy || !state.ready;
       button.innerHTML = state.busy
-        ? '<span data-lucide="loader-circle" aria-hidden="true"></span>Equipe trabalhando…'
-        : '<span data-lucide="send" aria-hidden="true"></span>Enviar para a equipe';
+        ? '<span data-lucide="loader-circle" aria-hidden="true"></span>Executando…'
+        : '<span data-lucide="send" aria-hidden="true"></span>Enviar';
     }
+    const prompt = $("agentTeamTask");
+    if (prompt) prompt.disabled = state.busy || !state.ready;
+    const historyToggle = $("agentTeamHistoryToggle");
+    if (historyToggle) historyToggle.disabled = state.busy;
+    document.querySelectorAll("#agentTeamHistory .agents-team-history-item").forEach(item => {
+      item.disabled = state.busy;
+    });
+    const monitor = $("agentTeamMonitor");
+    if (monitor) monitor.setAttribute("aria-busy", state.busy ? "true" : "false");
     if (window.lucide && typeof window.lucide.createIcons === "function") {
       window.lucide.createIcons();
     }
@@ -128,12 +146,222 @@
     const labels = {
       planning: "Planejamento",
       specialist_report: "Relatório do especialista",
+      peer_review_started: "Auditoria iniciada",
       peer_review: "Revisão cruzada",
+      synthesis_started: "Síntese iniciada",
       final: "Síntese do Coordenador",
       final_fallback: "Consolidação de contingência",
       final_artifact: "Artefato + síntese"
     };
     return labels[stage] || "Mensagem da equipe";
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, character => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[character]));
+  }
+
+  function getTeamMarkdownRenderer() {
+    if (state.markdownRenderer) return state.markdownRenderer;
+    if (typeof window.markdownit !== "function") return null;
+    const parser = window.markdownit({
+      html: false,
+      breaks: true,
+      linkify: true,
+      typographer: false,
+      highlight: (code, language) => {
+        const name = String(language || "").trim().split(/\s+/)[0].toLowerCase();
+        if (name && window.hljs && window.hljs.getLanguage(name)) {
+          try { return window.hljs.highlight(code, { language: name, ignoreIllegals: true }).value; } catch {}
+        }
+        return escapeHtml(code);
+      }
+    });
+    parser.disable(["image"]);
+    const defaultLinkOpen = parser.renderer.rules.link_open ||
+      ((tokens, index, options, env, self) => self.renderToken(tokens, index, options));
+    parser.renderer.rules.link_open = (tokens, index, options, env, self) => {
+      tokens[index].attrSet("target", "_blank");
+      tokens[index].attrSet("rel", "noopener noreferrer");
+      return defaultLinkOpen(tokens, index, options, env, self);
+    };
+    state.markdownRenderer = parser;
+    return parser;
+  }
+
+  function renderTeamMarkdown(target, content) {
+    if (!target) return;
+    const source = String(content ?? "");
+    const parser = getTeamMarkdownRenderer();
+    if (!parser) {
+      target.textContent = source;
+      return;
+    }
+    try { target.innerHTML = parser.render(source); }
+    catch { target.textContent = source; }
+  }
+
+  function teamSessionIsActive(status) {
+    return ["planning", "executing", "reviewing", "synthesizing"].includes(String(status || ""));
+  }
+
+  function teamProgressText(session) {
+    const participants = Array.isArray(session.participants) ? session.participants : [];
+    const completed = participants.filter(item => item.status === "completed").length;
+    const running = participants.filter(item => item.status === "running").length;
+    const failed = participants.filter(item => item.status === "failed").length;
+    if (session.status === "planning") return "Coordenador está analisando o pedido e distribuindo as tarefas.";
+    if (session.status === "executing") {
+      return completed + "/" + participants.length + " especialistas concluídos" +
+        (running ? " · " + running + " em execução" : "") +
+        (failed ? " · " + failed + " com falha" : "") + ".";
+    }
+    if (session.status === "reviewing") return "Auditor está revisando os relatórios e verificando riscos.";
+    if (session.status === "synthesizing") return "Coordenador está consolidando relatórios e revisão cruzada.";
+    if (session.status === "failed") return "A execução foi encerrada com falha.";
+    if (session.status === "partial") return "A equipe concluiu com resultados parciais.";
+    return "Execução concluída.";
+  }
+
+  function renderTeamProgress(session) {
+    const section = $("agentTeamProgress");
+    const target = $("agentTeamProgressList");
+    const summary = $("agentTeamProgressSummary");
+    if (!section || !target) return;
+
+    const participants = Array.isArray(session.participants) ? session.participants : [];
+    const reviews = Array.isArray(session.reviews) ? session.reviews : [];
+    const review = reviews.find(item => item.agent || item.agent_id) || null;
+    const active = teamSessionIsActive(session.status);
+    section.hidden = !participants.length && !review && !active;
+    target.replaceChildren();
+    if (summary) summary.textContent = teamProgressText(session);
+
+    const coordinatorStatus = session.status === "planning" ? "Planejando"
+      : session.status === "synthesizing" ? "Consolidando"
+      : ["completed", "partial"].includes(session.status) ? "Concluído"
+      : session.status === "failed" ? "Interrompido"
+      : "Orquestrando";
+    const coordinatorClass = session.status === "failed" ? "failed"
+      : ["completed", "partial"].includes(session.status) ? "completed"
+      : "running";
+    const items = [{
+      name: "Coordenador",
+      role: "Planejamento e síntese",
+      status: coordinatorStatus,
+      statusClass: coordinatorClass
+    }];
+
+    for (const participant of participants) {
+      const status = {
+        queued: ["Na fila", "queued"],
+        running: ["Trabalhando", "running"],
+        completed: ["Concluído", "completed"],
+        failed: ["Falhou", "failed"]
+      }[participant.status] || ["Aguardando", "queued"];
+      items.push({
+        name: participant.name || "Especialista",
+        role: participant.role || "Especialista",
+        status: status[0],
+        statusClass: status[1]
+      });
+    }
+
+    const auditorStatus = review?.status === "completed" ? ["Concluído", "completed"]
+      : review?.status === "failed" ? ["Falhou", "failed"]
+      : session.status === "reviewing" ? ["Revisando", "running"]
+      : ["Aguardando", "queued"];
+    items.push({
+      name: review?.agent || "Auditor",
+      role: "Revisão cruzada",
+      status: auditorStatus[0],
+      statusClass: auditorStatus[1]
+    });
+
+    for (const item of items) {
+      const card = document.createElement("article");
+      card.className = "agents-team-progress-item";
+      card.setAttribute("role", "listitem");
+      const copy = document.createElement("div");
+      copy.className = "agents-team-progress-copy";
+      const name = document.createElement("strong");
+      name.textContent = item.name;
+      const role = document.createElement("small");
+      role.textContent = item.role;
+      copy.append(name, role);
+      const badge = document.createElement("span");
+      badge.className = "agents-team-progress-state is-" + item.statusClass;
+      badge.textContent = item.status;
+      card.append(copy, badge);
+      target.append(card);
+    }
+  }
+
+  function stopTeamMonitorPolling() {
+    state.pollingEnabled = false;
+    if (state.monitorPollTimer !== null) {
+      clearInterval(state.monitorPollTimer);
+      state.monitorPollTimer = null;
+    }
+  }
+
+  async function pollTeamMonitor() {
+    if (!state.pollingEnabled || state.pollingInFlight) return;
+    state.pollingInFlight = true;
+    try {
+      const data = await request("/v1/agents/team/sessions");
+      if (!state.pollingEnabled) return;
+      const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+      renderTeamHistory(sessions);
+      let candidate = state.monitorSessionId
+        ? sessions.find(item => item.id === state.monitorSessionId)
+        : null;
+      if (!candidate) {
+        candidate = sessions.find(item => {
+          if (item.message !== state.currentMessage) return false;
+          const created = Date.parse(item.created_at || "");
+          return !Number.isFinite(created) || created >= state.runStartedAt - 15000;
+        });
+      }
+      if (!candidate || !candidate.id) return;
+      state.monitorSessionId = candidate.id;
+      const updatedAt = String(candidate.progress_revision ?? candidate.updated_at ?? candidate.finished_at ?? candidate.created_at ?? "");
+      if (updatedAt && updatedAt === state.lastMonitorUpdatedAt) return;
+
+      const full = await request("/v1/agents/team/sessions/" + encodeURIComponent(candidate.id));
+      if (!state.pollingEnabled) return;
+      const session = full.session || {};
+      state.lastMonitorUpdatedAt = String(session.progress_revision ?? session.updated_at ?? session.finished_at ?? session.created_at ?? updatedAt);
+      renderTeamSession(session);
+      const status = $("agentTeamStatus");
+      if (status && teamSessionIsActive(session.status)) {
+        status.textContent = teamProgressText(session);
+      } else if (state.monitorRecovered) {
+        if (status) status.textContent = session.status === "partial"
+          ? "Execução recuperada · resultado parcial disponível."
+          : (session.status === "failed" ? "Execução recuperada · falha registrada." : "Execução recuperada e concluída.");
+        stopTeamMonitorPolling();
+        state.monitorRecovered = false;
+        setBusy(false);
+      }
+    } catch {
+      // The POST remains authoritative; transient polling failures must not interrupt generation.
+    } finally {
+      state.pollingInFlight = false;
+    }
+  }
+
+  function startTeamMonitorPolling(message, sessionId = "", recovered = false) {
+    stopTeamMonitorPolling();
+    state.currentMessage = message;
+    state.runStartedAt = Date.now();
+    state.monitorSessionId = sessionId || "";
+    state.lastMonitorUpdatedAt = "";
+    state.monitorRecovered = Boolean(recovered);
+    state.pollingEnabled = true;
+    void pollTeamMonitor();
+    state.monitorPollTimer = setInterval(() => { void pollTeamMonitor(); }, 1200);
   }
 
   function revokeArtifactUrls() {
@@ -226,29 +454,52 @@
     const meta = $("agentTeamMeta");
     const timeline = $("agentTeamTimeline");
     const heading = $("agentTeamResultTitle");
+    const userMessage = $("agentTeamUserMessage");
+    const userPrompt = $("agentTeamUserPrompt");
+    const welcome = $("agentTeamWelcome");
     if (!result || !output || !meta || !timeline) return;
+    const monitor = $("agentTeamMonitor");
+    const followOutput = !monitor || monitor.scrollHeight - monitor.scrollTop - monitor.clientHeight < 120;
+
+    if (userPrompt) userPrompt.textContent = String(session.message || "Tarefa da equipe");
+    if (userMessage) userMessage.hidden = false;
+    if (welcome) welcome.hidden = true;
     result.hidden = false;
-    output.textContent = session.final_output || "A equipe não produziu uma síntese final.";
-    renderTeamArtifacts(session.artifacts);
-    if (heading) {
-      heading.textContent = session.finalization_mode === "fallback_reports"
-        ? "Resposta preservada dos especialistas"
-        : (session.status === "partial" ? "Resultado parcial" : "Resposta da equipe");
+    renderTeamProgress(session);
+    if (teamSessionIsActive(session.status)) {
+      output.textContent = teamProgressText(session);
+    } else {
+      const finalText = session.final_output || (
+        session.status === "failed"
+          ? (Array.isArray(session.errors) ? session.errors.map(item => item.error).filter(Boolean).join("\n") : "A execução falhou sem um resultado final.")
+          : "A equipe não produziu um resultado final."
+      );
+      renderTeamMarkdown(output, finalText);
     }
+    renderTeamArtifacts(session.artifacts);
+
+    if (heading) {
+      heading.textContent = teamSessionIsActive(session.status)
+        ? "Equipe em execução"
+        : (session.finalization_mode === "fallback_reports"
+          ? "Resultados preservados dos especialistas"
+          : (session.status === "partial" ? "Resultado parcial da equipe" : "Resultado da equipe"));
+    }
+
     const participants = Array.isArray(session.participants) ? session.participants : [];
     const completed = participants.filter(item => item.status === "completed").length;
     const parallel = session.parallelism || {};
     meta.textContent = [
-      participants.length + " especialistas",
-      completed + " relatórios concluídos",
-      "concorrência adaptativa: " + (parallel.effective || 1),
+      completed + "/" + participants.length + " especialistas concluídos",
+      "concorrência " + (parallel.effective || 1),
       session.finalization_mode === "fallback_reports"
         ? "consolidação de contingência"
         : (session.finalization_mode === "coordinator_model_with_artifact"
-          ? "artefato do Engenheiro preservado"
+          ? "artefato preservado"
           : "síntese do Coordenador"),
       formatTime(session.finished_at || session.created_at)
-    ].join(" · ");
+    ].filter(Boolean).join(" · ");
+
     timeline.replaceChildren();
     const messages = Array.isArray(session.messages) ? session.messages : [];
     for (const entry of messages) {
@@ -266,6 +517,7 @@
       card.append(top, content);
       timeline.append(card);
     }
+
     for (const participant of participants.filter(item => item.status !== "completed")) {
       const card = document.createElement("article");
       card.className = "agents-team-event is-warning";
@@ -281,15 +533,24 @@
       card.append(top, content);
       timeline.append(card);
     }
+
+    const count = $("agentTeamTimelineCount");
+    if (count) {
+      const eventCount = messages.length + participants.filter(item => item.status !== "completed").length;
+      count.textContent = eventCount + (eventCount === 1 ? " evento registrado" : " eventos registrados");
+    }
+    if (followOutput && monitor) monitor.scrollTop = monitor.scrollHeight;
   }
 
   function renderTeamHistory(sessions) {
     const list = $("agentTeamHistory");
     if (!list) return;
     list.replaceChildren();
+    const count = $("agentTeamHistoryCount");
+    if (count) count.textContent = String(Array.isArray(sessions) ? sessions.length : 0);
     if (!Array.isArray(sessions) || !sessions.length) {
       const empty = document.createElement("p");
-      empty.textContent = "As conversas compartilhadas concluídas aparecerão aqui.";
+      empty.textContent = "As execuções anteriores aparecerão aqui.";
       list.append(empty);
       return;
     }
@@ -298,8 +559,9 @@
       button.type = "button";
       button.className = "agents-team-history-item";
       button.dataset.teamSessionId = session.id || "";
+      button.disabled = state.busy;
       const heading = document.createElement("strong");
-      heading.textContent = String(session.message || "Conversa da equipe").slice(0, 120);
+      heading.textContent = String(session.message || "Execução da equipe").slice(0, 120);
       const detail = document.createElement("small");
       detail.textContent = [
         session.status === "partial" ? "Resultado parcial" : "Concluída",
@@ -309,6 +571,14 @@
       button.append(heading, detail);
       list.append(button);
     }
+  }
+
+  function setHistoryOpen(open) {
+    const panel = $("agentTeamHistoryPanel");
+    const button = $("agentTeamHistoryToggle");
+    if (!panel || !button) return;
+    panel.hidden = !open;
+    button.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
   async function loadTeamHistory({ openLatest = false } = {}) {
@@ -321,6 +591,12 @@
         const saved = await request("/v1/agents/team/sessions/" + encodeURIComponent(latest.id));
         const session = saved.session || {};
         renderTeamSession(session);
+        if (teamSessionIsActive(session.status)) {
+          startTeamMonitorPolling(session.message || latest.message || "", session.id, true);
+          setBusy(true);
+          const status = $("agentTeamStatus");
+          if (status) status.textContent = teamProgressText(session);
+        }
         if (session.status === "partial" || session.finalization_mode === "fallback_reports") {
           $("agentTeamStatus").textContent = "Sessão parcial recuperada do histórico compartilhado.";
           setNotice("Os relatórios concluídos e a revisão foram recuperados do histórico local.", "warn");
@@ -338,10 +614,11 @@
       const data = await request("/v1/agents/team/sessions/" + encodeURIComponent(sessionId));
       const session = data.session || {};
       renderTeamSession(session);
+      setHistoryOpen(false);
       setNotice(
         session.status === "partial"
-          ? "Conversa anterior carregada com resultados parciais."
-          : "Conversa compartilhada carregada do histórico local.",
+          ? "Execução anterior carregada com resultados parciais."
+          : "Execução anterior carregada do histórico local.",
         session.status === "partial" ? "warn" : "ok"
       );
     } catch (error) {
@@ -357,16 +634,31 @@
     const status = $("agentTeamStatus");
     const output = $("agentTeamOutput");
     const result = $("agentTeamResult");
+    const welcome = $("agentTeamWelcome");
+    const userMessage = $("agentTeamUserMessage");
+    const userPrompt = $("agentTeamUserPrompt");
+    const resultTitle = $("agentTeamResultTitle");
+    if (userPrompt) userPrompt.textContent = message;
+    if (userMessage) userMessage.hidden = false;
+    if (welcome) welcome.hidden = true;
+    setHistoryOpen(false);
     setBusy(true);
-    if (status) status.textContent = "Coordenador planejando · avaliando especialistas e recursos locais…";
-    if (output) output.textContent = "A equipe está preparando o plano de trabalho.";
+    if (status) status.textContent = "Aguardando o Coordenador iniciar a execução…";
+    startTeamMonitorPolling(message, "", false);
+    if (resultTitle) resultTitle.textContent = "Equipe em execução";
+    if (output) output.textContent = "O Coordenador está organizando a tarefa e distribuindo o trabalho. Os resultados serão reunidos aqui quando a execução terminar.";
     if (result) result.hidden = false;
     $("agentTeamTimeline").replaceChildren();
+    const timelineCount = $("agentTeamTimelineCount");
+    if (timelineCount) timelineCount.textContent = "Execução em andamento";
+    const monitor = $("agentTeamMonitor");
+    if (monitor) monitor.scrollTop = monitor.scrollHeight;
     try {
       const data = await request("/v1/agents/team/run", {
         method: "POST",
         body: JSON.stringify({ message })
       });
+      stopTeamMonitorPolling();
       const session = data.session || {};
       renderTeamSession(session);
       const usedFallback = session.finalization_mode === "fallback_reports";
@@ -376,6 +668,7 @@
           ? "Concluída com falhas parciais · consulte a revisão e os especialistas."
           : "Equipe concluída · relatórios, revisão e síntese persistidos.");
       $("agentTeamTask").value = "";
+      $("agentTeamTask").style.height = "auto";
       await loadTeamHistory();
       const containsArtifact = session.finalization_mode === "coordinator_model_with_artifact";
       setNotice(
@@ -385,10 +678,11 @@
             ? "Conversa concluída. A síntese e o artefato completo do Engenheiro foram preservados."
             : (session.status === "partial"
               ? "A equipe concluiu parcialmente. Consulte a revisão e as falhas registradas."
-              : "Conversa compartilhada concluída e salva no histórico local.")),
+              : "Execução concluída e salva no histórico local.")),
         usedFallback || session.status === "partial" ? "warn" : "ok"
       );
     } catch (error) {
+      stopTeamMonitorPolling();
       if (status) status.textContent = "A execução encontrou uma falha. Verificando resultados parciais salvos…";
       if (output) output.textContent = error.message || "Falha na execução da equipe.";
       await loadTeamHistory({ openLatest: true });
@@ -396,26 +690,41 @@
         setNotice(error.message || errorMessage("agent_team_execution_failed"), "error");
       }
     } finally {
+      stopTeamMonitorPolling();
       setBusy(false);
     }
   }
 
   async function initialize() {
-    const heading = $("pageHeading");
-    if (heading) heading.textContent = "Conversa compartilhada";
-    const description = $("pageDescription");
-    if (description) description.textContent = "Envie uma solicitação; a equipe organiza o trabalho, compartilha relatórios, faz revisão cruzada e consolida a resposta.";
-    const eyebrow = $("pageEyebrow");
-    if (eyebrow) eyebrow.textContent = "COLABORAÇÃO / AGENTES LOCAIS";
-    document.title = "IAlocal — Conversa compartilhada";
+    document.title = "IAlocal — Agentes";
 
     const form = $("agentTeamRunForm");
     if (!form) return;
     form.addEventListener("submit", runTeam);
+    const prompt = $("agentTeamTask");
+    if (prompt) {
+      const resizePrompt = () => {
+        prompt.style.height = "auto";
+        prompt.style.height = Math.min(prompt.scrollHeight, 160) + "px";
+      };
+      prompt.addEventListener("input", resizePrompt);
+      prompt.addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          if (typeof form.requestSubmit === "function") form.requestSubmit();
+        }
+      });
+      resizePrompt();
+    }
     $("agentTeamHistory").addEventListener("click", event => {
       const item = event.target.closest("button[data-team-session-id]");
       if (item) void openTeamSession(item.dataset.teamSessionId);
     });
+    $("agentTeamHistoryToggle").addEventListener("click", () => {
+      const panel = $("agentTeamHistoryPanel");
+      setHistoryOpen(Boolean(panel && panel.hidden));
+    });
+    $("agentTeamHistoryClose").addEventListener("click", () => setHistoryOpen(false));
     setBusy(false);
     setNotice("Verificando conexão e versão do IAlocal Agent…");
     try {
@@ -447,14 +756,14 @@
         $("agentTeamStatus").textContent = "A equipe está pronta para receber sua solicitação.";
         const removed = Number(bootstrap.removed_legacy_count) || 0;
         const cleanup = removed ? " " + removed + " perfil(is) legado(s) removido(s)." : "";
-        setNotice("Conversa compartilhada pronta · cinco papéis internos sincronizados." + cleanup, "ok");
+        setNotice("Equipe pronta · cinco papéis internos sincronizados." + cleanup, "ok");
         await loadTeamHistory({ openLatest: true });
       }
-      setBusy(false);
+      if (!state.monitorRecovered) setBusy(false);
     } catch (error) {
       state.ready = false;
       $("agentTeamAvailability").textContent = "A equipe ainda não está disponível.";
-      $("agentTeamStatus").textContent = "Não foi possível preparar a conversa compartilhada.";
+      $("agentTeamStatus").textContent = "Não foi possível preparar a equipe de agentes.";
       setNotice(error.message || errorMessage(error.code, "Não foi possível preparar os agentes locais."), "error");
       setBusy(false);
     }

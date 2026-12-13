@@ -362,7 +362,10 @@ def main() -> int:
 
             response = page.goto(f"{origin}/pages/agents.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Agents page failed to load"
-            assert page.locator("h1#pageHeading").inner_text() == "Conversa compartilhada"
+            assert page.locator("#pageHeading").count() == 0, "Agents mode should not render the redundant shared-conversation title"
+            assert page.locator("#agentTeamMonitor").count() == 1, "Agents page should expose its dedicated results monitor"
+            assert page.locator("#agentTeamRunForm.chat-composer").count() == 1, "Agents prompt should use the native chat composer"
+            assert page.locator("#agentTeamHistoryPanel").is_hidden(), "Team history should stay collapsed until requested"
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
             for legacy_selector in (
@@ -384,19 +387,24 @@ def main() -> int:
                 timeout=10000,
             )
             assert "A equipe concluiu a tarefa colaborativa." in page.locator("#agentTeamOutput").inner_text()
-            assert page.locator("#agentTeamResultTitle").inner_text() == "Resposta preservada dos especialistas"
+            assert page.locator("#agentTeamResultTitle").inner_text() == "Resultados preservados dos especialistas"
+            assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
             assert "Síntese do Coordenador indisponível" in page.locator("#agentTeamStatus").inner_text()
             assert "Os relatórios dos especialistas foram preservados" in page.locator("#agentsNoticeText").inner_text()
             assert page.locator("#agentTeamTimeline .agents-team-event").count() == 4
-            assert page.locator("#agentTeamTimeline .agents-team-event").last.locator(".agents-team-event-head span").inner_text() == "Consolidação de contingência"
+            stage_labels = page.locator("#agentTeamTimeline .agents-team-event-head span").all_text_contents()
+            assert "Consolidação de contingência" in stage_labels, f"Fallback event label missing: {stage_labels}"
             assert page.locator("#agentTeamHistory .agents-team-history-item").count() == 1
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/run" for call in calls)
             assert not any(
                 call["path"] == "/v1/agents" or call["path"].startswith("/v1/agents/") and "/team/" not in call["path"]
                 for call in calls
             ), "The browser must never call individual-profile APIs."
+            page.locator("#agentTeamHistoryToggle").click()
+            page.locator("#agentTeamHistoryPanel").wait_for(state="visible", timeout=3000)
+            page.locator("#agentTeamHistory .agents-team-history-item").wait_for(state="visible", timeout=3000)
             page.locator("#agentTeamHistory .agents-team-history-item").click()
-            page.get_by_text("Conversa anterior carregada com resultados parciais.", exact=False).wait_for(state="visible", timeout=10000)
+            page.get_by_text("Execução anterior carregada com resultados parciais.", exact=False).wait_for(state="visible", timeout=10000)
             assert any(call["method"] == "GET" and call["path"] == "/v1/agents/team/sessions/" + team_session_id for call in calls)
 
             bootstrap_failure["code"] = "agent_storage_permissions_unsupported"
