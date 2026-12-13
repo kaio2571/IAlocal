@@ -524,7 +524,8 @@
       planning: "Planejamento",
       specialist_report: "Relatório do especialista",
       peer_review: "Revisão cruzada",
-      final: "Síntese do Coordenador"
+      final: "Síntese do Coordenador",
+      final_fallback: "Consolidação de contingência"
     };
     return labels[stage] || "Mensagem da equipe";
   }
@@ -539,7 +540,11 @@
     if (!result || !output || !meta || !timeline) return;
     result.hidden = false;
     output.textContent = session.final_output || "A equipe não produziu uma síntese final.";
-    if (heading) heading.textContent = session.status === "partial" ? "Resultado parcial" : "Resposta da equipe";
+    if (heading) {
+      heading.textContent = session.finalization_mode === "fallback_reports"
+        ? "Resposta preservada dos especialistas"
+        : (session.status === "partial" ? "Resultado parcial" : "Resposta da equipe");
+    }
     const participants = Array.isArray(session.participants) ? session.participants : [];
     const completed = participants.filter(item => item.status === "completed").length;
     const parallel = session.parallelism || {};
@@ -547,6 +552,7 @@
       participants.length + " especialistas",
       completed + " relatórios concluídos",
       "concorrência: " + (parallel.effective || 1),
+      session.finalization_mode === "fallback_reports" ? "consolidação de contingência" : "síntese do Coordenador",
       formatTime(session.finished_at || session.created_at)
     ].join(" · ");
     timeline.replaceChildren();
@@ -611,11 +617,24 @@
     }
   }
 
-  async function loadTeamHistory() {
+  async function loadTeamHistory({ openLatest = false } = {}) {
     try {
       const data = await request("/v1/agents/team/sessions");
       state.teamSessions = Array.isArray(data.sessions) ? data.sessions : [];
       renderTeamHistory(state.teamSessions);
+      if (openLatest && state.teamSessions.length) {
+        const latest = state.teamSessions[0];
+        const saved = await request("/v1/agents/team/sessions/" + encodeURIComponent(latest.id));
+        const session = saved.session || {};
+        renderTeamSession(session);
+        if (session.status === "partial" || session.finalization_mode === "fallback_reports") {
+          $("agentTeamStatus").textContent = "Sessão parcial recuperada · relatórios e revisões carregados do histórico.";
+          setNotice(
+            "A equipe terminou parcialmente. Os relatórios preservados foram recuperados do histórico local.",
+            "warn"
+          );
+        }
+      }
     } catch {
       state.teamSessions = [];
       renderTeamHistory([]);
@@ -661,21 +680,26 @@
       });
       const session = data.session || {};
       renderTeamSession(session);
-      if (status) status.textContent = session.status === "partial"
-        ? "Concluída com falhas parciais · consulte a revisão e os especialistas."
-        : "Equipe concluída · relatórios, revisão e síntese persistidos.";
+      const usedFallback = session.finalization_mode === "fallback_reports";
+      if (status) status.textContent = usedFallback
+        ? "Síntese do Coordenador indisponível · resposta e relatórios dos especialistas preservados."
+        : (session.status === "partial"
+          ? "Concluída com falhas parciais · consulte a revisão e os especialistas."
+          : "Equipe concluída · relatórios, revisão e síntese persistidos.");
       $("agentTeamTask").value = "";
       await loadTeamHistory();
       setNotice(
-        session.status === "partial"
-          ? "A equipe concluiu parcialmente. O Coordenador consolidou os resultados disponíveis e registrou as falhas."
-          : "Conversa colaborativa concluída e salva no histórico local.",
-        session.status === "partial" ? "warn" : "ok"
+        usedFallback
+          ? "O Coordenador não concluiu a síntese. O IAlocal preservou e reuniu os relatórios para você."
+          : (session.status === "partial"
+            ? "A equipe concluiu parcialmente. Consulte a revisão e as falhas registradas."
+            : "Conversa colaborativa concluída e salva no histórico local."),
+        usedFallback || session.status === "partial" ? "warn" : "ok"
       );
     } catch (error) {
-      if (status) status.textContent = "Não foi possível concluir a conversa colaborativa.";
+      if (status) status.textContent = "A execução encontrou uma falha. Verificando se há relatórios parciais salvos…";
       if (output) output.textContent = error.message || "Falha na execução da equipe.";
-      await loadTeamHistory();
+      await loadTeamHistory({ openLatest: true });
       setNotice(error.message || "Falha na execução colaborativa.", "error");
     } finally {
       setBusy(false);
