@@ -216,6 +216,8 @@ class AgentWorkspaceTests(unittest.TestCase):
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
                     answer = "Auditoria: não há evidência de execução física; validar no Zyphon."
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    self.assertIn("CONTEXTO CONTROLADO DA SESSÃO", system)
+                    self.assertIn("Sua função nesta chamada é exclusivamente consolidar", system)
                     answer = "Síntese consolidada: implementar em etapas e validar no hardware."
                 else:
                     answer = f"Relatório de {identity}: análise especializada concluída."
@@ -317,6 +319,41 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(result["success"])
             self.assertEqual(result["session"]["plan_source"], "fallback_specialty_policy")
             self.assertEqual(len(result["session"]["participants"]), 4)
+
+    def test_team_falls_back_when_coordinator_planner_generation_raises(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    raise TimeoutError("planner_timeout")
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "Agente",
+                )
+                if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    output = "Revisão concluída."
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    output = "Síntese por plano alternativo concluída."
+                else:
+                    output = f"Relatório de {identity}."
+                return {"content": json.dumps({"action": "final", "content": output}), "metrics": {}}
+
+            result = workspace.run_team(
+                "Investigue como organizar especialistas.",
+                available_models=[{"name": "qwen3:4b", "ready": True}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            session = result["session"]
+            self.assertTrue(result["success"])
+            self.assertEqual(session["plan_source"], "fallback_planner_error")
+            self.assertEqual(session["planner_metrics"]["planner_error"], "TimeoutError")
+            self.assertEqual(len(session["participants"]), 4)
+            self.assertEqual(session["status"], "completed")
 
     def test_team_run_rejects_when_a_team_is_already_running(self):
         lock = agents_runtime._TEAM_EXECUTION_LOCK
