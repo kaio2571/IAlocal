@@ -693,18 +693,123 @@ class AgentWorkspace:
         }
 
     @staticmethod
-    def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, str]]:
-        return [
-            {
+    def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
+        """Role-aware safety net; the Coordinator model remains the primary planner."""
+        by_role = {item.get("preset_id"): item for item in specialists}
+        software_request = AgentWorkspace._is_software_artifact_request(user_message)
+        hardware_request = bool(re.search(
+            r"\b(cpu|gpu|vram|ram|memoria|memória|hardware|zyphon|placa de video|placa de vídeo)\b",
+            user_message,
+            re.IGNORECASE,
+        ))
+        tasks: list[dict[str, Any]] = []
+        researcher = by_role.get("pesquisador-tecnico")
+        engineer = by_role.get("engenheiro-software")
+        hardware = by_role.get("analista-hardware")
+        if researcher is not None:
+            tasks.append({
+                "agent_id": researcher["id"],
+                "task": (
+                    "Investigue o pedido. Extraia requisitos explícitos e implícitos, regras do domínio, restrições, "
+                    "casos de borda e critérios de aceitação. Separe dados fornecidos de hipóteses; entregue uma "
+                    "especificação técnica que outro especialista consiga executar."
+                ),
+                "depends_on": [],
+                "deliverable": "Especificação técnica, requisitos e critérios de aceitação.",
+                "acceptance_criteria": ["Requisitos rastreáveis ao pedido", "Hipóteses e lacunas identificadas"],
+            })
+        if engineer is not None and software_request:
+            tasks.append({
+                "agent_id": engineer["id"],
+                "task": (
+                    "Implemente o artefato solicitado usando os requisitos e relatórios das dependências. "
+                    "Entregue o trabalho completo, explique as decisões e declare o que não foi executado ou testado."
+                ),
+                "depends_on": [researcher["id"]] if researcher is not None else [],
+                "deliverable": "Código ou artefato utilizável, instruções e limitações.",
+                "acceptance_criteria": ["Entregável corresponde ao pedido", "Estrutura e conteúdo completos"],
+            })
+        if hardware_request and hardware is not None:
+            tasks.append({
+                "agent_id": hardware["id"],
+                "task": (
+                    "Avalie requisitos de recursos e viabilidade no hardware informado. Quantifique memória, CPU/GPU, "
+                    "armazenamento, concorrência e margens; não presuma medições não fornecidas."
+                ),
+                "depends_on": [],
+                "deliverable": "Avaliação de viabilidade e orçamento de recursos.",
+                "acceptance_criteria": ["Capacidade nominal e livre separadas", "Premissas explicitadas"],
+            })
+        if not tasks:
+            tasks = [{
                 "agent_id": item["id"],
                 "task": (
-                    "Analise o pedido original sob sua especialidade. Entregue: (1) diagnóstico ou análise, "
-                    "(2) evidências disponíveis e lacunas, (3) riscos/limitações, (4) recomendações concretas. "
-                    "Não presuma resultados que não foram observados."
+                    "Analise o pedido sob sua especialidade. Entregue diagnóstico, evidências, incertezas, riscos e "
+                    "recomendação específica; não repita o enunciado."
                 ),
-            }
-            for item in specialists[:MAX_TEAM_SPECIALISTS]
-        ]
+                "depends_on": [],
+                "deliverable": "Relatório especializado com evidências e limitações.",
+                "acceptance_criteria": ["Conclusões justificadas", "Lacunas declaradas"],
+            } for item in specialists[:MAX_TEAM_SPECIALISTS]]
+        if len(tasks) < 2:
+            for item in specialists:
+                if any(task["agent_id"] == item["id"] for task in tasks):
+                    continue
+                tasks.append({
+                    "agent_id": item["id"],
+                    "task": (
+                        "Faça uma revisão complementar dos requisitos, riscos, dependências e critérios de aceitação, "
+                        "apontando apenas informação nova que ajude o responsável pela execução."
+                    ),
+                    "depends_on": [],
+                    "deliverable": "Revisão complementar independente.",
+                    "acceptance_criteria": ["Contribuição não redundante", "Riscos verificáveis"],
+                })
+                if len(tasks) >= 2:
+                    break
+        return tasks[:MAX_TEAM_SPECIALISTS]
+
+    @staticmethod
+    def _parse_team_audit_output(output: str) -> dict[str, Any] | None:
+        """Only a validated review object counts as an Auditor approval."""
+        try:
+            value = json.loads(output)
+        except (TypeError, json.JSONDecodeError):
+            return None
+        if not isinstance(value, dict) or value.get("verdict") not in {"approve", "revise", "blocked"}:
+            return None
+        summary = value.get("summary")
+        findings = value.get("findings", [])
+        must_fix = value.get("must_fix", [])
+        if not isinstance(summary, str) or not summary.strip():
+            return None
+        if not isinstance(findings, list) or not isinstance(must_fix, list):
+            return None
+        normalized_findings = []
+        for finding in findings[:20]:
+            if not isinstance(finding, dict):
+                return None
+            if finding.get("severity") not in {"critical", "high", "medium", "low", "info"}:
+                return None
+            if not isinstance(finding.get("title"), str) or not isinstance(finding.get("evidence"), str):
+                return None
+            normalized_findings.append({
+                "severity": finding["severity"],
+                "title": finding["title"][:240],
+                "evidence": finding["evidence"][:1200],
+                "recommendation": str(finding.get("recommendation") or "")[:800],
+            })
+        if any(not isinstance(item, str) or not item.strip() for item in must_fix[:12]):
+            return None
+        normalized_must_fix = [item.strip()[:800] for item in must_fix[:12]]
+        if value["verdict"] == "approve" and normalized_must_fix:
+            return None
+        return {
+            "verdict": value["verdict"],
+            "summary": summary.strip()[:1200],
+            "findings": normalized_findings,
+            "must_fix": normalized_must_fix,
+        }
 
     @staticmethod
     def _is_planning_request(message: str) -> bool:
@@ -959,8 +1064,18 @@ class AgentWorkspace:
                     "items": {
                         "type": "object",
                         "properties": {
-                            "agent_id": {"type": "string"},
-                            "task": {"type": "string"},
+                            "agent_id": {"type": "string", "enum": [item["id"] for item in specialists[:MAX_TEAM_SPECIALISTS]]},
+                            "task": {"type": "string", "minLength": 12},
+                            "depends_on": {
+                                "type": "array",
+                                "items": {"type": "string", "enum": [item["id"] for item in specialists[:MAX_TEAM_SPECIALISTS]]},
+                            },
+                            "deliverable": {"type": "string"},
+                            "acceptance_criteria": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "maxItems": 6,
+                            },
                         },
                         "required": ["agent_id", "task"],
                         "additionalProperties": False,
@@ -975,7 +1090,10 @@ class AgentWorkspace:
                 "role": "system",
                 "content": (
                     "Você é o Coordenador de uma equipe de agentes locais do IAlocal. "
-                    "Distribua um único pedido em subtarefas independentes e complementares. "
+                    "Decomponha o pedido em um fluxo de trabalho explícito. Cada tarefa deve ter responsável, "
+                    "entregável, critérios de aceitação e depends_on quando depender de outra tarefa. "
+                    "Use dependências para criar uma ordem real: pesquisa e requisitos antes de implementação quando "
+                    "o Engenheiro depender deles; mantenha paralelas apenas tarefas realmente independentes. "
                     "Escolha somente IDs da lista de especialistas fornecida; não invente agentes. "
                     "Prefira incluir todos os especialistas quando forem relevantes, sem criar tarefas redundantes. "
                     "Inclua obrigatoriamente o Engenheiro de Software quando o pedido solicitar explicitamente gerar, "
@@ -983,9 +1101,9 @@ class AgentWorkspace:
                     "de planejamento, pesquisa, arquitetura ou requisitos NÃO significam pedido de implementação. "
                     "Nesses casos, atribua trabalho de análise e planejamento, sem forçar a geração de arquivos. "
                     "Não atribua trabalho de hardware se o pedido não envolver hardware. "
-                    "Cada tarefa deve ser específica, verificável e executável apenas com o modelo e as ferramentas locais "
-                    "do agente. Os especialistas receberão também o pedido original integral. "
-                    "Retorne exclusivamente JSON conforme o schema, sem Markdown."
+                    "Cada tarefa deve ser específica, não redundante e verificável. Cada especialista receberá o pedido "
+                    "original e os relatórios concluídos de suas dependências. Não finja colaboração: declare depends_on "
+                    "no JSON para que o runtime aguarde os relatórios. Retorne JSON conforme o schema, sem Markdown."
                 ),
             },
             {
@@ -993,7 +1111,8 @@ class AgentWorkspace:
                 "content": (
                     "PEDIDO ORIGINAL DO USUÁRIO:\n" + user_message + "\n\n"
                     "ESPECIALISTAS DISPONÍVEIS:\n" + json.dumps(candidates, ensure_ascii=False) + "\n\n"
-                    "Crie o plano de trabalho e atribua pelo menos dois especialistas distintos."
+                    "Crie o DAG de trabalho e atribua pelo menos dois especialistas distintos. Cada dependência deve "
+                    "apontar para um agent_id incluído no plano; não crie ciclos."
                 ),
             },
         ]
@@ -1021,10 +1140,13 @@ class AgentWorkspace:
             plan = None
 
         candidate_ids = {item["id"] for item in specialists[:MAX_TEAM_SPECIALISTS]}
-        assignments: list[dict[str, str]] = []
-        if isinstance(plan, dict) and isinstance(plan.get("tasks"), list):
+
+        def parse_assignments(candidate_plan: Any) -> list[dict[str, Any]]:
+            parsed: list[dict[str, Any]] = []
+            if not isinstance(candidate_plan, dict) or not isinstance(candidate_plan.get("tasks"), list):
+                return parsed
             seen: set[str] = set()
-            for task in plan["tasks"]:
+            for task in candidate_plan["tasks"]:
                 if not isinstance(task, dict):
                     continue
                 agent_id = task.get("agent_id")
@@ -1035,13 +1157,53 @@ class AgentWorkspace:
                 ):
                     continue
                 try:
-                    cleaned = _valid_text(task_text, minimum=1, maximum=2400, field="agent_team_task")
+                    cleaned = _valid_text(task_text, minimum=12, maximum=2400, field="agent_team_task")
                 except ValueError:
                     continue
-                assignments.append({"agent_id": agent_id, "task": cleaned})
+                raw_dependencies = task.get("depends_on", [])
+                if not isinstance(raw_dependencies, list):
+                    continue
+                dependencies = list(dict.fromkeys(
+                    item for item in raw_dependencies
+                    if isinstance(item, str) and item in candidate_ids and item != agent_id
+                ))
+                deliverable = task.get("deliverable", "")
+                if not isinstance(deliverable, str):
+                    deliverable = ""
+                criteria = task.get("acceptance_criteria", [])
+                if not isinstance(criteria, list):
+                    criteria = []
+                criteria = [item.strip()[:300] for item in criteria if isinstance(item, str) and item.strip()][:6]
+                parsed.append({
+                    "agent_id": agent_id,
+                    "task": cleaned,
+                    "depends_on": dependencies,
+                    "deliverable": deliverable.strip()[:600],
+                    "acceptance_criteria": criteria,
+                })
                 seen.add(agent_id)
-                if len(assignments) >= MAX_TEAM_SPECIALISTS:
+                if len(parsed) >= MAX_TEAM_SPECIALISTS:
                     break
+            return parsed
+
+        def has_dependency_cycle(items: list[dict[str, Any]]) -> bool:
+            graph = {item["agent_id"]: set(item.get("depends_on", [])) for item in items}
+            resolved: set[str] = set()
+            while len(resolved) < len(graph):
+                ready_ids = {
+                    agent_id for agent_id, dependencies in graph.items()
+                    if agent_id not in resolved and dependencies.issubset(resolved)
+                }
+                if not ready_ids:
+                    return True
+                resolved.update(ready_ids)
+            return False
+
+        assignments = parse_assignments(plan)
+        if len(assignments) >= 2 and has_dependency_cycle(assignments):
+            assignments = []
+            planner_error = planner_error or "planner_dependency_cycle"
+            metrics = {**metrics, "planner_validation_error": "planner_dependency_cycle"}
 
         if len(assignments) < 2:
             assignments = self._team_fallback_tasks(specialists, user_message)
@@ -1059,19 +1221,69 @@ class AgentWorkspace:
                 (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
                 None,
             )
+            researcher = next(
+                (item for item in specialists if item.get("preset_id") == "pesquisador-tecnico"),
+                None,
+            )
             if engineer is not None and not any(item["agent_id"] == engineer["id"] for item in assignments):
                 engineer_task = (
-                    "Produza diretamente o artefato de software solicitado pelo usuário. "
-                    "Entregue código completo, funcional e autocontido quando possível, com dependências "
-                    "mínimas e instruções curtas para executar/testar. Não responda apenas com um plano."
+                    "Implemente diretamente o artefato solicitado. Consuma os relatórios das dependências, "
+                    "transforme requisitos em critérios verificáveis, entregue código completo e inclua instruções "
+                    "de execução e casos de teste. Não responda apenas com um plano."
                 )
-                forced = {"agent_id": engineer["id"], "task": engineer_task}
+                forced = {
+                    "agent_id": engineer["id"],
+                    "task": engineer_task,
+                    "depends_on": [researcher["id"]] if researcher is not None else [],
+                    "deliverable": "Implementação executável, instruções e evidências disponíveis.",
+                    "acceptance_criteria": ["Requisitos atendidos", "Casos de borda tratados", "Limitações declaradas"],
+                }
                 if len(assignments) >= MAX_TEAM_SPECIALISTS:
                     assignments[-1] = forced
                 else:
                     assignments.append(forced)
                 if plan_source == "coordinator_model":
                     plan_source = "coordinator_model_with_required_software_specialist"
+            if researcher is not None:
+                researcher_id = researcher["id"]
+                if not any(item["agent_id"] == researcher_id for item in assignments):
+                    research_task = {
+                        "agent_id": researcher_id,
+                        "task": (
+                            "Extraia requisitos, regras do domínio, restrições e critérios de aceitação para a "
+                            "implementação solicitada. Entregue uma especificação que o Engenheiro possa executar."
+                        ),
+                        "depends_on": [],
+                        "deliverable": "Requisitos e especificação técnica.",
+                        "acceptance_criteria": ["Requisitos rastreáveis", "Regras e casos de borda identificados"],
+                    }
+                    if len(assignments) >= MAX_TEAM_SPECIALISTS:
+                        replace_index = next(
+                            (index for index, item in enumerate(assignments) if item["agent_id"] != (engineer or {}).get("id")),
+                            None,
+                        )
+                        if replace_index is not None:
+                            assignments[replace_index] = research_task
+                    else:
+                        assignments.append(research_task)
+                engineer_assignment = next(
+                    (item for item in assignments if item["agent_id"] == (engineer or {}).get("id")),
+                    None,
+                )
+                if engineer_assignment is not None and any(item["agent_id"] == researcher_id for item in assignments):
+                    engineer_assignment["depends_on"] = list(dict.fromkeys(
+                        engineer_assignment.get("depends_on", []) + [researcher_id]
+                    ))
+
+        assigned_ids = {item["agent_id"] for item in assignments}
+        for assignment in assignments:
+            assignment["depends_on"] = [
+                dependency for dependency in assignment.get("depends_on", []) if dependency in assigned_ids
+            ]
+        if len(assignments) >= 2 and has_dependency_cycle(assignments):
+            assignments = self._team_fallback_tasks(specialists, user_message)
+            plan_source = "fallback_invalid_dependency_graph"
+            plan_objective = user_message[:500]
         return {"objective": plan_objective, "assignments": assignments}, plan_source, metrics
 
     def _team_session_path(self, session_id: str) -> Path:
