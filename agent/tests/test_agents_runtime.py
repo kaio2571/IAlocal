@@ -319,9 +319,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(len(result["session"]["participants"]), 4)
 
     def test_team_run_rejects_when_a_team_is_already_running(self):
-        import threading
-        with patch.object(agents_runtime, "_TEAM_EXECUTION_LOCK") as lock:
-            lock.acquire.return_value = False
+        lock = agents_runtime._TEAM_EXECUTION_LOCK
+        lock.acquire()
+        try:
             with tempfile.TemporaryDirectory() as temporary:
                 workspace = agents_runtime.AgentWorkspace(temporary)
                 with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
@@ -331,7 +331,8 @@ class AgentWorkspaceTests(unittest.TestCase):
                         generate=lambda *args, **kwargs: {},
                     )
             self.assertEqual(caught.exception.code, "agent_team_already_running")
-            lock.acquire.assert_called_once_with(blocking=False)
+        finally:
+            lock.release()
 
     def test_multibyte_instructions_fit_the_validated_profile_limit(self):
         with tempfile.TemporaryDirectory() as temporary:
