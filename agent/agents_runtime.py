@@ -586,7 +586,13 @@ class AgentWorkspace:
                 # criado a partir desta migração não será apagado em boot posterior.
                 for profile in keep_by_preset.values():
                     agent_id = profile["id"]
+                    instance_dir = self._instance_dir(agent_id)
                     with _agent_lock(agent_id):
+                        if instance_dir.is_symlink():
+                            raise RuntimeError("agent_storage_symlink_rejected")
+                        if instance_dir.exists():
+                            shutil.rmtree(instance_dir)
+                        self._ensure_instance_directory(agent_id, create=True)
                         self._write_memory(agent_id, {"facts": [], "messages": []})
 
                 self._write_json(marker_path, {
