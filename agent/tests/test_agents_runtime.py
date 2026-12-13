@@ -283,6 +283,152 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, "agent_model_invalid_action_json")
             self.assertEqual(len(calls), 1 + agents_runtime.MAX_PROTOCOL_REPAIRS)
 
+    def test_task_intent_does_not_force_implementation_for_planning_requests(self):
+        planning_requests = [
+            "Crie um plano de trabalho para desenvolver um jogo em HTML.",
+            "Elabore um plano de desenvolvimento de um aplicativo.",
+            "Monte um roadmap para criar um site em JavaScript.",
+            "Prepare a arquitetura de um jogo em HTML.",
+            "Planeje o desenvolvimento de um sistema em Python.",
+        ]
+        implementation_requests = [
+            "Crie um jogo em HTML.",
+            "Crie um HTML5 completo para um painel de progresso.",
+            "Me faça um HTML de uma página de vendas.",
+            "Implemente um site em JavaScript.",
+            "Desenvolva um aplicativo em Python.",
+        ]
+        for request in planning_requests:
+            with self.subTest(request=request):
+                self.assertFalse(agents_runtime.AgentWorkspace._is_software_artifact_request(request))
+        for request in implementation_requests:
+            with self.subTest(request=request):
+                self.assertTrue(agents_runtime.AgentWorkspace._is_software_artifact_request(request))
+
+    def test_agent_output_quality_gate_detects_repeated_phrase_and_accepts_varied_report(self):
+        repeated = "Revisão do Auditor: " * 12
+        varied = (
+            "O relatório do Pesquisador identifica três requisitos distintos. "
+            "A evidência disponível sustenta o primeiro requisito, mas não comprova a execução. "
+            "A principal lacuna é a ausência de um teste no ambiente-alvo."
+        )
+        self.assertTrue(agents_runtime.AgentWorkspace._is_repetitive_output(repeated))
+        self.assertFalse(agents_runtime.AgentWorkspace._is_repetitive_output(varied))
+
+    def test_run_agent_retries_repetitive_final_output_once(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            researcher = next(
+                item for item in workspace.list_agents()["agents"]
+                if item["preset_id"] == "pesquisador-tecnico"
+            )
+            calls = []
+
+            def fake_generate(model, messages, **kwargs):
+                calls.append(messages[-1]["content"])
+                content = (
+                    "Revisão do Auditor: " * 12
+                    if len(calls) == 1
+                    else "O diagnóstico aponta uma lacuna verificável e recomenda um teste controlado."
+                )
+                return {
+                    "content": json.dumps({"action": "final", "content": content}, ensure_ascii=False),
+                    "metrics": {},
+                }
+
+            result = workspace.run_agent(
+                researcher["id"],
+                "Analise a qualidade do relatório.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+            )
+            self.assertEqual(len(calls), 2)
+            self.assertIn("RECUPERAÇÃO DE QUALIDADE", calls[1])
+            self.assertIn("lacuna verificável", result["run"]["output"])
+            self.assertEqual(len(workspace.list_runs(researcher["id"])), 1)
+
+    def test_run_agent_rejects_repetitive_output_after_bounded_retry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            researcher = next(
+                item for item in workspace.list_agents()["agents"]
+                if item["preset_id"] == "pesquisador-tecnico"
+            )
+
+            def fake_generate(model, messages, **kwargs):
+                return {
+                    "content": json.dumps({
+                        "action": "final",
+                        "content": "Revisão do Auditor: " * 12,
+                    }, ensure_ascii=False),
+                    "metrics": {},
+                }
+
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_agent(
+                    researcher["id"],
+                    "Analise a qualidade do relatório.",
+                    available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                    generate=fake_generate,
+                )
+            self.assertEqual(caught.exception.code, "agent_generation_loop_detected")
+            self.assertEqual(len(workspace.list_runs(researcher["id"])), 0)
+
+    def test_team_preserves_specialist_exception_type_and_reason(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            by_preset = {item["preset_id"]: item for item in workspace.list_agents()["agents"]}
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Diagnosticar a execução local.",
+                            "tasks": [
+                                {"agent_id": by_preset["pesquisador-tecnico"]["id"], "task": "Investigue o contexto."},
+                                {"agent_id": by_preset["analista-hardware"]["id"], "task": "Avalie a capacidade local."},
+                            ],
+                        }),
+                        "metrics": {},
+                    }
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "Agente",
+                )
+                if identity == "Pesquisador Técnico":
+                    raise ValueError("invalid_context_budget")
+                if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    answer = "A revisão encontrou uma execução inconclusiva e solicita validação adicional."
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    answer = "A equipe identificou uma falha de orçamento de contexto e uma análise parcial."
+                else:
+                    answer = "A capacidade local foi analisada com os dados fornecidos; falta validar no host."
+                return {
+                    "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                    "metrics": {},
+                }
+
+            result = workspace.run_team(
+                "Analise a capacidade de execução local.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            session = result["session"]
+            failed = next(item for item in session["participants"] if item["name"] == "Pesquisador Técnico")
+            self.assertEqual(failed["status"], "failed")
+            self.assertIn("ValueError: invalid_context_budget", failed["error"])
+            self.assertEqual(failed["error_details"]["phase"], "specialist_execution")
+            self.assertEqual(failed["error_details"]["exception_type"], "ValueError")
+            error = next(item for item in session["errors"] if item["agent_id"] == failed["agent_id"])
+            self.assertEqual(error["error_code"], "ValueError")
+            self.assertEqual(error["retry_policy"], "not_retried")
+
     def test_team_run_coordinates_specialists_peer_review_and_final_synthesis(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)

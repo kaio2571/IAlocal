@@ -17,6 +17,7 @@ from typing import Any, Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import artifact_validator
+import generation_guard
 
 SCHEMA_VERSION = 1
 AGENT_ID_RE = re.compile(r"^[a-f0-9]{32}$")
@@ -33,6 +34,7 @@ MAX_CONTEXT_BYTES = 24 * 1024
 MAX_MEMORY_FACTS = 128
 MAX_MEMORY_FACT_CHARS = 800
 MAX_PROTOCOL_REPAIRS = 1
+MAX_GENERATION_REPAIRS = 1
 MAX_TEAM_SPECIALISTS = 4
 MAX_TEAM_PARALLELISM = 4
 MAX_TEAM_SESSION_BYTES = 1_500_000
@@ -705,12 +707,47 @@ class AgentWorkspace:
         ]
 
     @staticmethod
-    def _is_software_artifact_request(message: str) -> bool:
+    def _is_planning_request(message: str) -> bool:
+        """Recognize requests whose deliverable is a plan/design, not an implementation."""
+        normalized = " ".join(message.casefold().split())
         return bool(re.search(
-            r"(html|css|javascript|typescript|python|rust|java|c[+][+]|c#|codigo|código|programar|programacao|programação|software|site|pagina web|página web|jogo|game|aplicativo|aplicacao|aplicação|script|implementar|desenvolver|desenvolva|crie um app|crie um jogo)",
-            message,
-            re.IGNORECASE,
+            r"^(?:por favor,?\s*)?(?:crie|elabore|monte|prepare|desenhe|estruture|faca|faça|planeje|planejar)\s+"
+            r"(?:um|uma|o|a)?\s*(?:plano|planejamento|roadmap|roteiro|arquitetura|especificacao|especificação|"
+            r"analise|análise|documento de requisitos)\b",
+            normalized,
+        ) or re.search(
+            r"\b(?:plano de trabalho|plano de desenvolvimento|planejamento|roadmap|roteiro de desenvolvimento)\b",
+            normalized,
         ))
+
+    @staticmethod
+    def _is_software_artifact_request(message: str) -> bool:
+        """Return true only for an explicit request to produce or implement software."""
+        normalized = " ".join(message.casefold().split())
+        plan_first = AgentWorkspace._is_planning_request(normalized)
+        direct_action = re.search(
+            r"\b(?:crie|criar|faca|faça|fazer|gere|gerar|implemente|implementar|programe|programar|"
+            r"codifique|codificar|construa|construir|desenvolva|desenvolver|produza|produzir|"
+            r"entregue|entregar|escreva|escrever)\b",
+            normalized,
+        )
+        software_object = re.search(
+            r"\b(?:html5?|css|javascript|typescript|python|rust|java|c\+\+|c#|codigo|código|"
+            r"software|site|pagina web|página web|jogo|game|aplicativo|aplicacao|aplicação|script|"
+            r"programa|programação|app)\b",
+            normalized,
+        )
+        if not direct_action or not software_object:
+            return False
+        if plan_first:
+            explicit_build = re.search(
+                r"\b(?:gere|gerar|implemente|implementar|programe|programar|codifique|codificar|"
+                r"construa|construir|produza|produzir|entregue|entregar)\s+"
+                r"(?:(?:o|a|um|uma)\s+)?(?:html|codigo|código|site|jogo|game|aplicativo|aplicação|script|app)\b",
+                normalized,
+            )
+            return bool(explicit_build)
+        return True
 
     @staticmethod
     def _is_html_artifact_request(message: str) -> bool:
@@ -789,10 +826,45 @@ class AgentWorkspace:
     @staticmethod
     def _safe_exception_detail(exc: Exception, *, maximum: int = 240) -> str:
         detail = " ".join(str(exc).split())
-        label = type(exc).__name__
+        detail = re.sub(
+            r"(?i)\b(token|password|passwd|authorization|api[_-]?key|secret)\s*[:=]\s*[^\s,;]+",
+            r"\1=[REDACTED]",
+            detail,
+        )
+        detail = re.sub(r"(?i)(?:/home/|/mnt/|/run/media/)[^\s,;]+", "[path]", detail)
+        label = str(getattr(exc, "code", "") or type(exc).__name__)
         if detail and detail != label:
             label += ": " + detail
         return label[:maximum]
+
+    @staticmethod
+    def _is_repetitive_output(content: str) -> bool:
+        """Detect obvious repeated phrases/lines before a model report is persisted."""
+        if not isinstance(content, str) or len(content) < 64:
+            return False
+        lines = [line.strip().casefold() for line in content.splitlines() if len(line.strip()) >= 24]
+        line_counts: dict[str, int] = {}
+        for line in lines:
+            line_counts[line] = line_counts.get(line, 0) + 1
+            if line_counts[line] >= 4:
+                return True
+        words = re.findall(r"\w+", content.casefold())
+        if len(words) < 12:
+            return False
+        max_period = min(24, len(words) // 4)
+        for period in range(2, max_period + 1):
+            last_start = len(words) - period * 4
+            for start in range(max(0, last_start + 1)):
+                block = words[start:start + period]
+                if (
+                    words[start + period:start + period * 2] == block
+                    and words[start + period * 2:start + period * 3] == block
+                    and words[start + period * 3:start + period * 4] == block
+                ):
+                    repeated = " ".join(words[start:start + period * 4])
+                    if len(repeated) >= 48:
+                        return True
+        return False
 
     @staticmethod
     def _build_team_fallback_output(
@@ -906,9 +978,10 @@ class AgentWorkspace:
                     "Distribua um único pedido em subtarefas independentes e complementares. "
                     "Escolha somente IDs da lista de especialistas fornecida; não invente agentes. "
                     "Prefira incluir todos os especialistas quando forem relevantes, sem criar tarefas redundantes. "
-                    "Se o usuário pedir código, HTML, um site, jogo, aplicativo, script ou implementação de software, "
-                    "inclua obrigatoriamente o Engenheiro de Software e dê a ele a tarefa de produzir o artefato completo, "
-                    "executável e com instruções mínimas de uso; não o substitua por uma análise genérica. "
+                    "Inclua obrigatoriamente o Engenheiro de Software quando o pedido solicitar explicitamente gerar, "
+                    "programar ou implementar um artefato. Menções a HTML, sites, jogos ou aplicativos dentro de pedidos "
+                    "de planejamento, pesquisa, arquitetura ou requisitos NÃO significam pedido de implementação. "
+                    "Nesses casos, atribua trabalho de análise e planejamento, sem forçar a geração de arquivos. "
                     "Não atribua trabalho de hardware se o pedido não envolver hardware. "
                     "Cada tarefa deve ser específica, verificável e executável apenas com o modelo e as ferramentas locais "
                     "do agente. Os especialistas receberão também o pedido original integral. "
@@ -1171,7 +1244,9 @@ class AgentWorkspace:
                 })
             persist_progress()
 
-            def execute_assignment(assignment: dict[str, str]) -> tuple[str, dict[str, Any] | None, str]:
+            def execute_assignment(
+                assignment: dict[str, str],
+            ) -> tuple[str, dict[str, Any] | None, str, dict[str, Any]]:
                 profile = profiles_by_id[assignment["agent_id"]]
 
                 def mark_running() -> None:
@@ -1235,23 +1310,34 @@ class AgentWorkspace:
                     )
                     if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
                         return profile["id"], None, "agent_html_artifact_incomplete"
-                    return profile["id"], result, ""
+                    return profile["id"], result, "", {}
                 except Exception as exc:
-                    return profile["id"], None, str(getattr(exc, "code", type(exc).__name__))[:160]
+                    error_details = {
+                        "phase": "specialist_execution",
+                        "error_code": str(getattr(exc, "code", "") or type(exc).__name__)[:120],
+                        "exception_type": type(exc).__name__,
+                        "retry_policy": "not_retried",
+                    }
+                    return profile["id"], None, self._safe_exception_detail(exc), error_details
 
             execution_results: dict[str, dict[str, Any]] = {}
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ialocal-agent-team") as executor:
                 futures = [executor.submit(execute_assignment, item) for item in plan["assignments"]]
                 for future in as_completed(futures):
-                    agent_id, result, error = future.result()
+                    agent_id, result, error, error_details = future.result()
 
                     def record_specialist_result() -> None:
                         participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
                         if result is None:
                             participant["status"] = "failed"
                             participant["error"] = error
+                            participant["error_details"] = error_details
                             participant["finished_at"] = _now()
-                            session["errors"].append({"agent_id": agent_id, "error": error})
+                            session["errors"].append({
+                                "agent_id": agent_id,
+                                "error": error,
+                                **error_details,
+                            })
                             return
                         run = result["run"]
                         participant.update({
@@ -1885,23 +1971,62 @@ class AgentWorkspace:
             latest_metrics: dict[str, Any] = {}
             final_content = ""
             protocol_repairs = 0
+            generation_repairs = 0
             tool_call_count = 0
             artifact_chunk_count = 0
-            maximum_calls = MAX_TOOL_CALLS + 1 + MAX_PROTOCOL_REPAIRS + (
+            maximum_calls = MAX_TOOL_CALLS + 1 + MAX_PROTOCOL_REPAIRS + MAX_GENERATION_REPAIRS + (
                 MAX_ARTIFACT_CHUNKS if artifact_mode else 0
             )
 
             for _ in range(maximum_calls):
-                result = generate(
-                    model,
-                    messages,
-                    format_schema=schema,
-                    options={
-                        "temperature": profile["temperature"],
-                        "num_ctx": context_tokens_override or profile["context_tokens"],
-                        "num_predict": output_tokens_override or profile["output_tokens"],
-                    },
+                stream_guard = generation_guard.GenerationGuard(
+                    max_seconds=600.0,
+                    idle_seconds=90.0,
+                    max_chars=1_500_000,
+                    repeat_block_chars=192,
+                    repeat_count=4,
                 )
+
+                def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
+                    if not chunk or (metadata and metadata.get("channel") == "thinking"):
+                        return
+                    stream_guard.feed(chunk)
+
+                generation_options = {
+                    "temperature": profile["temperature"],
+                    "num_ctx": context_tokens_override or profile["context_tokens"],
+                    "num_predict": output_tokens_override or profile["output_tokens"],
+                }
+                if generation_repairs:
+                    generation_options["temperature"] = min(float(generation_options["temperature"]), 0.1)
+                    generation_options["num_predict"] = min(int(generation_options["num_predict"]), 1024)
+                try:
+                    result = generate(
+                        model,
+                        messages,
+                        format_schema=schema,
+                        options=generation_options,
+                        on_chunk=observe_generation,
+                        timeout=90.0,
+                    )
+                    stream_guard.finish()
+                except generation_guard.GenerationGuardError as exc:
+                    if (
+                        str(exc) == "generation_loop_detected"
+                        and generation_repairs < MAX_GENERATION_REPAIRS
+                        and not artifact_mode
+                    ):
+                        generation_repairs += 1
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "RECUPERAÇÃO DE GERAÇÃO: a resposta anterior entrou em repetição e foi interrompida. "
+                                "Recomece a resposta de forma independente, sem repetir frases ou blocos. "
+                                "Priorize evidências, decisões e informação nova. Retorne o JSON exigido."
+                            ),
+                        })
+                        continue
+                    raise AgentWorkspaceError(str(exc), 502) from None
                 raw = result.get("content") if isinstance(result, dict) else None
                 if not isinstance(raw, str) or not raw.strip():
                     raise AgentWorkspaceError("agent_model_empty_response", 502)
@@ -1940,6 +2065,20 @@ class AgentWorkspace:
                     generated_content = _valid_text(
                         action.get("content"), minimum=1, maximum=maximum_output, field="agent_output"
                     )
+                    if not artifact_mode and self._is_repetitive_output(generated_content):
+                        if generation_repairs >= MAX_GENERATION_REPAIRS:
+                            raise AgentWorkspaceError("agent_generation_loop_detected", 502)
+                        generation_repairs += 1
+                        messages.append({"role": "assistant", "content": raw[:MAX_AGENT_MESSAGE_CHARS]})
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "RECUPERAÇÃO DE QUALIDADE: sua resposta anterior continha repetição excessiva. "
+                                "Produza uma resposta nova e objetiva, sem repetir blocos, preservando os fatos "
+                                "e declarando as lacunas. Retorne somente o JSON exigido."
+                            ),
+                        })
+                        continue
                     if not artifact_mode:
                         final_content = generated_content
                         break

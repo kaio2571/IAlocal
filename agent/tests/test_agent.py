@@ -2786,13 +2786,24 @@ class DependencyManagerTests(unittest.TestCase):
 class GenerationGuardTests(unittest.TestCase):
     def test_allows_normal_non_repeating_generation(self):
         guard = agent.generation_guard.GenerationGuard()
-        guard.feed("A substantial but varied source file. " * 20)
+        guard.feed(" ".join(
+            f"Section {index} contains distinct verified detail and a separate outcome."
+            for index in range(20)
+        ))
         guard.finish()
 
     def test_stops_repeated_generation_blocks(self):
         guard = agent.generation_guard.GenerationGuard(repeat_block_chars=32, repeat_count=4)
         with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_loop_detected"):
             guard.feed("X" * 128)
+
+    def test_stops_short_repeated_auditor_phrase_without_waiting_for_large_block(self):
+        for index in range(100):
+            phrase = f"Revisão do Auditor {index}: "
+            guard = agent.generation_guard.GenerationGuard()
+            with self.subTest(index=index):
+                with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_loop_detected"):
+                    guard.feed(phrase * 8)
 
     def test_stops_generation_when_output_budget_is_exceeded(self):
         guard = agent.generation_guard.GenerationGuard(max_chars=10)
