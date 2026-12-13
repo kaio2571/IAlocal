@@ -63,6 +63,7 @@ class InstallerSourceResolutionTests(unittest.TestCase):
         self.assertTrue(read_write_line, "Agent service must declare explicit writable paths")
         self.assertIn('"$AI_ROOT/Agents/Registry"', read_write_line)
         self.assertIn('"$AI_ROOT/Agents/Instances"', read_write_line)
+        self.assertIn('"$AI_ROOT/Agents/Teams"', read_write_line)
         self.assertIn("ProtectSystem=strict", service_block)
         self.assertIn("ProtectHome=read-only", service_block)
 
@@ -74,6 +75,7 @@ class InstallerSourceResolutionTests(unittest.TestCase):
         )[1].split('log "Instalando o IAlocal Agent', 1)[0]
         self.assertIn('"$AI_ROOT/Agents/Registry"', workspace_setup)
         self.assertIn('"$AI_ROOT/Agents/Instances"', workspace_setup)
+        self.assertIn('"$AI_ROOT/Agents/Teams"', workspace_setup)
 
     def test_agents_parent_is_private_before_agent_service_unit_is_started(self):
         source = self.installer_source
@@ -107,6 +109,7 @@ class InstallerSourceResolutionTests(unittest.TestCase):
         )
         self.assertIn('"$AI_ROOT/Agents/Registry"', read_write_line)
         self.assertIn('"$AI_ROOT/Agents/Instances"', read_write_line)
+        self.assertIn('"$AI_ROOT/Agents/Teams"', read_write_line)
         self.assertNotIn('"$AI_ROOT/Agents"', read_write_line)
         self.assertIn("ProtectSystem=strict", service_block)
 
