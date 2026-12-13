@@ -147,6 +147,13 @@ class AgentWorkspaceTests(unittest.TestCase):
             duplicate = workspace.create_agent(
                 self._profile("Duplicado do Coordenador", preset_id="coordenador")
             )["agent"]
+            duplicate_profile = dict(duplicate)
+            duplicate_profile["created_at"] = "9999-12-31T23:59:59+00:00"
+            workspace._write_json(
+                workspace._profile_path(duplicate["id"]),
+                duplicate_profile,
+                agents_runtime.MAX_PROFILE_BYTES,
+            )
             profiles = workspace.list_agents()["agents"]
             coordinator = next(item for item in profiles if item["preset_id"] == "coordenador")
             workspace._remember(legacy["id"], "memória privada antiga")
