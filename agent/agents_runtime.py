@@ -22,7 +22,7 @@ SAFE_TOOLS = frozenset({"system_status", "model_inventory", "memory_search", "re
 MAX_PROFILE_BYTES = 64 * 1024
 MAX_MEMORY_BYTES = 512 * 1024
 MAX_RUN_BYTES = 512 * 1024
-MAX_AGENT_MESSAGE_CHARS = 16_000
+MAX_AGENT_MESSAGE_CHARS = 24_000
 MAX_AGENT_INSTRUCTIONS_CHARS = 12_000
 MAX_TOOL_CALLS = 4
 MAX_CONTEXT_MESSAGES = 24
@@ -494,7 +494,7 @@ class AgentWorkspace:
         requested: Any,
         task_count: int,
     ) -> tuple[int, dict[str, Any]]:
-        if requested not in {"auto", None} and (type(requested) is not int or not 1 <= requested <= MAX_TEAM_PARALLELISM):
+        if requested != "auto" and requested is not None and (type(requested) is not int or not 1 <= requested <= MAX_TEAM_PARALLELISM):
             raise AgentWorkspaceError("invalid_agent_team_parallelism", 400)
         hardware = resource_snapshot if isinstance(resource_snapshot, dict) else {}
         cpu = hardware.get("cpu") if isinstance(hardware.get("cpu"), dict) else {}
@@ -534,7 +534,7 @@ class AgentWorkspace:
                 reason = "gpu_utilization_high"
             else:
                 reason = "bounded_by_cpu_ram_and_observed_vram"
-        cap = automatic_limit if requested in {"auto", None} else min(automatic_limit, requested)
+        cap = automatic_limit if requested == "auto" or requested is None else min(automatic_limit, requested)
         workers = max(1, min(task_count, MAX_TEAM_PARALLELISM, int(cap)))
         return workers, {
             "requested": requested if requested is not None else "auto",
