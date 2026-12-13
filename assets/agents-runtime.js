@@ -75,6 +75,9 @@
     if (prompt) prompt.disabled = state.busy || !state.ready;
     const historyToggle = $("agentTeamHistoryToggle");
     if (historyToggle) historyToggle.disabled = state.busy;
+    document.querySelectorAll("#agentTeamHistory .agents-team-history-item").forEach(item => {
+      item.disabled = state.busy;
+    });
     const monitor = $("agentTeamMonitor");
     if (monitor) monitor.setAttribute("aria-busy", state.busy ? "true" : "false");
     if (window.lucide && typeof window.lucide.createIcons === "function") {
