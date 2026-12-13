@@ -393,6 +393,22 @@ class AgentWorkspaceTests(unittest.TestCase):
         }))
         self.assertIsNotNone(parsed)
         self.assertEqual(parsed["verdict"], "approve")
+        self.assertIsNone(agents_runtime.AgentWorkspace._parse_team_audit_output(json.dumps({
+            "verdict": "approve",
+            "summary": "Aprovação inconsistente.",
+            "findings": [{
+                "severity": "critical",
+                "title": "Defeito crítico",
+                "evidence": "Evidência reproduzível.",
+            }],
+            "must_fix": [],
+        })))
+        self.assertIsNone(agents_runtime.AgentWorkspace._parse_team_audit_output(json.dumps({
+            "verdict": "revise",
+            "summary": "Precisa corrigir.",
+            "findings": [],
+            "must_fix": [],
+        })))
 
     def test_run_agent_rejects_repetitive_output_after_bounded_retry(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -558,7 +574,11 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertIn("Síntese consolidada", session["final_output"])
             self.assertEqual(session["parallelism"]["effective"], 1)
             self.assertEqual(len(planner_calls), 1)
-            self.assertEqual(len(session["messages"]), 8)
+            self.assertEqual(len(session["messages"]), 10)
+            self.assertEqual(
+                sum(item["stage"] == "execution_wave_started" for item in session["messages"]),
+                2,
+            )
             self.assertTrue(any(item["stage"] == "peer_review_started" for item in session["messages"]))
             self.assertTrue(any(item["stage"] == "synthesis_started" for item in session["messages"]))
             self.assertTrue(any("PEDIDO ORIGINAL DO USUÁRIO" in prompt for _, prompt in worker_inputs))
@@ -767,6 +787,10 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertIn("ACHADOS BLOQUEADORES DO AUDITOR", engineer_inputs[2])
             self.assertEqual(len(audit_attempts), 2)
             self.assertEqual(session["reviews"][0]["verdict"], "approve")
+            self.assertFalse(any(
+                item.get("error") == "agent_team_audit_requires_changes"
+                for item in session["errors"]
+            ))
             self.assertEqual(
                 next(item for item in session["participants"] if item["name"] == "Engenheiro de Software")["revision_count"],
                 1,
