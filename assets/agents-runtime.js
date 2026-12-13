@@ -4,18 +4,18 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.27";
+  const MINIMUM_AGENT_VERSION = "0.31.28";
   const $ = id => document.getElementById(id);
   const state = {
     agents: [], models: [], selected: null, editingId: null, busy: false,
-    registryPath: "Agents/Registry/", agentVersion: ""
+    registryPath: "Agents/Registry/", agentVersion: "", teamSessions: []
   };
 
   const errors = {
     origin_or_host_not_allowed: "A origem local não foi autorizada pelo Agent.",
     client_header_required: "Atualize a interface do IAlocal para a versão atual.",
     agent_unreachable: "Não foi possível acessar o Agent local. Verifique se o serviço está ativo e se o navegador autorizou o acesso à rede local.",
-    agent_api_missing: "O Agent local respondeu, mas não oferece a API de agentes necessária. Atualize o IAlocal Agent para a versão 0.31.27 ou superior.",
+    agent_api_missing: "O Agent local respondeu, mas não oferece a API de agentes necessária. Atualize o IAlocal Agent para a versão 0.31.28 ou superior.",
     agent_preset_install_failed: "Não foi possível instalar os cinco perfis predefinidos.",
     agent_storage_permission_denied: "O Agent não tem permissão para gravar no armazenamento configurado. Verifique o proprietário e as permissões da pasta de dados do IAlocal.",
     agent_storage_permissions_unsupported: "O sistema de arquivos não permite ajustar as permissões privadas dos agentes. Use um volume que preserve permissões POSIX ou configure-o com diretórios 0700 e arquivos 0600.",
@@ -40,7 +40,15 @@
     chat_context_budget_exceeded: "A tarefa, as instruções e a memória excedem o contexto configurado. Aumente o contexto ou reduza o conteúdo enviado.",
     agent_profile_required: "Preencha o nome e as instruções do agente.",
     agent_storage_limit_reached: "O armazenamento de agentes atingiu o limite de segurança para este arquivo.",
-    invalid_agent_request: "Algum campo do pedido de agente é inválido."
+    invalid_agent_request: "Algum campo do pedido de agente é inválido.",
+    agent_team_already_running: "Já existe uma execução colaborativa em andamento. Aguarde a conclusão antes de iniciar outra.",
+    agent_team_coordinator_missing: "O perfil Coordenador não foi encontrado. Reinstale os agentes predefinidos.",
+    agent_team_specialists_missing: "A equipe precisa do Coordenador e de pelo menos dois especialistas.",
+    agent_team_message_too_large: "O pedido excede o tamanho aceito pela equipe. Reduza o texto e tente novamente.",
+    agent_team_no_specialist_completed: "Nenhum especialista conseguiu concluir sua parte. Verifique os modelos disponíveis e tente novamente.",
+    agent_team_synthesis_failed: "Os especialistas produziram relatórios, mas o Coordenador não conseguiu consolidar a resposta.",
+    agent_team_execution_failed: "A execução colaborativa falhou. Consulte os detalhes do IAlocal Agent.",
+    agent_team_sessions_read_failed: "Não foi possível carregar o histórico de conversas da equipe."
   };
 
   function setNotice(message, kind = "") {
@@ -115,6 +123,8 @@
     if (save) save.disabled = busy;
     if (create) create.disabled = busy;
     if (refresh) refresh.disabled = busy;
+    const teamRun = $("agentTeamRunButton");
+    if (teamRun) teamRun.disabled = busy || state.agents.length < 3;
     for (const id of ["agentEditButton", "agentDeleteButton", "agentClearMemoryButton", "agentCancelEdit", "agentEmptyCreateButton", "agentInstallPresetsButton"]) {
       const control = $(id);
       if (control) control.disabled = busy;
@@ -203,6 +213,12 @@
     }
     const count = $("agentCount");
     if (count) count.textContent = state.agents.length + (state.agents.length === 1 ? " agente" : " agentes");
+    const teamRun = $("agentTeamRunButton");
+    if (teamRun) teamRun.disabled = state.busy || state.agents.length < 3;
+    const teamHint = $("agentTeamAvailability");
+    if (teamHint) teamHint.textContent = state.agents.length >= 3
+      ? "Equipe pronta · Coordenador + especialistas disponíveis."
+      : "Instale o Coordenador e pelo menos dois especialistas para habilitar a equipe.";
   }
 
   function emptyProfile() {
@@ -354,6 +370,7 @@
       setNotice(state.agents.length
         ? state.agents.length + " perfil(is) carregado(s) do registro persistente."
         : "Registro vazio. Crie seu primeiro agente.", "ok");
+      await loadTeamHistory();
     } catch (error) {
       setNotice(error.message || "O registro de agentes não pôde ser lido. Verifique se o IAlocal Agent está ativo.", "error");
       throw error;
@@ -502,6 +519,168 @@
     }
   }
 
+  function stageLabel(stage) {
+    const labels = {
+      planning: "Planejamento",
+      specialist_report: "Relatório do especialista",
+      peer_review: "Revisão cruzada",
+      final: "Síntese do Coordenador"
+    };
+    return labels[stage] || "Mensagem da equipe";
+  }
+
+  function renderTeamSession(session) {
+    if (!session || !session.id) return;
+    const result = $("agentTeamResult");
+    const output = $("agentTeamOutput");
+    const meta = $("agentTeamMeta");
+    const timeline = $("agentTeamTimeline");
+    const heading = $("agentTeamResultTitle");
+    if (!result || !output || !meta || !timeline) return;
+    result.hidden = false;
+    output.textContent = session.final_output || "A equipe não produziu uma síntese final.";
+    if (heading) heading.textContent = session.status === "partial" ? "Resultado parcial" : "Resposta da equipe";
+    const participants = Array.isArray(session.participants) ? session.participants : [];
+    const completed = participants.filter(item => item.status === "completed").length;
+    const parallel = session.parallelism || {};
+    meta.textContent = [
+      participants.length + " especialistas",
+      completed + " relatórios concluídos",
+      "concorrência: " + (parallel.effective || 1),
+      formatTime(session.finished_at || session.created_at)
+    ].join(" · ");
+    timeline.replaceChildren();
+    const messages = Array.isArray(session.messages) ? session.messages : [];
+    for (const entry of messages) {
+      const card = document.createElement("article");
+      card.className = "agents-team-event";
+      const top = document.createElement("div");
+      top.className = "agents-team-event-head";
+      const sender = document.createElement("strong");
+      sender.textContent = entry.from_agent || "IAlocal";
+      const stage = document.createElement("span");
+      stage.textContent = stageLabel(entry.stage);
+      top.append(sender, stage);
+      const content = document.createElement("p");
+      content.textContent = String(entry.content || "").slice(0, 6000);
+      card.append(top, content);
+      timeline.append(card);
+    }
+    for (const participant of participants.filter(item => item.status !== "completed")) {
+      const card = document.createElement("article");
+      card.className = "agents-team-event is-warning";
+      const top = document.createElement("div");
+      top.className = "agents-team-event-head";
+      const sender = document.createElement("strong");
+      sender.textContent = participant.name || "Especialista";
+      const stage = document.createElement("span");
+      stage.textContent = "Falha parcial";
+      top.append(sender, stage);
+      const content = document.createElement("p");
+      content.textContent = participant.error || "O especialista não concluiu sua tarefa.";
+      card.append(top, content);
+      timeline.append(card);
+    }
+  }
+
+  function renderTeamHistory(sessions) {
+    const list = $("agentTeamHistory");
+    if (!list) return;
+    list.replaceChildren();
+    if (!Array.isArray(sessions) || !sessions.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "As conversas colaborativas concluídas aparecerão aqui.";
+      list.append(empty);
+      return;
+    }
+    for (const session of sessions) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "agents-team-history-item";
+      button.dataset.teamSessionId = session.id || "";
+      const heading = document.createElement("strong");
+      heading.textContent = String(session.message || "Conversa da equipe").slice(0, 100);
+      const detail = document.createElement("small");
+      detail.textContent = [
+        session.status === "partial" ? "Resultado parcial" : "Concluída",
+        formatTime(session.finished_at || session.created_at),
+        Array.isArray(session.participants) ? session.participants.length + " especialistas" : ""
+      ].filter(Boolean).join(" · ");
+      button.append(heading, detail);
+      list.append(button);
+    }
+  }
+
+  async function loadTeamHistory() {
+    try {
+      const data = await request("/v1/agents/team/sessions");
+      state.teamSessions = Array.isArray(data.sessions) ? data.sessions : [];
+      renderTeamHistory(state.teamSessions);
+    } catch {
+      state.teamSessions = [];
+      renderTeamHistory([]);
+    }
+  }
+
+  async function openTeamSession(sessionId) {
+    if (!sessionId || state.busy) return;
+    try {
+      const data = await request("/v1/agents/team/sessions/" + encodeURIComponent(sessionId));
+      renderTeamSession(data.session || {});
+      const session = data.session || {};
+      setNotice(
+        session.status === "partial" ? "Conversa anterior carregada com resultados parciais." : "Conversa colaborativa carregada do histórico local.",
+        session.status === "partial" ? "warn" : "ok"
+      );
+    } catch (error) {
+      setNotice(error.message || "Não foi possível abrir esta conversa da equipe.", "error");
+    }
+  }
+
+  async function runTeam(event) {
+    event.preventDefault();
+    if (state.busy || state.agents.length < 3) return;
+    const message = $("agentTeamTask").value.trim();
+    if (!message) return;
+    const status = $("agentTeamStatus");
+    const output = $("agentTeamOutput");
+    const result = $("agentTeamResult");
+    setBusy(true);
+    if (status) status.textContent = "Coordenador planejando · avaliando especialistas e recursos locais…";
+    if (output) output.textContent = "A equipe está preparando o plano de trabalho.";
+    if (result) result.hidden = false;
+    $("agentTeamTimeline").replaceChildren();
+    try {
+      const selected = $("agentTeamParallelism").value || "auto";
+      const data = await request("/v1/agents/team/run", {
+        method: "POST",
+        body: JSON.stringify({
+          message,
+          max_parallel: selected === "auto" ? "auto" : Number(selected)
+        })
+      });
+      const session = data.session || {};
+      renderTeamSession(session);
+      if (status) status.textContent = session.status === "partial"
+        ? "Concluída com falhas parciais · consulte a revisão e os especialistas."
+        : "Equipe concluída · relatórios, revisão e síntese persistidos.";
+      $("agentTeamTask").value = "";
+      await loadTeamHistory();
+      setNotice(
+        session.status === "partial"
+          ? "A equipe concluiu parcialmente. O Coordenador consolidou os resultados disponíveis e registrou as falhas."
+          : "Conversa colaborativa concluída e salva no histórico local.",
+        session.status === "partial" ? "warn" : "ok"
+      );
+    } catch (error) {
+      if (status) status.textContent = "Não foi possível concluir a conversa colaborativa.";
+      if (output) output.textContent = error.message || "Falha na execução da equipe.";
+      setNotice(error.message || "Falha na execução colaborativa.", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function initialize() {
     const agentList = $("agentList");
     if (!agentList) return;
@@ -524,6 +703,11 @@
       if (state.selected) showEditor(state.selected, state.selected.id);
     });
     $("agentRunForm").addEventListener("submit", runAgent);
+    $("agentTeamRunForm").addEventListener("submit", runTeam);
+    $("agentTeamHistory").addEventListener("click", event => {
+      const item = event.target.closest("button[data-team-session-id]");
+      if (item) void openTeamSession(item.dataset.teamSessionId);
+    });
     $("agentClearMemoryButton").addEventListener("click", clearMemory);
     $("agentDeleteButton").addEventListener("click", deleteAgent);
     agentList.addEventListener("click", event => {
@@ -539,7 +723,7 @@
         setNotice(
           "Agent local " + (state.agentVersion || "sem versão identificada") +
           " incompatível. É necessária a versão " + MINIMUM_AGENT_VERSION +
-          " ou superior para o workspace de agentes e seus cinco perfis predefinidos. Atualize o Agent e recarregue esta página.",
+          " ou superior para o workspace de agentes, os cinco perfis e a orquestração colaborativa. Atualize o Agent e recarregue esta página.",
           "error"
         );
         return;
