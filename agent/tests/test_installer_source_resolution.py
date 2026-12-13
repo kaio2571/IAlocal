@@ -70,9 +70,13 @@ class InstallerSourceResolutionTests(unittest.TestCase):
         source = self.installer_source
         self.assertIn('"$AI_ROOT/Agents/Registry"', source)
         self.assertIn('"$AI_ROOT/Agents/Instances"', source)
-        mkdir_start = source.index('mkdir -p \\n  "$AI_ROOT/Backups"')
-        mkdir_end = source.index('|| fail "Não foi possível criar a estrutura de diretórios."', mkdir_start)
-        workspace_setup = source[mkdir_start:mkdir_end]
+        lines = source.splitlines()
+        mkdir_start = next(index for index, line in enumerate(lines) if line == "mkdir -p \\")
+        mkdir_end = next(
+            index for index in range(mkdir_start, len(lines))
+            if '|| fail "Não foi possível criar a estrutura de diretórios."' in lines[index]
+        )
+        workspace_setup = "\\n".join(lines[mkdir_start:mkdir_end + 1])
         self.assertIn('"$AI_ROOT/Agents/Registry"', workspace_setup)
         self.assertIn('"$AI_ROOT/Agents/Instances"', workspace_setup)
 
