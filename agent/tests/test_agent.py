@@ -1533,6 +1533,19 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertFalse(agent._post_route_allowed("/v1/agents/presets/install"))
         self.assertFalse(agent._post_route_allowed("/v1/agents/" + "a" * 32 + "/run"))
 
+        preflight_headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-ialocal-client",
+        }
+        status, _, _ = self.request("OPTIONS", "/v1/agents", preflight_headers)
+        self.assertEqual(status, 405)
+        status, _, _ = self.request(
+            "OPTIONS", "/v1/agents/" + "a" * 32 + "/run", preflight_headers
+        )
+        self.assertEqual(status, 405)
+
     def test_team_session_get_routes_return_persisted_workspace_results(self):
         session_id = "d" * 32
         expected_sessions = {"sessions": [{"id": session_id, "status": "completed"}], "count": 1}
