@@ -2031,6 +2031,22 @@ class AgentWorkspace:
                         })
                     persist_progress()
                 except Exception as exc:
+                    audit_text = ""
+                    error_code = self._safe_exception_detail(exc)
+                    session["reviews"].append({
+                        "agent_id": audit_profile["id"],
+                        "agent": audit_profile["name"],
+                        "status": "failed",
+                        "verdict": "unverified",
+                        "summary": "A revisão do Auditor falhou antes de produzir um parecer verificável.",
+                        "error": error_code,
+                    })
+                    session["errors"].append({
+                        "agent_id": audit_profile["id"],
+                        "error": error_code,
+                        "phase": "peer_review",
+                    })
+                    persist_progress()
             else:
                 audit_text = ""
             if session["reviews"]:
