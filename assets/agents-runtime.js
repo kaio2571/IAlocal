@@ -19,7 +19,8 @@
     currentMessage: "",
     runStartedAt: 0,
     monitorSessionId: "",
-    lastMonitorUpdatedAt: ""
+    lastMonitorUpdatedAt: "",
+    monitorRecovered: false
   };
 
   const errors = {
@@ -329,7 +330,16 @@
       state.lastMonitorUpdatedAt = String(session.progress_revision ?? session.updated_at ?? session.finished_at ?? session.created_at ?? updatedAt);
       renderTeamSession(session);
       const status = $("agentTeamStatus");
-      if (status && teamSessionIsActive(session.status)) status.textContent = teamProgressText(session);
+      if (status && teamSessionIsActive(session.status)) {
+        status.textContent = teamProgressText(session);
+      } else if (state.monitorRecovered) {
+        if (status) status.textContent = session.status === "partial"
+          ? "Execução recuperada · resultado parcial disponível."
+          : (session.status === "failed" ? "Execução recuperada · falha registrada." : "Execução recuperada e concluída.");
+        stopTeamMonitorPolling();
+        state.monitorRecovered = false;
+        setBusy(false);
+      }
     } catch {
       // The POST remains authoritative; transient polling failures must not interrupt generation.
     } finally {
@@ -337,12 +347,13 @@
     }
   }
 
-  function startTeamMonitorPolling(message) {
+  function startTeamMonitorPolling(message, sessionId = "", recovered = false) {
     stopTeamMonitorPolling();
     state.currentMessage = message;
     state.runStartedAt = Date.now();
-    state.monitorSessionId = "";
+    state.monitorSessionId = sessionId || "";
     state.lastMonitorUpdatedAt = "";
+    state.monitorRecovered = Boolean(recovered);
     state.pollingEnabled = true;
     void pollTeamMonitor();
     state.monitorPollTimer = setInterval(() => { void pollTeamMonitor(); }, 1200);
@@ -574,6 +585,12 @@
         const saved = await request("/v1/agents/team/sessions/" + encodeURIComponent(latest.id));
         const session = saved.session || {};
         renderTeamSession(session);
+        if (teamSessionIsActive(session.status)) {
+          startTeamMonitorPolling(session.message || latest.message || "", session.id, true);
+          setBusy(true);
+          const status = $("agentTeamStatus");
+          if (status) status.textContent = teamProgressText(session);
+        }
         if (session.status === "partial" || session.finalization_mode === "fallback_reports") {
           $("agentTeamStatus").textContent = "Sessão parcial recuperada do histórico compartilhado.";
           setNotice("Os relatórios concluídos e a revisão foram recuperados do histórico local.", "warn");
@@ -620,7 +637,7 @@
     if (welcome) welcome.hidden = true;
     setBusy(true);
     if (status) status.textContent = "Aguardando o Coordenador iniciar a execução…";
-    startTeamMonitorPolling(message);
+    startTeamMonitorPolling(message, "", false);
     if (resultTitle) resultTitle.textContent = "Equipe em execução";
     if (output) output.textContent = "O Coordenador está organizando a tarefa e distribuindo o trabalho. Os resultados serão reunidos aqui quando a execução terminar.";
     if (result) result.hidden = false;
@@ -735,7 +752,7 @@
         setNotice("Equipe pronta · cinco papéis internos sincronizados." + cleanup, "ok");
         await loadTeamHistory({ openLatest: true });
       }
-      setBusy(false);
+      if (!state.monitorRecovered) setBusy(false);
     } catch (error) {
       state.ready = false;
       $("agentTeamAvailability").textContent = "A equipe ainda não está disponível.";
