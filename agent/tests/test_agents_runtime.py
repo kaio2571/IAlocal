@@ -79,6 +79,34 @@ class AgentWorkspaceTests(unittest.TestCase):
             "agent_storage_permission_denied",
         )
 
+    def test_existing_agents_parent_is_restricted_before_profiles_are_created(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            agents_root = Path(temporary) / "Agents"
+            agents_root.mkdir(mode=0o755)
+            agents_runtime.os.chmod(agents_root, 0o755)
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            result = workspace.install_predefined_agents()
+            self.assertEqual(result["installed_count"], 5)
+            self.assertEqual(stat.S_IMODE(agents_root.stat().st_mode), 0o700)
+            self.assertEqual(workspace.list_agents()["count"], 5)
+
+    def test_existing_agents_parent_read_only_failure_is_not_suppressed(self):
+        import errno
+        with tempfile.TemporaryDirectory() as temporary:
+            agents_root = Path(temporary) / "Agents"
+            agents_root.mkdir(mode=0o755)
+            agents_runtime.os.chmod(agents_root, 0o755)
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            with patch.object(
+                agents_runtime.os, "chmod",
+                side_effect=OSError(errno.EROFS, "Read-only file system"),
+            ):
+                with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                    workspace.install_predefined_agents()
+            self.assertEqual(caught.exception.code, "agent_storage_read_only")
+            self.assertEqual(caught.exception.status, 507)
+            self.assertEqual(workspace.list_agents()["count"], 0)
+
     def test_five_predefined_agents_install_idempotently(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
