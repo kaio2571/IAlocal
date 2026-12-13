@@ -439,7 +439,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(len(synthesis_attempts), 1)
             self.assertEqual(len(engineer_options), 2)
             self.assertEqual(engineer_options[0]["num_predict"], 2048)
-            self.assertIn("CONTINUAÇÃO DO ARTEFATO HTML", engineer_inputs[1])
+            self.assertIn("REINICIE a entrega", engineer_inputs[1])
             self.assertEqual(coordinator_options[0]["num_predict"], 2048)
             self.assertIn("index.html", session["final_output"])
             self.assertEqual(len(session["artifacts"]), 1)
