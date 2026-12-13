@@ -144,6 +144,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             workspace = agents_runtime.AgentWorkspace(temporary)
             legacy = workspace.create_agent(self._profile("Perfil legado"))["agent"]
             workspace.install_predefined_agents()
+            duplicate = workspace.create_agent(
+                self._profile("Duplicado do Coordenador", preset_id="coordenador")
+            )["agent"]
             profiles = workspace.list_agents()["agents"]
             coordinator = next(item for item in profiles if item["preset_id"] == "coordenador")
             workspace._remember(legacy["id"], "memória privada antiga")
@@ -163,10 +166,12 @@ class AgentWorkspaceTests(unittest.TestCase):
 
             first = workspace.migrate_to_team_only()
             self.assertTrue(first["migration_applied"])
-            self.assertEqual(first["removed_legacy_count"], 1)
+            self.assertEqual(first["removed_legacy_count"], 2)
             self.assertEqual(first["agents_count"], 5)
             self.assertFalse(Path(temporary, "Agents", "Registry", legacy["id"] + ".json").exists())
             self.assertFalse(Path(temporary, "Agents", "Instances", legacy["id"]).exists())
+            self.assertFalse(Path(temporary, "Agents", "Registry", duplicate["id"] + ".json").exists())
+            self.assertFalse(Path(temporary, "Agents", "Instances", duplicate["id"]).exists())
             remaining = workspace.list_agents()["agents"]
             self.assertEqual(
                 {item["preset_id"] for item in remaining},
