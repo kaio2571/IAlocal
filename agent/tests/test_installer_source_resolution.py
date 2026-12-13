@@ -68,17 +68,28 @@ class InstallerSourceResolutionTests(unittest.TestCase):
 
     def test_agent_workspace_directories_are_created_before_systemd_sandbox_starts(self):
         source = self.installer_source
-        self.assertIn('"$AI_ROOT/Agents/Registry"', source)
-        self.assertIn('"$AI_ROOT/Agents/Instances"', source)
         lines = source.splitlines()
-        mkdir_start = next(index for index, line in enumerate(lines) if line == "mkdir -p \\")
+        mkdir_start = next(index for index, line in enumerate(lines) if line.startswith("mkdir -p"))
         mkdir_end = next(
             index for index in range(mkdir_start, len(lines))
             if '|| fail "Não foi possível criar a estrutura de diretórios."' in lines[index]
         )
-        workspace_setup = "\\n".join(lines[mkdir_start:mkdir_end + 1])
+        workspace_setup = "\n".join(lines[mkdir_start:mkdir_end + 1])
         self.assertIn('"$AI_ROOT/Agents/Registry"', workspace_setup)
         self.assertIn('"$AI_ROOT/Agents/Instances"', workspace_setup)
+
+    def test_agent_systemd_service_can_write_agent_registry_and_instances(self):
+        source = self.installer_source
+        service_block = source.split('cat > "$AGENT_SERVICE" <<EOF', 1)[1].split("\nEOF", 1)[0]
+        read_write_line = next(
+            (line for line in service_block.splitlines() if line.startswith("ReadWritePaths=")),
+            "",
+        )
+        self.assertTrue(read_write_line, "Agent service must declare explicit writable paths")
+        self.assertIn('"$AI_ROOT/Agents/Registry"', read_write_line)
+        self.assertIn('"$AI_ROOT/Agents/Instances"', read_write_line)
+        self.assertIn("ProtectSystem=strict", service_block)
+        self.assertIn("ProtectHome=read-only", service_block)
 
     def test_git_transport_resolves_branch_without_calling_rest_api(self):
         self.executable("git", 'printf "%s\\trefs/heads/main\\n" "$TEST_SHA"\n')
