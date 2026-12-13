@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import os
 import re
@@ -14,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+import artifact_validator
 
 SCHEMA_VERSION = 1
 AGENT_ID_RE = re.compile(r"^[a-f0-9]{32}$")
@@ -33,6 +36,8 @@ MAX_PROTOCOL_REPAIRS = 1
 MAX_TEAM_SPECIALISTS = 4
 MAX_TEAM_PARALLELISM = 4
 MAX_TEAM_SESSION_BYTES = 1_500_000
+MAX_TEAM_ARTIFACT_CHARS = MAX_AGENT_MESSAGE_CHARS * 4
+MAX_ARTIFACT_CHUNKS = 8
 MAX_TEAM_REPORT_CHARS = 24000
 MAX_TEAM_FALLBACK_OUTPUT_CHARS = 64000
 MAX_TEAM_SESSIONS = 30
@@ -732,6 +737,56 @@ class AgentWorkspace:
         )
 
     @staticmethod
+    def _normalize_html_artifact_chunk(content: str) -> str:
+        """Remove only an outer Markdown fence; preserve generated HTML otherwise."""
+        if not isinstance(content, str):
+            return ""
+        normalized = content.strip()
+        fenced = re.fullmatch(r"\x60{3}(?:html)?\s*(.*?)\s*\x60{3}", normalized, flags=re.IGNORECASE | re.DOTALL)
+        if fenced:
+            normalized = fenced.group(1).strip()
+        return normalized
+
+    @classmethod
+    def _merge_html_artifact_chunk(cls, current: str, incoming: str) -> str:
+        """Join continuation chunks while avoiding repeated document prefixes and overlap."""
+        chunk = cls._normalize_html_artifact_chunk(incoming)
+        if not current:
+            return chunk
+        if not chunk:
+            return current
+        lowered = chunk.casefold()
+        begins_document = "<!doctype html" in lowered[:256] or re.match(r"\s*<html\b", lowered[:512]) is not None
+        if begins_document and (
+            cls._is_complete_html_document(chunk)
+            or (chunk.startswith(current[:min(256, len(current))]) and len(chunk) > len(current))
+            or len(chunk) >= len(current) * 0.9
+        ):
+            return chunk
+        overlap_limit = min(len(current), len(chunk), 2048)
+        for overlap in range(overlap_limit, 31, -1):
+            if current.endswith(chunk[:overlap]):
+                return current + chunk[overlap:]
+        separator = "" if current.endswith(("\n", "\r")) or chunk.startswith(("\n", "\r")) else "\n"
+        return current + separator + chunk
+
+    @staticmethod
+    def _html_artifact_continuation_prompt(current: str) -> str:
+        if not re.search(r"<html\b", current, flags=re.IGNORECASE):
+            return (
+                "A resposta anterior não começou um documento HTML. REINICIE a entrega e gere agora "
+                "um HTML5 completo e autocontido, começando com <!doctype html> e terminando com </html>. "
+                "Não descreva o que faria. Retorne o trecho no campo content do JSON."
+            )
+        return (
+            "CONTINUAÇÃO DO ARTEFATO HTML. O documento ainda está incompleto. Continue exatamente "
+            "após o último caractere já produzido; não repita o início, não resuma e não abra outro documento. "
+            "Complete a estrutura, feche todas as tags e termine obrigatoriamente com </body></html>. "
+            "Use action=\"artifact_chunk\" se ainda faltar código ou action=\"final\" quando o documento "
+            "estiver completo. O sufixo atual, apenas para referência, é:\n" + current[-1600:]
+        )
+
+    @staticmethod
     def _safe_exception_detail(exc: Exception, *, maximum: int = 240) -> str:
         detail = " ".join(str(exc).split())
         label = type(exc).__name__
@@ -1026,6 +1081,7 @@ class AgentWorkspace:
             "messages": [],
             "reviews": [],
             "final_output": "",
+            "artifacts": [],
             "errors": [],
             "recovered_errors": [],
         }
@@ -1142,25 +1198,11 @@ class AgentWorkspace:
                         profile["id"], task_input,
                         available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                         context_tokens_override=8192 if software_artifact else None,
-                        output_tokens_override=4096 if software_artifact else None,
+                        output_tokens_override=2048 if html_artifact else 4096 if software_artifact else None,
                         include_memory_context=not software_artifact,
                         system_context=software_context,
+                        artifact_mode=html_artifact,
                     )
-                    if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
-                        retry_input = (
-                            task_input
-                            + "\n\nA RESPOSTA ANTERIOR FOI REJEITADA: ela não continha um documento HTML completo. "
-                            "Gere agora o código integral, começando com <!doctype html> e terminando com </html>. "
-                            "Não repita o título nem descreva o que faria; escreva a página de vendas."
-                        )
-                        result = self.run_agent(
-                            profile["id"], retry_input,
-                            available_models=available_models, generate=generate, tool_handlers=tool_handlers,
-                            context_tokens_override=8192,
-                            output_tokens_override=4096,
-                            include_memory_context=False,
-                            system_context=software_context + " A tentativa anterior não passou na validação estrutural. Gere o código HTML completo agora.",
-                        )
                     if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
                         return profile["id"], None, "agent_html_artifact_incomplete"
                     return profile["id"], result, ""
@@ -1206,6 +1248,7 @@ class AgentWorkspace:
                 raise AgentWorkspaceError("agent_team_no_specialist_completed", 502)
 
             prioritize_software = self._is_software_artifact_request(user_message)
+            html_artifact_requested = prioritize_software and self._is_html_artifact_request(user_message)
             reports = [
                 {
                     "agent": value["profile"]["name"],
@@ -1214,13 +1257,56 @@ class AgentWorkspace:
                     "status": "completed",
                     "report": str(value["run"].get("output", ""))[
                         :(
-                            24000 if prioritize_software and value["profile"].get("preset_id") == "engenheiro-software"
+                            MAX_TEAM_ARTIFACT_CHARS
+                            if html_artifact_requested and value["profile"].get("preset_id") == "engenheiro-software"
+                            else 24000 if prioritize_software and value["profile"].get("preset_id") == "engenheiro-software"
                             else 1800
                         )
                     ],
                 }
                 for value in execution_results.values()
             ]
+
+            # Persist a verified HTML deliverable separately from coordinator prose.
+            if html_artifact_requested:
+                engineer_report = next(
+                    (item for item in reports if item.get("preset_id") == "engenheiro-software"),
+                    None,
+                )
+                engineer_profile = next(
+                    (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
+                    None,
+                )
+                html_source = str((engineer_report or {}).get("report") or "")
+                if engineer_report and engineer_profile and self._is_complete_html_document(html_source):
+                    validation = artifact_validator.validate_artifact("index.html", "html", html_source)
+                    if validation.get("status") != "failed":
+                        artifact_bytes = html_source.encode("utf-8")
+                        session["artifacts"].append({
+                            "artifact_id": uuid.uuid4().hex,
+                            "filename": "index.html",
+                            "language": "html",
+                            "mime_type": "text/html",
+                            "content": html_source,
+                            "size_bytes": len(artifact_bytes),
+                            "sha256": hashlib.sha256(artifact_bytes).hexdigest(),
+                            "validation": validation,
+                            "source_agent_id": engineer_profile["id"],
+                            "source_agent": engineer_profile["name"],
+                            "created_at": _now(),
+                        })
+                    else:
+                        artifact_error = "agent_html_artifact_validation_failed"
+                        session["artifact_error"] = artifact_error
+                        session["errors"].append({"agent_id": engineer_profile["id"], "error": artifact_error})
+                        participant = next(
+                            (item for item in session["participants"] if item["agent_id"] == engineer_profile["id"]),
+                            None,
+                        )
+                        if participant is not None:
+                            participant["status"] = "failed"
+                            participant["error"] = artifact_error
+
             failed_reports = [
                 {"agent": item["name"], "role": item["role"], "status": "failed", "error": item["error"]}
                 for item in session["participants"] if item["status"] != "completed"
@@ -1377,25 +1463,43 @@ class AgentWorkspace:
                     )
                     artifact_is_valid = (
                         not self._is_html_artifact_request(user_message)
-                        or self._is_complete_html_document(engineer_report)
+                        or bool(session.get("artifacts"))
                     )
                     if engineer_report and artifact_is_valid:
-                        artifact_title = (
-                            "Documento HTML completo"
-                            if self._is_html_artifact_request(user_message)
-                            else "Artefato completo"
-                        )
-                        final_output += (
-                            "\n\n## " + artifact_title + " produzido pelo Engenheiro de Software\n\n"
-                            + engineer_report
-                        )
+                        if self._is_html_artifact_request(user_message):
+                            artifact = session["artifacts"][0]
+                            final_output += (
+                                "\n\n## Documento HTML gerado\n\n"
+                                + artifact["filename"] + " · "
+                                + str(artifact["size_bytes"]) + " bytes · validação estática: "
+                                + str(artifact["validation"].get("status", "unknown"))
+                                + ". Pré-visualização e download disponíveis na seção de artefatos."
+                            )
+                        else:
+                            final_output += (
+                                "\n\n## Artefato completo produzido pelo Engenheiro de Software\n\n"
+                                + engineer_report
+                            )
                         session["finalization_mode"] = "coordinator_model_with_artifact"
                         final_stage = "final_artifact"
             else:
+                fallback_reports = reports
+                if session.get("artifacts"):
+                    fallback_reports = [
+                        {
+                            **item,
+                            "report": (
+                                "O artefato HTML completo foi preservado separadamente como "
+                                + session["artifacts"][0]["filename"]
+                                + "; a pré-visualização e o download estão disponíveis no painel."
+                            ) if item.get("preset_id") == "engenheiro-software" else item.get("report", ""),
+                        }
+                        for item in reports
+                    ]
                 final_output = self._build_team_fallback_output(
                     user_message,
                     plan,
-                    reports,
+                    fallback_reports,
                     failed_reports,
                     audit_text,
                     synthesis_error,
@@ -1405,6 +1509,15 @@ class AgentWorkspace:
                 session["synthesis_error"] = synthesis_error
                 final_stage = "final_fallback"
                 final_sender = "IAlocal · consolidação de contingência"
+
+            if session.get("artifacts") and "Documento HTML gerado" not in final_output:
+                artifact = session["artifacts"][0]
+                final_output += (
+                    "\n\n## Documento HTML gerado\n\n"
+                    + artifact["filename"] + " · "
+                    + str(artifact["size_bytes"]) + " bytes · SHA-256 " + artifact["sha256"][:16]
+                    + ". Pré-visualização e download disponíveis na seção de artefatos."
+                )
 
             session.update({
                 "status": "completed" if not session["errors"] else "partial",
@@ -1615,6 +1728,7 @@ class AgentWorkspace:
         output_tokens_override: int | None = None,
         include_memory_context: bool = True,
         system_context: str = "",
+        artifact_mode: bool = False,
     ) -> dict[str, Any]:
         user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_message")
         if context_tokens_override is not None and (
@@ -1627,6 +1741,8 @@ class AgentWorkspace:
             raise AgentWorkspaceError("invalid_agent_output_tokens", 400)
         if not isinstance(include_memory_context, bool):
             raise AgentWorkspaceError("invalid_agent_memory_context", 400)
+        if not isinstance(artifact_mode, bool):
+            raise AgentWorkspaceError("invalid_agent_artifact_mode", 400)
         if not isinstance(system_context, str) or len(system_context) > 6000:
             raise AgentWorkspaceError("invalid_agent_system_context", 400)
         with _agent_lock(agent_id):
@@ -1656,10 +1772,15 @@ class AgentWorkspace:
             )
             tools = list(profile["tools"])
             handlers = tool_handlers or {}
+            if artifact_mode and profile.get("preset_id") != "engenheiro-software":
+                raise AgentWorkspaceError("agent_artifact_role_not_authorized", 403)
+            actions = ["final", "artifact_chunk"]
+            if tools:
+                actions.append("tool")
             schema = {
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "enum": ["final", "tool"] if tools else ["final"]},
+                    "action": {"type": "string", "enum": actions if artifact_mode else ["final", "tool"] if tools else ["final"]},
                     "content": {"type": "string"},
                     "tool": {"type": "string", "enum": tools or [""]},
                     "arguments": {"type": "object"},
@@ -1671,6 +1792,15 @@ class AgentWorkspace:
             system_prompt = self._build_system_prompt(profile, memory_for_prompt, tools)
             if system_context.strip():
                 system_prompt += "\n\nCONTEXTO CONTROLADO DA SESSÃO:\n" + system_context.strip()
+            if artifact_mode:
+                system_prompt += (
+                    "\n\nPROTOCOLO DE GERAÇÃO DE ARTEFATO HTML EM PARTES:\n"
+                    "Gere código HTML5 real, sem explicações. A resposta de cada chamada deve ser JSON válido. "
+                    "Use action=\"artifact_chunk\" para um trecho que ainda não fecha o documento e "
+                    "action=\"final\" para o trecho final. Coloque somente código HTML no campo content. "
+                    "O runtime concatena os trechos. O primeiro trecho começa com <!doctype html>; "
+                    "o último termina com </body></html>. Não use Markdown nem repita trechos anteriores."
+                )
             messages: list[dict[str, str]] = [
                 {"role": "system", "content": system_prompt},
                 *context,
@@ -1681,8 +1811,12 @@ class AgentWorkspace:
             final_content = ""
             protocol_repairs = 0
             tool_call_count = 0
+            artifact_chunk_count = 0
+            maximum_calls = MAX_TOOL_CALLS + 1 + MAX_PROTOCOL_REPAIRS + (
+                MAX_ARTIFACT_CHUNKS if artifact_mode else 0
+            )
 
-            for _ in range(MAX_TOOL_CALLS + 1 + MAX_PROTOCOL_REPAIRS):
+            for _ in range(maximum_calls):
                 result = generate(
                     model,
                     messages,
@@ -1701,7 +1835,12 @@ class AgentWorkspace:
                     action = json.loads(raw)
                 except json.JSONDecodeError:
                     action = None
-                if not isinstance(action, dict) or action.get("action") not in {"final", "tool"}:
+                if artifact_mode and action is None and (
+                    "<!doctype html" in raw.casefold() or "<html" in raw.casefold()
+                ):
+                    action = {"action": "final", "content": raw}
+                allowed_actions = {"final", "tool", "artifact_chunk"} if artifact_mode else {"final", "tool"}
+                if not isinstance(action, dict) or action.get("action") not in allowed_actions:
                     if protocol_repairs >= MAX_PROTOCOL_REPAIRS:
                         code = "agent_model_invalid_action_json" if action is None else "agent_model_invalid_action"
                         raise AgentWorkspaceError(code, 502)
@@ -1712,14 +1851,37 @@ class AgentWorkspace:
                         "content": (
                             "CORREÇÃO DO PROTOCOLO: sua resposta anterior não respeitou o JSON exigido. "
                             "Retorne somente um objeto JSON válido, sem Markdown ou texto externo, usando "
-                            '{"action":"final","content":"..."} ou uma chamada de ferramenta autorizada.'
+                            + (
+                                '{"action":"artifact_chunk","content":"trecho HTML"} ou '
+                                if artifact_mode else ""
+                            )
+                            + '{"action":"final","content":"..."} ou uma chamada de ferramenta autorizada.'
                         ),
                     })
                     continue
 
-                if action["action"] == "final":
-                    final_content = _valid_text(action.get("content"), minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS * 4, field="agent_output")
-                    break
+                if action["action"] in {"final", "artifact_chunk"}:
+                    maximum_output = MAX_TEAM_ARTIFACT_CHARS if artifact_mode else MAX_AGENT_MESSAGE_CHARS * 4
+                    generated_content = _valid_text(
+                        action.get("content"), minimum=1, maximum=maximum_output, field="agent_output"
+                    )
+                    if not artifact_mode:
+                        final_content = generated_content
+                        break
+                    final_content = self._merge_html_artifact_chunk(final_content, generated_content)
+                    if len(final_content) > MAX_TEAM_ARTIFACT_CHARS:
+                        raise AgentWorkspaceError("agent_artifact_size_limit", 413)
+                    if self._is_complete_html_document(final_content):
+                        break
+                    artifact_chunk_count += 1
+                    if artifact_chunk_count >= MAX_ARTIFACT_CHUNKS:
+                        raise AgentWorkspaceError("agent_html_artifact_incomplete", 502)
+                    messages.append({"role": "assistant", "content": raw})
+                    messages.append({
+                        "role": "user",
+                        "content": self._html_artifact_continuation_prompt(final_content),
+                    })
+                    continue
 
                 tool_name = action.get("tool")
                 arguments = action.get("arguments", {})
@@ -1757,6 +1919,14 @@ class AgentWorkspace:
                 })
             if not final_content:
                 raise AgentWorkspaceError("agent_tool_budget_exhausted", 502)
+            if artifact_mode and not self._is_complete_html_document(final_content):
+                raise AgentWorkspaceError("agent_html_artifact_incomplete", 502)
+            if artifact_mode:
+                latest_metrics = {
+                    **latest_metrics,
+                    "artifact_chunks": max(1, artifact_chunk_count),
+                    "artifact_output_chars": len(final_content),
+                }
 
             finished = _now()
             run_id = uuid.uuid4().hex
