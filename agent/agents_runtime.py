@@ -34,7 +34,7 @@ MAX_TEAM_SPECIALISTS = 4
 MAX_TEAM_PARALLELISM = 4
 MAX_TEAM_SESSION_BYTES = 1_500_000
 MAX_TEAM_REPORT_CHARS = 12000
-MAX_TEAM_FALLBACK_OUTPUT_CHARS = 48000
+MAX_TEAM_FALLBACK_OUTPUT_CHARS = 64000
 MAX_TEAM_SESSIONS = 30
 
 PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
@@ -1067,15 +1067,32 @@ class AgentWorkspace:
             if session["reviews"] and session["reviews"][0].get("status") == "completed":
                 audit_text = str(session["reviews"][0].get("output", ""))[:MAX_TEAM_REPORT_CHARS]
 
+            compact_plan = {
+                "objective": str(plan.get("objective") or "")[:500],
+                "assignments": [
+                    {"agent_id": item.get("agent_id"), "task": str(item.get("task") or "")[:400]}
+                    for item in plan.get("assignments", []) if isinstance(item, dict)
+                ],
+            }
+            synthesis_reports = [
+                {
+                    **item,
+                    "report": str(item.get("report", ""))[
+                        :(6000 if item.get("preset_id") == "engenheiro-software" else 1200)
+                    ],
+                }
+                for item in reports
+            ]
             final_input = (
                 "SÍNTESE FINAL DA EQUIPE\nPEDIDO ORIGINAL DO USUÁRIO:\n" + user_message[:4000]
-                + "\n\nPLANO DO COORDENADOR:\n" + json.dumps(plan, ensure_ascii=False)
-                + "\n\nRELATÓRIOS DOS ESPECIALISTAS:\n" + json.dumps(reports, ensure_ascii=False)
+                + "\n\nPLANO DO COORDENADOR:\n" + json.dumps(compact_plan, ensure_ascii=False)
+                + "\n\nRELATÓRIOS DOS ESPECIALISTAS:\n" + json.dumps(synthesis_reports, ensure_ascii=False)
                 + "\n\nFALHAS PARCIAIS:\n" + json.dumps(failed_reports, ensure_ascii=False)
                 + "\n\nREVISÃO DO AUDITOR:\n" + (audit_text[:1800] or "Auditoria indisponível; declare essa limitação.")
-                + "\n\nConsolide uma única resposta em português. Preserve integralmente blocos de código, "
-                "nomes de arquivos, comandos e requisitos do usuário. Separe consenso, divergências, evidências, "
-                "incertezas e próximos passos. Não afirme que ferramentas executaram ações não registradas."
+                + "\n\nConsolide uma única resposta em português. Preserve integralmente os trechos de código "
+                "disponíveis nos relatórios, nomes de arquivos, comandos e requisitos do usuário. "
+                "Separe consenso, divergências, evidências, incertezas e próximos passos. "
+                "Não afirme que ferramentas executaram ações não registradas."
             )
             synthesis_error = ""
             final_result: dict[str, Any] | None = None
