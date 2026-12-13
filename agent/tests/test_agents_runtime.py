@@ -293,6 +293,7 @@ class AgentWorkspaceTests(unittest.TestCase):
         ]
         implementation_requests = [
             "Crie um jogo em HTML.",
+            "Crie um HTML5 completo para um painel de progresso.",
             "Me faça um HTML de uma página de vendas.",
             "Implemente um site em JavaScript.",
             "Desenvolva um aplicativo em Python.",

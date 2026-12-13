@@ -732,7 +732,7 @@ class AgentWorkspace:
             normalized,
         )
         software_object = re.search(
-            r"\b(?:html|css|javascript|typescript|python|rust|java|c\+\+|c#|codigo|código|"
+            r"\b(?:html5?|css|javascript|typescript|python|rust|java|c\+\+|c#|codigo|código|"
             r"software|site|pagina web|página web|jogo|game|aplicativo|aplicacao|aplicação|script|"
             r"programa|programação|app)\b",
             normalized,
@@ -2007,6 +2007,7 @@ class AgentWorkspace:
                         format_schema=schema,
                         options=generation_options,
                         on_chunk=observe_generation,
+                        timeout=90.0,
                     )
                     stream_guard.finish()
                 except generation_guard.GenerationGuardError as exc:
