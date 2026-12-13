@@ -2726,7 +2726,7 @@ body[data-page="agents"] .agents-chat-toolbar{
 .agents-chat-assistant-message .chat-message-meta{display:flex;align-items:center;flex-wrap:wrap;gap:7px;color:#aebbd0}
 .agents-chat-result-meta{color:#777;font-size:.58rem;font-weight:400}
 .agents-chat-assistant-message .chat-bubble{width:100%;max-width:100%;background:#111;border-color:#303030}
-.agents-team-output{min-height:72px;max-height:none;overflow:visible;margin:0;color:#dedede;font:400 .78rem/1.75 inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.agents-team-output{min-height:72px;max-height:none;overflow:visible;margin:0;color:#dedede;font-family:inherit;font-size:.78rem;font-weight:400;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
 .agents-chat-timeline-details{min-width:0;border:1px solid #303030;border-radius:8px;background:#101010;overflow:hidden}
 .agents-chat-timeline-details>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 13px;color:#c5c5c5;font-size:.64rem;cursor:pointer;list-style:none}
 .agents-chat-timeline-details>summary::-webkit-details-marker{display:none}
