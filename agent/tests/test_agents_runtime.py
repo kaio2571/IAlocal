@@ -151,6 +151,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             coordinator = next(item for item in profiles if item["preset_id"] == "coordenador")
             workspace._remember(legacy["id"], "memória privada antiga")
             workspace._remember(coordinator["id"], "memória individual antiga")
+            old_runs = workspace._ensure_instance_directory(coordinator["id"], create=True) / "runs"
+            old_runs.mkdir(parents=True, exist_ok=True)
+            (old_runs / "legacy-run.json").write_text("{}", encoding="utf-8")
             team_session_id = "f" * 32
             workspace._write_team_session({
                 "schema_version": agents_runtime.SCHEMA_VERSION,
@@ -182,6 +185,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertNotIn("não inicia outros agentes", coordinator_profile["instructions"])
             self.assertIn("distribua subtarefas", coordinator_profile["instructions"])
             self.assertEqual(workspace.read_memory(coordinator_id)["facts"], [])
+            self.assertFalse((Path(temporary, "Agents", "Instances", coordinator_id) / "runs").exists())
             self.assertEqual(workspace.get_team_session(team_session_id)["session"]["final_output"], "Resultado preservado.")
 
             workspace._remember(coordinator_id, "memória criada depois da migração")
