@@ -208,10 +208,13 @@ class AgentWorkspaceTests(unittest.TestCase):
             coordinator_id = coordinator_profile["id"]
             self.assertEqual(coordinator_profile["model"], "auto")
             self.assertEqual(coordinator_profile["temperature"], 0.2)
+            self.assertEqual(coordinator_profile["memory_enabled"], False)
             self.assertEqual(
                 coordinator_profile["tools"],
                 next(item for item in agents_runtime.PREDEFINED_AGENT_PRESETS if item["preset_id"] == "coordenador")["tools"],
             )
+            self.assertNotIn("memory_search", coordinator_profile["tools"])
+            self.assertNotIn("remember", coordinator_profile["tools"])
             self.assertNotIn("não inicia outros agentes", coordinator_profile["instructions"])
             self.assertIn("distribua subtarefas", coordinator_profile["instructions"])
             self.assertEqual(workspace.read_memory(coordinator_id)["facts"], [])
