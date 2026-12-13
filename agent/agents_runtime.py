@@ -1435,19 +1435,15 @@ class AgentWorkspace:
             profiles_by_id = {item["id"]: item for item in specialists}
             for assignment in plan["assignments"]:
                 profile = profiles_by_id[assignment["agent_id"]]
-                task_input = (
-                    "PEDIDO ORIGINAL DO USUÁRIO (contexto comum da equipe):\n"
-                    + user_message
-                    + "\n\nSUA ATRIBUIÇÃO ESPECÍFICA:\n"
-                    + assignment["task"]
-                    + "\n\nEntregue análise, evidências disponíveis, lacunas, riscos e recomendação. "
-                    "Não afirme que outros agentes executaram ações."
-                )
                 session["participants"].append({
                     "agent_id": profile["id"],
                     "name": profile["name"],
                     "role": profile["role"],
                     "stage": "specialist",
+                    "task": assignment["task"],
+                    "depends_on": list(assignment.get("depends_on", [])),
+                    "deliverable": assignment.get("deliverable", ""),
+                    "acceptance_criteria": list(assignment.get("acceptance_criteria", [])),
                     "status": "queued",
                     "run_id": "",
                     "model": "",
@@ -1457,7 +1453,8 @@ class AgentWorkspace:
             persist_progress()
 
             def execute_assignment(
-                assignment: dict[str, str],
+                assignment: dict[str, Any],
+                dependency_reports: list[dict[str, str]],
             ) -> tuple[str, dict[str, Any] | None, str, dict[str, Any]]:
                 profile = profiles_by_id[assignment["agent_id"]]
 
@@ -1479,8 +1476,14 @@ class AgentWorkspace:
                 task_input = (
                     "PEDIDO ORIGINAL DO USUÁRIO (contexto comum da equipe):\n"
                     + user_message
-                    + "\n\nSUA ATRIBUIÇÃO ESPECÍFICA:\n"
+                    + "\n\nATRIBUIÇÃO DESTA ETAPA:\n"
                     + assignment["task"]
+                    + "\n\nENTREGÁVEL ESPERADO:\n"
+                    + str(assignment.get("deliverable") or "Relatório especializado")
+                    + "\n\nCRITÉRIOS DE ACEITAÇÃO:\n"
+                    + json.dumps(assignment.get("acceptance_criteria", []), ensure_ascii=False)
+                    + "\n\nRELATÓRIOS DAS DEPENDÊNCIAS JÁ CONCLUÍDAS:\n"
+                    + json.dumps(dependency_reports, ensure_ascii=False)
                     + (
                         "\n\nIMPLEMENTAÇÃO OBRIGATÓRIA: entregue agora um documento HTML5 completo e autocontido, "
                         "não um título, plano, descrição ou explicação. Inclua <!doctype html>, <html lang='pt-BR'>, "
@@ -1533,46 +1536,132 @@ class AgentWorkspace:
                     return profile["id"], None, self._safe_exception_detail(exc), error_details
 
             execution_results: dict[str, dict[str, Any]] = {}
+            pending = {item["agent_id"]: item for item in plan["assignments"]}
+            completed_ids: set[str] = set()
+            failed_ids: set[str] = set()
+            execution_wave = 0
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ialocal-agent-team") as executor:
-                futures = [executor.submit(execute_assignment, item) for item in plan["assignments"]]
-                for future in as_completed(futures):
-                    agent_id, result, error, error_details = future.result()
-
-                    def record_specialist_result() -> None:
-                        participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
-                        if result is None:
+                while pending:
+                    blocked = [
+                        item for item in pending.values()
+                        if set(item.get("depends_on", [])) & failed_ids
+                    ]
+                    for assignment in blocked:
+                        agent_id = assignment["agent_id"]
+                        dependencies = sorted(set(assignment.get("depends_on", [])) & failed_ids)
+                        def mark_dependency_blocked() -> None:
+                            participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
                             participant["status"] = "failed"
-                            participant["error"] = error
-                            participant["error_details"] = error_details
+                            participant["error"] = "agent_team_dependency_failed"
+                            participant["error_details"] = {
+                                "phase": "dependency_resolution",
+                                "blocked_by": dependencies,
+                                "retry_policy": "not_retried",
+                            }
                             participant["finished_at"] = _now()
                             session["errors"].append({
                                 "agent_id": agent_id,
-                                "error": error,
-                                **error_details,
+                                "error": "agent_team_dependency_failed",
+                                **participant["error_details"],
                             })
-                            return
-                        run = result["run"]
-                        participant.update({
-                            "status": "completed",
-                            "run_id": run.get("id", ""),
-                            "model": run.get("model", ""),
-                            "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                            "finished_at": _now(),
-                        })
-                        execution_results[agent_id] = {
-                            "profile": profiles_by_id[agent_id],
-                            "run": run,
-                        }
+                        persist_progress(mark_dependency_blocked)
+                        failed_ids.add(agent_id)
+                        pending.pop(agent_id, None)
+
+                    ready_assignments = [
+                        item for item in pending.values()
+                        if set(item.get("depends_on", [])).issubset(completed_ids)
+                    ]
+                    if not ready_assignments:
+                        for assignment in list(pending.values()):
+                            agent_id = assignment["agent_id"]
+                            def mark_invalid_graph() -> None:
+                                participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
+                                participant["status"] = "failed"
+                                participant["error"] = "agent_team_dependency_cycle"
+                                participant["finished_at"] = _now()
+                                session["errors"].append({
+                                    "agent_id": agent_id,
+                                    "error": "agent_team_dependency_cycle",
+                                    "phase": "dependency_resolution",
+                                })
+                            persist_progress(mark_invalid_graph)
+                            failed_ids.add(agent_id)
+                            pending.pop(agent_id, None)
+                        break
+
+                    execution_wave += 1
+                    wave_ids = {item["agent_id"] for item in ready_assignments}
+                    def mark_wave_started() -> None:
                         session["messages"].append({
-                            "stage": "specialist_report",
-                            "from_agent_id": agent_id,
-                            "from_agent": profiles_by_id[agent_id]["name"],
-                            "to_agent_ids": [coordinator["id"]],
-                            "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                            "stage": "execution_wave_started",
+                            "from_agent_id": coordinator["id"],
+                            "from_agent": coordinator["name"],
+                            "to_agent_ids": sorted(wave_ids),
+                            "content": (
+                                "Iniciando etapa de execução " + str(execution_wave)
+                                + "; os relatórios das dependências concluídas foram disponibilizados."
+                            ),
                             "created_at": _now(),
                         })
+                    persist_progress(mark_wave_started)
 
-                    persist_progress(record_specialist_result)
+                    futures = {}
+                    for assignment in ready_assignments:
+                        dependency_reports = []
+                        for dependency_id in assignment.get("depends_on", []):
+                            dependency = execution_results.get(dependency_id)
+                            if dependency is not None:
+                                dependency_reports.append({
+                                    "agent": dependency["profile"]["name"],
+                                    "role": dependency["profile"]["role"],
+                                    "agent_id": dependency_id,
+                                    "run_id": dependency["run"].get("id", ""),
+                                    "report": str(dependency["run"].get("output", ""))[:12000],
+                                })
+                        future = executor.submit(execute_assignment, assignment, dependency_reports)
+                        futures[future] = assignment
+
+                    for future in as_completed(futures):
+                        agent_id, result, error, error_details = future.result()
+
+                        def record_specialist_result() -> None:
+                            participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
+                            if result is None:
+                                participant["status"] = "failed"
+                                participant["error"] = error
+                                participant["error_details"] = error_details
+                                participant["finished_at"] = _now()
+                                session["errors"].append({
+                                    "agent_id": agent_id,
+                                    "error": error,
+                                    **error_details,
+                                })
+                                return
+                            run = result["run"]
+                            participant.update({
+                                "status": "completed",
+                                "run_id": run.get("id", ""),
+                                "model": run.get("model", ""),
+                                "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                                "finished_at": _now(),
+                            })
+                            execution_results[agent_id] = {
+                                "profile": profiles_by_id[agent_id],
+                                "run": run,
+                            }
+                            session["messages"].append({
+                                "stage": "specialist_report",
+                                "from_agent_id": agent_id,
+                                "from_agent": profiles_by_id[agent_id]["name"],
+                                "to_agent_ids": [coordinator["id"]],
+                                "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                                "created_at": _now(),
+                            })
+
+                        persist_progress(record_specialist_result)
+                        (completed_ids if result is not None else failed_ids).add(agent_id)
+                        pending.pop(agent_id, None)
 
             if not execution_results:
                 def mark_team_failed() -> None:
