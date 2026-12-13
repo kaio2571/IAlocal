@@ -87,6 +87,17 @@ class InstallerSourceResolutionTests(unittest.TestCase):
         self.assertIn('[[ ! -L "$AI_ROOT/Agents" ]]', source)
         self.assertIn('stat -c \'%a\' "$AI_ROOT/Agents"', source)
 
+    def test_agents_parent_mode_is_checked_before_noop_chmod_is_skipped(self):
+        source = self.installer_source
+        start = source.index("# AgentWorkspace also enforces a private mode on the Agents parent itself.")
+        end = source.index('log "Instalando o IAlocal Agent', start)
+        block = source[start:end]
+        self.assertIn('[[ ! -L "$AI_ROOT/Agents" ]]', block)
+        self.assertIn('AGENTS_MODE="$(stat -c \'%a\' "$AI_ROOT/Agents"', block)
+        self.assertIn('if [[ "$AGENTS_MODE" != "700" ]]; then', block)
+        self.assertIn('chmod 0700 "$AI_ROOT/Agents"', block)
+        self.assertIn('[[ "$AGENTS_MODE" == "700" ]] || fail', block)
+
     def test_agents_parent_is_not_added_to_agent_writable_sandbox(self):
         source = self.installer_source
         service_block = source.split('cat > "$AGENT_SERVICE" <<EOF', 1)[1].split("\nEOF", 1)[0]
