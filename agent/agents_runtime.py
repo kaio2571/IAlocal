@@ -889,6 +889,7 @@ class AgentWorkspace:
             "reviews": [],
             "final_output": "",
             "errors": [],
+            "recovered_errors": [],
         }
         try:
             agents = self.list_agents()["agents"]
@@ -1192,10 +1193,11 @@ class AgentWorkspace:
                 )
             except Exception as exc:
                 synthesis_error = self._safe_exception_detail(exc)
-                session["errors"].append({
+                synthesis_error_record = {
                     "agent_id": coordinator["id"],
                     "error": synthesis_error,
-                })
+                }
+                session["errors"].append(synthesis_error_record)
                 if isinstance(exc, ValueError):
                     try:
                         final_result = self.run_agent(
@@ -1211,6 +1213,8 @@ class AgentWorkspace:
                             ),
                         )
                         session["synthesis_retry"] = "reduced_output_budget"
+                        session["recovered_errors"].append(synthesis_error_record)
+                        session["errors"].remove(synthesis_error_record)
                     except Exception as retry_exc:
                         retry_detail = self._safe_exception_detail(retry_exc)
                         synthesis_error = (synthesis_error + " | retry: " + retry_detail)[:480]
