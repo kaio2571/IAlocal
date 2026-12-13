@@ -18,72 +18,80 @@
 <div id="mobileBackdrop" class="mobile-backdrop"></div>
 <div class="workspace">
 <header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Agentes</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
-<main class="content agents-page agents-runtime-page">
-  <div class="page-head agents-page-head">
-    <div>
-      <div id="pageEyebrow" class="eyebrow">COLABORAÇÃO / AGENTES LOCAIS</div>
-      <h1 id="pageHeading">Conversa compartilhada</h1>
-      <p id="pageDescription" class="page-description">Envie uma solicitação. Os agentes organizam o trabalho, colaboram no mesmo contexto, revisam os resultados e entregam uma resposta consolidada.</p>
-    </div>
-  </div>
-
-  <div id="agentsNotice" class="page-status agents-notice" role="status" aria-live="polite">
-    <span class="agents-notice-icon" data-lucide="activity" aria-hidden="true"></span>
-    <span id="agentsNoticeText">Conectando ao IAlocal Agent…</span>
-  </div>
-
-  <section class="panel agents-panel agents-runtime-panel" aria-label="Conversa compartilhada dos agentes">
-    <section id="agentTeamConsole" class="agents-team-console" aria-labelledby="agentTeamTitle">
-      <div class="agents-team-heading">
-        <div>
-          <span class="agents-live-kicker">ORQUESTRAÇÃO AUTÔNOMA</span>
-          <h2 id="agentTeamTitle">Uma equipe. Um contexto compartilhado.</h2>
-          <p>O Coordenador interpreta o objetivo e distribui tarefas. Os especialistas trabalham em paralelo quando os recursos permitem. O Auditor faz a revisão cruzada e o Coordenador consolida a resposta.</p>
+<main class="content chat-content agents-runtime-page agents-chat-content">
+  <section id="agentTeamConsole" class="agents-chat-workbench" aria-label="Espaço de trabalho da equipe de agentes">
+    <section class="chat-panel agents-chat-panel" aria-label="Monitor e prompt da equipe de agentes">
+      <header class="chat-toolbar agents-chat-toolbar">
+        <div class="agents-chat-health">
+          <span class="agents-chat-health-icon" data-lucide="network" aria-hidden="true"></span>
+          <div class="agents-chat-health-copy">
+            <span class="agents-chat-kicker">AGENTES LOCAIS</span>
+            <span id="agentsNotice" class="agents-chat-notice" role="status" aria-live="polite"><span id="agentsNoticeText">Conectando ao IAlocal Agent…</span></span>
+          </div>
         </div>
-        <span class="agents-team-mode"><span data-lucide="network" aria-hidden="true"></span> EQUIPE AUTÔNOMA</span>
+        <div class="agents-chat-toolbar-actions">
+          <span id="agentTeamAvailability" class="agents-chat-availability">Preparando equipe…</span>
+          <button id="agentTeamHistoryToggle" class="text-button agents-chat-history-toggle" type="button" aria-expanded="false" aria-controls="agentTeamHistoryPanel">
+            <span data-lucide="history" aria-hidden="true"></span>Histórico <span id="agentTeamHistoryCount" class="chat-history-count">0</span>
+          </button>
+        </div>
+      </header>
+
+      <section id="agentTeamHistoryPanel" class="agents-chat-history-panel" aria-label="Histórico da equipe" hidden>
+        <div class="agents-chat-history-heading">
+          <div><strong>Execuções anteriores</strong><span>Selecione uma tarefa para recuperar resultados e artefatos.</span></div>
+          <button id="agentTeamHistoryClose" class="chat-runtime-close" type="button" aria-label="Fechar histórico" title="Fechar">×</button>
+        </div>
+        <div id="agentTeamHistory" class="agents-team-history"><p>Nenhuma execução registrada.</p></div>
+      </section>
+
+      <div id="agentTeamMonitor" class="chat-messages agents-chat-monitor" aria-live="polite" aria-relevant="additions text">
+        <div id="agentTeamWelcome" class="chat-welcome">
+          <span class="chat-welcome-icon" data-lucide="network" aria-hidden="true"></span>
+          <h2>Aguardando uma tarefa</h2>
+          <p>Descreva o objetivo. O Coordenador organiza os especialistas, acompanha a revisão cruzada e reúne os resultados neste monitor.</p>
+        </div>
+
+        <article id="agentTeamUserMessage" class="chat-message user agents-chat-user-message" hidden>
+          <div class="chat-message-meta">Você</div>
+          <div id="agentTeamUserPrompt" class="chat-bubble"></div>
+        </article>
+
+        <section id="agentTeamResult" class="agents-chat-result" hidden>
+          <article class="chat-message assistant agents-chat-assistant-message">
+            <div class="chat-message-meta"><span id="agentTeamResultTitle">Resultado da equipe</span><span id="agentTeamMeta" class="agents-chat-result-meta"></span></div>
+            <div id="agentTeamOutput" class="chat-bubble agents-team-output" aria-live="polite">Os resultados aparecerão aqui.</div>
+          </article>
+
+          <section id="agentTeamArtifacts" class="agents-team-artifacts" hidden aria-label="Artefatos gerados">
+            <div class="agents-result-heading"><div><h3>Artefatos gerados</h3><p>Pré-visualização isolada, download e código-fonte.</p></div></div>
+            <div id="agentTeamArtifactList" class="agents-team-artifact-list"></div>
+          </section>
+
+          <details id="agentTeamTimelineDetails" class="agents-chat-timeline-details">
+            <summary><strong>Monitor de execução</strong><span id="agentTeamTimelineCount">Aguardando eventos</span></summary>
+            <div id="agentTeamTimeline" class="agents-team-timeline"></div>
+          </details>
+        </section>
       </div>
 
-      <form id="agentTeamRunForm" class="agents-team-form">
-        <label for="agentTeamTask">O que precisamos resolver?</label>
-        <textarea id="agentTeamTask" rows="5" maxlength="24000" required placeholder="Descreva seu objetivo, problema ou ideia. A equipe decide como dividir e executar o trabalho…"></textarea>
-        <div class="agents-team-controls">
-          <div class="agents-team-submit">
-            <span id="agentTeamAvailability">Preparando os agentes e verificando os modelos locais…</span>
-            <button id="agentTeamRunButton" class="agents-primary-button" type="submit" disabled>
-              <span data-lucide="send" aria-hidden="true"></span>Enviar para a equipe
+      <form id="agentTeamRunForm" class="chat-composer agents-chat-composer">
+        <label class="agents-chat-sr-only" for="agentTeamTask">Descreva a tarefa para a equipe</label>
+        <textarea id="agentTeamTask" rows="1" maxlength="24000" required placeholder="Peça algo à equipe de agentes… O Coordenador irá dividir o trabalho e consolidar os resultados." aria-label="Mensagem para a equipe de agentes"></textarea>
+        <div class="chat-composer-actions agents-chat-composer-actions">
+          <div class="agents-chat-composer-meta">
+            <span class="agents-chat-composer-icon" data-lucide="workflow" aria-hidden="true"></span>
+            <div><strong>Equipe autônoma</strong><small id="agentTeamStatus" role="status" aria-live="polite">Verificando modelos locais e recursos disponíveis…</small></div>
+          </div>
+          <div class="chat-composer-response-tools">
+            <button id="agentTeamRunButton" class="chat-send agents-chat-send" type="submit" disabled>
+              <span data-lucide="arrow-up" aria-hidden="true"></span><span>Enviar</span>
             </button>
           </div>
         </div>
       </form>
-
-      <div id="agentTeamStatus" class="agents-team-status" role="status" aria-live="polite">A equipe está sendo preparada.</div>
-
-      <section id="agentTeamResult" class="agents-team-result" hidden>
-        <div class="agents-result-heading">
-          <div><h3 id="agentTeamResultTitle">Resposta da equipe</h3><p id="agentTeamMeta"></p></div>
-        </div>
-        <pre id="agentTeamOutput" class="agents-team-output" aria-live="polite">A resposta consolidada aparecerá aqui.</pre>
-        <section id="agentTeamArtifacts" class="agents-team-artifacts" hidden aria-label="Artefatos gerados">
-          <div class="agents-result-heading"><div><h3>Artefatos gerados</h3><p>Arquivos produzidos pela equipe, com pré-visualização isolada e código-fonte preservado.</p></div></div>
-          <div id="agentTeamArtifactList" class="agents-team-artifact-list"></div>
-        </section>
-        <div class="agents-team-timeline-wrap">
-          <strong>Conversa e colaboração</strong>
-          <div id="agentTeamTimeline" class="agents-team-timeline"></div>
-        </div>
-      </section>
-
-      <section class="agents-team-history-section">
-        <div class="agents-result-heading">
-          <div><h3>Histórico compartilhado</h3><p>Conversas, planos, relatórios, revisões e respostas recuperáveis neste dispositivo.</p></div>
-        </div>
-        <div id="agentTeamHistory" class="agents-team-history"><p>Nenhuma conversa registrada.</p></div>
-      </section>
     </section>
   </section>
-
-  <p class="agents-runtime-footnote">A equipe usa modelos locais já instalados, sem duplicar pesos. A concorrência é calculada automaticamente a partir dos recursos disponíveis. Os papéis internos não precisam de configuração manual e não oferecem execução individual pela interface.</p>
-  <footer><span>Colaboração executada localmente.</span><span>Histórico compartilhado persistido no dispositivo.</span></footer>
 </main>
 </div>
 </div>
