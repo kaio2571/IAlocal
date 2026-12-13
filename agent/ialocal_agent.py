@@ -3773,7 +3773,7 @@ class AgentHandler(BaseHTTPRequestHandler):
 
         if route == "/v1/agents/team/run":
             try:
-                if set(payload) - {"message", "max_parallel"} or "message" not in payload:
+                if set(payload) != {"message"}:
                     raise agents_runtime.AgentWorkspaceError("agent_team_request_invalid", 400)
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                 workspace = agents_runtime.AgentWorkspace(ai_root)
@@ -3803,7 +3803,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     generate=ollama_chat,
                     tool_handlers=tool_handlers,
                     resource_snapshot=hardware if isinstance(hardware, dict) else {},
-                    max_parallel=payload.get("max_parallel", "auto"),
+                    max_parallel="auto",
                 )
                 self._json(200, result)
             except agents_runtime.AgentWorkspaceError as exc:
