@@ -525,7 +525,8 @@
       specialist_report: "Relatório do especialista",
       peer_review: "Revisão cruzada",
       final: "Síntese do Coordenador",
-      final_fallback: "Consolidação de contingência"
+      final_fallback: "Consolidação de contingência",
+      final_artifact: "Artefato + síntese"
     };
     return labels[stage] || "Mensagem da equipe";
   }
@@ -552,7 +553,11 @@
       participants.length + " especialistas",
       completed + " relatórios concluídos",
       "concorrência: " + (parallel.effective || 1),
-      session.finalization_mode === "fallback_reports" ? "consolidação de contingência" : "síntese do Coordenador",
+      session.finalization_mode === "fallback_reports"
+        ? "consolidação de contingência"
+        : (session.finalization_mode === "coordinator_model_with_artifact"
+          ? "artefato do Engenheiro preservado"
+          : "síntese do Coordenador"),
       formatTime(session.finished_at || session.created_at)
     ].join(" · ");
     timeline.replaceChildren();
@@ -568,7 +573,7 @@
       stage.textContent = stageLabel(entry.stage);
       top.append(sender, stage);
       const content = document.createElement("p");
-      content.textContent = String(entry.content || "").slice(0, 12000);
+      content.textContent = String(entry.content || "").slice(0, 24000);
       card.append(top, content);
       timeline.append(card);
     }
@@ -688,12 +693,15 @@
           : "Equipe concluída · relatórios, revisão e síntese persistidos.");
       $("agentTeamTask").value = "";
       await loadTeamHistory();
+      const containsArtifact = session.finalization_mode === "coordinator_model_with_artifact";
       setNotice(
         usedFallback
           ? "O Coordenador não concluiu a síntese. O IAlocal preservou e reuniu os relatórios para você."
-          : (session.status === "partial"
-            ? "A equipe concluiu parcialmente. Consulte a revisão e as falhas registradas."
-            : "Conversa colaborativa concluída e salva no histórico local."),
+          : (containsArtifact
+            ? "Conversa concluída. A síntese e o HTML completo do Engenheiro foram preservados."
+            : (session.status === "partial"
+              ? "A equipe concluiu parcialmente. Consulte a revisão e as falhas registradas."
+              : "Conversa colaborativa concluída e salva no histórico local.")),
         usedFallback || session.status === "partial" ? "warn" : "ok"
       );
     } catch (error) {
