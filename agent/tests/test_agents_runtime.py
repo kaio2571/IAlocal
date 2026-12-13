@@ -349,6 +349,78 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(saved["finalization_mode"], "fallback_reports")
             self.assertTrue(any(item["stage"] == "peer_review" for item in saved["messages"]))
 
+    def test_html_artifact_detection_rejects_title_only_response(self):
+        self.assertTrue(agents_runtime.AgentWorkspace._is_html_artifact_request(
+            "me faça um HTML de uma página de vendas"
+        ))
+        self.assertTrue(agents_runtime.AgentWorkspace._is_complete_html_document(
+            "<!doctype html><html lang='pt-BR'><head><title>Venda</title></head>"
+            "<body><main><h1>Produto</h1></main></body></html>"
+        ))
+        self.assertFalse(agents_runtime.AgentWorkspace._is_complete_html_document(
+            "HTML da página de vendas"
+        ))
+        self.assertFalse(agents_runtime.AgentWorkspace._is_complete_html_document(
+            "<html><head><title>Sem corpo</title></head></html>"
+        ))
+
+    def test_coordinator_retries_value_error_with_reduced_output_budget(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            profiles = workspace.list_agents()["agents"]
+            by_preset = {item["preset_id"]: item for item in profiles}
+            synthesis_calls = []
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Revisar runtime",
+                            "tasks": [
+                                {"agent_id": by_preset["pesquisador-tecnico"]["id"], "task": "Investigar riscos."},
+                                {"agent_id": by_preset["analista-hardware"]["id"], "task": "Avaliar recursos."},
+                            ],
+                        }),
+                        "metrics": {},
+                    }
+                if "SÍNTESE FINAL DA EQUIPE" in latest:
+                    synthesis_calls.append(kwargs["options"]["num_predict"])
+                    if len(synthesis_calls) == 1:
+                        raise ValueError("invalid_context_budget")
+                    return {
+                        "content": json.dumps({
+                            "action": "final",
+                            "content": "Síntese recuperada após reduzir o orçamento de saída.",
+                        }),
+                        "metrics": {},
+                    }
+                if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    answer = "Auditoria concluída."
+                else:
+                    answer = "Relatório especializado concluído."
+                return {
+                    "content": json.dumps({"action": "final", "content": answer}),
+                    "metrics": {},
+                }
+
+            result = workspace.run_team(
+                "Analise o runtime local e seus riscos.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            session = result["session"]
+            self.assertEqual(synthesis_calls, [2048, 1024])
+            self.assertEqual(session["status"], "completed")
+            self.assertEqual(session["finalization_mode"], "coordinator_model")
+            self.assertEqual(session["synthesis_retry"], "reduced_output_budget")
+            self.assertEqual(session["errors"], [])
+            self.assertEqual(session["recovered_errors"][0]["error"], "ValueError: invalid_context_budget")
+            self.assertIn("Síntese recuperada", session["final_output"])
+
     def test_team_parallelism_is_adaptive_and_bounded_by_observed_resources(self):
         low_resources = {
             "cpu": {"logical_threads": 12},
