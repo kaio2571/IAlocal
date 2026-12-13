@@ -143,6 +143,13 @@ class AgentWorkspaceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
             legacy = workspace.create_agent(self._profile("Perfil legado"))["agent"]
+            old_root = workspace.agents_root / ("e" * 32)
+            for old_part in ("app", "config", "state", "logs", "runtime"):
+                (old_root / old_part).mkdir(parents=True, exist_ok=True)
+                (old_root / old_part / "legacy.txt").write_text("old agent data", encoding="utf-8")
+            (workspace.registry_dir / "orphan-metadata.txt").write_text("old registry", encoding="utf-8")
+            (workspace.instances_dir / "orphan-runtime").mkdir(parents=True, exist_ok=True)
+
             workspace.install_predefined_agents()
             duplicate = workspace.create_agent(
                 self._profile("Duplicado do Coordenador", preset_id="coordenador")
@@ -189,6 +196,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertFalse(Path(temporary, "Agents", "Instances", legacy["id"]).exists())
             self.assertFalse(Path(temporary, "Agents", "Registry", duplicate["id"] + ".json").exists())
             self.assertFalse(Path(temporary, "Agents", "Instances", duplicate["id"]).exists())
+            self.assertFalse(old_root.exists())
+            self.assertFalse((workspace.registry_dir / "orphan-metadata.txt").exists())
+            self.assertFalse((workspace.instances_dir / "orphan-runtime").exists())
             remaining = workspace.list_agents()["agents"]
             self.assertEqual(
                 {item["preset_id"] for item in remaining},
