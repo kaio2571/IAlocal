@@ -400,6 +400,9 @@ def main() -> int:
                 call["path"] == "/v1/agents" or call["path"].startswith("/v1/agents/") and "/team/" not in call["path"]
                 for call in calls
             ), "The browser must never call individual-profile APIs."
+            page.locator("#agentTeamHistoryToggle").click()
+            page.locator("#agentTeamHistoryPanel").wait_for(state="visible", timeout=3000)
+            page.locator("#agentTeamHistory .agents-team-history-item").wait_for(state="visible", timeout=3000)
             page.locator("#agentTeamHistory .agents-team-history-item").click()
             page.get_by_text("Execução anterior carregada com resultados parciais.", exact=False).wait_for(state="visible", timeout=10000)
             assert any(call["method"] == "GET" and call["path"] == "/v1/agents/team/sessions/" + team_session_id for call in calls)
