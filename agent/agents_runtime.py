@@ -630,21 +630,27 @@ class AgentWorkspace:
                 ),
             },
         ]
-        result = generate(
-            model,
-            planner_messages,
-            format_schema=schema,
-            options={
-                "temperature": min(float(coordinator.get("temperature", 0.2)), 0.2),
-                "num_ctx": max(4096, min(int(coordinator.get("context_tokens", 4096)), 8192)),
-                "num_predict": min(int(coordinator.get("output_tokens", 1536)), 1536),
-            },
-        )
-        raw = result.get("content") if isinstance(result, dict) else None
-        metrics = result.get("metrics") if isinstance(result, dict) and isinstance(result.get("metrics"), dict) else {}
+        planner_error = ""
         try:
-            plan = json.loads(raw) if isinstance(raw, str) else None
-        except json.JSONDecodeError:
+            result = generate(
+                model,
+                planner_messages,
+                format_schema=schema,
+                options={
+                    "temperature": min(float(coordinator.get("temperature", 0.2)), 0.2),
+                    "num_ctx": max(4096, min(int(coordinator.get("context_tokens", 4096)), 8192)),
+                    "num_predict": min(int(coordinator.get("output_tokens", 1536)), 1536),
+                },
+            )
+            raw = result.get("content") if isinstance(result, dict) else None
+            metrics = result.get("metrics") if isinstance(result, dict) and isinstance(result.get("metrics"), dict) else {}
+            try:
+                plan = json.loads(raw) if isinstance(raw, str) else None
+            except json.JSONDecodeError:
+                plan = None
+        except Exception as exc:
+            planner_error = str(getattr(exc, "code", type(exc).__name__))[:160]
+            metrics = {"planner_error": planner_error}
             plan = None
 
         candidate_ids = {item["id"] for item in specialists[:MAX_TEAM_SPECIALISTS]}
@@ -672,7 +678,7 @@ class AgentWorkspace:
 
         if len(assignments) < 2:
             assignments = self._team_fallback_tasks(specialists, user_message)
-            plan_source = "fallback_specialty_policy"
+            plan_source = "fallback_planner_error" if planner_error else "fallback_specialty_policy"
             plan_objective = user_message[:500]
         else:
             plan_source = "coordinator_model"
@@ -756,6 +762,7 @@ class AgentWorkspace:
             "finished_at": "",
             "plan": {},
             "plan_source": "",
+            "planner_metrics": {},
             "parallelism": {},
             "participants": [],
             "messages": [],
@@ -786,6 +793,7 @@ class AgentWorkspace:
             )
             session["plan"] = plan
             session["plan_source"] = plan_source
+            session["planner_metrics"] = planner_metrics
             session["messages"].append({
                 "stage": "planning",
                 "from_agent_id": coordinator["id"],
@@ -957,6 +965,12 @@ class AgentWorkspace:
                     coordinator["id"], final_input,
                     available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                     context_tokens_override=8192,
+                    system_context=(
+                        "O IAlocal já executou o plano desta sessão e reuniu os relatórios abaixo. "
+                        "Sua função nesta chamada é exclusivamente consolidar o material fornecido. "
+                        "Não diga que não delegou ou que não executou especialistas; use os registros da sessão. "
+                        "Não afirme ações além das execuções, ferramentas e relatórios registrados."
+                    ),
                 )
             except Exception as exc:
                 session["status"] = "partial"
@@ -1177,12 +1191,15 @@ class AgentWorkspace:
         generate: Callable[..., dict[str, Any]],
         tool_handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] | None = None,
         context_tokens_override: int | None = None,
+        system_context: str = "",
     ) -> dict[str, Any]:
         user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_message")
         if context_tokens_override is not None and (
             type(context_tokens_override) is not int or not 2048 <= context_tokens_override <= 16384
         ):
             raise AgentWorkspaceError("invalid_agent_context_tokens", 400)
+        if not isinstance(system_context, str) or len(system_context) > 6000:
+            raise AgentWorkspaceError("invalid_agent_system_context", 400)
         with _agent_lock(agent_id):
             profile = self._read_profile(agent_id)
             ready_models = [
@@ -1219,8 +1236,11 @@ class AgentWorkspace:
                 "additionalProperties": False,
             }
             run_started = _now()
+            system_prompt = self._build_system_prompt(profile, memory_for_prompt, tools)
+            if system_context.strip():
+                system_prompt += "\n\nCONTEXTO CONTROLADO DA SESSÃO:\n" + system_context.strip()
             messages: list[dict[str, str]] = [
-                {"role": "system", "content": self._build_system_prompt(profile, memory_for_prompt, tools)},
+                {"role": "system", "content": system_prompt},
                 *context,
                 {"role": "user", "content": user_message},
             ]
