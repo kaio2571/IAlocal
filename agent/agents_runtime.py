@@ -1595,7 +1595,7 @@ class AgentWorkspace:
                 "content": session["final_output"][:MAX_TEAM_REPORT_CHARS],
                 "created_at": _now(),
             })
-            self._write_team_session(session)
+            persist_progress()
             return {"success": True, "session": session}
         except Exception as exc:
             if session.get("status") not in {"completed", "partial", "failed"}:
