@@ -346,7 +346,7 @@ assert.match(css,/transform:scale\(min\(\.1666667,calc\(100cqw \/ 1600px\)\)\)/,
 assert.match(css,/\.library-file-list\{position:relative;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);column-gap:36px;row-gap:18px/,"Two-column library items must have more visual separation and a divider anchor");
 assert.match(css,/\.library-file-list::before\{content:"";position:absolute;z-index:1;top:0;bottom:0;left:calc\(50% - \.5px\);width:1px;background:var\(--line\);pointer-events:none\}/,"The two-column grid must own a continuous centered divider");
 assert.match(css,/@media\(max-width:1024px\)\{\s*\.library-file-list\{grid-template-columns:minmax\(0,1fr\)\}\s*\.library-file-list::before\{display:none\}/,"The centered divider must disappear when the library becomes one column");
-assert.doesNotMatch(css.slice(css.indexOf("/* Generated files library — aligned"),css.indexOf("/* Agents workspace visual refresh")),/radial-gradient|linear-gradient/,"library must not add decorative gradients");
+assert.doesNotMatch(css.slice(css.indexOf("/* Generated files library — aligned"),css.indexOf("/* Shared autonomous agent conversation */")),/radial-gradient|linear-gradient/,"library must not add decorative gradients");
 assert.match(css,/@media\(prefers-reduced-motion:reduce\)/,"library interactions must respect reduced-motion preference");
 
 console.log("Model store and generated-file library tests passed.");
