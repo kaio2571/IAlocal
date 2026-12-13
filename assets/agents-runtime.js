@@ -568,7 +568,7 @@
       stage.textContent = stageLabel(entry.stage);
       top.append(sender, stage);
       const content = document.createElement("p");
-      content.textContent = String(entry.content || "").slice(0, 6000);
+      content.textContent = String(entry.content || "").slice(0, 12000);
       card.append(top, content);
       timeline.append(card);
     }
@@ -700,7 +700,14 @@
       if (status) status.textContent = "A execução encontrou uma falha. Verificando se há relatórios parciais salvos…";
       if (output) output.textContent = error.message || "Falha na execução da equipe.";
       await loadTeamHistory({ openLatest: true });
-      setNotice(error.message || "Falha na execução colaborativa.", "error");
+      if (state.teamSessions[0]?.status === "partial") {
+        setNotice(
+          "A execução encontrou uma falha, mas os relatórios parciais salvos foram recuperados do histórico.",
+          "warn"
+        );
+      } else {
+        setNotice(error.message || "Falha na execução colaborativa.", "error");
+      }
     } finally {
       setBusy(false);
     }
