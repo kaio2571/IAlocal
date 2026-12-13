@@ -1687,6 +1687,7 @@ class AgentWorkspace:
                     "role": value["profile"]["role"],
                     "preset_id": value["profile"].get("preset_id"),
                     "status": "completed",
+                    "run_id": value["run"].get("id", ""),
                     "report": str(value["run"].get("output", ""))[
                         :(
                             MAX_TEAM_ARTIFACT_CHARS
