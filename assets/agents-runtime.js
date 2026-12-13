@@ -4,13 +4,14 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.31";
+  const MINIMUM_AGENT_VERSION = "0.31.33";
   const $ = id => document.getElementById(id);
   const state = {
     busy: false,
     ready: false,
     agentVersion: "",
-    teamSessions: []
+    teamSessions: [],
+    artifactUrls: []
   };
 
   const errors = {
@@ -135,6 +136,89 @@
     return labels[stage] || "Mensagem da equipe";
   }
 
+  function revokeArtifactUrls() {
+    for (const url of state.artifactUrls) URL.revokeObjectURL(url);
+    state.artifactUrls = [];
+  }
+
+  function artifactFilename(value) {
+    const name = String(value || "artifact.html").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^\.+/, "");
+    return name.slice(0, 100) || "artifact.html";
+  }
+
+  function buildArtifactPreview(content) {
+    const policy = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src \'none\'; form-action \'none\'; frame-src \'none\'; object-src \'none\'; base-uri \'none\'">';
+    const source = String(content || "");
+    if (/<head\b[^>]*>/i.test(source)) {
+      return source.replace(/<head\b[^>]*>/i, match => match + policy);
+    }
+    return policy + source;
+  }
+
+  function renderTeamArtifacts(artifacts) {
+    revokeArtifactUrls();
+    const section = $("agentTeamArtifacts");
+    const target = $("agentTeamArtifactList");
+    if (!section || !target) return;
+    target.replaceChildren();
+    const items = Array.isArray(artifacts) ? artifacts : [];
+    const valid = items.filter(item => item && typeof item.content === "string" && item.content.length > 0);
+    section.hidden = valid.length === 0;
+    for (const artifact of valid) {
+      const card = document.createElement("article");
+      card.className = "agents-team-artifact-card";
+
+      const heading = document.createElement("div");
+      heading.className = "agents-team-artifact-heading";
+      const title = document.createElement("strong");
+      title.textContent = artifact.filename || "Artefato gerado";
+      const validation = document.createElement("span");
+      validation.className = "agents-team-artifact-validation";
+      validation.textContent = "Validação estática: " + String(artifact.validation?.status || "não informada");
+      heading.append(title, validation);
+
+      const metadata = document.createElement("p");
+      metadata.className = "agents-team-artifact-meta";
+      metadata.textContent = [
+        String(artifact.language || "arquivo"),
+        Number.isFinite(Number(artifact.size_bytes)) ? Number(artifact.size_bytes) + " bytes" : "",
+        artifact.sha256 ? "SHA-256 " + String(artifact.sha256).slice(0, 16) : "",
+        artifact.source_agent || "Equipe"
+      ].filter(Boolean).join(" · ");
+
+      const actions = document.createElement("div");
+      actions.className = "agents-team-artifact-actions";
+      const download = document.createElement("a");
+      download.className = "agents-team-artifact-download";
+      download.textContent = "Baixar " + artifactFilename(artifact.filename);
+      download.download = artifactFilename(artifact.filename);
+      const blob = new Blob([artifact.content], { type: artifact.mime_type || "text/html;charset=utf-8" });
+      const objectUrl = URL.createObjectURL(blob);
+      state.artifactUrls.push(objectUrl);
+      download.href = objectUrl;
+      actions.append(download);
+
+      const preview = document.createElement("iframe");
+      preview.className = "agents-team-artifact-preview";
+      preview.title = "Pré-visualização isolada de " + artifactFilename(artifact.filename);
+      preview.setAttribute("sandbox", "allow-scripts");
+      preview.setAttribute("referrerpolicy", "no-referrer");
+      preview.setAttribute("loading", "lazy");
+      preview.srcdoc = buildArtifactPreview(artifact.content);
+
+      const sourceDetails = document.createElement("details");
+      sourceDetails.className = "agents-team-artifact-source";
+      const summary = document.createElement("summary");
+      summary.textContent = "Ver código-fonte";
+      const pre = document.createElement("pre");
+      pre.textContent = artifact.content;
+      sourceDetails.append(summary, pre);
+
+      card.append(heading, metadata, actions, preview, sourceDetails);
+      target.append(card);
+    }
+  }
+
   function renderTeamSession(session) {
     if (!session || !session.id) return;
     const result = $("agentTeamResult");
@@ -145,6 +229,7 @@
     if (!result || !output || !meta || !timeline) return;
     result.hidden = false;
     output.textContent = session.final_output || "A equipe não produziu uma síntese final.";
+    renderTeamArtifacts(session.artifacts);
     if (heading) {
       heading.textContent = session.finalization_mode === "fallback_reports"
         ? "Resposta preservada dos especialistas"
