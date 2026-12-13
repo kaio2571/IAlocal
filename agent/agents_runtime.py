@@ -564,7 +564,7 @@ class AgentWorkspace:
                 # Migrações mais antigas armazenavam cada agente diretamente em
                 # Agents/<id>/{app,config,state,logs,runtime}. Elimina essas raízes
                 # e qualquer outra sobra fora dos três diretórios atuais.
-                current_roots = {"Registry", "Instances", "Teams"}
+                current_roots = {"Registry", "Instances", "Teams", "ialocal-agent"}
                 for legacy_root in self.agents_root.iterdir():
                     if legacy_root.name in current_roots:
                         continue
