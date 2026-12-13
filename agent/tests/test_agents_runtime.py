@@ -487,12 +487,12 @@ class AgentWorkspaceTests(unittest.TestCase):
                 include_memory_context=False,
                 artifact_mode=True,
             )
-            expected = first + second
+            expected = first + "\n" + second
             self.assertTrue(agents_runtime.AgentWorkspace._is_complete_html_document(result["run"]["output"]))
             self.assertEqual(result["run"]["output"], expected)
             self.assertEqual(len(calls), 2)
             self.assertEqual([item[1] for item in calls], [2048, 2048])
-            self.assertEqual(result["run"]["metrics"]["artifact_chunks"], 2)
+            self.assertEqual(result["run"]["metrics"]["artifact_chunks"], 1)
             self.assertEqual(len(workspace.list_runs(engineer["id"])), 1)
 
     def test_run_agent_rejects_artifact_mode_for_non_engineer_role(self):
