@@ -69,6 +69,13 @@ Fluxo executado pelo runtime:
 
 A comunicação entre agentes é mediada pelo quadro da sessão. Não é um chat livre, ilimitado ou sempre ativo entre modelos. As memórias individuais continuam isoladas; somente o pedido e os relatórios explicitamente registrados são compartilhados com os participantes autorizados.
 
+### Recuperação da síntese e tarefas de software
+
+A síntese do Coordenador recebe um orçamento de saída próprio e limitado, sem depender do valor reduzido configurado no perfil individual. Se a geração final ainda falhar, a API não descarta os resultados nem transforma a sessão em erro HTTP: persiste uma sessão `partial`, inclui uma resposta de contingência com os relatórios concluídos e marca `finalization_mode=fallback_reports`. A interface carrega a síntese de contingência, os relatórios e a revisão no quadro da colaboração.
+
+Para pedidos que envolvem HTML, jogos, sites, scripts ou código, o planejador deve incluir o Engenheiro de Software; o runtime também aplica essa regra quando o plano do modelo o omite. O Auditor fica reservado à etapa de revisão e não compete como especialista executor. A tarefa de software recebe um orçamento de saída maior e o relatório do Engenheiro é preservado com limite ampliado para não perder o artefato gerado.
+
+
 ### Concorrência adaptativa
 
 A opção **Automático · conforme hardware** calcula um teto a partir de CPU, RAM livre, VRAM livre observada e utilização da GPU. Quando a telemetria está incompleta ou não comprova VRAM livre, o modo automático usa uma execução por vez. O usuário pode escolher um teto menor; o runtime nunca executa mais de quatro especialistas simultaneamente. O teto escolhido é apenas um máximo e pode ser reduzido pelo hardware.
