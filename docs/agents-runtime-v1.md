@@ -20,6 +20,8 @@ Os dados são escritos dentro do workspace de IA:
 
 Diretórios são criados com permissão privada (0700) e arquivos com permissão 0600. O runtime verifica primeiro o modo efetivo do filesystem e só chama `chmod` quando o modo privado ainda não está aplicado; isso evita falhas desnecessárias em volumes montados que já apresentam as máscaras 0700/0600, mas não implementam `chmod`. Se o filesystem não conseguir garantir esses modos, a gravação é bloqueada com um erro específico. Escritas usam arquivo temporário, `fsync` e substituição atômica. Os dados ficam fora da pasta do aplicativo que é substituída durante atualizações regulares do Agent.
 
+O serviço do Agent mantém `ProtectSystem=strict` e `ProtectHome=read-only`. O instalador cria `Agents/Registry` e `Agents/Instances` antes de iniciar o serviço e libera escrita apenas nesses dois diretórios para o workspace dos agentes via `ReadWritePaths`. Isso é necessário porque, dentro do namespace systemd, caminhos fora da allowlist ficam somente para leitura mesmo quando o volume do host aceita gravações. A correção está no Agent **0.31.26**.
+
 ## Cinco agentes predefinidos
 
 Na primeira conexão compatível, se o registro estiver vazio, o IAlocal instala automaticamente cinco perfis locais:
