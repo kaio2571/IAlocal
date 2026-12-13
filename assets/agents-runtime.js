@@ -320,13 +320,13 @@
       }
       if (!candidate || !candidate.id) return;
       state.monitorSessionId = candidate.id;
-      const updatedAt = String(candidate.updated_at || candidate.finished_at || candidate.created_at || "");
+      const updatedAt = String(candidate.progress_revision ?? candidate.updated_at ?? candidate.finished_at ?? candidate.created_at ?? "");
       if (updatedAt && updatedAt === state.lastMonitorUpdatedAt) return;
 
       const full = await request("/v1/agents/team/sessions/" + encodeURIComponent(candidate.id));
       if (!state.pollingEnabled) return;
       const session = full.session || {};
-      state.lastMonitorUpdatedAt = String(session.updated_at || session.finished_at || session.created_at || updatedAt);
+      state.lastMonitorUpdatedAt = String(session.progress_revision ?? session.updated_at ?? session.finished_at ?? session.created_at ?? updatedAt);
       renderTeamSession(session);
       const status = $("agentTeamStatus");
       if (status && teamSessionIsActive(session.status)) status.textContent = teamProgressText(session);
