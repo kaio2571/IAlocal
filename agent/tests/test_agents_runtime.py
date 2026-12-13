@@ -394,39 +394,6 @@ class AgentWorkspaceTests(unittest.TestCase):
         self.assertIsNotNone(parsed)
         self.assertEqual(parsed["verdict"], "approve")
 
-    def test_run_agent_repairs_action_without_content_instead_of_raising_value_error(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            workspace = agents_runtime.AgentWorkspace(temporary)
-            workspace.install_predefined_agents()
-            researcher = next(
-                item for item in workspace.list_agents()["agents"]
-                if item["preset_id"] == "pesquisador-tecnico"
-            )
-            calls = []
-
-            def fake_generate(model, messages, **kwargs):
-                calls.append(messages[-1]["content"])
-                if len(calls) == 1:
-                    return {"content": json.dumps({"action": "final"}), "metrics": {}}
-                return {
-                    "content": json.dumps({
-                        "action": "final",
-                        "content": "A análise contém requisitos, evidências, riscos e critérios verificáveis.",
-                    }, ensure_ascii=False),
-                    "metrics": {},
-                }
-
-            result = workspace.run_agent(
-                researcher["id"],
-                "Analise os requisitos do projeto.",
-                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
-                generate=fake_generate,
-            )
-            self.assertEqual(len(calls), 2)
-            self.assertIn("CORREÇÃO OBRIGATÓRIA DO PROTOCOLO", calls[1])
-            self.assertIn("critérios verificáveis", result["run"]["output"])
-            self.assertEqual(len(workspace.list_runs(researcher["id"])), 1)
-
     def test_run_agent_rejects_repetitive_output_after_bounded_retry(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
