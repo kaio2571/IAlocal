@@ -566,6 +566,22 @@ class AgentWorkspace:
                     elif instance_dir.is_file():
                         instance_dir.unlink()
 
+                # Atualize também as instruções do Coordenador já existente:
+                # versões antigas diziam explicitamente para não delegar tarefas.
+                coordinator_profile = keep_by_preset.get("coordenador")
+                coordinator_preset = next(
+                    item for item in PREDEFINED_AGENT_PRESETS
+                    if item["preset_id"] == "coordenador"
+                )
+                if coordinator_profile is not None:
+                    coordinator_profile["instructions"] = coordinator_preset["instructions"]
+                    coordinator_profile["updated_at"] = _now()
+                    self._write_json(
+                        self._profile_path(coordinator_profile["id"]),
+                        coordinator_profile,
+                        MAX_PROFILE_BYTES,
+                    )
+
                 # As memórias dos papéis internos começam limpas; o histórico
                 # criado a partir desta migração não será apagado em boot posterior.
                 for profile in keep_by_preset.values():
