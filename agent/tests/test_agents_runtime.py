@@ -364,6 +364,63 @@ class AgentWorkspaceTests(unittest.TestCase):
             "<html><head><title>Sem corpo</title></head></html>"
         ))
 
+    def test_successful_coordinator_synthesis_keeps_full_html_artifact_attached(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            profiles = workspace.list_agents()["agents"]
+            by_preset = {item["preset_id"]: item for item in profiles}
+            html_document = (
+                "<!doctype html><html lang='pt-BR'><head><meta name='viewport' "
+                "content='width=device-width,initial-scale=1'><title>Produto</title></head>"
+                "<body><main><h1>Conheça o produto</h1><a href='#comprar'>Comprar</a>"
+                "</main></body></html>"
+            )
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Criar página de vendas em HTML.",
+                            "tasks": [
+                                {"agent_id": by_preset["pesquisador-tecnico"]["id"], "task": "Mapear conteúdo necessário."},
+                                {"agent_id": by_preset["engenheiro-software"]["id"], "task": "Implementar o HTML completo."},
+                            ],
+                        }),
+                        "metrics": {},
+                    }
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "Agente",
+                )
+                if identity == "Engenheiro de Software":
+                    answer = html_document
+                elif "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    answer = "Revisão: estrutura HTML e CTA presentes; dados comerciais devem ser preenchidos."
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    answer = "A equipe preparou a página; substitua os placeholders pelos dados reais."
+                else:
+                    answer = "Pesquisa: incluir proposta de valor, benefícios e chamada para ação."
+                return {
+                    "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                    "metrics": {},
+                }
+
+            result = workspace.run_team(
+                "Crie um HTML de uma página de vendas.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            session = result["session"]
+            self.assertEqual(session["status"], "completed")
+            self.assertEqual(session["finalization_mode"], "coordinator_model_with_artifact")
+            self.assertIn("A equipe preparou a página", session["final_output"])
+            self.assertIn(html_document, session["final_output"])
+            self.assertEqual(session["messages"][-1]["stage"], "final_artifact")
+
     def test_coordinator_retries_value_error_with_reduced_output_budget(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
