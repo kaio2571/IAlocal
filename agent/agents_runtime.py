@@ -566,19 +566,25 @@ class AgentWorkspace:
                     elif instance_dir.is_file():
                         instance_dir.unlink()
 
-                # Atualize também as instruções do Coordenador já existente:
-                # versões antigas diziam explicitamente para não delegar tarefas.
-                coordinator_profile = keep_by_preset.get("coordenador")
-                coordinator_preset = next(
-                    item for item in PREDEFINED_AGENT_PRESETS
-                    if item["preset_id"] == "coordenador"
-                )
-                if coordinator_profile is not None:
-                    coordinator_profile["instructions"] = coordinator_preset["instructions"]
-                    coordinator_profile["updated_at"] = _now()
+                # Normalize todos os papéis para os presets mantidos pelo runtime.
+                # Isso remove modelos, ferramentas, limites e instruções que foram
+                # configurados manualmente no painel individual antigo.
+                presets_by_id = {
+                    preset["preset_id"]: preset for preset in PREDEFINED_AGENT_PRESETS
+                }
+                for preset_id, profile in keep_by_preset.items():
+                    preset = presets_by_id[preset_id]
+                    for field in (
+                        "name", "description", "role", "instructions", "model",
+                        "temperature", "context_tokens", "output_tokens",
+                        "memory_enabled", "tools",
+                    ):
+                        value = preset[field]
+                        profile[field] = list(value) if field == "tools" else value
+                    profile["updated_at"] = _now()
                     self._write_json(
-                        self._profile_path(coordinator_profile["id"]),
-                        coordinator_profile,
+                        self._profile_path(profile["id"]),
+                        profile,
                         MAX_PROFILE_BYTES,
                     )
 
