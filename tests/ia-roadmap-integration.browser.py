@@ -468,7 +468,11 @@ def main() -> int:
             page.locator("#agentTeamTask").fill("Analise a arquitetura e consolide recomendações.")
             page.locator("#agentTeamParallelism").select_option("auto")
             page.locator("#agentTeamRunButton").click()
-            page.locator("#agentTeamOutput").wait_for(state="visible", timeout=10000)
+            page.wait_for_function(
+                """() => (document.querySelector("#agentTeamOutput")?.textContent || "")
+                    .includes("A equipe concluiu a tarefa colaborativa.")""",
+                timeout=10000,
+            )
             assert "A equipe concluiu a tarefa colaborativa." in page.locator("#agentTeamOutput").inner_text()
             assert page.locator("#agentTeamTimeline .agents-team-event").count() == 4
             assert page.locator("#agentTeamHistory .agents-team-history-item").count() == 1
