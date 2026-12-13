@@ -13,6 +13,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 SCHEMA_VERSION = 1
 AGENT_ID_RE = re.compile(r"^[a-f0-9]{32}$")
@@ -29,6 +30,11 @@ MAX_CONTEXT_BYTES = 24 * 1024
 MAX_MEMORY_FACTS = 128
 MAX_MEMORY_FACT_CHARS = 800
 MAX_PROTOCOL_REPAIRS = 1
+MAX_TEAM_SPECIALISTS = 4
+MAX_TEAM_PARALLELISM = 4
+MAX_TEAM_SESSION_BYTES = 1_500_000
+MAX_TEAM_REPORT_CHARS = 6000
+MAX_TEAM_SESSIONS = 30
 
 PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
     {
@@ -125,6 +131,7 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
 PREDEFINED_AGENT_PRESET_IDS = frozenset(item["preset_id"] for item in PREDEFINED_AGENT_PRESETS)
 
 _WRITE_LOCK = threading.RLock()
+_TEAM_EXECUTION_LOCK = threading.Lock()
 _AGENT_LOCKS: dict[str, threading.RLock] = {}
 _AGENT_LOCKS_GUARD = threading.Lock()
 
@@ -223,6 +230,7 @@ class AgentWorkspace:
         self.agents_root = self.ai_root / "Agents"
         self.registry_dir = self.agents_root / "Registry"
         self.instances_dir = self.agents_root / "Instances"
+        self.teams_dir = self.agents_root / "Teams"
 
     @staticmethod
     def _ensure_private_mode(path: Path, expected_mode: int) -> None:
@@ -262,6 +270,7 @@ class AgentWorkspace:
         self._ensure_directory(self.agents_root, create=create)
         self._ensure_directory(self.registry_dir, create=create)
         self._ensure_directory(self.instances_dir, create=create)
+        self._ensure_directory(self.teams_dir, create=create)
 
     def _profile_path(self, agent_id: str) -> Path:
         self._validate_id(agent_id)
@@ -478,6 +487,506 @@ class AgentWorkspace:
             "preset_count": len(PREDEFINED_AGENT_PRESETS),
             "missing_count": max(0, len(PREDEFINED_AGENT_PRESETS) - len(installed_ids)),
         }
+
+    @staticmethod
+    def _team_parallelism(
+        resource_snapshot: Any,
+        requested: Any,
+        task_count: int,
+    ) -> tuple[int, dict[str, Any]]:
+        if requested not in {"auto", None} and (type(requested) is not int or not 1 <= requested <= MAX_TEAM_PARALLELISM):
+            raise AgentWorkspaceError("invalid_agent_team_parallelism", 400)
+        hardware = resource_snapshot if isinstance(resource_snapshot, dict) else {}
+        cpu = hardware.get("cpu") if isinstance(hardware.get("cpu"), dict) else {}
+        memory = hardware.get("memory") if isinstance(hardware.get("memory"), dict) else {}
+        gpus = hardware.get("gpus") if isinstance(hardware.get("gpus"), list) else []
+        logical_threads = cpu.get("logical_threads")
+        available_ram = memory.get("available_bytes")
+        if type(logical_threads) is not int or logical_threads < 1 or type(available_ram) is not int or available_ram < 1:
+            automatic_limit = 1
+            reason = "hardware_metrics_incomplete_safe_serial_mode"
+            gpu_free = None
+        else:
+            cpu_limit = max(1, min(MAX_TEAM_PARALLELISM, logical_threads // 4))
+            ram_limit = max(1, min(MAX_TEAM_PARALLELISM, available_ram // (6 * 1024**3)))
+            known_gpu_free = [
+                item.get("vram_free_bytes") for item in gpus
+                if isinstance(item, dict) and type(item.get("vram_free_bytes")) is int and item["vram_free_bytes"] > 0
+            ]
+            high_utilization = any(
+                isinstance(item, dict)
+                and isinstance(item.get("utilization_percent"), (int, float))
+                and item["utilization_percent"] >= 85
+                for item in gpus
+            )
+            if gpus and not known_gpu_free:
+                gpu_limit = 1
+                gpu_free = None
+            elif known_gpu_free:
+                gpu_free = max(known_gpu_free)
+                gpu_limit = max(1, min(MAX_TEAM_PARALLELISM, gpu_free // (6 * 1024**3)))
+            else:
+                gpu_free = None
+                gpu_limit = ram_limit
+            automatic_limit = max(1, min(cpu_limit, ram_limit, gpu_limit))
+            if high_utilization:
+                automatic_limit = 1
+                reason = "gpu_utilization_high"
+            else:
+                reason = "bounded_by_cpu_ram_and_observed_vram"
+        cap = automatic_limit if requested in {"auto", None} else min(automatic_limit, requested)
+        workers = max(1, min(task_count, MAX_TEAM_PARALLELISM, int(cap)))
+        return workers, {
+            "requested": requested if requested is not None else "auto",
+            "effective": workers,
+            "automatic_limit": int(automatic_limit),
+            "reason": reason,
+            "logical_threads": logical_threads if type(logical_threads) is int else None,
+            "available_ram_bytes": available_ram if type(available_ram) is int else None,
+            "observed_gpu_free_bytes": gpu_free,
+        }
+
+    @staticmethod
+    def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, str]]:
+        return [
+            {
+                "agent_id": item["id"],
+                "task": (
+                    "Analise o pedido original sob sua especialidade. Entregue: (1) diagnóstico ou análise, "
+                    "(2) evidências disponíveis e lacunas, (3) riscos/limitações, (4) recomendações concretas. "
+                    "Não presuma resultados que não foram observados."
+                ),
+            }
+            for item in specialists[:MAX_TEAM_SPECIALISTS]
+        ]
+
+    def _plan_team(
+        self,
+        coordinator: dict[str, Any],
+        specialists: list[dict[str, Any]],
+        user_message: str,
+        *,
+        available_models: list[dict[str, Any]],
+        generate: Callable[..., dict[str, Any]],
+    ) -> tuple[dict[str, Any], str, dict[str, Any]]:
+        ready = [
+            item for item in available_models
+            if isinstance(item, dict) and item.get("ready") is True and item.get("backend") != "llama.cpp"
+            and isinstance(item.get("name"), str) and MODEL_RE.fullmatch(item["name"])
+        ]
+        if not ready:
+            raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
+        model = coordinator.get("model", "auto")
+        if model == "auto":
+            model = ready[0]["name"]
+        elif not any(item["name"] == model for item in ready):
+            raise AgentWorkspaceError("agent_model_not_available", 409)
+
+        candidates = [
+            {"agent_id": item["id"], "name": item["name"], "role": item["role"], "description": item.get("description", "")}
+            for item in specialists[:MAX_TEAM_SPECIALISTS]
+        ]
+        schema = {
+            "type": "object",
+            "properties": {
+                "objective": {"type": "string"},
+                "tasks": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": MAX_TEAM_SPECIALISTS,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "agent_id": {"type": "string"},
+                            "task": {"type": "string"},
+                        },
+                        "required": ["agent_id", "task"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["objective", "tasks"],
+            "additionalProperties": False,
+        }
+        planner_messages = [
+            {
+                "role": "system",
+                "content": (
+                    "Você é o Coordenador de uma equipe de agentes locais do IAlocal. "
+                    "Distribua um único pedido em subtarefas independentes e complementares. "
+                    "Escolha somente IDs da lista de especialistas fornecida; não invente agentes. "
+                    "Prefira incluir todos os especialistas quando forem relevantes, sem criar tarefas redundantes. "
+                    "Cada tarefa deve ser específica, verificável e executável apenas com o modelo e as ferramentas locais "
+                    "do agente. Os especialistas receberão também o pedido original integral. "
+                    "Retorne exclusivamente JSON conforme o schema, sem Markdown."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    "PEDIDO ORIGINAL DO USUÁRIO:\n" + user_message + "\n\n"
+                    "ESPECIALISTAS DISPONÍVEIS:\n" + json.dumps(candidates, ensure_ascii=False) + "\n\n"
+                    "Crie o plano de trabalho e atribua pelo menos dois especialistas distintos."
+                ),
+            },
+        ]
+        result = generate(
+            model,
+            planner_messages,
+            format_schema=schema,
+            options={
+                "temperature": min(float(coordinator.get("temperature", 0.2)), 0.2),
+                "num_ctx": max(4096, min(int(coordinator.get("context_tokens", 4096)), 8192)),
+                "num_predict": min(int(coordinator.get("output_tokens", 1536)), 1536),
+            },
+        )
+        raw = result.get("content") if isinstance(result, dict) else None
+        metrics = result.get("metrics") if isinstance(result, dict) and isinstance(result.get("metrics"), dict) else {}
+        try:
+            plan = json.loads(raw) if isinstance(raw, str) else None
+        except json.JSONDecodeError:
+            plan = None
+
+        candidate_ids = {item["id"] for item in specialists[:MAX_TEAM_SPECIALISTS]}
+        assignments: list[dict[str, str]] = []
+        if isinstance(plan, dict) and isinstance(plan.get("tasks"), list):
+            seen: set[str] = set()
+            for task in plan["tasks"]:
+                if not isinstance(task, dict):
+                    continue
+                agent_id = task.get("agent_id")
+                task_text = task.get("task")
+                if (
+                    not isinstance(agent_id, str) or agent_id not in candidate_ids or agent_id in seen
+                    or not isinstance(task_text, str) or not task_text.strip()
+                ):
+                    continue
+                try:
+                    cleaned = _valid_text(task_text, minimum=1, maximum=2400, field="agent_team_task")
+                except ValueError:
+                    continue
+                assignments.append({"agent_id": agent_id, "task": cleaned})
+                seen.add(agent_id)
+                if len(assignments) >= MAX_TEAM_SPECIALISTS:
+                    break
+
+        if len(assignments) < 2:
+            assignments = self._team_fallback_tasks(specialists, user_message)
+            plan_source = "fallback_specialty_policy"
+            plan_objective = user_message[:500]
+        else:
+            plan_source = "coordinator_model"
+            try:
+                plan_objective = _valid_text(plan.get("objective"), minimum=1, maximum=500, field="agent_team_objective")
+            except ValueError:
+                plan_objective = user_message[:500]
+        return {"objective": plan_objective, "assignments": assignments}, plan_source, metrics
+
+    def _team_session_path(self, session_id: str) -> Path:
+        if not isinstance(session_id, str) or not AGENT_ID_RE.fullmatch(session_id):
+            raise AgentWorkspaceError("invalid_agent_team_session_id", 400)
+        return self.teams_dir / (session_id + ".json")
+
+    def _write_team_session(self, session: dict[str, Any]) -> None:
+        self._prepare_storage(create=True)
+        session_id = session.get("id")
+        with _WRITE_LOCK:
+            self._write_json(self._team_session_path(session_id), session, MAX_TEAM_SESSION_BYTES)
+
+    def get_team_session(self, session_id: str) -> dict[str, Any]:
+        self._prepare_storage()
+        path = self._team_session_path(session_id)
+        try:
+            session = self._read_json(path, MAX_TEAM_SESSION_BYTES)
+        except FileNotFoundError:
+            raise AgentWorkspaceError("agent_team_session_not_found", 404) from None
+        if session.get("schema_version") != SCHEMA_VERSION or session.get("id") != session_id:
+            raise AgentWorkspaceError("agent_team_session_corrupt", 500)
+        return {"session": session}
+
+    def list_team_sessions(self, limit: int = MAX_TEAM_SESSIONS) -> dict[str, Any]:
+        if type(limit) is not int or not 1 <= limit <= MAX_TEAM_SESSIONS:
+            raise AgentWorkspaceError("invalid_agent_team_session_limit", 400)
+        self._prepare_storage(create=True)
+        paths = sorted(
+            (item for item in self.teams_dir.glob("*.json") if not item.is_symlink() and AGENT_ID_RE.fullmatch(item.stem)),
+            key=lambda item: item.name,
+            reverse=True,
+        )[:limit]
+        sessions = []
+        for path in paths:
+            try:
+                item = self._read_json(path, MAX_TEAM_SESSION_BYTES)
+            except (OSError, RuntimeError, ValueError):
+                continue
+            sessions.append({
+                "id": item.get("id"),
+                "status": item.get("status"),
+                "message": str(item.get("message", ""))[:280],
+                "created_at": item.get("created_at"),
+                "finished_at": item.get("finished_at"),
+                "final_output": str(item.get("final_output", ""))[:360],
+                "participants": item.get("participants", []),
+                "parallelism": item.get("parallelism", {}),
+            })
+        return {"sessions": sessions, "count": len(sessions)}
+
+    def run_team(
+        self,
+        message: Any,
+        *,
+        available_models: list[dict[str, Any]],
+        generate: Callable[..., dict[str, Any]],
+        tool_handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] | None = None,
+        resource_snapshot: dict[str, Any] | None = None,
+        max_parallel: Any = "auto",
+    ) -> dict[str, Any]:
+        user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_team_message")
+        if not _TEAM_EXECUTION_LOCK.acquire(blocking=False):
+            raise AgentWorkspaceError("agent_team_already_running", 409)
+        session_id = uuid.uuid4().hex
+        started = _now()
+        session: dict[str, Any] = {
+            "schema_version": SCHEMA_VERSION,
+            "id": session_id,
+            "status": "planning",
+            "message": user_message,
+            "created_at": started,
+            "updated_at": started,
+            "finished_at": "",
+            "plan": {},
+            "plan_source": "",
+            "parallelism": {},
+            "participants": [],
+            "messages": [],
+            "reviews": [],
+            "final_output": "",
+            "errors": [],
+        }
+        try:
+            agents = self.list_agents()["agents"]
+            coordinator = next((item for item in agents if item.get("preset_id") == "coordenador"), None)
+            specialists = [item for item in agents if item.get("id") != (coordinator or {}).get("id")]
+            preferred_order = {
+                "pesquisador-tecnico": 0,
+                "engenheiro-software": 1,
+                "analista-hardware": 2,
+                "auditor-qualidade-seguranca": 3,
+            }
+            specialists.sort(key=lambda item: (preferred_order.get(item.get("preset_id"), 10), item.get("name", "").casefold()))
+            specialists = specialists[:MAX_TEAM_SPECIALISTS]
+            if coordinator is None:
+                raise AgentWorkspaceError("agent_team_coordinator_missing", 409)
+            if len(specialists) < 2:
+                raise AgentWorkspaceError("agent_team_specialists_missing", 409)
+
+            plan, plan_source, planner_metrics = self._plan_team(
+                coordinator, specialists, user_message,
+                available_models=available_models, generate=generate,
+            )
+            session["plan"] = plan
+            session["plan_source"] = plan_source
+            session["messages"].append({
+                "stage": "planning",
+                "from_agent_id": coordinator["id"],
+                "from_agent": coordinator["name"],
+                "to_agent_ids": [item["agent_id"] for item in plan["assignments"]],
+                "content": json.dumps(plan, ensure_ascii=False),
+                "created_at": _now(),
+            })
+
+            requested_parallel = max_parallel if max_parallel is not None else "auto"
+            workers, parallelism = self._team_parallelism(resource_snapshot or {}, requested_parallel, len(plan["assignments"]))
+            session["parallelism"] = parallelism
+            session["status"] = "executing"
+            profiles_by_id = {item["id"]: item for item in specialists}
+            for assignment in plan["assignments"]:
+                profile = profiles_by_id[assignment["agent_id"]]
+                task_input = (
+                    "PEDIDO ORIGINAL DO USUÁRIO (contexto comum da equipe):\n"
+                    + user_message
+                    + "\n\nSUA ATRIBUIÇÃO ESPECÍFICA:\n"
+                    + assignment["task"]
+                    + "\n\nEntregue análise, evidências disponíveis, lacunas, riscos e recomendação. "
+                    "Não afirme que outros agentes executaram ações."
+                )
+                session["participants"].append({
+                    "agent_id": profile["id"],
+                    "name": profile["name"],
+                    "role": profile["role"],
+                    "stage": "specialist",
+                    "status": "queued",
+                    "run_id": "",
+                    "model": "",
+                    "output": "",
+                    "error": "",
+                })
+
+            def execute_assignment(assignment: dict[str, str]) -> tuple[str, dict[str, Any] | None, str]:
+                profile = profiles_by_id[assignment["agent_id"]]
+                task_input = (
+                    "PEDIDO ORIGINAL DO USUÁRIO (contexto comum da equipe):\n"
+                    + user_message
+                    + "\n\nSUA ATRIBUIÇÃO ESPECÍFICA:\n"
+                    + assignment["task"]
+                    + "\n\nEntregue análise, evidências disponíveis, lacunas, riscos e recomendação. "
+                    "Não afirme que outros agentes executaram ações."
+                )
+                try:
+                    result = self.run_agent(
+                        profile["id"], task_input,
+                        available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                    )
+                    return profile["id"], result, ""
+                except Exception as exc:
+                    return profile["id"], None, str(getattr(exc, "code", type(exc).__name__))[:160]
+
+            execution_results: dict[str, dict[str, Any]] = {}
+            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ialocal-agent-team") as executor:
+                futures = [executor.submit(execute_assignment, item) for item in plan["assignments"]]
+                for future in as_completed(futures):
+                    agent_id, result, error = future.result()
+                    participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
+                    if result is None:
+                        participant["status"] = "failed"
+                        participant["error"] = error
+                        session["errors"].append({"agent_id": agent_id, "error": error})
+                        continue
+                    run = result["run"]
+                    participant.update({
+                        "status": "completed",
+                        "run_id": run.get("id", ""),
+                        "model": run.get("model", ""),
+                        "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                    })
+                    execution_results[agent_id] = {
+                        "profile": profiles_by_id[agent_id],
+                        "run": run,
+                    }
+                    session["messages"].append({
+                        "stage": "specialist_report",
+                        "from_agent_id": agent_id,
+                        "from_agent": profiles_by_id[agent_id]["name"],
+                        "to_agent_ids": [coordinator["id"]],
+                        "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                        "created_at": _now(),
+                    })
+
+            if not execution_results:
+                session["status"] = "failed"
+                session["errors"].append({"error": "agent_team_no_specialist_completed"})
+                session["finished_at"] = _now()
+                self._write_team_session(session)
+                raise AgentWorkspaceError("agent_team_no_specialist_completed", 502)
+
+            reports = [
+                {
+                    "agent": value["profile"]["name"],
+                    "role": value["profile"]["role"],
+                    "status": "completed",
+                    "report": str(value["run"].get("output", ""))[:1800],
+                }
+                for value in execution_results.values()
+            ]
+            failed_reports = [
+                {"agent": item["name"], "role": item["role"], "status": "failed", "error": item["error"]}
+                for item in session["participants"] if item["status"] != "completed"
+            ]
+            audit_profile = next(
+                (item for item in agents if item.get("preset_id") == "auditor-qualidade-seguranca"),
+                None,
+            )
+            if audit_profile is not None:
+                audit_input = (
+                    "REVISÃO CRUZADA DA EQUIPE\nPEDIDO ORIGINAL:\n" + user_message[:6000]
+                    + "\n\nRELATÓRIOS COMPARTILHADOS:\n" + json.dumps(reports, ensure_ascii=False)
+                    + "\n\nEXECUÇÕES QUE FALHARAM:\n" + json.dumps(failed_reports, ensure_ascii=False)
+                    + "\n\nRevise criticamente os relatórios. Procure contradições, afirmações sem evidência, "
+                    "lacunas e riscos. Distinga fatos de hipóteses. Não reexecute tarefas nem invente verificações."
+                )
+                try:
+                    audit_result = self.run_agent(
+                        audit_profile["id"], audit_input,
+                        available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                    )
+                    audit_run = audit_result["run"]
+                    session["reviews"].append({
+                        "agent_id": audit_profile["id"],
+                        "agent": audit_profile["name"],
+                        "status": "completed",
+                        "run_id": audit_run.get("id", ""),
+                        "output": str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                    })
+                    session["messages"].append({
+                        "stage": "peer_review",
+                        "from_agent_id": audit_profile["id"],
+                        "from_agent": audit_profile["name"],
+                        "to_agent_ids": [coordinator["id"]],
+                        "content": str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                        "created_at": _now(),
+                    })
+                except Exception as exc:
+                    audit_text = ""
+                    session["reviews"].append({
+                        "agent_id": audit_profile["id"],
+                        "agent": audit_profile["name"],
+                        "status": "failed",
+                        "error": str(getattr(exc, "code", type(exc).__name__))[:160],
+                    })
+                    session["errors"].append({
+                        "agent_id": audit_profile["id"],
+                        "error": str(getattr(exc, "code", type(exc).__name__))[:160],
+                    })
+            else:
+                audit_text = ""
+            if session["reviews"] and session["reviews"][0].get("status") == "completed":
+                audit_text = str(session["reviews"][0].get("output", ""))[:MAX_TEAM_REPORT_CHARS]
+
+            final_input = (
+                "SÍNTESE FINAL DA EQUIPE\nPEDIDO ORIGINAL DO USUÁRIO:\n" + user_message[:6000]
+                + "\n\nPLANO DO COORDENADOR:\n" + json.dumps(plan, ensure_ascii=False)
+                + "\n\nRELATÓRIOS DOS ESPECIALISTAS:\n" + json.dumps(reports, ensure_ascii=False)
+                + "\n\nFALHAS PARCIAIS:\n" + json.dumps(failed_reports, ensure_ascii=False)
+                + "\n\nREVISÃO DO AUDITOR:\n" + (audit_text or "Auditoria indisponível; declare essa limitação.")
+                + "\n\nConsolide uma única resposta em português. Separe consenso, divergências, evidências, "
+                "incertezas e próximos passos. Não afirme que ferramentas executaram ações não registradas."
+            )
+            try:
+                final_result = self.run_agent(
+                    coordinator["id"], final_input,
+                    available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                )
+            except Exception as exc:
+                session["status"] = "partial"
+                session["errors"].append({
+                    "agent_id": coordinator["id"],
+                    "error": str(getattr(exc, "code", type(exc).__name__))[:160],
+                })
+                session["finished_at"] = _now()
+                self._write_team_session(session)
+                raise AgentWorkspaceError("agent_team_synthesis_failed", 502) from None
+
+            final_run = final_result["run"]
+            session.update({
+                "status": "completed" if not session["errors"] else "partial",
+                "finished_at": _now(),
+                "final_output": str(final_run.get("output", "")),
+                "coordinator_run_id": final_run.get("id", ""),
+                "coordinator_model": final_run.get("model", ""),
+                "updated_at": _now(),
+            })
+            session["messages"].append({
+                "stage": "final",
+                "from_agent_id": coordinator["id"],
+                "from_agent": coordinator["name"],
+                "to_agent_ids": [],
+                "content": session["final_output"][:MAX_TEAM_REPORT_CHARS],
+                "created_at": _now(),
+            })
+            self._write_team_session(session)
+            return {"success": True, "session": session}
+        finally:
+            _TEAM_EXECUTION_LOCK.release()
 
     def update_agent(self, agent_id: str, payload: Any) -> dict[str, Any]:
         current = self._read_profile(agent_id)
