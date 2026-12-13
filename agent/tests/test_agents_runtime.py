@@ -276,6 +276,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             workspace._remember(by_preset["engenheiro-software"]["id"], "MEMORY_SENTINEL_ENGINEER: prior HTML preference.")
             workspace._remember(by_preset["coordenador"]["id"], "MEMORY_SENTINEL_COORDINATOR: prior team synthesis preference.")
             engineer_options = []
+            engineer_inputs = []
             coordinator_options = []
             synthesis_attempts = []
 
@@ -301,7 +302,12 @@ class AgentWorkspaceTests(unittest.TestCase):
                 if identity == "Engenheiro de Software":
                     self.assertNotIn("MEMORY_SENTINEL_ENGINEER", system)
                     engineer_options.append(kwargs.get("options", {}))
-                    answer = "<!doctype html><html><body><canvas id='snake'></canvas><script>/* jogo funcional */</script></body></html>"
+                    engineer_inputs.append(latest)
+                    answer = (
+                        "HTML da página de vendas"
+                        if len(engineer_inputs) == 1
+                        else "<!doctype html><html lang='pt-BR'><head><title>Jogo</title></head><body><canvas id='snake'></canvas><script>/* jogo funcional */</script></body></html>"
+                    )
                 elif "REVISÃO CRUZADA DA EQUIPE" in latest:
                     answer = "Auditoria: o código está presente; executar no navegador para validar."
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
@@ -327,12 +333,14 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(result["success"])
             self.assertEqual(session["status"], "partial")
             self.assertEqual(session["finalization_mode"], "fallback_reports")
-            self.assertEqual(session["synthesis_error"], "TimeoutError")
+            self.assertEqual(session["synthesis_error"], "TimeoutError: coordinator_synthesis_failed")
             self.assertIn("Engenheiro de Software", participant_names)
             self.assertNotIn("Auditor de Qualidade e Segurança", participant_names)
             self.assertEqual(len(synthesis_attempts), 1)
+            self.assertEqual(len(engineer_options), 2)
             self.assertEqual(engineer_options[0]["num_predict"], 4096)
-            self.assertEqual(coordinator_options[0]["num_predict"], 4096)
+            self.assertIn("A RESPOSTA ANTERIOR FOI REJEITADA", engineer_inputs[1])
+            self.assertEqual(coordinator_options[0]["num_predict"], 2048)
             self.assertIn("<!doctype html>", session["final_output"])
             self.assertIn("jogo funcional", session["final_output"])
             self.assertEqual(session["messages"][-1]["stage"], "final_fallback")
@@ -340,6 +348,135 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertIn("<!doctype html>", saved["final_output"])
             self.assertEqual(saved["finalization_mode"], "fallback_reports")
             self.assertTrue(any(item["stage"] == "peer_review" for item in saved["messages"]))
+
+    def test_html_artifact_detection_rejects_title_only_response(self):
+        self.assertTrue(agents_runtime.AgentWorkspace._is_html_artifact_request(
+            "me faça um HTML de uma página de vendas"
+        ))
+        self.assertTrue(agents_runtime.AgentWorkspace._is_complete_html_document(
+            "<!doctype html><html lang='pt-BR'><head><title>Venda</title></head>"
+            "<body><main><h1>Produto</h1></main></body></html>"
+        ))
+        self.assertFalse(agents_runtime.AgentWorkspace._is_complete_html_document(
+            "HTML da página de vendas"
+        ))
+        self.assertFalse(agents_runtime.AgentWorkspace._is_complete_html_document(
+            "<html><head><title>Sem corpo</title></head></html>"
+        ))
+
+    def test_successful_coordinator_synthesis_keeps_full_html_artifact_attached(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            profiles = workspace.list_agents()["agents"]
+            by_preset = {item["preset_id"]: item for item in profiles}
+            html_document = (
+                "<!doctype html><html lang='pt-BR'><head><meta name='viewport' "
+                "content='width=device-width,initial-scale=1'><title>Produto</title></head>"
+                "<body><main><h1>Conheça o produto</h1><a href='#comprar'>Comprar</a>"
+                "</main></body></html>"
+            )
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Criar página de vendas em HTML.",
+                            "tasks": [
+                                {"agent_id": by_preset["pesquisador-tecnico"]["id"], "task": "Mapear conteúdo necessário."},
+                                {"agent_id": by_preset["engenheiro-software"]["id"], "task": "Implementar o HTML completo."},
+                            ],
+                        }),
+                        "metrics": {},
+                    }
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "Agente",
+                )
+                if identity == "Engenheiro de Software":
+                    answer = html_document
+                elif "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    answer = "Revisão: estrutura HTML e CTA presentes; dados comerciais devem ser preenchidos."
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    answer = "A equipe preparou a página; substitua os placeholders pelos dados reais."
+                else:
+                    answer = "Pesquisa: incluir proposta de valor, benefícios e chamada para ação."
+                return {
+                    "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                    "metrics": {},
+                }
+
+            result = workspace.run_team(
+                "Crie um HTML de uma página de vendas.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            session = result["session"]
+            self.assertEqual(session["status"], "completed")
+            self.assertEqual(session["finalization_mode"], "coordinator_model_with_artifact")
+            self.assertIn("A equipe preparou a página", session["final_output"])
+            self.assertIn(html_document, session["final_output"])
+            self.assertEqual(session["messages"][-1]["stage"], "final_artifact")
+
+    def test_coordinator_retries_value_error_with_reduced_output_budget(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            profiles = workspace.list_agents()["agents"]
+            by_preset = {item["preset_id"]: item for item in profiles}
+            synthesis_calls = []
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Revisar runtime",
+                            "tasks": [
+                                {"agent_id": by_preset["pesquisador-tecnico"]["id"], "task": "Investigar riscos."},
+                                {"agent_id": by_preset["analista-hardware"]["id"], "task": "Avaliar recursos."},
+                            ],
+                        }),
+                        "metrics": {},
+                    }
+                if "SÍNTESE FINAL DA EQUIPE" in latest:
+                    synthesis_calls.append(kwargs["options"]["num_predict"])
+                    if len(synthesis_calls) == 1:
+                        raise ValueError("invalid_context_budget")
+                    return {
+                        "content": json.dumps({
+                            "action": "final",
+                            "content": "Síntese recuperada após reduzir o orçamento de saída.",
+                        }),
+                        "metrics": {},
+                    }
+                if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    answer = "Auditoria concluída."
+                else:
+                    answer = "Relatório especializado concluído."
+                return {
+                    "content": json.dumps({"action": "final", "content": answer}),
+                    "metrics": {},
+                }
+
+            result = workspace.run_team(
+                "Analise o runtime local e seus riscos.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            session = result["session"]
+            self.assertEqual(synthesis_calls, [2048, 1024])
+            self.assertEqual(session["status"], "completed")
+            self.assertEqual(session["finalization_mode"], "coordinator_model")
+            self.assertEqual(session["synthesis_retry"], "reduced_output_budget")
+            self.assertEqual(session["errors"], [])
+            self.assertEqual(session["recovered_errors"][0]["error"], "ValueError: invalid_context_budget")
+            self.assertIn("Síntese recuperada", session["final_output"])
 
     def test_team_parallelism_is_adaptive_and_bounded_by_observed_resources(self):
         low_resources = {

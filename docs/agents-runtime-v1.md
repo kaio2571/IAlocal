@@ -20,7 +20,7 @@ Os dados são escritos dentro do workspace de IA:
 
 Diretórios são criados com permissão privada (0700) e arquivos com permissão 0600. O runtime verifica primeiro o modo efetivo do filesystem e só chama `chmod` quando o modo privado ainda não está aplicado; isso evita falhas desnecessárias em volumes montados que já apresentam as máscaras 0700/0600, mas não implementam `chmod`. Se o filesystem não conseguir garantir esses modos, a gravação é bloqueada com um erro específico. Escritas usam arquivo temporário, `fsync` e substituição atômica. Os dados ficam fora da pasta do aplicativo que é substituída durante atualizações regulares do Agent.
 
-O serviço do Agent mantém `ProtectSystem=strict` e `ProtectHome=read-only`. O instalador cria `Agents/Registry`, `Agents/Instances` e `Agents/Teams` antes de iniciar o serviço e libera escrita apenas nesses diretórios privados via `ReadWritePaths`. O diretório pai `Agents` é preparado pelo instalador com modo privado `0700` antes da criação da unidade e permanece fora de `ReadWritePaths`, evitando que o processo do Agent possa alterar a árvore que também contém seu próprio aplicativo. O instalador só chama `chmod` quando o modo não está correto, verifica o resultado e rejeita links simbólicos. A correção do sandbox está no Agent **0.31.27**; a colaboração e as sessões de equipe são fornecidas pelo Agent **0.31.28**. A recuperação de síntese, maior orçamento de saída e roteamento de tarefas de software foram adicionados no Agent **0.31.29**.
+O serviço do Agent mantém `ProtectSystem=strict` e `ProtectHome=read-only`. O instalador cria `Agents/Registry`, `Agents/Instances` e `Agents/Teams` antes de iniciar o serviço e libera escrita apenas nesses diretórios privados via `ReadWritePaths`. O diretório pai `Agents` é preparado pelo instalador com modo privado `0700` antes da criação da unidade e permanece fora de `ReadWritePaths`, evitando que o processo do Agent possa alterar a árvore que também contém seu próprio aplicativo. O instalador só chama `chmod` quando o modo não está correto, verifica o resultado e rejeita links simbólicos. A correção do sandbox está no Agent **0.31.27**; a colaboração e as sessões de equipe são fornecidas pelo Agent **0.31.28**. A recuperação de síntese, maior orçamento de saída e roteamento de tarefas de software foram adicionados no Agent **0.31.29**. A validação/repetição automática de HTML completo e o diagnóstico detalhado de síntese foram adicionados no Agent **0.31.30**.
 
 ## Cinco agentes predefinidos
 
@@ -36,7 +36,7 @@ Na primeira conexão compatível, se o registro estiver vazio, o IAlocal instala
 
 A instalação é idempotente: o identificador `preset_id` é persistido no perfil, e recarregar a página não cria cópias. O botão **Instalar 5 agentes** instala apenas os perfis predefinidos ausentes e preserva agentes personalizados. O endpoint local é `POST /v1/agents/presets/install`.
 
-A versão mínima do Agent para esta interface é **0.31.29**. A página consulta `GET /health` antes de usar o workspace e informa a versão quando o Agent está desatualizado. Falhas de rede local, incompatibilidade de API e erros HTTP são apresentados separadamente.
+A versão mínima do Agent para esta interface é **0.31.30**. A página consulta `GET /health` antes de usar o workspace e informa a versão quando o Agent está desatualizado. Falhas de rede local, incompatibilidade de API e erros HTTP são apresentados separadamente.
 
 ## Execução e ferramentas
 

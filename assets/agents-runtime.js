@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.29";
+  const MINIMUM_AGENT_VERSION = "0.31.30";
   const $ = id => document.getElementById(id);
   const state = {
     agents: [], models: [], selected: null, editingId: null, busy: false,
@@ -15,7 +15,7 @@
     origin_or_host_not_allowed: "A origem local não foi autorizada pelo Agent.",
     client_header_required: "Atualize a interface do IAlocal para a versão atual.",
     agent_unreachable: "Não foi possível acessar o Agent local. Verifique se o serviço está ativo e se o navegador autorizou o acesso à rede local.",
-    agent_api_missing: "O Agent local respondeu, mas não oferece a API de agentes necessária. Atualize o IAlocal Agent para a versão 0.31.29 ou superior.",
+    agent_api_missing: "O Agent local respondeu, mas não oferece a API de agentes necessária. Atualize o IAlocal Agent para a versão 0.31.30 ou superior.",
     agent_preset_install_failed: "Não foi possível instalar os cinco perfis predefinidos.",
     agent_storage_permission_denied: "O Agent não tem permissão para gravar no armazenamento configurado. Verifique o proprietário e as permissões da pasta de dados do IAlocal.",
     agent_storage_permissions_unsupported: "O sistema de arquivos não permite ajustar as permissões privadas dos agentes. Use um volume que preserve permissões POSIX ou configure-o com diretórios 0700 e arquivos 0600.",
@@ -525,7 +525,8 @@
       specialist_report: "Relatório do especialista",
       peer_review: "Revisão cruzada",
       final: "Síntese do Coordenador",
-      final_fallback: "Consolidação de contingência"
+      final_fallback: "Consolidação de contingência",
+      final_artifact: "Artefato + síntese"
     };
     return labels[stage] || "Mensagem da equipe";
   }
@@ -552,7 +553,11 @@
       participants.length + " especialistas",
       completed + " relatórios concluídos",
       "concorrência: " + (parallel.effective || 1),
-      session.finalization_mode === "fallback_reports" ? "consolidação de contingência" : "síntese do Coordenador",
+      session.finalization_mode === "fallback_reports"
+        ? "consolidação de contingência"
+        : (session.finalization_mode === "coordinator_model_with_artifact"
+          ? "artefato do Engenheiro preservado"
+          : "síntese do Coordenador"),
       formatTime(session.finished_at || session.created_at)
     ].join(" · ");
     timeline.replaceChildren();
@@ -568,7 +573,7 @@
       stage.textContent = stageLabel(entry.stage);
       top.append(sender, stage);
       const content = document.createElement("p");
-      content.textContent = String(entry.content || "").slice(0, 12000);
+      content.textContent = String(entry.content || "").slice(0, 24000);
       card.append(top, content);
       timeline.append(card);
     }
@@ -688,12 +693,15 @@
           : "Equipe concluída · relatórios, revisão e síntese persistidos.");
       $("agentTeamTask").value = "";
       await loadTeamHistory();
+      const containsArtifact = session.finalization_mode === "coordinator_model_with_artifact";
       setNotice(
         usedFallback
           ? "O Coordenador não concluiu a síntese. O IAlocal preservou e reuniu os relatórios para você."
-          : (session.status === "partial"
-            ? "A equipe concluiu parcialmente. Consulte a revisão e as falhas registradas."
-            : "Conversa colaborativa concluída e salva no histórico local."),
+          : (containsArtifact
+            ? "Conversa concluída. A síntese e o HTML completo do Engenheiro foram preservados."
+            : (session.status === "partial"
+              ? "A equipe concluiu parcialmente. Consulte a revisão e as falhas registradas."
+              : "Conversa colaborativa concluída e salva no histórico local.")),
         usedFallback || session.status === "partial" ? "warn" : "ok"
       );
     } catch (error) {
