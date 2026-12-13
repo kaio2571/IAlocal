@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Persistent, isolated agent profiles and local tool-assisted execution."""
+"""System-managed agent roles and shared-team orchestration for IAlocal."""
 from __future__ import annotations
 
 import errno
@@ -44,10 +44,10 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "description": "Organiza objetivos, divide problemas em etapas e consolida resultados especializados.",
         "role": "Coordenador e planejador de tarefas",
         "instructions": (
-            "Transforme objetivos em planos executáveis, com etapas ordenadas, dependências, riscos e critérios de conclusão. "
-            "Priorize tarefas pelo impacto e pelos recursos disponíveis. Identifique quando uma tarefa exige especialista. "
-            "Nesta versão você não inicia outros agentes nem delega automaticamente: proponha atribuições, mas não alegue que "
-            "outro agente foi executado. Mantenha um estado resumido usando a memória quando isso ajudar."
+            "Coordene uma equipe autônoma: transforme objetivos em planos executáveis, distribua subtarefas aos especialistas "
+            "disponíveis e acompanhe as evidências registradas no quadro compartilhado da sessão. Priorize tarefas pelo impacto, "
+            "dependências, riscos e recursos locais. Consolide os relatórios revisados, diferencie fatos de hipóteses e declare "
+            "qualquer lacuna. O runtime executa as atribuições; não alegue etapas ou resultados que não estejam registrados."
         ),
         "model": "auto",
         "temperature": 0.2,
@@ -490,43 +490,88 @@ class AgentWorkspace:
         }
 
     def migrate_to_team_only(self) -> dict[str, Any]:
-        """Converge o workspace legado para papéis internos e conversa compartilhada.
+        """Converge o workspace legado para cinco papéis internos e conversa compartilhada.
 
-        A migração é idempotente: mantém as cinco identidades de sistema e as
-        sessões da equipe, remove perfis personalizados antigos e limpa uma vez
-        as memórias individuais que pertenciam ao fluxo anterior.
+        Perfis personalizados, duplicatas de papéis e instâncias órfãs são removidos
+        na primeira execução. Sessões da equipe permanecem intactas. As memórias
+        individuais legadas são limpas uma única vez.
         """
         marker_path = self.teams_dir / "team-only-migration-v1.json"
         with _WRITE_LOCK:
             seeded = self.install_predefined_agents()
             if marker_path.is_symlink():
                 raise RuntimeError("agent_storage_symlink_rejected")
-            migrated = False
             try:
                 marker = self._read_json(marker_path, 4096)
             except FileNotFoundError:
                 marker = None
+
+            migrated = False
             if marker is not None:
                 if marker.get("schema_version") != SCHEMA_VERSION or marker.get("migration") != "team-only-v1":
                     raise RuntimeError("agent_team_migration_marker_invalid")
+                removed = int(marker.get("removed_legacy_profiles", 0))
             else:
                 removed = 0
-                for profile in list(seeded.get("agents", [])):
-                    if profile.get("preset_id") in PREDEFINED_AGENT_PRESET_IDS:
-                        continue
+                ordered_profiles = sorted(
+                    seeded.get("agents", []),
+                    key=lambda item: (
+                        str(item.get("created_at") or "9999"),
+                        str(item.get("id") or ""),
+                    ),
+                )
+                keep_by_preset: dict[str, dict[str, Any]] = {}
+                for profile in ordered_profiles:
                     agent_id = profile.get("id")
+                    preset_id = profile.get("preset_id")
+                    if (
+                        preset_id in PREDEFINED_AGENT_PRESET_IDS
+                        and preset_id not in keep_by_preset
+                    ):
+                        keep_by_preset[preset_id] = profile
+                        continue
                     if isinstance(agent_id, str) and AGENT_ID_RE.fullmatch(agent_id):
                         self.delete_agent(agent_id)
                         removed += 1
 
-                # Memórias individuais antigas não fazem parte da conversa
-                # compartilhada. Zera-as uma única vez para os cinco papéis.
-                current = self.list_agents()["agents"]
-                for profile in current:
-                    agent_id = profile.get("id")
-                    if profile.get("preset_id") in PREDEFINED_AGENT_PRESET_IDS and isinstance(agent_id, str):
-                        with _agent_lock(agent_id):
-                            self._write_memory(agent_id, {"facts": [], "messages": []})
+                keep_ids = {
+                    str(profile["id"]) for profile in keep_by_preset.values()
+                    if isinstance(profile.get("id"), str) and AGENT_ID_RE.fullmatch(profile["id"])
+                }
+
+                # Remove files de perfil válidos que o leitor antigo não conseguiu
+                # carregar (por exemplo, JSON corrompido) e suas instâncias órfãs.
+                for profile_path in self.registry_dir.glob("*.json"):
+                    if profile_path.is_symlink():
+                        raise RuntimeError("agent_storage_symlink_rejected")
+                    if not AGENT_ID_RE.fullmatch(profile_path.stem) or profile_path.stem in keep_ids:
+                        continue
+                    if profile_path.is_file():
+                        profile_path.unlink()
+                        removed += 1
+                    instance_dir = self._instance_dir(profile_path.stem)
+                    if instance_dir.is_symlink():
+                        raise RuntimeError("agent_storage_symlink_rejected")
+                    if instance_dir.is_dir():
+                        shutil.rmtree(instance_dir)
+
+                # Também elimina instâncias UUID sem perfil correspondente.
+                for instance_dir in self.instances_dir.iterdir():
+                    if not AGENT_ID_RE.fullmatch(instance_dir.name) or instance_dir.name in keep_ids:
+                        continue
+                    if instance_dir.is_symlink():
+                        raise RuntimeError("agent_storage_symlink_rejected")
+                    if instance_dir.is_dir():
+                        shutil.rmtree(instance_dir)
+                    elif instance_dir.is_file():
+                        instance_dir.unlink()
+
+                # As memórias dos papéis internos começam limpas; o histórico
+                # criado a partir desta migração não será apagado em boot posterior.
+                for profile in keep_by_preset.values():
+                    agent_id = profile["id"]
+                    with _agent_lock(agent_id):
+                        self._write_memory(agent_id, {"facts": [], "messages": []})
 
                 self._write_json(marker_path, {
                     "schema_version": SCHEMA_VERSION,
@@ -541,7 +586,7 @@ class AgentWorkspace:
                 "success": True,
                 "agents_count": len(current),
                 "installed_count": int(seeded.get("installed_count", 0)),
-                "removed_legacy_count": int(marker.get("removed_legacy_profiles", 0)) if marker else removed,
+                "removed_legacy_count": removed,
                 "migration_applied": migrated,
             }
 
