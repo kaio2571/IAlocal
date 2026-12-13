@@ -1048,6 +1048,7 @@ class AgentWorkspace:
                 "created_at": item.get("created_at"),
                 "finished_at": item.get("finished_at"),
                 "updated_at": item.get("updated_at") or item.get("finished_at") or item.get("created_at"),
+                "progress_revision": item.get("progress_revision", 0),
                 "final_output": str(item.get("final_output", ""))[:360],
                 "participants": item.get("participants", []),
                 "parallelism": item.get("parallelism", {}),
@@ -1076,6 +1077,7 @@ class AgentWorkspace:
             "message": user_message,
             "created_at": started,
             "updated_at": started,
+            "progress_revision": 0,
             "finished_at": "",
             "plan": {},
             "plan_source": "",
@@ -1095,6 +1097,7 @@ class AgentWorkspace:
             with progress_lock:
                 if update is not None:
                     update()
+                session["progress_revision"] = int(session.get("progress_revision", 0)) + 1
                 session["updated_at"] = _now()
                 self._write_team_session(session)
 
