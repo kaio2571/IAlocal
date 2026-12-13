@@ -66,7 +66,7 @@ resolve_source_sha() {
 
   [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 }
-EXPECTED_AGENT_VERSION="0.31.31"
+EXPECTED_AGENT_VERSION="0.31.32"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -339,6 +339,32 @@ if [[ "$PREVIOUS_RELEASE" == "$STAGING_DIR" ]]; then
 fi
 printf '%s\n' "$DEPLOY_RESULT"
 log "Pacote validado ativado por troca atômica; versão anterior preservada quando existente."
+
+# Apply the one-time team-only workspace migration outside the Agent systemd sandbox.
+# The migration removes obsolete direct children of Agents, which the runtime
+# must not be allowed to unlink while ProtectSystem=strict is active.
+log "Consolidando o workspace de agentes antes de iniciar o sandbox."
+AGENT_SERVICE_WAS_ACTIVE=0
+if systemctl --user is-active --quiet ialocal-agent.service; then
+  AGENT_SERVICE_WAS_ACTIVE=1
+  systemctl --user stop ialocal-agent.service || fail "Não foi possível parar o Agent antes da migração do workspace."
+fi
+if ! python3 - "$APP_DIR" "$AI_ROOT" <<'PY'
+import json
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from agents_runtime import AgentWorkspace
+
+result = AgentWorkspace(sys.argv[2]).migrate_to_team_only()
+print("[IAlocal] Migração team-only:", json.dumps(result, ensure_ascii=False))
+PY
+then
+  if [[ "$AGENT_SERVICE_WAS_ACTIVE" == "1" ]]; then
+    systemctl --user start ialocal-agent.service >/dev/null 2>&1 || true
+  fi
+  fail "Não foi possível concluir a migração team-only do workspace."
+fi
 
 # Catalog installed models only during initial/recovery setup, never during Agent-only updates.
 if [[ "${IALOCAL_SELF_UPDATE:-0}" == "1" ]]; then
