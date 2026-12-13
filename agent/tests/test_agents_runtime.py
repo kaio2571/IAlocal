@@ -449,7 +449,17 @@ class AgentWorkspaceTests(unittest.TestCase):
                 if identity == "Pesquisador Técnico":
                     raise ValueError("invalid_context_budget")
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
-                    answer = "A revisão encontrou uma execução inconclusiva e solicita validação adicional."
+                    answer = json.dumps({
+                        "verdict": "revise",
+                        "summary": "A pesquisa principal não foi concluída; não há base suficiente para aprovar a análise.",
+                        "findings": [{
+                            "severity": "high",
+                            "title": "Pesquisa especializada ausente",
+                            "evidence": "O Pesquisador Técnico falhou antes de produzir um relatório.",
+                            "recommendation": "Reexecutar a análise quando a falha de contexto for corrigida.",
+                        }],
+                        "must_fix": ["Não apresentar a análise como concluída enquanto faltar a pesquisa principal."],
+                    }, ensure_ascii=False)
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
                     answer = "A equipe identificou uma falha de orçamento de contexto e uma análise parcial."
                 else:
@@ -883,7 +893,17 @@ class AgentWorkspaceTests(unittest.TestCase):
                 if identity == "Engenheiro de Software":
                     answer = html_document
                 elif "REVISÃO CRUZADA DA EQUIPE" in latest:
-                    answer = "Revisão: estrutura HTML e CTA presentes; dados comerciais devem ser preenchidos."
+                    answer = json.dumps({
+                        "verdict": "approve",
+                        "summary": "Estrutura HTML e chamada para ação presentes; os placeholders comerciais permanecem claramente editáveis.",
+                        "findings": [{
+                            "severity": "low",
+                            "title": "Dados comerciais",
+                            "evidence": "Nome, preço e demais dados foram deixados como placeholders por falta de informação do usuário.",
+                            "recommendation": "Preencher os campos reais antes de publicar.",
+                        }],
+                        "must_fix": [],
+                    }, ensure_ascii=False)
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
                     answer = "A equipe preparou a página; substitua os placeholders pelos dados reais."
                 else:
@@ -1017,7 +1037,12 @@ class AgentWorkspaceTests(unittest.TestCase):
                 if "IDENTIDADE: Coordenador" in system:
                     output = "Resposta consolidada com plano de fallback."
                 elif "IDENTIDADE: Auditor de Qualidade e Segurança" in system:
-                    output = "Revisão concluída."
+                    output = json.dumps({
+                        "verdict": "approve",
+                        "summary": "A revisão não encontrou bloqueios nos relatórios e critérios fornecidos.",
+                        "findings": [],
+                        "must_fix": [],
+                    }, ensure_ascii=False)
                 else:
                     output = "Relatório baseado na especialidade do agente."
                 return {"content": json.dumps({"action": "final", "content": output}), "metrics": {}}
@@ -1047,7 +1072,12 @@ class AgentWorkspaceTests(unittest.TestCase):
                     "Agente",
                 )
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
-                    output = "Revisão concluída."
+                    output = json.dumps({
+                        "verdict": "approve",
+                        "summary": "A revisão não encontrou bloqueios nos relatórios e critérios fornecidos.",
+                        "findings": [],
+                        "must_fix": [],
+                    }, ensure_ascii=False)
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
                     output = "Síntese por plano alternativo concluída."
                 else:
