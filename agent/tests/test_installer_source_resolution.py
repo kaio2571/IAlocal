@@ -75,6 +75,30 @@ class InstallerSourceResolutionTests(unittest.TestCase):
         self.assertIn('"$AI_ROOT/Agents/Registry"', workspace_setup)
         self.assertIn('"$AI_ROOT/Agents/Instances"', workspace_setup)
 
+    def test_agents_parent_is_private_before_agent_service_unit_is_started(self):
+        source = self.installer_source
+        mkdir_anchor = source.index("# Create the shared workspace without moving or deleting any existing model weights.")
+        chmod_position = source.index('chmod 0700 "$AI_ROOT/Agents"', mkdir_anchor)
+        verify_position = source.index('[[ "$AGENTS_MODE" == "700" ]]')
+        service_position = source.index('cat > "$AGENT_SERVICE" <<EOF')
+        self.assertLess(mkdir_anchor, chmod_position)
+        self.assertLess(chmod_position, verify_position)
+        self.assertLess(verify_position, service_position)
+        self.assertIn('[[ ! -L "$AI_ROOT/Agents" ]]', source)
+        self.assertIn('stat -c \'%a\' "$AI_ROOT/Agents"', source)
+
+    def test_agents_parent_is_not_added_to_agent_writable_sandbox(self):
+        source = self.installer_source
+        service_block = source.split('cat > "$AGENT_SERVICE" <<EOF', 1)[1].split("\nEOF", 1)[0]
+        read_write_line = next(
+            (line for line in service_block.splitlines() if line.startswith("ReadWritePaths=")),
+            "",
+        )
+        self.assertIn('"$AI_ROOT/Agents/Registry"', read_write_line)
+        self.assertIn('"$AI_ROOT/Agents/Instances"', read_write_line)
+        self.assertNotIn('"$AI_ROOT/Agents"', read_write_line)
+        self.assertIn("ProtectSystem=strict", service_block)
+
     def test_git_transport_resolves_branch_without_calling_rest_api(self):
         self.executable("git", 'printf "%s\\trefs/heads/main\\n" "$TEST_SHA"\n')
         result = self.run_resolver(TEST_SHA=SHA)
