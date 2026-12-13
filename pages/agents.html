@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Agentes locais especializados, conversa colaborativa e coordenação de tarefas no IAlocal.">
 <title>IAlocal — Agentes</title>
-<link rel="stylesheet" href="../assets/app.css?v=agents-team-only-0.3.0">
+<link rel="stylesheet" href="../assets/app.css?v=agents-team-artifacts-0.4.0">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -63,6 +63,10 @@
           <div><h3 id="agentTeamResultTitle">Resposta da equipe</h3><p id="agentTeamMeta"></p></div>
         </div>
         <pre id="agentTeamOutput" class="agents-team-output" aria-live="polite">A resposta consolidada aparecerá aqui.</pre>
+        <section id="agentTeamArtifacts" class="agents-team-artifacts" hidden aria-label="Artefatos gerados">
+          <div class="agents-result-heading"><div><h3>Artefatos gerados</h3><p>Arquivos produzidos pela equipe, com pré-visualização isolada e código-fonte preservado.</p></div></div>
+          <div id="agentTeamArtifactList" class="agents-team-artifact-list"></div>
+        </section>
         <div class="agents-team-timeline-wrap">
           <strong>Conversa e colaboração</strong>
           <div id="agentTeamTimeline" class="agents-team-timeline"></div>
@@ -83,7 +87,7 @@
 </main>
 </div>
 </div>
-<script src="../assets/agents-runtime.js?v=team-only-0.3.0" defer></script>
+<script src="../assets/agents-runtime.js?v=team-artifacts-0.4.0" defer></script>
 <script src="../assets/app.js?v=chat-image-reference-edit-0.1.0" defer></script>
 </body>
 </html>
