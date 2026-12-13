@@ -1158,7 +1158,7 @@ class AgentWorkspace:
                 {
                     **item,
                     "report": str(item.get("report", ""))[
-                        :(6000 if item.get("preset_id") == "engenheiro-software" else 1200)
+                         :(2500 if item.get("preset_id") == "engenheiro-software" else 900)
                     ],
                 }
                 for item in reports
@@ -1237,9 +1237,18 @@ class AgentWorkspace:
                         ),
                         "",
                     )
-                    if self._is_html_artifact_request(user_message) and self._is_complete_html_document(engineer_report):
+                    artifact_is_valid = (
+                        not self._is_html_artifact_request(user_message)
+                        or self._is_complete_html_document(engineer_report)
+                    )
+                    if engineer_report and artifact_is_valid:
+                        artifact_title = (
+                            "Documento HTML completo"
+                            if self._is_html_artifact_request(user_message)
+                            else "Artefato completo"
+                        )
                         final_output += (
-                            "\n\n## Documento HTML completo produzido pelo Engenheiro de Software\n\n"
+                            "\n\n## " + artifact_title + " produzido pelo Engenheiro de Software\n\n"
                             + engineer_report
                         )
                         session["finalization_mode"] = "coordinator_model_with_artifact"
