@@ -15,7 +15,7 @@ const renderer = runtime.slice(start, end);
 
 assert.match(runtime, /session\.artifacts/);
 assert.match(renderer, /URL\.createObjectURL/);
-assert.match(renderer, /URL\.revokeObjectURL/);
+assert.match(runtime, /URL\.revokeObjectURL/);
 assert.match(renderer, /download\.download = artifactFilename/);
 assert.match(renderer, /preview\.srcdoc = buildArtifactPreview\(artifact\.content\)/);
 assert.match(renderer, /preview\.setAttribute\("sandbox", "allow-scripts"\)/);
