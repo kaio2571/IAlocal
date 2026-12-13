@@ -490,6 +490,62 @@ class AgentWorkspace:
         }
 
     @staticmethod
+    def migrate_to_team_only(self) -> dict[str, Any]:
+        """Converge o workspace legado para papéis internos e conversa compartilhada.
+
+        A migração é idempotente: mantém as cinco identidades de sistema e as
+        sessões da equipe, remove perfis personalizados antigos e limpa uma vez
+        as memórias individuais que pertenciam ao fluxo anterior.
+        """
+        marker_path = self.teams_dir / "team-only-migration-v1.json"
+        with _WRITE_LOCK:
+            seeded = self.install_predefined_agents()
+            if marker_path.is_symlink():
+                raise RuntimeError("agent_storage_symlink_rejected")
+            migrated = False
+            try:
+                marker = self._read_json(marker_path, 4096)
+            except FileNotFoundError:
+                marker = None
+            if marker is not None:
+                if marker.get("schema_version") != SCHEMA_VERSION or marker.get("migration") != "team-only-v1":
+                    raise RuntimeError("agent_team_migration_marker_invalid")
+            else:
+                removed = 0
+                for profile in list(seeded.get("agents", [])):
+                    if profile.get("preset_id") in PREDEFINED_AGENT_PRESET_IDS:
+                        continue
+                    agent_id = profile.get("id")
+                    if isinstance(agent_id, str) and AGENT_ID_RE.fullmatch(agent_id):
+                        self.delete_agent(agent_id)
+                        removed += 1
+
+                # Memórias individuais antigas não fazem parte da conversa
+                # compartilhada. Zera-as uma única vez para os cinco papéis.
+                current = self.list_agents()["agents"]
+                for profile in current:
+                    agent_id = profile.get("id")
+                    if profile.get("preset_id") in PREDEFINED_AGENT_PRESET_IDS and isinstance(agent_id, str):
+                        with _agent_lock(agent_id):
+                            self._write_memory(agent_id, {"facts": [], "messages": []})
+
+                self._write_json(marker_path, {
+                    "schema_version": SCHEMA_VERSION,
+                    "migration": "team-only-v1",
+                    "completed_at": _now(),
+                    "removed_legacy_profiles": removed,
+                }, 4096)
+                migrated = True
+
+            current = self.list_agents()["agents"]
+            return {
+                "success": True,
+                "agents_count": len(current),
+                "installed_count": int(seeded.get("installed_count", 0)),
+                "removed_legacy_count": int(marker.get("removed_legacy_profiles", 0)) if marker else removed,
+                "migration_applied": migrated,
+            }
+
     def _team_parallelism(
         resource_snapshot: Any,
         requested: Any,
