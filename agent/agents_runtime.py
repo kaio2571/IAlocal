@@ -945,6 +945,7 @@ class AgentWorkspace:
                         available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                         context_tokens_override=8192 if software_artifact else None,
                         output_tokens_override=4096 if software_artifact else None,
+                        include_memory_context=not software_artifact,
                     )
                     return profile["id"], result, ""
                 except Exception as exc:
@@ -1032,6 +1033,7 @@ class AgentWorkspace:
                         available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                         context_tokens_override=8192,
                         output_tokens_override=2048,
+                        include_memory_context=False,
                     )
                     audit_run = audit_result["run"]
                     session["reviews"].append({
@@ -1102,6 +1104,7 @@ class AgentWorkspace:
                     available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                     context_tokens_override=8192,
                     output_tokens_override=4096,
+                    include_memory_context=False,
                     system_context=(
                         "O IAlocal já executou o plano desta sessão e reuniu os relatórios abaixo. "
                         "Sua função nesta chamada é exclusivamente consolidar o material fornecido. "
@@ -1347,6 +1350,7 @@ class AgentWorkspace:
         tool_handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] | None = None,
         context_tokens_override: int | None = None,
         output_tokens_override: int | None = None,
+        include_memory_context: bool = True,
         system_context: str = "",
     ) -> dict[str, Any]:
         user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_message")
@@ -1358,6 +1362,8 @@ class AgentWorkspace:
             type(output_tokens_override) is not int or not 128 <= output_tokens_override <= 8192
         ):
             raise AgentWorkspaceError("invalid_agent_output_tokens", 400)
+        if not isinstance(include_memory_context, bool):
+            raise AgentWorkspaceError("invalid_agent_memory_context", 400)
         if not isinstance(system_context, str) or len(system_context) > 6000:
             raise AgentWorkspaceError("invalid_agent_system_context", 400)
         with _agent_lock(agent_id):
@@ -1380,8 +1386,11 @@ class AgentWorkspace:
             memory_for_prompt = dict(memory)
             memory_for_prompt["facts"] = self._select_memory_facts(
                 memory["facts"], user_message
-            ) if profile["memory_enabled"] else []
-            context = memory["messages"][-MAX_CONTEXT_MESSAGES:] if profile["memory_enabled"] else []
+            ) if profile["memory_enabled"] and include_memory_context else []
+            context = (
+                memory["messages"][-MAX_CONTEXT_MESSAGES:]
+                if profile["memory_enabled"] and include_memory_context else []
+            )
             tools = list(profile["tools"])
             handlers = tool_handlers or {}
             schema = {
