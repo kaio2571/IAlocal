@@ -113,6 +113,20 @@ class InstallerSourceResolutionTests(unittest.TestCase):
         self.assertNotIn('"$AI_ROOT/Agents"', read_write_line)
         self.assertIn("ProtectSystem=strict", service_block)
 
+    def test_team_only_migration_runs_outside_sandbox_before_agent_service_start(self):
+        source = self.installer_source
+        migration_start = source.index("# Apply the one-time team-only workspace migration outside the Agent systemd sandbox.")
+        migration_end = source.index("# Catalog installed models", migration_start)
+        migration_block = source[migration_start:migration_end]
+        service_unit_start = source.index('cat > "$AGENT_SERVICE" <<EOF')
+        self.assertIn("systemctl --user stop ialocal-agent.service", migration_block)
+        self.assertIn("from agents_runtime import AgentWorkspace", migration_block)
+        self.assertIn("migrate_to_team_only()", migration_block)
+        self.assertLess(migration_start, service_unit_start)
+        service_block = source.split('cat > "$AGENT_SERVICE" <<EOF', 1)[1].split("\\nEOF", 1)[0]
+        read_write_line = next(line for line in service_block.splitlines() if line.startswith("ReadWritePaths="))
+        self.assertNotIn('"$AI_ROOT/Agents"', read_write_line)
+
     def test_git_transport_resolves_branch_without_calling_rest_api(self):
         self.executable("git", 'printf "%s\\trefs/heads/main\\n" "$TEST_SHA"\n')
         result = self.run_resolver(TEST_SHA=SHA)
