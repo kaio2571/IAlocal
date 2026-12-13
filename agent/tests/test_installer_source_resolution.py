@@ -123,7 +123,7 @@ class InstallerSourceResolutionTests(unittest.TestCase):
         self.assertIn("from agents_runtime import AgentWorkspace", migration_block)
         self.assertIn("migrate_to_team_only()", migration_block)
         self.assertLess(migration_start, service_unit_start)
-        service_block = source.split('cat > "$AGENT_SERVICE" <<EOF', 1)[1].split("\\nEOF", 1)[0]
+        service_block = source.split('cat > "$AGENT_SERVICE" <<EOF', 1)[1].split("\nEOF", 1)[0]
         read_write_line = next(line for line in service_block.splitlines() if line.startswith("ReadWritePaths="))
         self.assertNotIn('"$AI_ROOT/Agents"', read_write_line)
 
