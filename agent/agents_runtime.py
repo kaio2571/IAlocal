@@ -539,32 +539,43 @@ class AgentWorkspace:
                     if isinstance(profile.get("id"), str) and AGENT_ID_RE.fullmatch(profile["id"])
                 }
 
-                # Remove files de perfil válidos que o leitor antigo não conseguiu
-                # carregar (por exemplo, JSON corrompido) e suas instâncias órfãs.
-                for profile_path in self.registry_dir.glob("*.json"):
-                    if profile_path.is_symlink():
-                        raise RuntimeError("agent_storage_symlink_rejected")
-                    if not AGENT_ID_RE.fullmatch(profile_path.stem) or profile_path.stem in keep_ids:
+                # O Registry deve conter somente os cinco documentos internos.
+                # Remove JSONs inválidos, temporários e qualquer sobra do registro antigo.
+                keep_profile_names = {agent_id + ".json" for agent_id in keep_ids}
+                for registry_entry in self.registry_dir.iterdir():
+                    if registry_entry.name in keep_profile_names:
                         continue
-                    if profile_path.is_file():
-                        profile_path.unlink()
-                        removed += 1
-                    instance_dir = self._instance_dir(profile_path.stem)
-                    if instance_dir.is_symlink():
+                    if registry_entry.is_symlink():
                         raise RuntimeError("agent_storage_symlink_rejected")
-                    if instance_dir.is_dir():
-                        shutil.rmtree(instance_dir)
+                    if registry_entry.is_dir():
+                        shutil.rmtree(registry_entry)
+                    elif registry_entry.is_file():
+                        registry_entry.unlink()
 
-                # Também elimina instâncias UUID sem perfil correspondente.
-                for instance_dir in self.instances_dir.iterdir():
-                    if not AGENT_ID_RE.fullmatch(instance_dir.name) or instance_dir.name in keep_ids:
+                # O Instances deve conter somente os cinco diretórios de execução internos.
+                for instance_entry in self.instances_dir.iterdir():
+                    if instance_entry.name in keep_ids:
                         continue
-                    if instance_dir.is_symlink():
+                    if instance_entry.is_symlink():
                         raise RuntimeError("agent_storage_symlink_rejected")
-                    if instance_dir.is_dir():
-                        shutil.rmtree(instance_dir)
-                    elif instance_dir.is_file():
-                        instance_dir.unlink()
+                    if instance_entry.is_dir():
+                        shutil.rmtree(instance_entry)
+                    elif instance_entry.is_file():
+                        instance_entry.unlink()
+
+                # Migrações mais antigas armazenavam cada agente diretamente em
+                # Agents/<id>/{app,config,state,logs,runtime}. Elimina essas raízes
+                # e qualquer outra sobra fora dos três diretórios atuais.
+                current_roots = {"Registry", "Instances", "Teams"}
+                for legacy_root in self.agents_root.iterdir():
+                    if legacy_root.name in current_roots:
+                        continue
+                    if legacy_root.is_symlink():
+                        raise RuntimeError("agent_storage_symlink_rejected")
+                    if legacy_root.is_dir():
+                        shutil.rmtree(legacy_root)
+                    elif legacy_root.is_file():
+                        legacy_root.unlink()
 
                 # Normalize todos os papéis para os presets mantidos pelo runtime.
                 # Isso remove modelos, ferramentas, limites e instruções que foram
