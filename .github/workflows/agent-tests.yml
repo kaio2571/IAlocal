@@ -82,6 +82,8 @@ jobs:
         run: node tests/chat-math-normalization.test.cjs
       - name: Test chat code artifacts
         run: node tests/chat-code-artifacts.test.cjs
+      - name: Test shared-team artifact previews and downloads
+        run: node tests/agents-team-artifacts.test.cjs
       - name: Test structured file generation
         run: node tests/chat-structured-files.test.cjs
       - name: Test local chat history and intent titles
@@ -129,4 +131,29 @@ jobs:
         with:
           name: agents-runtime-benchmark-10k
           path: ${{ runner.temp }}/agents-runtime-benchmark-10k.json
+          if-no-files-found: ignore
+
+  benchmark-agent-team:
+    name: 1k-step shared Agent team scenario campaign
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run 1,000 shared-team scenarios with 100-step checkpoints
+        run: |
+          python agent/benchmarks/team_scenario_benchmark.py \
+            --steps 1000 \
+            --checkpoint 100 \
+            --report "$RUNNER_TEMP/agent-team-scenarios-1k.json"
+      - name: Upload team scenario report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-team-scenarios-1k
+          path: ${{ runner.temp }}/agent-team-scenarios-1k.json
           if-no-files-found: ignore
