@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""10k-step deterministic stress benchmark for the persistent Agent workspace.
+"""10k-step stress benchmark for system-managed roles in shared agent orchestration.
 
-This benchmark exercises the real AgentWorkspace persistence, memory, tool-call,
-protocol-repair and history paths. The model callback is deterministic and fake:
-it measures the runtime substrate, not semantic quality or Ollama/GPU inference.
+This exercises the internal specialist execution helper, private filesystem
+boundaries, approved hardware/model tools, protocol repair and run history.
+It does not expose or benchmark standalone agents or private per-agent memory.
+The model callback is deterministic and fake: it measures runtime substrate,
+not semantic quality or Ollama/GPU inference.
 """
 from __future__ import annotations
 
@@ -48,10 +50,11 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
 
     with tempfile.TemporaryDirectory(prefix="ialocal-agent-benchmark-") as temporary:
         workspace = agents_runtime.AgentWorkspace(Path(temporary) / "AI")
-        seeded = workspace.install_predefined_agents()
-        profiles = seeded["agents"]
-        if len(profiles) != 5 or seeded["installed_count"] != 5:
-            raise RuntimeError("benchmark_requires_exactly_five_predefined_agents")
+        workspace.install_predefined_agents()
+        migration = workspace.migrate_to_team_only()
+        profiles = workspace.list_agents()["agents"]
+        if len(profiles) != 5 or migration["agents_count"] != 5:
+            raise RuntimeError("benchmark_requires_exactly_five_system_roles")
         profile_by_id = {item["preset_id"]: item for item in profiles}
         if set(profile_by_id) != set(agents_runtime.PREDEFINED_AGENT_PRESET_IDS):
             raise RuntimeError("predefined_agent_registry_incomplete")
@@ -90,36 +93,14 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
                 faults_injected += 1
                 return {"content": "{deliberately malformed", "metrics": {}}
 
-            scenario = step % 5
-            if scenario == 0:
+            scenario = step % 3
+            tool_name = "system_status" if scenario == 0 else "model_inventory"
+            if scenario < 2:
                 return {
                     "content": json.dumps({
                         "action": "tool",
-                        "tool": "remember",
-                        "arguments": {"text": f"benchmark:{preset_id}:step-{step}"},
-                    }),
-                    "metrics": {"eval_count": 8},
-                }
-            if scenario == 1:
-                return {
-                    "content": json.dumps({
-                        "action": "tool",
-                        "tool": "memory_search",
-                        "arguments": {"query": f"benchmark {preset_id}"},
-                    }),
-                    "metrics": {"eval_count": 8},
-                }
-            if scenario == 2:
-                return {
-                    "content": json.dumps({
-                        "action": "tool", "tool": "system_status", "arguments": {},
-                    }),
-                    "metrics": {"eval_count": 8},
-                }
-            if scenario == 3:
-                return {
-                    "content": json.dumps({
-                        "action": "tool", "tool": "model_inventory", "arguments": {},
+                        "tool": tool_name,
+                        "arguments": {},
                     }),
                     "metrics": {"eval_count": 8},
                 }
@@ -183,30 +164,30 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
                     memory_path = instance / "memory.json"
                     actual_runs = sum(1 for path in run_dir.glob("*.json") if not path.is_symlink())
                     memory = workspace.read_memory(agent_id)
-                    facts_are_isolated = all(
-                        isinstance(fact, dict)
-                        and str(fact.get("text", "")).startswith(f"benchmark:{preset_id}:")
-                        for fact in memory["facts"]
+                    profile = workspace.get_agent(agent_id)["agent"]
+                    role_has_no_private_memory = (
+                        profile.get("memory_enabled") is False
+                        and not ({"memory_search", "remember"} & set(profile.get("tools", [])))
+                        and not memory["facts"]
+                        and not memory["messages"]
                     )
+                    authorized_tools_only = set(profile.get("tools", [])) <= {"system_status", "model_inventory"}
                     directory_private = (instance.stat().st_mode & 0o777) == 0o700
                     memory_private = (memory_path.stat().st_mode & 0o777) == 0o600
                     history = workspace.list_runs(agent_id, limit=10)
                     per_agent[preset_id] = {
                         "expected_runs": expected_runs[agent_id],
                         "actual_runs": actual_runs,
-                        "memory_facts": len(memory["facts"]),
-                        "context_messages": len(memory["messages"]),
-                        "latest_history_entries": len(history),
+                        "private_memory_facts": len(memory["facts"]),
+                        "private_context_messages": len(memory["messages"]),
+                        "latest_internal_execution_entries": len(history),
                         "private_storage": directory_private and memory_private,
-                        "memory_isolated": facts_are_isolated,
+                        "private_memory_disabled": role_has_no_private_memory,
+                        "authorized_tools_only": authorized_tools_only,
                     }
                     invariants[f"{preset_id}_run_count"] = actual_runs == expected_runs[agent_id]
-                    invariants[f"{preset_id}_memory_cap"] = (
-                        len(memory["facts"]) <= agents_runtime.MAX_MEMORY_FACTS
-                        and len(memory["messages"]) <= agents_runtime.MAX_CONTEXT_MESSAGES
-                        and memory_path.stat().st_size <= agents_runtime.MAX_MEMORY_BYTES
-                    )
-                    invariants[f"{preset_id}_memory_isolation"] = facts_are_isolated
+                    invariants[f"{preset_id}_private_memory_disabled"] = role_has_no_private_memory
+                    invariants[f"{preset_id}_authorized_tools"] = authorized_tools_only
                     invariants[f"{preset_id}_private_storage"] = directory_private and memory_private
 
                 block_latencies = all_latencies_ms[-checkpoint_size:]
@@ -290,10 +271,10 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
             ) else "failed",
             "checkpoints": checkpoint_reports,
             "notes": [
-                "Runs the actual AgentWorkspace persistence, history, bounded memory and tool protocol.",
+                "Runs the internal specialist execution helper used by the shared team orchestrator.",
                 "Uses deterministic fake model responses; it does not benchmark Qwen/Ollama semantic quality or GPU inference.",
                 "One malformed first response is injected in each 100-step block to verify bounded protocol recovery.",
-                "Each checkpoint verifies run counts, storage permissions, per-agent memory isolation and memory/context bounds.",
+                "Each checkpoint verifies internal execution counts, private storage, disabled private memory and approved shared-system tools.",
                 "The benchmark never edits application source code or changes user profiles.",
             ],
         }
