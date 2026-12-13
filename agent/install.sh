@@ -250,6 +250,14 @@ mkdir -p \
   "$AI_ROOT/Agents/Registry" \
   "$AI_ROOT/Agents/Instances" || fail "Não foi possível criar a estrutura de diretórios."
 
+# AgentWorkspace also enforces a private mode on the Agents parent itself.
+# Keep this parent outside ReadWritePaths so the Agent cannot modify its own
+# application subtree; prepare it as the installing user before the sandbox starts.
+[[ ! -L "$AI_ROOT/Agents" ]] || fail "O diretório Agents não pode ser um link simbólico."
+chmod 0700 "$AI_ROOT/Agents" || fail "Não foi possível proteger o diretório raiz Agents."
+AGENTS_MODE="$(stat -c '%a' "$AI_ROOT/Agents" 2>/dev/null || true)"
+[[ "$AGENTS_MODE" == "700" ]] || fail "O diretório raiz Agents não confirmou permissões privadas 0700."
+
 log "Instalando o IAlocal Agent a partir de um pacote temporário validado."
 mkdir -p "$SERVICE_DIR" "$AGENT_ROOT/releases"
 STAGING_DIR="$(mktemp -d "$AGENT_ROOT/.app-staging.XXXXXX")"
