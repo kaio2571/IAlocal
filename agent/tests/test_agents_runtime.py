@@ -276,6 +276,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             workspace._remember(by_preset["engenheiro-software"]["id"], "MEMORY_SENTINEL_ENGINEER: prior HTML preference.")
             workspace._remember(by_preset["coordenador"]["id"], "MEMORY_SENTINEL_COORDINATOR: prior team synthesis preference.")
             engineer_options = []
+            engineer_inputs = []
             coordinator_options = []
             synthesis_attempts = []
 
@@ -301,7 +302,12 @@ class AgentWorkspaceTests(unittest.TestCase):
                 if identity == "Engenheiro de Software":
                     self.assertNotIn("MEMORY_SENTINEL_ENGINEER", system)
                     engineer_options.append(kwargs.get("options", {}))
-                    answer = "<!doctype html><html><body><canvas id='snake'></canvas><script>/* jogo funcional */</script></body></html>"
+                    engineer_inputs.append(latest)
+                    answer = (
+                        "HTML da página de vendas"
+                        if len(engineer_inputs) == 1
+                        else "<!doctype html><html lang='pt-BR'><head><title>Jogo</title></head><body><canvas id='snake'></canvas><script>/* jogo funcional */</script></body></html>"
+                    )
                 elif "REVISÃO CRUZADA DA EQUIPE" in latest:
                     answer = "Auditoria: o código está presente; executar no navegador para validar."
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
@@ -327,12 +333,14 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(result["success"])
             self.assertEqual(session["status"], "partial")
             self.assertEqual(session["finalization_mode"], "fallback_reports")
-            self.assertEqual(session["synthesis_error"], "TimeoutError")
+            self.assertEqual(session["synthesis_error"], "TimeoutError: coordinator_synthesis_failed")
             self.assertIn("Engenheiro de Software", participant_names)
             self.assertNotIn("Auditor de Qualidade e Segurança", participant_names)
             self.assertEqual(len(synthesis_attempts), 1)
+            self.assertEqual(len(engineer_options), 2)
             self.assertEqual(engineer_options[0]["num_predict"], 4096)
-            self.assertEqual(coordinator_options[0]["num_predict"], 4096)
+            self.assertIn("A RESPOSTA ANTERIOR FOI REJEITADA", engineer_inputs[1])
+            self.assertEqual(coordinator_options[0]["num_predict"], 2048)
             self.assertIn("<!doctype html>", session["final_output"])
             self.assertIn("jogo funcional", session["final_output"])
             self.assertEqual(session["messages"][-1]["stage"], "final_fallback")
