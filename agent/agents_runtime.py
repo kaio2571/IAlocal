@@ -791,7 +791,10 @@ class AgentWorkspace:
                 return None
             if finding.get("severity") not in {"critical", "high", "medium", "low", "info"}:
                 return None
-            if not isinstance(finding.get("title"), str) or not isinstance(finding.get("evidence"), str):
+            if (
+                not isinstance(finding.get("title"), str) or not finding["title"].strip()
+                or not isinstance(finding.get("evidence"), str) or not finding["evidence"].strip()
+            ):
                 return None
             normalized_findings.append({
                 "severity": finding["severity"],
@@ -802,7 +805,12 @@ class AgentWorkspace:
         if any(not isinstance(item, str) or not item.strip() for item in must_fix[:12]):
             return None
         normalized_must_fix = [item.strip()[:800] for item in must_fix[:12]]
-        if value["verdict"] == "approve" and normalized_must_fix:
+        if value["verdict"] == "approve" and (
+            normalized_must_fix
+            or any(item["severity"] in {"critical", "high"} for item in normalized_findings)
+        ):
+            return None
+        if value["verdict"] == "revise" and not normalized_must_fix:
             return None
         return {
             "verdict": value["verdict"],
@@ -1947,36 +1955,6 @@ class AgentWorkspace:
                                         "created_at": _now(),
                                     })
                                 persist_progress(record_engineer_revision)
-
-                                audit_result = self.run_agent(
-                                    audit_profile["id"], build_audit_input(2),
-                                    available_models=available_models, generate=generate, tool_handlers=tool_handlers,
-                                    context_tokens_override=8192,
-                                    output_tokens_override=2048,
-                                    include_memory_context=False,
-                                    system_context=audit_contract + " Esta é a segunda e última rodada. Verifique a correção de cada must_fix.",
-                                )
-                                audit_run = audit_result["run"]
-                                audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
-                                revised_audit = self._parse_team_audit_output(audit_text)
-                                review_record.update({
-                                    "status": "completed" if revised_audit else "unverified",
-                                    "verdict": revised_audit["verdict"] if revised_audit else "unverified",
-                                    "findings": revised_audit["findings"] if revised_audit else [],
-                                    "must_fix": revised_audit["must_fix"] if revised_audit else [],
-                                    "summary": revised_audit["summary"] if revised_audit else "A segunda revisão não pôde ser validada.",
-                                    "revision_run_id": audit_run.get("id", ""),
-                                    "revision_output": audit_text,
-                                })
-                                session["messages"].append({
-                                    "stage": "peer_review_revision",
-                                    "from_agent_id": audit_profile["id"],
-                                    "from_agent": audit_profile["name"],
-                                    "to_agent_ids": [coordinator["id"]],
-                                    "content": audit_text,
-                                    "created_at": _now(),
-                                })
-                                persist_progress()
                             except Exception as revision_exc:
                                 detail = self._safe_exception_detail(revision_exc)
                                 engineer_state["status"] = "failed"
@@ -1987,6 +1965,54 @@ class AgentWorkspace:
                                     "phase": "engineer_revision",
                                 })
                                 persist_progress()
+                            else:
+                                # The Engineer succeeded. A failure in the independent re-audit must
+                                # be attributed to the Auditor, not overwrite the Engineer's status.
+                                try:
+                                    audit_result = self.run_agent(
+                                        audit_profile["id"], build_audit_input(2),
+                                        available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                                        context_tokens_override=8192,
+                                        output_tokens_override=2048,
+                                        include_memory_context=False,
+                                        system_context=audit_contract + " Esta é a segunda e última rodada. Verifique a correção de cada must_fix.",
+                                    )
+                                    audit_run = audit_result["run"]
+                                    audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
+                                    revised_audit = self._parse_team_audit_output(audit_text)
+                                    review_record.update({
+                                        "status": "completed" if revised_audit else "unverified",
+                                        "verdict": revised_audit["verdict"] if revised_audit else "unverified",
+                                        "findings": revised_audit["findings"] if revised_audit else [],
+                                        "must_fix": revised_audit["must_fix"] if revised_audit else [],
+                                        "summary": revised_audit["summary"] if revised_audit else "A segunda revisão não pôde ser validada.",
+                                        "revision_run_id": audit_run.get("id", ""),
+                                        "revision_output": audit_text,
+                                    })
+                                    session["messages"].append({
+                                        "stage": "peer_review_revision",
+                                        "from_agent_id": audit_profile["id"],
+                                        "from_agent": audit_profile["name"],
+                                        "to_agent_ids": [coordinator["id"]],
+                                        "content": audit_text,
+                                        "created_at": _now(),
+                                    })
+                                    persist_progress()
+                                except Exception as audit_revision_exc:
+                                    audit_text = ""
+                                    detail = self._safe_exception_detail(audit_revision_exc)
+                                    review_record.update({
+                                        "status": "unverified",
+                                        "verdict": "unverified",
+                                        "summary": "A reauditoria após a correção do Engenheiro falhou: " + detail,
+                                        "revision_error": detail,
+                                    })
+                                    session["errors"].append({
+                                        "agent_id": audit_profile["id"],
+                                        "error": "agent_team_audit_revision_failed: " + detail,
+                                        "phase": "peer_review_revision",
+                                    })
+                                    persist_progress()
                     audit_payload = self._parse_team_audit_output(audit_text)
                     if audit_payload is None:
                         session["errors"].append({
@@ -2020,6 +2046,16 @@ class AgentWorkspace:
                         latest_review.get("summary") or latest_review.get("error") or "sem revisão estruturada"
                     )
                 )[:MAX_TEAM_REPORT_CHARS]
+
+            failed_reports = [
+                {
+                    "agent": item["name"],
+                    "role": item["role"],
+                    "status": "failed",
+                    "error": item.get("error") or "execution_not_completed",
+                }
+                for item in session["participants"] if item.get("status") != "completed"
+            ]
 
             compact_plan = {
                 "objective": str(plan.get("objective") or "")[:500],
