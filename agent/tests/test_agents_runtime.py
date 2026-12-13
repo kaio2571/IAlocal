@@ -177,7 +177,10 @@ class AgentWorkspaceTests(unittest.TestCase):
                 {item["preset_id"] for item in remaining},
                 set(agents_runtime.PREDEFINED_AGENT_PRESET_IDS),
             )
-            coordinator_id = next(item["id"] for item in remaining if item["preset_id"] == "coordenador")
+            coordinator_profile = next(item for item in remaining if item["preset_id"] == "coordenador")
+            coordinator_id = coordinator_profile["id"]
+            self.assertNotIn("não inicia outros agentes", coordinator_profile["instructions"])
+            self.assertIn("distribua subtarefas", coordinator_profile["instructions"])
             self.assertEqual(workspace.read_memory(coordinator_id)["facts"], [])
             self.assertEqual(workspace.get_team_session(team_session_id)["session"]["final_output"], "Resultado preservado.")
 
