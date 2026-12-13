@@ -1028,8 +1028,11 @@ class AgentWorkspace:
             raise AgentWorkspaceError("invalid_agent_team_session_limit", 400)
         self._prepare_storage(create=True)
         paths = sorted(
-            (item for item in self.teams_dir.glob("*.json") if not item.is_symlink() and AGENT_ID_RE.fullmatch(item.stem)),
-            key=lambda item: item.name,
+            (
+                item for item in self.teams_dir.glob("*.json")
+                if not item.is_symlink() and AGENT_ID_RE.fullmatch(item.stem)
+            ),
+            key=lambda item: item.stat().st_mtime_ns if item.exists() else 0,
             reverse=True,
         )[:limit]
         sessions = []
@@ -1044,6 +1047,7 @@ class AgentWorkspace:
                 "message": str(item.get("message", ""))[:280],
                 "created_at": item.get("created_at"),
                 "finished_at": item.get("finished_at"),
+                "updated_at": item.get("updated_at") or item.get("finished_at") or item.get("created_at"),
                 "final_output": str(item.get("final_output", ""))[:360],
                 "participants": item.get("participants", []),
                 "parallelism": item.get("parallelism", {}),
@@ -1085,7 +1089,18 @@ class AgentWorkspace:
             "errors": [],
             "recovered_errors": [],
         }
+        progress_lock = threading.Lock()
+
+        def persist_progress(update: Callable[[], None] | None = None) -> None:
+            with progress_lock:
+                if update is not None:
+                    update()
+                session["updated_at"] = _now()
+                self._write_team_session(session)
+
         try:
+            # Publish the session before model inference so the UI can monitor real progress.
+            self._write_team_session(session)
             agents = self.list_agents()["agents"]
             coordinator = next((item for item in agents if item.get("preset_id") == "coordenador"), None)
             audit_profile = next(
@@ -1151,9 +1166,21 @@ class AgentWorkspace:
                     "output": "",
                     "error": "",
                 })
+            persist_progress()
 
             def execute_assignment(assignment: dict[str, str]) -> tuple[str, dict[str, Any] | None, str]:
                 profile = profiles_by_id[assignment["agent_id"]]
+
+                def mark_running() -> None:
+                    participant = next(
+                        (item for item in session["participants"] if item["agent_id"] == profile["id"]),
+                        None,
+                    )
+                    if participant is not None and participant.get("status") == "queued":
+                        participant["status"] = "running"
+                        participant["started_at"] = _now()
+
+                persist_progress(mark_running)
                 software_artifact = (
                     self._is_software_artifact_request(user_message)
                     and profile.get("preset_id") == "engenheiro-software"
@@ -1214,37 +1241,44 @@ class AgentWorkspace:
                 futures = [executor.submit(execute_assignment, item) for item in plan["assignments"]]
                 for future in as_completed(futures):
                     agent_id, result, error = future.result()
-                    participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
-                    if result is None:
-                        participant["status"] = "failed"
-                        participant["error"] = error
-                        session["errors"].append({"agent_id": agent_id, "error": error})
-                        continue
-                    run = result["run"]
-                    participant.update({
-                        "status": "completed",
-                        "run_id": run.get("id", ""),
-                        "model": run.get("model", ""),
-                        "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                    })
-                    execution_results[agent_id] = {
-                        "profile": profiles_by_id[agent_id],
-                        "run": run,
-                    }
-                    session["messages"].append({
-                        "stage": "specialist_report",
-                        "from_agent_id": agent_id,
-                        "from_agent": profiles_by_id[agent_id]["name"],
-                        "to_agent_ids": [coordinator["id"]],
-                        "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                        "created_at": _now(),
-                    })
+
+                    def record_specialist_result() -> None:
+                        participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
+                        if result is None:
+                            participant["status"] = "failed"
+                            participant["error"] = error
+                            participant["finished_at"] = _now()
+                            session["errors"].append({"agent_id": agent_id, "error": error})
+                            return
+                        run = result["run"]
+                        participant.update({
+                            "status": "completed",
+                            "run_id": run.get("id", ""),
+                            "model": run.get("model", ""),
+                            "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                            "finished_at": _now(),
+                        })
+                        execution_results[agent_id] = {
+                            "profile": profiles_by_id[agent_id],
+                            "run": run,
+                        }
+                        session["messages"].append({
+                            "stage": "specialist_report",
+                            "from_agent_id": agent_id,
+                            "from_agent": profiles_by_id[agent_id]["name"],
+                            "to_agent_ids": [coordinator["id"]],
+                            "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                            "created_at": _now(),
+                        })
+
+                    persist_progress(record_specialist_result)
 
             if not execution_results:
-                session["status"] = "failed"
-                session["errors"].append({"error": "agent_team_no_specialist_completed"})
-                session["finished_at"] = _now()
-                self._write_team_session(session)
+                def mark_team_failed() -> None:
+                    session["status"] = "failed"
+                    session["errors"].append({"error": "agent_team_no_specialist_completed"})
+                    session["finished_at"] = _now()
+                persist_progress(mark_team_failed)
                 raise AgentWorkspaceError("agent_team_no_specialist_completed", 502)
 
             prioritize_software = self._is_software_artifact_request(user_message)
@@ -1306,6 +1340,7 @@ class AgentWorkspace:
                         if participant is not None:
                             participant["status"] = "failed"
                             participant["error"] = artifact_error
+                    persist_progress()
 
             failed_reports = [
                 {"agent": item["name"], "role": item["role"], "status": "failed", "error": item["error"]}
@@ -1316,6 +1351,17 @@ class AgentWorkspace:
                 None,
             )
             if audit_profile is not None:
+                def begin_peer_review() -> None:
+                    session["status"] = "reviewing"
+                    session["messages"].append({
+                        "stage": "peer_review_started",
+                        "from_agent_id": audit_profile["id"],
+                        "from_agent": audit_profile["name"],
+                        "to_agent_ids": [coordinator["id"]],
+                        "content": "Auditor iniciou a revisão cruzada dos relatórios e das falhas registradas.",
+                        "created_at": _now(),
+                    })
+                persist_progress(begin_peer_review)
                 audit_input = (
                     "REVISÃO CRUZADA DA EQUIPE\nPEDIDO ORIGINAL:\n" + user_message[:3000]
                     + "\n\nRELATÓRIOS COMPARTILHADOS:\n" + json.dumps(
@@ -1353,6 +1399,7 @@ class AgentWorkspace:
                         "content": str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
                         "created_at": _now(),
                     })
+                    persist_progress()
                 except Exception as exc:
                     audit_text = ""
                     error_code = self._safe_exception_detail(exc)
@@ -1366,6 +1413,7 @@ class AgentWorkspace:
                         "agent_id": audit_profile["id"],
                         "error": error_code,
                     })
+                    persist_progress()
             else:
                 audit_text = ""
             if session["reviews"] and session["reviews"][0].get("status") == "completed":
@@ -1387,6 +1435,17 @@ class AgentWorkspace:
                 }
                 for item in reports
             ]
+            def begin_synthesis() -> None:
+                session["status"] = "synthesizing"
+                session["messages"].append({
+                    "stage": "synthesis_started",
+                    "from_agent_id": coordinator["id"],
+                    "from_agent": coordinator["name"],
+                    "to_agent_ids": [],
+                    "content": "Coordenador está consolidando os relatórios e a revisão cruzada.",
+                    "created_at": _now(),
+                })
+            persist_progress(begin_synthesis)
             final_input = (
                 "SÍNTESE FINAL DA EQUIPE\nPEDIDO ORIGINAL DO USUÁRIO:\n" + user_message[:4000]
                 + "\n\nPLANO DO COORDENADOR:\n" + json.dumps(compact_plan, ensure_ascii=False)
@@ -1535,6 +1594,19 @@ class AgentWorkspace:
             })
             self._write_team_session(session)
             return {"success": True, "session": session}
+        except Exception as exc:
+            if session.get("status") not in {"completed", "partial", "failed"}:
+                def mark_unexpected_failure() -> None:
+                    session["status"] = "failed"
+                    session["finished_at"] = _now()
+                    session["errors"].append({
+                        "error": self._safe_exception_detail(exc, maximum=240) or "agent_team_execution_failed"
+                    })
+                try:
+                    persist_progress(mark_unexpected_failure)
+                except Exception:
+                    pass
+            raise
         finally:
             _TEAM_EXECUTION_LOCK.release()
 
