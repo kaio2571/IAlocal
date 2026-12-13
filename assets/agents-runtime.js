@@ -73,6 +73,8 @@
     }
     const prompt = $("agentTeamTask");
     if (prompt) prompt.disabled = state.busy || !state.ready;
+    const historyToggle = $("agentTeamHistoryToggle");
+    if (historyToggle) historyToggle.disabled = state.busy;
     const monitor = $("agentTeamMonitor");
     if (monitor) monitor.setAttribute("aria-busy", state.busy ? "true" : "false");
     if (window.lucide && typeof window.lucide.createIcons === "function") {
@@ -554,6 +556,7 @@
       button.type = "button";
       button.className = "agents-team-history-item";
       button.dataset.teamSessionId = session.id || "";
+      button.disabled = state.busy;
       const heading = document.createElement("strong");
       heading.textContent = String(session.message || "Execução da equipe").slice(0, 120);
       const detail = document.createElement("small");
@@ -635,6 +638,7 @@
     if (userPrompt) userPrompt.textContent = message;
     if (userMessage) userMessage.hidden = false;
     if (welcome) welcome.hidden = true;
+    setHistoryOpen(false);
     setBusy(true);
     if (status) status.textContent = "Aguardando o Coordenador iniciar a execução…";
     startTeamMonitorPolling(message, "", false);
