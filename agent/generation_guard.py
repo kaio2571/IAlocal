@@ -38,6 +38,17 @@ class GenerationGuard:
             raise GenerationGuardError("generation_output_limit")
         block_size = self.repeat_block_chars
         combined = self._tail + chunk
+        # Catch short phrase loops as well as large repeated blocks. This check
+        # uses a bounded suffix, so streaming cost does not grow with total output.
+        suffix = combined[-768:]
+        max_period = min(128, len(suffix) // self.repeat_count)
+        for period in range(8, max_period + 1):
+            repeated_block = suffix[-period:]
+            if (
+                len(repeated_block.strip()) >= 8
+                and suffix.endswith(repeated_block * self.repeat_count)
+            ):
+                raise GenerationGuardError("generation_loop_detected")
         block = combined[-block_size:]
         if len(block) == block_size:
             repeated = 1
