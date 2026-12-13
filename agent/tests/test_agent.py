@@ -1477,19 +1477,20 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(args["resource_snapshot"], hardware["hardware"])
         self.assertIn("qwen3:4b", [item["name"] for item in args["available_models"]])
 
-    def test_team_run_route_rejects_unrecognized_request_fields(self):
+    def test_team_run_route_rejects_manual_parallelism_and_unrecognized_fields(self):
         headers = {
             "Host": f"{agent.HOST}:{self.port}",
             "Origin": agent.PUBLIC_ORIGIN,
             agent.CLIENT_HEADER: agent.CLIENT_VALUE,
         }
         with mock.patch.object(agent, "ollama_chat_models") as models:
-            status, _, body = self.request("POST", "/v1/agents/team/run", headers, {
-                "message": "Teste",
-                "shell": "forbidden",
-            })
-        self.assertEqual(status, 400)
-        self.assertEqual(json.loads(body)["error"], "agent_team_request_invalid")
+            for extra in ({"max_parallel": 2}, {"shell": "forbidden"}):
+                status, _, body = self.request(
+                    "POST", "/v1/agents/team/run", headers,
+                    {"message": "Teste", **extra},
+                )
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(body)["error"], "agent_team_request_invalid")
         models.assert_not_called()
 
     def test_team_bootstrap_is_only_profile_lifecycle_route_and_migrates_workspace(self):
