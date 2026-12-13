@@ -571,20 +571,24 @@ class AgentWorkspace:
 
     @staticmethod
     def _is_html_artifact_request(message: str) -> bool:
-        return bool(re.search(
-            r"(?:\\bhtml\\b|\\blanding\\s+page\\b|\\bp[aá]gina\\s+(?:de\\s+vendas|web)\\b|\\bsite\\b)",
-            message,
-            re.IGNORECASE,
-        ))
+        lowered = message.casefold()
+        return (
+            "html" in lowered
+            or "landing page" in lowered
+            or "página de vendas" in lowered
+            or "pagina de vendas" in lowered
+            or "página web" in lowered
+            or "pagina web" in lowered
+        )
 
     @staticmethod
     def _is_complete_html_document(output: str) -> bool:
         if not isinstance(output, str) or not output.strip():
             return False
         lowered = output.casefold()
-        return bool(
-            re.search(r"<!doctype\\s+html|<html(?:\\s|>)", lowered)
-            and re.search(r"<body(?:\\s|>)", lowered)
+        return (
+            "<html" in lowered
+            and "<body" in lowered
             and "</body>" in lowered
             and "</html>" in lowered
         )
