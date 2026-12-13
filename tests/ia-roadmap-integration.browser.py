@@ -173,7 +173,9 @@ def main() -> int:
             session = {
                 "schema_version": 1,
                 "id": team_session_id,
-                "status": "completed",
+                "status": "partial",
+                "finalization_mode": "fallback_reports",
+                "synthesis_error": "agent_model_invalid_action_json",
                 "message": request.post_data_json["message"],
                 "created_at": "2026-12-13T02:00:00Z",
                 "finished_at": "2026-12-13T02:00:05Z",
@@ -189,7 +191,7 @@ def main() -> int:
                     {"stage": "planning", "from_agent": "Coordenador", "content": "Plano distribuído.", "created_at": "2026-12-13T02:00:01Z"},
                     {"stage": "specialist_report", "from_agent": "Pesquisador Técnico", "content": "Evidências e hipóteses.", "created_at": "2026-12-13T02:00:02Z"},
                     {"stage": "peer_review", "from_agent": "Auditor de Qualidade e Segurança", "content": "Revisão sem contradições.", "created_at": "2026-12-13T02:00:04Z"},
-                    {"stage": "final", "from_agent": "Coordenador", "content": "A equipe concluiu a tarefa colaborativa.", "created_at": "2026-12-13T02:00:05Z"},
+                    {"stage": "final_fallback", "from_agent": "IAlocal · consolidação de contingência", "content": "A equipe concluiu a tarefa colaborativa.", "created_at": "2026-12-13T02:00:05Z"},
                 ],
                 "reviews": [{"agent": "Auditor de Qualidade e Segurança", "status": "completed"}],
                 "final_output": "A equipe concluiu a tarefa colaborativa.",
@@ -474,11 +476,15 @@ def main() -> int:
                 timeout=10000,
             )
             assert "A equipe concluiu a tarefa colaborativa." in page.locator("#agentTeamOutput").inner_text()
+            assert page.locator("#agentTeamResultTitle").inner_text() == "Resposta preservada dos especialistas"
+            assert "Síntese do Coordenador indisponível" in page.locator("#agentTeamStatus").inner_text()
+            assert "O Coordenador não concluiu a síntese" in page.locator("#agentsNoticeText").inner_text()
             assert page.locator("#agentTeamTimeline .agents-team-event").count() == 4
+            assert page.locator("#agentTeamTimeline .agents-team-event").last.locator(".agents-team-event-head span").inner_text() == "Consolidação de contingência"
             assert page.locator("#agentTeamHistory .agents-team-history-item").count() == 1
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/run" for call in calls)
             page.locator("#agentTeamHistory .agents-team-history-item").click()
-            page.get_by_text("Conversa colaborativa carregada do histórico local.", exact=False).wait_for(state="visible", timeout=10000)
+            page.get_by_text("Conversa anterior carregada com resultados parciais.", exact=False).wait_for(state="visible", timeout=10000)
             assert any(call["method"] == "GET" and call["path"] == "/v1/agents/team/sessions/" + team_session_id for call in calls)
 
             preset_install_failure["code"] = "agent_storage_permissions_unsupported"
