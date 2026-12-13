@@ -73,7 +73,7 @@ def run_benchmark(steps: int = 10_000, checkpoint_size: int = 100) -> dict[str, 
             nonlocal faults_injected, faults_recovered
             latest = messages[-1]["content"]
 
-            if latest.startswith("CORREÇÃO DO PROTOCOLO:"):
+            if latest.startswith(("CORREÇÃO DO PROTOCOLO:", "CORREÇÃO OBRIGATÓRIA DO PROTOCOLO:")):
                 faults_recovered += 1
                 return final_response()
 
