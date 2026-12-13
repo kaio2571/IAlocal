@@ -1457,36 +1457,94 @@ class HttpSecurityTests(unittest.TestCase):
             mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": "/tmp/ialocal-team-test"}),
             mock.patch.object(agent, "ollama_chat_models", return_value=models),
             mock.patch.object(agent, "collect_hardware_snapshot", return_value=hardware),
+            mock.patch.object(
+                agent.agents_runtime.AgentWorkspace, "migrate_to_team_only",
+                return_value={"success": True, "agents_count": 5, "removed_legacy_count": 0},
+            ) as migrate,
             mock.patch.object(agent.agents_runtime.AgentWorkspace, "run_team", return_value=expected) as run_team,
         ):
             status, _, body = self.request("POST", "/v1/agents/team/run", headers, {
                 "message": "Analise o estado do projeto.",
-                "max_parallel": 2,
             })
         self.assertTrue(agent._post_route_allowed("/v1/agents/team/run"))
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), expected)
+        migrate.assert_called_once()
         run_team.assert_called_once()
         args = run_team.call_args.kwargs
         self.assertEqual(run_team.call_args.args[0], "Analise o estado do projeto.")
-        self.assertEqual(args["max_parallel"], 2)
+        self.assertEqual(args["max_parallel"], "auto")
         self.assertEqual(args["resource_snapshot"], hardware["hardware"])
         self.assertIn("qwen3:4b", [item["name"] for item in args["available_models"]])
 
-    def test_team_run_route_rejects_unrecognized_request_fields(self):
+    def test_team_run_route_rejects_manual_parallelism_and_unrecognized_fields(self):
         headers = {
             "Host": f"{agent.HOST}:{self.port}",
             "Origin": agent.PUBLIC_ORIGIN,
             agent.CLIENT_HEADER: agent.CLIENT_VALUE,
         }
         with mock.patch.object(agent, "ollama_chat_models") as models:
-            status, _, body = self.request("POST", "/v1/agents/team/run", headers, {
-                "message": "Teste",
-                "shell": "forbidden",
-            })
-        self.assertEqual(status, 400)
-        self.assertEqual(json.loads(body)["error"], "agent_team_request_invalid")
+            for extra in ({"max_parallel": 2}, {"shell": "forbidden"}):
+                status, _, body = self.request(
+                    "POST", "/v1/agents/team/run", headers,
+                    {"message": "Teste", **extra},
+                )
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(body)["error"], "agent_team_request_invalid")
         models.assert_not_called()
+
+    def test_team_bootstrap_is_only_profile_lifecycle_route_and_migrates_workspace(self):
+        expected = {
+            "success": True,
+            "agents_count": 5,
+            "installed_count": 5,
+            "removed_legacy_count": 2,
+            "migration_applied": True,
+        }
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        with (
+            mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": "/tmp/ialocal-team-bootstrap-test"}),
+            mock.patch.object(
+                agent.agents_runtime.AgentWorkspace,
+                "migrate_to_team_only",
+                return_value=expected,
+            ) as migrate,
+        ):
+            status, _, body = self.request("POST", "/v1/agents/team/bootstrap", headers, {})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), expected)
+            migrate.assert_called_once()
+
+            status, _, _ = self.request("POST", "/v1/agents", headers, {"name": "old profile"})
+            self.assertEqual(status, 405)
+            status, _, _ = self.request("POST", "/v1/agents/presets/install", headers, {})
+            self.assertEqual(status, 405)
+            status, _, _ = self.request("POST", "/v1/agents/" + "a" * 32 + "/run", headers, {"message": "legacy"})
+            self.assertEqual(status, 405)
+            status, _, _ = self.request("GET", "/v1/agents", headers)
+            self.assertEqual(status, 404)
+
+        self.assertTrue(agent._post_route_allowed("/v1/agents/team/bootstrap"))
+        self.assertFalse(agent._post_route_allowed("/v1/agents"))
+        self.assertFalse(agent._post_route_allowed("/v1/agents/presets/install"))
+        self.assertFalse(agent._post_route_allowed("/v1/agents/" + "a" * 32 + "/run"))
+
+        preflight_headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-ialocal-client",
+        }
+        status, _, _ = self.request("OPTIONS", "/v1/agents", preflight_headers)
+        self.assertEqual(status, 405)
+        status, _, _ = self.request(
+            "OPTIONS", "/v1/agents/" + "a" * 32 + "/run", preflight_headers
+        )
+        self.assertEqual(status, 405)
 
     def test_team_session_get_routes_return_persisted_workspace_results(self):
         session_id = "d" * 32

@@ -53,11 +53,11 @@ O instalador:
 - prepara automaticamente a árvore de diretórios do IAlocal;
 - seleciona um diretório de modelos já existente quando reconhece o armazenamento SSD do IAlocal;
 - registra modelos Ollama existentes em `Providers/<fabricante>/<família>/<modelo>/model.json`;
-- instala cada agente em `AI/Agents/<id>/`, com subdiretórios próprios `app/`, `config/`, `state/`, `logs/` e `runtime/`; o serviço systemd do usuário permanece independente.
+- prepara `AI/Agents/Registry`, `AI/Agents/Instances` e `AI/Agents/Teams` para a equipe autônoma; os cinco papéis são internos ao runtime e a interface expõe somente a conversa compartilhada.
 
 Por padrão, o workspace fica em `/mnt/AILocal/AI` quando `/mnt/AILocal` existe e permite escrita; caso contrário, usa `$XDG_DATA_HOME/ialocal/AI` (normalmente `~/.local/share/ialocal/AI`). É possível escolher outro caminho absoluto com `IALOCAL_AI_ROOT=/caminho` antes do comando de instalação.
 
-A árvore inclui `Agents/<id>/{app,config,state,logs,runtime}` para isolamento por agente, além de `Backups`, `Caches/HuggingFace`, `Catalog`, `Datasets`, `Embeddings`, `Environments`, `Executors/Ollama/{models,config,logs}`, `Executors/TTS/`, `Executors/Image/`, `Models/Downloads/{TTS,Image}`, `Models/Registry/{TTS,Image}`, `Environments/{TTS,Image,MediaDownloader}`, `Caches/PyTorch`, `FineTuning`, `Logs`, `Memory/AI-Memory` e `Providers`.
+A árvore de dados inclui `Agents/Registry` para as identidades internas, `Agents/Instances` para o estado técnico da execução e `Agents/Teams` para o histórico compartilhado de planos, relatórios, revisões e sínteses, além de `Backups`, `Caches/HuggingFace`, `Catalog`, `Datasets`, `Embeddings`, `Environments`, `Executors/Ollama/{models,config,logs}`, `Executors/TTS/`, `Executors/Image/`, `Models/Downloads/{TTS,Image}`, `Models/Registry/{TTS,Image}`, `Environments/{TTS,Image,MediaDownloader}`, `Caches/PyTorch`, `FineTuning`, `Logs`, `Memory/AI-Memory` e `Providers`.
 
 **Os pesos continuam sob controle do Ollama** em seu armazenamento compartilhado e content-addressed. `Providers/` contém apenas identidade e metadados por fabricante/família/modelo; não duplica os arquivos grandes. Modelos instalados posteriormente pela Loja também recebem seu registro automaticamente. Nenhum peso ou arquivo existente é movido ou apagado pelo instalador.
 
@@ -340,7 +340,7 @@ The chat toolbar includes a persistent per-browser Think / Sem Think selector. T
 
 Antes de instalar, o script valida se o workspace é um diretório real, resolve o caminho canônico, verifica leitura/escrita/travessia, propriedade do usuário, gravação temporária, espaço livre (mínimo de 128 MiB) e montagem do volume quando o destino está em `/mnt/AILocal`. Falhas interrompem a instalação antes da instalação do agente; o instalador não altera permissões nem propriedade automaticamente.
 
-Cada agente recebe um identificador e uma raiz própria em `AI/Agents/<id>/`, dividida em `app/`, `config/`, `state/`, `logs/` e `runtime/`. Os dados compartilháveis (por exemplo, pesos do Ollama) permanecem em seus armazenamentos próprios. A atualização do agente IAlocal não remove nem migra automaticamente a instalação legada em `~/.local/share/ialocal-agent/`.
+Os cinco papéis da equipe usam identidades internas em `AI/Agents/Registry/`, estado técnico em `AI/Agents/Instances/` e sessões compartilhadas em `AI/Agents/Teams/`. Não há criação ou execução individual de perfis pela interface/API pública. Os pesos do Ollama permanecem em seus armazenamentos próprios e não são copiados para as pastas dos agentes. A atualização do Agent não remove a instalação legada do próprio serviço em `~/.local/share/ialocal-agent/`.
 
 
 ## Síntese de voz Kokoro (0.18.0)

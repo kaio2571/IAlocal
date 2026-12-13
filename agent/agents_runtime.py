@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Persistent, isolated agent profiles and local tool-assisted execution."""
+"""System-managed agent roles and shared-team orchestration for IAlocal."""
 from __future__ import annotations
 
 import errno
@@ -44,17 +44,17 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "description": "Organiza objetivos, divide problemas em etapas e consolida resultados especializados.",
         "role": "Coordenador e planejador de tarefas",
         "instructions": (
-            "Transforme objetivos em planos executáveis, com etapas ordenadas, dependências, riscos e critérios de conclusão. "
-            "Priorize tarefas pelo impacto e pelos recursos disponíveis. Identifique quando uma tarefa exige especialista. "
-            "Nesta versão você não inicia outros agentes nem delega automaticamente: proponha atribuições, mas não alegue que "
-            "outro agente foi executado. Mantenha um estado resumido usando a memória quando isso ajudar."
+            "Coordene uma equipe autônoma: transforme objetivos em planos executáveis, distribua subtarefas aos especialistas "
+            "disponíveis e acompanhe as evidências registradas no quadro compartilhado da sessão. Priorize tarefas pelo impacto, "
+            "dependências, riscos e recursos locais. Consolide os relatórios revisados, diferencie fatos de hipóteses e declare "
+            "qualquer lacuna. O runtime executa as atribuições; não alegue etapas ou resultados que não estejam registrados."
         ),
         "model": "auto",
         "temperature": 0.2,
         "context_tokens": 4096,
         "output_tokens": 1536,
-        "memory_enabled": True,
-        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+        "memory_enabled": False,
+        "tools": ["system_status", "model_inventory"],
     },
     {
         "preset_id": "pesquisador-tecnico",
@@ -71,8 +71,8 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "temperature": 0.2,
         "context_tokens": 8192,
         "output_tokens": 1536,
-        "memory_enabled": True,
-        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+        "memory_enabled": False,
+        "tools": ["system_status", "model_inventory"],
     },
     {
         "preset_id": "engenheiro-software",
@@ -89,8 +89,8 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "temperature": 0.15,
         "context_tokens": 8192,
         "output_tokens": 2048,
-        "memory_enabled": True,
-        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+        "memory_enabled": False,
+        "tools": ["system_status", "model_inventory"],
     },
     {
         "preset_id": "auditor-qualidade-seguranca",
@@ -107,8 +107,8 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "temperature": 0.1,
         "context_tokens": 8192,
         "output_tokens": 2048,
-        "memory_enabled": True,
-        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+        "memory_enabled": False,
+        "tools": ["system_status", "model_inventory"],
     },
     {
         "preset_id": "analista-hardware",
@@ -125,8 +125,8 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "temperature": 0.1,
         "context_tokens": 4096,
         "output_tokens": 1536,
-        "memory_enabled": True,
-        "tools": ["system_status", "model_inventory", "memory_search", "remember"],
+        "memory_enabled": False,
+        "tools": ["system_status", "model_inventory"],
     },
 )
 PREDEFINED_AGENT_PRESET_IDS = frozenset(item["preset_id"] for item in PREDEFINED_AGENT_PRESETS)
@@ -439,8 +439,6 @@ class AgentWorkspace:
             "available_tools": [
                 {"id": "system_status", "label": "Estado do hardware", "description": "Lê CPU, memória e GPUs detectadas."},
                 {"id": "model_inventory", "label": "Inventário de modelos", "description": "Lista modelos locais prontos para inferência."},
-                {"id": "memory_search", "label": "Buscar memória", "description": "Pesquisa fatos salvos na memória isolada deste agente."},
-                {"id": "remember", "label": "Salvar memória", "description": "Salva uma informação na memória isolada deste agente."},
             ],
         }
 
@@ -488,6 +486,146 @@ class AgentWorkspace:
             "preset_count": len(PREDEFINED_AGENT_PRESETS),
             "missing_count": max(0, len(PREDEFINED_AGENT_PRESETS) - len(installed_ids)),
         }
+
+    def migrate_to_team_only(self) -> dict[str, Any]:
+        """Converge o workspace legado para cinco papéis internos e conversa compartilhada.
+
+        Perfis personalizados, duplicatas de papéis e instâncias órfãs são removidos
+        na primeira execução. Sessões da equipe permanecem intactas. As memórias
+        individuais legadas são limpas uma única vez.
+        """
+        marker_path = self.teams_dir / "team-only-migration-v1.json"
+        with _WRITE_LOCK:
+            seeded = self.install_predefined_agents()
+            if marker_path.is_symlink():
+                raise RuntimeError("agent_storage_symlink_rejected")
+            try:
+                marker = self._read_json(marker_path, 4096)
+            except FileNotFoundError:
+                marker = None
+
+            migrated = False
+            if marker is not None:
+                if marker.get("schema_version") != SCHEMA_VERSION or marker.get("migration") != "team-only-v1":
+                    raise RuntimeError("agent_team_migration_marker_invalid")
+                removed = int(marker.get("removed_legacy_profiles", 0))
+            else:
+                removed = 0
+                ordered_profiles = sorted(
+                    seeded.get("agents", []),
+                    key=lambda item: (
+                        str(item.get("created_at") or "9999"),
+                        str(item.get("id") or ""),
+                    ),
+                )
+                keep_by_preset: dict[str, dict[str, Any]] = {}
+                for profile in ordered_profiles:
+                    agent_id = profile.get("id")
+                    preset_id = profile.get("preset_id")
+                    if (
+                        preset_id in PREDEFINED_AGENT_PRESET_IDS
+                        and preset_id not in keep_by_preset
+                    ):
+                        keep_by_preset[preset_id] = profile
+                        continue
+                    if isinstance(agent_id, str) and AGENT_ID_RE.fullmatch(agent_id):
+                        self.delete_agent(agent_id)
+                        removed += 1
+
+                keep_ids = {
+                    str(profile["id"]) for profile in keep_by_preset.values()
+                    if isinstance(profile.get("id"), str) and AGENT_ID_RE.fullmatch(profile["id"])
+                }
+
+                # O Registry deve conter somente os cinco documentos internos.
+                # Remove JSONs inválidos, temporários e qualquer sobra do registro antigo.
+                keep_profile_names = {agent_id + ".json" for agent_id in keep_ids}
+                for registry_entry in self.registry_dir.iterdir():
+                    if registry_entry.name in keep_profile_names:
+                        continue
+                    if registry_entry.is_symlink():
+                        raise RuntimeError("agent_storage_symlink_rejected")
+                    if registry_entry.is_dir():
+                        shutil.rmtree(registry_entry)
+                    elif registry_entry.is_file():
+                        registry_entry.unlink()
+
+                # O Instances deve conter somente os cinco diretórios de execução internos.
+                for instance_entry in self.instances_dir.iterdir():
+                    if instance_entry.name in keep_ids:
+                        continue
+                    if instance_entry.is_symlink():
+                        raise RuntimeError("agent_storage_symlink_rejected")
+                    if instance_entry.is_dir():
+                        shutil.rmtree(instance_entry)
+                    elif instance_entry.is_file():
+                        instance_entry.unlink()
+
+                # Migrações mais antigas armazenavam cada agente diretamente em
+                # Agents/<id>/{app,config,state,logs,runtime}. Elimina essas raízes
+                # e qualquer outra sobra fora dos três diretórios atuais.
+                current_roots = {"Registry", "Instances", "Teams"}
+                for legacy_root in self.agents_root.iterdir():
+                    if legacy_root.name in current_roots:
+                        continue
+                    if legacy_root.is_symlink():
+                        raise RuntimeError("agent_storage_symlink_rejected")
+                    if legacy_root.is_dir():
+                        shutil.rmtree(legacy_root)
+                    elif legacy_root.is_file():
+                        legacy_root.unlink()
+
+                # Normalize todos os papéis para os presets mantidos pelo runtime.
+                # Isso remove modelos, ferramentas, limites e instruções que foram
+                # configurados manualmente no painel individual antigo.
+                presets_by_id = {
+                    preset["preset_id"]: preset for preset in PREDEFINED_AGENT_PRESETS
+                }
+                for preset_id, profile in keep_by_preset.items():
+                    preset = presets_by_id[preset_id]
+                    for field in (
+                        "name", "description", "role", "instructions", "model",
+                        "temperature", "context_tokens", "output_tokens",
+                        "memory_enabled", "tools",
+                    ):
+                        value = preset[field]
+                        profile[field] = list(value) if field == "tools" else value
+                    profile["updated_at"] = _now()
+                    self._write_json(
+                        self._profile_path(profile["id"]),
+                        profile,
+                        MAX_PROFILE_BYTES,
+                    )
+
+                # As memórias dos papéis internos começam limpas; o histórico
+                # criado a partir desta migração não será apagado em boot posterior.
+                for profile in keep_by_preset.values():
+                    agent_id = profile["id"]
+                    instance_dir = self._instance_dir(agent_id)
+                    with _agent_lock(agent_id):
+                        if instance_dir.is_symlink():
+                            raise RuntimeError("agent_storage_symlink_rejected")
+                        if instance_dir.exists():
+                            shutil.rmtree(instance_dir)
+                        self._ensure_instance_directory(agent_id, create=True)
+                        self._write_memory(agent_id, {"facts": [], "messages": []})
+
+                self._write_json(marker_path, {
+                    "schema_version": SCHEMA_VERSION,
+                    "migration": "team-only-v1",
+                    "completed_at": _now(),
+                    "removed_legacy_profiles": removed,
+                }, 4096)
+                migrated = True
+
+            current = self.list_agents()["agents"]
+            return {
+                "success": True,
+                "agents_count": len(current),
+                "installed_count": int(seeded.get("installed_count", 0)),
+                "removed_legacy_count": removed,
+                "migration_applied": migrated,
+            }
 
     @staticmethod
     def _team_parallelism(
