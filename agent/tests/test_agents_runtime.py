@@ -139,6 +139,53 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(len(repaired["agents"]), 6)
             self.assertTrue(any(item["preset_id"] == "coordenador" for item in repaired["agents"]))
 
+    def test_team_only_migration_removes_legacy_profiles_once_and_preserves_team_history(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            legacy = workspace.create_agent(self._profile("Perfil legado"))["agent"]
+            workspace.install_predefined_agents()
+            profiles = workspace.list_agents()["agents"]
+            coordinator = next(item for item in profiles if item["preset_id"] == "coordenador")
+            workspace._remember(legacy["id"], "memória privada antiga")
+            workspace._remember(coordinator["id"], "memória individual antiga")
+            team_session_id = "f" * 32
+            workspace._write_team_session({
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": team_session_id,
+                "status": "completed",
+                "message": "Histórico compartilhado que deve permanecer.",
+                "created_at": agents_runtime._now(),
+                "finished_at": agents_runtime._now(),
+                "participants": [],
+                "messages": [],
+                "final_output": "Resultado preservado.",
+            })
+
+            first = workspace.migrate_to_team_only()
+            self.assertTrue(first["migration_applied"])
+            self.assertEqual(first["removed_legacy_count"], 1)
+            self.assertEqual(first["agents_count"], 5)
+            self.assertFalse(Path(temporary, "Agents", "Registry", legacy["id"] + ".json").exists())
+            self.assertFalse(Path(temporary, "Agents", "Instances", legacy["id"]).exists())
+            remaining = workspace.list_agents()["agents"]
+            self.assertEqual(
+                {item["preset_id"] for item in remaining},
+                set(agents_runtime.PREDEFINED_AGENT_PRESET_IDS),
+            )
+            coordinator_id = next(item["id"] for item in remaining if item["preset_id"] == "coordenador")
+            self.assertEqual(workspace.read_memory(coordinator_id)["facts"], [])
+            self.assertEqual(workspace.get_team_session(team_session_id)["session"]["final_output"], "Resultado preservado.")
+
+            workspace._remember(coordinator_id, "memória criada depois da migração")
+            second = workspace.migrate_to_team_only()
+            self.assertFalse(second["migration_applied"])
+            self.assertEqual(second["removed_legacy_count"], 1)
+            self.assertEqual(
+                workspace.read_memory(coordinator_id)["facts"][0]["text"],
+                "memória criada depois da migração",
+            )
+            self.assertEqual(workspace.list_team_sessions()["count"], 1)
+
     def test_protocol_retries_one_malformed_model_response(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
