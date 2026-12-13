@@ -742,7 +742,7 @@ function setupAgentsPage(){
     return;
   }
   const notice=$("agentsNoticeText");
-  if(notice)notice.textContent="O módulo de gerenciamento de agentes não foi carregado. Atualize a página.";
+  if(notice)notice.textContent="O módulo da conversa compartilhada não foi carregado. Atualize a página.";
 }
 function setNavActive(){
   document.querySelectorAll("[data-page-link]").forEach(link=>{
