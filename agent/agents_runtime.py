@@ -908,6 +908,7 @@ class AgentWorkspace:
                     audit_result = self.run_agent(
                         audit_profile["id"], audit_input,
                         available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                        context_tokens_override=8192,
                     )
                     audit_run = audit_result["run"]
                     session["reviews"].append({
@@ -955,6 +956,7 @@ class AgentWorkspace:
                 final_result = self.run_agent(
                     coordinator["id"], final_input,
                     available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                    context_tokens_override=8192,
                 )
             except Exception as exc:
                 session["status"] = "partial"
@@ -1174,8 +1176,13 @@ class AgentWorkspace:
         available_models: list[dict[str, Any]],
         generate: Callable[..., dict[str, Any]],
         tool_handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] | None = None,
+        context_tokens_override: int | None = None,
     ) -> dict[str, Any]:
         user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_message")
+        if context_tokens_override is not None and (
+            type(context_tokens_override) is not int or not 2048 <= context_tokens_override <= 16384
+        ):
+            raise AgentWorkspaceError("invalid_agent_context_tokens", 400)
         with _agent_lock(agent_id):
             profile = self._read_profile(agent_id)
             ready_models = [
@@ -1230,7 +1237,7 @@ class AgentWorkspace:
                     format_schema=schema,
                     options={
                         "temperature": profile["temperature"],
-                        "num_ctx": profile["context_tokens"],
+                        "num_ctx": context_tokens_override or profile["context_tokens"],
                         "num_predict": profile["output_tokens"],
                     },
                 )
