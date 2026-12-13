@@ -33,7 +33,8 @@ MAX_PROTOCOL_REPAIRS = 1
 MAX_TEAM_SPECIALISTS = 4
 MAX_TEAM_PARALLELISM = 4
 MAX_TEAM_SESSION_BYTES = 1_500_000
-MAX_TEAM_REPORT_CHARS = 6000
+MAX_TEAM_REPORT_CHARS = 12000
+MAX_TEAM_FALLBACK_OUTPUT_CHARS = 48000
 MAX_TEAM_SESSIONS = 30
 
 PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
@@ -560,6 +561,70 @@ class AgentWorkspace:
             for item in specialists[:MAX_TEAM_SPECIALISTS]
         ]
 
+    @staticmethod
+    def _is_software_artifact_request(message: str) -> bool:
+        return bool(re.search(
+            r"\\b(html|css|javascript|typescript|python|rust|java|c\\+\\+|c#|codigo|código|programar|programacao|programação|software|site|pagina web|página web|jogo|game|aplicativo|aplicacao|aplicação|script|implementar|desenvolver|desenvolva|crie um app|crie um jogo)\\b",
+            message,
+            re.IGNORECASE,
+        ))
+
+    @staticmethod
+    def _build_team_fallback_output(
+        user_message: str,
+        plan: dict[str, Any],
+        reports: list[dict[str, Any]],
+        failed_reports: list[dict[str, Any]],
+        audit_text: str,
+        synthesis_error: str,
+        *,
+        prioritize_software: bool = False,
+    ) -> str:
+        ordered_reports = list(reports)
+        if prioritize_software:
+            ordered_reports.sort(key=lambda item: (
+                0 if item.get("preset_id") == "engenheiro-software" else 1,
+                str(item.get("agent", "")).casefold(),
+            ))
+        parts = [
+            "# Resultado da equipe · consolidação de contingência",
+            (
+                "O Coordenador não concluiu a síntese automática. Para preservar o trabalho realizado, "
+                "esta resposta reúne diretamente os relatórios concluídos e a revisão disponível. "
+                "Ela não substitui uma validação final do Coordenador."
+            ),
+            "## Pedido original",
+            user_message[:6000],
+            "## Plano executado",
+            str(plan.get("objective") or "Plano por especialidade") + "\n"
+            + "\n".join(
+                "- " + str(item.get("task") or "")
+                for item in plan.get("assignments", []) if isinstance(item, dict)
+            ),
+        ]
+        for report in ordered_reports:
+            parts.extend([
+                "## " + str(report.get("agent") or "Especialista")
+                + " · " + str(report.get("role") or "Especialidade"),
+                str(report.get("report") or "(Relatório vazio)"),
+            ])
+        if audit_text:
+            parts.extend(["## Revisão cruzada do Auditor", audit_text[:MAX_TEAM_REPORT_CHARS]])
+        if failed_reports:
+            parts.extend([
+                "## Execuções não concluídas",
+                "\n".join(
+                    "- " + str(item.get("agent") or "Agente") + ": " + str(item.get("error") or "falha")
+                    for item in failed_reports
+                ),
+            ])
+        parts.extend([
+            "## Diagnóstico de consolidação",
+            "A geração final do Coordenador falhou nesta sessão (" + (synthesis_error or "erro não identificado") + "). "
+            "Os relatórios acima foram preservados sem serem apresentados como uma síntese validada.",
+        ])
+        return "\n\n".join(parts)[:MAX_TEAM_FALLBACK_OUTPUT_CHARS]
+
     def _plan_team(
         self,
         coordinator: dict[str, Any],
@@ -616,6 +681,10 @@ class AgentWorkspace:
                     "Distribua um único pedido em subtarefas independentes e complementares. "
                     "Escolha somente IDs da lista de especialistas fornecida; não invente agentes. "
                     "Prefira incluir todos os especialistas quando forem relevantes, sem criar tarefas redundantes. "
+                    "Se o usuário pedir código, HTML, um site, jogo, aplicativo, script ou implementação de software, "
+                    "inclua obrigatoriamente o Engenheiro de Software e dê a ele a tarefa de produzir o artefato completo, "
+                    "executável e com instruções mínimas de uso; não o substitua por uma análise genérica. "
+                    "Não atribua trabalho de hardware se o pedido não envolver hardware. "
                     "Cada tarefa deve ser específica, verificável e executável apenas com o modelo e as ferramentas locais "
                     "do agente. Os especialistas receberão também o pedido original integral. "
                     "Retorne exclusivamente JSON conforme o schema, sem Markdown."
@@ -686,6 +755,25 @@ class AgentWorkspace:
                 plan_objective = _valid_text(plan.get("objective"), minimum=1, maximum=500, field="agent_team_objective")
             except ValueError:
                 plan_objective = user_message[:500]
+
+        if self._is_software_artifact_request(user_message):
+            engineer = next(
+                (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
+                None,
+            )
+            if engineer is not None and not any(item["agent_id"] == engineer["id"] for item in assignments):
+                engineer_task = (
+                    "Produza diretamente o artefato de software solicitado pelo usuário. "
+                    "Entregue código completo, funcional e autocontido quando possível, com dependências "
+                    "mínimas e instruções curtas para executar/testar. Não responda apenas com um plano."
+                )
+                forced = {"agent_id": engineer["id"], "task": engineer_task}
+                if len(assignments) >= MAX_TEAM_SPECIALISTS:
+                    assignments[-1] = forced
+                else:
+                    assignments.append(forced)
+                if plan_source == "coordinator_model":
+                    plan_source = "coordinator_model_with_required_software_specialist"
         return {"objective": plan_objective, "assignments": assignments}, plan_source, metrics
 
     def _team_session_path(self, session_id: str) -> Path:
@@ -951,50 +1039,151 @@ class AgentWorkspace:
             if session["reviews"] and session["reviews"][0].get("status") == "completed":
                 audit_text = str(session["reviews"][0].get("output", ""))[:MAX_TEAM_REPORT_CHARS]
 
+            prioritize_software = self._is_software_artifact_request(user_message)
+            reports = [
+                {
+                    "agent": value["profile"]["name"],
+                    "role": value["profile"]["role"],
+                    "preset_id": value["profile"].get("preset_id"),
+                    "status": "completed",
+                    "report": str(value["run"].get("output", ""))[
+                        :(
+                            8000 if prioritize_software and value["profile"].get("preset_id") == "engenheiro-software"
+                            else 1800
+                        )
+                    ],
+                }
+                for value in execution_results.values()
+            ]
+            failed_reports = [
+                {"agent": item["name"], "role": item["role"], "status": "failed", "error": item["error"]}
+                for item in session["participants"] if item["status"] != "completed"
+            ]
+            audit_profile = next(
+                (item for item in agents if item.get("preset_id") == "auditor-qualidade-seguranca"),
+                None,
+            )
+            if audit_profile is not None:
+                audit_input = (
+                    "REVISÃO CRUZADA DA EQUIPE\nPEDIDO ORIGINAL:\n" + user_message[:3000]
+                    + "\n\nRELATÓRIOS COMPARTILHADOS:\n" + json.dumps(
+                        [
+                            {**item, "report": str(item.get("report", ""))[:1200]}
+                            for item in reports
+                        ],
+                        ensure_ascii=False,
+                    )
+                    + "\n\nEXECUÇÕES QUE FALHARAM:\n" + json.dumps(failed_reports, ensure_ascii=False)
+                    + "\n\nRevise criticamente os relatórios. Procure contradições, afirmações sem evidência, "
+                    "lacunas e riscos. Distinga fatos de hipóteses. Não reexecute tarefas nem invente verificações."
+                )
+                try:
+                    audit_result = self.run_agent(
+                        audit_profile["id"], audit_input,
+                        available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                        context_tokens_override=8192,
+                        output_tokens_override=2048,
+                    )
+                    audit_run = audit_result["run"]
+                    session["reviews"].append({
+                        "agent_id": audit_profile["id"],
+                        "agent": audit_profile["name"],
+                        "status": "completed",
+                        "run_id": audit_run.get("id", ""),
+                        "output": str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                    })
+                    session["messages"].append({
+                        "stage": "peer_review",
+                        "from_agent_id": audit_profile["id"],
+                        "from_agent": audit_profile["name"],
+                        "to_agent_ids": [coordinator["id"]],
+                        "content": str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                        "created_at": _now(),
+                    })
+                except Exception as exc:
+                    audit_text = ""
+                    error_code = str(getattr(exc, "code", type(exc).__name__))[:160]
+                    session["reviews"].append({
+                        "agent_id": audit_profile["id"],
+                        "agent": audit_profile["name"],
+                        "status": "failed",
+                        "error": error_code,
+                    })
+                    session["errors"].append({
+                        "agent_id": audit_profile["id"],
+                        "error": error_code,
+                    })
+            else:
+                audit_text = ""
+            if session["reviews"] and session["reviews"][0].get("status") == "completed":
+                audit_text = str(session["reviews"][0].get("output", ""))[:MAX_TEAM_REPORT_CHARS]
+
             final_input = (
-                "SÍNTESE FINAL DA EQUIPE\nPEDIDO ORIGINAL DO USUÁRIO:\n" + user_message[:6000]
+                "SÍNTESE FINAL DA EQUIPE\nPEDIDO ORIGINAL DO USUÁRIO:\n" + user_message[:4000]
                 + "\n\nPLANO DO COORDENADOR:\n" + json.dumps(plan, ensure_ascii=False)
                 + "\n\nRELATÓRIOS DOS ESPECIALISTAS:\n" + json.dumps(reports, ensure_ascii=False)
                 + "\n\nFALHAS PARCIAIS:\n" + json.dumps(failed_reports, ensure_ascii=False)
-                + "\n\nREVISÃO DO AUDITOR:\n" + (audit_text or "Auditoria indisponível; declare essa limitação.")
-                + "\n\nConsolide uma única resposta em português. Separe consenso, divergências, evidências, "
+                + "\n\nREVISÃO DO AUDITOR:\n" + (audit_text[:1800] or "Auditoria indisponível; declare essa limitação.")
+                + "\n\nConsolide uma única resposta em português. Preserve integralmente blocos de código, "
+                "nomes de arquivos, comandos e requisitos do usuário. Separe consenso, divergências, evidências, "
                 "incertezas e próximos passos. Não afirme que ferramentas executaram ações não registradas."
             )
+            synthesis_error = ""
+            final_result: dict[str, Any] | None = None
             try:
                 final_result = self.run_agent(
                     coordinator["id"], final_input,
                     available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                     context_tokens_override=8192,
+                    output_tokens_override=4096,
                     system_context=(
                         "O IAlocal já executou o plano desta sessão e reuniu os relatórios abaixo. "
                         "Sua função nesta chamada é exclusivamente consolidar o material fornecido. "
+                        "Preserve código e artefatos produzidos pelos especialistas sem os resumir ou omitir. "
                         "Não diga que não delegou ou que não executou especialistas; use os registros da sessão. "
                         "Não afirme ações além das execuções, ferramentas e relatórios registrados."
                     ),
                 )
             except Exception as exc:
-                session["status"] = "partial"
+                synthesis_error = str(getattr(exc, "code", type(exc).__name__))[:160]
                 session["errors"].append({
                     "agent_id": coordinator["id"],
-                    "error": str(getattr(exc, "code", type(exc).__name__))[:160],
+                    "error": synthesis_error,
                 })
-                session["finished_at"] = _now()
-                self._write_team_session(session)
-                raise AgentWorkspaceError("agent_team_synthesis_failed", 502) from None
 
-            final_run = final_result["run"]
+            if final_result is not None:
+                final_run = final_result["run"]
+                final_output = str(final_run.get("output", ""))
+                session["finalization_mode"] = "coordinator_model"
+                session["coordinator_run_id"] = final_run.get("id", "")
+                session["coordinator_model"] = final_run.get("model", "")
+                final_stage = "final"
+                final_sender = coordinator["name"]
+            else:
+                final_output = self._build_team_fallback_output(
+                    user_message,
+                    plan,
+                    reports,
+                    failed_reports,
+                    audit_text,
+                    synthesis_error,
+                    prioritize_software=prioritize_software,
+                )
+                session["finalization_mode"] = "fallback_reports"
+                session["synthesis_error"] = synthesis_error
+                final_stage = "final_fallback"
+                final_sender = "IAlocal · consolidação de contingência"
+
             session.update({
                 "status": "completed" if not session["errors"] else "partial",
                 "finished_at": _now(),
-                "final_output": str(final_run.get("output", "")),
-                "coordinator_run_id": final_run.get("id", ""),
-                "coordinator_model": final_run.get("model", ""),
+                "final_output": final_output,
                 "updated_at": _now(),
             })
             session["messages"].append({
-                "stage": "final",
+                "stage": final_stage,
                 "from_agent_id": coordinator["id"],
-                "from_agent": coordinator["name"],
+                "from_agent": final_sender,
                 "to_agent_ids": [],
                 "content": session["final_output"][:MAX_TEAM_REPORT_CHARS],
                 "created_at": _now(),
@@ -1191,6 +1380,7 @@ class AgentWorkspace:
         generate: Callable[..., dict[str, Any]],
         tool_handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] | None = None,
         context_tokens_override: int | None = None,
+        output_tokens_override: int | None = None,
         system_context: str = "",
     ) -> dict[str, Any]:
         user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_message")
@@ -1198,6 +1388,10 @@ class AgentWorkspace:
             type(context_tokens_override) is not int or not 2048 <= context_tokens_override <= 16384
         ):
             raise AgentWorkspaceError("invalid_agent_context_tokens", 400)
+        if output_tokens_override is not None and (
+            type(output_tokens_override) is not int or not 128 <= output_tokens_override <= 8192
+        ):
+            raise AgentWorkspaceError("invalid_agent_output_tokens", 400)
         if not isinstance(system_context, str) or len(system_context) > 6000:
             raise AgentWorkspaceError("invalid_agent_system_context", 400)
         with _agent_lock(agent_id):
@@ -1258,7 +1452,7 @@ class AgentWorkspace:
                     options={
                         "temperature": profile["temperature"],
                         "num_ctx": context_tokens_override or profile["context_tokens"],
-                        "num_predict": profile["output_tokens"],
+                        "num_predict": output_tokens_override or profile["output_tokens"],
                     },
                 )
                 raw = result.get("content") if isinstance(result, dict) else None
