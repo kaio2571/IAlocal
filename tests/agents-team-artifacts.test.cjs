@@ -38,8 +38,14 @@ assert.match(runtime, /agentTeamHistoryCount/);
 assert.match(styles, /\.agents-chat-panel/);
 assert.match(styles, /\.agents-chat-monitor/);
 assert.match(styles, /\.agents-chat-composer/);
-assert.match(page, /team-artifacts-0\.4\.0/);
+assert.match(page, /agents-chat-workspace-0\.6\.0/);
+assert.match(page, /team-chat-workspace-0\.7\.0/);
 assert.match(styles, /\.agents-team-artifact-preview/);
 assert.match(styles, /\.agents-team-artifact-download/);
 
+assert.match(page, /id="agentTeamProgressList"/);
+assert.match(page, /markdown-it@14\.3\.3/);
+assert.match(runtime, /function pollTeamMonitor\(\)/);
+assert.match(runtime, /function renderTeamProgress\(session\)/);
+assert.match(runtime, /function renderTeamMarkdown\(target, content\)/);
 console.log("Shared-team artifact preview and download tests passed.");
