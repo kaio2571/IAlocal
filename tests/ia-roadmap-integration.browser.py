@@ -468,7 +468,8 @@ def main() -> int:
             page.locator("#agentTeamTask").fill("Analise a arquitetura e consolide recomendações.")
             page.locator("#agentTeamParallelism").select_option("auto")
             page.locator("#agentTeamRunButton").click()
-            page.get_by_text("A equipe concluiu a tarefa colaborativa.", exact=True).wait_for(state="visible", timeout=10000)
+            page.locator("#agentTeamOutput").wait_for(state="visible", timeout=10000)
+            assert "A equipe concluiu a tarefa colaborativa." in page.locator("#agentTeamOutput").inner_text()
             assert page.locator("#agentTeamTimeline .agents-team-event").count() == 4
             assert page.locator("#agentTeamHistory .agents-team-history-item").count() == 1
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/run" for call in calls)
