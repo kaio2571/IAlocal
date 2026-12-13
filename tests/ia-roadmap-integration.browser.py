@@ -387,7 +387,8 @@ def main() -> int:
                 timeout=10000,
             )
             assert "A equipe concluiu a tarefa colaborativa." in page.locator("#agentTeamOutput").inner_text()
-            assert page.locator("#agentTeamResultTitle").inner_text() == "Resposta preservada dos especialistas"
+            assert page.locator("#agentTeamResultTitle").inner_text() == "Resultados preservados dos especialistas"
+            assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
             assert "Síntese do Coordenador indisponível" in page.locator("#agentTeamStatus").inner_text()
             assert "Os relatórios dos especialistas foram preservados" in page.locator("#agentsNoticeText").inner_text()
             assert page.locator("#agentTeamTimeline .agents-team-event").count() == 4
