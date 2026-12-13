@@ -392,7 +392,7 @@ def main() -> int:
             assert "Síntese do Coordenador indisponível" in page.locator("#agentTeamStatus").inner_text()
             assert "Os relatórios dos especialistas foram preservados" in page.locator("#agentsNoticeText").inner_text()
             assert page.locator("#agentTeamTimeline .agents-team-event").count() == 4
-            stage_labels = page.locator("#agentTeamTimeline .agents-team-event-head span").all_inner_texts()
+            stage_labels = page.locator("#agentTeamTimeline .agents-team-event-head span").all_text_contents()
             assert "Consolidação de contingência" in stage_labels, f"Fallback event label missing: {stage_labels}"
             assert page.locator("#agentTeamHistory .agents-team-history-item").count() == 1
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/run" for call in calls)
