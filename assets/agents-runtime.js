@@ -59,9 +59,13 @@
     if (button) {
       button.disabled = state.busy || !state.ready;
       button.innerHTML = state.busy
-        ? '<span data-lucide="loader-circle" aria-hidden="true"></span>Equipe trabalhando…'
+        ? '<span data-lucide="loader-circle" aria-hidden="true"></span>Executando…'
         : '<span data-lucide="send" aria-hidden="true"></span>Enviar';
     }
+    const prompt = $("agentTeamTask");
+    if (prompt) prompt.disabled = state.busy || !state.ready;
+    const monitor = $("agentTeamMonitor");
+    if (monitor) monitor.setAttribute("aria-busy", state.busy ? "true" : "false");
     if (window.lucide && typeof window.lucide.createIcons === "function") {
       window.lucide.createIcons();
     }
@@ -311,7 +315,7 @@
     if (count) count.textContent = String(Array.isArray(sessions) ? sessions.length : 0);
     if (!Array.isArray(sessions) || !sessions.length) {
       const empty = document.createElement("p");
-      empty.textContent = "As conversas compartilhadas concluídas aparecerão aqui.";
+      empty.textContent = "As execuções anteriores aparecerão aqui.";
       list.append(empty);
       return;
     }
@@ -321,7 +325,7 @@
       button.className = "agents-team-history-item";
       button.dataset.teamSessionId = session.id || "";
       const heading = document.createElement("strong");
-      heading.textContent = String(session.message || "Conversa da equipe").slice(0, 120);
+      heading.textContent = String(session.message || "Execução da equipe").slice(0, 120);
       const detail = document.createElement("small");
       detail.textContent = [
         session.status === "partial" ? "Resultado parcial" : "Concluída",
@@ -371,8 +375,8 @@
       setHistoryOpen(false);
       setNotice(
         session.status === "partial"
-          ? "Conversa anterior carregada com resultados parciais."
-          : "Conversa compartilhada carregada do histórico local.",
+          ? "Execução anterior carregada com resultados parciais."
+          : "Execução anterior carregada do histórico local.",
         session.status === "partial" ? "warn" : "ok"
       );
     } catch (error) {
@@ -403,6 +407,8 @@
     $("agentTeamTimeline").replaceChildren();
     const timelineCount = $("agentTeamTimelineCount");
     if (timelineCount) timelineCount.textContent = "Execução em andamento";
+    const monitor = $("agentTeamMonitor");
+    if (monitor) monitor.scrollTop = monitor.scrollHeight;
     try {
       const data = await request("/v1/agents/team/run", {
         method: "POST",
@@ -417,6 +423,7 @@
           ? "Concluída com falhas parciais · consulte a revisão e os especialistas."
           : "Equipe concluída · relatórios, revisão e síntese persistidos.");
       $("agentTeamTask").value = "";
+      $("agentTeamTask").style.height = "auto";
       await loadTeamHistory();
       const containsArtifact = session.finalization_mode === "coordinator_model_with_artifact";
       setNotice(
@@ -426,7 +433,7 @@
             ? "Conversa concluída. A síntese e o artefato completo do Engenheiro foram preservados."
             : (session.status === "partial"
               ? "A equipe concluiu parcialmente. Consulte a revisão e as falhas registradas."
-              : "Conversa compartilhada concluída e salva no histórico local.")),
+              : "Execução concluída e salva no histórico local.")),
         usedFallback || session.status === "partial" ? "warn" : "ok"
       );
     } catch (error) {
@@ -447,6 +454,21 @@
     const form = $("agentTeamRunForm");
     if (!form) return;
     form.addEventListener("submit", runTeam);
+    const prompt = $("agentTeamTask");
+    if (prompt) {
+      const resizePrompt = () => {
+        prompt.style.height = "auto";
+        prompt.style.height = Math.min(prompt.scrollHeight, 160) + "px";
+      };
+      prompt.addEventListener("input", resizePrompt);
+      prompt.addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          if (typeof form.requestSubmit === "function") form.requestSubmit();
+        }
+      });
+      resizePrompt();
+    }
     $("agentTeamHistory").addEventListener("click", event => {
       const item = event.target.closest("button[data-team-session-id]");
       if (item) void openTeamSession(item.dataset.teamSessionId);
@@ -494,7 +516,7 @@
     } catch (error) {
       state.ready = false;
       $("agentTeamAvailability").textContent = "A equipe ainda não está disponível.";
-      $("agentTeamStatus").textContent = "Não foi possível preparar a conversa compartilhada.";
+      $("agentTeamStatus").textContent = "Não foi possível preparar a equipe de agentes.";
       setNotice(error.message || errorMessage(error.code, "Não foi possível preparar os agentes locais."), "error");
       setBusy(false);
     }
