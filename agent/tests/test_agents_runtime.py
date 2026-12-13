@@ -143,6 +143,11 @@ class AgentWorkspaceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
             legacy = workspace.create_agent(self._profile("Perfil legado"))["agent"]
+            active_agent_root = workspace.agents_root / "ialocal-agent"
+            active_app_file = active_agent_root / "app" / "agents_runtime.py"
+            active_app_file.parent.mkdir(parents=True, exist_ok=True)
+            active_app_file.write_text("# active IAlocal Agent runtime", encoding="utf-8")
+            (active_agent_root / "state").mkdir()
             old_root = workspace.agents_root / ("e" * 32)
             for old_part in ("app", "config", "state", "logs", "runtime"):
                 (old_root / old_part).mkdir(parents=True, exist_ok=True)
@@ -197,6 +202,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertFalse(Path(temporary, "Agents", "Registry", duplicate["id"] + ".json").exists())
             self.assertFalse(Path(temporary, "Agents", "Instances", duplicate["id"]).exists())
             self.assertFalse(old_root.exists())
+            self.assertTrue(active_app_file.is_file())
+            self.assertEqual(active_app_file.read_text(encoding="utf-8"), "# active IAlocal Agent runtime")
+            self.assertTrue((active_agent_root / "state").is_dir())
             self.assertFalse((workspace.registry_dir / "orphan-metadata.txt").exists())
             self.assertFalse((workspace.instances_dir / "orphan-runtime").exists())
             remaining = workspace.list_agents()["agents"]
