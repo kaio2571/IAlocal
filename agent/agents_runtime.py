@@ -1196,24 +1196,25 @@ class AgentWorkspace:
                     "agent_id": coordinator["id"],
                     "error": synthesis_error,
                 })
-                try:
-                    final_result = self.run_agent(
-                        coordinator["id"], final_input,
-                        available_models=available_models, generate=generate, tool_handlers=tool_handlers,
-                        context_tokens_override=8192,
-                        output_tokens_override=1024,
-                        include_memory_context=False,
-                        system_context=(
-                            "REPETIÇÃO DE CONTINGÊNCIA: a primeira chamada de síntese falhou. "
-                            "Produza uma síntese curta baseada apenas no plano, relatórios e revisão fornecidos. "
-                            "Não invente fatos nem alegue ações não registradas."
-                        ),
-                    )
-                    session["synthesis_retry"] = "reduced_output_budget"
-                except Exception as retry_exc:
-                    retry_detail = self._safe_exception_detail(retry_exc)
-                    synthesis_error = (synthesis_error + " | retry: " + retry_detail)[:480]
-                    session["errors"][-1]["error"] = synthesis_error
+                if isinstance(exc, ValueError):
+                    try:
+                        final_result = self.run_agent(
+                            coordinator["id"], final_input,
+                            available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                            context_tokens_override=8192,
+                            output_tokens_override=1024,
+                            include_memory_context=False,
+                            system_context=(
+                                "REPETIÇÃO DE CONTINGÊNCIA: a primeira chamada de síntese falhou com erro de validação. "
+                                "Produza uma síntese curta baseada apenas no plano, relatórios e revisão fornecidos. "
+                                "Não invente fatos nem alegue ações não registradas."
+                            ),
+                        )
+                        session["synthesis_retry"] = "reduced_output_budget"
+                    except Exception as retry_exc:
+                        retry_detail = self._safe_exception_detail(retry_exc)
+                        synthesis_error = (synthesis_error + " | retry: " + retry_detail)[:480]
+                        session["errors"][-1]["error"] = synthesis_error
 
             if final_result is not None:
                 final_run = final_result["run"]
