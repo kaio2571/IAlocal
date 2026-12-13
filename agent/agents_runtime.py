@@ -564,7 +564,7 @@ class AgentWorkspace:
     @staticmethod
     def _is_software_artifact_request(message: str) -> bool:
         return bool(re.search(
-            r"(html|css|javascript|typescript|python|rust|java|c\\+\\+|c#|codigo|código|programar|programacao|programação|software|site|pagina web|página web|jogo|game|aplicativo|aplicacao|aplicação|script|implementar|desenvolver|desenvolva|crie um app|crie um jogo)",
+            r"(html|css|javascript|typescript|python|rust|java|c[+][+]|c#|codigo|código|programar|programacao|programação|software|site|pagina web|página web|jogo|game|aplicativo|aplicacao|aplicação|script|implementar|desenvolver|desenvolva|crie um app|crie um jogo)",
             message,
             re.IGNORECASE,
         ))
