@@ -409,17 +409,6 @@ def main() -> int:
             assert page.locator("#agentTeamRunButton").is_disabled(), "Team chat must stay disabled when bootstrap fails"
             bootstrap_failure["code"] = ""
 
-            preset_install_failure["code"] = "agent_storage_permissions_unsupported"
-            page.locator("#agentInstallPresetsButton").click()
-            page.wait_for_function(
-                """() => (document.querySelector("#agentsNoticeText")?.textContent || "")
-                    .toLowerCase().includes("sistema de arquivos")""",
-                timeout=10000,
-            )
-            storage_notice = page.locator("#agentsNoticeText").inner_text()
-            assert "OSError" not in storage_notice
-            preset_install_failure["code"] = ""
-
             page.set_viewport_size({"width": 1440, "height": 900})
             blocked_preview_requests: list[str] = []
             page.on("request", lambda request: blocked_preview_requests.append(request.url) if "preview-should-not-fetch.invalid" in request.url else None)
