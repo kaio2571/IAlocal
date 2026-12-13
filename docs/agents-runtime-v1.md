@@ -20,7 +20,7 @@ Os dados são escritos dentro do workspace de IA:
 
 Diretórios são criados com permissão privada (0700) e arquivos com permissão 0600. O runtime verifica primeiro o modo efetivo do filesystem e só chama `chmod` quando o modo privado ainda não está aplicado; isso evita falhas desnecessárias em volumes montados que já apresentam as máscaras 0700/0600, mas não implementam `chmod`. Se o filesystem não conseguir garantir esses modos, a gravação é bloqueada com um erro específico. Escritas usam arquivo temporário, `fsync` e substituição atômica. Os dados ficam fora da pasta do aplicativo que é substituída durante atualizações regulares do Agent.
 
-O serviço do Agent mantém `ProtectSystem=strict` e `ProtectHome=read-only`. O instalador cria `Agents/Registry` e `Agents/Instances` antes de iniciar o serviço e libera escrita apenas nesses dois diretórios para o workspace dos agentes via `ReadWritePaths`. O diretório pai `Agents` é preparado pelo instalador com modo privado `0700` antes da criação da unidade. Ele permanece fora de `ReadWritePaths`, evitando que o processo do Agent possa alterar a árvore que também contém seu próprio aplicativo. Isso é necessário porque o runtime valida e protege o modo do pai antes de acessar o registro; se o pai não estiver privado, uma tentativa de `chmod` dentro do sandbox seria bloqueada por `ProtectSystem=strict`. O instalador só chama `chmod` quando o modo não está correto, verifica o resultado e rejeita links simbólicos. A correção está no Agent **0.31.27**; a interface exige essa versão mínima.
+O serviço do Agent mantém `ProtectSystem=strict` e `ProtectHome=read-only`. O instalador cria `Agents/Registry`, `Agents/Instances` e `Agents/Teams` antes de iniciar o serviço e libera escrita apenas nesses diretórios privados via `ReadWritePaths`. O diretório pai `Agents` é preparado pelo instalador com modo privado `0700` antes da criação da unidade e permanece fora de `ReadWritePaths`, evitando que o processo do Agent possa alterar a árvore que também contém seu próprio aplicativo. O instalador só chama `chmod` quando o modo não está correto, verifica o resultado e rejeita links simbólicos. A correção do sandbox está no Agent **0.31.27**; a colaboração e as sessões de equipe são fornecidas pelo Agent **0.31.28**.
 
 ## Cinco agentes predefinidos
 
@@ -36,7 +36,7 @@ Na primeira conexão compatível, se o registro estiver vazio, o IAlocal instala
 
 A instalação é idempotente: o identificador `preset_id` é persistido no perfil, e recarregar a página não cria cópias. O botão **Instalar 5 agentes** instala apenas os perfis predefinidos ausentes e preserva agentes personalizados. O endpoint local é `POST /v1/agents/presets/install`.
 
-A versão mínima do Agent para esta interface é **0.31.24**. A página consulta `GET /health` antes de usar o workspace e informa a versão quando o Agent está desatualizado. Falhas de rede local, incompatibilidade de API e erros HTTP são apresentados separadamente.
+A versão mínima do Agent para esta interface é **0.31.28**. A página consulta `GET /health` antes de usar o workspace e informa a versão quando o Agent está desatualizado. Falhas de rede local, incompatibilidade de API e erros HTTP são apresentados separadamente.
 
 ## Execução e ferramentas
 
@@ -55,6 +55,32 @@ Não existe executor de shell arbitrário, execução de código fornecido pelo 
 
 O mesmo modelo instalado pode servir a vários perfis; os pesos continuam sob gestão do Ollama e não são copiados por agente.
 
+## Conversa colaborativa de equipe
+
+A versão 2 acrescenta uma caixa única de conversa em equipe à página **Agentes**. O usuário envia um único pedido; o runtime coordena o trabalho e devolve uma resposta consolidada com o histórico da colaboração.
+
+Fluxo executado pelo runtime:
+
+1. **Planejamento:** o Coordenador usa Ollama para transformar o pedido em subtarefas e selecionar especialistas presentes no registro. O plano só aceita IDs existentes e únicos. Se o JSON ou as atribuições forem inválidos, a equipe usa uma política determinística baseada nas especialidades.
+2. **Execução especializada:** cada especialista recebe o pedido original completo como contexto comum mais sua atribuição específica. Tarefas independentes podem executar em paralelo, mas apenas dentro do limite calculado a partir de CPU lógica, RAM disponível, VRAM livre observada e utilização da GPU.
+3. **Quadro compartilhado:** os relatórios concluídos são enviados ao Coordenador e persistidos na sessão. Falhas individuais são preservadas como falhas parciais; relatórios válidos não são descartados.
+4. **Revisão cruzada:** o Auditor recebe os relatórios e as falhas, procura contradições, lacunas e afirmações sem evidência e envia a revisão ao Coordenador.
+5. **Síntese:** o Coordenador recebe pedido, plano, relatórios, falhas e revisão e produz uma única resposta em português.
+
+A comunicação entre agentes é mediada pelo quadro da sessão. Não é um chat livre, ilimitado ou sempre ativo entre modelos. As memórias individuais continuam isoladas; somente o pedido e os relatórios explicitamente registrados são compartilhados com os participantes autorizados.
+
+### Concorrência adaptativa
+
+A opção **Automático · conforme hardware** calcula um teto a partir de CPU, RAM livre, VRAM livre observada e utilização da GPU. Quando a telemetria está incompleta ou não comprova VRAM livre, o modo automático usa uma execução por vez. O usuário pode escolher um teto menor; o runtime nunca executa mais de quatro especialistas simultaneamente. O teto escolhido é apenas um máximo e pode ser reduzido pelo hardware.
+
+O mesmo modelo Ollama é reutilizado pelos perfis; os pesos não são copiados por agente. A concorrência é limitada porque várias inferências simultâneas aumentam a pressão sobre RAM, VRAM e contexto.
+
+### Persistência da equipe
+
+- `AI/Agents/Teams/<session-id>.json`: pedido original, plano, participantes, limite de concorrência efetivo, relatórios, mensagens mediadas, revisão, síntese e falhas.
+- `AI/Agents/Instances/<agent-id>/runs/`: cada execução do especialista, auditor e Coordenador também permanece no histórico individual do perfil.
+- A pasta privada `Agents/Teams` é criada pelo instalador e autorizada explicitamente em `ReadWritePaths`; as proteções systemd permanecem ativas.
+
 ## API local
 
 A interface usa as rotas loopback autenticadas pelo cabeçalho de cliente existente:
@@ -69,6 +95,9 @@ A interface usa as rotas loopback autenticadas pelo cabeçalho de cliente existe
 | GET | `/v1/agents/<id>/runs` | Lista execuções recentes. |
 | POST | `/v1/agents/<id>/memory/clear` | Limpa fatos e contexto, preservando execuções. |
 | POST | `/v1/agents/<id>/delete` | Exclui perfil, instância, memória e histórico. |
+| POST | `/v1/agents/team/run` | Executa planejamento, especialistas, revisão e síntese para um único pedido. |
+| GET | `/v1/agents/team/sessions` | Lista conversas colaborativas recentes. |
+| GET | `/v1/agents/team/sessions/<id>` | Recupera o quadro e a resposta de uma conversa. |
 
 O identificador de agente é um UUID hexadecimal de 32 caracteres. O backend rejeita IDs fora do formato e nomes de ferramentas que não façam parte da lista permitida.
 
@@ -104,7 +133,7 @@ python agent/benchmarks/agents_runtime_benchmark.py \
 
 ## Testes
 
-`agent/tests/test_agents_runtime.py` cobre criação, atualização, exclusão, armazenamento privado, registro sem teto configurado, isolamento/limpeza de memória, ciclo de ferramentas simulado, bloqueio de ferramentas não autorizadas, validação do executor e rejeição de symlinks.
+`agent/tests/test_agents_runtime.py` cobre criação, atualização, exclusão, armazenamento privado, registro sem teto configurado, isolamento/limpeza de memória, ciclo de ferramentas simulado, bloqueio de ferramentas não autorizadas, validação do executor, rejeição de symlinks e execução colaborativa completa (planejamento, especialistas, revisão, síntese, concorrência adaptativa e histórico persistente).
 
 `agent/tests/test_environment_provisioner.py` confirma que `agents_runtime.py` faz parte do pacote do Agent distribuído pelo instalador e atualizador.
 

@@ -1435,6 +1435,94 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertIn(b"client_header_required", body)
 
+    def test_team_run_route_is_allowlisted_and_dispatches_one_prompt_to_workspace(self):
+        expected = {
+            "success": True,
+            "session": {"id": "c" * 32, "status": "completed", "final_output": "Síntese concluída."},
+        }
+        models = {"online": True, "models": [{"name": "qwen3:4b", "ready": True, "backend": "ollama"}]}
+        hardware = {
+            "hardware": {
+                "cpu": {"logical_threads": 12},
+                "memory": {"available_bytes": 8 * 1024**3},
+                "gpus": [],
+            }
+        }
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        with (
+            mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": "/tmp/ialocal-team-test"}),
+            mock.patch.object(agent, "ollama_chat_models", return_value=models),
+            mock.patch.object(agent, "collect_hardware_snapshot", return_value=hardware),
+            mock.patch.object(agent.agents_runtime.AgentWorkspace, "run_team", return_value=expected) as run_team,
+        ):
+            status, _, body = self.request("POST", "/v1/agents/team/run", headers, {
+                "message": "Analise o estado do projeto.",
+                "max_parallel": 2,
+            })
+        self.assertTrue(agent._post_route_allowed("/v1/agents/team/run"))
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        run_team.assert_called_once()
+        args = run_team.call_args.kwargs
+        self.assertEqual(run_team.call_args.args[0], "Analise o estado do projeto.")
+        self.assertEqual(args["max_parallel"], 2)
+        self.assertEqual(args["resource_snapshot"], hardware["hardware"])
+        self.assertIn("qwen3:4b", [item["name"] for item in args["available_models"]])
+
+    def test_team_run_route_rejects_unrecognized_request_fields(self):
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        with mock.patch.object(agent, "ollama_chat_models") as models:
+            status, _, body = self.request("POST", "/v1/agents/team/run", headers, {
+                "message": "Teste",
+                "shell": "forbidden",
+            })
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body)["error"], "agent_team_request_invalid")
+        models.assert_not_called()
+
+    def test_team_session_get_routes_return_persisted_workspace_results(self):
+        session_id = "d" * 32
+        expected_sessions = {"sessions": [{"id": session_id, "status": "completed"}], "count": 1}
+        expected_session = {"session": {"id": session_id, "final_output": "Resultado persistido."}}
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        with (
+            mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": "/tmp/ialocal-team-test"}),
+            mock.patch.object(agent.agents_runtime.AgentWorkspace, "list_team_sessions", return_value=expected_sessions),
+            mock.patch.object(agent.agents_runtime.AgentWorkspace, "get_team_session", return_value=expected_session) as get_session,
+        ):
+            status, _, body = self.request("GET", "/v1/agents/team/sessions", headers)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), expected_sessions)
+            status, _, body = self.request("GET", "/v1/agents/team/sessions/" + session_id, headers)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), expected_session)
+        get_session.assert_called_once_with(session_id)
+
+    def test_team_run_cors_preflight_is_allowlisted(self):
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-ialocal-client",
+        }
+        status, response_headers, body = self.request("OPTIONS", "/v1/agents/team/run", headers)
+        self.assertEqual(status, 204)
+        self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
+        self.assertIn("POST", response_headers.get("Access-Control-Allow-Methods", ""))
+        self.assertTrue(agent._post_route_allowed("/v1/agents/team/run"))
+
     def test_ollama_download_cancel_route_is_allowlisted_and_calls_durable_manager(self):
         job_id = "f" * 32
         expected = {"job_id": job_id, "model": "qwen3:4b", "status": "cancelled"}

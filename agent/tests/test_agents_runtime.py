@@ -182,6 +182,195 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, "agent_model_invalid_action_json")
             self.assertEqual(len(calls), 1 + agents_runtime.MAX_PROTOCOL_REPAIRS)
 
+    def test_team_run_coordinates_specialists_peer_review_and_final_synthesis(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            profiles = workspace.list_agents()["agents"]
+            by_preset = {item["preset_id"]: item for item in profiles}
+            planner_calls = []
+            worker_inputs = []
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    planner_calls.append((model, kwargs.get("format_schema")))
+                    return {
+                        "content": json.dumps({
+                            "objective": "Analisar o projeto por especialidade.",
+                            "tasks": [
+                                {"agent_id": by_preset["pesquisador-tecnico"]["id"], "task": "Investigue as evidências e riscos."},
+                                {"agent_id": by_preset["engenheiro-software"]["id"], "task": "Analise a arquitetura e proponha implementação."},
+                                {"agent_id": by_preset["analista-hardware"]["id"], "task": "Avalie recursos e capacidade local."},
+                            ],
+                        }),
+                        "metrics": {"eval_count": 30},
+                    }
+
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "Agente",
+                )
+                worker_inputs.append((identity, latest))
+                if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    answer = "Auditoria: não há evidência de execução física; validar no Zyphon."
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    self.assertIn("CONTEXTO CONTROLADO DA SESSÃO", system)
+                    self.assertIn("Sua função nesta chamada é exclusivamente consolidar", system)
+                    answer = "Síntese consolidada: implementar em etapas e validar no hardware."
+                else:
+                    answer = f"Relatório de {identity}: análise especializada concluída."
+                return {
+                    "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                    "metrics": {"eval_count": 24},
+                }
+
+            result = workspace.run_team(
+                "Analise como evoluir a execução dos modelos locais.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+                resource_snapshot={
+                    "cpu": {"logical_threads": 12},
+                    "memory": {"available_bytes": 10 * 1024**3},
+                    "gpus": [{"name": "AMD GPU", "vram_bytes": 8 * 1024**3}],
+                },
+            )
+            session = result["session"]
+            self.assertTrue(result["success"])
+            self.assertEqual(session["status"], "completed")
+            self.assertEqual(session["plan_source"], "coordinator_model")
+            self.assertEqual(len(session["participants"]), 3)
+            self.assertTrue(all(item["status"] == "completed" for item in session["participants"]))
+            self.assertEqual(session["reviews"][0]["status"], "completed")
+            self.assertIn("Síntese consolidada", session["final_output"])
+            self.assertEqual(session["parallelism"]["effective"], 1)
+            self.assertEqual(len(planner_calls), 1)
+            self.assertEqual(len(session["messages"]), 6)
+            self.assertTrue(any("PEDIDO ORIGINAL DO USUÁRIO" in prompt for _, prompt in worker_inputs))
+            self.assertTrue(any("REVISÃO CRUZADA DA EQUIPE" in prompt for _, prompt in worker_inputs))
+            self.assertTrue(any("SÍNTESE FINAL DA EQUIPE" in prompt for _, prompt in worker_inputs))
+
+            saved = workspace.get_team_session(session["id"])["session"]
+            self.assertEqual(saved["final_output"], session["final_output"])
+            history = workspace.list_team_sessions()["sessions"]
+            self.assertEqual(history[0]["id"], session["id"])
+            self.assertEqual(history[0]["status"], "completed")
+
+            for preset_id in (
+                "pesquisador-tecnico",
+                "engenheiro-software",
+                "analista-hardware",
+                "auditor-qualidade-seguranca",
+                "coordenador",
+            ):
+                profile = by_preset[preset_id]
+                self.assertGreaterEqual(len(workspace.list_runs(profile["id"])), 1)
+
+    def test_team_parallelism_is_adaptive_and_bounded_by_observed_resources(self):
+        low_resources = {
+            "cpu": {"logical_threads": 12},
+            "memory": {"available_bytes": 8 * 1024**3},
+            "gpus": [{"name": "AMD GPU", "vram_bytes": 8 * 1024**3}],
+        }
+        workers, details = agents_runtime.AgentWorkspace._team_parallelism(low_resources, "auto", 4)
+        self.assertEqual(workers, 1)
+        self.assertEqual(details["reason"], "bounded_by_cpu_ram_and_observed_vram")
+
+        high_resources = {
+            "cpu": {"logical_threads": 16},
+            "memory": {"available_bytes": 48 * 1024**3},
+            "gpus": [{"name": "GPU", "vram_bytes": 32 * 1024**3, "vram_free_bytes": 24 * 1024**3}],
+        }
+        workers, details = agents_runtime.AgentWorkspace._team_parallelism(high_resources, "auto", 4)
+        self.assertEqual(workers, 4)
+        self.assertEqual(details["effective"], 4)
+
+        workers, _ = agents_runtime.AgentWorkspace._team_parallelism(high_resources, 2, 4)
+        self.assertEqual(workers, 2)
+
+    def test_team_parallelism_rejects_invalid_input(self):
+        with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+            agents_runtime.AgentWorkspace._team_parallelism({}, [1, 2], 4)
+        self.assertEqual(caught.exception.code, "invalid_agent_team_parallelism")
+
+    def test_team_uses_fallback_plan_when_coordinator_returns_invalid_json(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            def fake_generate(model, messages, **kwargs):
+                if "Você é o Coordenador de uma equipe" in messages[0]["content"]:
+                    return {"content": "not-json", "metrics": {}}
+                system = messages[0]["content"]
+                if "IDENTIDADE: Coordenador" in system:
+                    output = "Resposta consolidada com plano de fallback."
+                elif "IDENTIDADE: Auditor de Qualidade e Segurança" in system:
+                    output = "Revisão concluída."
+                else:
+                    output = "Relatório baseado na especialidade do agente."
+                return {"content": json.dumps({"action": "final", "content": output}), "metrics": {}}
+
+            result = workspace.run_team(
+                "Avalie a confiabilidade do runtime local.",
+                available_models=[{"name": "qwen3:4b", "ready": True}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            self.assertTrue(result["success"])
+            self.assertEqual(result["session"]["plan_source"], "fallback_specialty_policy")
+            self.assertEqual(len(result["session"]["participants"]), 4)
+
+    def test_team_falls_back_when_coordinator_planner_generation_raises(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    raise TimeoutError("planner_timeout")
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "Agente",
+                )
+                if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    output = "Revisão concluída."
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    output = "Síntese por plano alternativo concluída."
+                else:
+                    output = f"Relatório de {identity}."
+                return {"content": json.dumps({"action": "final", "content": output}), "metrics": {}}
+
+            result = workspace.run_team(
+                "Investigue como organizar especialistas.",
+                available_models=[{"name": "qwen3:4b", "ready": True}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            session = result["session"]
+            self.assertTrue(result["success"])
+            self.assertEqual(session["plan_source"], "fallback_planner_error")
+            self.assertEqual(session["planner_metrics"]["planner_error"], "TimeoutError")
+            self.assertEqual(len(session["participants"]), 4)
+            self.assertEqual(session["status"], "completed")
+
+    def test_team_run_rejects_when_a_team_is_already_running(self):
+        lock = agents_runtime._TEAM_EXECUTION_LOCK
+        lock.acquire()
+        try:
+            with tempfile.TemporaryDirectory() as temporary:
+                workspace = agents_runtime.AgentWorkspace(temporary)
+                with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                    workspace.run_team(
+                        "Teste",
+                        available_models=[],
+                        generate=lambda *args, **kwargs: {},
+                    )
+            self.assertEqual(caught.exception.code, "agent_team_already_running")
+        finally:
+            lock.release()
+
     def test_multibyte_instructions_fit_the_validated_profile_limit(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)

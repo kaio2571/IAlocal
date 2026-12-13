@@ -2,9 +2,9 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#080808"><meta name="description" content="Criação, configuração e execução de agentes especializados no computador local.">
+<meta name="theme-color" content="#080808"><meta name="description" content="Agentes locais especializados, conversa colaborativa e coordenação de tarefas no IAlocal.">
 <title>IAlocal — Agentes</title>
-<link rel="stylesheet" href="../assets/app.css?v=agents-runtime-v1-0.2.0">
+<link rel="stylesheet" href="../assets/app.css?v=agents-team-v2-0.3.0">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -20,7 +20,7 @@
 <header class="topbar"><div class="topbar-left"><button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Expandir ou recolher menu" title="Expandir ou recolher menu">☰</button><div class="breadcrumb"><strong>IAlocal</strong> / <span id="breadcrumbCurrent">Agentes</span></div></div><div class="topbar-right"><span class="privacy-dot"></span>Dados no dispositivo</div></header>
 <main class="content agents-page agents-runtime-page">
   <div class="page-head agents-page-head">
-    <div><div id="pageEyebrow" class="eyebrow">AMBIENTE / AGENTES</div><h1 id="pageHeading">Agentes especializados</h1><p id="pageDescription" class="page-description">Crie perfis persistentes, conceda ferramentas locais e execute tarefas com memória isolada.</p></div>
+    <div><div id="pageEyebrow" class="eyebrow">AMBIENTE / AGENTES</div><h1 id="pageHeading">Agentes especializados</h1><p id="pageDescription" class="page-description">Crie perfis persistentes, converse com agentes individuais ou envie um único pedido para uma equipe colaborativa.</p></div>
     <div class="agents-page-mark"><span class="agents-page-mark-icon" data-lucide="network" aria-hidden="true"></span><span class="agents-page-mark-copy"><strong id="agentCount">0 agentes</strong><small>REGISTRO LOCAL</small></span></div>
   </div>
 
@@ -42,6 +42,51 @@
       </aside>
 
       <section class="agents-console-column" aria-label="Configuração e execução">
+        <section id="agentTeamConsole" class="agents-team-console" aria-labelledby="agentTeamTitle">
+          <div class="agents-team-heading">
+            <div>
+              <span class="agents-live-kicker">ORQUESTRAÇÃO LOCAL</span>
+              <h2 id="agentTeamTitle">Conversa em equipe</h2>
+              <p>Envie um único pedido. O Coordenador planeja, os especialistas trabalham, o Auditor revisa e o Coordenador consolida.</p>
+            </div>
+            <span class="agents-team-mode"><span data-lucide="network" aria-hidden="true"></span> MULTIAGENTE</span>
+          </div>
+          <form id="agentTeamRunForm" class="agents-team-form">
+            <label for="agentTeamTask">O que a equipe deve resolver?</label>
+            <textarea id="agentTeamTask" rows="4" maxlength="16000" required placeholder="Descreva seu objetivo uma única vez. O Coordenador vai distribuir as subtarefas e reunir os resultados…"></textarea>
+            <div class="agents-team-controls">
+              <label for="agentTeamParallelism">Execuções simultâneas
+                <select id="agentTeamParallelism">
+                  <option value="auto" selected>Automático · conforme hardware</option>
+                  <option value="1">1 · sequencial</option>
+                  <option value="2">Até 2</option>
+                  <option value="3">Até 3</option>
+                  <option value="4">Até 4</option>
+                </select>
+              </label>
+              <div class="agents-team-submit">
+                <span id="agentTeamAvailability">Verificando equipe disponível…</span>
+                <button id="agentTeamRunButton" class="agents-primary-button" type="submit" disabled><span data-lucide="send" aria-hidden="true"></span>Enviar para a equipe</button>
+              </div>
+            </div>
+          </form>
+          <div id="agentTeamStatus" class="agents-team-status" role="status" aria-live="polite">A equipe está pronta para receber um único pedido.</div>
+          <section id="agentTeamResult" class="agents-team-result" hidden>
+            <div class="agents-result-heading">
+              <div><h3 id="agentTeamResultTitle">Resposta da equipe</h3><p id="agentTeamMeta"></p></div>
+            </div>
+            <pre id="agentTeamOutput" class="agents-team-output" aria-live="polite">A resposta consolidada aparecerá aqui.</pre>
+            <div class="agents-team-timeline-wrap">
+              <strong>Quadro de colaboração</strong>
+              <div id="agentTeamTimeline" class="agents-team-timeline"></div>
+            </div>
+          </section>
+          <section class="agents-team-history-section">
+            <div class="agents-result-heading"><div><h3>Conversas recentes da equipe</h3><p>Planos, relatórios, revisões e sínteses salvos localmente.</p></div></div>
+            <div id="agentTeamHistory" class="agents-team-history"><p>Nenhuma conversa colaborativa registrada.</p></div>
+          </section>
+        </section>
+
         <div id="agentEmptyState" class="agents-empty-state">
           <span data-lucide="bot" aria-hidden="true"></span><h2>Monte seu primeiro agente</h2><p>Defina uma especialidade, escolha um modelo local e habilite apenas as ferramentas que ele pode utilizar.</p><button id="agentEmptyCreateButton" class="agents-primary-button" type="button"><span data-lucide="plus"></span>Criar agente</button>
         </div>
@@ -88,12 +133,12 @@
     </div>
   </section>
 
-  <p class="agents-runtime-footnote">Execução v1: modelos locais do Ollama. Chamadas de ferramentas são limitadas a funções locais autorizadas; não há execução arbitrária de shell nem acesso de rede pelo agente. O número de perfis não tem teto configurado; memória, inferência e paralelismo dependem dos recursos disponíveis no computador.</p>
+  <p class="agents-runtime-footnote">Execução local via Ollama. Uma conversa em equipe usa o Coordenador para planejar, especialistas para investigar, o Auditor para revisar e o Coordenador para consolidar. As mensagens são mediadas e persistidas localmente; concorrência respeita CPU, RAM e VRAM observadas. Chamadas de ferramentas são limitadas a funções autorizadas, sem shell arbitrário nem rede pelo agente.</p>
   <footer><span>Agentes executados localmente.</span><span>Dados persistidos em Agents/ · modelos compartilhados, sem duplicar pesos.</span></footer>
 </main>
 </div>
 </div>
-<script src="../assets/agents-runtime.js?v=0.2.2" defer></script>
+<script src="../assets/agents-runtime.js?v=0.2.3" defer></script>
 <script src="../assets/app.js?v=chat-image-reference-edit-0.1.0" defer></script>
 </body>
 </html>

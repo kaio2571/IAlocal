@@ -197,7 +197,7 @@ A Loja usa `POST /v1/models/pull` para solicitar ao Ollama local a instalação 
 - O agente vincula o servidor somente a `127.0.0.1`.
 - O agente não possui telemetria e não envia dados para a internet.
 - O site consulta o agente diretamente no computador; o inventário não é enviado ao GitHub Pages.
-- O agente é executado como usuário comum, com sandbox systemd (`ProtectSystem=strict`, `ProtectHome=read-only`, `NoNewPrivileges=yes`). Escrita é liberada somente para raízes explicitamente autorizadas: modelos/cache e os diretórios privados `$IALOCAL_AI_ROOT/Agents/Registry` e `$IALOCAL_AI_ROOT/Agents/Instances` usados pelos perfis e memórias dos agentes.
+- O agente é executado como usuário comum, com sandbox systemd (`ProtectSystem=strict`, `ProtectHome=read-only`, `NoNewPrivileges=yes`). Escrita é liberada somente para raízes explicitamente autorizadas: modelos/cache e os diretórios privados `$IALOCAL_AI_ROOT/Agents/Registry`, `$IALOCAL_AI_ROOT/Agents/Instances` e `$IALOCAL_AI_ROOT/Agents/Teams`. A última pasta guarda planos, relatórios, revisões e sínteses de conversas colaborativas; o diretório pai `Agents` continua fora de `ReadWritePaths`.
 - A remoção exige origem, identificador e confirmação compatíveis com um registro recém-coletado pelo agente.
 - Ollama: remove manifests e blobs exclusivos; blobs compartilhados são preservados.
 - Hugging Face: remove somente a pasta de cache `models--org--repo` selecionada dentro de uma raiz conhecida.

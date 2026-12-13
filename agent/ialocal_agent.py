@@ -65,7 +65,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 
-VERSION = "0.31.27"
+VERSION = "0.31.28"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -177,6 +177,7 @@ _POST_ROUTES = frozenset({
     "/v1/settings/preferences",
     "/v1/agents",
     "/v1/agents/presets/install",
+    "/v1/agents/team/run",
     "/v1/runtime",
     "/v1/runtime/input",
     "/v1/runtime/stop",
@@ -3652,6 +3653,27 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(status, {"error": exc.code})
             except Exception:
                 self._json(500, {"error": "chat_attachment_lookup_failed"})
+        elif route == "/v1/agents/team/sessions":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, agents_runtime.AgentWorkspace(ai_root).list_team_sessions())
+            except agents_runtime.AgentWorkspaceError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except OSError as exc:
+                self._json(507, {"error": agents_runtime.storage_error_code(exc), "filesystem_error": type(exc).__name__, "errno": exc.errno})
+            except Exception as exc:
+                self._json(503, {"error": "agent_team_sessions_read_failed", "message": type(exc).__name__})
+        elif re.fullmatch(r"/v1/agents/team/sessions/[a-f0-9]{32}", route):
+            session_id = route.rsplit("/", 1)[-1]
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, agents_runtime.AgentWorkspace(ai_root).get_team_session(session_id))
+            except agents_runtime.AgentWorkspaceError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except OSError as exc:
+                self._json(507, {"error": agents_runtime.storage_error_code(exc), "filesystem_error": type(exc).__name__, "errno": exc.errno})
+            except Exception as exc:
+                self._json(500, {"error": "agent_team_session_read_failed", "message": type(exc).__name__})
         elif route == "/v1/agents":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -3751,7 +3773,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents" or re.fullmatch(r"/v1/agents/[a-f0-9]{32}/(update|run)", route) else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route in {"/v1/agents", "/v1/agents/team/run"} or re.fullmatch(r"/v1/agents/[a-f0-9]{32}/(update|run)", route) else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -3785,6 +3807,55 @@ class AgentHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 logging.getLogger("ialocal.agents").exception("Predefined agent installation failed")
                 self._json(500, {"error": "agent_preset_install_failed", "message": type(exc).__name__})
+            return
+
+        if route == "/v1/agents/team/run":
+            try:
+                if set(payload) - {"message", "max_parallel"} or "message" not in payload:
+                    raise agents_runtime.AgentWorkspaceError("agent_team_request_invalid", 400)
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                model_data = ollama_chat_models()
+                def agent_system_status(args: dict[str, Any]) -> dict[str, Any]:
+                    snapshot = collect_hardware_snapshot()
+                    hardware = snapshot.get("hardware", {}) if isinstance(snapshot, dict) else {}
+                    return hardware if isinstance(hardware, dict) else {}
+                tool_handlers = {
+                    "system_status": agent_system_status,
+                    "model_inventory": lambda args: {
+                        "online": bool(model_data.get("online")),
+                        "models": [
+                            {"name": item.get("name"), "family": item.get("family", ""),
+                             "size_bytes": item.get("size_bytes", 0), "ready": item.get("ready", False)}
+                            for item in model_data.get("models", [])
+                            if isinstance(item, dict) and item.get("backend") != "llama.cpp"
+                        ],
+                    },
+                }
+                snapshot = collect_hardware_snapshot()
+                hardware = snapshot.get("hardware", {}) if isinstance(snapshot, dict) else {}
+                result = agents_runtime.AgentWorkspace(ai_root).run_team(
+                    payload.get("message"),
+                    available_models=model_data.get("models", []),
+                    generate=ollama_chat,
+                    tool_handlers=tool_handlers,
+                    resource_snapshot=hardware if isinstance(hardware, dict) else {},
+                    max_parallel=payload.get("max_parallel", "auto"),
+                )
+                self._json(200, result)
+            except agents_runtime.AgentWorkspaceError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except chat_context_budget.ChatContextBudgetError as exc:
+                self._json(422, {"error": exc.code, "details": exc.details})
+            except OSError as exc:
+                logging.getLogger("ialocal.agents").exception("Agent team storage operation failed")
+                self._json(507, {
+                    "error": agents_runtime.storage_error_code(exc),
+                    "filesystem_error": type(exc).__name__,
+                    "errno": exc.errno,
+                })
+            except Exception as exc:
+                logging.getLogger("ialocal.agents").exception("Agent team execution failed")
+                self._json(502, {"error": "agent_team_execution_failed", "message": type(exc).__name__})
             return
 
         if route == "/v1/agents":

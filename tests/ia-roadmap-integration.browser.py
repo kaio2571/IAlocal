@@ -87,6 +87,8 @@ def main() -> int:
     errors: list[str] = []
     agent_id = "a" * 32
     agent_run_id = "b" * 32
+    team_session_id = "c" * 32
+    team_sessions_fixture: list[dict[str, Any]] = []
     agents_fixture: list[dict[str, Any]] = []
     agent_memory_fixture: dict[str, Any] = {"facts": [], "messages": [], "updated_at": ""}
     agent_runs_fixture: list[dict[str, Any]] = []
@@ -108,13 +110,19 @@ def main() -> int:
         calls.append({"method": method, "path": url.path})
         payload: Any
         if method == "GET" and url.path == "/health":
-            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.27"}
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.28"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/chat/models":
             payload = {
                 "online": True,
                 "models": [{"name": "qwen3:4b", "family": "qwen3", "backend": "ollama", "ready": True}],
             }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/agents/team/sessions":
+            payload = {"sessions": team_sessions_fixture[-30:], "count": len(team_sessions_fixture)}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/agents/team/sessions/" + team_session_id:
+            payload = {"session": team_sessions_fixture[-1] if team_sessions_fixture else {}}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/agents":
             payload = {
@@ -159,6 +167,36 @@ def main() -> int:
                 "agents": agents_fixture, "installed_count": 5,
                 "preset_count": 5, "missing_count": 0,
             }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "POST" and url.path == "/v1/agents/team/run":
+            assert request.post_data_json.get("message"), "Team orchestration must receive one user prompt"
+            session = {
+                "schema_version": 1,
+                "id": team_session_id,
+                "status": "completed",
+                "message": request.post_data_json["message"],
+                "created_at": "2026-12-13T02:00:00Z",
+                "finished_at": "2026-12-13T02:00:05Z",
+                "plan": {"objective": "Teste colaborativo", "assignments": []},
+                "plan_source": "coordinator_model",
+                "parallelism": {"requested": request.post_data_json.get("max_parallel", "auto"), "effective": 1, "reason": "test"},
+                "participants": [
+                    {"agent_id": "1" * 32, "name": "Pesquisador Técnico", "role": "Pesquisa", "status": "completed"},
+                    {"agent_id": "2" * 32, "name": "Engenheiro de Software", "role": "Engenharia", "status": "completed"},
+                    {"agent_id": "3" * 32, "name": "Analista de Hardware e Recursos", "role": "Hardware", "status": "completed"},
+                ],
+                "messages": [
+                    {"stage": "planning", "from_agent": "Coordenador", "content": "Plano distribuído.", "created_at": "2026-12-13T02:00:01Z"},
+                    {"stage": "specialist_report", "from_agent": "Pesquisador Técnico", "content": "Evidências e hipóteses.", "created_at": "2026-12-13T02:00:02Z"},
+                    {"stage": "peer_review", "from_agent": "Auditor de Qualidade e Segurança", "content": "Revisão sem contradições.", "created_at": "2026-12-13T02:00:04Z"},
+                    {"stage": "final", "from_agent": "Coordenador", "content": "A equipe concluiu a tarefa colaborativa.", "created_at": "2026-12-13T02:00:05Z"},
+                ],
+                "reviews": [{"agent": "Auditor de Qualidade e Segurança", "status": "completed"}],
+                "final_output": "A equipe concluiu a tarefa colaborativa.",
+                "errors": [],
+            }
+            team_sessions_fixture.append(session)
+            payload = {"success": True, "session": session}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "POST" and url.path == "/v1/agents":
             profile = {
@@ -407,6 +445,8 @@ def main() -> int:
             }
             assert page.locator("#agentModel option[value='qwen3:4b']").count() == 1
             assert page.locator("#agentsRegistryPath").inner_text() == "Agents/Registry/"
+            assert page.locator("#agentTeamRunButton").count() == 1, "Agents page must expose one-prompt team execution"
+            assert not page.locator("#agentTeamRunButton").is_disabled(), "Installed profiles must enable the collaborative team"
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 
@@ -424,6 +464,22 @@ def main() -> int:
             assert page.locator("#agentResultModel").inner_text() == "qwen3:4b"
             assert page.locator(".agents-run-history-item").count() == 1
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/" + agent_id + "/run" for call in calls)
+
+            page.locator("#agentTeamTask").fill("Analise a arquitetura e consolide recomendações.")
+            page.locator("#agentTeamParallelism").select_option("auto")
+            page.locator("#agentTeamRunButton").click()
+            page.wait_for_function(
+                """() => (document.querySelector("#agentTeamOutput")?.textContent || "")
+                    .includes("A equipe concluiu a tarefa colaborativa.")""",
+                timeout=10000,
+            )
+            assert "A equipe concluiu a tarefa colaborativa." in page.locator("#agentTeamOutput").inner_text()
+            assert page.locator("#agentTeamTimeline .agents-team-event").count() == 4
+            assert page.locator("#agentTeamHistory .agents-team-history-item").count() == 1
+            assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/run" for call in calls)
+            page.locator("#agentTeamHistory .agents-team-history-item").click()
+            page.get_by_text("Conversa colaborativa carregada do histórico local.", exact=False).wait_for(state="visible", timeout=10000)
+            assert any(call["method"] == "GET" and call["path"] == "/v1/agents/team/sessions/" + team_session_id for call in calls)
 
             preset_install_failure["code"] = "agent_storage_permissions_unsupported"
             page.locator("#agentInstallPresetsButton").click()
