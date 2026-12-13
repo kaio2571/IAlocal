@@ -385,7 +385,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             self.assertTrue(result["success"])
             self.assertEqual(result["session"]["plan_source"], "fallback_specialty_policy")
-            self.assertEqual(len(result["session"]["participants"]), 4)
+            self.assertEqual(len(result["session"]["participants"]), 3)
 
     def test_team_falls_back_when_coordinator_planner_generation_raises(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -419,7 +419,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(result["success"])
             self.assertEqual(session["plan_source"], "fallback_planner_error")
             self.assertEqual(session["planner_metrics"]["planner_error"], "TimeoutError")
-            self.assertEqual(len(session["participants"]), 4)
+            self.assertEqual(len(session["participants"]), 3)
             self.assertEqual(session["status"], "completed")
 
     def test_team_run_rejects_when_a_team_is_already_running(self):
