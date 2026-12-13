@@ -438,16 +438,80 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertNotIn("Auditor de Qualidade e Segurança", participant_names)
             self.assertEqual(len(synthesis_attempts), 1)
             self.assertEqual(len(engineer_options), 2)
-            self.assertEqual(engineer_options[0]["num_predict"], 4096)
-            self.assertIn("A RESPOSTA ANTERIOR FOI REJEITADA", engineer_inputs[1])
+            self.assertEqual(engineer_options[0]["num_predict"], 2048)
+            self.assertIn("CONTINUAÇÃO DO ARTEFATO HTML", engineer_inputs[1])
             self.assertEqual(coordinator_options[0]["num_predict"], 2048)
-            self.assertIn("<!doctype html>", session["final_output"])
-            self.assertIn("jogo funcional", session["final_output"])
+            self.assertIn("index.html", session["final_output"])
+            self.assertEqual(len(session["artifacts"]), 1)
+            self.assertIn("<!doctype html>", session["artifacts"][0]["content"])
+            self.assertIn("jogo funcional", session["artifacts"][0]["content"])
+            self.assertEqual(session["artifacts"][0]["validation"]["status"], "passed")
             self.assertEqual(session["messages"][-1]["stage"], "final_fallback")
             saved = workspace.get_team_session(session["id"])["session"]
-            self.assertIn("<!doctype html>", saved["final_output"])
+            self.assertIn("index.html", saved["final_output"])
+            self.assertEqual(saved["artifacts"], session["artifacts"])
             self.assertEqual(saved["finalization_mode"], "fallback_reports")
             self.assertTrue(any(item["stage"] == "peer_review" for item in saved["messages"]))
+
+    def test_run_agent_assembles_html_artifact_chunks_and_persists_complete_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            engineer = next(
+                item for item in workspace.list_agents()["agents"]
+                if item["preset_id"] == "engenheiro-software"
+            )
+            first = (
+                "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'>"
+                "<title>Jogo de teste</title></head><body><main><h1>Jogo</h1>"
+            )
+            second = "<p id='score'>0</p></main></body></html>"
+            calls = []
+
+            def fake_generate(model, messages, **kwargs):
+                calls.append((messages[-1]["content"], kwargs["options"]["num_predict"]))
+                if len(calls) == 1:
+                    payload = {"action": "artifact_chunk", "content": first}
+                else:
+                    self.assertIn("CONTINUAÇÃO DO ARTEFATO HTML", messages[-1]["content"])
+                    payload = {"action": "final", "content": second}
+                return {"content": json.dumps(payload), "metrics": {"eval_count": 32}}
+
+            result = workspace.run_agent(
+                engineer["id"],
+                "Crie um HTML de jogo completo.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+                context_tokens_override=8192,
+                output_tokens_override=2048,
+                include_memory_context=False,
+                artifact_mode=True,
+            )
+            expected = first + second
+            self.assertTrue(agents_runtime.AgentWorkspace._is_complete_html_document(result["run"]["output"]))
+            self.assertEqual(result["run"]["output"], expected)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual([item[1] for item in calls], [2048, 2048])
+            self.assertEqual(result["run"]["metrics"]["artifact_chunks"], 2)
+            self.assertEqual(len(workspace.list_runs(engineer["id"])), 1)
+
+    def test_run_agent_rejects_artifact_mode_for_non_engineer_role(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            researcher = next(
+                item for item in workspace.list_agents()["agents"]
+                if item["preset_id"] == "pesquisador-tecnico"
+            )
+            with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                workspace.run_agent(
+                    researcher["id"], "Gere um arquivo.",
+                    available_models=[{"name": "qwen3:4b", "ready": True}],
+                    generate=lambda *args, **kwargs: {"content": "{}"},
+                    artifact_mode=True,
+                )
+            self.assertEqual(caught.exception.code, "agent_artifact_role_not_authorized")
+            self.assertEqual(workspace.list_runs(researcher["id"]), [])
 
     def test_html_artifact_detection_rejects_title_only_response(self):
         self.assertTrue(agents_runtime.AgentWorkspace._is_html_artifact_request(
@@ -518,7 +582,18 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["status"], "completed")
             self.assertEqual(session["finalization_mode"], "coordinator_model_with_artifact")
             self.assertIn("A equipe preparou a página", session["final_output"])
-            self.assertIn(html_document, session["final_output"])
+            self.assertIn("index.html", session["final_output"])
+            self.assertEqual(len(session["artifacts"]), 1)
+            artifact = session["artifacts"][0]
+            self.assertEqual(artifact["content"], html_document)
+            self.assertEqual(artifact["filename"], "index.html")
+            self.assertEqual(artifact["mime_type"], "text/html")
+            self.assertEqual(artifact["size_bytes"], len(html_document.encode("utf-8")))
+            import hashlib
+            self.assertEqual(artifact["sha256"], hashlib.sha256(html_document.encode("utf-8")).hexdigest())
+            self.assertEqual(artifact["validation"]["status"], "passed")
+            saved = workspace.get_team_session(session["id"])["session"]
+            self.assertEqual(saved["artifacts"][0]["content"], html_document)
             self.assertEqual(session["messages"][-1]["stage"], "final_artifact")
 
     def test_coordinator_retries_value_error_with_reduced_output_budget(self):
