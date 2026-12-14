@@ -1455,7 +1455,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(final_session["artifact_workspace"]["revision"], 2)
             self.assertEqual(final_session["artifact_workspace"]["preview_status"], "renderable")
             self.assertEqual(len(final_session["artifacts"]), 1)
-            expected = first_chunk + "\\n" + final_chunk
+            expected = first_chunk + "\n" + final_chunk
             self.assertEqual(final_session["artifacts"][0]["content"], expected)
             store = agents_runtime.artifact_workspace.ArtifactWorkspace(
                 workspace._team_artifact_workspace_path(final_session["id"]),
