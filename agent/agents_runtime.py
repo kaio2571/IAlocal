@@ -1972,8 +1972,21 @@ class AgentWorkspace:
             )
             snapshot = store.read_snapshot("main")
             content_bytes = snapshot["files"].get("index.html")
+            if content_bytes is None:
+                hydrated = dict(metadata)
+                hydrated.update({
+                    "workspace_id": session_id,
+                    "branch": "main",
+                    "head": snapshot["head"],
+                    "revision": snapshot["revision"],
+                    "preview_status": "awaiting_structure",
+                    "preview_reason": "Aguardando o primeiro checkpoint HTML.",
+                    "recovery_status": "verified",
+                })
+                session["artifact_workspace"] = hydrated
+                return session
             if not isinstance(content_bytes, bytes):
-                raise artifact_workspace.ArtifactWorkspaceError("artifact_workspace_checkpoint_missing", 500)
+                raise artifact_workspace.ArtifactWorkspaceError("artifact_workspace_checkpoint_invalid", 500)
             content = content_bytes.decode("utf-8", errors="strict")
             digest = hashlib.sha256(content_bytes).hexdigest()
             preview = artifact_validator.inspect_html_preview(content)
