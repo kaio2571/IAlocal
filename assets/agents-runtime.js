@@ -644,7 +644,6 @@
     const canvas = document.createElement("div");
     canvas.className = "library-preview-dialog-canvas";
     let frame = null;
-    let handlePreviewMessage = null;
     if (isHtml) {
       frame = document.createElement("iframe");
       frame.className = "library-preview-dialog-frame";
@@ -673,7 +672,6 @@
       dialog.close();
     });
     dialog.addEventListener("close", () => {
-      if (handlePreviewMessage) window.removeEventListener("message", handlePreviewMessage);
       dialog.remove();
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     }, { once: true });
