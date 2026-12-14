@@ -261,15 +261,23 @@ def main() -> int:
                 "gpu": {"vendor": "AMD", "utilization_percent": 5.0, "temperature_celsius": 51.0},
                 "scope": "local-read-only",
             }
-            page.route(
-                "http://127.0.0.1:47653/v1/telemetry/resources",
-                lambda route: route.fulfill(
-                    status=200,
-                    content_type="application/json",
-                    headers={"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*"},
-                    body=json.dumps(resource_telemetry),
-                ),
-            )
+            def serve_resource_telemetry(route: Any) -> None:
+                headers = {
+                    "Access-Control-Allow-Origin": "*",
+                    "Access-Control-Allow-Headers": "*",
+                    "Access-Control-Allow-Methods": "GET, OPTIONS",
+                    "Access-Control-Allow-Private-Network": "true",
+                }
+                if route.request.method == "OPTIONS":
+                    route.fulfill(status=204, headers=headers)
+                else:
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        headers=headers,
+                        body=json.dumps(resource_telemetry),
+                    )
+            page.route("http://127.0.0.1:47653/v1/telemetry/resources", serve_resource_telemetry)
 
             response = page.goto(f"{base_url}/pages/chat.html", wait_until="domcontentloaded", timeout=30000)
             assert response and response.status == 200, "Chat page failed to load"
