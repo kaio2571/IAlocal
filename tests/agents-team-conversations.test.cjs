@@ -44,7 +44,7 @@ assert.match(workspace, /"conversation_id": conversation_id/);
 assert.match(workspace, /_migrate_legacy_team_conversations/);
 assert.match(workspace, /def _activate_local_fallback/);
 assert.match(workspace, /def _probe_workspace_writable/);
-assert.match(installer, /ReadWritePaths=[^\\n]*"\\$AI_ROOT\\/Agents"/);
+assert.ok(installer.split("\n").some(line => line.startsWith("ReadWritePaths=") && line.includes('"$AI_ROOT/Agents"')));
 assert.match(workspace, /fallback_active/);
 assert.match(workspace, /shutil\.rmtree\(artifact_path\)/);
 assert.match(workspace, /Deletion needs ownership metadata/);
