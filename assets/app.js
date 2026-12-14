@@ -8875,6 +8875,7 @@ function setupLibrary(){
   });
   load();
 }
+const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;
 function setupFloatingResourceMonitor(){
   if(document.getElementById("ialocalResourceMonitor")||!["chat","agents"].includes(page))return;
   const root=document.createElement("section");
@@ -8928,6 +8929,7 @@ function setupFloatingResourceMonitor(){
   const toggle=root.querySelector("#resourceMonitorToggle");
   const content=root.querySelector("#resourceMonitorContent");
   const composer=document.getElementById(page==="agents"?"agentTeamRunForm":"chatForm");
+  const workbench=page==="agents"?document.getElementById("agentTeamConsole"):null;
   let hovered=false,focused=false,pinned=false,hoverSuppressed=false,refreshing=false;
   let pollTimer=null,requestController=null;
   const valueNodes=new Map(Array.from(root.querySelectorAll("[data-resource-value]")).map(node=>[node.dataset.resourceValue,node]));
@@ -8938,9 +8940,12 @@ function setupFloatingResourceMonitor(){
   const endpoint="http://127.0.0.1:47653/v1/telemetry/resources";
 
   function syncDockPosition(){
+    const sidePlacement=Boolean(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress")
+      &&window.matchMedia("(min-width: 1240px)").matches);
+    root.dataset.placement=sidePlacement?"side":"center";
     const rect=composer&&composer.getBoundingClientRect();
-    const shouldAvoid=rect&&rect.top>120&&rect.top<window.innerHeight-60;
-    const bottom=shouldAvoid?Math.max(18,window.innerHeight-rect.top+12):18;
+    const shouldAvoid=!sidePlacement&&rect&&rect.top>120&&rect.top<window.innerHeight-60;
+    const bottom=sidePlacement?18:(shouldAvoid?Math.max(18,window.innerHeight-rect.top+12):18);
     root.style.insetBlockEnd="calc("+bottom+"px + env(safe-area-inset-bottom,0px))";
   }
   function measureExpandedHeight(){
@@ -9000,6 +9005,11 @@ function setupFloatingResourceMonitor(){
   }
   window.addEventListener("resize",syncDockPosition,{passive:true});
   window.addEventListener("scroll",syncDockPosition,{passive:true,capture:true});
+  let workbenchObserver=null;
+  if(workbench&&typeof MutationObserver==="function"){
+    workbenchObserver=new MutationObserver(syncDockPosition);
+    workbenchObserver.observe(workbench,{attributes:true,attributeFilter:["class"]});
+  }
 
   const formatPercent=value=>{
     const number=Number(value);
@@ -9082,11 +9092,12 @@ function setupFloatingResourceMonitor(){
     }
   }
   syncDockPosition();
-  pollTimer=window.setInterval(()=>void refresh(),2500);
+  pollTimer=window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)void refresh();});
   window.addEventListener("beforeunload",()=>{
     if(pollTimer!==null)window.clearInterval(pollTimer);
     if(requestController)requestController.abort();
+    if(workbenchObserver)workbenchObserver.disconnect();
   },{once:true});
   syncExpanded();
   void refresh();
