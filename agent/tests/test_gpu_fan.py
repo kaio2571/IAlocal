@@ -30,6 +30,8 @@ class GPUFanCurveTests(unittest.TestCase):
                     gpu_fan.calculate_pwm(temperature, "balanced")
         with self.assertRaises(ValueError):
             gpu_fan.calculate_pwm(70, "turbo")
+        with self.assertRaises(ValueError):
+            gpu_fan.calculate_pwm(70, [])
 
     def test_high_temperature_requests_full_fan(self):
         self.assertEqual(gpu_fan.calculate_pwm(92, "quiet"), 255)
