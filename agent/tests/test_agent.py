@@ -734,6 +734,73 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(result["content"], "Ola mundo")
         self.assertEqual(result["eval_count"], 2)
 
+
+    def test_ollama_stream_recovers_once_when_thinking_finishes_without_content(self):
+        class FakeResponse:
+            def __init__(self, events):
+                self.lines = iter(json.dumps(event).encode("utf-8") + bytes([10]) for event in events)
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self): return next(self.lines, b"")
+
+        empty = FakeResponse([
+            {"message": {"thinking": "planejamento interno sem resposta final"}},
+            {"message": {}, "done": True, "done_reason": "stop", "eval_count": 11},
+        ])
+        recovered = FakeResponse([
+            {"message": {"content": "Resposta recuperada sem canal de thinking."}},
+            {"message": {}, "done": True, "done_reason": "stop", "eval_count": 8},
+        ])
+        opener = mock.Mock()
+        opener.open.side_effect = [empty, recovered]
+        chunks = []
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)):
+            with mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192):
+                with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+                    result = agent.ollama_chat(
+                        "qwen3.5:9b",
+                        [{"role": "user", "content": "Execute uma análise curta."}],
+                        think=True,
+                        on_chunk=lambda chunk, metadata: chunks.append((chunk, metadata)),
+                    )
+        self.assertEqual(opener.open.call_count, 2)
+        requests = [json.loads(call.args[0].data.decode("utf-8")) for call in opener.open.call_args_list]
+        self.assertIs(requests[0]["think"], True)
+        self.assertIs(requests[1]["think"], False)
+        self.assertEqual(requests[0]["options"]["num_ctx"], requests[1]["options"]["num_ctx"])
+        self.assertEqual(requests[0]["options"]["num_predict"], requests[1]["options"]["num_predict"])
+        self.assertEqual(requests[1]["options"]["temperature"], 0.0)
+        self.assertEqual(result["content"], "Resposta recuperada sem canal de thinking.")
+        self.assertEqual(result["metrics"]["empty_response_retries"], 1)
+        self.assertEqual(result["recovery"]["retry_count"], 1)
+        self.assertTrue(any(meta and meta.get("phase") == "empty_response_retry" for _chunk, meta in chunks))
+
+    def test_ollama_empty_response_retry_is_bounded_to_one_additional_request(self):
+        class FakeResponse:
+            def __init__(self):
+                events = [
+                    {"message": {"thinking": "sem conteúdo"}},
+                    {"message": {}, "done": True, "done_reason": "stop"},
+                ]
+                self.lines = iter(json.dumps(event).encode("utf-8") + bytes([10]) for event in events)
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def readline(self): return next(self.lines, b"")
+
+        opener = mock.Mock()
+        opener.open.side_effect = [FakeResponse(), FakeResponse()]
+        with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)):
+            with mock.patch.object(agent, "ollama_attachment_context_window", return_value=8192):
+                with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener):
+                    with self.assertRaisesRegex(RuntimeError, "ollama_empty_response"):
+                        agent.ollama_chat(
+                            "qwen3.5:9b",
+                            [{"role": "user", "content": "Responda."}],
+                            think=True,
+                            on_chunk=lambda _chunk, _metadata: None,
+                        )
+        self.assertEqual(opener.open.call_count, 2)
+
     def test_ollama_stream_reports_first_activity_and_complete_performance_metrics(self):
         events = [
             {"message": {"thinking": "analisando"}},

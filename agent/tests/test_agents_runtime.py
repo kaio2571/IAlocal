@@ -1518,6 +1518,116 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(workspace.read_memory(first)["facts"], [])
             self.assertEqual(workspace.read_memory(second)["facts"], [])
 
+
+    def test_run_agent_admits_recent_context_against_resolved_model_window(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            agent_id = workspace.create_agent(self._profile(
+                "Context Worker", memory_enabled=True, context_tokens=4096, output_tokens=1024,
+            ))["agent"]["id"]
+            old_messages = [
+                {"role": "user", "content": "DECISAO_ANTIGA_A " + ("A" * 5600)},
+                {"role": "assistant", "content": "RESULTADO_ANTIGO_A " + ("B" * 5600)},
+                {"role": "user", "content": "DECISAO_ANTIGA_B " + ("C" * 5600)},
+                {"role": "assistant", "content": "RESULTADO_ANTIGO_B " + ("D" * 5600)},
+            ]
+            workspace._write_memory(agent_id, {"facts": [], "messages": old_messages})
+            dispatched = []
+            task = "Continue o projeto preservando as decisões recentes."
+
+            def fake_generate(_model, messages, **kwargs):
+                dispatched.append((list(messages), dict(kwargs["options"])))
+                return {
+                    "content": json.dumps({"action": "final", "content": "Continuidade validada."}),
+                    "metrics": {"eval_count": 12},
+                }
+
+            result = workspace.run_agent(
+                agent_id, task,
+                available_models=[{"name": "benchmark-qwen:latest", "ready": True}],
+                generate=fake_generate,
+                context_window_resolver=lambda _model: 16384,
+            )
+            self.assertTrue(result["success"])
+            self.assertEqual(len(dispatched), 1)
+            messages, options = dispatched[0]
+            self.assertEqual(messages[0]["role"], "system")
+            self.assertEqual(messages[-1]["content"], task)
+            self.assertLessEqual(options["num_ctx"], 16384)
+            admission = result["run"]["metrics"]["agent_context_admission"]
+            self.assertEqual(admission["context_window_source"], "ollama_metadata_and_host_memory")
+            self.assertGreaterEqual(admission["omitted_message_count"], 1)
+            self.assertGreaterEqual(admission["included_message_count"], 2)
+            self.assertEqual(
+                admission["admission_strategy"],
+                "pin_system_task_and_latest_then_select_recent_history",
+            )
+
+    def test_agent_context_admission_fails_closed_when_task_and_system_do_not_fit(self):
+        messages = [
+            {"role": "system", "content": "INSTRUCOES " + ("S" * 3000)},
+            {"role": "user", "content": "PEDIDO OBRIGATORIO " + ("T" * 9000)},
+        ]
+        with self.assertRaises(agents_runtime.chat_context_budget.ChatContextBudgetError) as caught:
+            agents_runtime._fit_agent_generation_context(
+                messages,
+                anchor_message=messages[-1]["content"],
+                maximum_context_tokens=2048,
+                output_tokens=1024,
+            )
+        self.assertTrue(caught.exception.details["mandatory_context_only"])
+        self.assertGreater(caught.exception.details["estimated_excess_tokens"], 0)
+
+    def test_team_audit_packet_is_globally_bounded_and_keeps_provenance(self):
+        reports = [
+            {
+                "agent": f"Especialista {index}",
+                "agent_id": f"{index:032x}",
+                "run_id": f"{index + 10:032x}",
+                "role": "Engenharia",
+                "status": "completed",
+                "report": f"ACHADO_{index} " + ("EVIDENCIA " * 1800),
+            }
+            for index in range(4)
+        ]
+        artifacts = [
+            {
+                "artifact_id": f"{index + 20:032x}",
+                "source_agent_id": f"{index:032x}",
+                "filename": f"artifact-{index}.html",
+                "size_bytes": 180000 + index,
+                "sha256": f"{index:064x}",
+                "validation": {"status": "passed", "checks": {"html": True}},
+                "content": f"ARTEFATO_{index} " + ("<section>Conteudo</section>" * 900),
+            }
+            for index in range(6)
+        ]
+        packet = agents_runtime.AgentWorkspace._build_team_audit_input(
+            user_message="Implementar e validar o artefato sem remover requisitos.",
+            plan={
+                "objective": "Implementação verificável",
+                "assignments": [{
+                    "agent_id": reports[0]["agent_id"],
+                    "task": "Implementar requisitos funcionais.",
+                    "deliverable": "Artefato completo",
+                    "depends_on": [],
+                    "acceptance_criteria": ["Requisitos preservados", "Validação independente"],
+                }],
+            },
+            reports=reports,
+            failed_reports=[{"agent_id": "f" * 32, "agent": "Outro", "role": "Teste", "error": "timeout"}],
+            artifacts=artifacts,
+            review_round=2,
+            previous_attempt_output="RESPOSTA_ANTERIOR " + ("X" * 4000),
+        )
+        self.assertLessEqual(len(packet), agents_runtime.MAX_TEAM_AUDIT_INPUT_CHARS)
+        self.assertIn("0000000000000000000000000000000a", packet)
+        self.assertIn("00000000000000000000000000000014", packet)
+        self.assertIn("artifact_count_total", packet)
+        self.assertIn("artifact_count_included", packet)
+        self.assertIn("excertos selecionados por orçamento", packet)
+        self.assertIn("RESPOSTA ANTERIOR NÃO ESTRUTURADA", packet)
+
     def test_agent_run_executes_only_enabled_tools_and_persists_history(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
