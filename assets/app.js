@@ -6434,7 +6434,7 @@ function setupSetupPage(){
   function updateGpuFanApplyState(data){
     if(!gpuFanApply)return;
     const wantsEnabled=Boolean(gpuFanEnabled?.checked);
-    gpuFanApply.disabled=gpuFanBusy||(wantsEnabled&&(!data.supported||!data.writable||!data.service_installed));
+    gpuFanApply.disabled=gpuFanBusy||(wantsEnabled&&(!data.supported||!data.writable||!data.service_installed||(!data.service_active&&data.mode!==2)));
   }
   async function refreshGpuFan(syncControls=true){
     if(!gpuFanStatus)return;
@@ -6465,6 +6465,9 @@ function setupSetupPage(){
       }else if(data.restore_pending){
         gpuFanStatus.textContent="Aplicação pendente";gpuFanStatus.className="status warn";
         setGpuFanDetail("O controle está salvo como ativo, mas o serviço não está em execução. Verifique as permissões do grupo ialocal-gpu e o estado de ialocal-gpu-fan.service.");
+      }else if(data.mode===1){
+        gpuFanStatus.textContent="Controle manual externo";gpuFanStatus.className="status warn";
+        setGpuFanDetail("Outro processo deixou o driver em modo PWM manual. O IAlocal não assumirá esse controle automaticamente; restaure pwm1_enable=2 antes de ativar.");
       }else if(!data.writable){
         gpuFanStatus.textContent="Permissão necessária";gpuFanStatus.className="status warn";
         setGpuFanDetail("A ventoinha é detectada, mas o Agent não pode escrever em pwm1/pwm1_enable. Execute o helper abaixo e entre novamente na sessão.");
