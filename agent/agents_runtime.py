@@ -2003,7 +2003,7 @@ class AgentWorkspace:
                     session["recovered_after_restart"] = True
                     session["final_output"] = (
                         "Esta execução foi interrompida porque o IAlocal Agent foi reiniciado. "
-                        "Os resultados parciais registrados continuam disponíveis em Detalhes da geração."
+                        "Os resultados parciais foram preservados e continuam disponíveis em Detalhes da geração."
                     )
                     errors = session.get("errors")
                     if not isinstance(errors, list):
