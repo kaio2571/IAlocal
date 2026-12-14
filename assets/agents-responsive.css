@@ -260,14 +260,24 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
 /* Two-column workspace only when the remaining width can support both panes. */
 @media (min-width: 1240px) {
   body[data-page="agents"] .agents-chat-workbench.has-team-progress {
-    grid-template-columns: minmax(0, 1fr) minmax(260px, clamp(260px, 23vw, 340px));
+    /* Keep the conversation at exactly half of the available desktop workspace.
+       The team progress rail remains compact and is anchored on the right. */
+    grid-template-columns: minmax(0, 50%) minmax(260px, clamp(260px, 23vw, 340px));
     grid-template-areas: "chat progress";
+    justify-content: space-between;
     align-items: start;
   }
 
   body[data-page="agents"] .agents-chat-workbench:not(.has-team-progress) {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 50%);
     grid-template-areas: "chat";
+    justify-content: start;
+  }
+
+  body[data-page="agents"] .agents-chat-workbench .agents-chat-panel {
+    width: 100%;
+    max-width: 100%;
+    justify-self: start;
   }
 
   body[data-page="agents"] .agents-chat-workbench .agents-chat-panel {
