@@ -3039,19 +3039,59 @@ class AgentWorkspace:
                     validation = artifact_validator.validate_artifact("index.html", "html", html_source)
                     if validation.get("status") != "failed":
                         artifact_bytes = html_source.encode("utf-8")
-                        session["artifacts"].append({
-                            "artifact_id": uuid.uuid4().hex,
+                        artifact_digest = hashlib.sha256(artifact_bytes).hexdigest()
+                        snapshot = artifact_workspace_store.read_snapshot("main") if artifact_workspace_store is not None else None
+                        if snapshot is not None:
+                            persisted_bytes = snapshot["files"].get("index.html")
+                            if (
+                                not isinstance(persisted_bytes, bytes)
+                                or persisted_bytes != artifact_bytes
+                                or hashlib.sha256(persisted_bytes).hexdigest() != artifact_digest
+                            ):
+                                raise AgentWorkspaceError("agent_html_artifact_workspace_mismatch", 500)
+                            workspace_state = session.get("artifact_workspace")
+                            if not isinstance(workspace_state, dict):
+                                raise AgentWorkspaceError("agent_artifact_workspace_state_missing", 500)
+                            workspace_state.update({
+                                "head": snapshot["head"],
+                                "revision": snapshot["revision"],
+                                "sha256": artifact_digest,
+                                "byte_length": len(artifact_bytes),
+                                "preview_status": "renderable",
+                                "preview_mode": "isolated_static",
+                                "last_renderable_revision": snapshot["revision"],
+                                "source_agent_id": engineer_profile["id"],
+                                "source_agent": engineer_profile["name"],
+                                "updated_at": _now(),
+                            })
+                        existing_artifact = next(
+                            (item for item in session.get("artifacts", [])
+                             if isinstance(item, dict) and item.get("filename") == "index.html"),
+                            {},
+                        )
+                        artifact_record = {
+                            **existing_artifact,
+                            "artifact_id": artifact_record_id,
                             "filename": "index.html",
                             "language": "html",
                             "mime_type": "text/html",
                             "content": html_source,
                             "size_bytes": len(artifact_bytes),
-                            "sha256": hashlib.sha256(artifact_bytes).hexdigest(),
+                            "sha256": artifact_digest,
                             "validation": validation,
                             "source_agent_id": engineer_profile["id"],
                             "source_agent": engineer_profile["name"],
-                            "created_at": _now(),
-                        })
+                            "revision": snapshot["revision"] if snapshot is not None else existing_artifact.get("revision", 0),
+                            "workspace_revision": snapshot["revision"] if snapshot is not None else existing_artifact.get("workspace_revision"),
+                            "workspace_commit_id": snapshot["head"] if snapshot is not None else existing_artifact.get("workspace_commit_id"),
+                            "preview_status": "renderable",
+                            "preview_mode": "isolated_static",
+                            "created_at": existing_artifact.get("created_at") or _now(),
+                        }
+                        session["artifacts"] = [
+                            item for item in session.get("artifacts", [])
+                            if not isinstance(item, dict) or item.get("filename") != "index.html"
+                        ] + [artifact_record]
                     else:
                         artifact_error = "agent_html_artifact_validation_failed"
                         session["artifact_error"] = artifact_error
@@ -3298,20 +3338,59 @@ class AgentWorkspace:
                                     if validation.get("status") == "failed":
                                         raise AgentWorkspaceError("agent_html_revision_validation_failed", 502)
                                     artifact_bytes = revised_output.encode("utf-8")
-                                    session["artifacts"] = [{
-                                        "artifact_id": uuid.uuid4().hex,
+                                    artifact_digest = hashlib.sha256(artifact_bytes).hexdigest()
+                                    snapshot = artifact_workspace_store.read_snapshot("main") if artifact_workspace_store is not None else None
+                                    if snapshot is not None:
+                                        persisted_bytes = snapshot["files"].get("index.html")
+                                        if (
+                                            not isinstance(persisted_bytes, bytes)
+                                            or persisted_bytes != artifact_bytes
+                                            or hashlib.sha256(persisted_bytes).hexdigest() != artifact_digest
+                                        ):
+                                            raise AgentWorkspaceError("agent_html_revision_workspace_mismatch", 500)
+                                        workspace_state = session.get("artifact_workspace")
+                                        if not isinstance(workspace_state, dict):
+                                            raise AgentWorkspaceError("agent_artifact_workspace_state_missing", 500)
+                                        workspace_state.update({
+                                            "head": snapshot["head"],
+                                            "revision": snapshot["revision"],
+                                            "sha256": artifact_digest,
+                                            "byte_length": len(artifact_bytes),
+                                            "preview_status": "renderable",
+                                            "preview_mode": "isolated_static",
+                                            "last_renderable_revision": snapshot["revision"],
+                                            "source_agent_id": engineer["id"],
+                                            "source_agent": engineer["name"],
+                                            "updated_at": _now(),
+                                        })
+                                    existing_artifact = next(
+                                        (item for item in session.get("artifacts", [])
+                                         if isinstance(item, dict) and item.get("filename") == "index.html"),
+                                        {},
+                                    )
+                                    artifact_record = {
+                                        **existing_artifact,
+                                        "artifact_id": artifact_record_id,
                                         "filename": "index.html",
                                         "language": "html",
                                         "mime_type": "text/html",
                                         "content": revised_output,
                                         "size_bytes": len(artifact_bytes),
-                                        "sha256": hashlib.sha256(artifact_bytes).hexdigest(),
+                                        "sha256": artifact_digest,
                                         "validation": validation,
                                         "source_agent_id": engineer["id"],
                                         "source_agent": engineer["name"],
-                                        "revision": 1,
-                                        "created_at": _now(),
-                                    }]
+                                        "revision": snapshot["revision"] if snapshot is not None else existing_artifact.get("revision", 0),
+                                        "workspace_revision": snapshot["revision"] if snapshot is not None else existing_artifact.get("workspace_revision"),
+                                        "workspace_commit_id": snapshot["head"] if snapshot is not None else existing_artifact.get("workspace_commit_id"),
+                                        "preview_status": "renderable",
+                                        "preview_mode": "isolated_static",
+                                        "created_at": existing_artifact.get("created_at") or _now(),
+                                    }
+                                    session["artifacts"] = [
+                                        item for item in session.get("artifacts", [])
+                                        if not isinstance(item, dict) or item.get("filename") != "index.html"
+                                    ] + [artifact_record]
                                 engineer_report = next(
                                     (item for item in reports if item.get("preset_id") == "engenheiro-software"),
                                     None,
