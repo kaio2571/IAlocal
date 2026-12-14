@@ -91,22 +91,91 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(agents_root.stat().st_mode), 0o700)
             self.assertEqual(workspace.list_agents()["count"], 5)
 
-    def test_existing_agents_parent_read_only_failure_is_not_suppressed(self):
+    def test_read_only_primary_automatically_uses_private_persistent_fallback(self):
         import errno
         with tempfile.TemporaryDirectory() as temporary:
-            agents_root = Path(temporary) / "Agents"
+            primary = Path(temporary) / "configured-ai"
+            primary.mkdir()
+            state_home = Path(temporary) / "local-state"
+            agents_root = primary / "Agents"
             agents_root.mkdir(mode=0o755)
             agents_runtime.os.chmod(agents_root, 0o755)
-            workspace = agents_runtime.AgentWorkspace(temporary)
-            with patch.object(
-                agents_runtime.os, "chmod",
-                side_effect=OSError(errno.EROFS, "Read-only file system"),
-            ):
-                with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
-                    workspace.install_predefined_agents()
-            self.assertEqual(caught.exception.code, "agent_storage_read_only")
-            self.assertEqual(caught.exception.status, 507)
-            self.assertEqual(workspace.list_agents()["count"], 0)
+            with patch.dict(agents_runtime.os.environ, {"XDG_STATE_HOME": str(state_home)}):
+                workspace = agents_runtime.AgentWorkspace(primary)
+                original_ensure = workspace._ensure_directory
+
+                def read_only_primary(path, *, create):
+                    if Path(path) == agents_root:
+                        raise OSError(errno.EROFS, "Read-only file system")
+                    return original_ensure(path, create=create)
+
+                with patch.object(workspace, "_ensure_directory", side_effect=read_only_primary):
+                    installed = workspace.install_predefined_agents()
+
+                self.assertEqual(installed["installed_count"], 5)
+                self.assertTrue(workspace.storage_status()["fallback_active"])
+                self.assertEqual(workspace.storage_status()["backend"], "local_state_fallback")
+                self.assertEqual(workspace.list_agents()["count"], 5)
+                self.assertFalse((agents_root / "Registry").exists())
+                fallback_root = workspace._fallback_root
+                self.assertTrue((fallback_root / "Agents" / "Registry").is_dir())
+                self.assertEqual(stat.S_IMODE(fallback_root.stat().st_mode), 0o700)
+
+                restarted = agents_runtime.AgentWorkspace(primary)
+                self.assertTrue(restarted.storage_status()["fallback_active"])
+                self.assertEqual(restarted.list_agents()["count"], 5)
+
+    def test_read_only_fallback_migrates_existing_agents_without_modifying_primary(self):
+        import errno
+        with tempfile.TemporaryDirectory() as temporary:
+            primary = Path(temporary) / "configured-ai"
+            state_home = Path(temporary) / "local-state"
+            with patch.dict(agents_runtime.os.environ, {"XDG_STATE_HOME": str(state_home)}):
+                first = agents_runtime.AgentWorkspace(primary)
+                original_agent = first.create_agent(self._profile("Existing Agent"))["agent"]
+                primary_root = primary / "Agents"
+                original_ensure = first._ensure_directory
+
+                def read_only_primary(path, *, create):
+                    try:
+                        Path(path).relative_to(primary_root)
+                    except ValueError:
+                        return original_ensure(path, create=create)
+                    raise OSError(errno.EROFS, "Read-only file system")
+
+                with patch.object(first, "_ensure_directory", side_effect=read_only_primary):
+                    second_agent = first.create_agent(self._profile("New Agent"))["agent"]
+
+                self.assertTrue(first.storage_status()["fallback_active"])
+                fallback_registry = first.registry_dir
+                self.assertTrue((fallback_registry / (original_agent["id"] + ".json")).is_file())
+                self.assertTrue((fallback_registry / (second_agent["id"] + ".json")).is_file())
+                self.assertFalse((primary_root / "Registry" / (second_agent["id"] + ".json")).exists())
+
+                restarted = agents_runtime.AgentWorkspace(primary)
+                self.assertEqual(restarted.list_agents()["count"], 2)
+                self.assertEqual(
+                    {item["name"] for item in restarted.list_agents()["agents"]},
+                    {"Existing Agent", "New Agent"},
+                )
+
+    def test_read_only_mount_probe_detects_ero_fs_even_when_mode_is_private(self):
+        import errno
+        with tempfile.TemporaryDirectory() as temporary:
+            primary = Path(temporary) / "configured-ai"
+            workspace = agents_runtime.AgentWorkspace(primary)
+            original_open = agents_runtime.os.open
+
+            def readonly_open(path, flags, mode=0o777, **kwargs):
+                if str(path).startswith(str(primary / "Agents")) and ".write-probe-" in str(path):
+                    raise OSError(errno.EROFS, "Read-only file system")
+                return original_open(path, flags, mode, **kwargs)
+
+            with patch.object(agents_runtime.os, "open", side_effect=readonly_open):
+                created = workspace.create_agent(self._profile("Probe Agent"))
+            self.assertEqual(created["agent"]["name"], "Probe Agent")
+            self.assertTrue(workspace.storage_status()["fallback_active"])
+            self.assertEqual(workspace.list_agents()["count"], 1)
 
     def test_five_predefined_agents_install_idempotently(self):
         with tempfile.TemporaryDirectory() as temporary:
