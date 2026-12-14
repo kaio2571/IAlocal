@@ -3904,7 +3904,7 @@ function setupChat(){
     const tokenValue=document.createElement("strong");tokenValue.className="chat-generation-token-count";tokenValue.textContent="—";
     tokenMetric.append(tokenLabel,tokenValue);
     const rateMetric=document.createElement("div");rateMetric.className="chat-generation-metric";
-    const rateLabel=document.createElement("span");rateLabel.textContent="Velocidade";
+    const rateLabel=document.createElement("span");rateLabel.textContent="Velocidade média";
     const rateValue=document.createElement("strong");rateValue.className="chat-generation-token-rate";rateValue.textContent="Calculando…";
     rateMetric.append(rateLabel,rateValue);
     const metricsNote=document.createElement("small");metricsNote.className="chat-generation-metrics-note";
