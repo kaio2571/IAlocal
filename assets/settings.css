@@ -418,3 +418,81 @@ body[data-page="setup"] #avatarSettings .settings-footnote{
     transform:none;
   }
 }
+
+
+/* Native AMDGPU adaptive fan controller */
+body[data-page="setup"] #gpuFanPanel .gpu-fan-controls{
+  display:grid;
+  gap:11px;
+  margin:15px 0;
+}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-toggle{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:12px 13px;
+  border:1px solid #343434;
+  border-radius:9px;
+  background:rgba(255,255,255,.025);
+  cursor:pointer;
+}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-toggle input{
+  width:18px;
+  height:18px;
+  flex:0 0 18px;
+  accent-color:#d8d8d8;
+}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-toggle span{
+  display:grid;
+  gap:3px;
+}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-toggle strong{
+  color:#ededed;
+  font-size:.82rem;
+}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-toggle small{
+  color:#999;
+  font-size:.7rem;
+  line-height:1.5;
+}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-profile{
+  width:100%;
+  min-height:42px;
+  padding:9px 11px;
+  border:1px solid #373737;
+  border-radius:8px;
+  background:#151515;
+  color:#e5e5e5;
+  font:inherit;
+}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-telemetry{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:8px;
+  margin:14px 0;
+}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-telemetry>div{
+  display:grid;
+  gap:5px;
+  min-width:0;
+  padding:11px;
+  border:1px solid rgba(255,255,255,.07);
+  border-radius:9px;
+  background:rgba(255,255,255,.025);
+}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-telemetry span{
+  color:#929292;
+  font-size:.65rem;
+  line-height:1.35;
+}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-telemetry strong{
+  overflow-wrap:anywhere;
+  color:#f1f1f1;
+  font-size:1rem;
+  font-variant-numeric:tabular-nums;
+}
+@media(max-width:560px){
+  body[data-page="setup"] #gpuFanPanel .gpu-fan-telemetry{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+}
