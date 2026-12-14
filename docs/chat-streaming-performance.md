@@ -23,3 +23,11 @@ The local chat path previously emitted one NDJSON write and one socket flush for
 ## Validation
 
 The backend unit tests exercise lossless concatenation, ordering across Think/content channels, immediate first fragment, size/time thresholds and Unicode. The browser buffer tests use a deterministic animation-frame scheduler to verify one update per frame, synchronous final flush, cancellation and invalid input. Existing Python 3.10/3.12, JavaScript and Chromium workflows remain the integration gates.
+
+
+## Live generation counters
+
+- `agent/chat_streaming.py` emits a throttled intermediate `streaming` metrics event while text fragments arrive.
+- During generation, the Chat shows an explicitly approximate output-token count and average tokens/s estimate (roughly four Unicode characters per token). This is a UI aid, not a tokenizer result.
+- On completion, the estimate is replaced with the executor's authoritative `eval_count` and measured output rate from `eval_duration` (Ollama) or final `completion_tokens` usage (llama.cpp).
+- Structured file generation uses the same live metrics path, including model thinking fragments and streamed JSON content.
