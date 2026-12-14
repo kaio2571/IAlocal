@@ -188,6 +188,31 @@ def calculate_pwm(temperature_c: float, profile: str = "balanced") -> int:
     return max(1, min(255, round(255 * percent / 100.0)))
 
 
+def next_pwm(
+    current_pwm: int,
+    target_pwm: int,
+    temperature_c: float,
+    previous_temperature_c: float | None,
+) -> int:
+    """Apply asymmetric ramping and a small thermal deadband to avoid oscillation."""
+    if not 1 <= current_pwm <= 255 or not 1 <= target_pwm <= 255:
+        raise ValueError("invalid_gpu_fan_pwm")
+    if temperature_c >= 90.0:
+        return 255
+    if temperature_c >= 85.0:
+        target_pwm = max(target_pwm, 230)
+    if target_pwm >= current_pwm + 4:
+        step = 255 if temperature_c >= 85.0 else 32
+        return min(target_pwm, current_pwm + step)
+    if target_pwm <= current_pwm - 8:
+        cooling_or_stable = (
+            previous_temperature_c is None
+            or temperature_c <= previous_temperature_c + 0.5
+        )
+        if cooling_or_stable:
+            return max(target_pwm, current_pwm - 8)
+    return current_pwm
+
 def _ai_root() -> Path:
     return Path(
         os.environ.get(
@@ -358,18 +383,7 @@ def run_controller(
                 raise GPUFanError("gpu_fan_permission_lost")
 
             target_pwm = calculate_pwm(float(temperature), profile)
-            if temperature >= 90:
-                target_pwm = 255
-            elif temperature >= 85:
-                target_pwm = max(target_pwm, 230)
-
-            if target_pwm > current_pwm:
-                next_pwm = min(target_pwm, current_pwm + (32 if temperature < 85 else 255))
-            elif target_pwm < current_pwm:
-                cooled = previous_temperature is None or temperature <= previous_temperature - 1.5
-                next_pwm = max(target_pwm, current_pwm - 8) if cooled else current_pwm
-            else:
-                next_pwm = current_pwm
+            next_pwm = next_pwm = next_pwm(current_pwm, target_pwm, float(temperature), previous_temperature)
 
             if abs(next_pwm - current_pwm) >= 2:
                 candidate["pwm"].write_text(str(next_pwm), encoding="ascii")
