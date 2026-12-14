@@ -1313,17 +1313,30 @@
   function syncHistoryLayout() {
     const compact = window.matchMedia("(max-width: 1100px)").matches;
     const view = $("agentTeamHistoryView");
+    const container = view?.parentElement;
     document.body.classList.toggle("agents-history-full-width", compact);
-    if (!view) return;
+    if (!view || !container) return;
 
-    // The history view is a flex child of the Agents content column. Apply the
-    // responsive width to the actual item as well as the body state so its
-    // used width cannot remain at the 50% desktop value after a viewport change.
-    view.style.width = compact ? "100%" : "50%";
-    view.style.maxWidth = compact ? "820px" : "1100px";
+    // Resolve the target from the actual container content box. Pixel sizing
+    // avoids percentage resolution against a nested flex/grid track, which
+    // previously left the tablet panel at exactly half the available width.
+    const containerStyle = window.getComputedStyle(container);
+    const containerRect = container.getBoundingClientRect();
+    const horizontalPadding =
+      (Number.parseFloat(containerStyle.paddingLeft) || 0)
+      + (Number.parseFloat(containerStyle.paddingRight) || 0);
+    const availableWidth = Math.max(0, containerRect.width - horizontalPadding);
+    const targetWidth = compact
+      ? Math.min(availableWidth, 820)
+      : Math.min(availableWidth * 0.5, 1100);
+
+    view.style.setProperty("width", targetWidth.toFixed(2) + "px", "important");
+    view.style.setProperty("max-width", "none", "important");
+    view.style.flex = "0 0 auto";
     view.style.minWidth = "0";
     view.style.alignSelf = "center";
     view.style.boxSizing = "border-box";
+    view.style.marginInline = "auto";
   }
 
   function setHistoryView(open) {
