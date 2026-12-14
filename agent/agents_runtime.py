@@ -2250,7 +2250,7 @@ class AgentWorkspace:
                     include_memory_context=False,
                     system_context=(
                         "O IAlocal já executou o plano desta sessão e reuniu os relatórios abaixo. "
-                        "Sua função nesta chamada é exclusivamente entregar uma resposta final curta ao usuário, "
+                        "Sua função nesta chamada é exclusivamente consolidar o material fornecido em uma resposta final curta ao usuário, "
                         "não narrar o processo interno. Limite a resposta a 120 palavras e 1 a 3 parágrafos. "
                         "Diga o que foi concluído e qual resultado concreto foi entregue. Quando houver arquivo, "
                         "mencione apenas seu nome; o arquivo será anexado à mensagem. Se faltar contexto essencial, "
@@ -2273,7 +2273,7 @@ class AgentWorkspace:
                             coordinator["id"], final_input,
                             available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                             context_tokens_override=8192,
-                            output_tokens_override=1024,
+                            output_tokens_override=512,
                             include_memory_context=False,
                             system_context=(
                                 "REPETIÇÃO DE CONTINGÊNCIA: entregue somente a resposta final ao usuário em até 120 palavras. "
