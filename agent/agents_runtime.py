@@ -1964,46 +1964,82 @@ class AgentWorkspace:
             raise AgentWorkspaceError("agent_team_session_not_found", 404) from None
         if session.get("schema_version") != SCHEMA_VERSION or session.get("id") != session_id:
             raise AgentWorkspaceError("agent_team_session_corrupt", 500)
-        if str(session.get("status") or "") in {"planning", "executing", "reviewing", "synthesizing"}:
-            with _TEAM_CANCEL_EVENTS_GUARD:
-                execution_is_live = session_id in _TEAM_CANCEL_EVENTS
-            if not execution_is_live:
-                # A persisted active state without an in-process execution is an
-                # orphan left by an Agent restart/crash. Do not keep the UI locked
-                # forever; preserve the session and mark it recoverably interrupted.
-                session["status"] = "failed"
-                session["finished_at"] = _now()
-                session["recovered_after_restart"] = True
-                session["final_output"] = (
-                    "Esta execução foi interrompida porque o IAlocal Agent foi reiniciado. "
-                    "Os resultados parciais registrados continuam disponíveis em Detalhes da geração."
-                )
-                session.setdefault("errors", []).append({
-                    "error": "agent_team_execution_orphaned_after_restart",
-                })
-                session.setdefault("messages", []).append({
-                    "stage": "interrupted",
-                    "from_agent": "IAlocal",
-                    "to_agent_ids": [],
-                    "content": "A execução não estava mais ativa no runtime. O estado foi recuperado e os dados parciais foram preservados.",
-                    "created_at": session["finished_at"],
-                })
-                self._write_team_session(session)
-                conversation_id = session.get("conversation_id")
-                if isinstance(conversation_id, str) and AGENT_ID_RE.fullmatch(conversation_id):
-                    try:
-                        conversation = self.get_team_conversation(conversation_id)["conversation"]
-                        if not any(
-                            item.get("role") == "assistant" and item.get("execution_id") == session_id
-                            for item in conversation.get("messages", []) if isinstance(item, dict)
-                        ):
-                            self._append_team_conversation_message(
-                                conversation, role="assistant",
-                                content=session["final_output"], execution_id=session_id,
-                            )
-                    except (AgentWorkspaceError, OSError, RuntimeError, ValueError):
-                        pass
-        return {"session": session}
+        if str(session.get("status") or "") not in {"planning", "executing", "reviewing", "synthesizing"}:
+            return {"session": session}
+
+        conversation_id = session.get("conversation_id")
+        conversation_lock = (
+            _team_conversation_lock(conversation_id)
+            if isinstance(conversation_id, str) and AGENT_ID_RE.fullmatch(conversation_id)
+            else None
+        )
+        # Recovery writes both the session and its conversation transcript. Share
+        # the same per-conversation lock as run_team/delete_team_conversation so a
+        # concurrent deletion cannot be undone by an orphan-recovery write.
+        if conversation_lock is not None and not conversation_lock.acquire(blocking=False):
+            try:
+                latest = self._read_json(path, MAX_TEAM_SESSION_BYTES)
+            except FileNotFoundError:
+                raise AgentWorkspaceError("agent_team_session_not_found", 404) from None
+            return {"session": latest}
+        try:
+            # Re-read under the lock; the status may have changed between the first
+            # read and lock acquisition.
+            try:
+                session = self._read_json(path, MAX_TEAM_SESSION_BYTES)
+            except FileNotFoundError:
+                raise AgentWorkspaceError("agent_team_session_not_found", 404) from None
+            if session.get("schema_version") != SCHEMA_VERSION or session.get("id") != session_id:
+                raise AgentWorkspaceError("agent_team_session_corrupt", 500)
+            if str(session.get("status") or "") in {"planning", "executing", "reviewing", "synthesizing"}:
+                with _TEAM_CANCEL_EVENTS_GUARD:
+                    execution_is_live = session_id in _TEAM_CANCEL_EVENTS
+                if not execution_is_live:
+                    # A persisted active state without an in-process execution is an
+                    # orphan left by an Agent restart/crash. Do not keep the UI locked
+                    # forever; preserve the session and mark it recoverably interrupted.
+                    session["status"] = "failed"
+                    session["finished_at"] = _now()
+                    session["recovered_after_restart"] = True
+                    session["final_output"] = (
+                        "Esta execução foi interrompida porque o IAlocal Agent foi reiniciado. "
+                        "Os resultados parciais registrados continuam disponíveis em Detalhes da geração."
+                    )
+                    errors = session.get("errors")
+                    if not isinstance(errors, list):
+                        errors = []
+                        session["errors"] = errors
+                    errors.append({"error": "agent_team_execution_orphaned_after_restart"})
+                    messages = session.get("messages")
+                    if not isinstance(messages, list):
+                        messages = []
+                        session["messages"] = messages
+                    messages.append({
+                        "stage": "interrupted",
+                        "from_agent": "IAlocal",
+                        "to_agent_ids": [],
+                        "content": "A execução não estava mais ativa no runtime. O estado foi recuperado e os dados parciais foram preservados.",
+                        "created_at": session["finished_at"],
+                    })
+                    self._write_team_session(session)
+                    conversation_id = session.get("conversation_id")
+                    if isinstance(conversation_id, str) and AGENT_ID_RE.fullmatch(conversation_id):
+                        try:
+                            conversation = self.get_team_conversation(conversation_id)["conversation"]
+                            if not any(
+                                item.get("role") == "assistant" and item.get("execution_id") == session_id
+                                for item in conversation.get("messages", []) if isinstance(item, dict)
+                            ):
+                                self._append_team_conversation_message(
+                                    conversation, role="assistant",
+                                    content=session["final_output"], execution_id=session_id,
+                                )
+                        except (AgentWorkspaceError, OSError, RuntimeError, ValueError):
+                            pass
+            return {"session": session}
+        finally:
+            if conversation_lock is not None:
+                conversation_lock.release()
 
     def cancel_team_session(self, session_id: str) -> dict[str, Any]:
         """Request cooperative cancellation of the active team session.
