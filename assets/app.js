@@ -6509,7 +6509,7 @@ function setupSetupPage(){
       if(!response.ok){
         const messages={
           gpu_fan_permission_denied:"Permissão PWM ausente. Execute o helper de permissões e entre novamente na sessão.",
-          gpu_fan_service_not_installed:"A unidade do controlador não está instalada. Atualize o Agent para 0.31.46.",
+          gpu_fan_service_not_installed:"A unidade do controlador não está instalada. Atualize o Agent para 0.31.47.",
           gpu_fan_manual_control_conflict:"Outro controlador já está no modo manual. Restaure o automático antes de assumir o controle.",
           gpu_fan_driver_control_disabled:"O driver informa pwm1_enable=0. Restaure o controle automático do driver antes de ativar o gerenciador.",
           amd_gpu_fan_unavailable:"O driver AMDGPU não disponibiliza controle de ventoinha compatível.",
