@@ -182,7 +182,7 @@ def run_benchmark(repeats: int = 30) -> dict[str, Any]:
                         ],
                         anchor_message=candidate_packet,
                         maximum_context_tokens=window,
-                        output_tokens=min(1024, max(512, window // 8)),
+                        output_tokens=min(1024, max(512, window // 2)),
                     )
                     if messages[-1]["content"] != candidate_packet:
                         raise AssertionError("corrected_context_lost_mandatory_audit_packet")

@@ -1610,7 +1610,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             ],
             anchor_message=packet,
             maximum_context_tokens=4096,
-            output_tokens=512,
+            output_tokens=1024,
         )
         self.assertLessEqual(len(packet), 2500)
         self.assertEqual(admitted[-1]["content"], packet)
