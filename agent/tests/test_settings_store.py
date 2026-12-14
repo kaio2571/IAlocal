@@ -3,6 +3,7 @@ import os
 import stat
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import sys
@@ -220,6 +221,27 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             file_mode = stat.S_IMODE(Path(result["settings_file"]).stat().st_mode)
             self.assertEqual(directory_mode, 0o700)
             self.assertEqual(file_mode, 0o600)
+
+    def test_read_does_not_change_config_permissions_in_read_only_context(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            store = settings_store.IAlocalSettingsStore(temporary)
+            store.config_dir.mkdir(parents=True)
+            os.chmod(store.config_dir, 0o755)
+
+            # A read-only systemd service must be able to load preferences without
+            # attempting chmod on the config directory (which would fail with EROFS).
+            with mock.patch.object(
+                settings_store.os, "chmod", side_effect=OSError(30, "Read-only file system")
+            ) as chmod:
+                result = store.read()
+
+            chmod.assert_not_called()
+            self.assertFalse(result["exists"])
+            self.assertEqual(stat.S_IMODE(store.config_dir.stat().st_mode), 0o755)
+
+            # The writer still applies the private directory mode before mutation.
+            store.update({"chat_auto_speak": True})
+            self.assertEqual(stat.S_IMODE(store.config_dir.stat().st_mode), 0o700)
 
     def test_corrupt_file_is_backed_up_before_replacement(self):
         with tempfile.TemporaryDirectory() as temporary:
