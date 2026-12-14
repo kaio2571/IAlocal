@@ -572,14 +572,24 @@ def main() -> int:
             page.wait_for_function(
                 """() => {
                   const node = document.querySelector("#agentTeamHistoryView");
-                  return window.innerWidth > 1100 || (
-                    node
-                    && document.body.classList.contains("agents-history-full-width")
-                    && node.style.width.endsWith("px")
-                    && Number.parseFloat(node.style.width) > 0
-                  );
+                  if (window.innerWidth > 1100) return true;
+                  if (!node || !document.body.classList.contains("agents-history-full-width")) return false;
+                  const parent = node.parentElement;
+                  const style = getComputedStyle(parent);
+                  const rect = parent.getBoundingClientRect();
+                  const available = rect.width
+                    - parseFloat(style.paddingLeft || "0")
+                    - parseFloat(style.paddingRight || "0");
+                  const expected = Math.min(available, 820);
+                  const runningLayoutTransitions = document.querySelector(".app-shell")
+                    ?.getAnimations({subtree: true})
+                    .some(animation => animation.playState === "running") || false;
+                  return node.style.width.endsWith("px")
+                    && Math.abs(node.getBoundingClientRect().width - expected) < 1
+                    && !node.getAnimations().some(animation => animation.playState === "running")
+                    && !runningLayoutTransitions;
                 }""",
-                timeout=3000,
+                timeout=5000,
             )
             tablet_history_layout = page.locator("#agentTeamHistoryView").evaluate(
                 """node => {
@@ -595,7 +605,9 @@ def main() -> int:
                     inlineWidthPx: Number.parseFloat(node.style.width),
                     computedWidth: getComputedStyle(node).width,
                     computedFlex: getComputedStyle(node).flex,
-                    flexBasis: getComputedStyle(node).flexBasis
+                    flexBasis: getComputedStyle(node).flexBasis,
+                    transitionProperty: getComputedStyle(node).transitionProperty,
+                    boxSizing: getComputedStyle(node).boxSizing
                   };
                 }"""
             )
