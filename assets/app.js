@@ -8925,6 +8925,7 @@ function setupFloatingResourceMonitor(){
       <footer class="resource-monitor-footer"><span data-resource-status role="status">Conectando ao IAlocal Agent…</span><span>Coleta local · somente leitura</span></footer>
     </div>`;
   document.body.appendChild(root);
+  window.requestAnimationFrame(()=>root.classList.add("is-visible"));
 
   const toggle=root.querySelector("#resourceMonitorToggle");
   const content=root.querySelector("#resourceMonitorContent");
