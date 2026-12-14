@@ -1967,9 +1967,14 @@ class AgentWorkspace:
         if not isinstance(metadata, dict) or not isinstance(session_id, str) or not AGENT_ID_RE.fullmatch(session_id):
             return session
         try:
-            store = artifact_workspace.ArtifactWorkspace(
-                self._team_artifact_workspace_path(session_id), session_id,
-            )
+            workspace_root = self._team_artifact_workspace_path(session_id)
+            if (
+                workspace_root.is_symlink()
+                or not workspace_root.is_dir()
+                or not (workspace_root / "manifest.json").is_file()
+            ):
+                raise artifact_workspace.ArtifactWorkspaceError("artifact_workspace_unavailable", 404)
+            store = artifact_workspace.ArtifactWorkspace(workspace_root, session_id)
             snapshot = store.read_snapshot("main")
             content_bytes = snapshot["files"].get("index.html")
             if content_bytes is None:
