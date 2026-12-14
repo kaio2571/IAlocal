@@ -571,6 +571,9 @@
     const content = $("agentTeamDetailsContent");
     const subtitle = $("agentTeamDetailsSubtitle");
     if (!button || !content) return;
+    const previouslyOpen = new Set(
+      [...content.querySelectorAll("details[open][data-detail-key]")].map(item => item.dataset.detailKey)
+    );
 
     const participants = Array.isArray(session.participants) ? session.participants : [];
     const reviews = Array.isArray(session.reviews) ? session.reviews : [];
@@ -608,7 +611,10 @@
     const makeSection = (title, description = "", options = {}) => {
       const section = document.createElement(options.collapsible ? "details" : "section");
       section.className = "agents-team-details-section" + (options.className ? " " + options.className : "");
-      if (options.open) section.open = true;
+      if (options.collapsible) {
+        section.dataset.detailKey = "section:" + title;
+        section.open = Boolean(options.open || previouslyOpen.has(section.dataset.detailKey));
+      }
       const heading = options.collapsible ? document.createElement("summary") : document.createElement("h3");
       heading.textContent = title;
       section.append(heading);
@@ -730,6 +736,8 @@
     for (const participant of participants) {
       const agent = document.createElement("details");
       agent.className = "agents-team-details-agent";
+      agent.dataset.detailKey = "agent:" + String(participant.agent_id || participant.name || "specialist");
+      agent.open = previouslyOpen.has(agent.dataset.detailKey);
       const summary = document.createElement("summary");
       const head = document.createElement("span");
       head.className = "agents-team-details-agent-head";
@@ -916,9 +924,6 @@
           : (session.status === "partial" ? "Resultado parcial da equipe" : "Resultado da equipe"));
     }
 
-    const participants = Array.isArray(session.participants) ? session.participants : [];
-    const completed = participants.filter(item => item.status === "completed").length;
-    const parallel = session.parallelism || {};
     meta.textContent = "";
 
     timeline.replaceChildren();
