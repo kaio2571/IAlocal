@@ -189,4 +189,44 @@ assert.match(css, /\.chat-generation-metrics/,
 assert.ok(html.includes("liveTokenTelemetry=0.1.0"),
   "Chat must refresh cached assets for live telemetry");
 
+
+const telemetryStart = app.indexOf("function updateCognitiveMetrics(event){");
+const telemetryEnd = app.indexOf("\\n  function updateCognitiveProgress", telemetryStart);
+assert.ok(telemetryStart >= 0 && telemetryEnd > telemetryStart, "live telemetry updater must exist");
+const telemetryNodes = new Map([
+  [".chat-generation-token-count", {textContent:"—"}],
+  [".chat-generation-token-rate", {textContent:"Calculando…"}],
+  [".chat-generation-metrics-note", {textContent:""}]
+]);
+const telemetryPanel = {
+  hidden:true,
+  dataset:{},
+  querySelector(selector){return telemetryNodes.get(selector)||null;}
+};
+const cognitivePanelFixture = {
+  querySelector(selector){return selector===".chat-generation-metrics"?telemetryPanel:null;}
+};
+const updateTelemetry = new Function("cognitivePanel",
+  app.slice(telemetryStart,telemetryEnd)+"; return updateCognitiveMetrics;"
+)(cognitivePanelFixture);
+updateTelemetry({
+  phase:"streaming",
+  estimated_eval_count:40,
+  estimated_output_tokens_per_second:10.5,
+  metrics_estimated:true
+});
+assert.equal(telemetryNodes.get(".chat-generation-token-count").textContent,"~40");
+assert.match(telemetryNodes.get(".chat-generation-token-rate").textContent,/^~10,5 tokens\\/s$/);
+assert.equal(telemetryPanel.dataset.state,"estimated");
+assert.equal(telemetryPanel.hidden,false);
+updateTelemetry({
+  phase:"complete",
+  eval_count:42,
+  observed_output_tokens_per_second:12.75
+});
+assert.equal(telemetryNodes.get(".chat-generation-token-count").textContent,"42");
+assert.match(telemetryNodes.get(".chat-generation-token-rate").textContent,/^12,8 tokens\\/s$/);
+assert.equal(telemetryPanel.dataset.state,"confirmed");
+assert.match(telemetryNodes.get(".chat-generation-metrics-note").textContent,/medidas pelo executor local/);
+
 console.log("Chat UI regression checks passed.");
