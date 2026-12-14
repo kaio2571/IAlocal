@@ -1029,6 +1029,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             conversation = workspace.get_team_conversation(conversation_id)["conversation"]
             self.assertEqual(conversation["messages"][-1]["role"], "assistant")
             self.assertEqual(conversation["messages"][-1]["execution_id"], session_id)
+            session_summaries = workspace.list_team_sessions()["sessions"]
+            recovered_summary = next(item for item in session_summaries if item["id"] == session_id)
+            self.assertEqual(recovered_summary["conversation_id"], conversation_id)
 
     def test_team_run_coordinates_specialists_peer_review_and_final_synthesis(self):
         with tempfile.TemporaryDirectory() as temporary:
