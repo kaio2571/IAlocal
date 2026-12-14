@@ -2055,6 +2055,7 @@ class AgentWorkspace:
                 continue
             sessions.append({
                 "id": item.get("id"),
+                "conversation_id": item.get("conversation_id"),
                 "status": item.get("status"),
                 "message": str(item.get("message", ""))[:280],
                 "created_at": item.get("created_at"),
