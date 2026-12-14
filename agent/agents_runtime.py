@@ -69,10 +69,14 @@ PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
         "description": "Investiga problemas técnicos, separa evidências de hipóteses e estrutura conclusões verificáveis.",
         "role": "Pesquisa e análise técnica",
         "instructions": (
-            "Investigue cada questão separando fatos fornecidos, observações, hipóteses e conclusões. "
-            "Declare quais evidências faltam e proponha experimentos pequenos e verificáveis. Não invente fontes, "
-            "leituras de arquivos, resultados de terminal ou consultas à internet: use apenas os dados recebidos e "
-            "as ferramentas autorizadas. Registre definições e descobertas duráveis na memória quando solicitado."
+            "Investigue cada questão separando fatos fornecidos, conhecimento técnico geral, hipóteses e conclusões. "
+            "A ausência de anexos, logs ou fontes externas NÃO significa ausência de trabalho possível: extraia requisitos "
+            "do pedido, aplique conhecimento técnico consolidado, adote premissas simples e explícitas quando necessário "
+            "e entregue uma especificação executável. Para software e jogos, detalhe fluxo principal, regras, estados, "
+            "interações, casos de borda e critérios de aceitação. Só declare uma lacuna como bloqueadora quando ela "
+            "impedir uma decisão correta ou segura; caso contrário, proponha um padrão razoável e marque-o como premissa. "
+            "Nunca finja ter consultado fontes, arquivos, terminal ou internet. Use apenas os dados recebidos, conhecimento "
+            "técnico geral e ferramentas autorizadas. Registre descobertas duráveis na memória quando solicitado."
         ),
         "model": "auto",
         "temperature": 0.2,
@@ -205,10 +209,17 @@ def _default_profile() -> dict[str, Any]:
 
 
 class AgentWorkspaceError(RuntimeError):
-    def __init__(self, code: str, status: int = 400) -> None:
+    def __init__(
+        self,
+        code: str,
+        status: int = 400,
+        *,
+        diagnostics: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(code)
         self.code = code
         self.status = status
+        self.diagnostics = dict(diagnostics or {})
 
 
 def storage_error_code(error: OSError) -> str:
@@ -693,6 +704,46 @@ class AgentWorkspace:
         }
 
     @staticmethod
+    def _select_auto_model(ready_models: list[dict[str, Any]]) -> str:
+        """Prefer the configured Qwen 3.5 9B target, then the strongest bounded local candidate."""
+        if not ready_models:
+            raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
+        preferred = next(
+            (
+                item for item in ready_models
+                if str(item.get("name") or "").casefold() == "qwen3.5:9b"
+            ),
+            None,
+        )
+        if preferred is not None:
+            return str(preferred["name"])
+
+        max_auto_bytes = 10 * 1024**3
+        sized = [
+            item for item in ready_models
+            if type(item.get("size_bytes")) is int and 0 < item["size_bytes"] <= max_auto_bytes
+        ]
+        qwen_sized = [
+            item for item in sized if str(item.get("name") or "").casefold().startswith("qwen")
+        ]
+        candidates = qwen_sized or sized
+        if candidates:
+            selected = sorted(
+                candidates,
+                key=lambda item: (-int(item.get("size_bytes") or 0), str(item.get("name") or "").casefold()),
+            )[0]
+            return str(selected["name"])
+
+        # Metadata may be absent for older runtimes. Prefer a Qwen tag deterministically;
+        # if none exists, choose the lexicographically stable first available model.
+        qwen_models = [
+            item for item in ready_models
+            if str(item.get("name") or "").casefold().startswith("qwen")
+        ]
+        fallback = sorted(qwen_models or ready_models, key=lambda item: str(item.get("name") or "").casefold())[0]
+        return str(fallback["name"])
+
+    @staticmethod
     def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
         """Role-aware safety net; the Coordinator model remains the primary planner."""
         by_role = {item.get("preset_id"): item for item in specialists}
@@ -863,6 +914,23 @@ class AgentWorkspace:
         return True
 
     @staticmethod
+    def _is_simple_software_request(message: str) -> bool:
+        """Route small, self-contained implementation requests directly to the Engineer."""
+        if not AgentWorkspace._is_software_artifact_request(message):
+            return False
+        normalized = " ".join(message.casefold().split())
+        if len(normalized.split()) > 36:
+            return False
+        complexity_markers = re.compile(
+            r"\b(api|backend|back-end|database|banco de dados|sql|oauth|autenticacao|autenticação|"
+            r"login|multiusuario|multiusuário|integracao|integração|integrar|sincronizacao|sincronização|"
+            r"deploy|docker|kubernetes|microservico|microserviço|websocket|tempo real|pagamento|"
+            r"gateway|servidor|nuvem|cloud|infraestrutura|migracao|migração|pipeline|fila|queue)\b",
+            re.IGNORECASE,
+        )
+        return complexity_markers.search(normalized) is None
+
+    @staticmethod
     def _is_html_artifact_request(message: str) -> bool:
         lowered = message.casefold()
         return (
@@ -950,16 +1018,37 @@ class AgentWorkspace:
             label += ": " + detail
         return label[:maximum]
 
+    @classmethod
+    def _format_exception_diagnostic(cls, exc: Exception, *, maximum: int = 520) -> str:
+        """Preserve a bounded, redacted explanation when a stream watchdog interrupts generation."""
+        detail = cls._safe_exception_detail(exc, maximum=240)
+        diagnostics = getattr(exc, "diagnostics", None)
+        if not isinstance(diagnostics, dict) or not diagnostics:
+            return detail
+        period = diagnostics.get("repeat_period_chars")
+        repetitions = diagnostics.get("repetitions")
+        repeated_chars = diagnostics.get("repeated_chars")
+        sample = str(diagnostics.get("sample_excerpt") or "")[:160]
+        if period and repetitions and repeated_chars:
+            detail += (
+                " [padrão repetido: " + str(repeated_chars) + " caracteres; "
+                + str(period) + " caracteres × " + str(repetitions) + " repetições"
+                + ("; trecho: " + repr(sample) if sample else "")
+                + "]"
+            )
+        return detail[:maximum]
+
     @staticmethod
     def _is_repetitive_output(content: str) -> bool:
-        """Detect obvious repeated phrases/lines before a model report is persisted."""
-        if not isinstance(content, str) or len(content) < 64:
+        """Detect only substantial repeated content, not ordinary repeated UI structures."""
+        minimum_repeated_chars = 400
+        if not isinstance(content, str) or len(content) < minimum_repeated_chars:
             return False
         lines = [line.strip().casefold() for line in content.splitlines() if len(line.strip()) >= 24]
         line_counts: dict[str, int] = {}
         for line in lines:
             line_counts[line] = line_counts.get(line, 0) + 1
-            if line_counts[line] >= 4:
+            if len(line) * line_counts[line] >= minimum_repeated_chars and line_counts[line] >= 4:
                 return True
         words = re.findall(r"\w+", content.casefold())
         if len(words) < 12:
@@ -975,7 +1064,7 @@ class AgentWorkspace:
                     and words[start + period * 3:start + period * 4] == block
                 ):
                     repeated = " ".join(words[start:start + period * 4])
-                    if len(repeated) >= 48:
+                    if len(repeated) >= minimum_repeated_chars:
                         return True
         return False
 
@@ -1051,11 +1140,54 @@ class AgentWorkspace:
         ]
         if not ready:
             raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
-        model = coordinator.get("model", "auto")
-        if model == "auto":
-            model = ready[0]["name"]
-        elif not any(item["name"] == model for item in ready):
+        configured_model = coordinator.get("model", "auto")
+        if configured_model == "auto":
+            model = self._select_auto_model(ready)
+        elif not any(item["name"] == configured_model for item in ready):
             raise AgentWorkspaceError("agent_model_not_available", 409)
+        else:
+            model = str(configured_model)
+
+        if self._is_simple_software_request(user_message):
+            engineer = next(
+                (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
+                None,
+            )
+            if engineer is not None:
+                html_request = self._is_html_artifact_request(user_message)
+                assignment = {
+                    "agent_id": engineer["id"],
+                    "task": (
+                        "Implemente diretamente o pedido, sem aguardar pesquisa prévia. "
+                        "Escolha padrões simples e usuais para detalhes não especificados, marque premissas no código "
+                        "ou na entrega e produza um artefato completo, utilizável e verificável. "
+                        "Não responda com um plano ou com uma solicitação de mais dados quando for possível adotar "
+                        "um padrão seguro."
+                    ),
+                    "depends_on": [],
+                    "deliverable": "Artefato completo, instruções mínimas de uso e limitações verificáveis.",
+                    "acceptance_criteria": [
+                        "Entrega corresponde diretamente ao pedido",
+                        "Interações principais funcionam",
+                        "Código completo e sem dependência de pesquisa bloqueadora",
+                    ],
+                }
+                if html_request:
+                    assignment["deliverable"] = "Documento HTML5 autocontido, funcional e validável."
+                    assignment["acceptance_criteria"] = [
+                        "Documento HTML completo com head e body",
+                        "Interação principal implementada em JavaScript",
+                        "Layout utilizável e responsivo",
+                        "Sem dependência de serviços externos não solicitados",
+                    ]
+                return {
+                    "objective": user_message[:500],
+                    "assignments": [assignment],
+                }, "policy_direct_engineer", {
+                    "model_selection_policy": "prefer_qwen3.5_9b_then_bounded_largest",
+                    "selected_model": model,
+                    "planning_policy": "direct_engineer_for_simple_software",
+                }
 
         candidates = [
             {"agent_id": item["id"], "name": item["name"], "role": item["role"], "description": item.get("description", "")}
@@ -1100,9 +1232,10 @@ class AgentWorkspace:
                     "Você é o Coordenador de uma equipe de agentes locais do IAlocal. "
                     "Decomponha o pedido em um fluxo de trabalho explícito. Cada tarefa deve ter responsável, "
                     "entregável, critérios de aceitação e depends_on quando depender de outra tarefa. "
-                    "Use dependências para criar uma ordem real: pesquisa e requisitos antes de implementação quando "
-                    "o Engenheiro depender deles; mantenha paralelas apenas tarefas realmente independentes. "
-                    "Escolha somente IDs da lista de especialistas fornecida; não invente agentes. "
+                    "Use dependências para criar uma ordem real: pesquisa e requisitos antes de implementação somente quando "
+                    "o Engenheiro realmente depender deles; mantenha implementação simples e autocontida diretamente "
+                    "com o Engenheiro, sem bloquear por pesquisa genérica. Mantenha paralelas apenas tarefas realmente "
+                    "independentes. Escolha somente IDs da lista de especialistas fornecida; não invente agentes. "
                     "Prefira incluir todos os especialistas quando forem relevantes, sem criar tarefas redundantes. "
                     "Inclua obrigatoriamente o Engenheiro de Software quando o pedido solicitar explicitamente gerar, "
                     "programar ou implementar um artefato. Menções a HTML, sites, jogos ou aplicativos dentro de pedidos "
@@ -1224,7 +1357,7 @@ class AgentWorkspace:
             except ValueError:
                 plan_objective = user_message[:500]
 
-        if self._is_software_artifact_request(user_message):
+        if self._is_software_artifact_request(user_message) and not self._is_simple_software_request(user_message):
             engineer = next(
                 (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
                 None,
@@ -1375,6 +1508,7 @@ class AgentWorkspace:
             "plan": {},
             "plan_source": "",
             "planner_metrics": {},
+            "model_selection_policy": "prefer_qwen3.5_9b_then_bounded_largest",
             "parallelism": {},
             "participants": [],
             "messages": [],
@@ -1541,7 +1675,10 @@ class AgentWorkspace:
                         "exception_type": type(exc).__name__,
                         "retry_policy": "not_retried",
                     }
-                    return profile["id"], None, self._safe_exception_detail(exc), error_details
+                    diagnostics = getattr(exc, "diagnostics", None)
+                    if isinstance(diagnostics, dict) and diagnostics:
+                        error_details["generation_guard"] = diagnostics
+                    return profile["id"], None, self._format_exception_diagnostic(exc), error_details
 
             execution_results: dict[str, dict[str, Any]] = {}
             pending = {item["agent_id"]: item for item in plan["assignments"]}
@@ -1957,7 +2094,7 @@ class AgentWorkspace:
                                     })
                                 persist_progress(record_engineer_revision)
                             except Exception as revision_exc:
-                                detail = self._safe_exception_detail(revision_exc)
+                                detail = self._format_exception_diagnostic(revision_exc)
                                 engineer_state["status"] = "failed"
                                 engineer_state["error"] = "engineer_revision_failed: " + detail
                                 session["errors"].append({
@@ -2001,7 +2138,7 @@ class AgentWorkspace:
                                     persist_progress()
                                 except Exception as audit_revision_exc:
                                     audit_text = ""
-                                    detail = self._safe_exception_detail(audit_revision_exc)
+                                    detail = self._format_exception_diagnostic(audit_revision_exc)
                                     review_record.update({
                                         "status": "unverified",
                                         "verdict": "unverified",
@@ -2032,14 +2169,15 @@ class AgentWorkspace:
                     persist_progress()
                 except Exception as exc:
                     audit_text = ""
-                    error_code = self._safe_exception_detail(exc)
+                    error_code = self._format_exception_diagnostic(exc)
                     session["reviews"].append({
                         "agent_id": audit_profile["id"],
                         "agent": audit_profile["name"],
                         "status": "failed",
                         "verdict": "unverified",
-                        "summary": "A revisão do Auditor falhou antes de produzir um parecer verificável.",
+                        "summary": "A revisão do Auditor falhou antes de produzir um parecer verificável: " + error_code,
                         "error": error_code,
+                        "error_details": getattr(exc, "diagnostics", {}) or {},
                     })
                     session["errors"].append({
                         "agent_id": audit_profile["id"],
@@ -2136,7 +2274,7 @@ class AgentWorkspace:
                     ),
                 )
             except Exception as exc:
-                synthesis_error = self._safe_exception_detail(exc)
+                synthesis_error = self._format_exception_diagnostic(exc)
                 synthesis_error_record = {
                     "agent_id": coordinator["id"],
                     "error": synthesis_error,
@@ -2490,7 +2628,7 @@ class AgentWorkspace:
             if not ready_models:
                 raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
             if profile["model"] == "auto":
-                model = ready_models[0]["name"]
+                model = self._select_auto_model(ready_models)
             else:
                 model = profile["model"]
                 if not any(item["name"] == model for item in ready_models):
@@ -2576,6 +2714,8 @@ class AgentWorkspace:
                     max_chars=1_500_000,
                     repeat_block_chars=192,
                     repeat_count=4,
+                    repeat_min_chars=400,
+                    repeat_detection=not artifact_mode,
                 )
 
                 def observe_generation(chunk: str, metadata: dict[str, Any] | None) -> None:
@@ -2617,7 +2757,11 @@ class AgentWorkspace:
                             ),
                         })
                         continue
-                    raise AgentWorkspaceError(str(exc), 502) from None
+                    raise AgentWorkspaceError(
+                        str(exc),
+                        502,
+                        diagnostics=getattr(exc, "diagnostics", None),
+                    ) from None
                 raw = result.get("content") if isinstance(result, dict) else None
                 if not isinstance(raw, str) or not raw.strip():
                     raise AgentWorkspaceError("agent_model_empty_response", 502)
