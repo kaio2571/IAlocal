@@ -1311,8 +1311,19 @@
   }
 
   function syncHistoryLayout() {
-    const compact = window.innerWidth <= 1100;
+    const compact = window.matchMedia("(max-width: 1100px)").matches;
+    const view = $("agentTeamHistoryView");
     document.body.classList.toggle("agents-history-full-width", compact);
+    if (!view) return;
+
+    // The history view is a flex child of the Agents content column. Apply the
+    // responsive width to the actual item as well as the body state so its
+    // used width cannot remain at the 50% desktop value after a viewport change.
+    view.style.width = compact ? "100%" : "50%";
+    view.style.maxWidth = compact ? "820px" : "1100px";
+    view.style.minWidth = "0";
+    view.style.alignSelf = "center";
+    view.style.boxSizing = "border-box";
   }
 
   function setHistoryView(open) {
