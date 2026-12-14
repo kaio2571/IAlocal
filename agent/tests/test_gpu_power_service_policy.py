@@ -88,7 +88,7 @@ class GpuPowerSystemdPolicyTests(unittest.TestCase):
         self.assertIn("ProtectKernelTunables=no", service)
         self.assertNotRegex(service, r"(?m)^User=root$")
         rw_paths = next(line for line in service.splitlines() if line.startswith("ReadWritePaths="))
-        self.assertNotRegex(rw_paths, r"(?:^|\\s)-?/sys(?:/|\\s|$)")
+        self.assertNotRegex(rw_paths, r"(?:^|\s)-?/sys(?:/|\s|$)")
     def test_documentation_explains_the_systemd_and_dac_boundary(self):
         self.assertIn("ProtectKernelTunables=no", README)
         self.assertIn("NoNewPrivileges=yes", README)
