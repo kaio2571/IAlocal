@@ -2792,18 +2792,41 @@ class GenerationGuardTests(unittest.TestCase):
         ))
         guard.finish()
 
-    def test_stops_repeated_generation_blocks(self):
-        guard = agent.generation_guard.GenerationGuard(repeat_block_chars=32, repeat_count=4)
-        with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_loop_detected"):
-            guard.feed("X" * 128)
+    def test_allows_four_repeated_html_controls_and_empty_elements(self):
+        examples = [
+            '<button class="cell">Clique</button>' * 4,
+            "<div></div>" * 4,
+            "/* ====== */" * 4,
+        ]
+        for value in examples:
+            with self.subTest(value=value):
+                guard = agent.generation_guard.GenerationGuard()
+                guard.feed(value)
+                guard.finish()
 
-    def test_stops_short_repeated_auditor_phrase_without_waiting_for_large_block(self):
-        for index in range(100):
-            phrase = f"Revisão do Auditor {index}: "
-            guard = agent.generation_guard.GenerationGuard()
-            with self.subTest(index=index):
-                with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_loop_detected"):
-                    guard.feed(phrase * 8)
+    def test_stops_a_real_loop_only_after_at_least_400_repeated_characters(self):
+        phrase = "Revisão do Auditor: "
+        self.assertGreaterEqual(len(phrase * 21), 400)
+        guard = agent.generation_guard.GenerationGuard()
+        with self.assertRaisesRegex(agent.generation_guard.GenerationGuardError, "generation_loop_detected") as caught:
+            guard.feed(phrase * 21)
+        self.assertGreaterEqual(caught.exception.diagnostics["repeated_chars"], 400)
+        self.assertEqual(caught.exception.diagnostics["sample_excerpt"], phrase)
+
+    def test_detects_a_loop_across_arbitrary_stream_chunk_boundaries(self):
+        repeated = "LOOP-BLOCK-0123456789-"
+        guard = agent.generation_guard.GenerationGuard()
+        rendered = repeated * 22
+        detected = False
+        for offset in range(0, len(rendered), 17):
+            try:
+                guard.feed(rendered[offset:offset + 17])
+            except agent.generation_guard.GenerationGuardError as exc:
+                self.assertEqual(exc.code, "generation_loop_detected")
+                self.assertGreaterEqual(exc.diagnostics["repeated_chars"], 400)
+                detected = True
+                break
+        self.assertTrue(detected)
 
     def test_stops_generation_when_output_budget_is_exceeded(self):
         guard = agent.generation_guard.GenerationGuard(max_chars=10)
