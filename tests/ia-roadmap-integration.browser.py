@@ -42,6 +42,32 @@ def fulfill_external_assets(route: Any) -> None:
 
 def assert_no_horizontal_overflow(page: Any, width: int) -> dict[str, int]:
     page.set_viewport_size({"width": width, "height": 900})
+    # The Agents history panel is resized by ResizeObserver as its content
+    # container changes. Do not sample a stale width between viewport change
+    # and observer delivery; wait for the final rendered geometry first.
+    page.wait_for_function(
+        """() => {
+          const view = document.querySelector("#agentTeamHistoryView");
+          if (!view || view.hidden) return true;
+          const parent = view.parentElement;
+          const style = getComputedStyle(parent);
+          const rect = parent.getBoundingClientRect();
+          const available = rect.width
+            - parseFloat(style.paddingLeft || "0")
+            - parseFloat(style.paddingRight || "0");
+          const compact = matchMedia("(max-width: 1100px)").matches;
+          const expected = compact ? Math.min(available, 820) : Math.min(available * 0.5, 1100);
+          const activeTransitions = document.querySelector(".app-shell")
+            ?.getAnimations({subtree: true})
+            .some(animation => typeof animation.transitionProperty === "string"
+              && animation.playState === "running") || false;
+          return view.style.width.endsWith("px")
+            && Math.abs(Number.parseFloat(view.style.width) - expected) < 1
+            && Math.abs(view.getBoundingClientRect().width - expected) < 1
+            && !activeTransitions;
+        }""",
+        timeout=5000,
+    )
     metrics = page.evaluate(
         """() => {
           const offenders = [...document.querySelectorAll("html, body, body *")].map(node => {
