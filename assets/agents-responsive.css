@@ -755,7 +755,7 @@ body[data-page="agents"] #agentTeamHistoryView {
 body[data-page="agents"].agents-history-full-width #agentTeamHistoryView {
   flex: 0 0 auto;
   align-self: center;
-  width: 100%;
+  width: 100% !important;
   min-width: 0;
   max-width: 820px;
 }
@@ -791,7 +791,7 @@ body[data-page="agents"] #agentTeamHistory .chat-history-delete:disabled {
 
 @media (max-width: 1100px) {
   body[data-page="agents"] #agentTeamHistoryView {
-    width: 100%;
+    width: 100% !important;
     min-width: 0;
     max-width: 820px;
   }
