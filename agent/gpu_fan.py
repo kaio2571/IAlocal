@@ -188,7 +188,7 @@ def calculate_pwm(temperature_c: float, profile: str = "balanced") -> int:
     return max(1, min(255, round(255 * percent / 100.0)))
 
 
-def next_pwm(
+def calculate_next_pwm(
     current_pwm: int,
     target_pwm: int,
     temperature_c: float,
@@ -383,7 +383,7 @@ def run_controller(
                 raise GPUFanError("gpu_fan_permission_lost")
 
             target_pwm = calculate_pwm(float(temperature), profile)
-            next_pwm = next_pwm = next_pwm(current_pwm, target_pwm, float(temperature), previous_temperature)
+            next_pwm = calculate_next_pwm(current_pwm, target_pwm, float(temperature), previous_temperature)
 
             if abs(next_pwm - current_pwm) >= 2:
                 candidate["pwm"].write_text(str(next_pwm), encoding="ascii")
