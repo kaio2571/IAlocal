@@ -444,7 +444,7 @@ def main() -> int:
             assert page.locator("#pageHeading").count() == 0, "Agents mode should not render the redundant shared-conversation title"
             assert page.locator("#agentTeamMonitor").count() == 1, "Agents page should expose its dedicated results monitor"
             assert page.locator("#agentTeamRunForm.chat-composer").count() == 1, "Agents prompt should use the native chat composer"
-            assert page.locator("#agentTeamHistoryPanel").is_hidden(), "Team history should stay collapsed until requested"
+            assert page.locator("#agentTeamHistoryView").is_hidden(), "Team history should stay hidden until requested"
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
             for legacy_selector in (
