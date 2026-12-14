@@ -3863,6 +3863,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     resource_snapshot=hardware if isinstance(hardware, dict) else {},
                     max_parallel="auto",
                     conversation_id=conversation_id,
+                )
                 self._json(200, result)
             except agents_runtime.AgentWorkspaceError as exc:
                 self._json(exc.status, {"error": exc.code})
