@@ -571,7 +571,10 @@ def main() -> int:
             # listener necessarily runs; wait for the responsive state to settle.
             page.wait_for_function(
                 """() => window.innerWidth > 1100
-                    || document.body.classList.contains("agents-history-full-width")""",
+                    || (
+                      document.body.classList.contains("agents-history-full-width")
+                      && document.querySelector("#agentTeamHistoryView")?.style.width === "100%"
+                    )""",
                 timeout=3000,
             )
             tablet_history_layout = page.locator("#agentTeamHistoryView").evaluate(
@@ -584,11 +587,17 @@ def main() -> int:
                     contentWidth,
                     viewportWidth: window.innerWidth,
                     compactClass: document.body.classList.contains("agents-history-full-width"),
+                    inlineWidth: node.style.width,
+                    computedWidth: getComputedStyle(node).width,
                     flexBasis: getComputedStyle(node).flexBasis
                   };
                 }"""
             )
-            assert tablet_history_layout["viewportWidth"] <= 1100 and tablet_history_layout["compactClass"], (
+            assert (
+                tablet_history_layout["viewportWidth"] <= 1100
+                and tablet_history_layout["compactClass"]
+                and tablet_history_layout["inlineWidth"] == "100%"
+            ), (
                 f"Tablet viewport must activate the full-width history layout: {tablet_history_layout}"
             )
             assert abs(tablet_history_layout["width"] / tablet_history_layout["contentWidth"] - 1) < 0.02, (
