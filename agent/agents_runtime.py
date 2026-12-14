@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import adaptive_token_manager
 import artifact_validator
+import artifact_workspace
 import chat_context_budget
 import generation_guard
 
@@ -1955,6 +1956,82 @@ class AgentWorkspace:
         with _WRITE_LOCK:
             self._write_json(self._team_session_path(session_id), session, MAX_TEAM_SESSION_BYTES)
 
+    def _team_artifact_workspace_path(self, session_id: str) -> Path:
+        self._team_session_path(session_id)
+        return self.teams_dir / (session_id + ".artifacts")
+
+    def _hydrate_team_artifact_workspace(self, session: dict[str, Any]) -> dict[str, Any]:
+        """Rebuild the API projection from the durable workspace after a read/restart."""
+        metadata = session.get("artifact_workspace")
+        session_id = session.get("id")
+        if not isinstance(metadata, dict) or not isinstance(session_id, str) or not AGENT_ID_RE.fullmatch(session_id):
+            return session
+        try:
+            store = artifact_workspace.ArtifactWorkspace(
+                self._team_artifact_workspace_path(session_id), session_id,
+            )
+            snapshot = store.read_snapshot("main")
+            content_bytes = snapshot["files"].get("index.html")
+            if not isinstance(content_bytes, bytes):
+                raise artifact_workspace.ArtifactWorkspaceError("artifact_workspace_checkpoint_missing", 500)
+            content = content_bytes.decode("utf-8", errors="strict")
+            digest = hashlib.sha256(content_bytes).hexdigest()
+            preview = artifact_validator.inspect_html_preview(content)
+            hydrated = dict(metadata)
+            hydrated.update({
+                "workspace_id": session_id,
+                "branch": "main",
+                "head": snapshot["head"],
+                "revision": snapshot["revision"],
+                "sha256": digest,
+                "byte_length": len(content_bytes),
+                "preview_status": preview["status"],
+                "preview_reason": preview["reason"],
+                "preview": preview,
+                "recovery_status": "verified",
+                "recovered_at": _now(),
+            })
+            if preview["status"] == "renderable":
+                artifact_id = str(hydrated.get("artifact_id") or uuid.uuid4().hex)
+                source_agent_id = str(hydrated.get("source_agent_id") or "")
+                source_agent = str(hydrated.get("source_agent") or "Engenheiro de Software")
+                artifact_record = {
+                    "artifact_id": artifact_id,
+                    "filename": "index.html",
+                    "language": "html",
+                    "mime_type": "text/html",
+                    "content": content,
+                    "size_bytes": len(content_bytes),
+                    "sha256": digest,
+                    "validation": {
+                        "status": "renderable",
+                        "checks": {"structure": "passed", "execution": "disabled"},
+                        "preview": preview,
+                    },
+                    "source_agent_id": source_agent_id,
+                    "source_agent": source_agent,
+                    "revision": snapshot["revision"],
+                    "workspace_revision": snapshot["revision"],
+                    "workspace_commit_id": snapshot["head"],
+                    "preview_status": "renderable",
+                    "preview_mode": "isolated_static",
+                    "created_at": str(hydrated.get("updated_at") or _now()),
+                }
+                other_artifacts = [
+                    item for item in session.get("artifacts", [])
+                    if isinstance(item, dict) and item.get("filename") != "index.html"
+                ] if isinstance(session.get("artifacts"), list) else []
+                session["artifacts"] = other_artifacts + [artifact_record]
+                hydrated["last_renderable_revision"] = snapshot["revision"]
+                hydrated["artifact_id"] = artifact_id
+            session["artifact_workspace"] = hydrated
+        except Exception as exc:
+            hydrated = dict(metadata)
+            hydrated["recovery_status"] = "unavailable"
+            hydrated["recovery_error"] = str(getattr(exc, "code", "") or type(exc).__name__)[:120]
+            session["artifact_workspace"] = hydrated
+        return session
+
     def get_team_session(self, session_id: str) -> dict[str, Any]:
         self._prepare_storage()
         path = self._team_session_path(session_id)
@@ -1965,7 +2042,7 @@ class AgentWorkspace:
         if session.get("schema_version") != SCHEMA_VERSION or session.get("id") != session_id:
             raise AgentWorkspaceError("agent_team_session_corrupt", 500)
         if str(session.get("status") or "") not in {"planning", "executing", "reviewing", "synthesizing"}:
-            return {"session": session}
+            return {"session": self._hydrate_team_artifact_workspace(session)}
 
         conversation_id = session.get("conversation_id")
         conversation_lock = (
@@ -1981,7 +2058,7 @@ class AgentWorkspace:
                 latest = self._read_json(path, MAX_TEAM_SESSION_BYTES)
             except FileNotFoundError:
                 raise AgentWorkspaceError("agent_team_session_not_found", 404) from None
-            return {"session": latest}
+            return {"session": self._hydrate_team_artifact_workspace(latest)}
         try:
             # Re-read under the lock; the status may have changed between the first
             # read and lock acquisition.
@@ -2036,7 +2113,7 @@ class AgentWorkspace:
                                 )
                         except (AgentWorkspaceError, OSError, RuntimeError, ValueError):
                             pass
-            return {"session": session}
+            return {"session": self._hydrate_team_artifact_workspace(session)}
         finally:
             if conversation_lock is not None:
                 conversation_lock.release()
