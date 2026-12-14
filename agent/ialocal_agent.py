@@ -413,10 +413,13 @@ def _gpu_fan_service_state() -> dict[str, Any]:
     installed = _gpu_fan_service_path().is_file()
     if not installed or not shutil.which("systemctl"):
         return {"installed": installed, "active": False, "enabled": False}
-    active = subprocess.run(["systemctl", "--user", "is-active", "--quiet", "ialocal-gpu-fan.service"],
-                            capture_output=True, timeout=3, check=False).returncode == 0
-    enabled = subprocess.run(["systemctl", "--user", "is-enabled", "--quiet", "ialocal-gpu-fan.service"],
-                             capture_output=True, timeout=3, check=False).returncode == 0
+    try:
+        active = subprocess.run(["systemctl", "--user", "is-active", "--quiet", "ialocal-gpu-fan.service"],
+                                capture_output=True, timeout=3, check=False).returncode == 0
+        enabled = subprocess.run(["systemctl", "--user", "is-enabled", "--quiet", "ialocal-gpu-fan.service"],
+                                 capture_output=True, timeout=3, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return {"installed": installed, "active": False, "enabled": False}
     return {"installed": installed, "active": active, "enabled": enabled}
 
 
@@ -488,19 +491,19 @@ def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
             raise RuntimeError("gpu_fan_service_not_installed")
     store.update({"gpu_fan": {"enabled": enabled, "profile": profile}})
     try:
-        _gpu_fan_service_action(enabled)
+        if enabled:
+            _gpu_fan_service_action(True)
+        elif _gpu_fan_service_state()["installed"]:
+            _gpu_fan_service_action(False)
+        else:
+            gpu_fan.restore(ai_root)
     except Exception:
         if enabled:
             store.update({"gpu_fan": {"enabled": False, "profile": profile}})
-            try:
-                gpu_fan.restore(ai_root)
-            except OSError:
-                pass
-        else:
-            try:
-                gpu_fan.restore(ai_root)
-            except OSError:
-                pass
+        try:
+            gpu_fan.restore(ai_root)
+        except OSError:
+            pass
         raise
     return local_gpu_fan_configuration()
 
