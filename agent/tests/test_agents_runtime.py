@@ -432,7 +432,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             def fake_generate(model, messages, **kwargs):
                 calls.append(messages[-1]["content"])
                 content = (
-                    "Revisão do Auditor: " * 12
+                    "Revisão do Auditor: " * 25
                     if len(calls) == 1
                     else "O diagnóstico aponta uma lacuna verificável e recomenda um teste controlado."
                 )
