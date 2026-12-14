@@ -3082,6 +3082,13 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   box-shadow:0 28px 82px rgba(0,0,0,.64),0 3px 14px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.2),inset 0 -1px 0 rgba(255,255,255,.055);
   isolation:isolate;
 }
+.resource-monitor-dock[data-placement="side"]{
+  inset-inline-start:auto;inset-inline-end:24px;
+  width:min(400px,calc(100vw - 36px));transform:none;
+}
+.resource-monitor-dock[data-placement="side"].is-expanded{
+  width:min(440px,calc(100vw - 36px));
+}
 .resource-monitor-toggle{
   position:relative;z-index:2;display:flex;align-items:center;justify-content:center;gap:0;width:100%;height:56px;
   padding:0 15px;border:0;border-radius:inherit;background:transparent;color:#eee;cursor:pointer;transition:background .2s ease,color .2s ease;

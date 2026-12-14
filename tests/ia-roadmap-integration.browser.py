@@ -510,6 +510,30 @@ def main() -> int:
             }""")
             assert dock_layout["dockBottom"] <= dock_layout["composerTop"], f"Resource dock must not cover the Agents composer: {dock_layout}"
 
+            page.locator(".agents-chat-workbench").evaluate(
+                "(workbench) => workbench.classList.add('has-team-progress')"
+            )
+            page.wait_for_function(
+                "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
+                timeout=5000,
+            )
+            side_dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+              const box = dock.getBoundingClientRect();
+              return {
+                rightGap: window.innerWidth - box.right,
+                bottomGap: window.innerHeight - box.bottom,
+              };
+            }""")
+            assert 0 <= side_dock_layout["rightGap"] <= 30, f"Agents monitor must dock at the right edge: {side_dock_layout}"
+            assert 0 <= side_dock_layout["bottomGap"] <= 24, f"Agents monitor must dock at the bottom edge: {side_dock_layout}"
+            page.locator(".agents-chat-workbench").evaluate(
+                "(workbench) => workbench.classList.remove('has-team-progress')"
+            )
+            page.wait_for_function(
+                "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'center'",
+                timeout=5000,
+            )
+
             for legacy_selector in (
                 "#agentNewButton", "#agentInstallPresetsButton", "#agentList", "#agentEditor",
                 "#agentExecution", "#agentTask", "#agentModel", "#agentTeamParallelism",
