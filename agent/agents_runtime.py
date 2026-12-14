@@ -1280,8 +1280,11 @@ class AgentWorkspace:
         artifacts: list[dict[str, Any]],
         review_round: int,
         previous_attempt_output: str = "",
+        maximum_chars: int = MAX_TEAM_AUDIT_INPUT_CHARS,
     ) -> str:
         """Build a bounded, provenance-aware audit packet instead of concatenating raw reports."""
+        if type(maximum_chars) is not int or not 512 <= maximum_chars <= MAX_TEAM_AUDIT_INPUT_CHARS:
+            raise ValueError("invalid_team_audit_context_budget")
         compact_plan = {
             "objective": cls._compact_team_context_excerpt(plan.get("objective"), 360),
             "assignments": [
@@ -1364,8 +1367,8 @@ class AgentWorkspace:
             "Use approve somente se não houver correção bloqueadora."
         )
         packet = "\n\n".join(sections)
-        if len(packet) > MAX_TEAM_AUDIT_INPUT_CHARS:
-            packet = cls._compact_team_context_excerpt(packet, MAX_TEAM_AUDIT_INPUT_CHARS)
+        if len(packet) > maximum_chars:
+            packet = cls._compact_team_context_excerpt(packet, maximum_chars)
         return packet
 
     def _plan_team(
@@ -2396,6 +2399,7 @@ class AgentWorkspace:
             reports = [
                 {
                     "agent": value["profile"]["name"],
+                    "agent_id": value["profile"]["id"],
                     "role": value["profile"]["role"],
                     "preset_id": value["profile"].get("preset_id"),
                     "status": "completed",
@@ -2454,7 +2458,7 @@ class AgentWorkspace:
                     persist_progress()
 
             failed_reports = [
-                {"agent": item["name"], "role": item["role"], "status": "failed", "error": item["error"]}
+                {"agent": item["name"], "agent_id": item["agent_id"], "role": item["role"], "status": "failed", "error": item["error"]}
                 for item in session["participants"] if item["status"] != "completed"
             ]
             audit_profile = next(
@@ -2476,16 +2480,72 @@ class AgentWorkspace:
                 def build_audit_input(
                     review_round: int,
                     previous_attempt_output: str = "",
+                    current_contract: str = "",
                 ) -> str:
-                    return self._build_team_audit_input(
-                        user_message=user_message,
-                        plan=plan,
-                        reports=reports,
-                        failed_reports=failed_reports,
-                        artifacts=session.get("artifacts", []),
-                        review_round=review_round,
-                        previous_attempt_output=previous_attempt_output,
+                    ready_for_audit = [
+                        item for item in available_models
+                        if isinstance(item, dict)
+                        and item.get("ready") is True
+                        and item.get("backend") != "llama.cpp"
+                        and isinstance(item.get("name"), str)
+                        and MODEL_RE.fullmatch(item["name"])
+                    ]
+                    configured_model = audit_profile.get("model", "auto")
+                    audit_model = (
+                        self._select_auto_model(ready_for_audit)
+                        if configured_model == "auto"
+                        else str(configured_model)
                     )
+                    maximum_context, _context_source = _resolve_model_context_window(
+                        context_window_resolver,
+                        audit_model,
+                        int(audit_profile.get("context_tokens", 8192)),
+                    )
+                    audit_output = min(
+                        1024,
+                        max(512, int(audit_profile.get("output_tokens", 1024))),
+                        maximum_context // 2,
+                    )
+                    audit_system = self._build_system_prompt(
+                        audit_profile,
+                        {"facts": []},
+                        list(audit_profile.get("tools", [])),
+                    ) + "\n\nCONTEXTO CONTROLADO DA SESSÃO:\n" + (current_contract or audit_contract)
+                    candidate_limit = MAX_TEAM_AUDIT_INPUT_CHARS
+                    last_budget_error = None
+                    while candidate_limit >= 800:
+                        packet = self._build_team_audit_input(
+                            user_message=user_message,
+                            plan=plan,
+                            reports=reports,
+                            failed_reports=failed_reports,
+                            artifacts=session.get("artifacts", []),
+                            review_round=review_round,
+                            previous_attempt_output=previous_attempt_output,
+                            maximum_chars=candidate_limit,
+                        )
+                        try:
+                            _fit_agent_generation_context(
+                                [
+                                    {"role": "system", "content": audit_system},
+                                    {"role": "user", "content": packet},
+                                ],
+                                anchor_message=packet,
+                                maximum_context_tokens=maximum_context,
+                                output_tokens=audit_output,
+                            )
+                            return packet
+                        except chat_context_budget.ChatContextBudgetError as exc:
+                            last_budget_error = exc
+                            candidate_limit = int(candidate_limit * 0.75)
+                    if last_budget_error is not None:
+                        raise last_budget_error
+                    raise chat_context_budget.ChatContextBudgetError({
+                        "context_window_tokens": maximum_context,
+                        "estimated_excess_tokens": 1,
+                        "mandatory_context_only": True,
+                        "reason": "auditor_context_cannot_fit_minimum_evidence_packet",
+                    })
 
                 audit_contract = (
                     "Você é o Auditor independente. O campo content da resposta final deve conter somente um objeto "
@@ -2494,7 +2554,6 @@ class AgentWorkspace:
                     "recommendation. must_fix é uma lista de correções obrigatórias. Não aprove por cortesia; se não "
                     "conseguir verificar o conteúdo, use revise ou blocked e explique a limitação."
                 )
-                audit_input = build_audit_input(1)
                 audit_result = None
                 audit_run = None
                 audit_payload = None
@@ -2507,7 +2566,11 @@ class AgentWorkspace:
                                 " A resposta anterior não cumpriu o contrato JSON. Reavalie e devolva o objeto "
                                 "estruturado exigido; não copie texto repetitivo."
                             )
-                            audit_input = build_audit_input(2, audit_text)
+                        audit_input = build_audit_input(
+                            audit_attempt + 1,
+                            audit_text if audit_attempt else "",
+                            current_contract,
+                        )
                         audit_result = self.run_agent(
                             audit_profile["id"], audit_input,
                             available_models=available_models, generate=generate, tool_handlers=tool_handlers,
