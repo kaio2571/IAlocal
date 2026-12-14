@@ -1205,6 +1205,7 @@ def main() -> int:
                 "browser": "Chromium",
                 "agents_viewports": VIEWPORTS,
                 "agents_history_viewports": VIEWPORTS,
+                "agents_history_metrics": agents_history_metrics,
                 "library_viewports": VIEWPORTS,
                 "library_file_flow": "PASS",
                 "image_studio_viewports": VIEWPORTS,
