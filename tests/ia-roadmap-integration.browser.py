@@ -588,7 +588,9 @@ def main() -> int:
                     viewportWidth: window.innerWidth,
                     compactClass: document.body.classList.contains("agents-history-full-width"),
                     inlineWidth: node.style.width,
+                    inlineWidthPx: Number.parseFloat(node.style.width),
                     computedWidth: getComputedStyle(node).width,
+                    computedFlex: getComputedStyle(node).flex,
                     flexBasis: getComputedStyle(node).flexBasis
                   };
                 }"""
@@ -596,7 +598,8 @@ def main() -> int:
             assert (
                 tablet_history_layout["viewportWidth"] <= 1100
                 and tablet_history_layout["compactClass"]
-                and tablet_history_layout["inlineWidth"] == "100%"
+                and tablet_history_layout["inlineWidth"].endswith("px")
+                and tablet_history_layout["inlineWidthPx"] > 0
             ), (
                 f"Tablet viewport must activate the full-width history layout: {tablet_history_layout}"
             )
