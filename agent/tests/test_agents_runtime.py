@@ -947,15 +947,17 @@ class AgentWorkspaceTests(unittest.TestCase):
                 next(item for item in session["participants"] if item["name"] == "Engenheiro de Software")["revision_count"],
                 1,
             )
-            self.assertEqual(coordinator_options[0]["num_predict"], 2048)
-            self.assertIn("index.html", session["final_output"])
+            self.assertEqual(coordinator_options[0]["num_predict"], 768)
+            self.assertNotIn("index.html", session["final_output"])
+            self.assertIn("Detalhes da geração", session["final_output"])
             self.assertEqual(len(session["artifacts"]), 1)
             self.assertIn("<!doctype html>", session["artifacts"][0]["content"])
             self.assertIn("jogo funcional", session["artifacts"][0]["content"])
             self.assertEqual(session["artifacts"][0]["validation"]["status"], "passed")
             self.assertEqual(session["messages"][-1]["stage"], "final_fallback")
             saved = workspace.get_team_session(session["id"])["session"]
-            self.assertIn("index.html", saved["final_output"])
+            self.assertNotIn("index.html", saved["final_output"])
+            self.assertIn("Detalhes da geração", saved["final_output"])
             self.assertEqual(saved["artifacts"], session["artifacts"])
             self.assertEqual(saved["finalization_mode"], "fallback_reports")
             self.assertTrue(any(item["stage"] == "peer_review" for item in saved["messages"]))
@@ -1099,7 +1101,8 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["status"], "completed")
             self.assertEqual(session["finalization_mode"], "coordinator_model_with_artifact")
             self.assertIn("A equipe preparou a página", session["final_output"])
-            self.assertIn("index.html", session["final_output"])
+            self.assertNotIn("index.html", session["final_output"])
+            self.assertLessEqual(len(session["final_output"].split()), 120)
             self.assertEqual(len(session["artifacts"]), 1)
             artifact = session["artifacts"][0]
             self.assertEqual(artifact["content"], html_document)
@@ -1167,7 +1170,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 resource_snapshot={},
             )
             session = result["session"]
-            self.assertEqual(synthesis_calls, [2048, 1024])
+            self.assertEqual(synthesis_calls, [768, 512])
             self.assertEqual(session["status"], "completed")
             self.assertEqual(session["finalization_mode"], "coordinator_model")
             self.assertEqual(session["synthesis_retry"], "reduced_output_budget")
