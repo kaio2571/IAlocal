@@ -6498,6 +6498,7 @@ function setupSetupPage(){
   async function applyGpuFan(){
     if(!gpuFanEnabled||!gpuFanProfile||!gpuFanApply||gpuFanBusy)return;
     gpuFanBusy=true;gpuFanApply.disabled=true;
+    let failureMessage="";
     const enabled=gpuFanEnabled.checked,profile=gpuFanProfile.value;
     gpuFanStatus.textContent=enabled?"Ativando controle térmico…":"Restaurando controle automático…";
     try{
@@ -6508,20 +6509,21 @@ function setupSetupPage(){
       if(!response.ok){
         const messages={
           gpu_fan_permission_denied:"Permissão PWM ausente. Execute o helper de permissões e entre novamente na sessão.",
-          gpu_fan_service_not_installed:"A unidade do controlador não está instalada. Atualize o Agent para 0.31.45.",
+          gpu_fan_service_not_installed:"A unidade do controlador não está instalada. Atualize o Agent para 0.31.46.",
           gpu_fan_manual_control_conflict:"Outro controlador já está no modo manual. Restaure o automático antes de assumir o controle.",
           gpu_fan_driver_control_disabled:"O driver informa pwm1_enable=0. Restaure o controle automático do driver antes de ativar o gerenciador.",
           amd_gpu_fan_unavailable:"O driver AMDGPU não disponibiliza controle de ventoinha compatível.",
           amd_gpu_fan_sensor_read_failed:"Não foi possível ler sensores térmicos válidos da GPU.",
-          gpu_fan_service_start_failed:"O serviço não iniciou. O controle automático foi solicitado como recuperação.",
+          gpu_fan_service_start_failed:"O systemd não conseguiu iniciar o controlador. Consulte o journal da unidade ialocal-gpu-fan.service.",
           gpu_fan_service_stop_failed:"Não foi possível parar o serviço. Verifique o systemd do usuário.",
+          gpu_fan_service_action_failed:"Não foi possível executar a ação do systemd. Consulte o estado e o journal da unidade ialocal-gpu-fan.service.",
+          gpu_fan_systemd_unavailable:"O systemd do usuário não está disponível nesta sessão.",
           invalid_gpu_fan_profile:"Selecione um perfil térmico válido."
         };
         throw new Error(messages[data.error]||data.error||("HTTP "+response.status));
       }
       if(gpuFanEnabled)gpuFanEnabled.checked=data.saved_enabled===true;
       if(gpuFanProfile)gpuFanProfile.value=data.saved_profile||profile;
-      await refreshGpuFan(false);
       if(enabled&&data.service_active){
         setNotice("Controle térmico adaptativo ativado. O serviço permanece ativo em segundo plano.");
       }else if(!enabled){
@@ -6530,10 +6532,14 @@ function setupSetupPage(){
         setNotice("Preferências salvas, mas a ativação do controlador está pendente.");
       }
     }catch(error){
-      gpuFanStatus.textContent="Falha no controlador";gpuFanStatus.className="status warn";
-      setGpuFanDetail(error.message||"Não foi possível aplicar o perfil térmico.");
+      failureMessage=error&&error.message?error.message:"Não foi possível aplicar o perfil térmico.";
       await refreshGpuFan(false);
-    }finally{gpuFanBusy=false;await refreshGpuFan(false);}
+      gpuFanStatus.textContent="Falha no controlador";gpuFanStatus.className="status warn";
+      setGpuFanDetail(failureMessage);
+    }finally{
+      gpuFanBusy=false;
+      if(!failureMessage)await refreshGpuFan(false);
+    }
   }
   function setUpdateState(label,detail,kind=""){
     if(updateBadge){updateBadge.textContent=label;updateBadge.className="status"+(kind?" "+kind:"");}

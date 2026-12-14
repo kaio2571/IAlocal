@@ -69,6 +69,21 @@ assert.match(html, /id="gpuFanPanel"/);
 assert.match(html, /Ventoinha inteligente/);
 assert.match(settingsCss, /gpu-fan-telemetry/);
 assert.match(app, /const GPU_FAN_URL = "http:\/\/127\.0\.0\.1:47653\/v1\/settings\/gpu-fan"/);
+const gpuFanApplyStart = app.indexOf("async function applyGpuFan(){");
+const gpuFanApplyEnd = app.indexOf("\n  function setUpdateState(", gpuFanApplyStart);
+assert.ok(gpuFanApplyStart >= 0 && gpuFanApplyEnd > gpuFanApplyStart, "GPU fan apply handler must exist");
+const gpuFanApplySource = app.slice(gpuFanApplyStart, gpuFanApplyEnd);
+assert.match(gpuFanApplySource, /let failureMessage=""/, "GPU fan failures must be retained while telemetry refreshes");
+assert.match(gpuFanApplySource, /await refreshGpuFan\(false\);\s*gpuFanStatus\.textContent="Falha no controlador"/,
+  "the failure status must be restored after refreshing sensor telemetry");
+assert.match(gpuFanApplySource, /if\(!failureMessage\)await refreshGpuFan\(false\)/,
+  "the final refresh must not overwrite a failed GPU fan operation");
+assert.match(gpuFanApplySource, /gpu_fan_service_not_installed:[^\n]+0\.31\.46/,
+  "the missing-service message must reference the current Agent version");
+assert.match(gpuFanApplySource, /gpu_fan_service_action_failed:/,
+  "systemd action failures must have a useful diagnostic message");
+assert.match(html, /gpuFan=adaptive-0\.2\.0/,
+  "the setup page must request the updated GPU fan error handling bundle");
 assert.match(app, /async function refreshGpuFan\(/);
 assert.match(app, /async function applyGpuFan\(/);
 assert.match(css, /\.settings-persistence-card/);
