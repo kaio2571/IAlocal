@@ -270,15 +270,20 @@ def main() -> int:
               return {
                 centerX: Math.abs((glyphBox.left+glyphBox.right)/2-(buttonBox.left+buttonBox.right)/2),
                 centerY: Math.abs((glyphBox.top+glyphBox.bottom)/2-(buttonBox.top+buttonBox.bottom)/2),
-                widthDelta: Math.abs(glyphBox.width-buttonBox.width),
-                heightDelta: Math.abs(glyphBox.height-buttonBox.height),
+                widthDelta: Math.abs(glyphBox.width-glyph.closest("#resourceMonitorToggle").clientWidth),
+                heightDelta: Math.abs(glyphBox.height-glyph.closest("#resourceMonitorToggle").clientHeight),
+                rightGap: window.innerWidth-buttonBox.right,
+                bottomGap: window.innerHeight-buttonBox.bottom,
               };
             }""")
             assert close_glyph_layout["centerX"] <= 1 and close_glyph_layout["centerY"] <= 1, (
                 f"Expanded close glyph must be centered inside its toggle: {close_glyph_layout}"
             )
             assert close_glyph_layout["widthDelta"] <= 1 and close_glyph_layout["heightDelta"] <= 1, (
-                f"Expanded close glyph must fill only its own toggle: {close_glyph_layout}"
+                f"Expanded close glyph must fill the toggle content box: {close_glyph_layout}"
+            )
+            assert 0 <= close_glyph_layout["rightGap"] <= 30 and 0 <= close_glyph_layout["bottomGap"] <= 24, (
+                f"Chat monitor must be anchored to the bottom-right corner: {close_glyph_layout}"
             )
             page.locator("#resourceMonitorToggle").click()
 
