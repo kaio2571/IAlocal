@@ -84,8 +84,9 @@ class _WorkspaceOperations:
             raise ArtifactWorkspaceError('artifact_workspace_invalid_message')
         if not isinstance(author, str) or not author.strip() or len(author) > MAX_AUTHOR_CHARS:
             raise ArtifactWorkspaceError('artifact_workspace_invalid_author')
-        normalized = self._validate_files(files)
         with self._exclusive():
+            # Load persisted manifest limits under the same lock before validating input.
+            normalized = self._validate_files(files)
             ref = self._branch_ref(branch)
             if ref['head'] != expected_head or (expected_revision is not None and ref['revision'] != expected_revision):
                 raise ArtifactWorkspaceError('artifact_workspace_stale_revision', 409, diagnostics={'current_head': ref['head'], 'current_revision': ref['revision']})

@@ -1,4 +1,4 @@
-"Persistent shared artifact workspace for the IAlocal agent runtime."""
+"""Persistent shared artifact workspace for the IAlocal agent runtime."""
 from artifact_workspace_base import ArtifactWorkspaceError, _WorkspaceBase
 from artifact_workspace_objects import _WorkspaceObjects
 from artifact_workspace_operations import _WorkspaceOperations
