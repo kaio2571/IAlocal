@@ -363,17 +363,40 @@ class AgentWorkspace:
     def __init__(self, ai_root: str | Path) -> None:
         self.ai_root = Path(ai_root).expanduser().resolve(strict=False)
         self._primary_agents_root = self.ai_root / "Agents"
-        self._fallback_root = self._fallback_root_for(self.ai_root)
-        self._using_fallback = self._fallback_marker_matches(self._fallback_root)
+        self._fallback_roots = self._fallback_roots_for(self.ai_root)
+        routed_root = next(
+            (root for root in self._fallback_roots if self._fallback_marker_matches(root)),
+            None,
+        )
+        self._fallback_root = routed_root or self._fallback_roots[0]
+        self._using_fallback = routed_root is not None
         self._set_agents_root(
             self._fallback_root / "Agents" if self._using_fallback else self._primary_agents_root
         )
 
     @staticmethod
-    def _fallback_root_for(ai_root: Path) -> Path:
-        """Place mutable agent state on the user's local state filesystem, not the model volume."""
+    def _fallback_roots_for(ai_root: Path) -> list[Path]:
+        """Prefer XDG state storage, with independent home-state/cache fallbacks."""
         identity = hashlib.sha256(str(ai_root.resolve(strict=False)).encode("utf-8")).hexdigest()[:24]
-        return Path.home() / ".local" / "state" / "ialocal" / "agent-workspaces" / identity
+        state_home_value = os.environ.get("XDG_STATE_HOME", "")
+        candidates: list[Path] = []
+        if state_home_value and os.path.isabs(state_home_value):
+            candidates.append(Path(state_home_value) / "ialocal" / "agent-workspaces" / identity)
+        candidates.extend([
+            Path.home() / ".local" / "state" / "ialocal" / "agent-workspaces" / identity,
+            Path.home() / ".cache" / "ialocal" / "agent-workspaces" / identity,
+        ])
+        result: list[Path] = []
+        seen: set[str] = set()
+        for candidate in candidates:
+            normalized = candidate.resolve(strict=False)
+            key = str(normalized)
+            if key not in seen and not normalized.is_relative_to(ai_root):
+                seen.add(key)
+                result.append(normalized)
+        if not result:
+            result.append(Path.home() / ".local" / "state" / "ialocal" / "agent-workspaces" / identity)
+        return result
 
     def _fallback_marker_path(self, root: Path | None = None) -> Path:
         return (root or self._fallback_root) / ".workspace-routing.json"
@@ -492,39 +515,47 @@ class AgentWorkspace:
                 pass
 
     def _activate_local_fallback(self) -> None:
-        root = self._fallback_root
-        if root.is_relative_to(self.ai_root):
-            raise AgentWorkspaceError(
-                "agent_storage_fallback_unavailable", 507,
-                diagnostics={"reason": "fallback_must_be_outside_configured_ai_root"},
-            )
-        try:
-            if root.is_symlink():
-                raise RuntimeError("agent_storage_fallback_symlink_rejected")
-            root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            self._ensure_private_mode(root, 0o700)
-            copied_files = 0
-            copied_bytes = 0
-            for directory in self._WORKSPACE_DATA_DIRS:
-                files, size = self._copy_workspace_directory(
-                    self._primary_agents_root / directory,
-                    root / "Agents" / directory,
+        failures: list[dict[str, Any]] = []
+        for root in self._fallback_roots:
+            if root.is_relative_to(self.ai_root):
+                continue
+            try:
+                if root.is_symlink():
+                    raise RuntimeError("agent_storage_fallback_symlink_rejected")
+                root.mkdir(parents=True, exist_ok=True, mode=0o700)
+                self._ensure_private_mode(root, 0o700)
+                copied_files = 0
+                copied_bytes = 0
+                for directory in self._WORKSPACE_DATA_DIRS:
+                    files, size = self._copy_workspace_directory(
+                        self._primary_agents_root / directory,
+                        root / "Agents" / directory,
+                    )
+                    copied_files += files
+                    copied_bytes += size
+                self._set_agents_root(root / "Agents")
+                self._prepare_workspace_directories(create=True)
+                self._probe_workspace_writable()
+                self._write_fallback_marker(root, copied_files=copied_files, copied_bytes=copied_bytes)
+                self._fallback_root = root
+                self._using_fallback = True
+                self._fallback_migration = {"files": copied_files, "bytes": copied_bytes}
+                return
+            except (OSError, AgentWorkspaceError, RuntimeError) as exc:
+                code = storage_error_code(exc) if isinstance(exc, OSError) else (
+                    exc.code if isinstance(exc, AgentWorkspaceError) else str(exc)
                 )
-                copied_files += files
-                copied_bytes += size
-            self._set_agents_root(root / "Agents")
-            self._prepare_workspace_directories(create=True)
-            self._probe_workspace_writable()
-            self._write_fallback_marker(root, copied_files=copied_files, copied_bytes=copied_bytes)
-            self._using_fallback = True
-            self._fallback_migration = {"files": copied_files, "bytes": copied_bytes}
-        except (OSError, AgentWorkspaceError) as exc:
-            code = storage_error_code(exc) if isinstance(exc, OSError) else exc.code
-            raise AgentWorkspaceError(
-                "agent_storage_fallback_unavailable",
-                507,
-                diagnostics={"fallback_error": code, "fallback_errno": getattr(exc, "errno", None)},
-            ) from None
+                failures.append({
+                    "fallback": "configured_state" if root == self._fallback_roots[0] else "secondary_local_state",
+                    "error": code,
+                    "errno": getattr(exc, "errno", None),
+                })
+        self._set_agents_root(self._primary_agents_root)
+        raise AgentWorkspaceError(
+            "agent_storage_fallback_unavailable",
+            507,
+            diagnostics={"fallback_attempts": failures},
+        ) from None
 
     def storage_status(self) -> dict[str, Any]:
         return {
