@@ -268,7 +268,8 @@
     const synthesisDone = ["completed", "partial"].includes(status)
       || stages.has("final") || stages.has("final_fallback") || stages.has("final_artifact");
 
-    const phaseState = (done, active, stopped = false) => {
+    const phaseState = (done, active, stopped = false, failed = false) => {
+      if (failed) return ["Falhou", "failed"];
       if (stopped && !done) return ["Interrompido", "cancelled"];
       if (done) return ["Concluído", "completed"];
       if (active) return ["Em andamento", "active"];
@@ -281,7 +282,7 @@
         detail: planningDone
           ? "Plano definido e tarefas distribuídas."
           : "Analisando o pedido e organizando as atribuições.",
-        state: phaseState(planningDone, status === "planning", status === "cancelled")
+        state: phaseState(planningDone, status === "planning", status === "cancelled", status === "failed" && !planningDone)
       },
       {
         title: "Especialistas · Execução colaborativa",
@@ -291,14 +292,14 @@
             + (queued ? " · " + queued + " na fila" : "")
             + (failed ? " · " + failed + " com falha" : "")
           : "Aguardando a distribuição das tarefas.",
-        state: phaseState(specialistsDone, status === "executing", status === "cancelled")
+        state: phaseState(specialistsDone, status === "executing", status === "cancelled", status === "failed")
       },
       {
         title: "Auditor · Revisão cruzada",
         detail: review?.summary || (reviewStarted
           ? "Verificando os relatórios e os critérios de aceitação."
           : "Aguardando os relatórios dos especialistas."),
-        state: phaseState(reviewDone, status === "reviewing", status === "cancelled")
+        state: phaseState(reviewDone, status === "reviewing", status === "cancelled", status === "failed" && reviewStarted && !reviewDone)
       },
       {
         title: "Coordenador · Síntese final",
@@ -307,7 +308,7 @@
           : (synthesisStarted
             ? "Reunindo os resultados para entregar a resposta."
             : "Aguardando a revisão cruzada."),
-        state: phaseState(synthesisDone, status === "synthesizing", status === "cancelled")
+        state: phaseState(synthesisDone, status === "synthesizing", status === "cancelled", status === "failed" && synthesisStarted && !synthesisDone)
       }
     ];
 
@@ -1279,6 +1280,9 @@
         $("agentTeamWelcome").hidden = true;
         $("agentTeamUserMessage").hidden = true;
         $("agentTeamResult").hidden = true;
+        const liveProgress = $("agentTeamLiveProgress");
+        if (liveProgress) liveProgress.hidden = true;
+        $("agentTeamOutput").hidden = false;
         $("agentTeamProgress").hidden = true;
         setNotice("Conversa carregada. Envie uma nova mensagem para continuar.", "ok");
       }
@@ -1390,11 +1394,13 @@
         renderTeamHistory(state.teamConversations);
       }
       const usedFallback = session.finalization_mode === "fallback_reports";
-      if (status) status.textContent = usedFallback
-        ? "Síntese do Coordenador indisponível · resultados e relatórios dos especialistas preservados."
-        : (session.status === "partial"
-          ? "Concluída com falhas parciais · consulte a revisão e os especialistas."
-          : "Equipe concluída · relatórios, revisão e síntese persistidos.");
+      if (status) status.textContent = session.status === "cancelled"
+        ? "Execução cancelada · resultados parciais preservados."
+        : (usedFallback
+          ? "Síntese do Coordenador indisponível · resultados e relatórios dos especialistas preservados."
+          : (session.status === "partial"
+            ? "Concluída com falhas parciais · consulte a revisão e os especialistas."
+            : "Equipe concluída · relatórios, revisão e síntese persistidos."));
       await loadTeamHistory();
       const containsArtifact = session.finalization_mode === "coordinator_model_with_artifact";
       setNotice(
