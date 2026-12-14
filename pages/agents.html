@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Agentes locais especializados, conversa colaborativa e coordenação de tarefas no IAlocal.">
 <title>IAlocal — Agentes</title>
-<link rel="stylesheet" href="../assets/app.css?v=agents-chat-workspace-0.6.4">
+<link rel="stylesheet" href="../assets/app.css?v=agents-chat-workspace-0.6.5">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -69,10 +69,6 @@
             </div>
           </article>
 
-          <details id="agentTeamTimelineDetails" class="agents-chat-timeline-details">
-            <summary><strong>Monitor de execução</strong><span id="agentTeamTimelineCount">Aguardando eventos</span></summary>
-            <div id="agentTeamTimeline" class="agents-team-timeline"></div>
-          </details>
         </section>
       </div>
 
@@ -95,6 +91,28 @@
     <aside id="agentTeamProgress" class="agents-team-progress agents-team-progress-rail" hidden aria-label="Andamento dos agentes">
       <div class="agents-team-progress-heading"><strong>Andamento da equipe</strong><span id="agentTeamProgressSummary">Preparando execução…</span></div>
       <div id="agentTeamProgressList" class="agents-team-progress-list" role="list"></div>
+      <button id="agentTeamDetailsToggle" class="agents-team-details-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="agentTeamDetailsDialog" hidden>
+        <span data-lucide="list-checks" aria-hidden="true"></span>
+        <span>Detalhes da geração</span>
+        <span class="agents-team-details-toggle-icon" aria-hidden="true">↗</span>
+      </button>
+      <dialog id="agentTeamDetailsDialog" class="agents-team-details-dialog" aria-labelledby="agentTeamDetailsTitle">
+        <header class="agents-team-details-header">
+          <div>
+            <div class="eyebrow">SESSÃO / RASTREABILIDADE</div>
+            <h2 id="agentTeamDetailsTitle">Detalhes da geração</h2>
+            <p id="agentTeamDetailsSubtitle">Plano, agentes, relatórios, auditoria e eventos da execução.</p>
+          </div>
+          <button id="agentTeamDetailsClose" class="library-preview-dialog-close" type="button" aria-label="Fechar detalhes da geração">Fechar</button>
+        </header>
+        <div class="agents-team-details-scroll">
+          <div id="agentTeamDetailsContent" class="agents-team-details-content"></div>
+          <details id="agentTeamTimelineDetails" class="agents-chat-timeline-details agents-team-details-timeline">
+            <summary><strong>Fluxo de execução</strong><span id="agentTeamTimelineCount">Aguardando eventos</span></summary>
+            <div id="agentTeamTimeline" class="agents-team-timeline"></div>
+          </details>
+        </div>
+      </dialog>
     </aside>
   </section>
 </main>
@@ -102,7 +120,7 @@
 </div>
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
-<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.7.1" defer></script>
+<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.7.2" defer></script>
 <script src="../assets/app.js?v=chat-image-reference-edit-0.1.0" defer></script>
 </body>
 </html>
