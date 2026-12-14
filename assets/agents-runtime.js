@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.37";
+  const MINIMUM_AGENT_VERSION = "0.31.38";
   const $ = id => document.getElementById(id);
   const state = {
     busy: false,
@@ -22,7 +22,9 @@
     runStartedAt: 0,
     monitorSessionId: "",
     lastMonitorUpdatedAt: "",
-    monitorRecovered: false
+    monitorRecovered: false,
+    cancelRequested: false,
+    cancelRequestSent: false
   };
 
   const errors = {
@@ -39,6 +41,8 @@
     agent_storage_io_failed: "O armazenamento apresentou um erro de leitura ou gravação.",
     agent_team_bootstrap_failed: "Não foi possível preparar a equipe interna.",
     agent_team_already_running: "Já existe uma execução da equipe em andamento.",
+    agent_team_cancelled: "Execução cancelada pelo usuário. Os resultados já concluídos foram preservados.",
+    agent_team_cancellation_unavailable: "O Agent não conseguiu localizar a execução ativa para interrompê-la. Atualize o Agent e tente novamente.",
     agent_team_coordinator_missing: "O Coordenador interno não está disponível. Recarregue a página para reparar a equipe.",
     agent_team_specialists_missing: "Os especialistas internos não estão disponíveis. Recarregue a página para reparar a equipe.",
     agent_team_message_too_large: "A solicitação excede o tamanho aceito. Reduza o texto e tente novamente.",
@@ -70,12 +74,20 @@
 
   function setBusy(value) {
     state.busy = Boolean(value);
+    if (!state.busy) {
+      state.cancelRequested = false;
+      state.cancelRequestSent = false;
+    }
     const button = $("agentTeamRunButton");
     if (button) {
-      button.disabled = state.busy || !state.ready;
+      button.disabled = !state.ready || (state.busy && state.cancelRequested);
+      button.setAttribute("aria-label", state.busy ? (state.cancelRequested ? "Cancelando execução" : "Parar execução") : "Enviar mensagem à equipe");
+      button.title = state.busy ? (state.cancelRequested ? "Aguardando a parada segura" : "Parar execução") : "Enviar mensagem à equipe";
       button.innerHTML = state.busy
-        ? '<span data-lucide="loader-circle" aria-hidden="true"></span>Executando…'
-        : '<span data-lucide="send" aria-hidden="true"></span>Enviar';
+        ? (state.cancelRequested
+          ? '<span data-lucide="loader-circle" aria-hidden="true"></span><span>Cancelando…</span>'
+          : '<span data-lucide="square" aria-hidden="true"></span><span>Parar</span>')
+        : '<span data-lucide="send" aria-hidden="true"></span><span>Enviar</span>';
     }
     const prompt = $("agentTeamTask");
     if (prompt) prompt.disabled = state.busy || !state.ready;
@@ -226,10 +238,134 @@
     if (session.status === "reviewing") return "Auditor está revisando os relatórios e verificando riscos.";
     if (session.status === "synthesizing") return "Coordenador está consolidando relatórios e revisão cruzada.";
     if (session.status === "failed") return "A execução foi encerrada com falha.";
+    if (session.status === "cancelled") return "Execução cancelada · resultados concluídos preservados.";
     if (session.status === "partial") return "A equipe concluiu com resultados parciais.";
     return "Execução concluída.";
   }
 
+
+  function renderTeamLiveProgress(session) {
+    const target = $("agentTeamLiveProgress");
+    if (!target) return;
+    const status = String(session.status || "planning");
+    const participants = Array.isArray(session.participants) ? session.participants : [];
+    const messages = Array.isArray(session.messages) ? session.messages : [];
+    const reviews = Array.isArray(session.reviews) ? session.reviews : [];
+    const stages = new Set(messages.map(item => item.stage));
+    const specialistsDone = ["reviewing", "synthesizing", "completed", "partial", "failed", "cancelled"].includes(status);
+    const completed = participants.filter(item => item.status === "completed").length;
+    const running = participants.filter(item => item.status === "running").length;
+    const failed = participants.filter(item => item.status === "failed").length;
+    const queued = participants.filter(item => item.status === "queued").length;
+    const review = reviews[reviews.length - 1] || null;
+    const reviewStarted = status === "reviewing" || stages.has("peer_review_started");
+    const reviewDone = Boolean(review && ["completed", "unverified", "failed"].includes(review.status))
+      || stages.has("peer_review") || ["synthesizing", "completed", "partial"].includes(status);
+    const synthesisStarted = status === "synthesizing" || stages.has("synthesis_started");
+    const synthesisDone = ["completed", "partial"].includes(status)
+      || stages.has("final") || stages.has("final_fallback") || stages.has("final_artifact");
+
+    const phaseState = (done, active, stopped = false) => {
+      if (stopped && !done) return ["Interrompido", "cancelled"];
+      if (done) return ["Concluído", "completed"];
+      if (active) return ["Em andamento", "active"];
+      return ["Na fila", "queued"];
+    };
+    const planningDone = stages.has("planning") || specialistsDone;
+    const phases = [
+      {
+        title: "Coordenador · Planejamento",
+        detail: planningDone
+          ? "Plano definido e tarefas distribuídas."
+          : "Analisando o pedido e organizando as atribuições.",
+        state: phaseState(planningDone, status === "planning", status === "cancelled")
+      },
+      {
+        title: "Especialistas · Execução colaborativa",
+        detail: participants.length
+          ? completed + "/" + participants.length + " concluídos"
+            + (running ? " · " + running + " em execução" : "")
+            + (queued ? " · " + queued + " na fila" : "")
+            + (failed ? " · " + failed + " com falha" : "")
+          : "Aguardando a distribuição das tarefas.",
+        state: phaseState(specialistsDone, status === "executing", status === "cancelled")
+      },
+      {
+        title: "Auditor · Revisão cruzada",
+        detail: review?.summary || (reviewStarted
+          ? "Verificando os relatórios e os critérios de aceitação."
+          : "Aguardando os relatórios dos especialistas."),
+        state: phaseState(reviewDone, status === "reviewing", status === "cancelled")
+      },
+      {
+        title: "Coordenador · Síntese final",
+        detail: synthesisDone
+          ? "Consolidação final registrada."
+          : (synthesisStarted
+            ? "Reunindo os resultados para entregar a resposta."
+            : "Aguardando a revisão cruzada."),
+        state: phaseState(synthesisDone, status === "synthesizing", status === "cancelled")
+      }
+    ];
+
+    target.replaceChildren();
+    const intro = document.createElement("p");
+    intro.className = "agents-team-live-summary";
+    intro.textContent = teamProgressText(session);
+    target.append(intro);
+
+    for (const phase of phases) {
+      const card = document.createElement("article");
+      card.className = "agents-team-live-phase is-" + phase.state[1];
+      const copy = document.createElement("div");
+      copy.className = "agents-team-live-phase-copy";
+      const heading = document.createElement("strong");
+      heading.textContent = phase.title;
+      const detail = document.createElement("small");
+      detail.textContent = phase.detail;
+      copy.append(heading, detail);
+      const badge = document.createElement("span");
+      badge.className = "agents-team-live-phase-state is-" + phase.state[1];
+      badge.textContent = phase.state[0];
+      card.append(copy, badge);
+      target.append(card);
+    }
+  }
+
+  async function sendTeamCancellation(sessionId) {
+    if (!sessionId || !state.cancelRequested || state.cancelRequestSent) return;
+    state.cancelRequestSent = true;
+    try {
+      const result = await request(
+        "/v1/agents/team/sessions/" + encodeURIComponent(sessionId) + "/cancel",
+        { method: "POST", body: JSON.stringify({}) }
+      );
+      const status = $("agentTeamStatus");
+      if (result.status === "cancelling") {
+        if (status) status.textContent = "Parada solicitada · aguardando as inferências já iniciadas terminarem.";
+        setNotice("Parada solicitada. A equipe vai preservar o que já concluiu e não iniciará novas fases.", "warn");
+      } else {
+        if (status) status.textContent = "A execução terminou antes de a parada ser aplicada.";
+      }
+    } catch (error) {
+      state.cancelRequested = false;
+      state.cancelRequestSent = false;
+      setBusy(true);
+      const status = $("agentTeamStatus");
+      if (status) status.textContent = "Não foi possível solicitar a parada. A execução continua ativa.";
+      setNotice(error.message || errorMessage("agent_team_cancellation_unavailable"), "error");
+    }
+  }
+
+  function cancelTeamRun() {
+    if (!state.busy || state.cancelRequested) return;
+    state.cancelRequested = true;
+    setBusy(true);
+    const status = $("agentTeamStatus");
+    if (status) status.textContent = "Parada solicitada · finalizando somente as inferências já iniciadas.";
+    setNotice("Interrupção cooperativa solicitada. As etapas seguintes serão interrompidas e os resultados concluídos serão preservados.", "warn");
+    if (state.monitorSessionId) void sendTeamCancellation(state.monitorSessionId);
+  }
   function renderTeamProgress(session) {
     const section = $("agentTeamProgress");
     const target = $("agentTeamProgressList");
@@ -252,13 +388,15 @@
     if (workbench) workbench.classList.toggle("has-team-progress", !section.hidden);
     target.replaceChildren();
     if (summary) summary.textContent = teamProgressText(session);
+    renderTeamLiveProgress(session);
 
     const coordinatorStatus = session.status === "planning" ? "Planejando"
       : session.status === "synthesizing" ? "Consolidando"
       : ["completed", "partial"].includes(session.status) ? "Concluído"
-      : session.status === "failed" ? "Interrompido"
+      : ["failed", "cancelled"].includes(session.status) ? "Interrompido"
       : "Orquestrando";
     const coordinatorClass = session.status === "failed" ? "failed"
+      : session.status === "cancelled" ? "cancelled"
       : ["completed", "partial"].includes(session.status) ? "completed"
       : "running";
     const items = [{
@@ -340,6 +478,7 @@
       }
       if (!candidate || !candidate.id) return;
       state.monitorSessionId = candidate.id;
+      if (state.cancelRequested && !state.cancelRequestSent) void sendTeamCancellation(candidate.id);
       const updatedAt = String(candidate.progress_revision ?? candidate.updated_at ?? candidate.finished_at ?? candidate.created_at ?? "");
       if (updatedAt && updatedAt === state.lastMonitorUpdatedAt) return;
 
@@ -352,9 +491,11 @@
       if (status && teamSessionIsActive(session.status)) {
         status.textContent = teamProgressText(session);
       } else if (state.monitorRecovered) {
-        if (status) status.textContent = session.status === "partial"
-          ? "Execução recuperada · resultado parcial disponível."
-          : (session.status === "failed" ? "Execução recuperada · falha registrada." : "Execução recuperada e concluída.");
+        if (status) status.textContent = session.status === "cancelled"
+          ? "Execução recuperada · cancelamento concluído."
+          : (session.status === "partial"
+            ? "Execução recuperada · resultado parcial disponível."
+            : (session.status === "failed" ? "Execução recuperada · falha registrada." : "Execução recuperada e concluída."));
         stopTeamMonitorPolling();
         state.monitorRecovered = false;
         setBusy(false);
@@ -930,10 +1071,16 @@
     if (userMessage) userMessage.hidden = false;
     if (welcome) welcome.hidden = true;
     const sessionActive = teamSessionIsActive(session.status);
-    result.hidden = sessionActive;
+    result.hidden = false;
+    const liveProgress = $("agentTeamLiveProgress");
+    if (liveProgress) liveProgress.hidden = !sessionActive;
+    output.hidden = sessionActive;
     renderTeamProgress(session);
     if (sessionActive) {
-      output.textContent = teamProgressText(session);
+      output.textContent = "";
+    } else if (session.status === "cancelled") {
+      const finalText = session.final_output || "Execução cancelada pelo usuário. Os resultados já concluídos foram preservados em Detalhes da geração.";
+      renderTeamMarkdown(output, finalText);
     } else if (session.status === "failed") {
       const finalText = session.final_output || "A equipe não conseguiu concluir esta execução. Consulte Detalhes da geração para ver as etapas e falhas registradas.";
       renderTeamMarkdown(output, finalText);
@@ -951,7 +1098,8 @@
     if (heading) {
       heading.textContent = teamSessionIsActive(session.status)
         ? "Equipe em execução"
-        : (session.status === "partial" ? "Resultado parcial da equipe" : "Resultado da equipe");
+        : (session.status === "cancelled" ? "Execução cancelada"
+          : (session.status === "partial" ? "Resultado parcial da equipe" : "Resultado da equipe"));
     }
 
     meta.textContent = "";
@@ -1024,7 +1172,8 @@
       heading.textContent = String(conversation.title || "Conversa da equipe").slice(0, 120);
       const detail = document.createElement("small");
       const status = conversation.last_status === "partial" ? "Resultado parcial"
-        : conversation.last_status === "failed" ? "Interrompida"
+        : conversation.last_status === "failed" ? "Falhou"
+        : conversation.last_status === "cancelled" ? "Cancelada"
         : ["planning", "executing", "reviewing", "synthesizing"].includes(conversation.last_status)
           ? "Em andamento" : "Conversa";
       const executionCount = Number(conversation.execution_count || 0);
@@ -1110,9 +1259,11 @@
           setBusy(true);
           const status = $("agentTeamStatus");
           if (status) status.textContent = teamProgressText(session);
-        } else if (session.status === "partial" || session.status === "failed") {
+        } else if (session.status === "partial" || session.status === "failed" || session.status === "cancelled") {
           setNotice(
-            session.status === "partial" ? "Conversa recuperada com uma execução parcial." : "Conversa recuperada; a última execução foi interrompida.",
+            session.status === "partial" ? "Conversa recuperada com uma execução parcial."
+              : (session.status === "cancelled" ? "Conversa recuperada; a execução foi cancelada e os resultados parciais foram preservados."
+                : "Conversa recuperada; a última execução foi interrompida."),
             "warn"
           );
         } else {
@@ -1142,6 +1293,9 @@
     $("agentTeamWelcome").hidden = false;
     $("agentTeamUserMessage").hidden = true;
     $("agentTeamResult").hidden = true;
+    const liveProgress = $("agentTeamLiveProgress");
+    if (liveProgress) liveProgress.hidden = true;
+    $("agentTeamOutput").hidden = false;
     $("agentTeamProgress").hidden = true;
     $("agentTeamTask").value = "";
     $("agentTeamTimeline").replaceChildren();
@@ -1174,8 +1328,13 @@
 
   async function runTeam(event) {
     event.preventDefault();
-    if (state.busy || !state.ready) return;
-    const message = $("agentTeamTask").value.trim();
+    if (state.busy) {
+      cancelTeamRun();
+      return;
+    }
+    if (!state.ready) return;
+    const prompt = $("agentTeamTask");
+    const message = prompt.value.trim();
     if (!message) return;
     const status = $("agentTeamStatus");
     const output = $("agentTeamOutput");
@@ -1185,6 +1344,8 @@
     const userPrompt = $("agentTeamUserPrompt");
     const resultTitle = $("agentTeamResultTitle");
     const conversationId = state.currentConversationId || "";
+    prompt.value = "";
+    prompt.style.height = "auto";
     if (userPrompt) userPrompt.textContent = message;
     if (userMessage) userMessage.hidden = false;
     if (welcome) welcome.hidden = true;
@@ -1193,8 +1354,14 @@
     if (status) status.textContent = "Aguardando o Coordenador iniciar a execução…";
     startTeamMonitorPolling(message, "", false);
     if (resultTitle) resultTitle.textContent = "Equipe em execução";
-    if (output) output.textContent = "O Coordenador está organizando a tarefa e distribuindo o trabalho. Os resultados serão reunidos aqui quando a execução terminar.";
-    if (result) result.hidden = true;
+    if (result) result.hidden = false;
+    const liveProgress = $("agentTeamLiveProgress");
+    if (liveProgress) liveProgress.hidden = false;
+    if (output) {
+      output.hidden = true;
+      output.textContent = "";
+    }
+    renderTeamLiveProgress({ status: "planning", participants: [], reviews: [], messages: [] });
     $("agentTeamTimeline").replaceChildren();
     const timelineCount = $("agentTeamTimelineCount");
     if (timelineCount) timelineCount.textContent = "Execução em andamento";
@@ -1222,8 +1389,6 @@
         : (session.status === "partial"
           ? "Concluída com falhas parciais · consulte a revisão e os especialistas."
           : "Equipe concluída · relatórios, revisão e síntese persistidos.");
-      $("agentTeamTask").value = "";
-      $("agentTeamTask").style.height = "auto";
       await loadTeamHistory();
       const containsArtifact = session.finalization_mode === "coordinator_model_with_artifact";
       setNotice(
@@ -1238,11 +1403,29 @@
       );
     } catch (error) {
       stopTeamMonitorPolling();
-      if (status) status.textContent = "A execução encontrou uma falha. Verificando resultados parciais salvos…";
-      if (output) output.textContent = "A equipe não conseguiu concluir esta execução. Os registros disponíveis serão mostrados em Detalhes da geração.";
-      await loadTeamHistory({ openLatest: true });
-      if (state.teamConversations[0]?.last_status !== "partial") {
-        setNotice(error.message || errorMessage("agent_team_execution_failed"), "error");
+      if (error.code === "agent_team_cancelled") {
+        let cancelledSession = null;
+        if (state.monitorSessionId) {
+          try {
+            const saved = await request("/v1/agents/team/sessions/" + encodeURIComponent(state.monitorSessionId));
+            cancelledSession = saved.session || null;
+          } catch {}
+        }
+        if (cancelledSession) renderTeamSession(cancelledSession);
+        if (status) status.textContent = "Execução cancelada · resultados parciais preservados.";
+        await loadTeamHistory();
+        setNotice("Execução cancelada. Os resultados já concluídos foram preservados em Detalhes da geração.", "warn");
+      } else {
+        if (status) status.textContent = "A execução encontrou uma falha. Verificando resultados parciais salvos…";
+        if (output) {
+          output.hidden = false;
+          output.textContent = "A equipe não conseguiu concluir esta execução. Os registros disponíveis serão mostrados em Detalhes da geração.";
+        }
+        prompt.value = message;
+        await loadTeamHistory({ openLatest: true });
+        if (state.teamConversations[0]?.last_status !== "partial") {
+          setNotice(error.message || errorMessage("agent_team_execution_failed"), "error");
+        }
       }
     } finally {
       stopTeamMonitorPolling();
