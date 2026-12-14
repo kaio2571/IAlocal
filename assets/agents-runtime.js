@@ -1181,6 +1181,8 @@
     list.replaceChildren();
     const count = $("agentTeamHistoryCount");
     if (count) count.textContent = String(ordered.length);
+    const viewCount = $("agentTeamHistoryViewCount");
+    if (viewCount) viewCount.textContent = String(ordered.length);
     const visible = ordered.filter(conversation => {
       const preview = String(conversation.last_user_message || conversation.last_message || "");
       return !query || (String(conversation.title || "") + " " + preview)
@@ -1269,6 +1271,14 @@
       target.append(article);
     }
     target.hidden = target.childElementCount === 0;
+  }
+
+  function setHistoryNotice(message, kind = "info") {
+    const target = $("agentTeamHistoryNotice");
+    if (!target) return;
+    target.textContent = String(message || "");
+    target.hidden = !message;
+    target.dataset.state = kind;
   }
 
   function setHistoryView(open) {
@@ -1385,12 +1395,15 @@
   async function deleteTeamConversation(conversationId) {
     if (!conversationId) return;
     if (state.busy && conversationId === state.activeConversationId) {
-      setNotice("Esta conversa está em execução e não pode ser removida agora. As outras produções continuam disponíveis.", "warn");
+      const message = "Esta conversa está em execução e não pode ser removida agora. As outras produções continuam disponíveis.";
+      setHistoryNotice(message, "warn");
+      setNotice(message, "warn");
       return;
     }
     const conversation = state.teamConversations.find(item => item.id === conversationId);
     const title = String(conversation?.title || "esta conversa");
     if (!window.confirm("Excluir \"" + title + "\" e todas as execuções e artefatos associados? Esta ação não pode ser desfeita.")) return;
+    setHistoryNotice("Excluindo produção e registros associados…", "info");
     const remove = document.querySelector('#agentTeamHistory .chat-history-delete[data-delete-team-conversation-id="' + conversationId + '"]');
     if (remove) {
       remove.disabled = true;
@@ -1406,7 +1419,9 @@
       state.teamConversations = state.teamConversations.filter(item => item.id !== conversationId);
       if (state.currentConversationId === conversationId) startNewTeamConversation();
       renderTeamHistory(state.teamConversations);
-      setNotice("Produção e histórico excluídos. As demais conversas, os agentes e as memórias gerais foram preservados.", "ok");
+      const successMessage = "Produção e histórico excluídos. As demais conversas, os agentes e as memórias gerais foram preservados.";
+      setHistoryNotice(successMessage, "success");
+      setNotice(successMessage, "ok");
     } catch (error) {
       if (remove) {
         remove.disabled = state.busy && conversationId === state.activeConversationId;
@@ -1414,7 +1429,9 @@
         remove.removeAttribute("aria-busy");
         remove.setAttribute("aria-label", "Excluir conversa " + title);
       }
-      setNotice(error.message || "Não foi possível excluir esta produção. O registro foi mantido.", "error");
+      const failureMessage = error.message || "Não foi possível excluir esta produção. O registro foi mantido.";
+      setHistoryNotice(failureMessage, "error");
+      setNotice(failureMessage, "error");
     }
   }
 
