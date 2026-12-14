@@ -29,10 +29,10 @@ assert.ok(workspace.includes("recovered_after_restart"));
 assert.ok(workspace.includes('"conversation_id": item.get("conversation_id")'));
 assert.ok(runtime.includes("state.activeConversationId = String(session.conversation_id)"));
 assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId'));
-assert.ok(page.includes("team-chat-workspace-0.12.1"));
-assert.ok(page.includes("agents-responsive-1.4.0"));
+assert.ok(page.includes("team-chat-workspace-0.12.2"));
+assert.ok(page.includes("agents-responsive-1.5.0"));
 
-assert.ok(runtime.includes('MINIMUM_AGENT_VERSION = "0.31.39"'));
+assert.ok(runtime.includes('MINIMUM_AGENT_VERSION = "0.31.43"'));
 assert.ok(runtime.includes("function renderTeamLiveProgress(session)"));
 assert.ok(runtime.includes("function cancelTeamRun()"));
 assert.ok(runtime.includes("async function sendTeamCancellation(sessionId)"));
@@ -47,7 +47,7 @@ assert.ok(!runtime.includes("result.hidden = sessionActive"));
 assert.ok(runtime.includes('sessions/" + encodeURIComponent(sessionId) + "/cancel'));
 assert.ok(runtime.includes("error.details = payload.details"));
 
-assert.ok(agent.includes('VERSION = "0.31.42"'));
+assert.ok(agent.includes('VERSION = "0.31.43"'));
 assert.ok(agent.includes('r"/v1/agents/team/sessions/([a-f0-9]{32})/cancel"'));
 assert.ok(agent.includes("cancel_team_session(cancel_match.group(1))"));
 assert.ok(workspace.includes("def cancel_team_session("));
@@ -55,8 +55,8 @@ assert.ok(workspace.includes("_TEAM_CANCEL_EVENTS"));
 assert.ok(workspace.includes('session["status"] = "cancelled"'));
 assert.ok(workspace.includes("agent_team_cancelled"));
 
-assert.equal(manifest.agent_version, "0.31.42");
-assert.equal(manifest.manifest_version, "1.0.48");
+assert.equal(manifest.agent_version, "0.31.43");
+assert.equal(manifest.manifest_version, "1.0.49");
 assert.ok(styles.includes('grid-template-areas: ". chat progress"'));
 assert.ok(styles.includes('grid-template-areas: ". chat ."'));
 assert.ok(styles.includes("--agents-chat-workbench-gap"));
