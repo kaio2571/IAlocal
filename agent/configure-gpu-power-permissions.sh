@@ -20,19 +20,20 @@ usermod -aG "$GROUP" "$TARGET_USER"
 
 install -d -m 0755 /etc/udev/rules.d
 cat > "$RULE" <<'EOF'
-SUBSYSTEM=="hwmon", ATTR{name}=="amdgpu", ATTRS{vendor}=="0x1002", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/power1_cap", RUN+="/usr/bin/chmod 0660 /sys%p/power1_cap"
+SUBSYSTEM=="hwmon", ATTR{name}=="amdgpu", ATTRS{vendor}=="0x1002", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/power1_cap", RUN+="/usr/bin/chmod 0660 /sys%p/power1_cap", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/pwm1", RUN+="/usr/bin/chmod 0660 /sys%p/pwm1", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/pwm1_enable", RUN+="/usr/bin/chmod 0660 /sys%p/pwm1_enable"
 EOF
 chmod 0644 "$RULE"
 
 shopt -s nullglob
-for cap in /sys/class/drm/card*/device/hwmon/hwmon*/power1_cap; do
-  device="$(dirname "$(dirname "$(dirname "$cap")")")"
+for control in /sys/class/drm/card*/device/hwmon/hwmon*/power1_cap /sys/class/drm/card*/device/hwmon/hwmon*/pwm1 /sys/class/drm/card*/device/hwmon/hwmon*/pwm1_enable; do
+  [[ -f "$control" ]] || continue
+  device="$(dirname "$(dirname "$(dirname "$control")")")"
   if [[ -r "$device/vendor" && "$(cat "$device/vendor")" == "0x1002" ]]; then
-    chgrp "$GROUP" "$cap"
-    chmod 0660 "$cap"
+    chgrp "$GROUP" "$control"
+    chmod 0660 "$control"
   fi
 done
 
 udevadm control --reload-rules
 udevadm trigger --subsystem-match=hwmon
-echo "Permissão configurada para AMDGPU. Encerre a sessão e entre novamente para ativar o grupo $GROUP."
+echo "Permissão configurada para AMDGPU: power cap, PWM e modo de ventoinha. Encerre a sessão e entre novamente para ativar o grupo $GROUP."
