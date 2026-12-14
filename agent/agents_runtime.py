@@ -1261,8 +1261,10 @@ class AgentWorkspace:
         text = str(value or "").strip()
         if len(text) <= maximum_chars:
             return text
-        marker = "\n[... " + str(len(text) - maximum_chars) + " caracteres omitidos por orçamento; consultar artefato original ...]\n"
-        remaining = max(0, maximum_chars - len(marker))
+        marker = "\n[... " + str(len(text) - maximum_chars) + " caracteres omitidos por orçamento ...]\n"
+        if maximum_chars <= len(marker) + 8:
+            return text[:max(0, maximum_chars - 1)] + "…"
+        remaining = maximum_chars - len(marker)
         head = remaining // 2
         tail = remaining - head
         return (text[:head] + marker + (text[-tail:] if tail else ""))[:maximum_chars]
@@ -1299,6 +1301,8 @@ class AgentWorkspace:
         }
         compact_reports = [
             {
+                "agent_id": str(item.get("agent_id") or "")[:64],
+                "run_id": str(item.get("run_id") or "")[:64],
                 "agent": cls._compact_team_context_excerpt(item.get("agent"), 80),
                 "role": cls._compact_team_context_excerpt(item.get("role"), 80),
                 "status": str(item.get("status") or "completed")[:24],
@@ -1309,6 +1313,7 @@ class AgentWorkspace:
         ]
         compact_failures = [
             {
+                "agent_id": str(item.get("agent_id") or "")[:64],
                 "agent": cls._compact_team_context_excerpt(item.get("agent"), 64),
                 "role": cls._compact_team_context_excerpt(item.get("role"), 64),
                 "error": cls._compact_team_context_excerpt(item.get("error"), 180),
@@ -1317,8 +1322,10 @@ class AgentWorkspace:
         ]
         compact_artifacts = [
             {
+                "artifact_id": str(item.get("artifact_id") or "")[:64],
+                "source_agent_id": str(item.get("source_agent_id") or "")[:64],
                 "filename": str(item.get("filename") or "")[:100],
-                "size_bytes": int(item.get("size_bytes") or 0),
+                "size_bytes": item.get("size_bytes") if type(item.get("size_bytes")) is int else 0,
                 "sha256": str(item.get("sha256") or "")[:64],
                 "validation": item.get("validation") if isinstance(item.get("validation"), dict) else {},
                 "content_excerpt": cls._compact_team_context_excerpt(item.get("content"), 220),
@@ -1336,7 +1343,11 @@ class AgentWorkspace:
             "EXECUÇÕES QUE FALHARAM:\n"
             + json.dumps(compact_failures, ensure_ascii=False, separators=(",", ":")),
             "ARTEFATOS E VALIDAÇÕES (hash + metadados + excertos):\n"
-            + json.dumps(compact_artifacts, ensure_ascii=False, separators=(",", ":")),
+            + json.dumps({
+                "artifact_count_total": len(artifacts),
+                "artifact_count_included": len(compact_artifacts),
+                "artifacts": compact_artifacts,
+            }, ensure_ascii=False, separators=(",", ":")),
         ]
         if previous_attempt_output:
             sections.append(
@@ -1991,6 +2002,22 @@ class AgentWorkspace:
             except Exception:
                 _TEAM_EXECUTION_LOCK.release()
                 raise
+        if context_window_resolver is not None:
+            original_context_resolver = context_window_resolver
+            context_capacity_cache: dict[str, Any] = {}
+            context_capacity_lock = threading.Lock()
+
+            def cached_context_window_resolver(model_name: str) -> int:
+                with context_capacity_lock:
+                    if model_name not in context_capacity_cache:
+                        try:
+                            context_capacity_cache[model_name] = original_context_resolver(model_name)
+                        except Exception:
+                            context_capacity_cache[model_name] = None
+                    return context_capacity_cache[model_name]
+
+            context_window_resolver = cached_context_window_resolver
+
         session_id = uuid.uuid4().hex
         started = _now()
         session: dict[str, Any] = {
