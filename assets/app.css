@@ -3161,3 +3161,9 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   .resource-monitor-grid{grid-template-columns:1fr}
   .resource-monitor-card{padding:11px}
 }
+
+@media(prefers-reduced-motion:reduce){
+  .resource-monitor-dock,.resource-monitor-content,.resource-monitor-close-mark,.resource-monitor-track span{
+    transition-duration:.01ms!important;
+  }
+}
