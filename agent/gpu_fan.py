@@ -347,6 +347,9 @@ def run_controller(
 
     try:
         while not stop.is_set():
+            current_mode = _read_int(candidate["mode"])
+            if current_mode != 1:
+                raise GPUFanError("gpu_fan_manual_control_lost")
             snapshot = status()
             temperature = snapshot.get("control_temp_c")
             if not snapshot.get("supported") or temperature is None:
