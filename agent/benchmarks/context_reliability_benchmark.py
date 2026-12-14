@@ -129,15 +129,6 @@ def run_benchmark(repeats: int = 30) -> dict[str, Any]:
 
     user_message, plan, reports, failures, artifacts = synthetic_workload()
     legacy_packet = build_legacy_unbounded_packet(user_message, plan, reports, failures, artifacts)
-    corrected_packet = agents_runtime.AgentWorkspace._build_team_audit_input(
-        user_message=user_message,
-        plan=plan,
-        reports=reports,
-        failed_reports=failures,
-        artifacts=artifacts,
-        review_round=1,
-    )
-    # A fixed system envelope approximates the profile contract and audit contract.
     system_message = (
         "Você é o Auditor independente do IAlocal. Verifique os requisitos e evidências, "
         "sem declarar testes que não foram executados. Preserve proveniência, limitações e "
@@ -145,14 +136,13 @@ def run_benchmark(repeats: int = 30) -> dict[str, Any]:
     )
 
     baseline_latencies: list[float] = []
-    corrected_latencies: list[float] = []
     baseline_rejections = 0
-    corrected_admissions = 0
-    omitted_counts: list[int] = []
-    selected_contexts: list[int] = []
+    corrected_by_window: dict[int, dict[str, Any]] = {
+        window: {"admissions": 0, "rejections": 0, "latencies": [], "packet_sizes": [], "selected_windows": []}
+        for window in (4096, 8192, 16384)
+    }
     bounded_retry_successes = 0
     unbounded_retry_blocks = 0
-
     retry_source_options = {"num_ctx": 8192, "num_predict": 1024, "temperature": 0.2}
 
     for _ in range(repeats):
@@ -170,24 +160,44 @@ def run_benchmark(repeats: int = 30) -> dict[str, Any]:
             baseline_rejections += 1
         baseline_latencies.append((time.perf_counter_ns() - baseline_started) / 1_000_000)
 
-        corrected_started = time.perf_counter_ns()
-        messages, admission = agents_runtime._fit_agent_generation_context(
-            [
-                {"role": "system", "content": system_message},
-                {"role": "user", "content": corrected_packet},
-            ],
-            anchor_message=corrected_packet,
-            maximum_context_tokens=8192,
-            output_tokens=1024,
-        )
-        if messages[-1]["content"] != corrected_packet:
-            raise AssertionError("corrected_context_lost_mandatory_audit_packet")
-        if admission["estimated_total_with_reserve"] > admission["context_window_tokens"]:
-            raise AssertionError("corrected_context_exceeded_admitted_window")
-        corrected_admissions += 1
-        omitted_counts.append(int(admission.get("omitted_message_count", 0)))
-        selected_contexts.append(int(admission["context_window_tokens"]))
-        corrected_latencies.append((time.perf_counter_ns() - corrected_started) / 1_000_000)
+        for window, record in corrected_by_window.items():
+            corrected_started = time.perf_counter_ns()
+            candidate_limit = agents_runtime.MAX_TEAM_AUDIT_INPUT_CHARS
+            admitted = False
+            while candidate_limit >= 800:
+                candidate_packet = agents_runtime.AgentWorkspace._build_team_audit_input(
+                    user_message=user_message,
+                    plan=plan,
+                    reports=reports,
+                    failed_reports=failures,
+                    artifacts=artifacts,
+                    review_round=1,
+                    maximum_chars=candidate_limit,
+                )
+                try:
+                    messages, admission = agents_runtime._fit_agent_generation_context(
+                        [
+                            {"role": "system", "content": system_message},
+                            {"role": "user", "content": candidate_packet},
+                        ],
+                        anchor_message=candidate_packet,
+                        maximum_context_tokens=window,
+                        output_tokens=min(1024, max(512, window // 8)),
+                    )
+                    if messages[-1]["content"] != candidate_packet:
+                        raise AssertionError("corrected_context_lost_mandatory_audit_packet")
+                    if admission["estimated_total_with_reserve"] > admission["context_window_tokens"]:
+                        raise AssertionError("corrected_context_exceeded_admitted_window")
+                    record["admissions"] += 1
+                    record["packet_sizes"].append(len(candidate_packet))
+                    record["selected_windows"].append(int(admission["context_window_tokens"]))
+                    admitted = True
+                    break
+                except chat_context_budget.ChatContextBudgetError:
+                    candidate_limit = int(candidate_limit * 0.75)
+            if not admitted:
+                record["rejections"] += 1
+            record["latencies"].append((time.perf_counter_ns() - corrected_started) / 1_000_000)
 
         retry_options = adaptive_token_manager.build_empty_response_retry_options(retry_source_options)
         if (
@@ -207,9 +217,28 @@ def run_benchmark(repeats: int = 30) -> dict[str, Any]:
             ) is None
         )
 
+    corrected_summary = {}
+    total_admissions = 0
+    total_rejections = 0
+    total_corrected_latencies: list[float] = []
+    for window, record in corrected_by_window.items():
+        total_admissions += record["admissions"]
+        total_rejections += record["rejections"]
+        total_corrected_latencies.extend(record["latencies"])
+        corrected_summary[str(window)] = {
+            "admissions": record["admissions"],
+            "rejections": record["rejections"],
+            "packet_size_chars_p50": int(statistics.median(record["packet_sizes"])) if record["packet_sizes"] else 0,
+            "selected_context_windows": sorted(set(record["selected_windows"])),
+            "preparation_latency_ms": {
+                "p50": round(statistics.median(record["latencies"]), 4),
+                "p95": round(percentile(record["latencies"], 0.95), 4),
+            },
+        }
+
     report = {
         "benchmark": "IAlocal agent context admission and generation recovery",
-        "benchmark_version": "1.0.0",
+        "benchmark_version": "1.1.0",
         "roadmap_alignment": {
             "norm": "IA Roadmap Generation Efficiency GE-003, GE-010 and Backend BE-007",
             "benchmark_protocol": "IA Roadmap experiments/generation-efficiency-benchmark.md",
@@ -227,18 +256,18 @@ def run_benchmark(repeats: int = 30) -> dict[str, Any]:
         "token_estimator": chat_context_budget.TOKEN_ESTIMATOR_ID,
         "configured_profile": {
             "model": "benchmark-qwen:latest (synthetic label; no model loaded)",
-            "context_window_tokens": 8192,
+            "context_windows_tested": [4096, 8192, 16384],
             "baseline_output_reserve_tokens": 2048,
             "corrected_output_reserve_tokens": 1024,
             "corrected_audit_packet_char_limit": agents_runtime.MAX_TEAM_AUDIT_INPUT_CHARS,
         },
-        "repeats": repeats,
+        "repeats_per_context_window": repeats,
         "packet_sizes_chars": {
             "legacy": len(legacy_packet),
-            "corrected": len(corrected_packet),
             "system_envelope": len(system_message),
         },
         "baseline": {
+            "context_window_tokens": 8192,
             "context_admission_rejections": baseline_rejections,
             "accepted": repeats - baseline_rejections,
             "preparation_latency_ms": {
@@ -247,13 +276,13 @@ def run_benchmark(repeats: int = 30) -> dict[str, Any]:
             },
         },
         "corrected": {
-            "context_admissions": corrected_admissions,
-            "rejected": repeats - corrected_admissions,
-            "selected_context_window_tokens": sorted(set(selected_contexts)),
-            "omitted_message_count_p50": int(statistics.median(omitted_counts)) if omitted_counts else 0,
+            "context_admissions": total_admissions,
+            "rejections": total_rejections,
+            "attempts": repeats * len(corrected_by_window),
+            "by_context_window": corrected_summary,
             "preparation_latency_ms": {
-                "p50": round(statistics.median(corrected_latencies), 4),
-                "p95": round(percentile(corrected_latencies, 0.95), 4),
+                "p50": round(statistics.median(total_corrected_latencies), 4),
+                "p95": round(percentile(total_corrected_latencies, 0.95), 4),
             },
         },
         "empty_response_recovery": {
@@ -266,7 +295,8 @@ def run_benchmark(repeats: int = 30) -> dict[str, Any]:
         },
         "status": "passed" if (
             baseline_rejections == repeats
-            and corrected_admissions == repeats
+            and total_admissions == repeats * len(corrected_by_window)
+            and total_rejections == 0
             and bounded_retry_successes == repeats
             and unbounded_retry_blocks == repeats
         ) else "failed",

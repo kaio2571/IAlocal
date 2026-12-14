@@ -1578,6 +1578,46 @@ class AgentWorkspaceTests(unittest.TestCase):
         self.assertTrue(caught.exception.details["mandatory_context_only"])
         self.assertGreater(caught.exception.details["estimated_excess_tokens"], 0)
 
+    def test_compact_audit_packet_fits_a_4k_context_without_truncating_the_task(self):
+        packet = agents_runtime.AgentWorkspace._build_team_audit_input(
+            user_message="Audite o trabalho, preservando requisitos e limitações.",
+            plan={"objective": "Validar a implementação", "assignments": []},
+            reports=[{
+                "agent": "Engenheiro",
+                "agent_id": "a" * 32,
+                "run_id": "b" * 32,
+                "role": "Engenharia",
+                "report": "Evidências preservadas. " + ("detalhe " * 300),
+            }],
+            failed_reports=[{"agent_id": "c" * 32, "agent": "Teste", "error": "timeout"}],
+            artifacts=[{
+                "artifact_id": "d" * 32,
+                "source_agent_id": "a" * 32,
+                "filename": "index.html",
+                "size_bytes": 1024,
+                "sha256": "e" * 64,
+                "validation": {"status": "passed"},
+                "content": "<html>conteúdo</html>",
+            }],
+            review_round=1,
+            maximum_chars=2500,
+        )
+        system = "INSTRUÇÕES DE AUDITORIA " + ("regra " * 150)
+        admitted, plan = agents_runtime._fit_agent_generation_context(
+            [
+                {"role": "system", "content": system},
+                {"role": "user", "content": packet},
+            ],
+            anchor_message=packet,
+            maximum_context_tokens=4096,
+            output_tokens=512,
+        )
+        self.assertLessEqual(len(packet), 2500)
+        self.assertEqual(admitted[-1]["content"], packet)
+        self.assertLessEqual(plan["estimated_total_with_reserve"], 4096)
+        self.assertIn("PEDIDO ORIGINAL", packet)
+        self.assertIn("excertos selecionados por orçamento", packet)
+
     def test_team_audit_packet_is_globally_bounded_and_keeps_provenance(self):
         reports = [
             {
