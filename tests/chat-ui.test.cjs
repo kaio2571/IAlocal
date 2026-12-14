@@ -12,6 +12,9 @@ const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 const avatarCss = fs.readFileSync(path.join(root, "assets", "avatar", "avatar-conversation.css"), "utf8");
 const favicon = fs.readFileSync(path.join(root, "favicon.svg"), "utf8");
 const resourceMonitorCss = css.slice(css.indexOf("/* Shared Chat + Agents floating resource monitor. */"));
+const resourceMonitorStart = app.indexOf("function setupFloatingResourceMonitor()");
+const resourceMonitorEnd = app.indexOf("async function initialize()", resourceMonitorStart);
+const resourceMonitorSource = app.slice(resourceMonitorStart, resourceMonitorEnd);
 
 assert.ok(app.includes("function setupFloatingResourceMonitor()"), "Chat and Agents must share one monitor initializer");
 assert.ok(app.includes("http://127.0.0.1:47653/v1/telemetry/resources"), "the floating monitor must use the Agent resource telemetry endpoint");
@@ -23,14 +26,17 @@ assert.ok(resourceMonitorCss.includes("transition:opacity .22s ease,transform .2
 assert.ok(resourceMonitorCss.includes("transition:opacity .22s ease,transform .22s ease,visibility 0s"), "expanded content must fade in");
 assert.doesNotMatch(resourceMonitorCss, /backdrop-filter|linear-gradient|radial-gradient/i, "resource monitors must not use glass blur or gradients");
 assert.doesNotMatch(resourceMonitorCss, /box-shadow/i, "resource monitors must not use glow shadows");
-assert.doesNotMatch(resourceMonitorCss, /#8bd6a4|#b8c8f3|#b8dbc8|#efc9a1/i, "resource monitor accents must stay monochrome");
+assert.doesNotMatch(resourceMonitorSource, /PROCESSADOR|PROCESSAMENTO GRÁFICO|MEMÓRIA DO SISTEMA|SENSOR TÉRMICO|data-resource-meta|data-resource-bar/, "resource cards must omit technical category labels, descriptions and bars");
+assert.ok(resourceMonitorSource.includes('<strong>CPU</strong>') && resourceMonitorSource.includes('<strong>GPU</strong>') && resourceMonitorSource.includes('<strong>RAM</strong>') && resourceMonitorSource.includes('<strong>TEMP. GPU</strong>'), "each resource card must show only its short name");
+assert.ok(css.includes("--resource-cpu:#72aaff") && css.includes("--resource-gpu:#b699ff") && css.includes("--resource-memory:#62d5a2") && css.includes("--resource-temperature:#ffad66"), "CPU, GPU, RAM and GPU temperature must each have a distinct accent color");
+assert.ok(resourceMonitorSource.includes('data-resource-tone="cpu"') && resourceMonitorSource.includes('data-resource-tone="gpu"') && resourceMonitorSource.includes('data-resource-tone="memory"') && resourceMonitorSource.includes('data-resource-tone="temperature"'), "the compact monitor strip must use the same four resource accents");
 assert.ok(css.includes('.resource-monitor-dock[data-placement="side"]'), "Chat and Agents must support the bottom-right resource-monitor placement");
 assert.ok(app.includes('const sidePlacement=desktopDock&&(page==="chat"||(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress")));'), "Chat must use the side dock on desktop, while Agents follows its progress rail");
 assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'), "side placement must track the page layout");
 assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-close-mark{inset:0;width:100%;height:100%;'), "the expanded close glyph must stay inside its own toggle");
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
-assert.ok(html.includes("resourceMonitor=0.4.0") && agentsHtml.includes("resourceMonitor=0.4.0"), "both pages must cache-bust the updated shared monitor assets");
+assert.ok(html.includes("resourceMonitor=0.5.0") && agentsHtml.includes("resourceMonitor=0.5.0"), "both pages must cache-bust the updated shared monitor assets");
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
 assert.match(html, /class="chat-composer-primary-tools" role="group" aria-label="Modelo e anexos"/,
