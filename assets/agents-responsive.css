@@ -750,6 +750,16 @@ body[data-page="agents"] #agentTeamHistoryView {
   margin-inline: auto;
 }
 
+/* The runtime mirrors the viewport breakpoint so an open history panel
+   recalculates deterministically when the browser is resized. */
+body[data-page="agents"].agents-history-full-width #agentTeamHistoryView {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 100%;
+  min-width: 0;
+  max-width: 820px;
+}
+
 body[data-page="agents"] #agentTeamHistoryView .chat-history-toolbar {
   min-width: 0;
 }
