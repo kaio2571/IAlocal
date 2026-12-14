@@ -1,9 +1,9 @@
 # IAlocal Agent (Linux preview)
 
-Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.44 corrige o despacho HTTP DELETE do histórico de conversas: o handler dedicado não pode ser sobrescrito pelo alias de POST. A versão 0.31.44 adiciona geração progressiva de artefatos HTML com checkpoints duráveis no Artifact Workspace, revisão/hash por snapshot e prévia estática isolada. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, limpeza dos workspaces de artefatos pertencentes ao histórico, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
+Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.45 corrige o despacho HTTP DELETE do histórico de conversas: o handler dedicado não pode ser sobrescrito pelo alias de POST. A versão 0.31.45 adiciona geração progressiva de artefatos HTML com checkpoints duráveis no Artifact Workspace, revisão/hash por snapshot e prévia estática isolada. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, limpeza dos workspaces de artefatos pertencentes ao histórico, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
 
 
-### Artifact Workspace (0.31.44)
+### Artifact Workspace (0.31.45)
 
 O módulo independente `artifact_workspace.py` implementa a fundação persistente local dos artefatos colaborativos. Ele mantém manifestos por snapshot, blobs content-addressed por SHA-256, commits e snapshots imutáveis, refs de branches, controle compare-and-swap por hash da revisão-base, lock entre threads/processos (`flock`), recuperação verificável e limites de retenção.
 
@@ -342,6 +342,16 @@ Generated Python files are syntax-compiled without execution. HTML files are par
 
 The Python runtime keeps its systemd CPU, memory, task, and 120-second wall-clock constraints. Streamed stdout/stderr is capped at 256 KiB; exceeding it stops the transient systemd unit. Missing imports or system libraries are classified as environment/dependency errors and do not trigger a model-based source repair.
 
+
+## Gerenciador adaptativo de ventoinhas AMDGPU — Agent 0.31.45
+
+O IAlocal inclui um controlador térmico nativo para placas AMD que expõem `pwm1`, `pwm1_enable` e sensores `temp*_input` pelo `hwmon` do kernel. O serviço `ialocal-gpu-fan.service` é opcional, executado como serviço systemd do usuário, sem root ou capabilities. Ele lê as temperaturas disponíveis (Edge, Junction/Hotspot, memória e sensores rotulados), usa a mais alta como entrada conservadora para a curva e ajusta `pwm1` com subida rápida, descida com histerese e PWM máximo em temperaturas críticas.
+
+Os perfis `quiet`, `balanced` e `cooling` são persistidos em `preferences.json`. O controlador só assume o PWM quando o modo atual é automático (`pwm1_enable=2`), registra o modo anterior e usa exclusivamente `pwm1`; não escreve em `fan1_target` nem altera `fan1_enable`. Ao parar, falhar, perder os sensores, perder a permissão, perder o modo manual ou receber watchdog recovery, o serviço tenta restaurar o modo original (normalmente automático). Se a temperatura deixar de ser legível, o controlador abandona o modo manual em vez de manter um valor fixo.
+
+A instalação atualiza o serviço dedicado, mas não ativa o controle automaticamente. O usuário precisa autorizar a permissão do grupo `ialocal-gpu` pelo helper `configure-gpu-power-permissions.sh`, sair e entrar novamente na sessão para aplicar o grupo e ativar o controlador na Configuração. O helper concede escrita somente a `power1_cap`, `pwm1` e `pwm1_enable` de dispositivos AMDGPU; o serviço permanece sem root, com `ProtectSystem=strict`, `ProtectHome=read-only`, `NoNewPrivileges=yes` e gravação restrita ao arquivo de estado do controlador.
+
+Telemetria e estado são obtidos por `GET /v1/settings/gpu-fan`; ativação, desativação e troca de perfil são solicitadas por `POST /v1/settings/gpu-fan`. Perfis são validados e o estado `enabled` é falso por padrão. A interface usa as leituras reais do driver; não simula controle quando o hwmon não disponibiliza a interface.
 
 ## GPU power cap and Think mode — Agent 0.14.0
 
