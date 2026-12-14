@@ -434,7 +434,10 @@
     title.id = "agentsArtifactPreviewTitle";
     title.textContent = filename;
     const subtitle = document.createElement("span");
-    subtitle.textContent = "Prévia interativa · JavaScript local isolado · sem acesso à rede";
+    const isHtml = /\\.html?$/i.test(filename) || String(artifact.mime_type || "").toLowerCase().includes("text/html");
+    subtitle.textContent = isHtml
+      ? "Prévia interativa · JavaScript local isolado · sem acesso à rede"
+      : "Conteúdo do arquivo · visualização local";
     heading.append(title, subtitle);
 
     const close = document.createElement("button");
@@ -450,23 +453,31 @@
     stage.setAttribute("aria-label", "Visualização ampliada do arquivo");
     const canvas = document.createElement("div");
     canvas.className = "library-preview-dialog-canvas";
-    const frame = document.createElement("iframe");
-    frame.className = "library-preview-dialog-frame";
-    frame.width = "1600";
-    frame.height = "900";
-    frame.title = "Pré-visualização interativa de " + filename;
-    frame.setAttribute("sandbox", "allow-scripts");
-    frame.setAttribute("referrerpolicy", "no-referrer");
-    frame.setAttribute("loading", "eager");
-    frame.srcdoc = buildArtifactPreview(artifact.content);
-
-    const handlePreviewMessage = event => {
-      if (event.source === frame.contentWindow && event.data?.type === "ialocal-preview-close") {
-        dialog.close();
-      }
-    };
-    window.addEventListener("message", handlePreviewMessage);
-    canvas.appendChild(frame);
+    let frame = null;
+    let handlePreviewMessage = null;
+    if (isHtml) {
+      frame = document.createElement("iframe");
+      frame.className = "library-preview-dialog-frame";
+      frame.width = "1600";
+      frame.height = "900";
+      frame.title = "Pré-visualização interativa de " + filename;
+      frame.setAttribute("sandbox", "allow-scripts");
+      frame.setAttribute("referrerpolicy", "no-referrer");
+      frame.setAttribute("loading", "eager");
+      frame.srcdoc = buildArtifactPreview(artifact.content);
+      handlePreviewMessage = event => {
+        if (event.source === frame.contentWindow && event.data?.type === "ialocal-preview-close") {
+          dialog.close();
+        }
+      };
+      window.addEventListener("message", handlePreviewMessage);
+      canvas.appendChild(frame);
+    } else {
+      const source = document.createElement("pre");
+      source.className = "agents-team-preview-source";
+      source.textContent = String(artifact.content || "");
+      canvas.appendChild(source);
+    }
     stage.appendChild(canvas);
     dialog.append(header, stage);
 
@@ -478,7 +489,7 @@
       dialog.close();
     });
     dialog.addEventListener("close", () => {
-      window.removeEventListener("message", handlePreviewMessage);
+      if (handlePreviewMessage) window.removeEventListener("message", handlePreviewMessage);
       dialog.remove();
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     }, { once: true });
@@ -513,7 +524,7 @@
       const icon = document.createElement("span");
       icon.className = "agents-team-attachment-icon";
       icon.setAttribute("aria-hidden", "true");
-      icon.textContent = "HTML";
+      icon.textContent = (filename.split(".").pop() || "FILE").slice(0, 4).toUpperCase();
       const copy = document.createElement("span");
       copy.className = "agents-team-attachment-copy";
       const title = document.createElement("strong");
