@@ -133,6 +133,7 @@
       const error = new Error(errorMessage(code, fallback));
       error.code = code;
       error.status = response.status;
+      error.details = payload.details || null;
       throw error;
     }
     return payload;
@@ -252,7 +253,9 @@
     const messages = Array.isArray(session.messages) ? session.messages : [];
     const reviews = Array.isArray(session.reviews) ? session.reviews : [];
     const stages = new Set(messages.map(item => item.stage));
-    const specialistsDone = ["reviewing", "synthesizing", "completed", "partial", "failed", "cancelled"].includes(status);
+    const specialistsDone = ["reviewing", "synthesizing", "completed", "partial", "failed"].includes(status)
+      || (status === "cancelled" && participants.length > 0
+        && participants.every(item => ["completed", "failed"].includes(item.status)));
     const completed = participants.filter(item => item.status === "completed").length;
     const running = participants.filter(item => item.status === "running").length;
     const failed = participants.filter(item => item.status === "failed").length;
@@ -407,12 +410,14 @@
     }];
 
     for (const participant of participants) {
-      const status = {
-        queued: ["Na fila", "queued"],
-        running: ["Trabalhando", "running"],
-        completed: ["Concluído", "completed"],
-        failed: ["Falhou", "failed"]
-      }[participant.status] || ["Aguardando", "queued"];
+      const status = session.status === "cancelled" && participant.status === "queued"
+        ? ["Interrompido", "cancelled"]
+        : ({
+          queued: ["Na fila", "queued"],
+          running: ["Trabalhando", "running"],
+          completed: ["Concluído", "completed"],
+          failed: ["Falhou", "failed"]
+        }[participant.status] || ["Aguardando", "queued"]);
       items.push({
         name: participant.name || "Especialista",
         role: participant.role || "Especialista",
@@ -424,6 +429,7 @@
     const auditorStatus = review?.status === "completed" ? ["Concluído", "completed"]
       : review?.status === "failed" ? ["Falhou", "failed"]
       : session.status === "reviewing" ? ["Revisando", "running"]
+      : session.status === "cancelled" ? ["Interrompido", "cancelled"]
       : ["Aguardando", "queued"];
     items.push({
       name: review?.agent || "Auditor",
@@ -1405,13 +1411,34 @@
       stopTeamMonitorPolling();
       if (error.code === "agent_team_cancelled") {
         let cancelledSession = null;
-        if (state.monitorSessionId) {
+        let cancelSessionId = state.monitorSessionId || String(error.details?.session_id || "");
+        if (!cancelSessionId) {
           try {
-            const saved = await request("/v1/agents/team/sessions/" + encodeURIComponent(state.monitorSessionId));
+            const data = await request("/v1/agents/team/sessions");
+            const candidate = (Array.isArray(data.sessions) ? data.sessions : []).find(item =>
+              item.message === message && Date.parse(item.created_at || "") >= state.runStartedAt - 15000
+            );
+            cancelSessionId = candidate?.id || "";
+          } catch {}
+        }
+        if (cancelSessionId) {
+          state.monitorSessionId = cancelSessionId;
+          try {
+            const saved = await request("/v1/agents/team/sessions/" + encodeURIComponent(cancelSessionId));
             cancelledSession = saved.session || null;
           } catch {}
         }
-        if (cancelledSession) renderTeamSession(cancelledSession);
+        if (cancelledSession) {
+          renderTeamSession(cancelledSession);
+          state.currentConversationId = String(cancelledSession.conversation_id || state.currentConversationId || "");
+          if (state.currentConversationId) {
+            try {
+              const conversationData = await request("/v1/agents/team/conversations/" + encodeURIComponent(state.currentConversationId));
+              state.currentConversation = conversationData.conversation || null;
+              renderTeamConversationHistory(state.currentConversation, cancelledSession.id || "");
+            } catch {}
+          }
+        }
         if (status) status.textContent = "Execução cancelada · resultados parciais preservados.";
         await loadTeamHistory();
         setNotice("Execução cancelada. Os resultados já concluídos foram preservados em Detalhes da geração.", "warn");
