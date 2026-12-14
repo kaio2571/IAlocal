@@ -42,6 +42,32 @@ def fulfill_external_assets(route: Any) -> None:
 
 def assert_no_horizontal_overflow(page: Any, width: int) -> dict[str, int]:
     page.set_viewport_size({"width": width, "height": 900})
+    # The Agents history panel is resized by ResizeObserver as its content
+    # container changes. Do not sample a stale width between viewport change
+    # and observer delivery; wait for the final rendered geometry first.
+    page.wait_for_function(
+        """() => {
+          const view = document.querySelector("#agentTeamHistoryView");
+          if (!view || view.hidden) return true;
+          const parent = view.parentElement;
+          const style = getComputedStyle(parent);
+          const rect = parent.getBoundingClientRect();
+          const available = rect.width
+            - parseFloat(style.paddingLeft || "0")
+            - parseFloat(style.paddingRight || "0");
+          const compact = matchMedia("(max-width: 1100px)").matches;
+          const expected = compact ? Math.min(available, 820) : Math.min(available * 0.5, 1100);
+          const activeTransitions = document.querySelector(".app-shell")
+            ?.getAnimations({subtree: true})
+            .some(animation => typeof animation.transitionProperty === "string"
+              && animation.playState === "running") || false;
+          return view.style.width.endsWith("px")
+            && Math.abs(Number.parseFloat(view.style.width) - expected) < 1
+            && Math.abs(view.getBoundingClientRect().width - expected) < 1
+            && !activeTransitions;
+        }""",
+        timeout=5000,
+    )
     metrics = page.evaluate(
         """() => {
           const offenders = [...document.querySelectorAll("html, body, body *")].map(node => {
@@ -109,7 +135,7 @@ def main() -> int:
         calls.append({"method": method, "path": url.path})
         payload: Any
         if method == "GET" and url.path == "/health":
-            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.40"}
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.43"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/chat/models":
             payload = {
@@ -542,6 +568,91 @@ def main() -> int:
             page.locator("#agentTeamHistoryView").wait_for(state="visible", timeout=3000)
             assert page.locator("#agentTeamConsole").is_hidden(), "The history must replace the conversation workbench."
             assert page.locator("#agentTeamHistory .chat-history-entry").count() == 2
+            page.set_viewport_size({"width": 1440, "height": 900})
+            desktop_history_layout = page.locator("#agentTeamHistoryView").evaluate(
+                """node => {
+                  const rect = node.getBoundingClientRect();
+                  const parent = node.parentElement.getBoundingClientRect();
+                  const parentStyle = getComputedStyle(node.parentElement);
+                  const contentWidth = parent.width
+                    - parseFloat(parentStyle.paddingLeft || "0")
+                    - parseFloat(parentStyle.paddingRight || "0");
+                  return {
+                    width: rect.width,
+                    left: rect.left,
+                    center: rect.left + rect.width / 2,
+                    contentWidth,
+                    parentCenter: parent.left + parent.width / 2
+                  };
+                }"""
+            )
+            assert abs(desktop_history_layout["width"] / desktop_history_layout["contentWidth"] - 0.5) < 0.02, (
+                f"Desktop Agents history must occupy 50% of its content width: {desktop_history_layout}"
+            )
+            assert abs(desktop_history_layout["center"] - desktop_history_layout["parentCenter"]) < 2, (
+                f"Desktop Agents history must be centered: {desktop_history_layout}"
+            )
+            page.set_viewport_size({"width": 768, "height": 900})
+            # Playwright changes the emulated viewport before the page's resize
+            # listener necessarily runs; wait for the responsive state to settle.
+            page.wait_for_function(
+                """() => {
+                  const node = document.querySelector("#agentTeamHistoryView");
+                  if (window.innerWidth > 1100) return true;
+                  if (!node || !document.body.classList.contains("agents-history-full-width")) return false;
+                  const parent = node.parentElement;
+                  const style = getComputedStyle(parent);
+                  const rect = parent.getBoundingClientRect();
+                  const available = rect.width
+                    - parseFloat(style.paddingLeft || "0")
+                    - parseFloat(style.paddingRight || "0");
+                  const expected = Math.min(available, 820);
+                  const runningLayoutTransitions = document.querySelector(".app-shell")
+                    ?.getAnimations({subtree: true})
+                    .some(animation => animation.playState === "running") || false;
+                  return node.style.width.endsWith("px")
+                    && Math.abs(node.getBoundingClientRect().width - expected) < 1
+                    && !node.getAnimations().some(animation => animation.playState === "running")
+                    && !runningLayoutTransitions;
+                }""",
+                timeout=5000,
+            )
+            tablet_history_layout = page.locator("#agentTeamHistoryView").evaluate(
+                """node => {
+                  const style = getComputedStyle(node.parentElement);
+                  const rect = node.parentElement.getBoundingClientRect();
+                  const contentWidth = rect.width - parseFloat(style.paddingLeft || "0") - parseFloat(style.paddingRight || "0");
+                  return {
+                    width: node.getBoundingClientRect().width,
+                    contentWidth,
+                    viewportWidth: window.innerWidth,
+                    compactClass: document.body.classList.contains("agents-history-full-width"),
+                    inlineWidth: node.style.width,
+                    inlineWidthPx: Number.parseFloat(node.style.width),
+                    computedWidth: getComputedStyle(node).width,
+                    computedFlex: getComputedStyle(node).flex,
+                    flexBasis: getComputedStyle(node).flexBasis,
+                    transitionProperty: getComputedStyle(node).transitionProperty,
+                    boxSizing: getComputedStyle(node).boxSizing
+                  };
+                }"""
+            )
+            assert (
+                tablet_history_layout["viewportWidth"] <= 1100
+                and tablet_history_layout["compactClass"]
+                and tablet_history_layout["inlineWidth"].endswith("px")
+                and tablet_history_layout["inlineWidthPx"] > 0
+            ), (
+                f"Tablet viewport must activate the full-width history layout: {tablet_history_layout}"
+            )
+            assert abs(tablet_history_layout["width"] / tablet_history_layout["contentWidth"] - 1) < 0.02, (
+                f"History should use available width at tablet sizes: {tablet_history_layout}"
+            )
+            assert abs(
+                tablet_history_layout["inlineWidthPx"] - min(tablet_history_layout["contentWidth"], 820)
+            ) < 1, (
+                f"Tablet history target width must match the container geometry: {tablet_history_layout}"
+            )
             agents_history_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.set_viewport_size({"width": 1440, "height": 900})
             page.screenshot(path=str(ROOT / "artifacts" / "agents-history-page.png"), full_page=True, animations="disabled")

@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.39";
+  const MINIMUM_AGENT_VERSION = "0.31.43";
   const $ = id => document.getElementById(id);
   const state = {
     busy: false,
@@ -53,6 +53,7 @@
     agent_team_synthesis_failed: "Os especialistas produziram relatórios, mas a síntese final não foi concluída.",
     agent_team_execution_failed: "A execução colaborativa falhou. Consulte os registros do IAlocal Agent.",
     agent_team_sessions_read_failed: "Não foi possível carregar o histórico compartilhado.",
+    agent_history_delete_api_unavailable: "O Agent local não reconhece a rota de exclusão do histórico. Atualize para a versão 0.31.43 e reinicie o serviço do IAlocal Agent.",
     agent_team_conversation_not_found: "Esta conversa não existe mais.",
     agent_team_conversation_limit_reached: "Esta conversa atingiu o limite de mensagens armazenadas.",
     ollama_unavailable: "O Ollama não está respondendo. Inicie o runtime local e tente novamente.",
@@ -137,12 +138,18 @@
     try { payload = await response.json(); } catch {}
     if (!response.ok) {
       let code = payload.error || "";
+      const isDeleteRequest = String(options.method || "GET").toUpperCase() === "DELETE";
+      if (isDeleteRequest && [405, 501].includes(response.status)) {
+        code = "agent_history_delete_api_unavailable";
+      }
       if (path === "/health" && response.status === 404) code = "agent_api_missing";
       const fallback = payload.detail || payload.message || ("O Agent respondeu HTTP " + response.status + ".");
       const error = new Error(errorMessage(code, fallback));
       error.code = code;
       error.status = response.status;
       error.details = payload.details || null;
+      error.errno = Number.isInteger(payload.errno) ? payload.errno : null;
+      error.filesystemError = typeof payload.filesystem_error === "string" ? payload.filesystem_error : "";
       throw error;
     }
     return payload;
@@ -1303,7 +1310,41 @@
     target.dataset.state = kind;
   }
 
+  function syncHistoryLayout() {
+    const compact = window.matchMedia("(max-width: 1100px)").matches;
+    const view = $("agentTeamHistoryView");
+    const container = view?.parentElement;
+    document.body.classList.toggle("agents-history-full-width", compact);
+    if (!view || !container) return;
+
+    // Resolve the target from the actual container content box. Pixel sizing
+    // avoids percentage resolution against a nested flex/grid track, which
+    // previously left the tablet panel at exactly half the available width.
+    const containerStyle = window.getComputedStyle(container);
+    const containerRect = container.getBoundingClientRect();
+    const horizontalPadding =
+      (Number.parseFloat(containerStyle.paddingLeft) || 0)
+      + (Number.parseFloat(containerStyle.paddingRight) || 0);
+    const availableWidth = Math.max(0, containerRect.width - horizontalPadding);
+    const targetWidth = compact
+      ? Math.min(availableWidth, 820)
+      : Math.min(availableWidth * 0.5, 1100);
+
+    // A width transition can expose an intermediate used width to layout
+    // checks (and to the user) after a viewport breakpoint. This panel should
+    // snap to its measured workspace width, not animate through a half-width.
+    view.style.setProperty("transition", "none", "important");
+    view.style.setProperty("width", targetWidth.toFixed(2) + "px", "important");
+    view.style.setProperty("max-width", "none", "important");
+    view.style.setProperty("flex", "0 0 auto", "important");
+    view.style.setProperty("min-width", "0", "important");
+    view.style.setProperty("align-self", "center", "important");
+    view.style.setProperty("box-sizing", "border-box", "important");
+    view.style.setProperty("margin-inline", "auto", "important");
+  }
+
   function setHistoryView(open) {
+    syncHistoryLayout();
     const workbench = $("agentTeamConsole");
     const view = $("agentTeamHistoryView");
     const button = $("agentTeamHistoryToggle");
@@ -1445,13 +1486,32 @@
       setHistoryNotice(successMessage, "success");
       setNotice(successMessage, "ok");
     } catch (error) {
+      // A transport error can arrive after the Agent has already removed the
+      // record. Re-read the authoritative list before showing a failed deletion.
+      try {
+        const latest = await request("/v1/agents/team/conversations");
+        const refreshed = Array.isArray(latest.conversations) ? latest.conversations : [];
+        state.teamConversations = refreshed;
+        renderTeamHistory(refreshed);
+        if (!refreshed.some(item => item && item.id === conversationId)) {
+          if (state.currentConversationId === conversationId) startNewTeamConversation();
+          const successMessage = "Produção removida. O histórico foi sincronizado com o Agent.";
+          setHistoryNotice(successMessage, "success");
+          setNotice(successMessage, "ok");
+          return;
+        }
+      } catch {
+        // Keep the original deletion error when the list cannot be refreshed.
+      }
       if (remove) {
         remove.disabled = state.busy && conversationId === state.activeConversationId;
         remove.textContent = "×";
         remove.removeAttribute("aria-busy");
         remove.setAttribute("aria-label", "Excluir conversa " + title);
       }
-      const failureMessage = error.message || "Não foi possível excluir esta produção. O registro foi mantido.";
+      const failureMessage = error.errno === 5
+        ? "O sistema de arquivos retornou EIO (errno 5) durante a exclusão. O item da conversa permanece listado, mas alguns arquivos associados podem ter sido removidos. Verifique a integridade e a montagem do disco antes de tentar novamente."
+        : (error.message || "Não foi possível excluir esta produção. O registro foi mantido.");
       setHistoryNotice(failureMessage, "error");
       setNotice(failureMessage, "error");
     }
@@ -1627,6 +1687,13 @@
     $("agentTeamNewConversation").addEventListener("click", startNewTeamConversation);
     $("agentTeamHistoryToggle").addEventListener("click", () => setHistoryView(true));
     $("agentTeamHistoryBack").addEventListener("click", () => setHistoryView(false));
+    window.addEventListener("resize", syncHistoryLayout, { passive: true });
+    const historyContainer = $("agentTeamHistoryView")?.parentElement;
+    if (historyContainer && "ResizeObserver" in window && !state.historyLayoutObserver) {
+      state.historyLayoutObserver = new ResizeObserver(syncHistoryLayout);
+      state.historyLayoutObserver.observe(historyContainer);
+    }
+    syncHistoryLayout();
     const detailsDialog = $("agentTeamDetailsDialog");
     const detailsToggle = $("agentTeamDetailsToggle");
     const detailsClose = $("agentTeamDetailsClose");
