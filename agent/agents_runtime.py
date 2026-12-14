@@ -1054,16 +1054,17 @@ class AgentWorkspace:
         if len(words) < 12:
             return False
         max_period = min(24, len(words) // 4)
-        for period in range(2, max_period + 1):
+        for period in range(1, max_period + 1):
             last_start = len(words) - period * 4
             for start in range(max(0, last_start + 1)):
                 block = words[start:start + period]
-                if (
-                    words[start + period:start + period * 2] == block
-                    and words[start + period * 2:start + period * 3] == block
-                    and words[start + period * 3:start + period * 4] == block
-                ):
-                    repeated = " ".join(words[start:start + period * 4])
+                repetitions = 1
+                while words[
+                    start + period * repetitions:start + period * (repetitions + 1)
+                ] == block:
+                    repetitions += 1
+                if repetitions >= 4:
+                    repeated = " ".join(words[start:start + period * repetitions])
                     if len(repeated) >= minimum_repeated_chars:
                         return True
         return False
