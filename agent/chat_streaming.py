@@ -6,6 +6,7 @@ reorders, or delays a fragment behind a timer.
 """
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 
@@ -112,11 +113,11 @@ class LiveGenerationMetrics:
     ) -> None:
         if isinstance(chars_per_token, bool) or not isinstance(chars_per_token, (int, float)):
             raise ValueError("invalid_live_metrics_token_ratio")
-        if chars_per_token <= 0:
+        if not math.isfinite(float(chars_per_token)) or chars_per_token <= 0:
             raise ValueError("invalid_live_metrics_token_ratio")
         if isinstance(min_emit_interval_seconds, bool) or not isinstance(min_emit_interval_seconds, (int, float)):
             raise ValueError("invalid_live_metrics_interval")
-        if min_emit_interval_seconds <= 0:
+        if not math.isfinite(float(min_emit_interval_seconds)) or min_emit_interval_seconds <= 0:
             raise ValueError("invalid_live_metrics_interval")
         if not callable(clock):
             raise ValueError("invalid_live_metrics_clock")
@@ -143,7 +144,9 @@ class LiveGenerationMetrics:
     def observe_content_characters(self, total_characters: int) -> dict[str, object] | None:
         if isinstance(total_characters, bool) or not isinstance(total_characters, int) or total_characters < 0:
             raise ValueError("invalid_live_metrics_character_count")
-        self._content_chars = max(self._content_chars, total_characters)
+        if total_characters <= self._content_chars:
+            return None
+        self._content_chars = total_characters
         return self._snapshot()
 
     def _snapshot(self) -> dict[str, object] | None:
