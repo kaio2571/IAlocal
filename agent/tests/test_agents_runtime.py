@@ -10,6 +10,7 @@ from unittest.mock import patch
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import agents_runtime
+import artifact_validator
 
 
 class AgentWorkspaceTests(unittest.TestCase):
@@ -1465,6 +1466,11 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             second = "<p id='score'>0</p></main></body></html>"
             calls = []
+            artifact_store = agents_runtime.artifact_workspace.ArtifactWorkspace(
+                Path(temporary) / "artifact-workspace", "agent-checkpoint-session",
+            )
+            artifact_store.initialize()
+            checkpoints = []
 
             def fake_generate(model, messages, **kwargs):
                 calls.append((messages[-1]["content"], kwargs["options"]["num_predict"]))
@@ -1484,6 +1490,8 @@ class AgentWorkspaceTests(unittest.TestCase):
                 output_tokens_override=2048,
                 include_memory_context=False,
                 artifact_mode=True,
+                artifact_workspace_store=artifact_store,
+                on_artifact_checkpoint=checkpoints.append,
             )
             expected = first + "\n" + second
             self.assertTrue(agents_runtime.AgentWorkspace._is_complete_html_document(result["run"]["output"]))
@@ -1492,6 +1500,37 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual([item[1] for item in calls], [2048, 2048])
             self.assertEqual(result["run"]["metrics"]["artifact_chunks"], 1)
             self.assertEqual(len(workspace.list_runs(engineer["id"])), 1)
+            self.assertEqual([item["revision"] for item in checkpoints], [1, 2])
+            self.assertEqual([item["preview_status"] for item in checkpoints], ["renderable", "renderable"])
+            self.assertEqual(checkpoints[0]["action"], "artifact_chunk")
+            self.assertEqual(checkpoints[1]["action"], "final")
+            snapshot = artifact_store.read_snapshot("main")
+            self.assertEqual(snapshot["revision"], 2)
+            self.assertEqual(snapshot["files"]["index.html"], expected.encode("utf-8"))
+            self.assertEqual(
+                checkpoints[-1]["sha256"],
+                __import__("hashlib").sha256(expected.encode("utf-8")).hexdigest(),
+            )
+            self.assertEqual(artifact_store.verify()["status"], "passed")
+
+    def test_html_preview_inspection_accepts_renderable_partial_chunks_without_execution(self):
+        partial = (
+            "<!doctype html><html lang='pt-BR'><head><title>Prévia</title></head>"
+            "<body><main><h1>Primeiro checkpoint</h1>"
+        )
+        with patch.object(
+            artifact_validator.subprocess, "run",
+            side_effect=AssertionError("preview inspection must never execute generated code"),
+        ):
+            renderable = artifact_validator.inspect_html_preview(partial)
+            waiting = artifact_validator.inspect_html_preview(
+                "<!doctype html><html><head><title>Aguardando</title></head><body>"
+            )
+        self.assertEqual(renderable["status"], "renderable")
+        self.assertEqual(renderable["reason"], "structure_available")
+        self.assertTrue(renderable["has_body"])
+        self.assertEqual(waiting["status"], "awaiting_structure")
+        self.assertEqual(waiting["reason"], "visible_body_content_missing")
 
     def test_run_agent_rejects_artifact_mode_for_non_engineer_role(self):
         with tempfile.TemporaryDirectory() as temporary:
