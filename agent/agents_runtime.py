@@ -2507,11 +2507,14 @@ class AgentWorkspace:
             "agent_runs": [],
             "final_output": "",
             "artifacts": [],
+            "artifact_workspace": None,
             "errors": [],
             "recovered_errors": [],
         }
         progress_lock = threading.Lock()
         agent_runs_lock = threading.Lock()
+        artifact_workspace_store: Any | None = None
+        artifact_record_id = uuid.uuid4().hex
 
         def record_agent_run(agent_id: str, run: dict[str, Any] | None) -> None:
             if not isinstance(agent_id, str) or not AGENT_ID_RE.fullmatch(agent_id) or not isinstance(run, dict):
@@ -2548,17 +2551,144 @@ class AgentWorkspace:
                     diagnostics={"session_id": session_id, "cancellation": "cooperative"},
                 )
 
+        def record_artifact_checkpoint(
+            checkpoint: dict[str, Any],
+            source_agent_id: str,
+            source_agent_name: str,
+        ) -> None:
+            if artifact_workspace_store is None or not isinstance(checkpoint, dict):
+                raise AgentWorkspaceError("agent_artifact_workspace_unavailable", 503)
+            content = checkpoint.get("content")
+            preview = checkpoint.get("preview")
+            if (
+                not isinstance(content, str)
+                or not isinstance(preview, dict)
+                or checkpoint.get("workspace_id") != session_id
+                or not isinstance(checkpoint.get("commit_id"), str)
+                or type(checkpoint.get("revision")) is not int
+                or not isinstance(checkpoint.get("sha256"), str)
+            ):
+                raise AgentWorkspaceError("agent_artifact_checkpoint_contract_invalid", 502)
+            checkpoint_revision = checkpoint["revision"]
+            preview_status = str(checkpoint.get("preview_status") or "blocked")
+            if preview_status not in {"renderable", "awaiting_structure", "blocked"}:
+                preview_status = "blocked"
+
+            def apply_checkpoint() -> None:
+                current = session.get("artifact_workspace")
+                if not isinstance(current, dict):
+                    raise AgentWorkspaceError("agent_artifact_workspace_state_missing", 500)
+                current.update({
+                    "workspace_id": session_id,
+                    "branch": "main",
+                    "head": checkpoint["commit_id"],
+                    "revision": checkpoint_revision,
+                    "checkpoint_count": max(int(current.get("checkpoint_count", 0)), checkpoint_revision),
+                    "sha256": checkpoint["sha256"],
+                    "byte_length": checkpoint.get("byte_length", len(content.encode("utf-8"))),
+                    "preview_status": preview_status,
+                    "preview_reason": str(checkpoint.get("preview_reason") or ""),
+                    "preview": preview,
+                    "preview_mode": "isolated_static",
+                    "source_agent_id": source_agent_id,
+                    "source_agent": source_agent_name,
+                    "artifact_id": artifact_record_id,
+                    "updated_at": checkpoint.get("created_at") or _now(),
+                    "recovery_status": "verified",
+                })
+                if preview_status == "renderable":
+                    current["last_renderable_revision"] = checkpoint_revision
+                    artifact = {
+                        "artifact_id": artifact_record_id,
+                        "filename": "index.html",
+                        "language": "html",
+                        "mime_type": "text/html",
+                        "content": content,
+                        "size_bytes": current["byte_length"],
+                        "sha256": checkpoint["sha256"],
+                        "validation": {
+                            "status": "renderable",
+                            "checks": {"structure": "passed", "execution": "disabled"},
+                            "preview": preview,
+                        },
+                        "source_agent_id": source_agent_id,
+                        "source_agent": source_agent_name,
+                        "revision": checkpoint_revision,
+                        "workspace_revision": checkpoint_revision,
+                        "workspace_commit_id": checkpoint["commit_id"],
+                        "preview_status": "renderable",
+                        "preview_mode": "isolated_static",
+                        "created_at": checkpoint.get("created_at") or _now(),
+                    }
+                    artifacts = session.get("artifacts")
+                    artifacts = artifacts if isinstance(artifacts, list) else []
+                    session["artifacts"] = [
+                        item for item in artifacts
+                        if not isinstance(item, dict) or item.get("filename") != "index.html"
+                    ] + [artifact]
+                messages = session.get("messages")
+                if not isinstance(messages, list):
+                    messages = []
+                    session["messages"] = messages
+                messages.append({
+                    "stage": "artifact_checkpoint",
+                    "from_agent_id": source_agent_id,
+                    "from_agent": source_agent_name,
+                    "to_agent_ids": [],
+                    "content": (
+                        "Checkpoint " + str(checkpoint_revision) + " persistido · "
+                        + ("prévia estática disponível." if preview_status == "renderable"
+                           else "aguardando estrutura suficiente para pré-visualização."
+                           if preview_status == "awaiting_structure"
+                           else "pré-visualização bloqueada pela inspeção estrutural.")
+                    ),
+                    "artifact_checkpoint": {
+                        "revision": checkpoint_revision,
+                        "commit_id": checkpoint["commit_id"],
+                        "sha256": checkpoint["sha256"],
+                        "byte_length": current["byte_length"],
+                        "preview_status": preview_status,
+                        "preview_reason": current["preview_reason"],
+                    },
+                    "created_at": checkpoint.get("created_at") or _now(),
+                })
+
+            persist_progress(apply_checkpoint)
+
         try:
             if conversation is None:
                 raise AgentWorkspaceError("agent_team_conversation_not_found", 404)
             if len(conversation.get("messages", [])) > MAX_TEAM_CONVERSATION_MESSAGES - 2:
                 raise AgentWorkspaceError("agent_team_conversation_limit_reached", 413)
             user_message = self._team_conversation_context(conversation, original_message)
+            prioritize_software = self._is_software_artifact_request(user_message)
+            html_artifact_requested = prioritize_software and self._is_html_artifact_request(user_message)
             conversation.setdefault("execution_ids", []).append(session_id)
             self._append_team_conversation_message(
                 conversation, role="user", content=original_message, execution_id=session_id,
             )
             self._write_team_session(session)
+            if html_artifact_requested:
+                self._prepare_storage(create=True)
+                artifact_workspace_store = artifact_workspace.ArtifactWorkspace(
+                    self._team_artifact_workspace_path(session_id), session_id,
+                )
+                artifact_workspace_store.initialize()
+                initial_head = artifact_workspace_store.head("main")
+                session["artifact_workspace"] = {
+                    "workspace_id": session_id,
+                    "branch": "main",
+                    "head": initial_head["head"],
+                    "revision": initial_head["revision"],
+                    "checkpoint_count": 0,
+                    "preview_status": "awaiting_structure",
+                    "preview_reason": "Aguardando o primeiro trecho HTML estruturado.",
+                    "preview_mode": "isolated_static",
+                    "artifact_id": artifact_record_id,
+                    "updated_at": _now(),
+                    "recovery_status": "ready",
+                }
+                persist_progress()
             agents = self.list_agents()["agents"]
             coordinator = next((item for item in agents if item.get("preset_id") == "coordenador"), None)
             audit_profile = next(
@@ -2696,6 +2826,12 @@ class AgentWorkspace:
                         system_context=software_context,
                         artifact_mode=html_artifact,
                         context_window_resolver=context_window_resolver,
+                        artifact_workspace_store=artifact_workspace_store if html_artifact else None,
+                        on_artifact_checkpoint=(
+                            lambda checkpoint: record_artifact_checkpoint(
+                                checkpoint, profile["id"], profile["name"],
+                            )
+                        ) if html_artifact else None,
                     )
                     record_agent_run(profile["id"], result.get("run"))
                     if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
@@ -2868,8 +3004,6 @@ class AgentWorkspace:
                     },
                 )
 
-            prioritize_software = self._is_software_artifact_request(user_message)
-            html_artifact_requested = prioritize_software and self._is_html_artifact_request(user_message)
             reports = [
                 {
                     "agent": value["profile"]["name"],
@@ -3147,6 +3281,12 @@ class AgentWorkspace:
                                     ),
                                     artifact_mode=html_artifact_requested,
                                     context_window_resolver=context_window_resolver,
+                                    artifact_workspace_store=artifact_workspace_store if html_artifact_requested else None,
+                                    on_artifact_checkpoint=(
+                                        lambda checkpoint: record_artifact_checkpoint(
+                                            checkpoint, engineer["id"], engineer["name"],
+                                        )
+                                    ) if html_artifact_requested else None,
                                 )
                                 ensure_not_cancelled()
                                 record_agent_run(engineer["id"], revised.get("run"))
