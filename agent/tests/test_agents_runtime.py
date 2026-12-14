@@ -755,6 +755,44 @@ class AgentWorkspaceTests(unittest.TestCase):
         self.assertIn("PEDIDO ATUAL DO USUÁRIO", prompt)
         self.assertTrue(prompt.endswith("Adicione a próxima funcionalidade."))
 
+    def test_deleting_team_conversation_removes_only_its_agent_run_records(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            profiles = workspace.install_predefined_agents()["agents"]
+            agent_id = profiles[0]["id"]
+            run_id = "c" * 32
+            session_id = "d" * 32
+            conversation_id = "e" * 32
+            instance_dir = workspace._ensure_instance_directory(agent_id, create=True)
+            run_dir = instance_dir / "runs"
+            workspace._ensure_directory(run_dir, create=True)
+            run_path = run_dir / ("20261213T100000000000Z-" + run_id + ".json")
+            workspace._write_json(run_path, {"id": run_id, "input": "private run"}, agents_runtime.MAX_RUN_BYTES)
+            workspace._write_team_session({
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": session_id,
+                "conversation_id": conversation_id,
+                "status": "completed",
+                "message": "Executar uma tarefa",
+                "participants": [{"agent_id": agent_id, "run_id": run_id}],
+                "reviews": [],
+                "created_at": "2026-12-13T10:00:00Z",
+            })
+            workspace._write_team_conversation({
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": conversation_id,
+                "title": "Projeto de teste",
+                "created_at": "2026-12-13T10:00:00Z",
+                "updated_at": "2026-12-13T10:00:00Z",
+                "messages": [],
+                "execution_ids": [session_id],
+            })
+
+            result = workspace.delete_team_conversation(conversation_id)
+            self.assertEqual(result["deleted_agent_run_count"], 1)
+            self.assertFalse(run_path.exists())
+            self.assertTrue(workspace._profile_path(agent_id).exists())
+
     def test_team_conversation_delete_is_blocked_while_team_is_running(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)

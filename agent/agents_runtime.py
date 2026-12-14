@@ -1676,14 +1676,57 @@ class AgentWorkspace:
                     if session.get("conversation_id") != conversation_id:
                         raise AgentWorkspaceError("agent_team_conversation_execution_mismatch", 409)
                     paths.append(path)
+            run_records_to_delete: list[Path] = []
+            associated_runs: set[tuple[str, str]] = set()
+            coordinator = next(
+                (item for item in self.list_agents()["agents"] if item.get("preset_id") == "coordenador"),
+                None,
+            )
+            for session_path in paths:
+                session = self._read_json(session_path, MAX_TEAM_SESSION_BYTES)
+                for participant in session.get("participants", []):
+                    if isinstance(participant, dict):
+                        agent_id, run_id = participant.get("agent_id"), participant.get("run_id")
+                        if isinstance(agent_id, str) and AGENT_ID_RE.fullmatch(agent_id) and isinstance(run_id, str) and AGENT_ID_RE.fullmatch(run_id):
+                            associated_runs.add((agent_id, run_id))
+                for review in session.get("reviews", []):
+                    if isinstance(review, dict):
+                        agent_id, run_id = review.get("agent_id"), review.get("run_id")
+                        if isinstance(agent_id, str) and AGENT_ID_RE.fullmatch(agent_id) and isinstance(run_id, str) and AGENT_ID_RE.fullmatch(run_id):
+                            associated_runs.add((agent_id, run_id))
+                coordinator_run_id = session.get("coordinator_run_id")
+                if coordinator and isinstance(coordinator_run_id, str) and AGENT_ID_RE.fullmatch(coordinator_run_id):
+                    associated_runs.add((coordinator["id"], coordinator_run_id))
+            for agent_id, run_id in associated_runs:
+                instance_dir = self._instance_dir(agent_id)
+                if instance_dir.is_symlink():
+                    raise RuntimeError("agent_storage_symlink_rejected")
+                run_dir = instance_dir / "runs"
+                if run_dir.is_symlink():
+                    raise RuntimeError("agent_storage_symlink_rejected")
+                if not run_dir.is_dir():
+                    continue
+                for run_path in run_dir.glob("*-" + run_id + ".json"):
+                    if run_path.is_symlink():
+                        raise RuntimeError("agent_storage_symlink_rejected")
+                    record = self._read_json(run_path, MAX_RUN_BYTES)
+                    if record.get("id") == run_id:
+                        run_records_to_delete.append(run_path)
             conversation_path = self._team_conversation_path(conversation_id)
             if conversation_path.is_symlink():
                 raise RuntimeError("agent_storage_symlink_rejected")
             with _WRITE_LOCK:
+                for run_path in run_records_to_delete:
+                    run_path.unlink(missing_ok=True)
                 for path in paths:
                     path.unlink(missing_ok=True)
                 conversation_path.unlink(missing_ok=True)
-            return {"success": True, "deleted_conversation_id": conversation_id, "deleted_execution_count": len(paths)}
+            return {
+                "success": True,
+                "deleted_conversation_id": conversation_id,
+                "deleted_execution_count": len(paths),
+                "deleted_agent_run_count": len(run_records_to_delete),
+            }
         finally:
             _TEAM_EXECUTION_LOCK.release()
 
@@ -2622,7 +2665,11 @@ class AgentWorkspace:
                 )
             return {"success": True, "conversation_id": conversation_id, "session": session}
         except Exception as exc:
-            if session.get("status") not in {"completed", "partial", "failed"}:
+            if (
+                conversation is not None
+                and session_id in conversation.get("execution_ids", [])
+                and session.get("status") not in {"completed", "partial", "failed"}
+            ):
                 def mark_unexpected_failure() -> None:
                     session["status"] = "failed"
                     session["finished_at"] = _now()
