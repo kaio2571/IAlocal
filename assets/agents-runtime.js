@@ -378,16 +378,131 @@
   }
 
   function buildArtifactPreview(content) {
-    const policy = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src \'none\'; form-action \'none\'; frame-src \'none\'; object-src \'none\'; base-uri \'none\'">';
-    const source = String(content || "");
-    if (/<head\b[^>]*>/i.test(source)) {
-      return source.replace(/<head\b[^>]*>/i, match => match + policy);
+    const policy = "default-src 'none'; script-src 'unsafe-inline'; script-src-attr 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; navigate-to 'none'";
+    let source = String(content || "");
+
+    // Keep inline HTML/CSS/JS, but remove embedded browsing contexts and external script loaders.
+    source = source
+      .replace(/<script\b(?=[^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script\s*>/gi, "")
+      .replace(/<script\b(?=[^>]*\bsrc\s*=)[^>]*\/?>/gi, "")
+      .replace(/<(iframe|frame|fencedframe|portal|object|embed)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+      .replace(/<(?:iframe|frame|fencedframe|portal|object|embed|link|base)\b[^>]*\/?>/gi, "")
+      .replace(/<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(?:"refresh"|'refresh'|refresh\b))[^>]*>/gi, "")
+      .replace(/<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(?:"content-security-policy"|'content-security-policy'|content-security-policy\b))[^>]*>/gi, "")
+      .replace(/<meta\b(?=[^>]*\bname\s*=\s*(?:"viewport"|'viewport'|viewport\b))[^>]*>/gi, "");
+
+    const runtimeHead =
+      '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
+      '<meta name="viewport" content="width=1600,initial-scale=1">' +
+      '<style>html{position:relative!important;box-sizing:border-box!important;width:1600px!important;height:900px!important;min-width:1600px!important;min-height:900px!important;margin:0!important;overflow:hidden!important}body{position:fixed!important;inset:0!important;box-sizing:border-box!important;width:100vw!important;height:100vh!important;min-width:100vw!important;min-height:100vh!important;margin:0!important;overflow:hidden!important;background-position:center center!important;background-size:cover!important;background-repeat:no-repeat!important}</style>';
+
+    const head = /<head\b[^>]*>/i.exec(source);
+    if (head) {
+      const position = head.index + head[0].length;
+      source = source.slice(0, position) + runtimeHead + source.slice(position);
+    } else {
+      const html = /<html\b[^>]*>/i.exec(source);
+      if (html) {
+        const position = html.index + html[0].length;
+        source = source.slice(0, position) + "<head>" + runtimeHead + "</head>" + source.slice(position);
+      } else {
+        source = '<!doctype html><html lang="pt-BR"><head>' + runtimeHead + "</head><body>" + source + "</body></html>";
+      }
     }
-    return policy + source;
+
+    const closeBridge = "<script>document.addEventListener('keydown',function(event){if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();parent.postMessage({type:'ialocal-preview-close'},'*');}});</script>";
+    const bodyClose = source.toLowerCase().lastIndexOf("</body>");
+    return bodyClose >= 0
+      ? source.slice(0, bodyClose) + closeBridge + source.slice(bodyClose)
+      : source + closeBridge;
+  }
+
+  function openArtifactPreview(artifact, trigger) {
+    const existing = document.querySelector(".agents-team-preview-dialog");
+    if (existing) existing.close();
+
+    const filename = artifactFilename(artifact.filename);
+    const dialog = document.createElement("dialog");
+    dialog.className = "library-preview-dialog agents-team-preview-dialog";
+    dialog.setAttribute("aria-labelledby", "agentsArtifactPreviewTitle");
+
+    const header = document.createElement("header");
+    header.className = "library-preview-dialog-header";
+    const heading = document.createElement("div");
+    heading.className = "library-preview-dialog-heading";
+    const title = document.createElement("h2");
+    title.id = "agentsArtifactPreviewTitle";
+    title.textContent = filename;
+    const subtitle = document.createElement("span");
+    const isHtml = /\.html?$/i.test(filename) || String(artifact.mime_type || "").toLowerCase().includes("text/html");
+    subtitle.textContent = isHtml
+      ? "Prévia interativa · JavaScript local isolado · sem acesso à rede"
+      : "Conteúdo do arquivo · visualização local";
+    heading.append(title, subtitle);
+
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "library-preview-dialog-close";
+    close.setAttribute("aria-label", "Fechar prévia");
+    close.textContent = "Fechar";
+    close.addEventListener("click", () => dialog.close());
+    header.append(heading, close);
+
+    const stage = document.createElement("div");
+    stage.className = "library-preview-dialog-stage";
+    stage.setAttribute("aria-label", "Visualização ampliada do arquivo");
+    const canvas = document.createElement("div");
+    canvas.className = "library-preview-dialog-canvas";
+    let frame = null;
+    let handlePreviewMessage = null;
+    if (isHtml) {
+      frame = document.createElement("iframe");
+      frame.className = "library-preview-dialog-frame";
+      frame.width = "1600";
+      frame.height = "900";
+      frame.title = "Pré-visualização interativa de " + filename;
+      frame.setAttribute("sandbox", "allow-scripts");
+      frame.setAttribute("referrerpolicy", "no-referrer");
+      frame.setAttribute("loading", "eager");
+      frame.srcdoc = buildArtifactPreview(artifact.content);
+      handlePreviewMessage = event => {
+        if (event.source === frame.contentWindow && event.data?.type === "ialocal-preview-close") {
+          dialog.close();
+        }
+      };
+      window.addEventListener("message", handlePreviewMessage);
+      canvas.appendChild(frame);
+    } else {
+      const source = document.createElement("pre");
+      source.className = "agents-team-preview-source";
+      source.textContent = String(artifact.content || "");
+      canvas.appendChild(source);
+    }
+    stage.appendChild(canvas);
+    dialog.append(header, stage);
+
+    dialog.addEventListener("click", event => {
+      if (event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener("cancel", event => {
+      event.preventDefault();
+      dialog.close();
+    });
+    dialog.addEventListener("close", () => {
+      if (handlePreviewMessage) window.removeEventListener("message", handlePreviewMessage);
+      dialog.remove();
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    }, { once: true });
+
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    close.focus({ preventScroll: true });
   }
 
   function renderTeamArtifacts(artifacts) {
     revokeArtifactUrls();
+    const previousDialog = document.querySelector(".agents-team-preview-dialog");
+    if (previousDialog) previousDialog.close();
     const section = $("agentTeamArtifacts");
     const target = $("agentTeamArtifactList");
     if (!section || !target) return;
@@ -396,60 +511,59 @@
     const valid = items.filter(item => item && typeof item.content === "string" && item.content.length > 0);
     section.hidden = valid.length === 0;
     for (const artifact of valid) {
+      const filename = artifactFilename(artifact.filename);
       const card = document.createElement("article");
       card.className = "agents-team-artifact-card";
 
-      const heading = document.createElement("div");
-      heading.className = "agents-team-artifact-heading";
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "agents-team-attachment";
+      open.setAttribute("aria-haspopup", "dialog");
+      open.setAttribute("aria-label", "Abrir pré-visualização de " + filename);
+
+      const icon = document.createElement("span");
+      icon.className = "agents-team-attachment-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = (filename.split(".").pop() || "FILE").slice(0, 4).toUpperCase();
+      const copy = document.createElement("span");
+      copy.className = "agents-team-attachment-copy";
       const title = document.createElement("strong");
-      title.textContent = artifact.filename || "Artefato gerado";
-      const validation = document.createElement("span");
-      validation.className = "agents-team-artifact-validation";
-      validation.textContent = "Validação estática: " + String(artifact.validation?.status || "não informada");
-      heading.append(title, validation);
-
-      const metadata = document.createElement("p");
-      metadata.className = "agents-team-artifact-meta";
+      title.textContent = filename;
+      const metadata = document.createElement("small");
       metadata.textContent = [
-        String(artifact.language || "arquivo"),
-        Number.isFinite(Number(artifact.size_bytes)) ? Number(artifact.size_bytes) + " bytes" : "",
-        artifact.sha256 ? "SHA-256 " + String(artifact.sha256).slice(0, 16) : "",
-        artifact.source_agent || "Equipe"
+        String(artifact.language || "arquivo").toUpperCase(),
+        Number.isFinite(Number(artifact.size_bytes)) ? formatArtifactSize(artifact.size_bytes) : "",
+        "Clique para visualizar"
       ].filter(Boolean).join(" · ");
+      copy.append(title, metadata);
+      const openHint = document.createElement("span");
+      openHint.className = "agents-team-attachment-open";
+      openHint.setAttribute("aria-hidden", "true");
+      openHint.textContent = "Visualizar ↗";
+      open.append(icon, copy, openHint);
+      open.addEventListener("click", () => openArtifactPreview(artifact, open));
 
-      const actions = document.createElement("div");
-      actions.className = "agents-team-artifact-actions";
       const download = document.createElement("a");
       download.className = "agents-team-artifact-download";
-      download.textContent = "Baixar " + artifactFilename(artifact.filename);
-      download.download = artifactFilename(artifact.filename);
+      download.textContent = "Baixar";
+      download.download = filename;
+      download.setAttribute("aria-label", "Baixar " + filename);
       const blob = new Blob([artifact.content], { type: artifact.mime_type || "text/html;charset=utf-8" });
       const objectUrl = URL.createObjectURL(blob);
       state.artifactUrls.push(objectUrl);
       download.href = objectUrl;
-      actions.append(download);
 
-      const preview = document.createElement("iframe");
-      preview.className = "agents-team-artifact-preview";
-      preview.title = "Pré-visualização isolada de " + artifactFilename(artifact.filename);
-      preview.setAttribute("sandbox", "allow-scripts");
-      preview.setAttribute("referrerpolicy", "no-referrer");
-      preview.setAttribute("loading", "lazy");
-      preview.srcdoc = buildArtifactPreview(artifact.content);
-
-      const sourceDetails = document.createElement("details");
-      sourceDetails.className = "agents-team-artifact-source";
-      const summary = document.createElement("summary");
-      summary.textContent = "Ver código-fonte";
-      const pre = document.createElement("pre");
-      pre.textContent = artifact.content;
-      sourceDetails.append(summary, pre);
-
-      card.append(heading, metadata, actions, preview, sourceDetails);
+      card.append(open, download);
       target.append(card);
     }
   }
 
+  function formatArtifactSize(value) {
+    const bytes = Math.max(0, Number(value) || 0);
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0) + " KB";
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  }
   function renderTeamSession(session) {
     if (!session || !session.id) return;
     const result = $("agentTeamResult");
