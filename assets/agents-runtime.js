@@ -925,9 +925,10 @@
     if (userPrompt) userPrompt.textContent = String(session.message || "Tarefa da equipe");
     if (userMessage) userMessage.hidden = false;
     if (welcome) welcome.hidden = true;
-    result.hidden = false;
+    const sessionActive = teamSessionIsActive(session.status);
+    result.hidden = sessionActive;
     renderTeamProgress(session);
-    if (teamSessionIsActive(session.status)) {
+    if (sessionActive) {
       output.textContent = teamProgressText(session);
     } else if (session.status === "failed") {
       const finalText = session.final_output || "A equipe não conseguiu concluir esta execução. Consulte Detalhes da geração para ver as etapas e falhas registradas.";
@@ -1098,7 +1099,7 @@
     startTeamMonitorPolling(message, "", false);
     if (resultTitle) resultTitle.textContent = "Equipe em execução";
     if (output) output.textContent = "O Coordenador está organizando a tarefa e distribuindo o trabalho. Os resultados serão reunidos aqui quando a execução terminar.";
-    if (result) result.hidden = false;
+    if (result) result.hidden = true;
     $("agentTeamTimeline").replaceChildren();
     const timelineCount = $("agentTeamTimelineCount");
     if (timelineCount) timelineCount.textContent = "Execução em andamento";
