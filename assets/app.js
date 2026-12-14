@@ -6468,6 +6468,9 @@ function setupSetupPage(){
       }else if(data.mode===1){
         gpuFanStatus.textContent="Controle manual externo";gpuFanStatus.className="status warn";
         setGpuFanDetail("Outro processo deixou o driver em modo PWM manual. O IAlocal não assumirá esse controle automaticamente; restaure pwm1_enable=2 antes de ativar.");
+      }else if(data.mode===0){
+        gpuFanStatus.textContent="PWM desabilitado pelo driver";gpuFanStatus.className="status warn";
+        setGpuFanDetail("O driver informa pwm1_enable=0. O IAlocal não assumirá o controle até que o modo automático do driver esteja disponível.");
       }else if(!data.writable){
         gpuFanStatus.textContent="Permissão necessária";gpuFanStatus.className="status warn";
         setGpuFanDetail("A ventoinha é detectada, mas o Agent não pode escrever em pwm1/pwm1_enable. Execute o helper abaixo e entre novamente na sessão.");
@@ -6504,6 +6507,7 @@ function setupSetupPage(){
           gpu_fan_permission_denied:"Permissão PWM ausente. Execute o helper de permissões e entre novamente na sessão.",
           gpu_fan_service_not_installed:"A unidade do controlador não está instalada. Atualize o Agent para 0.31.45.",
           gpu_fan_manual_control_conflict:"Outro controlador já está no modo manual. Restaure o automático antes de assumir o controle.",
+          gpu_fan_driver_control_disabled:"O driver informa pwm1_enable=0. Restaure o controle automático do driver antes de ativar o gerenciador.",
           amd_gpu_fan_unavailable:"O driver AMDGPU não disponibiliza controle de ventoinha compatível.",
           amd_gpu_fan_sensor_read_failed:"Não foi possível ler sensores térmicos válidos da GPU.",
           gpu_fan_service_start_failed:"O serviço não iniciou. O controle automático foi solicitado como recuperação.",
