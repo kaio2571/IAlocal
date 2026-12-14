@@ -1565,6 +1565,24 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(json.loads(body), expected)
         collect.assert_called_once_with()
 
+    def test_resource_telemetry_endpoint_returns_lightweight_local_snapshot(self):
+        expected = {
+            "schema_version": 1,
+            "generated_at": "2026-12-14T12:00:00+00:00",
+            "cpu": {"usage_percent": 42.5, "logical_threads": 12},
+            "memory": {"usage_percent": 61.0, "total_bytes": 16, "available_bytes": 6, "used_bytes": 10},
+            "gpu": {"vendor": "AMD", "utilization_percent": 68, "temperature_celsius": 68.0},
+            "scope": "local-read-only",
+        }
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with mock.patch.object(agent, "collect_resource_telemetry", return_value=expected) as collect:
+            with mock.patch.object(agent, "collect_inventory", side_effect=AssertionError("full inventory must not run")):
+                status, _, body = self.request("GET", "/v1/telemetry/resources", headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), expected)
+        collect.assert_called_once_with()
+
     def test_environment_status_endpoint_returns_read_only_provisioner_report(self):
         expected = {
             "schema_version": 1, "status": "ready", "scope": "local-read-only",
@@ -3221,6 +3239,65 @@ class HardwareSnapshotTests(unittest.TestCase):
         self.assertEqual(result[0]["vram_free_bytes"], 5 * 1024 ** 3)
         self.assertEqual(result[0]["utilization_percent"], 68)
 
+
+    def test_cpu_usage_uses_kernel_counter_delta_and_first_sample_is_unknown(self):
+        samples = iter([
+            "cpu 100 0 100 800 0 0 0 0",
+            "cpu 160 0 140 900 0 0 0 0",
+        ])
+        with mock.patch.object(agent, "_RESOURCE_CPU_SAMPLE", None):
+            with mock.patch.object(agent, "_read_text", side_effect=lambda _path: next(samples)):
+                self.assertIsNone(agent._cpu_usage_percent())
+                self.assertEqual(agent._cpu_usage_percent(), 50.0)
+
+    def test_amd_gpu_telemetry_reads_usage_and_all_hwmon_temperature_sensors(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            device = Path(temporary) / "card0" / "device"
+            hwmon = device / "hwmon" / "hwmon0"
+            hwmon.mkdir(parents=True)
+            (device / "vendor").write_text("0x1002", encoding="ascii")
+            (device / "device").write_text("0x731f", encoding="ascii")
+            (device / "gpu_busy_percent").write_text("68", encoding="ascii")
+            (device / "product_name").write_text("Radeon RX 5700 XT", encoding="ascii")
+            for index, label, milli_celsius in (
+                (1, "edge", 59000), (2, "junction", 68000), (3, "mem", 61000),
+            ):
+                (hwmon / f"temp{index}_label").write_text(label, encoding="ascii")
+                (hwmon / f"temp{index}_input").write_text(str(milli_celsius), encoding="ascii")
+            with mock.patch.object(agent.shutil, "which", return_value=None):
+                with mock.patch.object(agent.glob, "glob", return_value=[str(device)]):
+                    result = agent._gpu_telemetry_info()
+        self.assertEqual(result["name"], "Radeon RX 5700 XT")
+        self.assertEqual(result["vendor"], "AMD")
+        self.assertEqual(result["utilization_percent"], 68)
+        self.assertEqual(result["temperature_celsius"], 68.0)
+        self.assertEqual(result["temperature_sensor"], "junction")
+        self.assertEqual(len(result["temperature_sensors"]), 3)
+
+    def test_nvidia_gpu_telemetry_reads_utilization_and_temperature(self):
+        with mock.patch.object(agent.shutil, "which", return_value="/usr/bin/nvidia-smi"):
+            with mock.patch.object(agent, "_run", return_value="NVIDIA Test, 73, 61.5"):
+                result = agent._gpu_telemetry_info()
+        self.assertEqual(result["vendor"], "NVIDIA")
+        self.assertEqual(result["utilization_percent"], 73.0)
+        self.assertEqual(result["temperature_celsius"], 61.5)
+        self.assertEqual(result["temperature_sensor"], "GPU")
+
+    def test_resource_telemetry_calculates_ram_percent_without_scanning_inventory(self):
+        memory = {"total_bytes": 1000, "available_bytes": 250, "swap_total_bytes": 100, "swap_free_bytes": 50}
+        gpu = {"vendor": "AMD", "utilization_percent": 68, "temperature_celsius": 68.0}
+        with mock.patch.object(agent, "_cpu_info", return_value={"name": "CPU test", "logical_threads": 12}):
+            with mock.patch.object(agent, "_memory_info", return_value=memory):
+                with mock.patch.object(agent, "_cpu_usage_percent", return_value=42.5):
+                    with mock.patch.object(agent, "_gpu_telemetry_info", return_value=gpu):
+                        with mock.patch.object(agent, "_disk_info", side_effect=AssertionError("disk inventory must not run")):
+                            with mock.patch.object(agent, "collect_inventory", side_effect=AssertionError("model inventory must not run")):
+                                result = agent.collect_resource_telemetry()
+        self.assertEqual(result["cpu"]["usage_percent"], 42.5)
+        self.assertEqual(result["memory"]["usage_percent"], 75.0)
+        self.assertEqual(result["memory"]["used_bytes"], 750)
+        self.assertEqual(result["gpu"], gpu)
+        self.assertEqual(result["scope"], "local-read-only")
 
 
 class ModelProvenanceTests(unittest.TestCase):

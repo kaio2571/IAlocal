@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.45 corrige o despacho HTTP DELETE do histórico de conversas: o handler dedicado não pode ser sobrescrito pelo alias de POST. A versão 0.31.45 adiciona geração progressiva de artefatos HTML com checkpoints duráveis no Artifact Workspace, revisão/hash por snapshot e prévia estática isolada. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, limpeza dos workspaces de artefatos pertencentes ao histórico, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
+Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.46 adiciona telemetria nativa de recursos para o monitor flutuante compartilhado; a versão 0.31.45 corrige o despacho HTTP DELETE do histórico de conversas: o handler dedicado não pode ser sobrescrito pelo alias de POST. A versão 0.31.45 adiciona geração progressiva de artefatos HTML com checkpoints duráveis no Artifact Workspace, revisão/hash por snapshot e prévia estática isolada. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, limpeza dos workspaces de artefatos pertencentes ao histórico, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
 
 
 ### Artifact Workspace (0.31.45)
@@ -49,6 +49,7 @@ O progresso de indexação é emitido no stream do chat como etapa operacional o
 
 - CPU, arquitetura, threads e memória RAM/swap;
 - snapshots rápidos de CPU, RAM e GPU via `GET /v1/hardware`, sem varredura de discos, caches ou modelos;
+- telemetria de uso do processador por delta de `/proc/stat`, RAM baseada em `MemAvailable`, utilização da GPU e temperatura por NVIDIA SMI ou hwmon via `GET /v1/telemetry/resources`; sensores indisponíveis retornam nulo em vez de valores artificiais;
 - VRAM total/usada/livre e utilização da GPU quando o driver expõe esses sensores;
 - GPUs NVIDIA (via `nvidia-smi`) e GPUs expostas em `/sys/class/drm` (AMD/Intel);
 - discos e partições via `lsblk`;
@@ -174,6 +175,7 @@ Na página **Configuração → Atualizações do IAlocal**, o usuário pode ver
 A primeira ativação exige instalar o Agent 0.22.0 pelo comando de instalação uma única vez; versões anteriores não conhecem os endpoints de autoatualização. Depois disso, as atualizações do Agent podem ser feitas pelo botão. A interface hospedada no GitHub Pages continua sendo publicada pelo fluxo de Pages e deve ser recarregada após a publicação.
 
 - `GET /v1/hardware` retorna somente CPU, RAM e GPUs atuais, com timestamp de coleta; é adequado para atualização frequente da Loja.
+- `GET /v1/telemetry/resources` fornece amostras leves de CPU/RAM/GPU para atualização em intervalos curtos no Chat e em Agentes, sem varrer discos, modelos ou caches.
 - `GET /v1/inventory`
 - `GET /v1/chat/models` lista modelos Ollama e modelos GGUF aprovados pelo smoke test no llama.cpp, informando a disponibilidade de cada backend local.
 - `POST /v1/models/gguf/runtime/recommend` executa pré-flight CPU/Vulkan e recomenda contexto/perfil adaptativo sem iniciar o modelo.

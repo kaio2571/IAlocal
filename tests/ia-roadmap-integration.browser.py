@@ -135,7 +135,28 @@ def main() -> int:
         calls.append({"method": method, "path": url.path})
         payload: Any
         if method == "GET" and url.path == "/health":
-            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.45"}
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.46"}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/telemetry/resources":
+            payload = {
+                "schema_version": 1,
+                "generated_at": "2026-12-14T17:00:00+00:00",
+                "cpu": {"name": "CPU test", "logical_threads": 12, "usage_percent": 38},
+                "gpu": {
+                    "name": "Radeon RX 5700 XT", "vendor": "AMD", "utilization_percent": 57,
+                    "temperature_celsius": 68, "temperature_sensor": "junction",
+                    "temperature_sensors": [
+                        {"label": "edge", "temperature_celsius": 59},
+                        {"label": "junction", "temperature_celsius": 68},
+                        {"label": "mem", "temperature_celsius": 61},
+                    ],
+                },
+                "memory": {
+                    "usage_percent": 42.5, "total_bytes": 16 * 1024 ** 3,
+                    "available_bytes": int(9.2 * 1024 ** 3), "used_bytes": int(6.8 * 1024 ** 3),
+                },
+                "scope": "local-read-only",
+            }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/chat/models":
             payload = {
@@ -473,6 +494,22 @@ def main() -> int:
             assert page.locator("#agentTeamHistoryView").is_hidden(), "Team history should stay hidden until requested"
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
+            page.locator("#ialocalResourceMonitor").wait_for(state="visible", timeout=10000)
+            page.locator('[data-resource-value="cpu"]').wait_for(state="visible", timeout=10000)
+            assert page.locator('[data-resource-value="cpu"]').inner_text() == "38%"
+            assert page.locator('[data-resource-value="gpu"]').inner_text() == "57%"
+            assert page.locator('[data-resource-value="memory"]').inner_text() == "43%"
+            assert page.locator('[data-resource-value="temperature"]').inner_text() == "68°C"
+            page.locator("#resourceMonitorToggle").click()
+            assert page.locator("#resourceMonitorToggle").get_attribute("aria-expanded") == "true"
+            assert "junction" in page.locator('[data-resource-meta="temperature"]').inner_text()
+            dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+              const dockBox=dock.getBoundingClientRect();
+              const composerBox=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
+              return {dockBottom:dockBox.bottom,composerTop:composerBox.top};
+            }""")
+            assert dock_layout["dockBottom"] <= dock_layout["composerTop"], f"Resource dock must not cover the Agents composer: {dock_layout}"
+
             for legacy_selector in (
                 "#agentNewButton", "#agentInstallPresetsButton", "#agentList", "#agentEditor",
                 "#agentExecution", "#agentTask", "#agentModel", "#agentTeamParallelism",
