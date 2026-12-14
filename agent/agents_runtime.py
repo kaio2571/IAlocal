@@ -376,7 +376,7 @@ class AgentWorkspace:
 
     @staticmethod
     def _fallback_roots_for(ai_root: Path) -> list[Path]:
-        """Prefer XDG state storage, with independent home-state/cache fallbacks."""
+        """Prefer the systemd-provided writable StateDirectory, then legacy XDG/home fallbacks."""
         identity = hashlib.sha256(str(ai_root.resolve(strict=False)).encode("utf-8")).hexdigest()[:24]
         state_directory_value = (
             os.environ.get("IALOCAL_AGENT_STATE_ROOT")
