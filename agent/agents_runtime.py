@@ -632,7 +632,9 @@ class AgentWorkspace:
 
     def _probe_workspace_writable(self) -> None:
         """Probe actual write access; mode bits alone do not reveal read-only mounts."""
-        probe = self.agents_root / (".write-probe-" + uuid.uuid4().hex)
+        # The systemd sandbox deliberately keeps the Agents parent read-only.
+        # Probe a workspace subdirectory that is explicitly allowlisted instead.
+        probe = self.team_conversations_dir / (".write-probe-" + uuid.uuid4().hex)
         descriptor = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             os.write(descriptor, b"ok")
