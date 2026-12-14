@@ -6,6 +6,7 @@ reorders, or delays a fragment behind a timer.
 """
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 
@@ -91,3 +92,88 @@ class TextDeltaBatcher:
         self.emitted_batches += 1
         self._last_emit_at = self._clock()
         return True
+
+
+
+class LiveGenerationMetrics:
+    """Report explicitly estimated output tokens/rate while exact usage is pending.
+
+    Ollama and the local OpenAI-compatible llama.cpp endpoint publish authoritative
+    usage in the final stream event. Intermediate chunks contain text only, so this
+    tracker derives a bounded display estimate from transmitted characters and
+    leaves final reconciliation to the backend's eval_count/eval_duration.
+    """
+
+    def __init__(
+        self,
+        *,
+        chars_per_token: float = 4.0,
+        min_emit_interval_seconds: float = 0.25,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if isinstance(chars_per_token, bool) or not isinstance(chars_per_token, (int, float)):
+            raise ValueError("invalid_live_metrics_token_ratio")
+        if not math.isfinite(float(chars_per_token)) or chars_per_token <= 0:
+            raise ValueError("invalid_live_metrics_token_ratio")
+        if isinstance(min_emit_interval_seconds, bool) or not isinstance(min_emit_interval_seconds, (int, float)):
+            raise ValueError("invalid_live_metrics_interval")
+        if not math.isfinite(float(min_emit_interval_seconds)) or min_emit_interval_seconds <= 0:
+            raise ValueError("invalid_live_metrics_interval")
+        if not callable(clock):
+            raise ValueError("invalid_live_metrics_clock")
+        self._chars_per_token = float(chars_per_token)
+        self._min_emit_interval_seconds = float(min_emit_interval_seconds)
+        self._clock = clock
+        self._content_chars = 0
+        self._streamed_text_chars = 0
+        self._first_output_at: float | None = None
+        self._last_emit_at: float | None = None
+
+    @property
+    def generated_characters(self) -> int:
+        return self._content_chars + self._streamed_text_chars
+
+    def observe_text(self, text: str) -> dict[str, object] | None:
+        if not isinstance(text, str):
+            raise ValueError("invalid_live_metrics_text")
+        if not text:
+            return None
+        self._streamed_text_chars += len(text)
+        return self._snapshot()
+
+    def observe_content_characters(self, total_characters: int) -> dict[str, object] | None:
+        if isinstance(total_characters, bool) or not isinstance(total_characters, int) or total_characters < 0:
+            raise ValueError("invalid_live_metrics_character_count")
+        if total_characters <= self._content_chars:
+            return None
+        self._content_chars = total_characters
+        return self._snapshot()
+
+    def _snapshot(self) -> dict[str, object] | None:
+        total_characters = self.generated_characters
+        if total_characters <= 0:
+            return None
+
+        now = float(self._clock())
+        if self._first_output_at is None:
+            self._first_output_at = now
+        if (
+            self._last_emit_at is not None
+            and now - self._last_emit_at < self._min_emit_interval_seconds
+        ):
+            return None
+
+        elapsed = max(0.0, now - self._first_output_at)
+        estimated_tokens = max(1, int((total_characters + self._chars_per_token - 1) // self._chars_per_token))
+        estimated_rate = (
+            round(estimated_tokens / elapsed, 2)
+            if elapsed >= 0.5 else None
+        )
+        self._last_emit_at = now
+        return {
+            "phase": "streaming",
+            "estimated_eval_count": estimated_tokens,
+            "estimated_output_tokens_per_second": estimated_rate,
+            "generation_elapsed_ms": round(elapsed * 1000.0, 1),
+            "metrics_estimated": True,
+        }

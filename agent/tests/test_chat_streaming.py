@@ -110,5 +110,71 @@ class TextDeltaBatcherTests(unittest.TestCase):
             batcher.push("delta", object())
 
 
+
+
+class LiveGenerationMetricsTests(unittest.TestCase):
+    def test_live_count_is_explicitly_estimated_and_rate_appears_after_warmup(self):
+        now = [10.0]
+        tracker = chat_streaming.LiveGenerationMetrics(clock=lambda: now[0])
+
+        first = tracker.observe_text("abcd")
+        self.assertEqual(first["phase"], "streaming")
+        self.assertEqual(first["estimated_eval_count"], 1)
+        self.assertIsNone(first["estimated_output_tokens_per_second"])
+        self.assertTrue(first["metrics_estimated"])
+
+        now[0] = 10.3
+        second = tracker.observe_text("efgh")
+        self.assertEqual(second["estimated_eval_count"], 2)
+        self.assertIsNone(second["estimated_output_tokens_per_second"])
+
+        now[0] = 10.8
+        third = tracker.observe_text("ijklmnop")
+        self.assertEqual(third["estimated_eval_count"], 4)
+        self.assertEqual(third["estimated_output_tokens_per_second"], 5.0)
+        self.assertEqual(third["generation_elapsed_ms"], 800.0)
+
+    def test_content_character_progress_is_monotonic_and_combines_with_thinking(self):
+        now = [2.0]
+        tracker = chat_streaming.LiveGenerationMetrics(clock=lambda: now[0])
+        first = tracker.observe_content_characters(8)
+        self.assertEqual(first["estimated_eval_count"], 2)
+        now[0] += 0.3
+        self.assertIsNone(tracker.observe_content_characters(4))
+        self.assertEqual(tracker.generated_characters, 8)
+        now[0] += 0.3
+        snapshot = tracker.observe_text("abcd")
+        self.assertEqual(snapshot["estimated_eval_count"], 3)
+        self.assertEqual(tracker.generated_characters, 12)
+
+    def test_live_metrics_throttles_transport_events_without_losing_count(self):
+        now = [0.0]
+        tracker = chat_streaming.LiveGenerationMetrics(clock=lambda: now[0])
+        self.assertIsNotNone(tracker.observe_text("abcd"))
+        now[0] = 0.1
+        self.assertIsNone(tracker.observe_text("efgh"))
+        self.assertEqual(tracker.generated_characters, 8)
+        now[0] = 0.25
+        snapshot = tracker.observe_text("ijkl")
+        self.assertEqual(snapshot["estimated_eval_count"], 3)
+
+    def test_invalid_live_metrics_configuration_and_input_are_rejected(self):
+        with self.assertRaises(ValueError):
+            chat_streaming.LiveGenerationMetrics(chars_per_token=0)
+        with self.assertRaises(ValueError):
+            chat_streaming.LiveGenerationMetrics(min_emit_interval_seconds=0)
+        with self.assertRaises(ValueError):
+            chat_streaming.LiveGenerationMetrics(chars_per_token=float("nan"))
+        with self.assertRaises(ValueError):
+            chat_streaming.LiveGenerationMetrics(min_emit_interval_seconds=float("inf"))
+        tracker = chat_streaming.LiveGenerationMetrics()
+        with self.assertRaises(ValueError):
+            tracker.observe_text(object())
+        with self.assertRaises(ValueError):
+            tracker.observe_content_characters(True)
+        with self.assertRaises(ValueError):
+            tracker.observe_content_characters(-1)
+
+
 if __name__ == "__main__":
     unittest.main()
