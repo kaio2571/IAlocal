@@ -745,7 +745,7 @@ body[data-page="agents"] #agentTeamHistoryView {
   align-self: center;
   box-sizing: border-box;
   width: 50%;
-  min-width: 560px;
+  min-width: 0;
   max-width: 1100px;
   margin-inline: auto;
 }
