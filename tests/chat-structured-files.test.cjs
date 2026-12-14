@@ -166,6 +166,17 @@ assert.ok(agentSource.includes('emit({"type": "thinking"})'), "structured file g
 assert.ok(!agentSource.includes('emit({"type": "thinking", "content": chunk})'), "structured generation must not stream internal Think text to the UI");
 assert.ok(agentSource.includes("first_activity_ms"));
 assert.ok(agentSource.includes("observed_output_tokens_per_second"));
+assert.ok(agentSource.includes("chat_streaming.LiveGenerationMetrics()"),
+  "the Agent must create one live generation metrics tracker per streamed request");
+assert.ok(agentSource.includes('"estimated_eval_count"'),
+  "the NDJSON metrics allowlist must expose the estimated token count");
+assert.ok(agentSource.includes('"estimated_output_tokens_per_second"'),
+  "the NDJSON metrics allowlist must expose the estimated output throughput");
+assert.ok(agentSource.includes("observe_content_characters(received_chars)"),
+  "structured file generation must emit token estimates as generated content arrives");
+assert.ok(agentSource.includes("observe_text(delta)"),
+  "normal chat streaming must emit token estimates from received model text");
+
 assert.ok(appSource.includes("window.clearInterval(progressTimer)"));
 assert.ok(appSource.includes('event.type==="delta"'));
 assert.ok(agentSource.includes('route in {"/v1/chat/stream", "/v1/chat/files/stream"}'));
