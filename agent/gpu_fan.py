@@ -131,11 +131,13 @@ def status() -> dict[str, Any]:
     valid_temps = list(sensors.values())
     control_temp = max(valid_temps) if valid_temps else None
     writable = os.access(candidate["pwm"], os.W_OK) and os.access(candidate["mode"], os.W_OK)
+    effective_pwm_min = 0 if pwm_min is None else pwm_min
     supported = (
         pwm_value is not None
         and mode_value in {0, 1, 2}
         and pwm_max is not None
         and pwm_max > 0
+        and 0 <= effective_pwm_min <= pwm_value <= pwm_max
         and bool(sensors)
     )
     return {
@@ -163,7 +165,7 @@ def status() -> dict[str, Any]:
 
 def calculate_pwm(temperature_c: float, profile: str = "balanced") -> int:
     """Interpolate a monotonic temperature-to-PWM curve and enforce a safe floor."""
-    if profile not in VALID_PROFILES:
+    if not isinstance(profile, str) or profile not in VALID_PROFILES:
         raise ValueError("invalid_gpu_fan_profile")
     if isinstance(temperature_c, bool) or not isinstance(temperature_c, (int, float)):
         raise ValueError("invalid_gpu_fan_temperature")
