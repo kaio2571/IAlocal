@@ -492,8 +492,10 @@ def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
             raise RuntimeError(str(hardware.get("reason") or "amd_gpu_fan_unavailable"))
         if not hardware.get("writable"):
             raise PermissionError("gpu_fan_permission_denied")
-        if not service_state["active"] and hardware.get("mode") != 2:
+        if not service_state["active"] and hardware.get("mode") == 1:
             raise RuntimeError("gpu_fan_manual_control_conflict")
+        if not service_state["active"] and hardware.get("mode") != 2:
+            raise RuntimeError("gpu_fan_driver_control_disabled")
         if not _gpu_fan_service_path().is_file():
             raise RuntimeError("gpu_fan_service_not_installed")
     previous_enabled = previous.get("enabled") is True
