@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_IMAGE_GENERATION_SETTINGS: dict[str, Any] = {
     "chat_model": "auto", "chat_edit_strength": "0.30",
     "chat_width": 512, "chat_height": 512, "chat_steps": 20, "chat_cfg": 7.0, "chat_seed": 0,
@@ -20,9 +20,11 @@ DEFAULT_IMAGE_GENERATION_SETTINGS: dict[str, Any] = {
     "studio_model": "auto", "studio_prompt": "", "studio_negative_prompt": "",
     "studio_width": 512, "studio_height": 512, "studio_steps": 20, "studio_cfg": 7.0, "studio_seed": 0,
 }
+DEFAULT_GPU_FAN_SETTINGS: dict[str, Any] = {"enabled": False, "profile": "balanced"}
 DEFAULT_SETTINGS: dict[str, Any] = {
     "chat_font_size": 13, "chat_think_enabled": False, "chat_auto_speak": False,
     "sidebar_pinned_open": False, "gpu_power_percent": None,
+    "gpu_fan": dict(DEFAULT_GPU_FAN_SETTINGS),
     "image_generation": dict(DEFAULT_IMAGE_GENERATION_SETTINGS),
 }
 SETTING_KEYS = frozenset(DEFAULT_SETTINGS)
@@ -38,7 +40,26 @@ _WRITE_LOCK = threading.RLock()
 def _default_settings() -> dict[str, Any]:
     settings = dict(DEFAULT_SETTINGS)
     settings["image_generation"] = dict(DEFAULT_IMAGE_GENERATION_SETTINGS)
+    settings["gpu_fan"] = dict(DEFAULT_GPU_FAN_SETTINGS)
     return settings
+
+
+def _validate_gpu_fan_patch(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict) or not value:
+        raise ValueError("invalid_gpu_fan_settings")
+    unknown = set(value) - set(DEFAULT_GPU_FAN_SETTINGS)
+    if unknown:
+        raise ValueError("unknown_gpu_fan_setting")
+    normalized: dict[str, Any] = {}
+    for key, item in value.items():
+        if key == "enabled":
+            if type(item) is not bool:
+                raise ValueError("invalid_gpu_fan_enabled")
+        elif key == "profile":
+            if item not in {"quiet", "balanced", "cooling"}:
+                raise ValueError("invalid_gpu_fan_profile")
+        normalized[key] = item
+    return normalized
 
 
 def _validate_image_generation_patch(value: Any) -> dict[str, Any]:
@@ -106,6 +127,9 @@ class IAlocalSettingsStore:
             elif key == "image_generation":
                 normalized[key] = _validate_image_generation_patch(value)
                 continue
+            elif key == "gpu_fan":
+                normalized[key] = _validate_gpu_fan_patch(value)
+                continue
             elif type(value) is not bool:
                 raise ValueError("invalid_boolean_setting")
             normalized[key] = value
@@ -135,19 +159,25 @@ class IAlocalSettingsStore:
         except (OSError, UnicodeError, json.JSONDecodeError):
             return _default_settings(), True, True
         version = document.get("schema_version") if isinstance(document, dict) else None
-        if not isinstance(document, dict) or version not in {1, SCHEMA_VERSION}:
+        if not isinstance(document, dict) or version not in {1, 2, SCHEMA_VERSION}:
             return _default_settings(), True, True
         raw_settings = document.get("settings")
         if not isinstance(raw_settings, dict):
             return _default_settings(), True, True
         settings = _default_settings()
-        for key in SETTING_KEYS - {"image_generation"}:
+        for key in SETTING_KEYS - {"image_generation", "gpu_fan"}:
             if key not in raw_settings:
                 continue
             try:
                 settings.update(self._validate_patch({key: raw_settings[key]}))
             except ValueError:
                 continue
+        raw_fan = raw_settings.get("gpu_fan")
+        if isinstance(raw_fan, dict):
+            try:
+                settings["gpu_fan"].update(_validate_gpu_fan_patch(raw_fan))
+            except (TypeError, ValueError):
+                pass
         raw_image = raw_settings.get("image_generation")
         if isinstance(raw_image, dict):
             for key, item in raw_image.items():
@@ -183,6 +213,8 @@ class IAlocalSettingsStore:
         for key, value in normalized_patch.items():
             if key == "image_generation":
                 settings["image_generation"].update(value)
+            elif key == "gpu_fan":
+                settings["gpu_fan"].update(value)
             else:
                 settings[key] = value
         document = {"schema_version": SCHEMA_VERSION, "settings": settings}
