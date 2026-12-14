@@ -25,7 +25,7 @@ const requiredIds = [
   "chatFontSizeValue", "gpuPowerStatus", "gpuPowerValue",
   "gpuPowerWatts", "gpuPowerRange", "gpuPowerApply",
   "gpuPowerRefresh", "gpuPowerDetail", "gpuPowerPermissionCommand",
-  "gpuPowerCopyPermission", "selfUpdateBadge", "selfUpdateInfo",
+  "gpuPowerCopyPermission", "gpuFanStatus", "gpuFanEnabled", "gpuFanProfile", "gpuFanRpm", "gpuFanPwm", "gpuFanControlTemp", "gpuFanEdge", "gpuFanJunction", "gpuFanMemory", "gpuFanApply", "gpuFanRefresh", "gpuFanDetail", "gpuFanPermissionCommand", "gpuFanCopyPermission", "selfUpdateBadge", "selfUpdateInfo",
   "selfUpdateCheck", "selfUpdateApply", "setupInstallCommand",
   "setupCopyInstall", "voiceActiveStatus", "voiceModelSelect",
   "voiceDiagnosticStatus", "voiceTechnicalOutput", "voiceRefreshButton",
@@ -65,6 +65,12 @@ assert.match(html, /id="maintenanceSettings"/);
 assert.match(html, /id="setupRuntimePanel"/);
 assert.match(html, /id="chatAppearancePanel"/);
 assert.match(html, /id="gpuPowerPanel"/);
+assert.match(html, /id="gpuFanPanel"/);
+assert.match(html, /Ventoinha inteligente/);
+assert.match(settingsCss, /gpu-fan-telemetry/);
+assert.match(app, /const GPU_FAN_URL = "http:\/\/127\.0\.0\.1:47653\/v1\/settings\/gpu-fan"/);
+assert.match(app, /async function refreshGpuFan\(/);
+assert.match(app, /async function applyGpuFan\(/);
 assert.match(css, /\.settings-persistence-card/);
 assert.match(css, /\.settings-persistence-storage code/);
 assert.match(css, /\.settings-persistence-copy-button/);
@@ -86,7 +92,7 @@ assert.match(settingsCss, /\.settings-card-grid \.settings-card:hover/,
   "hover may lift the active card without obscuring unrelated settings");
 assert.match(settingsCss, /@media\(hover:hover\) and \(pointer:fine\)/,
   "card lift effects must be limited to devices with hover support");
-assert.match(html, /assets\/settings\.css\?v=settings-visual-hierarchy-0\.2\.0/);
+assert.match(html, /assets\/settings\.css\?v=settings-visual-hierarchy-0\.2\.1&gpuFan=adaptive-0\.1\.0/);
 assert.match(html, /settings-jump-index">01[\s\S]*?settings-jump-index">05/,
   "the five settings destinations must have sequential section numbers");
 assert.equal((html.match(/class="avatar-control-group(?: |")/g)||[]).length, 4,

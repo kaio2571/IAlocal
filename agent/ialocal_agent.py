@@ -40,6 +40,7 @@ import generation_guard
 import artifact_validator
 import artifact_editing
 import gpu_power
+import gpu_fan
 import model_organization
 import media_model_manager
 import voice_install_manager
@@ -65,7 +66,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 
-VERSION = "0.31.44"
+VERSION = "0.31.45"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -174,6 +175,7 @@ _POST_ROUTES = frozenset({
     "/v1/chat/uploads/init",
     "/v1/speech",
     "/v1/settings/gpu",
+    "/v1/settings/gpu-fan",
     "/v1/settings/preferences",
     "/v1/agents/team/bootstrap",
     "/v1/agents/team/run",
@@ -399,6 +401,125 @@ def local_gpu_power_configuration() -> dict[str, Any]:
     })
     return result
 
+
+def _gpu_fan_service_path() -> Path:
+    configured = os.environ.get("IALOCAL_SYSTEMD_USER_DIR")
+    config_home = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
+    service_dir = Path(configured).expanduser() if configured else Path(config_home) / "systemd" / "user"
+    return service_dir / "ialocal-gpu-fan.service"
+
+
+def _gpu_fan_service_state() -> dict[str, Any]:
+    installed = _gpu_fan_service_path().is_file()
+    if not installed or not shutil.which("systemctl"):
+        return {"installed": installed, "active": False, "enabled": False}
+    try:
+        active = subprocess.run(["systemctl", "--user", "is-active", "--quiet", "ialocal-gpu-fan.service"],
+                                capture_output=True, timeout=3, check=False).returncode == 0
+        enabled = subprocess.run(["systemctl", "--user", "is-enabled", "--quiet", "ialocal-gpu-fan.service"],
+                                 capture_output=True, timeout=3, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return {"installed": installed, "active": False, "enabled": False}
+    return {"installed": installed, "active": active, "enabled": enabled}
+
+
+def _gpu_fan_service_action(action: str) -> None:
+    if not shutil.which("systemctl"):
+        raise RuntimeError("gpu_fan_systemd_unavailable")
+    if not _gpu_fan_service_path().is_file():
+        raise RuntimeError("gpu_fan_service_not_installed")
+    commands = {
+        "enable": ["enable", "--now", "ialocal-gpu-fan.service"],
+        "disable": ["disable", "--now", "ialocal-gpu-fan.service"],
+        "restart": ["restart", "ialocal-gpu-fan.service"],
+    }
+    if action not in commands:
+        raise ValueError("invalid_gpu_fan_service_action")
+    try:
+        result = subprocess.run(["systemctl", "--user", *commands[action]],
+                                capture_output=True, text=True, timeout=20, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("gpu_fan_service_action_failed") from exc
+    if result.returncode != 0:
+        reason = "gpu_fan_service_stop_failed" if action == "disable" else "gpu_fan_service_start_failed"
+        raise RuntimeError(reason)
+
+
+def local_gpu_fan_configuration() -> dict[str, Any]:
+    """Report fan telemetry, persistent profile, and the dedicated systemd controller state."""
+    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+    preferences = settings_store.IAlocalSettingsStore(ai_root).read()
+    stored = preferences.get("settings", {}).get("gpu_fan", {})
+    if not isinstance(stored, dict):
+        stored = {}
+    enabled = stored.get("enabled") is True
+    profile = stored.get("profile") if stored.get("profile") in gpu_fan.VALID_PROFILES else "balanced"
+    result = gpu_fan.status()
+    service = _gpu_fan_service_state()
+    result.update({
+        "saved_enabled": enabled,
+        "saved_profile": profile,
+        "service_installed": service["installed"],
+        "service_active": service["active"],
+        "service_enabled": service["enabled"],
+        "restore_pending": enabled and not service["active"],
+        "settings_file": preferences.get("settings_file"),
+        "permission_setup_command": (
+            f"sudo bash {Path(__file__).with_name('configure-gpu-power-permissions.sh')}"
+            if not result.get("writable") else ""
+        ),
+    })
+    return result
+
+
+def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict) or set(payload) - {"enabled", "profile"}:
+        raise ValueError("invalid_gpu_fan_settings")
+    enabled = payload.get("enabled")
+    if type(enabled) is not bool:
+        raise ValueError("invalid_gpu_fan_enabled")
+    ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+    store = settings_store.IAlocalSettingsStore(ai_root)
+    previous = store.read().get("settings", {}).get("gpu_fan", {})
+    previous = previous if isinstance(previous, dict) else {"enabled": False, "profile": "balanced"}
+    profile = payload.get("profile", previous.get("profile", "balanced"))
+    if not isinstance(profile, str) or profile not in gpu_fan.VALID_PROFILES:
+        raise ValueError("invalid_gpu_fan_profile")
+    service_state = _gpu_fan_service_state()
+    if enabled:
+        hardware = gpu_fan.status()
+        if not hardware.get("supported"):
+            raise RuntimeError(str(hardware.get("reason") or "amd_gpu_fan_unavailable"))
+        if not hardware.get("writable"):
+            raise PermissionError("gpu_fan_permission_denied")
+        if not service_state["active"] and hardware.get("mode") == 1:
+            raise RuntimeError("gpu_fan_manual_control_conflict")
+        if not service_state["active"] and hardware.get("mode") != 2:
+            raise RuntimeError("gpu_fan_driver_control_disabled")
+        if not _gpu_fan_service_path().is_file():
+            raise RuntimeError("gpu_fan_service_not_installed")
+    previous_enabled = previous.get("enabled") is True
+    previous_profile = previous.get("profile", "balanced")
+    store.update({"gpu_fan": {"enabled": enabled, "profile": profile}})
+    try:
+        if enabled:
+            if service_state["active"] and (not previous_enabled or profile != previous_profile):
+                _gpu_fan_service_action("restart")
+            elif not service_state["active"]:
+                _gpu_fan_service_action("enable")
+        elif service_state["installed"] and (service_state["active"] or service_state["enabled"]):
+            _gpu_fan_service_action("disable")
+        else:
+            gpu_fan.restore(ai_root)
+    except Exception:
+        if enabled:
+            store.update({"gpu_fan": {"enabled": False, "profile": profile}})
+        try:
+            gpu_fan.restore(ai_root)
+        except OSError:
+            pass
+        raise
+    return local_gpu_fan_configuration()
 
 def collect_hardware_snapshot() -> dict[str, Any]:
     """Collect a small, fresh CPU/RAM/GPU snapshot without scanning storage or models."""
@@ -3745,6 +3866,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, local_gpu_power_configuration())
             except Exception as exc:
                 self._json(503, {"error": "gpu_power_settings_read_failed", "message": type(exc).__name__})
+        elif route == "/v1/settings/gpu-fan":
+            try:
+                self._json(200, local_gpu_fan_configuration())
+            except Exception as exc:
+                self._json(503, {"error": "gpu_fan_settings_read_failed", "message": type(exc).__name__})
         elif route == "/v1/runtime/capabilities":
             self._json(200, {"python": bool(shutil.which("systemd-run") and os.environ.get("XDG_RUNTIME_DIR"))})
         else:
@@ -4647,6 +4773,21 @@ class AgentHandler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, OSError):
                 # Browser disconnects detach the subscriber, not the durable download.
                 return
+            return
+
+        if route == "/v1/settings/gpu-fan":
+            try:
+                result = update_local_gpu_fan_configuration(payload)
+                self._json(200, {"success": True, **result})
+            except ValueError as exc:
+                self._json(400, {"error": str(exc) if str(exc).startswith("invalid_") else "invalid_gpu_fan_settings"})
+            except PermissionError:
+                self._json(403, {"error": "gpu_fan_permission_denied"})
+            except RuntimeError as exc:
+                code = str(exc) if str(exc).startswith("gpu_fan_") or str(exc).startswith("amd_gpu_") else "gpu_fan_apply_failed"
+                self._json(409 if code == "gpu_fan_manual_control_conflict" else 503, {"error": code})
+            except Exception as exc:
+                self._json(503, {"error": "gpu_fan_settings_write_failed", "message": type(exc).__name__})
             return
 
         if route == "/v1/settings/gpu":

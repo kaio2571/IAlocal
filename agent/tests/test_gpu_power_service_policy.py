@@ -56,18 +56,44 @@ class GpuPowerSystemdPolicyTests(unittest.TestCase):
         self.assertEqual(rule.count("power1_cap"), 2)
         self.assertIn('RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/power1_cap"', rule)
         self.assertIn('RUN+="/usr/bin/chmod 0660 /sys%p/power1_cap"', rule)
+        self.assertIn('RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/pwm1"', rule)
+        self.assertIn('RUN+="/usr/bin/chmod 0660 /sys%p/pwm1"', rule)
+        self.assertIn('RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/pwm1_enable"', rule)
+        self.assertIn('RUN+="/usr/bin/chmod 0660 /sys%p/pwm1_enable"', rule)
 
         self.assertIn('usermod -aG "$GROUP" "$TARGET_USER"', PERMISSION_SETUP)
-        self.assertIn('chgrp "$GROUP" "$cap"', PERMISSION_SETUP)
-        self.assertIn('chmod 0660 "$cap"', PERMISSION_SETUP)
+        self.assertIn('chgrp "$GROUP" "$control"', PERMISSION_SETUP)
+        self.assertIn('chmod 0660 "$control"', PERMISSION_SETUP)
         self.assertIn("/sys/class/drm/card*/device/hwmon/hwmon*/power1_cap", PERMISSION_SETUP)
+        self.assertIn("/sys/class/drm/card*/device/hwmon/hwmon*/pwm1", PERMISSION_SETUP)
+        self.assertIn("/sys/class/drm/card*/device/hwmon/hwmon*/pwm1_enable", PERMISSION_SETUP)
         self.assertNotRegex(PERMISSION_SETUP, r"power1_cap_(?:min|max)")
 
+    def test_fan_controller_is_a_separate_hardened_user_service_with_restore_hook(self):
+        match = re.search(
+            r'cat > "\$GPU_FAN_SERVICE" <<EOF\n(.*?)\nEOF',
+            INSTALLER,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "installer must generate the dedicated fan controller service")
+        service = match.group(1)
+        self.assertIn("Type=notify", service)
+        self.assertIn("WatchdogSec=15", service)
+        self.assertIn("ialocal-gpu-fan.service", INSTALLER)
+        self.assertIn("gpu_fan.py\" --run", service)
+        self.assertIn("gpu_fan.py\" --restore", service)
+        self.assertIn("ProtectSystem=strict", service)
+        self.assertIn("ProtectHome=read-only", service)
+        self.assertIn("NoNewPrivileges=yes", service)
+        self.assertIn("ProtectKernelTunables=no", service)
+        self.assertNotRegex(service, r"(?m)^User=root$")
+        rw_paths = next(line for line in service.splitlines() if line.startswith("ReadWritePaths="))
+        self.assertNotRegex(rw_paths, r"(?:^|\s)-?/sys(?:/|\s|$)")
     def test_documentation_explains_the_systemd_and_dac_boundary(self):
         self.assertIn("ProtectKernelTunables=no", README)
         self.assertIn("NoNewPrivileges=yes", README)
         self.assertIn("kernel's ordinary DAC permissions", README)
-        self.assertIn("only to `power1_cap`", README)
+        self.assertIn("power1_cap`, `pwm1` e `pwm1_enable`", README)
 
 
 if __name__ == "__main__":

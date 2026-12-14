@@ -18,6 +18,7 @@ if [[ -n "${IALOCAL_SYSTEMD_USER_DIR:-}" ]]; then
   SERVICE_DIR="$IALOCAL_SYSTEMD_USER_DIR"
 fi
 AGENT_SERVICE="$SERVICE_DIR/ialocal-agent.service"
+GPU_FAN_SERVICE="$SERVICE_DIR/ialocal-gpu-fan.service"
 AUTO_UPDATE_SERVICE="$SERVICE_DIR/ialocal-agent-update.service"
 AUTO_UPDATE_TIMER="$SERVICE_DIR/ialocal-agent-update.timer"
 OLLAMA_USER_SERVICE="$SERVICE_DIR/ollama.service"
@@ -69,7 +70,7 @@ resolve_source_sha() {
 
   [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 }
-EXPECTED_AGENT_VERSION="0.31.44"
+EXPECTED_AGENT_VERSION="0.31.45"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -422,9 +423,9 @@ RuntimeDirectory=ialocal-agent
 RuntimeDirectoryMode=0700
 ReadWritePaths="$SERVICE_DIR" "%S/ialocal-agent" -"$LEGACY_XDG_STATE_ROOT/agent-workspaces" -"$HOME/.local/state/ialocal/agent-workspaces" -"$HOME/.cache/ialocal/agent-workspaces" "$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Models" "$AI_ROOT/Caches/HuggingFace" "$AI_ROOT/Caches/Pip" "$AI_ROOT/Environments/TTS" "$AI_ROOT/Executors" "$AI_ROOT/Executors/TTS" "$AI_ROOT/Agents/Registry" "$AI_ROOT/Agents/Instances" "$AI_ROOT/Agents/Teams" "$AI_ROOT/Agents/TeamConversations" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/config" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
 # Keep the Agent unprivileged. ProtectKernelTunables=yes remounts /sys read-only
-# and blocks AMDGPU power-cap writes even when udev grants the narrow group ACL.
-# With this disabled, normal kernel DAC permissions remain authoritative: only
-# the ialocal-gpu group receives write access to the single power1_cap attribute.
+# and blocks AMDGPU writes even when udev grants the narrow group ACL.
+# With this disabled, normal kernel DAC permissions remain authoritative:
+# ialocal-gpu receives write access only to the enumerated power-cap and fan PWM files.
 ProtectKernelTunables=no
 ProtectKernelModules=yes
 ProtectControlGroups=yes
@@ -437,7 +438,48 @@ UMask=0077
 WantedBy=default.target
 EOF
 
+GPU_FAN_PYTHON="$(command -v python3)"
+cat > "$GPU_FAN_SERVICE" <<EOF
+[Unit]
+Description=IAlocal adaptive AMDGPU fan controller
+After=default.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=notify
+ExecStart="$GPU_FAN_PYTHON" "$APP_DIR/gpu_fan.py" --run
+ExecStopPost="$GPU_FAN_PYTHON" "$APP_DIR/gpu_fan.py" --restore
+Restart=on-failure
+RestartSec=8
+WatchdogSec=15
+NotifyAccess=main
+TimeoutStartSec=12
+TimeoutStopSec=8
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment="IALOCAL_AI_ROOT=$AI_ROOT"
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths="$AI_ROOT/Agents/ialocal-agent/state"
+# Keep the ordinary kernel DAC boundary; udev grants this group only pwm1 and pwm1_enable.
+ProtectKernelTunables=no
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
+EOF
+
 systemctl --user daemon-reload
+if systemctl --user is-active --quiet ialocal-gpu-fan.service; then
+  systemctl --user restart ialocal-gpu-fan.service || log "O controlador de ventoinha não reiniciou; o retorno automático do driver foi solicitado."
+fi
 systemctl --user enable ialocal-agent.service
 if systemctl --user is-active --quiet ialocal-agent.service; then
   systemctl --user restart ialocal-agent.service

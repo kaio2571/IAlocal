@@ -28,6 +28,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": True,
                 "gpu_power_percent": 80,
+                "gpu_fan": dict(settings_store.DEFAULT_GPU_FAN_SETTINGS),
                 "image_generation": dict(settings_store.DEFAULT_IMAGE_GENERATION_SETTINGS),
             })
             second = settings_store.IAlocalSettingsStore(temporary)
@@ -39,6 +40,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": True,
                 "gpu_power_percent": 80,
+                "gpu_fan": dict(settings_store.DEFAULT_GPU_FAN_SETTINGS),
                 "image_generation": dict(settings_store.DEFAULT_IMAGE_GENERATION_SETTINGS),
             })
             self.assertTrue(loaded["settings_file"].endswith("config/preferences.json"))
@@ -55,6 +57,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
                 "chat_auto_speak": True,
                 "sidebar_pinned_open": False,
                 "gpu_power_percent": None,
+                "gpu_fan": dict(settings_store.DEFAULT_GPU_FAN_SETTINGS),
                 "image_generation": dict(settings_store.DEFAULT_IMAGE_GENERATION_SETTINGS),
             })
 
@@ -159,10 +162,43 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             self.assertEqual(loaded["settings"]["image_generation"]["studio_width"], 512)
             store.update({"image_generation": {"studio_width": 1024}})
             persisted = json.loads(store.settings_file.read_text(encoding="utf-8"))
-            self.assertEqual(persisted["schema_version"], 2)
+            self.assertEqual(persisted["schema_version"], 3)
             self.assertEqual(persisted["settings"]["chat_font_size"], 19)
             self.assertEqual(persisted["settings"]["image_generation"]["studio_width"], 1024)
 
+    def test_gpu_fan_preferences_are_validated_and_preserved_by_partial_updates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            store = settings_store.IAlocalSettingsStore(temporary)
+            self.assertEqual(store.read()["settings"]["gpu_fan"], {"enabled": False, "profile": "balanced"})
+            store.update({"gpu_fan": {"enabled": True, "profile": "cooling"}})
+            store.update({"chat_font_size": 18})
+            loaded = settings_store.IAlocalSettingsStore(temporary).read()["settings"]["gpu_fan"]
+            self.assertEqual(loaded, {"enabled": True, "profile": "cooling"})
+            for value in (
+                {"enabled": 1}, {"enabled": "true"}, {"profile": "turbo"}, {"profile": []},
+                {"unknown": True}, {}, [],
+            ):
+                with self.subTest(value=value):
+                    with self.assertRaises(ValueError):
+                        store.update({"gpu_fan": value})
+
+    def test_schema_v2_preferences_are_read_and_upgraded_without_losing_existing_values(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            store = settings_store.IAlocalSettingsStore(temporary)
+            store.config_dir.mkdir(parents=True)
+            store.settings_file.write_text(json.dumps({"schema_version": 2, "settings": {
+                "chat_font_size": 18, "gpu_power_percent": 75,
+            }}), encoding="utf-8")
+            loaded = store.read()["settings"]
+            self.assertEqual(loaded["chat_font_size"], 18)
+            self.assertEqual(loaded["gpu_power_percent"], 75)
+            self.assertEqual(loaded["gpu_fan"], {"enabled": False, "profile": "balanced"})
+            store.update({"gpu_fan": {"profile": "quiet"}})
+            persisted = json.loads(store.settings_file.read_text(encoding="utf-8"))
+            self.assertEqual(persisted["schema_version"], 3)
+            self.assertEqual(persisted["settings"]["chat_font_size"], 18)
+            self.assertEqual(persisted["settings"]["gpu_power_percent"], 75)
+            self.assertEqual(persisted["settings"]["gpu_fan"], {"enabled": False, "profile": "quiet"})
     def test_image_generation_preferences_reject_invalid_values(self):
         with tempfile.TemporaryDirectory() as temporary:
             store = settings_store.IAlocalSettingsStore(temporary)
