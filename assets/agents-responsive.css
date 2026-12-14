@@ -29,7 +29,8 @@ body[data-page="agents"] .agents-chat-workbench {
     "progress"
     "chat";
   align-items: start;
-  gap: clamp(10px, 1.3vw, 18px);
+  --agents-chat-workbench-gap: clamp(10px, 1.3vw, 18px);
+  gap: var(--agents-chat-workbench-gap);
   width: 100%;
   margin: 0;
 }
@@ -259,25 +260,36 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
 
 /* Two-column workspace only when the remaining width can support both panes. */
 @media (min-width: 1240px) {
+  /* Three equal outer quarters keep the 50% chat centered on the workbench.
+     The gap is subtracted symmetrically so the three tracks plus gaps total 100%. */
   body[data-page="agents"] .agents-chat-workbench.has-team-progress {
-    /* Keep the conversation at exactly half of the available desktop workspace.
-       The team progress rail remains compact and is anchored on the right. */
-    grid-template-columns: minmax(0, 50%) minmax(260px, clamp(260px, 23vw, 340px));
-    grid-template-areas: "chat progress";
-    justify-content: space-between;
+    grid-template-columns:
+      minmax(0, calc(25% - var(--agents-chat-workbench-gap)))
+      minmax(0, 50%)
+      minmax(0, calc(25% - var(--agents-chat-workbench-gap)));
+    grid-template-areas: ". chat progress";
+    justify-content: stretch;
     align-items: start;
   }
 
   body[data-page="agents"] .agents-chat-workbench:not(.has-team-progress) {
-    grid-template-columns: minmax(0, 50%);
-    grid-template-areas: "chat";
-    justify-content: start;
+    grid-template-columns:
+      minmax(0, calc(25% - var(--agents-chat-workbench-gap)))
+      minmax(0, 50%)
+      minmax(0, calc(25% - var(--agents-chat-workbench-gap)));
+    grid-template-areas: ". chat .";
+    justify-content: stretch;
   }
 
   body[data-page="agents"] .agents-chat-workbench .agents-chat-panel {
     width: 100%;
     max-width: 100%;
-    justify-self: start;
+    justify-self: stretch;
+  }
+
+  body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail {
+    justify-self: end;
+    width: min(100%, clamp(260px, 23vw, 340px));
   }
 
   body[data-page="agents"] .agents-chat-workbench .agents-chat-panel {

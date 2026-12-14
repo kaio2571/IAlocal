@@ -30,7 +30,7 @@ assert.ok(workspace.includes('"conversation_id": item.get("conversation_id")'));
 assert.ok(runtime.includes("state.activeConversationId = String(session.conversation_id)"));
 assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId'));
 assert.ok(page.includes("team-chat-workspace-0.12.0"));
-assert.ok(page.includes("agents-responsive-1.3.0"));
+assert.ok(page.includes("agents-responsive-1.4.0"));
 
 assert.ok(runtime.includes('MINIMUM_AGENT_VERSION = "0.31.39"'));
 assert.ok(runtime.includes("function renderTeamLiveProgress(session)"));
@@ -57,6 +57,10 @@ assert.ok(workspace.includes("agent_team_cancelled"));
 
 assert.equal(manifest.agent_version, "0.31.40");
 assert.equal(manifest.manifest_version, "1.0.46");
+assert.ok(styles.includes('grid-template-areas: ". chat progress"'));
+assert.ok(styles.includes('grid-template-areas: ". chat ."'));
+assert.ok(styles.includes("--agents-chat-workbench-gap"));
+assert.ok(styles.includes("justify-self: end;"));
 assert.ok(styles.includes(".agents-team-live-progress"));
 assert.ok(styles.includes(".agents-team-live-phase"));
 assert.ok(styles.includes("is-cancelled"));
