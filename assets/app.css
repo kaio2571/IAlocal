@@ -3066,7 +3066,7 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   position:fixed;inset-inline-start:50%;inset-block-end:calc(18px + env(safe-area-inset-bottom,0px));
   z-index:90;width:min(500px,calc(100vw - 28px));height:58px;max-height:58px;overflow:hidden;
   margin:0;padding:0;border:1px solid #333;border-radius:999px;color:#f2f2f2;
-  background:#0b0b0b;box-shadow:none;opacity:0;
+  background:#0b0b0b;opacity:0;
   transform:translateX(-50%);
   transition:opacity .24s ease,width .34s cubic-bezier(.2,.75,.2,1),height .38s cubic-bezier(.2,.75,.2,1),border-radius .28s ease,border-color .28s ease;
 }
@@ -3077,7 +3077,7 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   max-height:min(470px,calc(100vh - 36px - env(safe-area-inset-bottom,0px)));
   max-height:min(470px,calc(100dvh - 36px - env(safe-area-inset-bottom,0px)));
   overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;border-radius:18px;
-  border-color:#414141;background:#0d0d0d;box-shadow:none;
+  border-color:#414141;background:#0d0d0d;
 }
 .resource-monitor-dock[data-placement="side"]{
   inset-inline-start:auto;inset-inline-end:24px;
