@@ -56,7 +56,7 @@ def _validate_gpu_fan_patch(value: Any) -> dict[str, Any]:
             if type(item) is not bool:
                 raise ValueError("invalid_gpu_fan_enabled")
         elif key == "profile":
-            if item not in {"quiet", "balanced", "cooling"}:
+            if not isinstance(item, str) or item not in {"quiet", "balanced", "cooling"}:
                 raise ValueError("invalid_gpu_fan_profile")
         normalized[key] = item
     return normalized
