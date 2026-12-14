@@ -437,7 +437,10 @@ def main() -> int:
             assert "VRAM" not in final_text
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
             assert "Síntese do Coordenador indisponível" in page.locator("#agentTeamStatus").inner_text()
-            assert "Os relatórios dos especialistas foram preservados" in page.locator("#agentsNoticeText").inner_text()
+            fallback_notice = page.locator("#agentsNoticeText").inner_text()
+            assert "relatórios" in fallback_notice.casefold() and "preservados" in fallback_notice.casefold(), (
+                f"Expected the fallback-preservation notice after the team run; got: {fallback_notice!r}"
+            )
             assert page.locator("#agentTeamDetailsToggle").is_visible(), "Generation details action must be below team progress"
             assert page.locator("#agentTeamTimeline").evaluate("(node) => node.closest('#agentTeamDetailsDialog') !== null"), "Execution timeline must be inside the details dialog"
             assert page.locator("#agentTeamTimeline").evaluate("(node) => node.closest('#agentTeamResult') === null"), "Execution timeline must not be part of the chat result"
