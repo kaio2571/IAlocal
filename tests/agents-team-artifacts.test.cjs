@@ -45,7 +45,7 @@ assert.match(styles, /\.agents-team-artifact-download/);
 assert.match(runtime, /classList\.toggle\("has-team-progress", !section\.hidden\)/);
 assert.match(styles, /\.agents-chat-result\.has-team-progress/);
 assert.match(styles, /"output progress"/);
-assert.match(styles, /grid-template-columns:minmax\\(0,1fr\\) 204px/);
+assert.match(styles, /grid-template-columns:minmax\(0,1fr\) 204px/);
 assert.match(styles, /Agents team progress — compact right rail/);
 
 assert.match(page, /id="agentTeamProgressList"/);
