@@ -454,6 +454,11 @@ def main() -> int:
                 assert page.locator(legacy_selector).count() == 0, f"Legacy agent control still present: {legacy_selector}"
             page.locator("#agentTeamRunButton").wait_for(state="visible", timeout=10000)
             assert not page.locator("#agentTeamRunButton").is_disabled(), "Shared chat should enable after automatic bootstrap"
+            chat_width = page.locator(".agents-chat-panel").evaluate("(el) => el.getBoundingClientRect().width")
+            workbench_width = page.locator(".agents-chat-workbench").evaluate("(el) => el.getBoundingClientRect().width")
+            assert abs(chat_width / workbench_width - 0.5) < 0.015, (
+                f"Desktop Agents chat should occupy 50% of the workspace: chat={chat_width}, workspace={workbench_width}"
+            )
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/bootstrap" for call in calls)
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             agents_history_metrics = []
