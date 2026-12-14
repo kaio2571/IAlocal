@@ -936,7 +936,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             self.assertTrue(any(
                 "CONTEXTO DA CONVERSA PERSISTENTE" in prompt
-                and "Analisar o projeto por especialidade." in prompt
+                and "Analise como evoluir a execução dos modelos locais." in prompt
                 for _, prompt in worker_inputs
             ))
 
