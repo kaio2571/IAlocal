@@ -454,11 +454,44 @@ def main() -> int:
                 assert page.locator(legacy_selector).count() == 0, f"Legacy agent control still present: {legacy_selector}"
             page.locator("#agentTeamRunButton").wait_for(state="visible", timeout=10000)
             assert not page.locator("#agentTeamRunButton").is_disabled(), "Shared chat should enable after automatic bootstrap"
-            chat_width = page.locator(".agents-chat-panel").evaluate("(el) => el.getBoundingClientRect().width")
-            workbench_width = page.locator(".agents-chat-workbench").evaluate("(el) => el.getBoundingClientRect().width")
-            assert abs(chat_width / workbench_width - 0.5) < 0.015, (
-                f"Desktop Agents chat should occupy 50% of the workspace: chat={chat_width}, workspace={workbench_width}"
-            )
+            def assert_agents_chat_layout(expected_progress: bool) -> None:
+                layout = page.locator(".agents-chat-workbench").evaluate(
+                    """workbench => {
+                      const rect = element => {
+                        const box = element.getBoundingClientRect();
+                        return { left: box.left, right: box.right, width: box.width,
+                          center: box.left + box.width / 2 };
+                      };
+                      const chat = rect(workbench.querySelector(".agents-chat-panel"));
+                      const railElement = workbench.querySelector(".agents-team-progress-rail");
+                      const rail = rect(railElement);
+                      return {
+                        workbench: rect(workbench),
+                        chat,
+                        rail,
+                        progressVisible: !railElement.hidden && getComputedStyle(railElement).display !== "none"
+                      };
+                    }"""
+                )
+                assert abs(layout["chat"]["width"] / layout["workbench"]["width"] - 0.5) < 0.015, (
+                    f"Desktop Agents chat should occupy 50% of the workspace: {layout}"
+                )
+                center_offset = abs(layout["chat"]["center"] - layout["workbench"]["center"])
+                assert center_offset / layout["workbench"]["width"] < 0.015, (
+                    f"Desktop Agents chat should be horizontally centered: {layout}"
+                )
+                assert layout["progressVisible"] is expected_progress, (
+                    f"Team progress visibility did not match the expected layout state: {layout}"
+                )
+                if expected_progress:
+                    assert layout["rail"]["left"] >= layout["chat"]["right"], (
+                        f"Team progress rail must remain to the right of the chat: {layout}"
+                    )
+                    assert abs(layout["rail"]["right"] - layout["workbench"]["right"]) < 2, (
+                        f"Team progress rail must remain right-aligned: {layout}"
+                    )
+
+            assert_agents_chat_layout(expected_progress=False)
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/bootstrap" for call in calls)
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             agents_history_metrics = []
@@ -479,6 +512,7 @@ def main() -> int:
             assert "consenso da equipe" not in final_text.casefold()
             assert "VRAM" not in final_text
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
+            assert_agents_chat_layout(expected_progress=True)
             assert "Síntese do Coordenador indisponível" in page.locator("#agentTeamStatus").inner_text()
             fallback_notice = page.locator("#agentsNoticeText").inner_text()
             assert "relatórios" in fallback_notice.casefold() and "preservados" in fallback_notice.casefold(), (
