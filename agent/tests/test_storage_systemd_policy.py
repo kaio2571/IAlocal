@@ -18,6 +18,8 @@ class AgentSystemdStorageSandboxTests(unittest.TestCase):
             if line.startswith("ReadWritePaths=")
         )
         self.assertIn('"%S/ialocal-agent"', read_write)
+        self.assertIn('-"$HOME/.local/state/ialocal/agent-workspaces"', read_write)
+        self.assertIn('-"$HOME/.cache/ialocal/agent-workspaces"', read_write)
 
     def test_runtime_uses_systemd_state_directory_before_home_fallbacks(self):
         runtime = (Path(__file__).resolve().parents[1] / "agents_runtime.py").read_text(encoding="utf-8")
