@@ -117,7 +117,7 @@
   <section id="agentTeamHistoryView" class="panel chat-history-view agents-team-history-view" aria-label="Histórico de conversas da equipe" hidden>
     <div class="chat-history-toolbar">
       <div>
-        <h2>Histórico de conversas</h2>
+        <h2>Histórico de conversas <span id="agentTeamHistoryViewCount" class="chat-history-count">0</span></h2>
         <p class="panel-description">Retome uma produção anterior ou remova somente os registros que não precisa mais.</p>
       </div>
       <label class="chat-history-search-label" for="agentTeamHistorySearch">Buscar</label>
@@ -128,6 +128,7 @@
         <span data-lucide="arrow-left" aria-hidden="true"></span>Voltar à conversa
       </button>
     </div>
+    <p id="agentTeamHistoryNotice" class="agents-team-history-notice" role="status" aria-live="polite" hidden></p>
     <div id="agentTeamHistory" class="chat-history-list" aria-live="polite"></div>
   </section>
 </main>
