@@ -564,6 +564,310 @@
     if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0) + " KB";
     return (bytes / (1024 * 1024)).toFixed(1) + " MB";
   }
+  function renderTeamGenerationDetails(session) {
+    const button = $("agentTeamDetailsToggle");
+    const content = $("agentTeamDetailsContent");
+    const subtitle = $("agentTeamDetailsSubtitle");
+    if (!button || !content) return;
+
+    const participants = Array.isArray(session.participants) ? session.participants : [];
+    const reviews = Array.isArray(session.reviews) ? session.reviews : [];
+    const messages = Array.isArray(session.messages) ? session.messages : [];
+    const errors = Array.isArray(session.errors) ? session.errors : [];
+    const recovered = Array.isArray(session.recovered_errors) ? session.recovered_errors : [];
+    const artifacts = Array.isArray(session.artifacts) ? session.artifacts : [];
+    const plan = session.plan && typeof session.plan === "object" ? session.plan : {};
+    const assignments = Array.isArray(plan.assignments) ? plan.assignments : [];
+    const hasDetails = Boolean(
+      participants.length || assignments.length || reviews.length || messages.length ||
+      errors.length || recovered.length || artifacts.length || session.planner_metrics
+    );
+    button.hidden = !hasDetails;
+    button.setAttribute("aria-expanded", $("agentTeamDetailsDialog")?.open ? "true" : "false");
+    if (subtitle) {
+      const statusLabels = {
+        planning: "Planejamento",
+        executing: "Execução",
+        reviewing: "Auditoria",
+        synthesizing: "Consolidação",
+        completed: "Concluída",
+        partial: "Concluída parcialmente",
+        failed: "Interrompida"
+      };
+      subtitle.textContent = [
+        statusLabels[session.status] || "Execução",
+        formatTime(session.finished_at || session.created_at),
+        participants.length + (participants.length === 1 ? " agente especialista" : " agentes especialistas")
+      ].filter(Boolean).join(" · ");
+    }
+
+    content.replaceChildren();
+
+    const makeSection = (title, description = "", options = {}) => {
+      const section = document.createElement(options.collapsible ? "details" : "section");
+      section.className = "agents-team-details-section" + (options.className ? " " + options.className : "");
+      if (options.open) section.open = true;
+      const heading = options.collapsible ? document.createElement("summary") : document.createElement("h3");
+      heading.textContent = title;
+      section.append(heading);
+      if (description) {
+        const note = document.createElement("p");
+        note.className = "agents-team-details-note";
+        note.textContent = description;
+        section.append(note);
+      }
+      content.append(section);
+      return section;
+    };
+    const addField = (parent, label, value) => {
+      if (value === undefined || value === null || value === "") return;
+      const row = document.createElement("div");
+      row.className = "agents-team-details-field";
+      const key = document.createElement("strong");
+      key.textContent = label;
+      const text = document.createElement("span");
+      text.textContent = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+      row.append(key, text);
+      parent.append(row);
+    };
+    const addMarkdown = (parent, label, value, className = "") => {
+      if (value === undefined || value === null || value === "") return;
+      const wrap = document.createElement("div");
+      wrap.className = "agents-team-details-report" + (className ? " " + className : "");
+      if (label) {
+        const heading = document.createElement("strong");
+        heading.textContent = label;
+        wrap.append(heading);
+      }
+      const body = document.createElement("div");
+      body.className = "agents-team-details-prose";
+      renderTeamMarkdown(body, String(value));
+      wrap.append(body);
+      parent.append(wrap);
+    };
+    const addArray = (parent, label, values) => {
+      if (!Array.isArray(values) || !values.length) return;
+      const group = document.createElement("div");
+      group.className = "agents-team-details-array";
+      const heading = document.createElement("strong");
+      heading.textContent = label;
+      const list = document.createElement("ul");
+      for (const value of values) {
+        const item = document.createElement("li");
+        item.textContent = typeof value === "string" ? value : JSON.stringify(value);
+        list.append(item);
+      }
+      group.append(heading, list);
+      parent.append(group);
+    };
+    const statusLabel = status => ({
+      queued: "Na fila",
+      running: "Em execução",
+      completed: "Concluído",
+      failed: "Falhou",
+      unverified: "Não verificado",
+      approve: "Aprovado",
+      revise: "Precisa de ajustes",
+      blocked: "Bloqueado"
+    }[String(status || "")] || String(status || "Não informado"));
+    const statusClass = status => ({
+      completed: "is-completed",
+      approve: "is-completed",
+      running: "is-running",
+      revise: "is-warning",
+      blocked: "is-failed",
+      failed: "is-failed",
+      unverified: "is-warning"
+    }[String(status || "")] || "is-neutral");
+
+    const overview = makeSection("Visão geral da execução", "", { className: "is-overview" });
+    const overviewGrid = document.createElement("div");
+    overviewGrid.className = "agents-team-details-overview-grid";
+    addField(overviewGrid, "Solicitação", String(session.message || ""));
+    addField(overviewGrid, "Objetivo planejado", String(plan.objective || ""));
+    addField(overviewGrid, "Estado", statusLabel(session.status));
+    addField(overviewGrid, "Origem do planejamento", String(session.plan_source || "Não informada"));
+    addField(overviewGrid, "Modelo do Coordenador", String(session.coordinator_model || session.planner_metrics?.selected_model || ""));
+    addField(overviewGrid, "Concorrência efetiva", session.parallelism?.effective ? String(session.parallelism.effective) : "");
+    addField(overviewGrid, "Início", formatTime(session.created_at));
+    addField(overviewGrid, "Conclusão", formatTime(session.finished_at));
+    overview.append(overviewGrid);
+
+    const assignmentsById = new Map(assignments.map(item => [String(item.agent_id || ""), item]));
+    const namesById = new Map(participants.map(item => [String(item.agent_id || ""), String(item.name || "Especialista")]));
+    const planSection = makeSection("Planejamento do Coordenador", assignments.length + " tarefa(s) distribuída(s)", { collapsible: true });
+    const planGrid = document.createElement("div");
+    planGrid.className = "agents-team-details-plan-grid";
+    for (const assignment of assignments) {
+      const card = document.createElement("article");
+      card.className = "agents-team-details-plan-card";
+      const name = document.createElement("strong");
+      name.textContent = namesById.get(String(assignment.agent_id || "")) || "Agente atribuído";
+      const task = document.createElement("p");
+      task.textContent = String(assignment.task || "Tarefa não especificada");
+      card.append(name, task);
+      if (assignment.depends_on?.length) {
+        const dependencyNames = assignment.depends_on.map(id => namesById.get(String(id)) || String(id));
+        addField(card, "Dependências", dependencyNames.join(", "));
+      }
+      addField(card, "Entregável esperado", assignment.deliverable);
+      addArray(card, "Critérios de aceitação", assignment.acceptance_criteria);
+      planGrid.append(card);
+    }
+    if (!assignments.length) {
+      const note = document.createElement("p");
+      note.className = "agents-team-details-empty";
+      note.textContent = "O plano detalhado não foi registrado nesta sessão.";
+      planGrid.append(note);
+    }
+    planSection.append(planGrid);
+
+    const agentsSection = makeSection("Contribuições dos agentes", participants.length + " especialista(s)", { className: "is-agent-list" });
+    for (const participant of participants) {
+      const agent = document.createElement("details");
+      agent.className = "agents-team-details-agent";
+      const summary = document.createElement("summary");
+      const head = document.createElement("span");
+      head.className = "agents-team-details-agent-head";
+      const name = document.createElement("strong");
+      name.textContent = String(participant.name || "Especialista");
+      const role = document.createElement("small");
+      role.textContent = String(participant.role || "Especialista");
+      head.append(name, role);
+      const badge = document.createElement("span");
+      badge.className = "agents-team-details-status " + statusClass(participant.status);
+      badge.textContent = statusLabel(participant.status);
+      summary.append(head, badge);
+      agent.append(summary);
+
+      const body = document.createElement("div");
+      body.className = "agents-team-details-agent-body";
+      addMarkdown(body, "Tarefa atribuída", participant.task);
+      const dependencyNames = Array.isArray(participant.depends_on)
+        ? participant.depends_on.map(id => namesById.get(String(id)) || String(id))
+        : [];
+      addField(body, "Dependências", dependencyNames.join(", "));
+      addMarkdown(body, "Entregável esperado", participant.deliverable);
+      addArray(body, "Critérios de aceitação", participant.acceptance_criteria);
+      addField(body, "Modelo utilizado", participant.model);
+      addField(body, "Identificador da execução", participant.run_id);
+      addField(body, "Rodadas de revisão", participant.revision_count ? String(participant.revision_count) : "");
+
+      const artifact = artifacts.find(item => String(item.source_agent_id || "") === String(participant.agent_id || ""));
+      if (artifact) {
+        addField(body, "Arquivo entregue", String(artifact.filename || "Arquivo") + " · " + formatArtifactSize(artifact.size_bytes));
+        addField(body, "Validação do arquivo", String(artifact.validation?.status || "Não informada"));
+        addMarkdown(body, "Entrega", "O conteúdo completo foi preservado no anexo da mensagem do chat.");
+      } else if (participant.output) {
+        addMarkdown(body, "Relatório produzido", String(participant.output).slice(0, 24000));
+      }
+      if (participant.error) addMarkdown(body, "Falha registrada", participant.error);
+      if (participant.error_details && Object.keys(participant.error_details).length) {
+        addField(body, "Diagnóstico técnico", participant.error_details);
+      }
+      agent.append(body);
+      agentsSection.append(agent);
+    }
+    if (!participants.length) {
+      const note = document.createElement("p");
+      note.className = "agents-team-details-empty";
+      note.textContent = "Nenhum especialista foi registrado nesta sessão.";
+      agentsSection.append(note);
+    }
+
+    const auditSection = makeSection("Revisão do Auditor", reviews.length + " revisão(ões)", { collapsible: true });
+    if (reviews.length) {
+      for (const review of reviews) {
+        const card = document.createElement("article");
+        card.className = "agents-team-details-review";
+        const header = document.createElement("div");
+        header.className = "agents-team-details-review-head";
+        const name = document.createElement("strong");
+        name.textContent = String(review.agent || "Auditor");
+        const verdict = document.createElement("span");
+        verdict.className = "agents-team-details-status " + statusClass(review.verdict || review.status);
+        verdict.textContent = statusLabel(review.verdict || review.status);
+        header.append(name, verdict);
+        card.append(header);
+        addMarkdown(card, "Resumo", review.summary);
+        if (Array.isArray(review.findings) && review.findings.length) {
+          for (const finding of review.findings) {
+            const findingCard = document.createElement("div");
+            findingCard.className = "agents-team-details-finding";
+            addField(findingCard, "Severidade", finding.severity);
+            addField(findingCard, "Achado", finding.title);
+            addMarkdown(findingCard, "Evidência", finding.evidence);
+            addMarkdown(findingCard, "Recomendação", finding.recommendation);
+            card.append(findingCard);
+          }
+        }
+        addArray(card, "Correções obrigatórias", review.must_fix);
+        if (review.error) addMarkdown(card, "Falha da auditoria", review.error);
+        if (review.revision_output) addMarkdown(card, "Reauditoria", String(review.revision_output).slice(0, 12000));
+        auditSection.append(card);
+      }
+    } else {
+      const note = document.createElement("p");
+      note.className = "agents-team-details-empty";
+      note.textContent = "Ainda não há parecer registrado pelo Auditor.";
+      auditSection.append(note);
+    }
+
+    const artifactSection = makeSection("Arquivos e validações", artifacts.length + " arquivo(s)", { collapsible: true });
+    if (artifacts.length) {
+      for (const artifact of artifacts) {
+        const row = document.createElement("article");
+        row.className = "agents-team-details-artifact";
+        addField(row, "Arquivo", String(artifact.filename || "Arquivo"));
+        addField(row, "Origem", String(artifact.source_agent || "Equipe"));
+        addField(row, "Tamanho", formatArtifactSize(artifact.size_bytes));
+        addField(row, "Validação", String(artifact.validation?.status || "Não informada"));
+        addField(row, "SHA-256", artifact.sha256);
+        artifactSection.append(row);
+      }
+    } else {
+      const note = document.createElement("p");
+      note.className = "agents-team-details-empty";
+      note.textContent = "Nenhum arquivo foi entregue nesta execução.";
+      artifactSection.append(note);
+    }
+
+    const errorsSection = makeSection("Falhas e recuperações", (errors.length + recovered.length) + " registro(s)", { collapsible: true });
+    for (const [label, collection] of [["Falhas", errors], ["Recuperações", recovered]]) {
+      if (!collection.length) continue;
+      const group = document.createElement("div");
+      group.className = "agents-team-details-error-group";
+      const title = document.createElement("strong");
+      title.textContent = label;
+      group.append(title);
+      for (const item of collection) {
+        const row = document.createElement("pre");
+        row.textContent = JSON.stringify(item, null, 2);
+        group.append(row);
+      }
+      errorsSection.append(group);
+    }
+    if (!errors.length && !recovered.length) {
+      const note = document.createElement("p");
+      note.className = "agents-team-details-empty";
+      note.textContent = "Nenhuma falha registrada.";
+      errorsSection.append(note);
+    }
+
+    const metricsSection = makeSection("Métricas e configuração", "Informações técnicas da execução", { collapsible: true });
+    const metrics = {
+      parallelism: session.parallelism || {},
+      planner_metrics: session.planner_metrics || {},
+      model_selection_policy: session.model_selection_policy || "",
+      coordinator_run_id: session.coordinator_run_id || "",
+      synthesis_retry: session.synthesis_retry || "",
+      finalization_mode: session.finalization_mode || ""
+    };
+    const metricsPre = document.createElement("pre");
+    metricsPre.textContent = JSON.stringify(metrics, null, 2);
+    metricsSection.append(metricsPre);
+  }
+
   function renderTeamSession(session) {
     if (!session || !session.id) return;
     const result = $("agentTeamResult");
