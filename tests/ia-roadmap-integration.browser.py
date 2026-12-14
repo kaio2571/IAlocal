@@ -567,6 +567,13 @@ def main() -> int:
                 f"Desktop Agents history must be centered: {desktop_history_layout}"
             )
             page.set_viewport_size({"width": 768, "height": 900})
+            # Playwright changes the emulated viewport before the page's resize
+            # listener necessarily runs; wait for the responsive state to settle.
+            page.wait_for_function(
+                """() => window.innerWidth > 1100
+                    || document.body.classList.contains("agents-history-full-width")""",
+                timeout=3000,
+            )
             tablet_history_layout = page.locator("#agentTeamHistoryView").evaluate(
                 """node => {
                   const style = getComputedStyle(node.parentElement);
