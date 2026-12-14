@@ -1768,6 +1768,7 @@ class AgentWorkspace:
                                 "status": "completed",
                                 "run_id": run.get("id", ""),
                                 "model": run.get("model", ""),
+                                "metrics": run.get("metrics", {}) if isinstance(run.get("metrics"), dict) else {},
                                 "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
                                 "finished_at": _now(),
                             })
@@ -1952,6 +1953,8 @@ class AgentWorkspace:
                         "must_fix": audit_payload["must_fix"] if audit_payload else [],
                         "summary": audit_payload["summary"] if audit_payload else "O Auditor não entregou revisão estruturada verificável.",
                         "run_id": audit_run.get("id", "") if audit_run else "",
+                        "model": audit_run.get("model", "") if audit_run else "",
+                        "metrics": audit_run.get("metrics", {}) if audit_run and isinstance(audit_run.get("metrics"), dict) else {},
                         "output": audit_text,
                     }
                     session["reviews"].append(review_record)
@@ -2105,6 +2108,8 @@ class AgentWorkspace:
                                         "must_fix": revised_audit["must_fix"] if revised_audit else [],
                                         "summary": revised_audit["summary"] if revised_audit else "A segunda revisão não pôde ser validada.",
                                         "revision_run_id": audit_run.get("id", ""),
+                                        "revision_model": audit_run.get("model", ""),
+                                        "revision_metrics": audit_run.get("metrics", {}) if isinstance(audit_run.get("metrics"), dict) else {},
                                         "revision_output": audit_text,
                                     })
                                     session["messages"].append({
@@ -2296,6 +2301,7 @@ class AgentWorkspace:
                 session["finalization_mode"] = "coordinator_model"
                 session["coordinator_run_id"] = final_run.get("id", "")
                 session["coordinator_model"] = final_run.get("model", "")
+                session["coordinator_metrics"] = final_run.get("metrics", {}) if isinstance(final_run.get("metrics"), dict) else {}
                 final_stage = "final"
                 final_sender = coordinator["name"]
                 if prioritize_software and session.get("artifacts"):
