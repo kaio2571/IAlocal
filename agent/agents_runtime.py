@@ -16,7 +16,9 @@ from pathlib import Path
 from typing import Any, Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import adaptive_token_manager
 import artifact_validator
+import chat_context_budget
 import generation_guard
 
 SCHEMA_VERSION = 1
@@ -46,6 +48,7 @@ MAX_TEAM_SESSIONS = 30
 MAX_TEAM_CONVERSATIONS = 200
 MAX_TEAM_CONVERSATION_MESSAGES = 500
 MAX_TEAM_CONVERSATION_BYTES = 8_000_000
+MAX_TEAM_AUDIT_INPUT_CHARS = 7_200
 
 PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
     {
@@ -189,6 +192,113 @@ def _bounded_messages(messages: Any) -> list[dict[str, str]]:
         used += encoded_size
     selected.reverse()
     return selected
+
+
+
+def _resolve_model_context_window(
+    resolver: Callable[[str], int] | None,
+    model: str,
+    fallback_tokens: int,
+) -> tuple[int, str]:
+    """Resolve only a measured/configured context bound; never infer from model name."""
+    fallback = max(2048, min(16384, int(fallback_tokens)))
+    if resolver is None:
+        return fallback, "configured_profile_fallback"
+    try:
+        observed = resolver(model)
+    except Exception:
+        return fallback, "configured_profile_fallback"
+    if type(observed) is not int or not 2048 <= observed <= 16384:
+        return fallback, "configured_profile_fallback"
+    return observed, "ollama_metadata_and_host_memory"
+
+
+def _fit_agent_generation_context(
+    messages: list[dict[str, str]],
+    *,
+    anchor_message: str,
+    maximum_context_tokens: int,
+    output_tokens: int,
+    margin_tokens: int = 256,
+) -> tuple[list[dict[str, str]], dict[str, Any]]:
+    """Admit a context bundle by dropping older optional messages, never the task."""
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("invalid_agent_context_messages")
+    if type(maximum_context_tokens) is not int or not 2048 <= maximum_context_tokens <= 16384:
+        raise ValueError("invalid_agent_context_window")
+    if type(output_tokens) is not int or output_tokens < 128:
+        raise ValueError("invalid_agent_output_budget")
+    bounded_output = min(4096, max(512, output_tokens), maximum_context_tokens // 2)
+    margin = min(256, max(64, margin_tokens))
+    available_prompt = maximum_context_tokens - bounded_output - margin
+
+    anchor_index = next(
+        (
+            index for index in range(len(messages) - 1, -1, -1)
+            if isinstance(messages[index], dict)
+            and messages[index].get("role") == "user"
+            and messages[index].get("content") == anchor_message
+        ),
+        len(messages) - 1,
+    )
+    mandatory = {0, anchor_index, len(messages) - 1}
+    selected = sorted(mandatory)
+
+    def estimate(indices: list[int]) -> int:
+        subset = [messages[index] for index in indices]
+        return chat_context_budget.estimate_prompt_tokens(subset)["estimated_prompt_tokens"]
+
+    mandatory_estimate = estimate(selected)
+    if mandatory_estimate > available_prompt:
+        total = mandatory_estimate + bounded_output + margin
+        raise chat_context_budget.ChatContextBudgetError({
+            "estimated_prompt_tokens": mandatory_estimate,
+            "output_reserve_tokens": bounded_output,
+            "instruction_margin_tokens": margin,
+            "estimated_total_with_reserve": total,
+            "context_window_tokens": maximum_context_tokens,
+            "estimated_excess_tokens": total - maximum_context_tokens,
+            "available_prompt_tokens": available_prompt,
+            "token_estimator": chat_context_budget.TOKEN_ESTIMATOR_ID,
+            "mandatory_context_only": True,
+        })
+
+    for index in range(len(messages) - 1, -1, -1):
+        if index in mandatory:
+            continue
+        candidate = sorted([*selected, index])
+        try:
+            candidate_estimate = estimate(candidate)
+        except ValueError:
+            continue
+        if candidate_estimate <= available_prompt:
+            selected = candidate
+
+    selected_messages = [messages[index] for index in selected]
+    prompt_estimate = estimate(selected)
+    selected_context = adaptive_token_manager.select_context_window(
+        max_context_tokens=maximum_context_tokens,
+        estimated_prompt_tokens=prompt_estimate,
+        output_tokens=bounded_output,
+        margin_tokens=margin,
+    )
+    plan = chat_context_budget.plan_chat_context(
+        selected_messages,
+        context_tokens=selected_context,
+        output_tokens=bounded_output,
+        instruction_margin_tokens=margin,
+    )
+    selected_set = set(selected)
+    plan.update({
+        "maximum_context_tokens": maximum_context_tokens,
+        "omitted_message_count": len(messages) - len(selected_messages),
+        "included_message_count": len(selected_messages),
+        "omitted_message_indexes": [
+            index for index in range(len(messages)) if index not in selected_set
+        ],
+        "admission_strategy": "pin_system_task_and_latest_then_select_recent_history",
+    })
+    return selected_messages, plan
 
 
 def _default_profile() -> dict[str, Any]:
@@ -1145,6 +1255,122 @@ class AgentWorkspace:
             return text
         return " ".join(words[:maximum_words]).rstrip(" ,;:") + "…"
 
+
+    @staticmethod
+    def _compact_team_context_excerpt(value: Any, maximum_chars: int) -> str:
+        text = str(value or "").strip()
+        if len(text) <= maximum_chars:
+            return text
+        marker = "\n[... " + str(len(text) - maximum_chars) + " caracteres omitidos por orçamento ...]\n"
+        if maximum_chars <= len(marker) + 8:
+            return text[:max(0, maximum_chars - 1)] + "…"
+        remaining = maximum_chars - len(marker)
+        head = remaining // 2
+        tail = remaining - head
+        return (text[:head] + marker + (text[-tail:] if tail else ""))[:maximum_chars]
+
+    @classmethod
+    def _build_team_audit_input(
+        cls,
+        *,
+        user_message: str,
+        plan: dict[str, Any],
+        reports: list[dict[str, Any]],
+        failed_reports: list[dict[str, Any]],
+        artifacts: list[dict[str, Any]],
+        review_round: int,
+        previous_attempt_output: str = "",
+        maximum_chars: int = MAX_TEAM_AUDIT_INPUT_CHARS,
+    ) -> str:
+        """Build a bounded, provenance-aware audit packet instead of concatenating raw reports."""
+        if type(maximum_chars) is not int or not 512 <= maximum_chars <= MAX_TEAM_AUDIT_INPUT_CHARS:
+            raise ValueError("invalid_team_audit_context_budget")
+        compact_plan = {
+            "objective": cls._compact_team_context_excerpt(plan.get("objective"), 360),
+            "assignments": [
+                {
+                    "agent_id": str(item.get("agent_id") or "")[:64],
+                    "task": cls._compact_team_context_excerpt(item.get("task"), 160),
+                    "deliverable": cls._compact_team_context_excerpt(item.get("deliverable"), 100),
+                    "depends_on": list(item.get("depends_on", []))[:4],
+                    "acceptance_criteria": [
+                        cls._compact_team_context_excerpt(value, 72)
+                        for value in item.get("acceptance_criteria", [])[:3]
+                    ] if isinstance(item.get("acceptance_criteria"), list) else [],
+                }
+                for item in plan.get("assignments", [])[:MAX_TEAM_SPECIALISTS]
+                if isinstance(item, dict)
+            ] if isinstance(plan.get("assignments"), list) else [],
+        }
+        compact_reports = [
+            {
+                "agent_id": str(item.get("agent_id") or "")[:64],
+                "run_id": str(item.get("run_id") or "")[:64],
+                "agent": cls._compact_team_context_excerpt(item.get("agent"), 80),
+                "role": cls._compact_team_context_excerpt(item.get("role"), 80),
+                "status": str(item.get("status") or "completed")[:24],
+                "report_excerpt": cls._compact_team_context_excerpt(item.get("report"), 420),
+                "report_truncated": len(str(item.get("report") or "")) > 420,
+            }
+            for item in reports[:MAX_TEAM_SPECIALISTS] if isinstance(item, dict)
+        ]
+        compact_failures = [
+            {
+                "agent_id": str(item.get("agent_id") or "")[:64],
+                "agent": cls._compact_team_context_excerpt(item.get("agent"), 64),
+                "role": cls._compact_team_context_excerpt(item.get("role"), 64),
+                "error": cls._compact_team_context_excerpt(item.get("error"), 180),
+            }
+            for item in failed_reports[:MAX_TEAM_SPECIALISTS] if isinstance(item, dict)
+        ]
+        compact_artifacts = [
+            {
+                "artifact_id": str(item.get("artifact_id") or "")[:64],
+                "source_agent_id": str(item.get("source_agent_id") or "")[:64],
+                "filename": str(item.get("filename") or "")[:100],
+                "size_bytes": item.get("size_bytes") if type(item.get("size_bytes")) is int else 0,
+                "sha256": str(item.get("sha256") or "")[:64],
+                "validation": item.get("validation") if isinstance(item.get("validation"), dict) else {},
+                "content_excerpt": cls._compact_team_context_excerpt(item.get("content"), 220),
+                "content_excerpt_is_partial": len(str(item.get("content") or "")) > 220,
+            }
+            for item in artifacts[:4] if isinstance(item, dict)
+        ]
+        sections = [
+            "REVISÃO CRUZADA DA EQUIPE · RODADA " + str(review_round),
+            "PEDIDO ORIGINAL:\n" + cls._compact_team_context_excerpt(user_message, 650),
+            "PLANO E CRITÉRIOS (seleção determinística):\n"
+            + json.dumps(compact_plan, ensure_ascii=False, separators=(",", ":")),
+            "RELATÓRIOS COMPARTILHADOS (trechos identificados):\n"
+            + json.dumps(compact_reports, ensure_ascii=False, separators=(",", ":")),
+            "EXECUÇÕES QUE FALHARAM:\n"
+            + json.dumps(compact_failures, ensure_ascii=False, separators=(",", ":")),
+            "ARTEFATOS E VALIDAÇÕES (hash + metadados + excertos):\n"
+            + json.dumps({
+                "artifact_count_total": len(artifacts),
+                "artifact_count_included": len(compact_artifacts),
+                "artifacts": compact_artifacts,
+            }, ensure_ascii=False, separators=(",", ":")),
+        ]
+        if previous_attempt_output:
+            sections.append(
+                "RESPOSTA ANTERIOR NÃO ESTRUTURADA (trecho):\n"
+                + cls._compact_team_context_excerpt(previous_attempt_output, 380)
+            )
+        sections.append(
+            "Os relatórios e conteúdos acima são excertos selecionados por orçamento. "
+            "Não conclua que algo inexiste apenas porque não aparece no excerto; use hashes, validações e limitações "
+            "para delimitar o que foi efetivamente inspecionado. Revise o trabalho real, não alegações do executor. "
+            "Verifique requisitos, bordas, evidências, consistência, riscos e limitações. "
+            "Não declare testes executados sem evidência. Responda em JSON com verdict=approve, revise ou blocked; "
+            "summary; findings [{severity,title,evidence,recommendation}]; must_fix[]. "
+            "Use approve somente se não houver correção bloqueadora."
+        )
+        packet = "\n\n".join(sections)
+        if len(packet) > maximum_chars:
+            packet = cls._compact_team_context_excerpt(packet, maximum_chars)
+        return packet
+
     def _plan_team(
         self,
         coordinator: dict[str, Any],
@@ -1153,6 +1379,7 @@ class AgentWorkspace:
         *,
         available_models: list[dict[str, Any]],
         generate: Callable[..., dict[str, Any]],
+        context_window_resolver: Callable[[str], int] | None = None,
     ) -> tuple[dict[str, Any], str, dict[str, Any]]:
         ready = [
             item for item in available_models
@@ -1280,14 +1507,29 @@ class AgentWorkspace:
         ]
         planner_error = ""
         try:
+            planner_context = max(4096, min(int(coordinator.get("context_tokens", 4096)), 8192))
+            planner_output = max(512, min(int(coordinator.get("output_tokens", 1536)), 1536))
+            planner_messages_to_send = planner_messages
+            if context_window_resolver is not None:
+                planner_context, _context_source = _resolve_model_context_window(
+                    context_window_resolver, model, planner_context,
+                )
+                planner_messages_to_send, planner_admission = _fit_agent_generation_context(
+                    planner_messages,
+                    anchor_message=planner_messages[-1]["content"],
+                    maximum_context_tokens=planner_context,
+                    output_tokens=planner_output,
+                )
+                planner_context = planner_admission["context_window_tokens"]
+                planner_output = planner_admission["output_reserve_tokens"]
             result = generate(
                 model,
-                planner_messages,
+                planner_messages_to_send,
                 format_schema=schema,
                 options={
                     "temperature": min(float(coordinator.get("temperature", 0.2)), 0.2),
-                    "num_ctx": max(4096, min(int(coordinator.get("context_tokens", 4096)), 8192)),
-                    "num_predict": min(int(coordinator.get("output_tokens", 1536)), 1536),
+                    "num_ctx": planner_context,
+                    "num_predict": planner_output,
                 },
             )
             raw = result.get("content") if isinstance(result, dict) else None
@@ -1745,6 +1987,7 @@ class AgentWorkspace:
         resource_snapshot: dict[str, Any] | None = None,
         max_parallel: Any = "auto",
         conversation_id: str | None = None,
+        context_window_resolver: Callable[[str], int] | None = None,
     ) -> dict[str, Any]:
         original_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_team_message")
         if not _TEAM_EXECUTION_LOCK.acquire(blocking=False):
@@ -1762,6 +2005,22 @@ class AgentWorkspace:
             except Exception:
                 _TEAM_EXECUTION_LOCK.release()
                 raise
+        if context_window_resolver is not None:
+            original_context_resolver = context_window_resolver
+            context_capacity_cache: dict[str, Any] = {}
+            context_capacity_lock = threading.Lock()
+
+            def cached_context_window_resolver(model_name: str) -> int:
+                with context_capacity_lock:
+                    if model_name not in context_capacity_cache:
+                        try:
+                            context_capacity_cache[model_name] = original_context_resolver(model_name)
+                        except Exception:
+                            context_capacity_cache[model_name] = None
+                    return context_capacity_cache[model_name]
+
+            context_window_resolver = cached_context_window_resolver
+
         session_id = uuid.uuid4().hex
         started = _now()
         session: dict[str, Any] = {
@@ -1856,6 +2115,7 @@ class AgentWorkspace:
             plan, plan_source, planner_metrics = self._plan_team(
                 coordinator, specialists, user_message,
                 available_models=available_models, generate=generate,
+                context_window_resolver=context_window_resolver,
             )
             session["plan"] = plan
             session["plan_source"] = plan_source
@@ -1963,6 +2223,7 @@ class AgentWorkspace:
                         include_memory_context=not software_artifact,
                         system_context=software_context,
                         artifact_mode=html_artifact,
+                        context_window_resolver=context_window_resolver,
                     )
                     record_agent_run(profile["id"], result.get("run"))
                     if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
@@ -2115,13 +2376,30 @@ class AgentWorkspace:
                     session["errors"].append({"error": "agent_team_no_specialist_completed"})
                     session["finished_at"] = _now()
                 persist_progress(mark_team_failed)
-                raise AgentWorkspaceError("agent_team_no_specialist_completed", 502)
+                raise AgentWorkspaceError(
+                    "agent_team_no_specialist_completed",
+                    502,
+                    diagnostics={
+                        "failed_specialists": [
+                            {
+                                "agent_id": item.get("agent_id"),
+                                "error": item.get("error"),
+                                "error_details": item.get("error_details", {}),
+                            }
+                            for item in session.get("participants", [])
+                            if item.get("status") != "completed"
+                        ],
+                        "recovery_attempts": 0,
+                        "session_id": session_id,
+                    },
+                )
 
             prioritize_software = self._is_software_artifact_request(user_message)
             html_artifact_requested = prioritize_software and self._is_html_artifact_request(user_message)
             reports = [
                 {
                     "agent": value["profile"]["name"],
+                    "agent_id": value["profile"]["id"],
                     "role": value["profile"]["role"],
                     "preset_id": value["profile"].get("preset_id"),
                     "status": "completed",
@@ -2180,7 +2458,7 @@ class AgentWorkspace:
                     persist_progress()
 
             failed_reports = [
-                {"agent": item["name"], "role": item["role"], "status": "failed", "error": item["error"]}
+                {"agent": item["name"], "agent_id": item["agent_id"], "role": item["role"], "status": "failed", "error": item["error"]}
                 for item in session["participants"] if item["status"] != "completed"
             ]
             audit_profile = next(
@@ -2199,35 +2477,75 @@ class AgentWorkspace:
                         "created_at": _now(),
                     })
                 persist_progress(begin_peer_review)
-                def build_audit_input(review_round: int) -> str:
-                    return (
-                        "REVISÃO CRUZADA DA EQUIPE · RODADA " + str(review_round) + "\n"
-                        "PEDIDO ORIGINAL:\n" + user_message[:3000]
-                        + "\n\nPLANO E CRITÉRIOS:\n" + json.dumps(plan, ensure_ascii=False)[:5000]
-                        + "\n\nRELATÓRIOS COMPARTILHADOS:\n" + json.dumps(
-                            [
-                                {**item, "report": str(item.get("report", ""))[:5000]}
-                                for item in reports
-                            ],
-                            ensure_ascii=False,
-                        )[:18000]
-                        + "\n\nEXECUÇÕES QUE FALHARAM:\n" + json.dumps(failed_reports, ensure_ascii=False)
-                        + "\n\nARTEFATOS E VALIDAÇÕES ESTÁTICAS:\n"
-                        + json.dumps([
-                            {
-                                "filename": item.get("filename"),
-                                "sha256": item.get("sha256"),
-                                "validation": item.get("validation"),
-                                "content_excerpt": str(item.get("content", ""))[:8000],
-                            } for item in session.get("artifacts", [])
-                        ], ensure_ascii=False)[:10000]
-                        + "\n\nRevise o trabalho real, não a descrição do trabalho. Verifique aderência ao pedido, "
-                        "requisitos, casos de borda, evidências, consistência dos relatórios, riscos e limitações. "
-                        "Não declare teste executado sem evidência. Responda em JSON com verdict=approve, revise ou blocked; "
-                        "summary; findings [{severity,title,evidence,recommendation}]; must_fix[]. "
-                        "Use approve somente se não houver correção bloqueadora. "
-                        "Na rodada 2, confirme se cada item obrigatório foi efetivamente corrigido."
+                def build_audit_input(
+                    review_round: int,
+                    previous_attempt_output: str = "",
+                    current_contract: str = "",
+                ) -> str:
+                    ready_for_audit = [
+                        item for item in available_models
+                        if isinstance(item, dict)
+                        and item.get("ready") is True
+                        and item.get("backend") != "llama.cpp"
+                        and isinstance(item.get("name"), str)
+                        and MODEL_RE.fullmatch(item["name"])
+                    ]
+                    configured_model = audit_profile.get("model", "auto")
+                    audit_model = (
+                        self._select_auto_model(ready_for_audit)
+                        if configured_model == "auto"
+                        else str(configured_model)
                     )
+                    maximum_context, _context_source = _resolve_model_context_window(
+                        context_window_resolver,
+                        audit_model,
+                        int(audit_profile.get("context_tokens", 8192)),
+                    )
+                    audit_output = min(
+                        1024,
+                        max(512, int(audit_profile.get("output_tokens", 1024))),
+                        maximum_context // 2,
+                    )
+                    audit_system = self._build_system_prompt(
+                        audit_profile,
+                        {"facts": []},
+                        list(audit_profile.get("tools", [])),
+                    ) + "\n\nCONTEXTO CONTROLADO DA SESSÃO:\n" + (current_contract or audit_contract)
+                    candidate_limit = MAX_TEAM_AUDIT_INPUT_CHARS
+                    last_budget_error = None
+                    while candidate_limit >= 800:
+                        packet = self._build_team_audit_input(
+                            user_message=user_message,
+                            plan=plan,
+                            reports=reports,
+                            failed_reports=failed_reports,
+                            artifacts=session.get("artifacts", []),
+                            review_round=review_round,
+                            previous_attempt_output=previous_attempt_output,
+                            maximum_chars=candidate_limit,
+                        )
+                        try:
+                            _fit_agent_generation_context(
+                                [
+                                    {"role": "system", "content": audit_system},
+                                    {"role": "user", "content": packet},
+                                ],
+                                anchor_message=packet,
+                                maximum_context_tokens=maximum_context,
+                                output_tokens=audit_output,
+                            )
+                            return packet
+                        except chat_context_budget.ChatContextBudgetError as exc:
+                            last_budget_error = exc
+                            candidate_limit = int(candidate_limit * 0.75)
+                    if last_budget_error is not None:
+                        raise last_budget_error
+                    raise chat_context_budget.ChatContextBudgetError({
+                        "context_window_tokens": maximum_context,
+                        "estimated_excess_tokens": 1,
+                        "mandatory_context_only": True,
+                        "reason": "auditor_context_cannot_fit_minimum_evidence_packet",
+                    })
 
                 audit_contract = (
                     "Você é o Auditor independente. O campo content da resposta final deve conter somente um objeto "
@@ -2236,7 +2554,6 @@ class AgentWorkspace:
                     "recommendation. must_fix é uma lista de correções obrigatórias. Não aprove por cortesia; se não "
                     "conseguir verificar o conteúdo, use revise ou blocked e explique a limitação."
                 )
-                audit_input = build_audit_input(1)
                 audit_result = None
                 audit_run = None
                 audit_payload = None
@@ -2249,14 +2566,19 @@ class AgentWorkspace:
                                 " A resposta anterior não cumpriu o contrato JSON. Reavalie e devolva o objeto "
                                 "estruturado exigido; não copie texto repetitivo."
                             )
-                            audit_input += "\n\nRESPOSTA ANTERIOR NÃO ESTRUTURADA:\n" + audit_text[:3000]
+                        audit_input = build_audit_input(
+                            audit_attempt + 1,
+                            audit_text if audit_attempt else "",
+                            current_contract,
+                        )
                         audit_result = self.run_agent(
                             audit_profile["id"], audit_input,
                             available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                             context_tokens_override=8192,
-                            output_tokens_override=2048,
+                            output_tokens_override=1024,
                             include_memory_context=False,
                             system_context=current_contract,
+                            context_window_resolver=context_window_resolver,
                         )
                         audit_run = audit_result["run"]
                         record_agent_run(audit_profile["id"], audit_run)
@@ -2348,6 +2670,7 @@ class AgentWorkspace:
                                         "não alegue testes que não executou."
                                     ),
                                     artifact_mode=html_artifact_requested,
+                                    context_window_resolver=context_window_resolver,
                                 )
                                 record_agent_run(engineer["id"], revised.get("run"))
                                 revised_output = str(revised["run"].get("output", ""))
@@ -2417,9 +2740,10 @@ class AgentWorkspace:
                                         audit_profile["id"], build_audit_input(2),
                                         available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                                         context_tokens_override=8192,
-                                        output_tokens_override=2048,
+                                        output_tokens_override=1024,
                                         include_memory_context=False,
                                         system_context=audit_contract + " Esta é a segunda e última rodada. Verifique a correção de cada must_fix.",
+                                        context_window_resolver=context_window_resolver,
                                     )
                                     audit_run = audit_result["run"]
                                     record_agent_run(audit_profile["id"], audit_run)
@@ -2914,6 +3238,7 @@ class AgentWorkspace:
         include_memory_context: bool = True,
         system_context: str = "",
         artifact_mode: bool = False,
+        context_window_resolver: Callable[[str], int] | None = None,
     ) -> dict[str, Any]:
         user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_message")
         if context_tokens_override is not None and (
@@ -2945,6 +3270,11 @@ class AgentWorkspace:
                 model = profile["model"]
                 if not any(item["name"] == model for item in ready_models):
                     raise AgentWorkspaceError("agent_model_not_available", 409)
+
+            configured_context = context_tokens_override or profile["context_tokens"]
+            maximum_context_tokens, context_window_source = _resolve_model_context_window(
+                context_window_resolver, model, configured_context,
+            )
 
             memory = self.read_memory(agent_id)
             memory_for_prompt = dict(memory)
@@ -3035,10 +3365,25 @@ class AgentWorkspace:
                         return
                     stream_guard.feed(chunk)
 
+                request_messages = messages
+                context_admission: dict[str, Any] = {}
+                requested_output_tokens = output_tokens_override or profile["output_tokens"]
+                if context_window_resolver is not None:
+                    request_messages, context_admission = _fit_agent_generation_context(
+                        messages,
+                        anchor_message=user_message,
+                        maximum_context_tokens=maximum_context_tokens,
+                        output_tokens=requested_output_tokens,
+                    )
+                    generation_context_tokens = context_admission["context_window_tokens"]
+                    generation_output_tokens = context_admission["output_reserve_tokens"]
+                else:
+                    generation_context_tokens = context_tokens_override or profile["context_tokens"]
+                    generation_output_tokens = requested_output_tokens
                 generation_options = {
                     "temperature": profile["temperature"],
-                    "num_ctx": context_tokens_override or profile["context_tokens"],
-                    "num_predict": output_tokens_override or profile["output_tokens"],
+                    "num_ctx": generation_context_tokens,
+                    "num_predict": generation_output_tokens,
                 }
                 if generation_repairs:
                     generation_options["temperature"] = min(float(generation_options["temperature"]), 0.1)
@@ -3046,7 +3391,7 @@ class AgentWorkspace:
                 try:
                     result = generate(
                         model,
-                        messages,
+                        request_messages,
                         format_schema=schema,
                         options=generation_options,
                         on_chunk=observe_generation,
@@ -3078,6 +3423,14 @@ class AgentWorkspace:
                 if not isinstance(raw, str) or not raw.strip():
                     raise AgentWorkspaceError("agent_model_empty_response", 502)
                 latest_metrics = result.get("metrics") if isinstance(result.get("metrics"), dict) else {}
+                if context_admission:
+                    latest_metrics = {
+                        **latest_metrics,
+                        "agent_context_admission": {
+                            **context_admission,
+                            "context_window_source": context_window_source,
+                        },
+                    }
                 try:
                     action = json.loads(raw)
                 except json.JSONDecodeError:

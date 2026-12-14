@@ -65,7 +65,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 
-VERSION = "0.31.34"
+VERSION = "0.31.35"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -1042,6 +1042,7 @@ def ollama_chat(
     timeout: float | None = None,
     think: bool | None = None,
     on_chunk: Callable[[str, dict[str, Any] | None], None] | None = None,
+    _empty_retry: bool = False,
 ) -> dict[str, Any]:
     """Generate a local chat response; optionally report genuine Ollama stream chunks."""
     if not isinstance(model, str) or not model or len(model) > 200:
@@ -1068,6 +1069,8 @@ def ollama_chat(
 
     if normalized[-1]["role"] != "user":
         raise ValueError("last_message_must_be_user")
+    if not isinstance(_empty_retry, bool):
+        raise ValueError("invalid_empty_retry_state")
 
     available_models, online = _ollama_api()
     if not online:
@@ -1122,6 +1125,40 @@ def ollama_chat(
         output_tokens=options["num_predict"],
     )
     request_body["options"] = options
+
+    def retry_empty_response(reason: str, thinking_chars: int = 0) -> dict[str, Any]:
+        if _empty_retry:
+            raise RuntimeError("ollama_empty_response")
+        retry_options = adaptive_token_manager.build_empty_response_retry_options(options)
+        if retry_options is None:
+            raise RuntimeError("ollama_empty_response")
+        if on_chunk is not None:
+            on_chunk("", {
+                "phase": "empty_response_retry",
+                "retry_count": 1,
+                "reason": reason,
+                "thinking_chars": max(0, int(thinking_chars)),
+            })
+        recovered = ollama_chat(
+            model,
+            normalized,
+            format_schema=format_schema,
+            options=retry_options,
+            timeout=timeout,
+            think=False,
+            on_chunk=on_chunk,
+            _empty_retry=True,
+        )
+        metrics = recovered.get("metrics") if isinstance(recovered.get("metrics"), dict) else {}
+        recovered["metrics"] = {**metrics, "empty_response_retries": 1}
+        recovered["recovery"] = {
+            "strategy": "single_retry_without_thinking_deterministic_sampling",
+            "reason": reason,
+            "initial_thinking_chars": max(0, int(thinking_chars)),
+            "retry_count": 1,
+        }
+        return recovered
+
     request_started_ns = time.perf_counter_ns()
     first_activity_ns: int | None = None
     first_fragment_ns: int | None = None
@@ -1146,7 +1183,8 @@ def ollama_chat(
                 if not isinstance(thinking, str):
                     raise RuntimeError("ollama_invalid_response")
                 if not isinstance(content, str) or not content.strip():
-                    raise RuntimeError("ollama_empty_response")
+                    thinking_chars = len(thinking) if isinstance(thinking, str) else 0
+                    return retry_empty_response("non_stream_empty_content", thinking_chars)
             else:
                 chunks: list[str] = []
                 thinking_chunks: list[str] = []
@@ -1214,7 +1252,7 @@ def ollama_chat(
                 content = "".join(chunks)
                 thinking = "".join(thinking_chunks)
                 if not content.strip():
-                    raise RuntimeError("ollama_empty_response")
+                    return retry_empty_response("stream_completed_without_content", len(thinking))
     except urllib.error.HTTPError as exc:
         try:
             error_body = exc.read(2048).decode("utf-8", errors="replace")
@@ -3863,10 +3901,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                     resource_snapshot=hardware if isinstance(hardware, dict) else {},
                     max_parallel="auto",
                     conversation_id=conversation_id,
+                    context_window_resolver=ollama_attachment_context_window,
                 )
                 self._json(200, result)
             except agents_runtime.AgentWorkspaceError as exc:
-                self._json(exc.status, {"error": exc.code})
+                error_payload = {"error": exc.code}
+                if exc.diagnostics:
+                    error_payload["details"] = exc.diagnostics
+                self._json(exc.status, error_payload)
             except chat_context_budget.ChatContextBudgetError as exc:
                 self._json(422, {"error": exc.code, "details": exc.details})
             except OSError as exc:

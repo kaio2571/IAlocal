@@ -86,6 +86,21 @@ class AdaptiveTokenManagerTests(unittest.TestCase):
             8192,
         )
 
+    def test_empty_response_retry_is_bounded_and_preserves_admitted_budget(self):
+        options = {"num_ctx": 8192, "num_predict": 1536, "temperature": 0.7}
+        retry = adaptive_token_manager.build_empty_response_retry_options(options)
+        self.assertEqual(retry["num_ctx"], options["num_ctx"])
+        self.assertEqual(retry["num_predict"], options["num_predict"])
+        self.assertEqual(retry["temperature"], 0.0)
+        self.assertIsNone(adaptive_token_manager.build_empty_response_retry_options(retry, attempt_index=1))
+        self.assertIsNone(adaptive_token_manager.build_empty_response_retry_options(retry, attempt_index=2))
+        self.assertEqual(options["temperature"], 0.7)
+
+    def test_empty_response_retry_rejects_unadmitted_or_invalid_budgets(self):
+        for options in ({}, {"num_ctx": 1024, "num_predict": 512}, {"num_ctx": 4096, "num_predict": 4096}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                adaptive_token_manager.build_empty_response_retry_options(options)
+
     def test_select_context_window_rejects_invalid_inputs(self):
         for kwargs in (
             {"max_context_tokens": True, "estimated_prompt_tokens": 10, "output_tokens": 512},

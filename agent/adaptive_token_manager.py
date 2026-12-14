@@ -56,6 +56,39 @@ def build_generation_options(
     return result
 
 
+def build_empty_response_retry_options(
+    options: dict,
+    *,
+    attempt_index: int = 0,
+) -> dict | None:
+    """Return one materially different, bounded retry for an empty model response.
+
+    The retry disables model thinking and uses deterministic sampling. It preserves
+    num_ctx and num_predict so recovery cannot exceed the already admitted budget.
+    """
+    if type(attempt_index) is not int or attempt_index < 0:
+        raise ValueError("invalid_retry_attempt")
+    if attempt_index >= 1:
+        return None
+    if not isinstance(options, dict):
+        raise ValueError("invalid_generation_options")
+    context = options.get("num_ctx")
+    output = options.get("num_predict")
+    if (
+        isinstance(context, bool) or not isinstance(context, int)
+        or context < MIN_CONTEXT_TOKENS or context > MAX_CONTEXT_TOKENS
+        or isinstance(output, bool) or not isinstance(output, int)
+        or output < MIN_OUTPUT_TOKENS or output > MAX_OUTPUT_TOKENS
+        or output > context // 2
+    ):
+        raise ValueError("invalid_generation_options")
+    retry = dict(options)
+    retry["temperature"] = 0.0
+    retry["num_ctx"] = context
+    retry["num_predict"] = output
+    return retry
+
+
 def select_context_window(
     *,
     max_context_tokens: int,

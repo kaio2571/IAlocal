@@ -159,3 +159,27 @@ jobs:
           name: agent-team-scenarios-1k
           path: ${{ runner.temp }}/agent-team-scenarios-1k.json
           if-no-files-found: ignore
+
+  benchmark-agent-context-recovery:
+    name: Context admission and empty-response recovery benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run 30 paired context and recovery policy repetitions
+        run: |
+          python agent/benchmarks/context_reliability_benchmark.py \
+            --repeats 30 \
+            --report "$RUNNER_TEMP/context-reliability-benchmark.json"
+      - name: Upload context reliability benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: context-reliability-benchmark
+          path: ${{ runner.temp }}/context-reliability-benchmark.json
+          if-no-files-found: ignore
