@@ -2809,3 +2809,17 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
   .agents-team-progress-heading span{text-align:left}
   .agents-team-progress-list{grid-template-columns:1fr}
 }
+
+
+/* Agents chat width refinement — centered 60% desktop workspace. */
+@media (min-width: 1101px) {
+  body[data-page="agents"] .agents-chat-workbench {
+    width: min(60%, 1180px);
+    margin-inline: auto;
+  }
+}
+@media (max-width: 1100px) {
+  body[data-page="agents"] .agents-chat-workbench {
+    width: 100%;
+  }
+}
