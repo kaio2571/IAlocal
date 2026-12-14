@@ -469,6 +469,8 @@ def main() -> int:
             assert page.locator("#agentTeamConversationHistory .chat-message").count() == 0, (
                 "The latest run should stay in the primary result panel while prior turns use the conversation thread"
             )
+            page.locator("#agentTeamHistoryToggle").click()
+            page.locator("#agentTeamHistoryPanel").wait_for(state="visible", timeout=3000)
             page.once("dialog", lambda dialog: dialog.accept())
             page.locator("#agentTeamHistory .agents-team-history-delete").click()
             page.wait_for_function(
