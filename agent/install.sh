@@ -252,7 +252,8 @@ mkdir -p \
   "$AI_ROOT/Providers" \
   "$AI_ROOT/Agents/Registry" \
   "$AI_ROOT/Agents/Instances" \
-  "$AI_ROOT/Agents/Teams" || fail "Não foi possível criar a estrutura de diretórios."
+  "$AI_ROOT/Agents/Teams" \
+  "$AI_ROOT/Agents/TeamConversations" || fail "Não foi possível criar a estrutura de diretórios."
 
 # AgentWorkspace also enforces a private mode on the Agents parent itself.
 # Keep this parent outside ReadWritePaths so the Agent cannot modify its own
@@ -419,7 +420,7 @@ LogsDirectory=ialocal-agent
 LogsDirectoryMode=0700
 RuntimeDirectory=ialocal-agent
 RuntimeDirectoryMode=0700
-ReadWritePaths="$SERVICE_DIR" "%S/ialocal-agent" -"$LEGACY_XDG_STATE_ROOT/agent-workspaces" -"$HOME/.local/state/ialocal/agent-workspaces" -"$HOME/.cache/ialocal/agent-workspaces" "$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Models" "$AI_ROOT/Caches/HuggingFace" "$AI_ROOT/Caches/Pip" "$AI_ROOT/Environments/TTS" "$AI_ROOT/Executors" "$AI_ROOT/Executors/TTS" "$AI_ROOT/Agents/Registry" "$AI_ROOT/Agents/Instances" "$AI_ROOT/Agents/Teams" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/config" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
+ReadWritePaths="$SERVICE_DIR" "%S/ialocal-agent" -"$LEGACY_XDG_STATE_ROOT/agent-workspaces" -"$HOME/.local/state/ialocal/agent-workspaces" -"$HOME/.cache/ialocal/agent-workspaces" "$AI_ROOT/Providers" "$AI_ROOT/Catalog" "$AI_ROOT/Models" "$AI_ROOT/Caches/HuggingFace" "$AI_ROOT/Caches/Pip" "$AI_ROOT/Environments/TTS" "$AI_ROOT/Executors" "$AI_ROOT/Executors/TTS" "$AI_ROOT/Agents/Registry" "$AI_ROOT/Agents/Instances" "$AI_ROOT/Agents/Teams" "$AI_ROOT/Agents/TeamConversations" "$AI_ROOT/Agents/ialocal-agent/state" "$AI_ROOT/Agents/ialocal-agent/config" "$AI_ROOT/Agents/ialocal-agent/logs" -/mnt/AILocal/AI/Executors/Ollama/models -$HOME/.ollama/models -$HOME/.local/share/ollama/models -/mnt/AILocal/AI/Caches/HuggingFace/hub -$HOME/.cache/huggingface/hub -/mnt/AILocal/AI/Memory/AI-Memory/models -/mnt/AILocal/AI/Models -/mnt/AILocal/AI/Embeddings -$HOME/Models -$HOME/models -$HOME/AI/Models -$HOME/AI/models -$HOME/Documents/AI/models -$HOME/.cache/lm-studio/models -$HOME/.lmstudio/models -$HOME/.local/share/ai-memory/models
 # Keep the Agent unprivileged. ProtectKernelTunables=yes remounts /sys read-only
 # and blocks AMDGPU power-cap writes even when udev grants the narrow group ACL.
 # With this disabled, normal kernel DAC permissions remain authoritative: only
