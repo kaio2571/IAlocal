@@ -575,7 +575,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 return {
                     "content": json.dumps({
                         "action": "final",
-                        "content": "Revisão do Auditor: " * 12,
+                        "content": "Revisão do Auditor: " * 25,
                     }, ensure_ascii=False),
                     "metrics": {},
                 }
