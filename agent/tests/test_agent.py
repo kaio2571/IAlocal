@@ -1423,7 +1423,9 @@ class HttpSecurityTests(unittest.TestCase):
                 })
             self.assertEqual(status, 200, body.decode("utf-8", errors="replace"))
             result = json.loads(body)
-            self.assertTrue(result["saved_enabled"] if "saved_enabled" in result else result["success"] and result["saved_profile"] == "balanced")
+            self.assertTrue(result["success"])
+            self.assertTrue(result["saved_enabled"])
+            self.assertEqual(result["saved_profile"], "balanced")
             action.assert_called_once_with("enable")
             stored = settings_store.IAlocalSettingsStore(temporary).read()["settings"]["gpu_fan"]
             self.assertEqual(stored, {"enabled": True, "profile": "balanced"})
