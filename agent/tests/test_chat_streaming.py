@@ -163,6 +163,10 @@ class LiveGenerationMetricsTests(unittest.TestCase):
             chat_streaming.LiveGenerationMetrics(chars_per_token=0)
         with self.assertRaises(ValueError):
             chat_streaming.LiveGenerationMetrics(min_emit_interval_seconds=0)
+        with self.assertRaises(ValueError):
+            chat_streaming.LiveGenerationMetrics(chars_per_token=float("nan"))
+        with self.assertRaises(ValueError):
+            chat_streaming.LiveGenerationMetrics(min_emit_interval_seconds=float("inf"))
         tracker = chat_streaming.LiveGenerationMetrics()
         with self.assertRaises(ValueError):
             tracker.observe_text(object())
