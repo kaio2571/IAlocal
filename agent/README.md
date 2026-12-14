@@ -1,7 +1,17 @@
 # IAlocal Agent (Linux preview)
 
-Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.40 adiciona telemetria progressiva de geração no Chat: estimativa ao vivo e métricas finais medidas pelo executor. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
+Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.41 adiciona telemetria progressiva de geração no Chat: estimativa ao vivo e métricas finais medidas pelo executor. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
 
+
+### Artifact Workspace (0.31.41)
+
+O módulo independente `artifact_workspace.py` implementa a fundação persistente local dos artefatos colaborativos. Ele mantém manifestos por snapshot, blobs content-addressed por SHA-256, commits e snapshots imutáveis, refs de branches, controle compare-and-swap por hash da revisão-base, lock entre threads/processos (`flock`), recuperação verificável e limites de retenção.
+
+O workspace é criado sob uma raiz explicitamente fornecida pelo runtime, por exemplo `AI/Agents/Teams/Workspaces/<session-id>/`. O módulo não expõe caminhos arbitrários, não executa conteúdo gerado e não substitui Git. Os IDs de commit são hashes canônicos internos do workspace, não IDs de objetos Git.
+
+Edições textuais são delegadas ao contrato existente `artifact_editing.py`; nenhuma segunda implementação de `find/replace` foi criada. A versão atual desse contrato aceita nomes de arquivo sem diretórios, portanto `commit_surgical_edits()` rejeita caminhos aninhados até que o editor receba suporte próprio, sem achatar nomes ou alterar arquivos incorretos.
+
+**Limite desta fase:** o módulo e seus testes estão empacotados, mas ainda não estão ligados a `run_team`, às rotas HTTP, à geração progressiva `artifact_chunk`, ao preview ao vivo ou à interface. Essa integração pertence às fases seguintes.
 
 ### Análise integral de anexos e orçamento de contexto
 

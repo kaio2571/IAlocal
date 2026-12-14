@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.46",
-  "agent_version": "0.31.40",
+  "manifest_version": "1.0.47",
+  "agent_version": "0.31.41",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -40,7 +40,12 @@
     "environment_provisioner.py",
     "gguf_inspector.py",
     "gguf_integrity.py",
-    "llama_cpp_runtime.py"
+    "llama_cpp_runtime.py",
+    "artifact_workspace.py",
+    "artifact_workspace_base.py",
+    "artifact_workspace_objects.py",
+    "artifact_workspace_operations.py",
+    "artifact_workspace_recovery.py"
   ],
   "agent_support_files": [
     "configure-gpu-power-permissions.sh"
