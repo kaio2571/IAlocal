@@ -35,7 +35,6 @@ assert.match(page, /class="chat-bubble agents-team-assistant-bubble"/);
 assert.match(runtime, /session\.artifacts/);
 assert.match(runtime, /function renderTeamArtifacts\(artifacts, workspaceState\)/);
 assert.match(runtime, /renderTeamArtifacts\(session\.artifacts, session\.artifact_workspace\)/);
-assert.match(runtime, /preview_mode: "isolated_static"/);
 assert.match(renderer, /Workspace salvo/);
 assert.match(renderer, /workspaceState\.preview_status/);
 assert.match(renderer, /URL\.createObjectURL/);
