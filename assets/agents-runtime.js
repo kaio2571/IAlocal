@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.38";
+  const MINIMUM_AGENT_VERSION = "0.31.39";
   const $ = id => document.getElementById(id);
   const state = {
     busy: false,
@@ -13,6 +13,8 @@
     teamConversations: [],
     currentConversationId: "",
     currentConversation: null,
+    activeConversationId: "",
+    historyViewOpen: false,
     artifactUrls: [],
     markdownRenderer: null,
     monitorPollTimer: null,
@@ -41,6 +43,7 @@
     agent_storage_io_failed: "O armazenamento apresentou um erro de leitura ou gravação.",
     agent_team_bootstrap_failed: "Não foi possível preparar a equipe interna.",
     agent_team_already_running: "Já existe uma execução da equipe em andamento.",
+    agent_team_conversation_already_running: "Esta conversa está em execução. Outras produções do histórico continuam disponíveis para exclusão.",
     agent_team_cancelled: "Execução cancelada pelo usuário. Os resultados já concluídos foram preservados.",
     agent_team_cancellation_unavailable: "O Agent não conseguiu localizar a execução ativa para interrompê-la. Atualize o Agent e tente novamente.",
     agent_team_coordinator_missing: "O Coordenador interno não está disponível. Recarregue a página para reparar a equipe.",
@@ -77,6 +80,7 @@
     if (!state.busy) {
       state.cancelRequested = false;
       state.cancelRequestSent = false;
+      state.activeConversationId = "";
     }
     const button = $("agentTeamRunButton");
     if (button) {
@@ -92,9 +96,14 @@
     const prompt = $("agentTeamTask");
     if (prompt) prompt.disabled = state.busy || !state.ready;
     const historyToggle = $("agentTeamHistoryToggle");
-    if (historyToggle) historyToggle.disabled = state.busy;
-    document.querySelectorAll("#agentTeamHistory button").forEach(item => {
+    if (historyToggle) historyToggle.disabled = false;
+    const newConversation = $("agentTeamNewConversation");
+    if (newConversation) newConversation.disabled = state.busy;
+    document.querySelectorAll("#agentTeamHistory .chat-history-open").forEach(item => {
       item.disabled = state.busy;
+    });
+    document.querySelectorAll("#agentTeamHistory .chat-history-delete").forEach(item => {
+      item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId;
     });
     const monitor = $("agentTeamMonitor");
     if (monitor) monitor.setAttribute("aria-busy", state.busy ? "true" : "false");
@@ -485,6 +494,10 @@
       }
       if (!candidate || !candidate.id) return;
       state.monitorSessionId = candidate.id;
+      if (candidate.conversation_id) {
+        state.activeConversationId = String(candidate.conversation_id);
+        renderTeamHistory(state.teamConversations);
+      }
       if (state.cancelRequested && !state.cancelRequestSent) void sendTeamCancellation(candidate.id);
       const updatedAt = String(candidate.progress_revision ?? candidate.updated_at ?? candidate.finished_at ?? candidate.created_at ?? "");
       if (updatedAt && updatedAt === state.lastMonitorUpdatedAt) return;
@@ -493,6 +506,10 @@
       if (!state.pollingEnabled) return;
       const session = full.session || {};
       state.lastMonitorUpdatedAt = String(session.progress_revision ?? session.updated_at ?? session.finished_at ?? session.created_at ?? updatedAt);
+      if (session.conversation_id) {
+        state.activeConversationId = String(session.conversation_id);
+        renderTeamHistory(state.teamConversations);
+      }
       renderTeamSession(session);
       const status = $("agentTeamStatus");
       if (status && teamSessionIsActive(session.status)) {
@@ -1157,45 +1174,78 @@
   function renderTeamHistory(conversations) {
     const list = $("agentTeamHistory");
     if (!list) return;
+    const query = String($("agentTeamHistorySearch")?.value || "").trim().toLocaleLowerCase("pt-BR");
+    const ordered = (Array.isArray(conversations) ? conversations : [])
+      .slice()
+      .sort((a, b) => Date.parse(b.updated_at || b.created_at || 0) - Date.parse(a.updated_at || a.created_at || 0));
     list.replaceChildren();
     const count = $("agentTeamHistoryCount");
-    if (count) count.textContent = String(Array.isArray(conversations) ? conversations.length : 0);
-    if (!Array.isArray(conversations) || !conversations.length) {
-      const empty = document.createElement("p");
-      empty.textContent = "As conversas da equipe aparecerão aqui.";
+    if (count) count.textContent = String(ordered.length);
+    const viewCount = $("agentTeamHistoryViewCount");
+    if (viewCount) viewCount.textContent = String(ordered.length);
+    const visible = ordered.filter(conversation => {
+      const preview = String(conversation.last_user_message || conversation.last_message || "");
+      return !query || (String(conversation.title || "") + " " + preview)
+        .toLocaleLowerCase("pt-BR").includes(query);
+    });
+    if (!visible.length) {
+      const empty = document.createElement("div");
+      empty.className = "chat-history-empty";
+      empty.textContent = ordered.length
+        ? "Nenhuma conversa corresponde à busca."
+        : "As produções da equipe aparecerão aqui depois da primeira execução.";
       list.append(empty);
       return;
     }
-    for (const conversation of conversations) {
-      const row = document.createElement("div");
-      row.className = "agents-team-history-row";
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "agents-team-history-item";
-      button.dataset.teamConversationId = conversation.id || "";
-      button.disabled = state.busy;
-      if (conversation.id && conversation.id === state.currentConversationId) button.setAttribute("aria-current", "true");
-      const heading = document.createElement("strong");
-      heading.textContent = String(conversation.title || "Conversa da equipe").slice(0, 120);
-      const detail = document.createElement("small");
+
+    for (const conversation of visible) {
+      const conversationId = String(conversation.id || "");
+      const titleText = String(conversation.title || "Conversa da equipe").slice(0, 120);
+      const row = document.createElement("article");
+      row.className = "chat-history-entry" + (conversationId && conversationId === state.currentConversationId ? " is-current" : "");
+
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "chat-history-open";
+      open.dataset.teamConversationId = conversationId;
+      open.disabled = state.busy;
+      if (conversationId && conversationId === state.currentConversationId) open.setAttribute("aria-current", "true");
+
+      const title = document.createElement("strong");
+      title.className = "chat-history-title";
+      title.textContent = titleText;
+      const preview = document.createElement("span");
+      preview.className = "chat-history-preview";
+      const previewText = String(conversation.last_user_message || conversation.last_message || "Conversa sem mensagem")
+        .replace(/\s+/g, " ").trim();
+      preview.textContent = previewText.length > 180 ? previewText.slice(0, 177) + "…" : previewText;
+      const meta = document.createElement("span");
+      meta.className = "chat-history-meta";
       const status = conversation.last_status === "partial" ? "Resultado parcial"
-        : conversation.last_status === "failed" ? "Falhou"
+        : conversation.last_status === "failed" ? "Interrompida"
         : conversation.last_status === "cancelled" ? "Cancelada"
         : ["planning", "executing", "reviewing", "synthesizing"].includes(conversation.last_status)
-          ? "Em andamento" : "Conversa";
+          ? "Em andamento" : "Concluída";
       const executionCount = Number(conversation.execution_count || 0);
-      detail.textContent = [status, formatTime(conversation.updated_at || conversation.created_at),
-        executionCount + (executionCount === 1 ? " execução" : " execuções")].join(" · ");
-      button.append(heading, detail);
+      const messageCount = Number(conversation.message_count || 0);
+      meta.textContent = [
+        formatTime(conversation.updated_at || conversation.created_at),
+        status,
+        executionCount + (executionCount === 1 ? " execução" : " execuções"),
+        messageCount + (messageCount === 1 ? " mensagem" : " mensagens")
+      ].join(" · ");
+      open.append(title, preview, meta);
+
       const remove = document.createElement("button");
       remove.type = "button";
-      remove.className = "agents-team-history-delete";
-      remove.dataset.deleteTeamConversationId = conversation.id || "";
-      remove.setAttribute("aria-label", "Excluir conversa " + heading.textContent);
-      remove.title = "Excluir conversa";
+      remove.className = "chat-history-delete";
+      remove.dataset.deleteTeamConversationId = conversationId;
+      remove.setAttribute("aria-label", "Excluir conversa " + titleText);
+      remove.title = "Excluir conversa e produções associadas";
       remove.textContent = "×";
-      remove.disabled = state.busy;
-      row.append(button, remove);
+      remove.disabled = state.busy && conversationId === state.activeConversationId;
+
+      row.append(open, remove);
       list.append(row);
     }
   }
@@ -1223,12 +1273,30 @@
     target.hidden = target.childElementCount === 0;
   }
 
-  function setHistoryOpen(open) {
-    const panel = $("agentTeamHistoryPanel");
+  function setHistoryNotice(message, kind = "info") {
+    const target = $("agentTeamHistoryNotice");
+    if (!target) return;
+    target.textContent = String(message || "");
+    target.hidden = !message;
+    target.dataset.state = kind;
+  }
+
+  function setHistoryView(open) {
+    const workbench = $("agentTeamConsole");
+    const view = $("agentTeamHistoryView");
     const button = $("agentTeamHistoryToggle");
-    if (!panel || !button) return;
-    panel.hidden = !open;
-    button.setAttribute("aria-expanded", open ? "true" : "false");
+    if (!workbench || !view || !button) return;
+    state.historyViewOpen = Boolean(open);
+    workbench.hidden = state.historyViewOpen;
+    view.hidden = !state.historyViewOpen;
+    button.setAttribute("aria-pressed", String(state.historyViewOpen));
+    button.classList.toggle("is-active", state.historyViewOpen);
+    if (state.historyViewOpen) {
+      renderTeamHistory(state.teamConversations);
+      document.title = "IAlocal — Histórico de agentes";
+    } else {
+      document.title = "IAlocal — Agentes";
+    }
   }
 
   async function loadTeamHistory({ openLatest = false } = {}) {
@@ -1262,8 +1330,10 @@
         const session = saved.session || {};
         renderTeamSession(session);
         if (teamSessionIsActive(session.status)) {
+          state.activeConversationId = state.currentConversationId;
           startTeamMonitorPolling(session.message || "", session.id, true);
           setBusy(true);
+          renderTeamHistory(state.teamConversations);
           const status = $("agentTeamStatus");
           if (status) status.textContent = teamProgressText(session);
         } else if (session.status === "partial" || session.status === "failed" || session.status === "cancelled") {
@@ -1286,7 +1356,7 @@
         $("agentTeamProgress").hidden = true;
         setNotice("Conversa carregada. Envie uma nova mensagem para continuar.", "ok");
       }
-      setHistoryOpen(false);
+      setHistoryView(false);
     } catch (error) {
       renderTeamConversationHistory(state.currentConversation, "");
       setNotice(error.message || "Não foi possível abrir esta conversa.", "error");
@@ -1298,6 +1368,7 @@
     stopTeamMonitorPolling();
     state.currentConversationId = "";
     state.currentConversation = null;
+    state.activeConversationId = "";
     renderTeamHistory(state.teamConversations);
     renderTeamConversationHistory(null);
     $("agentTeamWelcome").hidden = false;
@@ -1316,23 +1387,51 @@
     $("agentTeamDetailsToggle").hidden = true;
     const detailsDialog = $("agentTeamDetailsDialog");
     if (detailsDialog?.open) detailsDialog.close();
-    setHistoryOpen(false);
+    setHistoryView(false);
     const workbench = $("agentTeamConsole");
     if (workbench) workbench.classList.remove("has-team-progress");
   }
 
   async function deleteTeamConversation(conversationId) {
-    if (!conversationId || state.busy) return;
+    if (!conversationId) return;
+    if (state.busy && conversationId === state.activeConversationId) {
+      const message = "Esta conversa está em execução e não pode ser removida agora. As outras produções continuam disponíveis.";
+      setHistoryNotice(message, "warn");
+      setNotice(message, "warn");
+      return;
+    }
     const conversation = state.teamConversations.find(item => item.id === conversationId);
     const title = String(conversation?.title || "esta conversa");
     if (!window.confirm("Excluir \"" + title + "\" e todas as execuções e artefatos associados? Esta ação não pode ser desfeita.")) return;
+    setHistoryNotice("Excluindo produção e registros associados…", "info");
+    const remove = document.querySelector('#agentTeamHistory .chat-history-delete[data-delete-team-conversation-id="' + conversationId + '"]');
+    if (remove) {
+      remove.disabled = true;
+      remove.textContent = "…";
+      remove.setAttribute("aria-busy", "true");
+      remove.setAttribute("aria-label", "Excluindo conversa " + title);
+    }
     try {
-      await request("/v1/agents/team/conversations/" + encodeURIComponent(conversationId), { method: "DELETE" });
+      const result = await request("/v1/agents/team/conversations/" + encodeURIComponent(conversationId), { method: "DELETE" });
+      if (result.success !== true || result.deleted_conversation_id !== conversationId) {
+        throw new Error("O Agent não confirmou a exclusão desta conversa.");
+      }
+      state.teamConversations = state.teamConversations.filter(item => item.id !== conversationId);
       if (state.currentConversationId === conversationId) startNewTeamConversation();
-      await loadTeamHistory();
-      setNotice("Conversa excluída. As demais conversas e memórias gerais dos agentes foram preservadas.", "ok");
+      renderTeamHistory(state.teamConversations);
+      const successMessage = "Produção e histórico excluídos. As demais conversas, os agentes e as memórias gerais foram preservados.";
+      setHistoryNotice(successMessage, "success");
+      setNotice(successMessage, "ok");
     } catch (error) {
-      setNotice(error.message || "Não foi possível excluir esta conversa.", "error");
+      if (remove) {
+        remove.disabled = state.busy && conversationId === state.activeConversationId;
+        remove.textContent = "×";
+        remove.removeAttribute("aria-busy");
+        remove.setAttribute("aria-label", "Excluir conversa " + title);
+      }
+      const failureMessage = error.message || "Não foi possível excluir esta produção. O registro foi mantido.";
+      setHistoryNotice(failureMessage, "error");
+      setNotice(failureMessage, "error");
     }
   }
 
@@ -1359,10 +1458,12 @@
     if (userPrompt) userPrompt.textContent = message;
     if (userMessage) userMessage.hidden = false;
     if (welcome) welcome.hidden = true;
-    setHistoryOpen(false);
+    setHistoryView(false);
     setBusy(true);
+    state.activeConversationId = conversationId;
     if (status) status.textContent = "Aguardando o Coordenador iniciar a execução…";
     startTeamMonitorPolling(message, "", false);
+    renderTeamHistory(state.teamConversations);
     if (resultTitle) resultTitle.textContent = "Equipe em execução";
     if (result) result.hidden = false;
     const liveProgress = $("agentTeamLiveProgress");
@@ -1386,6 +1487,7 @@
       stopTeamMonitorPolling();
       const session = data.session || {};
       state.currentConversationId = String(data.conversation_id || session.conversation_id || conversationId || "");
+      state.activeConversationId = state.currentConversationId;
       renderTeamSession(session);
       if (state.currentConversationId) {
         const conversationData = await request("/v1/agents/team/conversations/" + encodeURIComponent(state.currentConversationId));
@@ -1463,6 +1565,7 @@
     } finally {
       stopTeamMonitorPolling();
       setBusy(false);
+      renderTeamHistory(state.teamConversations);
     }
   }
 
@@ -1490,18 +1593,18 @@
     $("agentTeamHistory").addEventListener("click", event => {
       const remove = event.target.closest("button[data-delete-team-conversation-id]");
       if (remove) {
+        event.preventDefault();
+        event.stopPropagation();
         void deleteTeamConversation(remove.dataset.deleteTeamConversationId);
         return;
       }
       const item = event.target.closest("button[data-team-conversation-id]");
       if (item) void openTeamConversation(item.dataset.teamConversationId);
     });
+    $("agentTeamHistorySearch").addEventListener("input", () => renderTeamHistory(state.teamConversations));
     $("agentTeamNewConversation").addEventListener("click", startNewTeamConversation);
-    $("agentTeamHistoryToggle").addEventListener("click", () => {
-      const panel = $("agentTeamHistoryPanel");
-      setHistoryOpen(Boolean(panel && panel.hidden));
-    });
-    $("agentTeamHistoryClose").addEventListener("click", () => setHistoryOpen(false));
+    $("agentTeamHistoryToggle").addEventListener("click", () => setHistoryView(true));
+    $("agentTeamHistoryBack").addEventListener("click", () => setHistoryView(false));
     const detailsDialog = $("agentTeamDetailsDialog");
     const detailsToggle = $("agentTeamDetailsToggle");
     const detailsClose = $("agentTeamDetailsClose");

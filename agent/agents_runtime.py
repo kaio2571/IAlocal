@@ -150,6 +150,8 @@ PREDEFINED_AGENT_PRESET_IDS = frozenset(item["preset_id"] for item in PREDEFINED
 
 _WRITE_LOCK = threading.RLock()
 _TEAM_EXECUTION_LOCK = threading.Lock()
+_TEAM_CONVERSATION_LOCKS: dict[str, threading.Lock] = {}
+_TEAM_CONVERSATION_LOCKS_GUARD = threading.Lock()
 _TEAM_CANCEL_EVENTS: dict[str, threading.Event] = {}
 _TEAM_CANCEL_EVENTS_GUARD = threading.RLock()
 _AGENT_LOCKS: dict[str, threading.RLock] = {}
@@ -158,6 +160,11 @@ _AGENT_LOCKS_GUARD = threading.Lock()
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _team_conversation_lock(conversation_id: str) -> threading.Lock:
+    with _TEAM_CONVERSATION_LOCKS_GUARD:
+        return _TEAM_CONVERSATION_LOCKS.setdefault(conversation_id, threading.Lock())
 
 
 def _agent_lock(agent_id: str) -> threading.RLock:
@@ -1957,7 +1964,82 @@ class AgentWorkspace:
             raise AgentWorkspaceError("agent_team_session_not_found", 404) from None
         if session.get("schema_version") != SCHEMA_VERSION or session.get("id") != session_id:
             raise AgentWorkspaceError("agent_team_session_corrupt", 500)
-        return {"session": session}
+        if str(session.get("status") or "") not in {"planning", "executing", "reviewing", "synthesizing"}:
+            return {"session": session}
+
+        conversation_id = session.get("conversation_id")
+        conversation_lock = (
+            _team_conversation_lock(conversation_id)
+            if isinstance(conversation_id, str) and AGENT_ID_RE.fullmatch(conversation_id)
+            else None
+        )
+        # Recovery writes both the session and its conversation transcript. Share
+        # the same per-conversation lock as run_team/delete_team_conversation so a
+        # concurrent deletion cannot be undone by an orphan-recovery write.
+        if conversation_lock is not None and not conversation_lock.acquire(blocking=False):
+            try:
+                latest = self._read_json(path, MAX_TEAM_SESSION_BYTES)
+            except FileNotFoundError:
+                raise AgentWorkspaceError("agent_team_session_not_found", 404) from None
+            return {"session": latest}
+        try:
+            # Re-read under the lock; the status may have changed between the first
+            # read and lock acquisition.
+            try:
+                session = self._read_json(path, MAX_TEAM_SESSION_BYTES)
+            except FileNotFoundError:
+                raise AgentWorkspaceError("agent_team_session_not_found", 404) from None
+            if session.get("schema_version") != SCHEMA_VERSION or session.get("id") != session_id:
+                raise AgentWorkspaceError("agent_team_session_corrupt", 500)
+            if str(session.get("status") or "") in {"planning", "executing", "reviewing", "synthesizing"}:
+                with _TEAM_CANCEL_EVENTS_GUARD:
+                    execution_is_live = session_id in _TEAM_CANCEL_EVENTS
+                if not execution_is_live:
+                    # A persisted active state without an in-process execution is an
+                    # orphan left by an Agent restart/crash. Do not keep the UI locked
+                    # forever; preserve the session and mark it recoverably interrupted.
+                    session["status"] = "failed"
+                    session["finished_at"] = _now()
+                    session["recovered_after_restart"] = True
+                    session["final_output"] = (
+                        "Esta execução foi interrompida porque o IAlocal Agent foi reiniciado. "
+                        "Os resultados parciais foram preservados e continuam disponíveis em Detalhes da geração."
+                    )
+                    errors = session.get("errors")
+                    if not isinstance(errors, list):
+                        errors = []
+                        session["errors"] = errors
+                    errors.append({"error": "agent_team_execution_orphaned_after_restart"})
+                    messages = session.get("messages")
+                    if not isinstance(messages, list):
+                        messages = []
+                        session["messages"] = messages
+                    messages.append({
+                        "stage": "interrupted",
+                        "from_agent": "IAlocal",
+                        "to_agent_ids": [],
+                        "content": "A execução não estava mais ativa no runtime. O estado foi recuperado e os dados parciais foram preservados.",
+                        "created_at": session["finished_at"],
+                    })
+                    self._write_team_session(session)
+                    conversation_id = session.get("conversation_id")
+                    if isinstance(conversation_id, str) and AGENT_ID_RE.fullmatch(conversation_id):
+                        try:
+                            conversation = self.get_team_conversation(conversation_id)["conversation"]
+                            if not any(
+                                item.get("role") == "assistant" and item.get("execution_id") == session_id
+                                for item in conversation.get("messages", []) if isinstance(item, dict)
+                            ):
+                                self._append_team_conversation_message(
+                                    conversation, role="assistant",
+                                    content=session["final_output"], execution_id=session_id,
+                                )
+                        except (AgentWorkspaceError, OSError, RuntimeError, ValueError):
+                            pass
+            return {"session": session}
+        finally:
+            if conversation_lock is not None:
+                conversation_lock.release()
 
     def cancel_team_session(self, session_id: str) -> dict[str, Any]:
         """Request cooperative cancellation of the active team session.
@@ -2009,6 +2091,7 @@ class AgentWorkspace:
                 continue
             sessions.append({
                 "id": item.get("id"),
+                "conversation_id": item.get("conversation_id"),
                 "status": item.get("status"),
                 "message": str(item.get("message", ""))[:280],
                 "created_at": item.get("created_at"),
@@ -2116,12 +2199,17 @@ class AgentWorkspace:
                     latest = {}
             messages = item.get("messages", [])
             last = messages[-1] if isinstance(messages, list) and messages else {}
+            last_user = next(
+                (entry for entry in reversed(messages) if isinstance(entry, dict) and entry.get("role") == "user"),
+                {},
+            ) if isinstance(messages, list) else {}
             conversations.append({
                 "id": item.get("id"), "title": str(item.get("title") or "Conversa da equipe")[:120],
                 "created_at": item.get("created_at"), "updated_at": item.get("updated_at") or item.get("created_at"),
                 "message_count": len(messages) if isinstance(messages, list) else 0,
                 "execution_count": len(ids), "execution_ids": ids,
                 "last_message": str(last.get("content") or "")[:240] if isinstance(last, dict) else "",
+                "last_user_message": str(last_user.get("content") or "")[:500],
                 "last_role": last.get("role", "") if isinstance(last, dict) else "",
                 "last_status": latest.get("status", "completed"),
                 "legacy_imported": bool(item.get("legacy_imported", False)),
@@ -2182,11 +2270,15 @@ class AgentWorkspace:
         self._write_team_conversation(conversation)
 
     def delete_team_conversation(self, conversation_id: str) -> dict[str, Any]:
-        if not _TEAM_EXECUTION_LOCK.acquire(blocking=False):
-            raise AgentWorkspaceError("agent_team_already_running", 409)
+        if not isinstance(conversation_id, str) or not AGENT_ID_RE.fullmatch(conversation_id):
+            raise AgentWorkspaceError("invalid_agent_team_conversation_id", 400)
+        conversation_lock = _team_conversation_lock(conversation_id)
+        if not conversation_lock.acquire(blocking=False):
+            raise AgentWorkspaceError("agent_team_conversation_already_running", 409)
         try:
-            # A deletion mutates workspace state; resolve the writable root before
-            # reading the conversation so the entire operation targets one backend.
+            # Deletion is serialized only against execution of this conversation.
+            # A different historical production can be removed while another project
+            # continues running; its session and agent run IDs are disjoint.
             self._prepare_storage(create=True)
             conversation = self.get_team_conversation(conversation_id)["conversation"]
             ids = conversation.get("execution_ids", [])
@@ -2259,7 +2351,7 @@ class AgentWorkspace:
                 "deleted_agent_run_count": len(run_records_to_delete),
             }
         finally:
-            _TEAM_EXECUTION_LOCK.release()
+            conversation_lock.release()
 
     def run_team(
         self,
@@ -2284,9 +2376,16 @@ class AgentWorkspace:
             _TEAM_EXECUTION_LOCK.release()
             raise AgentWorkspaceError("invalid_agent_team_conversation_id", 400)
         else:
+            conversation = None
+        conversation_lock = _team_conversation_lock(conversation_id)
+        if not conversation_lock.acquire(blocking=False):
+            _TEAM_EXECUTION_LOCK.release()
+            raise AgentWorkspaceError("agent_team_conversation_already_running", 409)
+        if is_existing_conversation:
             try:
                 conversation = self.get_team_conversation(conversation_id)["conversation"]
             except Exception:
+                conversation_lock.release()
                 _TEAM_EXECUTION_LOCK.release()
                 raise
         if context_window_resolver is not None:
@@ -3371,6 +3470,7 @@ class AgentWorkspace:
         finally:
             with _TEAM_CANCEL_EVENTS_GUARD:
                 _TEAM_CANCEL_EVENTS.pop(session_id, None)
+            conversation_lock.release()
             _TEAM_EXECUTION_LOCK.release()
 
     def update_agent(self, agent_id: str, payload: Any) -> dict[str, Any]:

@@ -938,11 +938,35 @@ class AgentWorkspaceTests(unittest.TestCase):
                 restarted = agents_runtime.AgentWorkspace(primary)
                 self.assertEqual(restarted.list_team_conversations()["count"], 0)
 
-    def test_team_conversation_delete_is_blocked_while_team_is_running(self):
+    def test_delete_historical_conversation_while_another_team_run_is_active(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
             workspace._prepare_storage(create=True)
             conversation_id = "b" * 32
+            workspace._write_team_conversation({
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": conversation_id,
+                "title": "Produção histórica concluída",
+                "created_at": "2026-12-13T10:00:00Z",
+                "updated_at": "2026-12-13T10:00:00Z",
+                "messages": [],
+                "execution_ids": [],
+            })
+            # The global execution gate represents a different project currently
+            # running. Deleting this unrelated history item must remain available.
+            self.assertTrue(agents_runtime._TEAM_EXECUTION_LOCK.acquire(blocking=False))
+            try:
+                result = workspace.delete_team_conversation(conversation_id)
+            finally:
+                agents_runtime._TEAM_EXECUTION_LOCK.release()
+            self.assertTrue(result["success"])
+            self.assertFalse(workspace._team_conversation_path(conversation_id).exists())
+
+    def test_team_conversation_delete_is_blocked_only_for_that_active_conversation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace._prepare_storage(create=True)
+            conversation_id = "c" * 32
             workspace._write_team_conversation({
                 "schema_version": agents_runtime.SCHEMA_VERSION,
                 "id": conversation_id,
@@ -952,13 +976,62 @@ class AgentWorkspaceTests(unittest.TestCase):
                 "messages": [],
                 "execution_ids": [],
             })
-            self.assertTrue(agents_runtime._TEAM_EXECUTION_LOCK.acquire(blocking=False))
+            lock = agents_runtime._team_conversation_lock(conversation_id)
+            self.assertTrue(lock.acquire(blocking=False))
             try:
                 with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
                     workspace.delete_team_conversation(conversation_id)
-                self.assertEqual(caught.exception.code, "agent_team_already_running")
+                self.assertEqual(caught.exception.code, "agent_team_conversation_already_running")
             finally:
-                agents_runtime._TEAM_EXECUTION_LOCK.release()
+                lock.release()
+
+    def test_get_team_session_recovers_orphaned_execution_after_agent_restart(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace._prepare_storage(create=True)
+            conversation_id = "d" * 32
+            session_id = "e" * 32
+            workspace._write_team_conversation({
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": conversation_id,
+                "title": "Execução interrompida",
+                "created_at": "2026-12-14T00:00:00Z",
+                "updated_at": "2026-12-14T00:00:00Z",
+                "messages": [{
+                    "id": "f" * 32, "role": "user", "content": "Crie um artefato.",
+                    "execution_id": session_id, "created_at": "2026-12-14T00:00:00Z",
+                }],
+                "execution_ids": [session_id],
+            })
+            workspace._write_team_session({
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": session_id,
+                "conversation_id": conversation_id,
+                "status": "executing",
+                "message": "Crie um artefato.",
+                "created_at": "2026-12-14T00:00:00Z",
+                "updated_at": "2026-12-14T00:00:00Z",
+                "participants": [{"agent_id": "a" * 32, "name": "Engenheiro", "status": "completed", "output": "HTML parcial"}],
+                "messages": [{"stage": "specialist_report", "from_agent": "Engenheiro", "content": "HTML parcial"}],
+                "reviews": [],
+                "agent_runs": [],
+                "errors": [],
+                "final_output": "",
+                "artifacts": [],
+            })
+
+            recovered = workspace.get_team_session(session_id)["session"]
+
+            self.assertEqual(recovered["status"], "failed")
+            self.assertTrue(recovered["recovered_after_restart"])
+            self.assertIn("preservados", recovered["final_output"])
+            self.assertEqual(recovered["messages"][-1]["stage"], "interrupted")
+            conversation = workspace.get_team_conversation(conversation_id)["conversation"]
+            self.assertEqual(conversation["messages"][-1]["role"], "assistant")
+            self.assertEqual(conversation["messages"][-1]["execution_id"], session_id)
+            session_summaries = workspace.list_team_sessions()["sessions"]
+            recovered_summary = next(item for item in session_summaries if item["id"] == session_id)
+            self.assertEqual(recovered_summary["conversation_id"], conversation_id)
 
     def test_team_run_coordinates_specialists_peer_review_and_final_synthesis(self):
         with tempfile.TemporaryDirectory() as temporary:

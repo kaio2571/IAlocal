@@ -711,3 +711,78 @@ body[data-page="agents"] .agents-team-progress-state.is-cancelled {
     min-width: 92px;
   }
 }
+
+
+/* Dedicated Agents history mirrors the regular Chat history view. */
+body[data-page="agents"] #agentTeamConsole[hidden],
+body[data-page="agents"] #agentTeamHistoryView[hidden] {
+  display: none !important;
+}
+
+body[data-page="agents"] #agentTeamHistoryView {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+body[data-page="agents"] #agentTeamHistoryView .chat-history-toolbar {
+  min-width: 0;
+}
+
+body[data-page="agents"] .agents-team-history-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+
+body[data-page="agents"] #agentTeamHistory .chat-history-entry {
+  min-width: 0;
+}
+
+body[data-page="agents"] #agentTeamHistory .chat-history-open {
+  text-align: left;
+}
+
+body[data-page="agents"] #agentTeamHistory .chat-history-delete {
+  min-width: 32px;
+  min-height: 32px;
+}
+
+body[data-page="agents"] #agentTeamHistory .chat-history-delete:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 680px) {
+  body[data-page="agents"] #agentTeamHistoryView {
+    min-height: 380px;
+    padding: 13px;
+  }
+
+  body[data-page="agents"] .agents-team-history-actions {
+    justify-content: flex-start;
+  }
+}
+
+
+body[data-page="agents"] .agents-team-history-notice {
+  margin: 0;
+  min-width: 0;
+  color: #9ca3ad;
+  font-size: .66rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+body[data-page="agents"] .agents-team-history-notice[data-state="success"] {
+  color: #a8cbb0;
+}
+
+body[data-page="agents"] .agents-team-history-notice[data-state="warn"] {
+  color: #d7bd8e;
+}
+
+body[data-page="agents"] .agents-team-history-notice[data-state="error"] {
+  color: #e3a09b;
+}

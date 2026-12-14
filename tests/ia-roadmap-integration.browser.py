@@ -87,6 +87,7 @@ def main() -> int:
     errors: list[str] = []
     team_session_id = "c" * 32
     team_conversation_id = "d" * 32
+    second_team_conversation_id = "e" * 32
     team_sessions_fixture: list[dict[str, Any]] = []
     team_conversation_fixture: dict[str, Any] = {}
     team_conversations_fixture: list[dict[str, Any]] = []
@@ -108,7 +109,7 @@ def main() -> int:
         calls.append({"method": method, "path": url.path})
         payload: Any
         if method == "GET" and url.path == "/health":
-            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.38"}
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.39"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/chat/models":
             payload = {
@@ -119,14 +120,35 @@ def main() -> int:
         elif method == "GET" and url.path == "/v1/agents/team/conversations":
             payload = {"conversations": team_conversations_fixture, "count": len(team_conversations_fixture)}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "GET" and url.path == "/v1/agents/team/conversations/" + team_conversation_id:
-            payload = {"conversation": team_conversation_fixture}
+        elif method == "GET" and url.path.startswith("/v1/agents/team/conversations/"):
+            requested_id = url.path.rsplit("/", 1)[-1]
+            if requested_id == team_conversation_id:
+                conversation_data = team_conversation_fixture
+            else:
+                conversation_data = {
+                    "id": second_team_conversation_id,
+                    "title": "Outra produção histórica para exclusão",
+                    "created_at": "2026-12-13T03:00:00Z",
+                    "updated_at": "2026-12-13T03:10:00Z",
+                    "messages": [],
+                    "execution_ids": ["f" * 32],
+                }
+            payload = {"conversation": conversation_data}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
-        elif method == "DELETE" and url.path == "/v1/agents/team/conversations/" + team_conversation_id:
-            team_conversations_fixture.clear()
-            team_sessions_fixture.clear()
-            team_conversation_fixture.clear()
-            payload = {"success": True, "deleted_conversation_id": team_conversation_id, "deleted_execution_count": 1, "deleted_agent_run_count": 0}
+        elif method == "DELETE" and url.path.startswith("/v1/agents/team/conversations/"):
+            deleted_id = url.path.rsplit("/", 1)[-1]
+            team_conversations_fixture[:] = [
+                item for item in team_conversations_fixture if item.get("id") != deleted_id
+            ]
+            if deleted_id == team_conversation_id:
+                team_sessions_fixture.clear()
+                team_conversation_fixture.clear()
+            payload = {
+                "success": True,
+                "deleted_conversation_id": deleted_id,
+                "deleted_execution_count": 1,
+                "deleted_agent_run_count": 0,
+            }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/agents/team/sessions":
             payload = {"sessions": team_sessions_fixture[-30:], "count": len(team_sessions_fixture)}
@@ -202,8 +224,22 @@ def main() -> int:
                 "execution_count": len(team_conversation_fixture["execution_ids"]),
                 "execution_ids": list(team_conversation_fixture["execution_ids"]),
                 "last_message": session["final_output"],
+                "last_user_message": request_body["message"],
                 "last_role": "assistant",
                 "last_status": session["status"],
+                "legacy_imported": False,
+            }, {
+                "id": second_team_conversation_id,
+                "title": "Outra produção histórica para exclusão",
+                "created_at": "2026-12-13T03:00:00Z",
+                "updated_at": "2026-12-13T03:10:00Z",
+                "message_count": 2,
+                "execution_count": 1,
+                "execution_ids": ["f" * 32],
+                "last_message": "Produção antiga concluída.",
+                "last_user_message": "Outra produção histórica para exclusão",
+                "last_role": "assistant",
+                "last_status": "completed",
                 "legacy_imported": False,
             }]
             payload = {"success": True, "conversation_id": team_conversation_id, "session": session}
@@ -408,7 +444,7 @@ def main() -> int:
             assert page.locator("#pageHeading").count() == 0, "Agents mode should not render the redundant shared-conversation title"
             assert page.locator("#agentTeamMonitor").count() == 1, "Agents page should expose its dedicated results monitor"
             assert page.locator("#agentTeamRunForm.chat-composer").count() == 1, "Agents prompt should use the native chat composer"
-            assert page.locator("#agentTeamHistoryPanel").is_hidden(), "Team history should stay collapsed until requested"
+            assert page.locator("#agentTeamHistoryView").is_hidden(), "Team history should stay hidden until requested"
             assert page.locator('[data-page-link="agents"]').count() == 1, "Agents page must expose one nav entry"
             assert page.locator("#agentsNoticeText").count() == 1, "Agents notice must retain its accessible live text"
             for legacy_selector in (
@@ -420,6 +456,8 @@ def main() -> int:
             assert not page.locator("#agentTeamRunButton").is_disabled(), "Shared chat should enable after automatic bootstrap"
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/bootstrap" for call in calls)
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            agents_history_metrics = []
+            page.set_viewport_size({"width": 1440, "height": 900})
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 
             page.locator("#agentTeamTask").fill("Analise a arquitetura e consolide recomendações.")
@@ -454,27 +492,50 @@ def main() -> int:
             assert "Consolidação de contingência" in stage_labels, f"Fallback event label missing: {stage_labels}"
             page.locator("#agentTeamDetailsClose").click()
             page.locator("#agentTeamDetailsDialog").wait_for(state="hidden", timeout=3000)
-            assert page.locator("#agentTeamHistory .agents-team-history-item").count() == 1
+            assert page.locator("#agentTeamHistory .chat-history-open").count() == 2
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/run" for call in calls)
             assert not any(
                 call["path"] == "/v1/agents" or call["path"].startswith("/v1/agents/") and "/team/" not in call["path"]
                 for call in calls
             ), "The browser must never call individual-profile APIs."
+
             page.locator("#agentTeamHistoryToggle").click()
-            page.locator("#agentTeamHistoryPanel").wait_for(state="visible", timeout=3000)
-            page.locator("#agentTeamHistory .agents-team-history-item").wait_for(state="visible", timeout=3000)
-            page.locator("#agentTeamHistory .agents-team-history-item").click()
+            page.locator("#agentTeamHistoryView").wait_for(state="visible", timeout=3000)
+            assert page.locator("#agentTeamConsole").is_hidden(), "The history must replace the conversation workbench."
+            assert page.locator("#agentTeamHistory .chat-history-entry").count() == 2
+            agents_history_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.screenshot(path=str(ROOT / "artifacts" / "agents-history-page.png"), full_page=True, animations="disabled")
+            page.locator("#agentTeamHistorySearch").fill("Outra produção")
+            assert page.locator("#agentTeamHistory .chat-history-entry").count() == 1, "History search should filter by the latest user prompt."
+            assert page.locator("#agentTeamHistory .chat-history-title").inner_text() == "Outra produção histórica para exclusão"
+            page.locator("#agentTeamHistorySearch").fill("")
+            assert page.locator("#agentTeamHistory .chat-history-entry").count() == 2
+
+            page.locator("#agentTeamHistory [data-team-conversation-id='" + team_conversation_id + "']").click()
             page.get_by_text("Conversa recuperada com uma execução parcial.", exact=False).wait_for(state="visible", timeout=10000)
             assert any(call["method"] == "GET" and call["path"] == "/v1/agents/team/sessions/" + team_session_id for call in calls)
             assert page.locator("#agentTeamConversationHistory .chat-message").count() == 0, (
                 "The latest run should stay in the primary result panel while prior turns use the conversation thread"
             )
+
             page.locator("#agentTeamHistoryToggle").click()
-            page.locator("#agentTeamHistoryPanel").wait_for(state="visible", timeout=3000)
+            page.locator("#agentTeamHistoryView").wait_for(state="visible", timeout=3000)
             page.once("dialog", lambda dialog: dialog.accept())
-            page.locator("#agentTeamHistory .agents-team-history-delete").click()
+            page.locator("#agentTeamHistory [data-delete-team-conversation-id='" + second_team_conversation_id + "']").click()
             page.wait_for_function(
-                "() => document.querySelectorAll('#agentTeamHistory .agents-team-history-item').length === 0",
+                "() => document.querySelectorAll('#agentTeamHistory .chat-history-entry').length === 1",
+                timeout=5000,
+            )
+            assert page.locator("#agentTeamHistory [data-team-conversation-id='" + team_conversation_id + "']").count() == 1, (
+                "Deleting one old production must not remove the other conversation."
+            )
+            assert any(call["method"] == "DELETE" and call["path"] == "/v1/agents/team/conversations/" + second_team_conversation_id for call in calls)
+
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.locator("#agentTeamHistory [data-delete-team-conversation-id='" + team_conversation_id + "']").click()
+            page.wait_for_function(
+                "() => document.querySelectorAll('#agentTeamHistory .chat-history-entry').length === 0",
                 timeout=5000,
             )
             assert any(call["method"] == "DELETE" and call["path"] == "/v1/agents/team/conversations/" + team_conversation_id for call in calls)
@@ -1143,6 +1204,8 @@ def main() -> int:
                 "result": "PASS",
                 "browser": "Chromium",
                 "agents_viewports": VIEWPORTS,
+                "agents_history_viewports": VIEWPORTS,
+                "agents_history_metrics": agents_history_metrics,
                 "library_viewports": VIEWPORTS,
                 "library_file_flow": "PASS",
                 "image_studio_viewports": VIEWPORTS,
