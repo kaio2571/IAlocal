@@ -700,3 +700,14 @@ body[data-page="agents"] .agents-team-progress-state.is-cancelled {
     align-self: flex-start;
   }
 }
+
+
+@media (max-width: 560px) {
+  body[data-page="agents"] .agents-chat-send span:last-child {
+    display: inline;
+  }
+
+  body[data-page="agents"] .agents-chat-send {
+    min-width: 92px;
+  }
+}
