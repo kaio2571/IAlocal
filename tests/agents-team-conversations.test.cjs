@@ -12,7 +12,7 @@ const workspace = fs.readFileSync(path.join(__dirname, "..", "agent", "agents_ru
 assert.match(page, /id="agentTeamNewConversation"/);
 assert.match(page, /id="agentTeamConversationHistory"/);
 assert.match(page, /Conversas da equipe/);
-assert.match(page, /team-chat-workspace-0\\.9\\.0/);
+assert.match(page, /team-chat-workspace-0\.9\.0/);
 assert.match(runtime, /currentConversationId/);
 assert.match(runtime, /conversation_id: conversationId/);
 assert.match(runtime, /\/v1\/agents\/team\/conversations/);
@@ -32,6 +32,6 @@ assert.match(workspace, /def _activate_local_fallback/);
 assert.match(workspace, /def _probe_workspace_writable/);
 assert.match(workspace, /fallback_active/);
 assert.match(runtime, /agent_storage_fallback_unavailable/);
-assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\\.31\\.36"/);
+assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.36"/);
 
 console.log("Shared-agent conversation continuity and deletion tests passed.");
