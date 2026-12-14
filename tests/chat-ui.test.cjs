@@ -191,7 +191,7 @@ assert.ok(html.includes("liveTokenTelemetry=0.1.0"),
 
 
 const telemetryStart = app.indexOf("function updateCognitiveMetrics(event){");
-const telemetryEnd = app.indexOf("\\n  function updateCognitiveProgress", telemetryStart);
+const telemetryEnd = app.indexOf("\n  function updateCognitiveProgress", telemetryStart);
 assert.ok(telemetryStart >= 0 && telemetryEnd > telemetryStart, "live telemetry updater must exist");
 const telemetryNodes = new Map([
   [".chat-generation-token-count", {textContent:"—"}],
@@ -216,7 +216,7 @@ updateTelemetry({
   metrics_estimated:true
 });
 assert.equal(telemetryNodes.get(".chat-generation-token-count").textContent,"~40");
-assert.match(telemetryNodes.get(".chat-generation-token-rate").textContent,/^~10,5 tokens\\/s$/);
+assert.match(telemetryNodes.get(".chat-generation-token-rate").textContent,/^~10,5 tokens\/s$/);
 assert.equal(telemetryPanel.dataset.state,"estimated");
 assert.equal(telemetryPanel.hidden,false);
 updateTelemetry({
@@ -225,7 +225,7 @@ updateTelemetry({
   observed_output_tokens_per_second:12.75
 });
 assert.equal(telemetryNodes.get(".chat-generation-token-count").textContent,"42");
-assert.match(telemetryNodes.get(".chat-generation-token-rate").textContent,/^12,8 tokens\\/s$/);
+assert.match(telemetryNodes.get(".chat-generation-token-rate").textContent,/^12,8 tokens\/s$/);
 assert.equal(telemetryPanel.dataset.state,"confirmed");
 assert.match(telemetryNodes.get(".chat-generation-metrics-note").textContent,/medidas pelo executor local/);
 
