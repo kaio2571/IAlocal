@@ -49,8 +49,8 @@ class GenerationGuard:
     @staticmethod
     def _diagnostic_excerpt(value: str, maximum: int = 160) -> str:
         excerpt = re.sub(
-            r"(?i)\\b(token|password|passwd|authorization|api[_-]?key|secret)\\s*[:=]\\s*[^\\s,;]+",
-            r"\\1=[REDACTED]",
+            r"(?i)\b(token|password|passwd|authorization|api[_-]?key|secret)\s*[:=]\s*[^\s,;]+",
+            r"\1=[REDACTED]",
             value,
         )
         return excerpt[:maximum]
@@ -107,7 +107,7 @@ class GenerationGuard:
             self._tail = combined[-window_chars:]
         else:
             # Retain only a bounded tail for consistent memory usage.
-            self._tail = (_tail := (self._tail + chunk))[-1024:]
+            self._tail = (self._tail + chunk)[-1024:]
 
     def finish(self) -> None:
         if time.monotonic() - self.started > self.max_seconds:
