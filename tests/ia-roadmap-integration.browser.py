@@ -387,13 +387,27 @@ def main() -> int:
                 timeout=10000,
             )
             assert "A equipe concluiu a tarefa colaborativa." in page.locator("#agentTeamOutput").inner_text()
-            assert page.locator("#agentTeamResultTitle").inner_text() == "Resultados preservados dos especialistas"
+            assert page.locator("#agentTeamResultTitle").inner_text() == "Resultado parcial da equipe"
+            final_text = page.locator("#agentTeamOutput").inner_text()
+            assert len(final_text.split()) <= 120, "Chat final should remain concise"
+            assert "consenso da equipe" not in final_text.casefold()
+            assert "VRAM" not in final_text
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
             assert "Síntese do Coordenador indisponível" in page.locator("#agentTeamStatus").inner_text()
             assert "Os relatórios dos especialistas foram preservados" in page.locator("#agentsNoticeText").inner_text()
+            assert page.locator("#agentTeamDetailsToggle").is_visible(), "Generation details action must be below team progress"
+            assert page.locator("#agentTeamTimeline").evaluate("(node) => node.closest('#agentTeamDetailsDialog') !== null"), "Execution timeline must be inside the details dialog"
+            assert page.locator("#agentTeamTimeline").evaluate("(node) => node.closest('#agentTeamResult') === null"), "Execution timeline must not be part of the chat result"
+            page.locator("#agentTeamDetailsToggle").click()
+            page.locator("#agentTeamDetailsDialog").wait_for(state="visible", timeout=3000)
+            details_text = page.locator("#agentTeamDetailsContent").inner_text()
+            for label in ("Coordenador · planejamento e síntese", "Plano distribuído", "Contribuições dos agentes", "Revisão do Auditor", "Falhas e recuperações", "Métricas e configuração"):
+                assert label in details_text, f"Generation details section missing: {label}"
             assert page.locator("#agentTeamTimeline .agents-team-event").count() == 4
             stage_labels = page.locator("#agentTeamTimeline .agents-team-event-head span").all_text_contents()
             assert "Consolidação de contingência" in stage_labels, f"Fallback event label missing: {stage_labels}"
+            page.locator("#agentTeamDetailsClose").click()
+            page.locator("#agentTeamDetailsDialog").wait_for(state="hidden", timeout=3000)
             assert page.locator("#agentTeamHistory .agents-team-history-item").count() == 1
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/run" for call in calls)
             assert not any(
