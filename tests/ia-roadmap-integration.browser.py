@@ -547,16 +547,20 @@ def main() -> int:
                 """node => {
                   const rect = node.getBoundingClientRect();
                   const parent = node.parentElement.getBoundingClientRect();
+                  const parentStyle = getComputedStyle(node.parentElement);
+                  const contentWidth = parent.width
+                    - parseFloat(parentStyle.paddingLeft || "0")
+                    - parseFloat(parentStyle.paddingRight || "0");
                   return {
                     width: rect.width,
                     left: rect.left,
                     center: rect.left + rect.width / 2,
-                    parentWidth: parent.width,
+                    contentWidth,
                     parentCenter: parent.left + parent.width / 2
                   };
                 }"""
             )
-            assert abs(desktop_history_layout["width"] / desktop_history_layout["parentWidth"] - 0.5) < 0.02, (
+            assert abs(desktop_history_layout["width"] / desktop_history_layout["contentWidth"] - 0.5) < 0.02, (
                 f"Desktop Agents history must occupy 50% of its content width: {desktop_history_layout}"
             )
             assert abs(desktop_history_layout["center"] - desktop_history_layout["parentCenter"]) < 2, (
@@ -564,9 +568,14 @@ def main() -> int:
             )
             page.set_viewport_size({"width": 768, "height": 900})
             tablet_history_layout = page.locator("#agentTeamHistoryView").evaluate(
-                """node => ({width: node.getBoundingClientRect().width, parentWidth: node.parentElement.getBoundingClientRect().width})"""
+                """node => {
+                  const style = getComputedStyle(node.parentElement);
+                  const rect = node.parentElement.getBoundingClientRect();
+                  const contentWidth = rect.width - parseFloat(style.paddingLeft || "0") - parseFloat(style.paddingRight || "0");
+                  return {width: node.getBoundingClientRect().width, contentWidth};
+                }"""
             )
-            assert abs(tablet_history_layout["width"] / tablet_history_layout["parentWidth"] - 1) < 0.02, (
+            assert abs(tablet_history_layout["width"] / tablet_history_layout["contentWidth"] - 1) < 0.02, (
                 f"History should use available width at tablet sizes: {tablet_history_layout}"
             )
             agents_history_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
