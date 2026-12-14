@@ -31,6 +31,7 @@ assert.match(runtime, /result.deleted_conversation_id !== conversationId/);
 assert.match(runtime, /method: "DELETE"/);
 assert.match(runtime, /data-delete-team-conversation-id/);
 assert.match(agent, /def do_DELETE\(/);
+assert.doesNotMatch(agent, /^\s*do_DELETE\s*=\s*do_POST\s*$/m);
 assert.match(agent, /\/v1\/agents\/team\/conversations/);
 assert.match(workspace, /def list_team_conversations\(/);
 assert.match(workspace, /def delete_team_conversation\(/);
@@ -60,7 +61,7 @@ assert.match(styles, /width: 50%;/);
 assert.match(styles, /max-width: 1100px;/);
 assert.match(styles, /@media \(max-width: 1100px\)[\s\S]*?width: 100% !important;/);
 assert.match(runtime, /agent_storage_fallback_unavailable/);
-assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.43"/);
-assert.match(agent, /VERSION = "0\.31\.43"/);
+assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.44"/);
+assert.match(agent, /VERSION = "0\.31\.44"/);
 
 console.log("Shared-agent conversation continuity and deletion tests passed.");
