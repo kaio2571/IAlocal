@@ -434,7 +434,7 @@
     title.id = "agentsArtifactPreviewTitle";
     title.textContent = filename;
     const subtitle = document.createElement("span");
-    const isHtml = /\\.html?$/i.test(filename) || String(artifact.mime_type || "").toLowerCase().includes("text/html");
+    const isHtml = /\.html?$/i.test(filename) || String(artifact.mime_type || "").toLowerCase().includes("text/html");
     subtitle.textContent = isHtml
       ? "Prévia interativa · JavaScript local isolado · sem acesso à rede"
       : "Conteúdo do arquivo · visualização local";
