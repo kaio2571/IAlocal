@@ -12,12 +12,14 @@ class AgentSystemdStorageSandboxTests(unittest.TestCase):
 
         self.assertIn("ProtectHome=read-only", unit)
         self.assertIn("StateDirectory=ialocal-agent", unit)
+        self.assertIn('"$AI_ROOT/Agents/TeamConversations"', unit)
         self.assertIn('StateDirectoryMode=0700', unit)
         read_write = next(
             line for line in unit.splitlines()
             if line.startswith("ReadWritePaths=")
         )
         self.assertIn('"%S/ialocal-agent"', read_write)
+        self.assertIn('"$AI_ROOT/Agents/TeamConversations"', read_write)
         self.assertIn('-"$HOME/.local/state/ialocal/agent-workspaces"', read_write)
         self.assertIn('-"$HOME/.cache/ialocal/agent-workspaces"', read_write)
 
