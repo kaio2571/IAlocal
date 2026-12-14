@@ -47,6 +47,8 @@ assert.match(workspace, /fallback_active/);
 assert.match(workspace, /shutil\.rmtree\(artifact_path\)/);
 assert.match(workspace, /Deletion needs ownership metadata/);
 assert.match(runtime, /agent_history_delete_api_unavailable/);
+assert.match(runtime, /view\.style\.width = compact \? "100%" : "50%"/);
+assert.match(runtime, /window\.matchMedia\("\(max-width: 1100px\)"\)/);
 assert.match(runtime, /error\.errno = Number\.isInteger\(payload\.errno\)/);
 assert.match(runtime, /error\.errno === 5/);
 assert.match(runtime, /EIO \(errno 5\)/);
