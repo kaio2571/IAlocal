@@ -1299,6 +1299,32 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(headers.get("Content-Type"), "image/png")
         self.assertEqual(body, b"png-data")
 
+    def test_team_conversation_delete_dispatches_to_dedicated_handler(self):
+        conversation_id = "a" * 32
+        route = f"/v1/agents/team/conversations/{conversation_id}"
+        preflight_headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            "Access-Control-Request-Method": "DELETE",
+            "Access-Control-Request-Headers": agent.CLIENT_HEADER,
+        }
+        status, _, _ = self.request("OPTIONS", route, preflight_headers)
+        self.assertEqual(status, 204)
+
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        expected = {"success": True, "deleted_conversation_id": conversation_id}
+        with mock.patch.object(agent.agents_runtime, "AgentWorkspace") as workspace_class:
+            workspace_class.return_value.delete_team_conversation.return_value = expected
+            status, _, body = self.request("DELETE", route, headers)
+
+        self.assertEqual(status, 200, body.decode("utf-8", errors="replace"))
+        self.assertEqual(json.loads(body), expected)
+        workspace_class.return_value.delete_team_conversation.assert_called_once_with(conversation_id)
+
     @classmethod
     def setUpClass(cls):
         cls.server = ThreadingHTTPServer((agent.HOST, 0), agent.AgentHandler)
