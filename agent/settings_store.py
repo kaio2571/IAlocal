@@ -143,7 +143,11 @@ class IAlocalSettingsStore:
         if self.config_dir.exists():
             if not self.config_dir.is_dir():
                 raise RuntimeError("settings_directory_invalid")
-            os.chmod(self.config_dir, 0o700)
+            # Reads must remain side-effect-free: read-only consumers such as the
+            # isolated GPU fan service can inspect preferences without remounting
+            # or changing permissions on the configuration directory.
+            if create:
+                os.chmod(self.config_dir, 0o700)
 
     def _read(self) -> tuple[dict[str, Any], bool, bool]:
         self._ensure_safe_directory(create=False)
