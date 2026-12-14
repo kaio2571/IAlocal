@@ -865,6 +865,57 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertFalse(run_path.exists())
             self.assertTrue(workspace._profile_path(agent_id).exists())
 
+    def test_delete_team_conversation_routes_to_local_fallback_on_read_only_primary(self):
+        import errno
+        with tempfile.TemporaryDirectory() as temporary:
+            primary = Path(temporary) / "configured-ai"
+            state_home = Path(temporary) / "local-state"
+            with patch.dict(agents_runtime.os.environ, {"XDG_STATE_HOME": str(state_home)}):
+                workspace = agents_runtime.AgentWorkspace(primary)
+                workspace._prepare_storage(create=True)
+                conversation_id = "f" * 32
+                session_id = "e" * 32
+                workspace._write_team_session({
+                    "schema_version": agents_runtime.SCHEMA_VERSION,
+                    "id": session_id,
+                    "conversation_id": conversation_id,
+                    "status": "completed",
+                    "message": "Conversa para apagar",
+                    "participants": [],
+                    "reviews": [],
+                    "created_at": "2026-12-13T10:00:00Z",
+                })
+                workspace._write_team_conversation({
+                    "schema_version": agents_runtime.SCHEMA_VERSION,
+                    "id": conversation_id,
+                    "title": "Conversa para apagar",
+                    "created_at": "2026-12-13T10:00:00Z",
+                    "updated_at": "2026-12-13T10:00:00Z",
+                    "messages": [],
+                    "execution_ids": [session_id],
+                })
+                original_ensure = workspace._ensure_directory
+                primary_agents = primary / "Agents"
+
+                def read_only_primary(path, *, create):
+                    try:
+                        Path(path).relative_to(primary_agents)
+                    except ValueError:
+                        return original_ensure(path, create=create)
+                    raise OSError(errno.EROFS, "Read-only file system")
+
+                with patch.object(workspace, "_ensure_directory", side_effect=read_only_primary):
+                    result = workspace.delete_team_conversation(conversation_id)
+
+                self.assertTrue(result["success"])
+                self.assertTrue(workspace.storage_status()["fallback_active"])
+                self.assertEqual(workspace.list_team_conversations()["count"], 0)
+                # The original read-only volume is never modified during migration or deletion.
+                self.assertTrue((primary_agents / "Teams" / (session_id + ".json")).is_file())
+                self.assertTrue((primary_agents / "TeamConversations" / (conversation_id + ".json")).is_file())
+                restarted = agents_runtime.AgentWorkspace(primary)
+                self.assertEqual(restarted.list_team_conversations()["count"], 0)
+
     def test_team_conversation_delete_is_blocked_while_team_is_running(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)

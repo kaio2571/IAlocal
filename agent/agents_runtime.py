@@ -2144,6 +2144,9 @@ class AgentWorkspace:
         if not _TEAM_EXECUTION_LOCK.acquire(blocking=False):
             raise AgentWorkspaceError("agent_team_already_running", 409)
         try:
+            # A deletion mutates workspace state; resolve the writable root before
+            # reading the conversation so the entire operation targets one backend.
+            self._prepare_storage(create=True)
             conversation = self.get_team_conversation(conversation_id)["conversation"]
             ids = conversation.get("execution_ids", [])
             if not isinstance(ids, list):
