@@ -554,43 +554,56 @@
   }
 
   function buildArtifactPreview(content) {
-    const policy = "default-src 'none'; script-src 'unsafe-inline'; script-src-attr 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; navigate-to 'none'";
-    let source = String(content || "");
+    const policy = "default-src 'none'; script-src 'none'; script-src-attr 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; navigate-to 'none'";
+    if (typeof DOMParser === "undefined") {
+      return '<!doctype html><html lang="pt-BR"><body><p>Prévia estática indisponível neste navegador.</p></body></html>';
+    }
 
-    // Keep inline HTML/CSS/JS, but remove embedded browsing contexts and external script loaders.
-    source = source
-      .replace(/<script\b(?=[^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script\s*>/gi, "")
-      .replace(/<script\b(?=[^>]*\bsrc\s*=)[^>]*\/?>/gi, "")
-      .replace(/<(iframe|frame|fencedframe|portal|object|embed)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
-      .replace(/<(?:iframe|frame|fencedframe|portal|object|embed|link|base)\b[^>]*\/?>/gi, "")
-      .replace(/<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(?:"refresh"|'refresh'|refresh\b))[^>]*>/gi, "")
-      .replace(/<meta\b(?=[^>]*\bhttp-equiv\s*=\s*(?:"content-security-policy"|'content-security-policy'|content-security-policy\b))[^>]*>/gi, "")
-      .replace(/<meta\b(?=[^>]*\bname\s*=\s*(?:"viewport"|'viewport'|viewport\b))[^>]*>/gi, "");
+    // DOMParser creates an inert document. All executable or externally connected
+    // elements/attributes are removed before the result enters the sandboxed iframe.
+    const parsed = new DOMParser().parseFromString(String(content || ""), "text/html");
+    parsed.querySelectorAll(
+      "script, iframe, frame, frameset, fencedframe, portal, object, embed, link, base, form, meta[http-equiv], foreignObject"
+    ).forEach(node => node.remove());
+
+    for (const element of parsed.querySelectorAll("*")) {
+      for (const attribute of [...element.attributes]) {
+        const name = attribute.name.toLowerCase();
+        const value = String(attribute.value || "").trim();
+        if (
+          name.startsWith("on")
+          || ["srcdoc", "action", "formaction", "form", "target", "autofocus", "srcset"].includes(name)
+        ) {
+          element.removeAttribute(attribute.name);
+          continue;
+        }
+        if (name === "href" || name === "xlink:href") {
+          if (!value.startsWith("#")) element.removeAttribute(attribute.name);
+          continue;
+        }
+        if (name === "src") {
+          if (!/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(value)) {
+            element.removeAttribute(attribute.name);
+          }
+        }
+      }
+      if (/^(INPUT|BUTTON|SELECT|TEXTAREA|OPTION)$/.test(element.tagName)) {
+        element.setAttribute("disabled", "");
+        element.removeAttribute("name");
+      }
+    }
 
     const runtimeHead =
       '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
       '<meta name="viewport" content="width=1600,initial-scale=1">' +
       '<style>html{position:relative!important;box-sizing:border-box!important;width:1600px!important;height:900px!important;min-width:1600px!important;min-height:900px!important;margin:0!important;overflow:hidden!important}body{position:fixed!important;inset:0!important;box-sizing:border-box!important;width:100vw!important;height:100vh!important;min-width:100vw!important;min-height:100vh!important;margin:0!important;overflow:hidden!important;background-position:center center!important;background-size:cover!important;background-repeat:no-repeat!important}</style>';
-
-    const head = /<head\b[^>]*>/i.exec(source);
-    if (head) {
-      const position = head.index + head[0].length;
-      source = source.slice(0, position) + runtimeHead + source.slice(position);
-    } else {
-      const html = /<html\b[^>]*>/i.exec(source);
-      if (html) {
-        const position = html.index + html[0].length;
-        source = source.slice(0, position) + "<head>" + runtimeHead + "</head>" + source.slice(position);
-      } else {
-        source = '<!doctype html><html lang="pt-BR"><head>' + runtimeHead + "</head><body>" + source + "</body></html>";
-      }
+    let head = parsed.head;
+    if (!head) {
+      head = parsed.createElement("head");
+      parsed.documentElement.insertBefore(head, parsed.body || null);
     }
-
-    const closeBridge = "<script>document.addEventListener('keydown',function(event){if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();parent.postMessage({type:'ialocal-preview-close'},'*');}});</script>";
-    const bodyClose = source.toLowerCase().lastIndexOf("</body>");
-    return bodyClose >= 0
-      ? source.slice(0, bodyClose) + closeBridge + source.slice(bodyClose)
-      : source + closeBridge;
+    head.insertAdjacentHTML("afterbegin", runtimeHead);
+    return "<!doctype html>\n" + parsed.documentElement.outerHTML;
   }
 
   function openArtifactPreview(artifact, trigger) {
@@ -612,7 +625,7 @@
     const subtitle = document.createElement("span");
     const isHtml = /\.html?$/i.test(filename) || String(artifact.mime_type || "").toLowerCase().includes("text/html");
     subtitle.textContent = isHtml
-      ? "Prévia interativa · JavaScript local isolado · sem acesso à rede"
+      ? "Prévia estática isolada · scripts e rede bloqueados"
       : "Conteúdo do arquivo · visualização local";
     heading.append(title, subtitle);
 
@@ -636,17 +649,11 @@
       frame.className = "library-preview-dialog-frame";
       frame.width = "1600";
       frame.height = "900";
-      frame.title = "Pré-visualização interativa de " + filename;
-      frame.setAttribute("sandbox", "allow-scripts");
+      frame.title = "Pré-visualização estática isolada de " + filename;
+      frame.setAttribute("sandbox", "");
       frame.setAttribute("referrerpolicy", "no-referrer");
       frame.setAttribute("loading", "eager");
       frame.srcdoc = buildArtifactPreview(artifact.content);
-      handlePreviewMessage = event => {
-        if (event.source === frame.contentWindow && event.data?.type === "ialocal-preview-close") {
-          dialog.close();
-        }
-      };
-      window.addEventListener("message", handlePreviewMessage);
       canvas.appendChild(frame);
     } else {
       const source = document.createElement("pre");
@@ -675,7 +682,7 @@
     close.focus({ preventScroll: true });
   }
 
-  function renderTeamArtifacts(artifacts) {
+  function renderTeamArtifacts(artifacts, workspaceState) {
     revokeArtifactUrls();
     const previousDialog = document.querySelector(".agents-team-preview-dialog");
     if (previousDialog) previousDialog.close();
@@ -685,7 +692,21 @@
     target.replaceChildren();
     const items = Array.isArray(artifacts) ? artifacts : [];
     const valid = items.filter(item => item && typeof item.content === "string" && item.content.length > 0);
-    section.hidden = valid.length === 0;
+    const hasWorkspace = workspaceState && typeof workspaceState === "object";
+    section.hidden = valid.length === 0 && !hasWorkspace;
+    if (hasWorkspace) {
+      const status = document.createElement("p");
+      status.className = "agents-team-artifact-workspace-status";
+      const revision = Number.isInteger(workspaceState.revision) ? workspaceState.revision : 0;
+      const previewStatus = String(workspaceState.preview_status || "awaiting_structure");
+      const previewText = previewStatus === "renderable"
+        ? "prévia estática disponível"
+        : (previewStatus === "blocked"
+          ? "prévia bloqueada pela inspeção estrutural"
+          : "aguardando estrutura suficiente para pré-visualização");
+      status.textContent = "Workspace salvo · revisão " + revision + " · " + previewText + ". Scripts e rede permanecem bloqueados.";
+      target.append(status);
+    }
     for (const artifact of valid) {
       const filename = artifactFilename(artifact.filename);
       const card = document.createElement("article");
@@ -709,6 +730,8 @@
       metadata.textContent = [
         String(artifact.language || "arquivo").toUpperCase(),
         Number.isFinite(Number(artifact.size_bytes)) ? formatArtifactSize(artifact.size_bytes) : "",
+        "Revisão " + String(artifact.workspace_revision ?? artifact.revision ?? "—"),
+        "Prévia estática isolada",
         "Clique para visualizar"
       ].filter(Boolean).join(" · ");
       copy.append(title, metadata);
@@ -1116,7 +1139,7 @@
       );
       renderTeamMarkdown(output, finalText);
     }
-    renderTeamArtifacts(session.artifacts);
+    renderTeamArtifacts(session.artifacts, session.artifact_workspace);
     renderTeamGenerationDetails(session);
 
     if (heading) {
