@@ -1,17 +1,29 @@
 # IAlocal Agent (Linux preview)
 
-Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.41 adiciona telemetria progressiva de geração no Chat: estimativa ao vivo e métricas finais medidas pelo executor. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
+Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.42 adiciona geração progressiva de artefatos HTML com checkpoints duráveis no Artifact Workspace, revisão/hash por snapshot e prévia estática isolada. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
 
 
-### Artifact Workspace (0.31.41)
+### Artifact Workspace (0.31.42)
 
 O módulo independente `artifact_workspace.py` implementa a fundação persistente local dos artefatos colaborativos. Ele mantém manifestos por snapshot, blobs content-addressed por SHA-256, commits e snapshots imutáveis, refs de branches, controle compare-and-swap por hash da revisão-base, lock entre threads/processos (`flock`), recuperação verificável e limites de retenção.
 
-O workspace é criado sob uma raiz explicitamente fornecida pelo runtime, por exemplo `AI/Agents/Teams/Workspaces/<session-id>/`. O módulo não expõe caminhos arbitrários, não executa conteúdo gerado e não substitui Git. Os IDs de commit são hashes canônicos internos do workspace, não IDs de objetos Git.
+O workspace é criado sob uma raiz explicitamente fornecida pelo runtime, por exemplo `AI/Agents/Teams/<session-id>.artifacts/`. O módulo não expõe caminhos arbitrários, não executa conteúdo gerado e não substitui Git. Os IDs de commit são hashes canônicos internos do workspace, não IDs de objetos Git.
 
 Edições textuais são delegadas ao contrato existente `artifact_editing.py`; nenhuma segunda implementação de `find/replace` foi criada. A versão atual desse contrato aceita nomes de arquivo sem diretórios, portanto `commit_surgical_edits()` rejeita caminhos aninhados até que o editor receba suporte próprio, sem achatar nomes ou alterar arquivos incorretos.
 
-**Limite desta fase:** o módulo e seus testes estão empacotados, mas ainda não estão ligados a `run_team`, às rotas HTTP, à geração progressiva `artifact_chunk`, ao preview ao vivo ou à interface. Essa integração pertence às fases seguintes.
+### Fase 2 — Geração progressiva e prévia estática
+
+O runtime de equipes cria um workspace por sessão HTML em `AI/Agents/Teams/<session-id>.artifacts/`. Depois que `run_agent()` recebe uma ação JSON estruturada `artifact_chunk` ou `final`, ele persiste o HTML acumulado em `main` com `expected_head` e `expected_revision`, reabre o snapshot e confirma bytes, SHA-256, commit e revisão antes de notificar a sessão.
+
+Cada recibo atualiza `session.artifact_workspace`, acrescenta um evento `artifact_checkpoint` e incrementa `progress_revision`. O frontend reutiliza a consulta já existente de sessões; não foi criado um canal de streaming paralelo. A notificação acontece depois de a chamada de geração retornar um objeto JSON completo. Tokens parciais dentro de uma resposta JSON ainda não são interpretados como chunks.
+
+`inspect_html_preview()` é um parser estrutural não executável. Um checkpoint sem raiz HTML, body ou conteúdo visível suficiente permanece persistido como `awaiting_structure`, sem ser publicado como prévia. Uma versão renderizável é reaberta do workspace e vinculada ao hash/revisão efetivamente gravados.
+
+A prévia usa `DOMParser` inerte e um iframe com sandbox sem permissões; scripts, handlers `on*`, formulários, frames, links externos e recursos de rede são removidos/bloqueados por CSP. O preview é **estático**: JavaScript gerado não é executado nem existe promessa de comportamento interativo. A inspeção estrutural não é aprovação de segurança ou qualidade do artefato.
+
+Na recuperação de sessão, o Agent reabre o workspace e recompõe a projeção do artefato a partir dos blobs persistidos. Se a geração falhar depois de um checkpoint, a última revisão durável permanece disponível.
+
+**Limites desta fase:** apenas artefatos HTML em `index.html` participam deste fluxo; o transporte continua usando polling de sessão (1,2 s), não SSE/WebSocket; a prévia não executa JavaScript. A integração com edições colaborativas, preview funcional isolado ou outros tipos de artefato exige fases e gates próprios.
 
 ### Análise integral de anexos e orçamento de contexto
 
