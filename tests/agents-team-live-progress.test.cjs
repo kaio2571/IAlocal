@@ -22,6 +22,9 @@ assert.ok(runtime.includes("result.deleted_conversation_id !== conversationId"))
 assert.ok(workspace.includes("def _team_conversation_lock("));
 assert.ok(workspace.includes("agent_team_conversation_already_running"));
 assert.ok(workspace.includes("recovered_after_restart"));
+assert.ok(workspace.includes('"conversation_id": item.get("conversation_id")'));
+assert.ok(runtime.includes("state.activeConversationId = String(session.conversation_id)"));
+assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId'));
 assert.ok(page.includes("team-chat-workspace-0.12.0"));
 assert.ok(page.includes("agents-responsive-1.2.0"));
 
