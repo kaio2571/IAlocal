@@ -952,6 +952,7 @@
 
     meta.textContent = "";
 
+    const participants = Array.isArray(session.participants) ? session.participants : [];
     timeline.replaceChildren();
     const messages = Array.isArray(session.messages) ? session.messages : [];
     for (const entry of messages) {
