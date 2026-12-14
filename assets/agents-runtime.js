@@ -1330,13 +1330,17 @@
       ? Math.min(availableWidth, 820)
       : Math.min(availableWidth * 0.5, 1100);
 
+    // A width transition can expose an intermediate used width to layout
+    // checks (and to the user) after a viewport breakpoint. This panel should
+    // snap to its measured workspace width, not animate through a half-width.
+    view.style.setProperty("transition", "none", "important");
     view.style.setProperty("width", targetWidth.toFixed(2) + "px", "important");
     view.style.setProperty("max-width", "none", "important");
-    view.style.flex = "0 0 auto";
-    view.style.minWidth = "0";
-    view.style.alignSelf = "center";
-    view.style.boxSizing = "border-box";
-    view.style.marginInline = "auto";
+    view.style.setProperty("flex", "0 0 auto", "important");
+    view.style.setProperty("min-width", "0", "important");
+    view.style.setProperty("align-self", "center", "important");
+    view.style.setProperty("box-sizing", "border-box", "important");
+    view.style.setProperty("margin-inline", "auto", "important");
   }
 
   function setHistoryView(open) {
@@ -1684,6 +1688,11 @@
     $("agentTeamHistoryToggle").addEventListener("click", () => setHistoryView(true));
     $("agentTeamHistoryBack").addEventListener("click", () => setHistoryView(false));
     window.addEventListener("resize", syncHistoryLayout, { passive: true });
+    const historyContainer = $("agentTeamHistoryView")?.parentElement;
+    if (historyContainer && "ResizeObserver" in window && !state.historyLayoutObserver) {
+      state.historyLayoutObserver = new ResizeObserver(syncHistoryLayout);
+      state.historyLayoutObserver.observe(historyContainer);
+    }
     syncHistoryLayout();
     const detailsDialog = $("agentTeamDetailsDialog");
     const detailsToggle = $("agentTeamDetailsToggle");
