@@ -97,6 +97,12 @@ class GPUFanHwmonTests(unittest.TestCase):
         self.assertEqual(result["fan_rpm"], 2081)
         self.assertEqual(result["mode"], 2)
 
+    def test_initial_pwm_is_clamped_to_the_driver_advertised_minimum(self):
+        self.pwm.write_text("145", encoding="ascii")
+        (self.hwmon / "pwm1_min").write_text("140", encoding="ascii")
+        gpu_fan._begin_control("balanced", self.ai_root)
+        self.assertGreaterEqual(int(self.pwm.read_text(encoding="ascii")), 140)
+        gpu_fan.restore(self.ai_root)
     def test_begin_control_switches_only_after_saving_original_driver_mode(self):
         candidate, original = gpu_fan._begin_control("balanced", self.ai_root)
         self.assertEqual(original["original_mode"], 2)
