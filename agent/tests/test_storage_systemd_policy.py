@@ -26,7 +26,10 @@ class AgentSystemdStorageSandboxTests(unittest.TestCase):
         state_root = runtime.index('os.environ.get("STATE_DIRECTORY")')
         xdg_root = runtime.index('os.environ.get("XDG_STATE_HOME"')
         self.assertLess(state_root, xdg_root)
-        self.assertIn('"agent-workspaces"', runtime[state_root:xdg_root])
+        self.assertIn(
+            'Path(state_directory_value) / "agent-workspaces" / identity',
+            runtime,
+        )
 
 
 if __name__ == "__main__":
