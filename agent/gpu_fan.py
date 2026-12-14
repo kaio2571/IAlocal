@@ -215,6 +215,19 @@ def calculate_next_pwm(
             return max(target_pwm, current_pwm - 8)
     return current_pwm
 
+def _bounded_pwm(value: int, telemetry: dict[str, Any]) -> int:
+    """Clamp a requested PWM value to the live driver-advertised range."""
+    try:
+        raw_min = int(telemetry.get("pwm_min") or 0)
+        raw_max = int(telemetry.get("pwm_max") or 255)
+    except (TypeError, ValueError):
+        raise GPUFanError("gpu_fan_pwm_range_invalid") from None
+    minimum = max(1, raw_min)
+    maximum = min(255, raw_max)
+    if minimum > maximum:
+        raise GPUFanError("gpu_fan_pwm_range_invalid")
+    return max(minimum, min(maximum, int(value)))
+
 def _ai_root() -> Path:
     return Path(
         os.environ.get(
@@ -323,7 +336,7 @@ def _begin_control(profile: str, ai_root: Path | None = None) -> tuple[dict[str,
     _write_state(original, ai_root)
     try:
         candidate["mode"].write_text("1", encoding="ascii")
-        initial_pwm = calculate_pwm(float(snapshot["control_temp_c"]), profile)
+        initial_pwm = _bounded_pwm(calculate_pwm(float(snapshot["control_temp_c"]), profile), snapshot)
         candidate["pwm"].write_text(str(initial_pwm), encoding="ascii")
     except OSError as exc:
         try:
@@ -384,8 +397,8 @@ def run_controller(
             if not snapshot.get("writable"):
                 raise GPUFanError("gpu_fan_permission_lost")
 
-            target_pwm = calculate_pwm(float(temperature), profile)
-            next_pwm = calculate_next_pwm(current_pwm, target_pwm, float(temperature), previous_temperature)
+            target_pwm = _bounded_pwm(calculate_pwm(float(temperature), profile), snapshot)
+            next_pwm = _bounded_pwm(calculate_next_pwm(current_pwm, target_pwm, float(temperature), previous_temperature), snapshot)
 
             if abs(next_pwm - current_pwm) >= 2:
                 candidate["pwm"].write_text(str(next_pwm), encoding="ascii")
