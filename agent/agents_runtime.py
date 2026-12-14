@@ -705,28 +705,34 @@ class AgentWorkspace:
 
     @staticmethod
     def _select_auto_model(ready_models: list[dict[str, Any]]) -> str:
-        """Prefer the configured Qwen 3.5 9B target, then the strongest bounded local candidate."""
+        """Prefer Qwen 3.5 9B when bounded; otherwise choose the largest bounded local candidate."""
         if not ready_models:
             raise AgentWorkspaceError("agent_ollama_model_unavailable", 503)
+
+        max_auto_bytes = 10 * 1024**3
         preferred = next(
             (
                 item for item in ready_models
                 if str(item.get("name") or "").casefold() == "qwen3.5:9b"
+                and (
+                    type(item.get("size_bytes")) is not int
+                    or item["size_bytes"] <= max_auto_bytes
+                )
             ),
             None,
         )
         if preferred is not None:
             return str(preferred["name"])
 
-        max_auto_bytes = 10 * 1024**3
-        sized = [
+        known_sized = [
             item for item in ready_models
-            if type(item.get("size_bytes")) is int and 0 < item["size_bytes"] <= max_auto_bytes
+            if type(item.get("size_bytes")) is int and item["size_bytes"] > 0
         ]
-        qwen_sized = [
-            item for item in sized if str(item.get("name") or "").casefold().startswith("qwen")
+        bounded = [item for item in known_sized if item["size_bytes"] <= max_auto_bytes]
+        qwen_bounded = [
+            item for item in bounded if str(item.get("name") or "").casefold().startswith("qwen")
         ]
-        candidates = qwen_sized or sized
+        candidates = qwen_bounded or bounded
         if candidates:
             selected = sorted(
                 candidates,
@@ -734,8 +740,10 @@ class AgentWorkspace:
             )[0]
             return str(selected["name"])
 
-        # Metadata may be absent for older runtimes. Prefer a Qwen tag deterministically;
-        # if none exists, choose the lexicographically stable first available model.
+        if known_sized:
+            raise AgentWorkspaceError("agent_auto_model_exceeds_safe_size_limit", 409)
+
+        # Older runtime inventories may omit size metadata. Keep selection deterministic.
         qwen_models = [
             item for item in ready_models
             if str(item.get("name") or "").casefold().startswith("qwen")
