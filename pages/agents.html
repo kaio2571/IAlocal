@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#080808"><meta name="description" content="Agentes locais especializados, conversa colaborativa e coordenação de tarefas no IAlocal.">
 <title>IAlocal — Agentes</title>
 <link rel="stylesheet" href="../assets/app.css?v=agents-chat-workspace-0.6.6">
-<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-responsive-1.0.0">
+<link rel="stylesheet" href="../assets/agents-responsive.css?v=agents-responsive-1.1.0">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -68,6 +68,7 @@
           <article class="chat-message assistant agents-chat-assistant-message">
             <div class="chat-message-meta"><span id="agentTeamResultTitle">Resultado da equipe</span><span id="agentTeamMeta" class="agents-chat-result-meta"></span></div>
             <div class="chat-bubble agents-team-assistant-bubble">
+              <div id="agentTeamLiveProgress" class="agents-team-live-progress" role="status" aria-live="polite" hidden></div>
               <div id="agentTeamOutput" class="agents-team-output" aria-live="polite">Os resultados aparecerão aqui.</div>
               <section id="agentTeamArtifacts" class="agents-team-artifacts" hidden aria-label="Arquivos anexados pela equipe">
                 <div id="agentTeamArtifactList" class="agents-team-artifact-list"></div>
@@ -126,7 +127,7 @@
 </div>
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
-<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.9.0" defer></script>
+<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.10.0" defer></script>
 <script src="../assets/app.js?v=chat-image-reference-edit-0.1.0" defer></script>
 </body>
 </html>
