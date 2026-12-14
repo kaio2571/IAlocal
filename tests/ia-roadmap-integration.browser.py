@@ -572,8 +572,17 @@ def main() -> int:
                   const style = getComputedStyle(node.parentElement);
                   const rect = node.parentElement.getBoundingClientRect();
                   const contentWidth = rect.width - parseFloat(style.paddingLeft || "0") - parseFloat(style.paddingRight || "0");
-                  return {width: node.getBoundingClientRect().width, contentWidth};
+                  return {
+                    width: node.getBoundingClientRect().width,
+                    contentWidth,
+                    viewportWidth: window.innerWidth,
+                    compactClass: document.body.classList.contains("agents-history-full-width"),
+                    flexBasis: getComputedStyle(node).flexBasis
+                  };
                 }"""
+            )
+            assert tablet_history_layout["viewportWidth"] <= 1100 and tablet_history_layout["compactClass"], (
+                f"Tablet viewport must activate the full-width history layout: {tablet_history_layout}"
             )
             assert abs(tablet_history_layout["width"] / tablet_history_layout["contentWidth"] - 1) < 0.02, (
                 f"History should use available width at tablet sizes: {tablet_history_layout}"
