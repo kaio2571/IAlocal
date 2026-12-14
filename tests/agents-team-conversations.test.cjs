@@ -9,6 +9,7 @@ const page = fs.readFileSync(path.join(__dirname, "..", "pages", "agents.html"),
 const agent = fs.readFileSync(path.join(__dirname, "..", "agent", "ialocal_agent.py"), "utf8");
 const workspace = fs.readFileSync(path.join(__dirname, "..", "agent", "agents_runtime.py"), "utf8");
 const styles = fs.readFileSync(path.join(__dirname, "..", "assets", "agents-responsive.css"), "utf8");
+const installer = fs.readFileSync(path.join(__dirname, "..", "agent", "install.sh"), "utf8");
 
 assert.match(page, /id="agentTeamNewConversation"/);
 assert.match(page, /id="agentTeamConversationHistory"/);
@@ -43,6 +44,7 @@ assert.match(workspace, /"conversation_id": conversation_id/);
 assert.match(workspace, /_migrate_legacy_team_conversations/);
 assert.match(workspace, /def _activate_local_fallback/);
 assert.match(workspace, /def _probe_workspace_writable/);
+assert.match(installer, /ReadWritePaths=[^\\n]*"\\$AI_ROOT\\/Agents"/);
 assert.match(workspace, /fallback_active/);
 assert.match(workspace, /shutil\.rmtree\(artifact_path\)/);
 assert.match(workspace, /Deletion needs ownership metadata/);
