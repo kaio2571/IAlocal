@@ -1437,7 +1437,7 @@
     if (userPrompt) userPrompt.textContent = message;
     if (userMessage) userMessage.hidden = false;
     if (welcome) welcome.hidden = true;
-    setHistoryOpen(false);
+    setHistoryView(false);
     setBusy(true);
     state.activeConversationId = conversationId;
     if (status) status.textContent = "Aguardando o Coordenador iniciar a execução…";
@@ -1572,18 +1572,18 @@
     $("agentTeamHistory").addEventListener("click", event => {
       const remove = event.target.closest("button[data-delete-team-conversation-id]");
       if (remove) {
+        event.preventDefault();
+        event.stopPropagation();
         void deleteTeamConversation(remove.dataset.deleteTeamConversationId);
         return;
       }
       const item = event.target.closest("button[data-team-conversation-id]");
       if (item) void openTeamConversation(item.dataset.teamConversationId);
     });
+    $("agentTeamHistorySearch").addEventListener("input", () => renderTeamHistory(state.teamConversations));
     $("agentTeamNewConversation").addEventListener("click", startNewTeamConversation);
-    $("agentTeamHistoryToggle").addEventListener("click", () => {
-      const panel = $("agentTeamHistoryPanel");
-      setHistoryOpen(Boolean(panel && panel.hidden));
-    });
-    $("agentTeamHistoryClose").addEventListener("click", () => setHistoryOpen(false));
+    $("agentTeamHistoryToggle").addEventListener("click", () => setHistoryView(true));
+    $("agentTeamHistoryBack").addEventListener("click", () => setHistoryView(false));
     const detailsDialog = $("agentTeamDetailsDialog");
     const detailsToggle = $("agentTeamDetailsToggle");
     const detailsClose = $("agentTeamDetailsClose");
