@@ -457,6 +457,27 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(agents_runtime.AgentWorkspace._is_complete_html_document(result["run"]["output"]))
             self.assertEqual(result["run"]["output"], html_document)
 
+    def test_team_fallback_output_keeps_internal_reports_out_of_user_final(self):
+        output = agents_runtime.AgentWorkspace._build_team_fallback_output(
+            "melhore o jogo",
+            {"objective": "Revisar o jogo", "assignments": [{"task": "Inspecionar implementação"}]},
+            [{
+                "agent": "Engenheiro de Software",
+                "role": "Engenharia",
+                "preset_id": "engenheiro-software",
+                "report": "RELATORIO_INTERNO_SENTINEL: stack, métricas e plano técnico completo.",
+            }],
+            [{"agent": "Auditor", "error": "chat_context_budget_exceeded"}],
+            "AUDITORIA NÃO VERIFICADA: detalhes técnicos preservados",
+            "chat_context_budget_exceeded",
+            prioritize_software=True,
+        )
+        self.assertIn("Detalhes da geração", output)
+        self.assertNotIn("RELATORIO_INTERNO_SENTINEL", output)
+        self.assertNotIn("chat_context_budget_exceeded", output)
+        self.assertNotIn("Plano executado", output)
+        self.assertLessEqual(len(output.split()), 80)
+
     def test_agent_output_quality_gate_detects_repeated_phrase_and_accepts_varied_report(self):
         repeated = "Revisão do Auditor: " * 25
         varied = (
