@@ -237,8 +237,13 @@
     const reviews = Array.isArray(session.reviews) ? session.reviews : [];
     const review = reviews.find(item => item.agent || item.agent_id) || null;
     const active = teamSessionIsActive(session.status);
-    section.hidden = !participants.length && !review && !active;
-    if (detailsButton) detailsButton.hidden = section.hidden;
+    const hasSessionDetails = Boolean(
+      participants.length || reviews.length || active ||
+      session.plan?.assignments?.length || session.messages?.length ||
+      session.errors?.length || session.recovered_errors?.length || session.artifacts?.length
+    );
+    section.hidden = !hasSessionDetails;
+    if (detailsButton) detailsButton.hidden = !hasSessionDetails;
     if (workbench) workbench.classList.toggle("has-team-progress", !section.hidden);
     target.replaceChildren();
     if (summary) summary.textContent = teamProgressText(session);
@@ -629,6 +634,7 @@
     };
     const addField = (parent, label, value) => {
       if (value === undefined || value === null || value === "") return;
+      if (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0) return;
       const row = document.createElement("div");
       row.className = "agents-team-details-field";
       const key = document.createElement("strong");
@@ -701,7 +707,6 @@
     addField(overviewGrid, "Conclusão", formatTime(session.finished_at));
     overview.append(overviewGrid);
 
-    const assignmentsById = new Map(assignments.map(item => [String(item.agent_id || ""), item]));
     const namesById = new Map(participants.map(item => [String(item.agent_id || ""), String(item.name || "Especialista")]));
 
     const coordinatorSection = makeSection("Coordenador · planejamento e síntese", "Organização do trabalho e consolidação da resposta.", { collapsible: true });
@@ -941,9 +946,7 @@
     if (heading) {
       heading.textContent = teamSessionIsActive(session.status)
         ? "Equipe em execução"
-        : (session.finalization_mode === "fallback_reports"
-          ? "Resultados preservados dos especialistas"
-          : (session.status === "partial" ? "Resultado parcial da equipe" : "Resultado da equipe"));
+        : (session.status === "partial" ? "Resultado parcial da equipe" : "Resultado da equipe");
     }
 
     meta.textContent = "";
