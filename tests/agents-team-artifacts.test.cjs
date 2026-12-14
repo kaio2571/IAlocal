@@ -38,7 +38,7 @@ assert.match(runtime, /agentTeamHistoryCount/);
 assert.match(styles, /\.agents-chat-panel/);
 assert.match(styles, /\.agents-chat-monitor/);
 assert.match(styles, /\.agents-chat-composer/);
-assert.match(page, /agents-chat-workspace-0\.6\.0/);
+assert.match(page, /agents-chat-workspace-0\.6\.1/);
 assert.match(page, /team-chat-workspace-0\.7\.0/);
 assert.match(styles, /\.agents-team-artifact-preview/);
 assert.match(styles, /\.agents-team-artifact-download/);
