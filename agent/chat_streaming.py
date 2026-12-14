@@ -125,20 +125,20 @@ class LiveGenerationMetrics:
         self._min_emit_interval_seconds = float(min_emit_interval_seconds)
         self._clock = clock
         self._content_chars = 0
-        self._thinking_chars = 0
+        self._streamed_text_chars = 0
         self._first_output_at: float | None = None
         self._last_emit_at: float | None = None
 
     @property
     def generated_characters(self) -> int:
-        return self._content_chars + self._thinking_chars
+        return self._content_chars + self._streamed_text_chars
 
     def observe_text(self, text: str) -> dict[str, object] | None:
         if not isinstance(text, str):
             raise ValueError("invalid_live_metrics_text")
         if not text:
             return None
-        self._thinking_chars += len(text)
+        self._streamed_text_chars += len(text)
         return self._snapshot()
 
     def observe_content_characters(self, total_characters: int) -> dict[str, object] | None:
