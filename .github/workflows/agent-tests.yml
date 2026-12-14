@@ -86,6 +86,8 @@ jobs:
         run: node tests/agents-team-artifacts.test.cjs
       - name: Test shared-agent conversation continuity and deletion
         run: node tests/agents-team-conversations.test.cjs
+      - name: Test shared-team live phases and cancellation
+        run: node tests/agents-team-live-progress.test.cjs
       - name: Test structured file generation
         run: node tests/chat-structured-files.test.cjs
       - name: Test local chat history and intent titles
