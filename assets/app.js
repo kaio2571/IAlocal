@@ -5878,7 +5878,7 @@ function setupSetupPage(){
   const gpuFanEdge=$("gpuFanEdge"),gpuFanJunction=$("gpuFanJunction"),gpuFanMemory=$("gpuFanMemory");
   const gpuFanApply=$("gpuFanApply"),gpuFanRefresh=$("gpuFanRefresh"),gpuFanDetail=$("gpuFanDetail");
   const gpuFanPermissionCommand=$("gpuFanPermissionCommand"),gpuFanCopyPermission=$("gpuFanCopyPermission");
-  let gpuFanBusy=false;
+  let gpuFanBusy=false,gpuFanRefreshing=false;
   const settingsPersistenceCopy=$("settingsPersistenceCopy");
   const settingsPersistencePath=$("settingsPersistencePath");
   const updateBadge=$("selfUpdateBadge"),updateInfo=$("selfUpdateInfo");
@@ -6437,7 +6437,8 @@ function setupSetupPage(){
     gpuFanApply.disabled=gpuFanBusy||(wantsEnabled&&(!data.supported||!data.writable||!data.service_installed||(!data.service_active&&data.mode!==2)));
   }
   async function refreshGpuFan(syncControls=true){
-    if(!gpuFanStatus)return;
+    if(!gpuFanStatus||gpuFanRefreshing)return;
+    gpuFanRefreshing=true;
     if(gpuFanRefresh)gpuFanRefresh.disabled=true;
     try{
       const response=await fetch(GPU_FAN_URL,{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
@@ -6449,7 +6450,9 @@ function setupSetupPage(){
         if(gpuFanEnabled)gpuFanEnabled.checked=data.saved_enabled===true;
         if(gpuFanProfile)gpuFanProfile.value=data.saved_profile||"balanced";
       }
-      const rpm=Number(data.fan_rpm),pwm=Number(data.pwm_percent),temperature=Number(data.control_temp_c);
+      const rpm=data.fan_rpm===null||data.fan_rpm===undefined?NaN:Number(data.fan_rpm);
+      const pwm=data.pwm_percent===null||data.pwm_percent===undefined?NaN:Number(data.pwm_percent);
+      const temperature=data.control_temp_c===null||data.control_temp_c===undefined?NaN:Number(data.control_temp_c);
       if(gpuFanRpm)gpuFanRpm.textContent=Number.isFinite(rpm)&&rpm>=0?rpm.toLocaleString("pt-BR")+" RPM":"— RPM";
       if(gpuFanPwm)gpuFanPwm.textContent=Number.isFinite(pwm)?pwm.toFixed(1).replace(".",",")+"%":"—";
       if(gpuFanControlTemp)gpuFanControlTemp.textContent=Number.isFinite(temperature)?temperature.toFixed(1).replace(".",",")+" °C":"— °C";
@@ -6490,7 +6493,7 @@ function setupSetupPage(){
       gpuFanStatus.textContent="Agent indisponível";gpuFanStatus.className="status warn";
       setGpuFanDetail("Não foi possível consultar os sensores da ventoinha: "+(error.message||"erro de conexão"));
       if(gpuFanApply)gpuFanApply.disabled=true;
-    }finally{if(gpuFanRefresh)gpuFanRefresh.disabled=false;}
+    }finally{gpuFanRefreshing=false;if(gpuFanRefresh)gpuFanRefresh.disabled=false;}
   }
   async function applyGpuFan(){
     if(!gpuFanEnabled||!gpuFanProfile||!gpuFanApply||gpuFanBusy)return;
