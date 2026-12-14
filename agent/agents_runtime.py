@@ -357,13 +357,218 @@ class AgentWorkspace:
     hardware remain the natural capacity boundaries.
     """
 
+    _WORKSPACE_DATA_DIRS = ("Registry", "Instances", "Teams", "TeamConversations")
+    _FALLBACK_SCHEMA_VERSION = 1
+
     def __init__(self, ai_root: str | Path) -> None:
-        self.ai_root = Path(ai_root).expanduser()
-        self.agents_root = self.ai_root / "Agents"
+        self.ai_root = Path(ai_root).expanduser().resolve(strict=False)
+        self._primary_agents_root = self.ai_root / "Agents"
+        self._fallback_roots = self._fallback_roots_for(self.ai_root)
+        routed_root = next(
+            (root for root in self._fallback_roots if self._fallback_marker_matches(root)),
+            None,
+        )
+        self._fallback_root = routed_root or self._fallback_roots[0]
+        self._using_fallback = routed_root is not None
+        self._set_agents_root(
+            self._fallback_root / "Agents" if self._using_fallback else self._primary_agents_root
+        )
+
+    @staticmethod
+    def _fallback_roots_for(ai_root: Path) -> list[Path]:
+        """Prefer XDG state storage, with independent home-state/cache fallbacks."""
+        identity = hashlib.sha256(str(ai_root.resolve(strict=False)).encode("utf-8")).hexdigest()[:24]
+        state_home_value = os.environ.get("XDG_STATE_HOME", "")
+        candidates: list[Path] = []
+        if state_home_value and os.path.isabs(state_home_value):
+            candidates.append(Path(state_home_value) / "ialocal" / "agent-workspaces" / identity)
+        candidates.extend([
+            Path.home() / ".local" / "state" / "ialocal" / "agent-workspaces" / identity,
+            Path.home() / ".cache" / "ialocal" / "agent-workspaces" / identity,
+        ])
+        result: list[Path] = []
+        seen: set[str] = set()
+        for candidate in candidates:
+            normalized = candidate.resolve(strict=False)
+            key = str(normalized)
+            if key not in seen and not normalized.is_relative_to(ai_root):
+                seen.add(key)
+                result.append(normalized)
+        if not result:
+            result.append(Path.home() / ".local" / "state" / "ialocal" / "agent-workspaces" / identity)
+        return result
+
+    def _fallback_marker_path(self, root: Path | None = None) -> Path:
+        return (root or self._fallback_root) / ".workspace-routing.json"
+
+    def _fallback_marker_matches(self, root: Path) -> bool:
+        marker = root / ".workspace-routing.json"
+        if not marker.exists() and not marker.is_symlink():
+            return False
+        if marker.is_symlink() or not marker.is_file():
+            raise RuntimeError("agent_storage_fallback_marker_invalid")
+        try:
+            document = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            raise RuntimeError("agent_storage_fallback_marker_corrupt") from None
+        if (
+            not isinstance(document, dict)
+            or document.get("schema_version") != self._FALLBACK_SCHEMA_VERSION
+            or document.get("primary_ai_root") != str(self.ai_root)
+            or document.get("fallback_root") != str(root)
+        ):
+            return False
+        return True
+
+    def _set_agents_root(self, root: Path) -> None:
+        self.agents_root = root
         self.registry_dir = self.agents_root / "Registry"
         self.instances_dir = self.agents_root / "Instances"
         self.teams_dir = self.agents_root / "Teams"
         self.team_conversations_dir = self.agents_root / "TeamConversations"
+
+    @staticmethod
+    def _is_recoverable_storage_error(error: OSError | AgentWorkspaceError) -> bool:
+        if isinstance(error, AgentWorkspaceError):
+            return error.code in {"agent_storage_read_only", "agent_storage_permission_denied"}
+        return error.errno in {errno.EROFS, errno.EACCES, errno.EPERM}
+
+    @staticmethod
+    def _copy_workspace_directory(source: Path, destination: Path) -> tuple[int, int]:
+        """Copy regular workspace files without following symlinks or overwriting existing data."""
+        if source.is_symlink():
+            return 0, 0
+        try:
+            metadata = source.lstat()
+        except FileNotFoundError:
+            return 0, 0
+        if not stat.S_ISDIR(metadata.st_mode):
+            return 0, 0
+        if destination.is_symlink():
+            raise RuntimeError("agent_storage_fallback_symlink_rejected")
+        destination.mkdir(parents=True, exist_ok=True, mode=0o700)
+        AgentWorkspace._ensure_private_mode(destination, 0o700)
+        copied_files = 0
+        copied_bytes = 0
+        with os.scandir(source) as entries:
+            for entry in entries:
+                src = Path(entry.path)
+                dst = destination / entry.name
+                entry_stat = entry.stat(follow_symlinks=False)
+                if stat.S_ISLNK(entry_stat.st_mode):
+                    continue
+                if stat.S_ISDIR(entry_stat.st_mode):
+                    child_files, child_bytes = AgentWorkspace._copy_workspace_directory(src, dst)
+                    copied_files += child_files
+                    copied_bytes += child_bytes
+                    continue
+                if not stat.S_ISREG(entry_stat.st_mode):
+                    continue
+                if dst.is_symlink():
+                    raise RuntimeError("agent_storage_fallback_symlink_rejected")
+                if dst.exists():
+                    if not dst.is_file():
+                        raise RuntimeError("agent_storage_fallback_file_type_conflict")
+                    continue
+                temporary = dst.parent / (".migrate-" + uuid.uuid4().hex + ".tmp")
+                try:
+                    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with src.open("rb") as reader, os.fdopen(descriptor, "wb") as writer:
+                        shutil.copyfileobj(reader, writer, length=1024 * 1024)
+                        writer.flush()
+                        os.fsync(writer.fileno())
+                    os.replace(temporary, dst)
+                finally:
+                    try:
+                        temporary.unlink()
+                    except FileNotFoundError:
+                        pass
+                copied_files += 1
+                copied_bytes += int(entry_stat.st_size)
+        return copied_files, copied_bytes
+
+    def _write_fallback_marker(self, root: Path, *, copied_files: int, copied_bytes: int) -> None:
+        marker = self._fallback_marker_path(root)
+        if marker.is_symlink():
+            raise RuntimeError("agent_storage_fallback_marker_invalid")
+        document = {
+            "schema_version": self._FALLBACK_SCHEMA_VERSION,
+            "primary_ai_root": str(self.ai_root),
+            "fallback_root": str(root),
+            "reason": "configured_workspace_read_only_or_permission_denied",
+            "migrated_files": copied_files,
+            "migrated_bytes": copied_bytes,
+            "activated_at": _now(),
+        }
+        temporary = root / (".routing-" + uuid.uuid4().hex + ".tmp")
+        try:
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                json.dump(document, handle, ensure_ascii=False, sort_keys=True)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, marker)
+        finally:
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+
+    def _activate_local_fallback(self) -> None:
+        failures: list[dict[str, Any]] = []
+        for root in self._fallback_roots:
+            if root.is_relative_to(self.ai_root):
+                continue
+            try:
+                if root.is_symlink():
+                    raise RuntimeError("agent_storage_fallback_symlink_rejected")
+                root.mkdir(parents=True, exist_ok=True, mode=0o700)
+                self._ensure_private_mode(root, 0o700)
+                fallback_agents_root = root / "Agents"
+                if fallback_agents_root.is_symlink():
+                    raise RuntimeError("agent_storage_fallback_symlink_rejected")
+                fallback_agents_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+                self._ensure_private_mode(fallback_agents_root, 0o700)
+                copied_files = 0
+                copied_bytes = 0
+                for directory in self._WORKSPACE_DATA_DIRS:
+                    files, size = self._copy_workspace_directory(
+                        self._primary_agents_root / directory,
+                        root / "Agents" / directory,
+                    )
+                    copied_files += files
+                    copied_bytes += size
+                self._set_agents_root(root / "Agents")
+                self._prepare_workspace_directories(create=True)
+                self._probe_workspace_writable()
+                self._write_fallback_marker(root, copied_files=copied_files, copied_bytes=copied_bytes)
+                self._fallback_root = root
+                self._using_fallback = True
+                self._fallback_migration = {"files": copied_files, "bytes": copied_bytes}
+                return
+            except (OSError, AgentWorkspaceError, RuntimeError) as exc:
+                code = storage_error_code(exc) if isinstance(exc, OSError) else (
+                    exc.code if isinstance(exc, AgentWorkspaceError) else str(exc)
+                )
+                failures.append({
+                    "fallback": "configured_state" if root == self._fallback_roots[0] else "secondary_local_state",
+                    "error": code,
+                    "errno": getattr(exc, "errno", None),
+                })
+        self._set_agents_root(self._primary_agents_root)
+        raise AgentWorkspaceError(
+            "agent_storage_fallback_unavailable",
+            507,
+            diagnostics={"fallback_attempts": failures},
+        ) from None
+
+    def storage_status(self) -> dict[str, Any]:
+        return {
+            "backend": "local_state_fallback" if self._using_fallback else "configured_ai_root",
+            "fallback_active": self._using_fallback,
+            "primary_read_only_or_unwritable": self._using_fallback,
+            "migration": getattr(self, "_fallback_migration", None),
+        }
 
     @staticmethod
     def _ensure_private_mode(path: Path, expected_mode: int) -> None:
@@ -399,12 +604,43 @@ class AgentWorkspace:
                 raise RuntimeError("agent_storage_directory_invalid")
             self._ensure_private_mode(path, 0o700)
 
-    def _prepare_storage(self, *, create: bool = False) -> None:
+    def _prepare_workspace_directories(self, *, create: bool) -> None:
         self._ensure_directory(self.agents_root, create=create)
         self._ensure_directory(self.registry_dir, create=create)
         self._ensure_directory(self.instances_dir, create=create)
         self._ensure_directory(self.teams_dir, create=create)
         self._ensure_directory(self.team_conversations_dir, create=create)
+
+    def _probe_workspace_writable(self) -> None:
+        """Probe actual write access; mode bits alone do not reveal read-only mounts."""
+        probe = self.agents_root / (".write-probe-" + uuid.uuid4().hex)
+        descriptor = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.write(descriptor, b"ok")
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+            try:
+                probe.unlink()
+            except FileNotFoundError:
+                pass
+
+    def _prepare_storage(self, *, create: bool = False) -> None:
+        if self._using_fallback:
+            self._set_agents_root(self._fallback_root / "Agents")
+            self._prepare_workspace_directories(create=create)
+            if create:
+                self._probe_workspace_writable()
+            return
+        try:
+            self._set_agents_root(self._primary_agents_root)
+            self._prepare_workspace_directories(create=create)
+            if create:
+                self._probe_workspace_writable()
+        except (OSError, AgentWorkspaceError) as exc:
+            if not self._is_recoverable_storage_error(exc):
+                raise
+            self._activate_local_fallback()
 
     def _profile_path(self, agent_id: str) -> Path:
         self._validate_id(agent_id)
@@ -1849,7 +2085,11 @@ class AgentWorkspace:
                 "last_status": latest.get("status", "completed"),
                 "legacy_imported": bool(item.get("legacy_imported", False)),
             })
-        return {"conversations": conversations, "count": len(conversations)}
+        return {
+            "conversations": conversations,
+            "count": len(conversations),
+            "storage": self.storage_status(),
+        }
 
     def _team_conversation_context(self, conversation: dict[str, Any], current_message: str) -> str:
         messages = conversation.get("messages", [])
@@ -1904,6 +2144,9 @@ class AgentWorkspace:
         if not _TEAM_EXECUTION_LOCK.acquire(blocking=False):
             raise AgentWorkspaceError("agent_team_already_running", 409)
         try:
+            # A deletion mutates workspace state; resolve the writable root before
+            # reading the conversation so the entire operation targets one backend.
+            self._prepare_storage(create=True)
             conversation = self.get_team_conversation(conversation_id)["conversation"]
             ids = conversation.get("execution_ids", [])
             if not isinstance(ids, list):

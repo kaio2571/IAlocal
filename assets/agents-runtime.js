@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.35";
+  const MINIMUM_AGENT_VERSION = "0.31.36";
   const $ = id => document.getElementById(id);
   const state = {
     busy: false,
@@ -32,7 +32,8 @@
     agent_api_missing: "O Agent local não oferece a API de conversa compartilhada necessária. Atualize o IAlocal Agent.",
     agent_storage_permission_denied: "O Agent não tem permissão para gravar o histórico. Verifique o proprietário e as permissões da pasta de dados.",
     agent_storage_permissions_unsupported: "O sistema de arquivos não preserva as permissões privadas necessárias aos dados dos agentes.",
-    agent_storage_read_only: "O armazenamento configurado está montado somente para leitura.",
+    agent_storage_read_only: "O armazenamento principal e o armazenamento local alternativo não estão graváveis. Verifique o espaço e as permissões do diretório pessoal.",
+    agent_storage_fallback_unavailable: "Não foi possível acessar nenhum armazenamento local alternativo. Verifique o espaço livre e as permissões do diretório pessoal.",
     agent_storage_full: "Não há espaço livre ou quota disponível para persistir as conversas.",
     agent_storage_path_unavailable: "O diretório configurado para os dados do IAlocal não está disponível.",
     agent_storage_io_failed: "O armazenamento apresentou um erro de leitura ou gravação.",
@@ -1080,6 +1081,9 @@
       state.teamConversations = Array.isArray(data.conversations) ? data.conversations : [];
       renderTeamHistory(state.teamConversations);
       if (openLatest && state.teamConversations.length) await openTeamConversation(state.teamConversations[0].id);
+      if (data.storage?.fallback_active) {
+        setNotice("O armazenamento principal está somente para leitura. As conversas e execuções da equipe estão sendo salvas automaticamente no armazenamento local do usuário.", "warn");
+      }
     } catch (error) {
       renderTeamHistory([]);
       setNotice(error.message || errorMessage("agent_team_sessions_read_failed"), "warn");
