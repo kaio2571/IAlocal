@@ -13,6 +13,15 @@ const workspace = read("agent/agents_runtime.py");
 const manifest = JSON.parse(read("agent/environment-manifest.json"));
 
 assert.ok(page.includes('id="agentTeamLiveProgress"'));
+assert.ok(page.includes('id="agentTeamHistoryView"'));
+assert.ok(page.includes('id="agentTeamHistorySearch"'));
+assert.ok(page.includes('id="agentTeamHistoryBack"'));
+assert.ok(runtime.includes("function setHistoryView(open)"));
+assert.ok(runtime.includes('row.className = "chat-history-entry"'));
+assert.ok(runtime.includes("result.deleted_conversation_id !== conversationId"));
+assert.ok(workspace.includes("def _team_conversation_lock("));
+assert.ok(workspace.includes("agent_team_conversation_already_running"));
+assert.ok(workspace.includes("recovered_after_restart"));
 assert.ok(page.includes("team-chat-workspace-0.12.0"));
 assert.ok(page.includes("agents-responsive-1.2.0"));
 
@@ -45,4 +54,4 @@ assert.ok(styles.includes(".agents-team-live-progress"));
 assert.ok(styles.includes(".agents-team-live-phase"));
 assert.ok(styles.includes("is-cancelled"));
 
-console.log("Shared-agent live phases and cooperative cancellation tests passed.");
+console.log("Shared-agent live phases, Chat-style history and cooperative cancellation tests passed.");
