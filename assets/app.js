@@ -8940,8 +8940,8 @@ function setupFloatingResourceMonitor(){
   const endpoint="http://127.0.0.1:47653/v1/telemetry/resources";
 
   function syncDockPosition(){
-    const sidePlacement=Boolean(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress")
-      &&window.matchMedia("(min-width: 1240px)").matches);
+    const desktopDock=window.matchMedia("(min-width: 1240px)").matches;
+    const sidePlacement=desktopDock&&(page==="chat"||(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress")));
     root.dataset.placement=sidePlacement?"side":"center";
     const rect=composer&&composer.getBoundingClientRect();
     const shouldAvoid=!sidePlacement&&rect&&rect.top>120&&rect.top<window.innerHeight-60;
