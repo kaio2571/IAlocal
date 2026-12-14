@@ -229,6 +229,7 @@
     const section = $("agentTeamProgress");
     const target = $("agentTeamProgressList");
     const summary = $("agentTeamProgressSummary");
+    const detailsButton = $("agentTeamDetailsToggle");
     const workbench = $("agentTeamConsole");
     if (!section || !target) return;
 
@@ -237,6 +238,7 @@
     const review = reviews.find(item => item.agent || item.agent_id) || null;
     const active = teamSessionIsActive(session.status);
     section.hidden = !participants.length && !review && !active;
+    if (detailsButton) detailsButton.hidden = section.hidden;
     if (workbench) workbench.classList.toggle("has-team-progress", !section.hidden);
     target.replaceChildren();
     if (summary) summary.textContent = teamProgressText(session);
@@ -889,15 +891,19 @@
     renderTeamProgress(session);
     if (teamSessionIsActive(session.status)) {
       output.textContent = teamProgressText(session);
+    } else if (session.status === "failed") {
+      const finalText = session.final_output || "A equipe não conseguiu concluir esta execução. Consulte Detalhes da geração para ver as etapas e falhas registradas.";
+      renderTeamMarkdown(output, finalText);
     } else {
       const finalText = session.final_output || (
-        session.status === "failed"
-          ? (Array.isArray(session.errors) ? session.errors.map(item => item.error).filter(Boolean).join("\n") : "A execução falhou sem um resultado final.")
-          : "A equipe não produziu um resultado final."
+        session.status === "partial"
+          ? "A equipe concluiu parte do trabalho. Consulte Detalhes da geração para ver o que foi preservado."
+          : "A equipe não produziu uma resposta final."
       );
       renderTeamMarkdown(output, finalText);
     }
     renderTeamArtifacts(session.artifacts);
+    renderTeamGenerationDetails(session);
 
     if (heading) {
       heading.textContent = teamSessionIsActive(session.status)
@@ -910,16 +916,7 @@
     const participants = Array.isArray(session.participants) ? session.participants : [];
     const completed = participants.filter(item => item.status === "completed").length;
     const parallel = session.parallelism || {};
-    meta.textContent = [
-      completed + "/" + participants.length + " especialistas concluídos",
-      "concorrência " + (parallel.effective || 1),
-      session.finalization_mode === "fallback_reports"
-        ? "consolidação de contingência"
-        : (session.finalization_mode === "coordinator_model_with_artifact"
-          ? "artefato preservado"
-          : "síntese do Coordenador"),
-      formatTime(session.finished_at || session.created_at)
-    ].filter(Boolean).join(" · ");
+    meta.textContent = "";
 
     timeline.replaceChildren();
     const messages = Array.isArray(session.messages) ? session.messages : [];
@@ -1105,7 +1102,7 @@
     } catch (error) {
       stopTeamMonitorPolling();
       if (status) status.textContent = "A execução encontrou uma falha. Verificando resultados parciais salvos…";
-      if (output) output.textContent = error.message || "Falha na execução da equipe.";
+      if (output) output.textContent = "A equipe não conseguiu concluir esta execução. Os registros disponíveis serão mostrados em Detalhes da geração.";
       await loadTeamHistory({ openLatest: true });
       if (state.teamSessions[0]?.status !== "partial") {
         setNotice(error.message || errorMessage("agent_team_execution_failed"), "error");
@@ -1146,6 +1143,23 @@
       setHistoryOpen(Boolean(panel && panel.hidden));
     });
     $("agentTeamHistoryClose").addEventListener("click", () => setHistoryOpen(false));
+    const detailsDialog = $("agentTeamDetailsDialog");
+    const detailsToggle = $("agentTeamDetailsToggle");
+    const detailsClose = $("agentTeamDetailsClose");
+    if (detailsToggle && detailsDialog) {
+      detailsToggle.addEventListener("click", () => {
+        if (!detailsDialog.open) detailsDialog.showModal();
+        detailsToggle.setAttribute("aria-expanded", "true");
+      });
+      detailsDialog.addEventListener("close", () => {
+        detailsToggle.setAttribute("aria-expanded", "false");
+        if (detailsToggle.isConnected && !detailsToggle.hidden) detailsToggle.focus({ preventScroll: true });
+      });
+      detailsDialog.addEventListener("click", event => {
+        if (event.target === detailsDialog) detailsDialog.close();
+      });
+    }
+    if (detailsClose && detailsDialog) detailsClose.addEventListener("click", () => detailsDialog.close());
     setBusy(false);
     setNotice("Verificando conexão e versão do IAlocal Agent…");
     try {
