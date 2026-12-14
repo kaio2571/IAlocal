@@ -259,6 +259,30 @@ def main() -> int:
             page.locator(".chat-composer-response-tools").wait_for(state="visible", timeout=10000)
             page.locator("#chatThinkToggle").wait_for(state="visible", timeout=10000)
             page.locator("#ialocalResourceMonitor").wait_for(state="visible", timeout=10000)
+            monitor_style = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
+              const dockStyle=getComputedStyle(dock);
+              const cardStyle=getComputedStyle(dock.querySelector(".resource-monitor-card"));
+              const contentStyle=getComputedStyle(dock.querySelector(".resource-monitor-content"));
+              return {
+                visibleClass:dock.classList.contains("is-visible"),
+                dockBackground:dockStyle.backgroundColor,
+                dockBackdrop:dockStyle.backdropFilter,
+                dockShadow:dockStyle.boxShadow,
+                cardBackground:cardStyle.backgroundColor,
+                cardShadow:cardStyle.boxShadow,
+                contentTransitions:contentStyle.transitionProperty,
+              };
+            }""")
+            assert monitor_style["visibleClass"], f"Resource monitor must fade in after mounting: {monitor_style}"
+            assert monitor_style["dockBackground"] == "rgb(11, 11, 11)", f"Resource monitor must use a solid black surface: {monitor_style}"
+            assert monitor_style["dockBackdrop"] == "none", f"Resource monitor must not use glass blur: {monitor_style}"
+            assert monitor_style["dockShadow"] == "none" and monitor_style["cardShadow"] == "none", (
+                f"Resource monitor and cards must be free of glow shadows: {monitor_style}"
+            )
+            assert monitor_style["cardBackground"] == "rgb(16, 16, 16)", f"Resource cards must use a flat monochrome surface: {monitor_style}"
+            assert "opacity" in monitor_style["contentTransitions"].split(", "), (
+                f"Resource details must transition opacity on expand and collapse: {monitor_style}"
+            )
             page.wait_for_function(
                 "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
                 timeout=5000,

@@ -11,18 +11,26 @@ const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 const avatarCss = fs.readFileSync(path.join(root, "assets", "avatar", "avatar-conversation.css"), "utf8");
 const favicon = fs.readFileSync(path.join(root, "favicon.svg"), "utf8");
+const resourceMonitorCss = css.slice(css.indexOf("/* Shared Chat + Agents floating resource monitor. */"));
 
 assert.ok(app.includes("function setupFloatingResourceMonitor()"), "Chat and Agents must share one monitor initializer");
 assert.ok(app.includes("http://127.0.0.1:47653/v1/telemetry/resources"), "the floating monitor must use the Agent resource telemetry endpoint");
 assert.ok(app.includes('if(page==="chat"||page==="agents")setupFloatingResourceMonitor();'), "the monitor must initialize on Chat and Agents");
 assert.ok(css.includes(".resource-monitor-dock.is-expanded"), "the shared monitor must use the Store-style expandable dock");
+assert.ok(app.includes('window.requestAnimationFrame(()=>root.classList.add("is-visible"));'), "the shared monitor must fade in after mounting");
+assert.ok(resourceMonitorCss.includes(".resource-monitor-dock.is-visible{opacity:1}"), "the mounted dock must transition to visible");
+assert.ok(resourceMonitorCss.includes("transition:opacity .22s ease,transform .22s ease,visibility 0s linear .22s"), "collapsed content must fade out");
+assert.ok(resourceMonitorCss.includes("transition:opacity .22s ease,transform .22s ease,visibility 0s"), "expanded content must fade in");
+assert.doesNotMatch(resourceMonitorCss, /backdrop-filter|linear-gradient|radial-gradient/i, "resource monitors must not use glass blur or gradients");
+assert.doesNotMatch(resourceMonitorCss, /box-shadow/i, "resource monitors must not use glow shadows");
+assert.doesNotMatch(resourceMonitorCss, /#8bd6a4|#b8c8f3|#b8dbc8|#efc9a1/i, "resource monitor accents must stay monochrome");
 assert.ok(css.includes('.resource-monitor-dock[data-placement="side"]'), "Chat and Agents must support the bottom-right resource-monitor placement");
 assert.ok(app.includes('const sidePlacement=desktopDock&&(page==="chat"||(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress")));'), "Chat must use the side dock on desktop, while Agents follows its progress rail");
 assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'), "side placement must track the page layout");
 assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-close-mark{inset:0;width:100%;height:100%;'), "the expanded close glyph must stay inside its own toggle");
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
-assert.ok(html.includes("resourceMonitor=0.3.0") && agentsHtml.includes("resourceMonitor=0.3.0"), "both pages must cache-bust the updated shared monitor assets");
+assert.ok(html.includes("resourceMonitor=0.4.0") && agentsHtml.includes("resourceMonitor=0.4.0"), "both pages must cache-bust the updated shared monitor assets");
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
 assert.match(html, /class="chat-composer-primary-tools" role="group" aria-label="Modelo e anexos"/,
