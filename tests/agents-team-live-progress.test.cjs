@@ -19,7 +19,7 @@ assert.ok(page.includes('id="agentTeamHistoryBack"'));
 assert.ok(page.includes('id="agentTeamHistoryViewCount"'));
 assert.ok(page.includes('id="agentTeamHistoryNotice"'));
 assert.ok(runtime.includes("function setHistoryNotice(message, kind = \"info\")"));
-assert.ok(css.includes('.agents-team-history-notice[data-state="error"]'));
+assert.ok(styles.includes('.agents-team-history-notice[data-state="error"]'));
 assert.ok(runtime.includes("function setHistoryView(open)"));
 assert.ok(runtime.includes('row.className = "chat-history-entry"'));
 assert.ok(runtime.includes("result.deleted_conversation_id !== conversationId"));
