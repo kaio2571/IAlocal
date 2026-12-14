@@ -37,7 +37,7 @@ body[data-page="home"] .home-hero{
 }
 @media(max-width:780px){
   body[data-page="home"] .topbar{
-    display:flex;height:56px;padding:0 16px;background:#060708;border:0;backdrop-filter:none;
+    display:flex;height:56px;padding:0 16px;background:#060708;border:0;
   }
   body[data-page="home"] .breadcrumb,body[data-page="home"] .topbar-right{display:none}
   body[data-page="home"] .topbar-left{gap:0}
