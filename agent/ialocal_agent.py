@@ -4690,6 +4690,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
             stream_batcher: chat_streaming.TextDeltaBatcher | None = None
+            live_generation_metrics = chat_streaming.LiveGenerationMetrics()
 
             def write_event(event: dict[str, Any]) -> None:
                 line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
@@ -4720,6 +4721,8 @@ class AgentHandler(BaseHTTPRequestHandler):
                     "queue_wait_ms", "generation_duration_ms", "request_duration_ms",
                     "load_duration_ms", "prompt_eval_duration_ms",
                     "observed_prompt_tokens_per_second", "observed_output_tokens_per_second",
+                    "estimated_eval_count", "estimated_output_tokens_per_second",
+                    "generation_elapsed_ms", "metrics_estimated",
                 ):
                     if metric_key in metadata:
                         metrics_event[metric_key] = metadata[metric_key]
@@ -4836,10 +4839,16 @@ class AgentHandler(BaseHTTPRequestHandler):
                     def progress(amount: int) -> None:
                         nonlocal received_chars
                         received_chars += amount
+                        live_metrics = live_generation_metrics.observe_content_characters(received_chars)
+                        if live_metrics is not None:
+                            file_metrics(live_metrics)
                         emit({"type": "progress", "phase": "generating", "received_chars": received_chars,
                               "message": "Recebendo a estrutura dos arquivos do Ollama."})
                     thinking_started = False
-                    def thinking_progress(_chunk: str) -> None:
+                    def thinking_progress(thinking_chunk: str) -> None:
+                        live_metrics = live_generation_metrics.observe_text(thinking_chunk)
+                        if live_metrics is not None:
+                            file_metrics(live_metrics)
                         nonlocal thinking_started
                         if not thinking_started:
                             thinking_started = True
@@ -4869,6 +4878,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                             if metadata.get("phase") == "first_activity":
                                 emit_metrics(metadata, backend_label)
                             if delta:
+                                live_metrics = live_generation_metrics.observe_text(delta)
+                                if live_metrics is not None:
+                                    emit_metrics(live_metrics, backend_label)
                                 stream_batcher.push(
                                     "thinking", delta,
                                     immediate=metadata.get("phase") == "first_activity",
@@ -4877,6 +4889,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                         if delta:
                             # Every original fragment still reaches the guard; only
                             # the network transport combines adjacent text events.
+                            live_metrics = live_generation_metrics.observe_text(delta)
+                            if live_metrics is not None:
+                                emit_metrics(live_metrics, backend_label)
                             guard.feed(delta)
                             stream_batcher.push(
                                 "delta", delta,
