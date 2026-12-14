@@ -423,21 +423,25 @@ def _gpu_fan_service_state() -> dict[str, Any]:
     return {"installed": installed, "active": active, "enabled": enabled}
 
 
-def _gpu_fan_service_action(enable: bool) -> None:
+def _gpu_fan_service_action(action: str) -> None:
     if not shutil.which("systemctl"):
         raise RuntimeError("gpu_fan_systemd_unavailable")
     if not _gpu_fan_service_path().is_file():
         raise RuntimeError("gpu_fan_service_not_installed")
-    command = ["systemctl", "--user"] + (
-        ["enable", "--now", "ialocal-gpu-fan.service"] if enable
-        else ["disable", "--now", "ialocal-gpu-fan.service"]
-    )
+    commands = {
+        "enable": ["enable", "--now", "ialocal-gpu-fan.service"],
+        "disable": ["disable", "--now", "ialocal-gpu-fan.service"],
+        "restart": ["restart", "ialocal-gpu-fan.service"],
+    }
+    if action not in commands:
+        raise ValueError("invalid_gpu_fan_service_action")
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=20, check=False)
+        result = subprocess.run(["systemctl", "--user", *commands[action]],
+                                capture_output=True, text=True, timeout=20, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError("gpu_fan_service_action_failed") from exc
     if result.returncode != 0:
-        reason = "gpu_fan_service_start_failed" if enable else "gpu_fan_service_stop_failed"
+        reason = "gpu_fan_service_stop_failed" if action == "disable" else "gpu_fan_service_start_failed"
         raise RuntimeError(reason)
 
 
@@ -489,12 +493,18 @@ def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
             raise PermissionError("gpu_fan_permission_denied")
         if not _gpu_fan_service_path().is_file():
             raise RuntimeError("gpu_fan_service_not_installed")
+    service_state = _gpu_fan_service_state()
+    previous_enabled = previous.get("enabled") is True
+    previous_profile = previous.get("profile", "balanced")
     store.update({"gpu_fan": {"enabled": enabled, "profile": profile}})
     try:
         if enabled:
-            _gpu_fan_service_action(True)
-        elif _gpu_fan_service_state()["installed"]:
-            _gpu_fan_service_action(False)
+            if service_state["active"] and previous_enabled and profile != previous_profile:
+                _gpu_fan_service_action("restart")
+            elif not service_state["active"]:
+                _gpu_fan_service_action("enable")
+        elif service_state["installed"] and (service_state["active"] or service_state["enabled"]):
+            _gpu_fan_service_action("disable")
         else:
             gpu_fan.restore(ai_root)
     except Exception:
