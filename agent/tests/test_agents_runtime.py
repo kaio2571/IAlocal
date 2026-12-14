@@ -91,6 +91,28 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(agents_root.stat().st_mode), 0o700)
             self.assertEqual(workspace.list_agents()["count"], 5)
 
+    def test_systemd_state_directory_is_preferred_for_agent_fallback(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as temporary:
+            primary = Path(temporary) / "configured-ai"
+            systemd_state = Path(temporary) / "systemd-state" / "ialocal-agent"
+            xdg_state = Path(temporary) / "xdg-state"
+            with patch.dict(
+                agents_runtime.os.environ,
+                {
+                    "IALOCAL_AGENT_STATE_ROOT": "",
+                    "STATE_DIRECTORY": str(systemd_state),
+                    "XDG_STATE_HOME": str(xdg_state),
+                },
+                clear=False,
+            ):
+                roots = agents_runtime.AgentWorkspace._fallback_roots_for(primary)
+            identity = hashlib.sha256(str(primary.resolve()).encode("utf-8")).hexdigest()[:24]
+            self.assertEqual(
+                roots[0],
+                systemd_state / "agent-workspaces" / identity,
+            )
+
     def test_read_only_primary_automatically_uses_private_persistent_fallback(self):
         import errno
         with tempfile.TemporaryDirectory() as temporary:
