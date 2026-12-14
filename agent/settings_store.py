@@ -139,6 +139,7 @@ class IAlocalSettingsStore:
         if self.config_dir.is_symlink():
             raise RuntimeError("settings_directory_must_not_be_symlink")
         if create:
+            # Directory permission hardening belongs to the write path, never to reads.
             self.config_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         if self.config_dir.exists():
             if not self.config_dir.is_dir():
