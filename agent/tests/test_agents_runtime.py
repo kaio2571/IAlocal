@@ -849,6 +849,48 @@ class AgentWorkspaceTests(unittest.TestCase):
         self.assertIn("PEDIDO ATUAL DO USUÁRIO", prompt)
         self.assertTrue(prompt.endswith("Adicione a próxima funcionalidade."))
 
+    def test_delete_team_conversation_accepts_legacy_projection_and_cleans_artifact_workspaces(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace._prepare_storage(create=True)
+            conversation_id = "1" * 32
+            session_id = "2" * 32
+            workspace._write_team_session({
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": session_id,
+                "conversation_id": conversation_id,
+                "status": "completed",
+                "message": "Conversa antiga",
+                "participants": [],
+                "reviews": [],
+                "agent_runs": [],
+                "created_at": "2026-12-13T10:00:00Z",
+            })
+            # The item can appear in the history list, but its older projection
+            # is rejected by get_team_conversation(); deletion only needs ownership.
+            workspace._write_team_conversation({
+                "schema_version": 0,
+                "id": conversation_id,
+                "title": "Conversa antiga",
+                "created_at": "2026-12-13T10:00:00Z",
+                "updated_at": "2026-12-13T10:00:00Z",
+                "messages": None,
+                "execution_ids": [session_id],
+            })
+            artifact_path = workspace._team_artifact_workspace_path(session_id)
+            artifact_path.mkdir(mode=0o700)
+            (artifact_path / "manifest.json").write_text("{}", encoding="utf-8")
+            unrelated_workspace = workspace._team_artifact_workspace_path("3" * 32)
+            unrelated_workspace.mkdir(mode=0o700)
+
+            result = workspace.delete_team_conversation(conversation_id)
+
+            self.assertTrue(result["success"])
+            self.assertFalse(workspace._team_conversation_path(conversation_id).exists())
+            self.assertFalse(workspace._team_session_path(session_id).exists())
+            self.assertFalse(artifact_path.exists())
+            self.assertTrue(unrelated_workspace.is_dir())
+
     def test_deleting_team_conversation_removes_only_its_agent_run_records(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
