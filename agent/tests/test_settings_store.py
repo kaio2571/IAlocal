@@ -175,7 +175,7 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             loaded = settings_store.IAlocalSettingsStore(temporary).read()["settings"]["gpu_fan"]
             self.assertEqual(loaded, {"enabled": True, "profile": "cooling"})
             for value in (
-                {"enabled": 1}, {"enabled": "true"}, {"profile": "turbo"},
+                {"enabled": 1}, {"enabled": "true"}, {"profile": "turbo"}, {"profile": []},
                 {"unknown": True}, {}, [],
             ):
                 with self.subTest(value=value):
