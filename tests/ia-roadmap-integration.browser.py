@@ -109,7 +109,7 @@ def main() -> int:
         calls.append({"method": method, "path": url.path})
         payload: Any
         if method == "GET" and url.path == "/health":
-            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.40"}
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.43"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/chat/models":
             payload = {
@@ -542,6 +542,33 @@ def main() -> int:
             page.locator("#agentTeamHistoryView").wait_for(state="visible", timeout=3000)
             assert page.locator("#agentTeamConsole").is_hidden(), "The history must replace the conversation workbench."
             assert page.locator("#agentTeamHistory .chat-history-entry").count() == 2
+            page.set_viewport_size({"width": 1440, "height": 900})
+            desktop_history_layout = page.locator("#agentTeamHistoryView").evaluate(
+                """node => {
+                  const rect = node.getBoundingClientRect();
+                  const parent = node.parentElement.getBoundingClientRect();
+                  return {
+                    width: rect.width,
+                    left: rect.left,
+                    center: rect.left + rect.width / 2,
+                    parentWidth: parent.width,
+                    parentCenter: parent.left + parent.width / 2
+                  };
+                }"""
+            )
+            assert abs(desktop_history_layout["width"] / desktop_history_layout["parentWidth"] - 0.5) < 0.02, (
+                f"Desktop Agents history must occupy 50% of its content width: {desktop_history_layout}"
+            )
+            assert abs(desktop_history_layout["center"] - desktop_history_layout["parentCenter"]) < 2, (
+                f"Desktop Agents history must be centered: {desktop_history_layout}"
+            )
+            page.set_viewport_size({"width": 768, "height": 900})
+            tablet_history_layout = page.locator("#agentTeamHistoryView").evaluate(
+                """node => ({width: node.getBoundingClientRect().width, parentWidth: node.parentElement.getBoundingClientRect().width})"""
+            )
+            assert abs(tablet_history_layout["width"] / tablet_history_layout["parentWidth"] - 1) < 0.02, (
+                f"History should use available width at tablet sizes: {tablet_history_layout}"
+            )
             agents_history_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.set_viewport_size({"width": 1440, "height": 900})
             page.screenshot(path=str(ROOT / "artifacts" / "agents-history-page.png"), full_page=True, animations="disabled")
