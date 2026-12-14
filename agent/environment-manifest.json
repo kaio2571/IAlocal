@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.49",
-  "agent_version": "0.31.43",
+  "manifest_version": "1.0.50",
+  "agent_version": "0.31.44",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
