@@ -148,6 +148,8 @@
       error.code = code;
       error.status = response.status;
       error.details = payload.details || null;
+      error.errno = Number.isInteger(payload.errno) ? payload.errno : null;
+      error.filesystemError = typeof payload.filesystem_error === "string" ? payload.filesystem_error : "";
       throw error;
     }
     return payload;
@@ -1473,7 +1475,9 @@
         remove.removeAttribute("aria-busy");
         remove.setAttribute("aria-label", "Excluir conversa " + title);
       }
-      const failureMessage = error.message || "Não foi possível excluir esta produção. O registro foi mantido.";
+      const failureMessage = error.errno === 5
+        ? "O sistema de arquivos retornou EIO (errno 5) durante a exclusão. O histórico foi preservado; verifique a integridade e a montagem do disco antes de tentar novamente."
+        : (error.message || "Não foi possível excluir esta produção. O registro foi mantido.");
       setHistoryNotice(failureMessage, "error");
       setNotice(failureMessage, "error");
     }
