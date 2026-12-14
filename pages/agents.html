@@ -61,13 +61,13 @@
           
           <article class="chat-message assistant agents-chat-assistant-message">
             <div class="chat-message-meta"><span id="agentTeamResultTitle">Resultado da equipe</span><span id="agentTeamMeta" class="agents-chat-result-meta"></span></div>
-            <div id="agentTeamOutput" class="chat-bubble agents-team-output" aria-live="polite">Os resultados aparecerão aqui.</div>
+            <div class="chat-bubble agents-team-assistant-bubble">
+              <div id="agentTeamOutput" class="agents-team-output" aria-live="polite">Os resultados aparecerão aqui.</div>
+              <section id="agentTeamArtifacts" class="agents-team-artifacts" hidden aria-label="Arquivos anexados pela equipe">
+                <div id="agentTeamArtifactList" class="agents-team-artifact-list"></div>
+              </section>
+            </div>
           </article>
-
-          <section id="agentTeamArtifacts" class="agents-team-artifacts" hidden aria-label="Artefatos gerados">
-            <div class="agents-result-heading"><div><h3>Artefatos gerados</h3><p>Arquivos anexados à conversa. Clique em um arquivo para abrir a pré-visualização.</p></div></div>
-            <div id="agentTeamArtifactList" class="agents-team-artifact-list"></div>
-          </section>
 
           <details id="agentTeamTimelineDetails" class="agents-chat-timeline-details">
             <summary><strong>Monitor de execução</strong><span id="agentTeamTimelineCount">Aguardando eventos</span></summary>
