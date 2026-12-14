@@ -229,7 +229,7 @@
     const section = $("agentTeamProgress");
     const target = $("agentTeamProgressList");
     const summary = $("agentTeamProgressSummary");
-    const result = $("agentTeamResult");
+    const workbench = $("agentTeamConsole");
     if (!section || !target) return;
 
     const participants = Array.isArray(session.participants) ? session.participants : [];
@@ -237,7 +237,7 @@
     const review = reviews.find(item => item.agent || item.agent_id) || null;
     const active = teamSessionIsActive(session.status);
     section.hidden = !participants.length && !review && !active;
-    if (result) result.classList.toggle("has-team-progress", !section.hidden);
+    if (workbench) workbench.classList.toggle("has-team-progress", !section.hidden);
     target.replaceChildren();
     if (summary) summary.textContent = teamProgressText(session);
 
