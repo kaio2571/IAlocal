@@ -16,11 +16,13 @@ assert.ok(app.includes("function setupFloatingResourceMonitor()"), "Chat and Age
 assert.ok(app.includes("http://127.0.0.1:47653/v1/telemetry/resources"), "the floating monitor must use the Agent resource telemetry endpoint");
 assert.ok(app.includes('if(page==="chat"||page==="agents")setupFloatingResourceMonitor();'), "the monitor must initialize on Chat and Agents");
 assert.ok(css.includes(".resource-monitor-dock.is-expanded"), "the shared monitor must use the Store-style expandable dock");
-assert.ok(css.includes('.resource-monitor-dock[data-placement="side"]'), "Agents must support the bottom-right resource-monitor placement");
-assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'), "side placement must track the visible Agents progress rail");
+assert.ok(css.includes('.resource-monitor-dock[data-placement="side"]'), "Chat and Agents must support the bottom-right resource-monitor placement");
+assert.ok(app.includes('const sidePlacement=desktopDock&&(page==="chat"||(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress")));'), "Chat must use the side dock on desktop, while Agents follows its progress rail");
+assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'), "side placement must track the page layout");
+assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-close-mark{inset:0;width:100%;height:100%;'), "the expanded close glyph must stay inside its own toggle");
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
-assert.ok(html.includes("resourceMonitor=0.2.0") && agentsHtml.includes("resourceMonitor=0.2.0"), "both pages must cache-bust the updated shared monitor assets");
+assert.ok(html.includes("resourceMonitor=0.3.0") && agentsHtml.includes("resourceMonitor=0.3.0"), "both pages must cache-bust the updated shared monitor assets");
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
 assert.match(html, /class="chat-composer-primary-tools" role="group" aria-label="Modelo e anexos"/,
