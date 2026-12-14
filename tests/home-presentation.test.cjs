@@ -19,10 +19,10 @@ assert.match(html, /<a class="home-button home-button-primary" href="pages\/stor
 const main = html.slice(html.indexOf('<main class="content home-content">'), html.indexOf("</main>"));
 assert.equal((main.match(/<a\b/g) || []).length, 1, "the landing content must expose only the model-store action");
 assert.doesNotMatch(main, /pageDescription|home-visual|home-capabilities|home-process|home-environment|home-reach|home-divider|home-footer|scanButton|copyInstall|clearButton/);
-assert.match(html, /assets\/home\.css\?v=home-hero-minimal-0\.1\.0/);
+assert.match(html, /assets\/home\.css\?v=home-hero-original-0\.1\.1/);
 assert.match(html, /href="pages\/store\.html"/);
 
-assert.match(css, /ialocal-home-hero\.webp/, "the hero must use its generated background image");
+assert.match(css, /Futuristic%20Neural%20Circuit%20Chip\.png/, "the hero must use its original high-resolution repository image");
 assert.match(css, /min-height:100vh/, "desktop hero must fill the visible workspace");
 assert.match(css, /min-height:calc\(100dvh - 56px\)/, "mobile hero must account for the mobile navigation strip");
 assert.match(css, /background-size:cover/, "the generated image must cover the hero");
