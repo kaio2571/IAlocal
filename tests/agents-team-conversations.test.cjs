@@ -12,6 +12,7 @@ const workspace = fs.readFileSync(path.join(__dirname, "..", "agent", "agents_ru
 assert.match(page, /id="agentTeamNewConversation"/);
 assert.match(page, /id="agentTeamConversationHistory"/);
 assert.match(page, /Conversas da equipe/);
+assert.match(page, /team-chat-workspace-0\\.9\\.0/);
 assert.match(runtime, /currentConversationId/);
 assert.match(runtime, /conversation_id: conversationId/);
 assert.match(runtime, /\/v1\/agents\/team\/conversations/);

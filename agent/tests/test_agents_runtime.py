@@ -120,6 +120,8 @@ class AgentWorkspaceTests(unittest.TestCase):
                 fallback_root = workspace._fallback_root
                 self.assertTrue((fallback_root / "Agents" / "Registry").is_dir())
                 self.assertEqual(stat.S_IMODE(fallback_root.stat().st_mode), 0o700)
+                self.assertEqual(stat.S_IMODE((fallback_root / "Agents").stat().st_mode), 0o700)
+                self.assertEqual(stat.S_IMODE((fallback_root / "Agents" / "Registry").stat().st_mode), 0o700)
 
                 restarted = agents_runtime.AgentWorkspace(primary)
                 self.assertTrue(restarted.storage_status()["fallback_active"])

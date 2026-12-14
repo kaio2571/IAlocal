@@ -1080,10 +1080,10 @@
       const data = await request("/v1/agents/team/conversations");
       state.teamConversations = Array.isArray(data.conversations) ? data.conversations : [];
       renderTeamHistory(state.teamConversations);
+      if (openLatest && state.teamConversations.length) await openTeamConversation(state.teamConversations[0].id);
       if (data.storage?.fallback_active) {
         setNotice("O armazenamento principal está somente para leitura. As conversas e execuções da equipe estão sendo salvas automaticamente no armazenamento local do usuário.", "warn");
       }
-      if (openLatest && state.teamConversations.length) await openTeamConversation(state.teamConversations[0].id);
     } catch (error) {
       renderTeamHistory([]);
       setNotice(error.message || errorMessage("agent_team_sessions_read_failed"), "warn");

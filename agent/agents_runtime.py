@@ -524,6 +524,11 @@ class AgentWorkspace:
                     raise RuntimeError("agent_storage_fallback_symlink_rejected")
                 root.mkdir(parents=True, exist_ok=True, mode=0o700)
                 self._ensure_private_mode(root, 0o700)
+                fallback_agents_root = root / "Agents"
+                if fallback_agents_root.is_symlink():
+                    raise RuntimeError("agent_storage_fallback_symlink_rejected")
+                fallback_agents_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+                self._ensure_private_mode(fallback_agents_root, 0o700)
                 copied_files = 0
                 copied_bytes = 0
                 for directory in self._WORKSPACE_DATA_DIRS:
