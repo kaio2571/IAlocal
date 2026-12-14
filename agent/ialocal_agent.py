@@ -483,7 +483,7 @@ def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
     previous = store.read().get("settings", {}).get("gpu_fan", {})
     previous = previous if isinstance(previous, dict) else {"enabled": False, "profile": "balanced"}
     profile = payload.get("profile", previous.get("profile", "balanced"))
-    if profile not in gpu_fan.VALID_PROFILES:
+    if not isinstance(profile, str) or profile not in gpu_fan.VALID_PROFILES:
         raise ValueError("invalid_gpu_fan_profile")
     service_state = _gpu_fan_service_state()
     if enabled:
