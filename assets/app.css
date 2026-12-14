@@ -3167,3 +3167,41 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
     transition-duration:.01ms!important;
   }
 }
+
+
+/* Individual resource accents: minimal monochrome surfaces, colored identifiers and values. */
+.resource-monitor-dock{
+  --resource-cpu:#72aaff;
+  --resource-gpu:#b699ff;
+  --resource-memory:#62d5a2;
+  --resource-temperature:#ffad66;
+}
+.resource-monitor-pill-metric[data-resource-tone="cpu"] strong{color:var(--resource-cpu)}
+.resource-monitor-pill-metric[data-resource-tone="gpu"] strong{color:var(--resource-gpu)}
+.resource-monitor-pill-metric[data-resource-tone="memory"] strong{color:var(--resource-memory)}
+.resource-monitor-pill-metric[data-resource-tone="temperature"] strong{color:var(--resource-temperature)}
+.resource-monitor-card{display:flex;align-items:center;min-height:76px;padding:14px 16px}
+.resource-monitor-card-heading{display:flex;align-items:center;gap:12px;width:100%;min-width:0}
+.resource-monitor-card-heading strong{min-width:0;color:#dedede;font-size:.82rem;font-weight:650;letter-spacing:.01em}
+.resource-monitor-card-heading>b{margin-left:auto;font-size:1.08rem;font-weight:750;font-variant-numeric:tabular-nums}
+.resource-monitor-card-icon{width:34px;height:34px;flex:0 0 34px;border-radius:9px;font-size:.85rem}
+.resource-monitor-card[data-resource-card="cpu"] .resource-monitor-card-icon,
+.resource-monitor-card[data-resource-card="cpu"] .resource-monitor-card-heading>b{color:var(--resource-cpu)}
+.resource-monitor-card[data-resource-card="cpu"] .resource-monitor-card-icon{border-color:#344966;background:#141d2a}
+.resource-monitor-card[data-resource-card="gpu"] .resource-monitor-card-icon,
+.resource-monitor-card[data-resource-card="gpu"] .resource-monitor-card-heading>b{color:var(--resource-gpu)}
+.resource-monitor-card[data-resource-card="gpu"] .resource-monitor-card-icon{border-color:#4a3c66;background:#1d1729}
+.resource-monitor-card[data-resource-card="memory"] .resource-monitor-card-icon,
+.resource-monitor-card[data-resource-card="memory"] .resource-monitor-card-heading>b{color:var(--resource-memory)}
+.resource-monitor-card[data-resource-card="memory"] .resource-monitor-card-icon{border-color:#315645;background:#14231c}
+.resource-monitor-card[data-resource-card="temperature"] .resource-monitor-card-icon,
+.resource-monitor-card[data-resource-card="temperature"] .resource-monitor-card-heading>b{color:var(--resource-temperature)}
+.resource-monitor-card[data-resource-card="temperature"] .resource-monitor-card-icon{border-color:#66472f;background:#281e15}
+.resource-monitor-card[data-available="false"] .resource-monitor-card-heading>b{color:#777}
+@media(max-width:560px){
+  .resource-monitor-card{min-height:68px;padding:11px 10px}
+  .resource-monitor-card-heading{gap:8px}
+  .resource-monitor-card-icon{width:29px;height:29px;flex-basis:29px}
+  .resource-monitor-card-heading strong{font-size:.75rem}
+  .resource-monitor-card-heading>b{font-size:.95rem}
+}

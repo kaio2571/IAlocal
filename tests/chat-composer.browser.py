@@ -253,12 +253,76 @@ def main() -> int:
                 ),
             )
 
+            resource_telemetry = {
+                "schema_version": 1,
+                "generated_at": "2026-12-14T19:00:00+00:00",
+                "cpu": {"usage_percent": 10.0, "logical_threads": 12, "name": "Test CPU"},
+                "memory": {"usage_percent": 43.0, "total_bytes": 16 * 1024**3, "used_bytes": 7 * 1024**3},
+                "gpu": {"vendor": "AMD", "utilization_percent": 5.0, "temperature_celsius": 51.0},
+                "scope": "local-read-only",
+            }
+            def serve_resource_telemetry(route: Any) -> None:
+                headers = {
+                    "Access-Control-Allow-Origin": "*",
+                    "Access-Control-Allow-Headers": "*",
+                    "Access-Control-Allow-Methods": "GET, OPTIONS",
+                    "Access-Control-Allow-Private-Network": "true",
+                }
+                if route.request.method == "OPTIONS":
+                    route.fulfill(status=204, headers=headers)
+                else:
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        headers=headers,
+                        body=json.dumps(resource_telemetry),
+                    )
+            page.route("http://127.0.0.1:47653/v1/telemetry/resources", serve_resource_telemetry)
+
             response = page.goto(f"{base_url}/pages/chat.html", wait_until="domcontentloaded", timeout=30000)
             assert response and response.status == 200, "Chat page failed to load"
             page.locator(".chat-composer-primary-tools").wait_for(state="visible", timeout=10000)
             page.locator(".chat-composer-response-tools").wait_for(state="visible", timeout=10000)
             page.locator("#chatThinkToggle").wait_for(state="visible", timeout=10000)
             page.locator("#ialocalResourceMonitor").wait_for(state="visible", timeout=10000)
+            page.wait_for_function(
+                "document.querySelector('#ialocalResourceMonitor')?.dataset.state === 'online'",
+                timeout=5000,
+            )
+            resource_cards = page.locator(".resource-monitor-card").evaluate_all("""cards => cards.map(card => {
+              const icon=card.querySelector(".resource-monitor-card-icon");
+              const name=card.querySelector(".resource-monitor-card-heading strong");
+              const value=card.querySelector("[data-resource-detail]");
+              return {
+                key:card.dataset.resourceCard,
+                icon:icon.textContent.trim(),
+                name:name.textContent.trim(),
+                value:value.textContent.trim(),
+                iconColor:getComputedStyle(icon).color,
+                valueColor:getComputedStyle(value).color,
+                childCount:card.querySelector(".resource-monitor-card-heading").children.length,
+                extraDetails:card.querySelectorAll("small,p,.resource-monitor-track,[data-resource-meta]").length,
+              };
+            })""")
+            assert [card["key"] for card in resource_cards] == ["cpu", "gpu", "memory", "temperature"], (
+                f"Resource cards must have the four expected metrics: {resource_cards}"
+            )
+            expected_metric_cards = [
+                ("CPU", "10%", "rgb(114, 170, 255)"),
+                ("GPU", "5%", "rgb(182, 153, 255)"),
+                ("RAM", "43%", "rgb(98, 213, 162)"),
+                ("TEMP. GPU", "51°C", "rgb(255, 173, 102)"),
+            ]
+            for card, (name, value, accent) in zip(resource_cards, expected_metric_cards):
+                assert card["name"] == name and card["value"] == value, (
+                    f"Resource card must show only its short label and current value: {card}"
+                )
+                assert card["iconColor"] == accent and card["valueColor"] == accent, (
+                    f"Resource card icon and value must share their individual accent: {card}"
+                )
+                assert card["childCount"] == 3 and card["extraDetails"] == 0, (
+                    f"Resource card must contain only icon, name and value: {card}"
+                )
             monitor_style = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
               const dockStyle=getComputedStyle(dock);
               const cardStyle=getComputedStyle(dock.querySelector(".resource-monitor-card"));
