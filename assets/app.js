@@ -3941,12 +3941,17 @@ function setupChat(){
     else if(hasEstimatedRate)rateValue.textContent="~"+estimatedRate.toLocaleString("pt-BR",{maximumFractionDigits:1})+" tokens/s";
     else if(!hasConfirmedCount)rateValue.textContent="Calculando…";
     else rateValue.textContent="Não informado";
-    panel.dataset.state=hasConfirmedCount?"confirmed":"estimated";
-    note.textContent=hasConfirmedCount
+    const hasConfirmedMetric=hasConfirmedCount||hasConfirmedRate;
+    panel.dataset.state=hasConfirmedMetric?"confirmed":"estimated";
+    note.textContent=hasConfirmedCount&&hasConfirmedRate
       ?"Contagem e velocidade medidas pelo executor local."
-      :(event.phase==="complete"
-        ?"O executor não informou a contagem final; a estimativa foi mantida."
-        :"Estimativa ao vivo; valores oficiais serão confirmados ao concluir.");
+      :hasConfirmedCount
+        ?"Contagem confirmada pelo executor; velocidade média não informada."
+        :hasConfirmedRate
+          ?"Velocidade média medida pelo executor; contagem aproximada."
+          :(event.phase==="complete"
+            ?"O executor não informou as métricas finais; a estimativa foi mantida."
+            :"Estimativa ao vivo; valores oficiais serão confirmados ao concluir.");
     panel.hidden=false;
   }
   function updateCognitiveProgress(label,detail=""){
