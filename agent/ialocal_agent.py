@@ -499,7 +499,7 @@ def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
     store.update({"gpu_fan": {"enabled": enabled, "profile": profile}})
     try:
         if enabled:
-            if service_state["active"] and previous_enabled and profile != previous_profile:
+            if service_state["active"] and (not previous_enabled or profile != previous_profile):
                 _gpu_fan_service_action("restart")
             elif not service_state["active"]:
                 _gpu_fan_service_action("enable")
