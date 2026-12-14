@@ -45,6 +45,6 @@ assert.match(workspace, /def _probe_workspace_writable/);
 assert.match(workspace, /fallback_active/);
 assert.match(runtime, /agent_storage_fallback_unavailable/);
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.39"/);
-assert.match(agent, /VERSION = "0\.31\.39"/);
+assert.match(agent, /VERSION = "0\.31\.40"/);
 
 console.log("Shared-agent conversation continuity and deletion tests passed.");
