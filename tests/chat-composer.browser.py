@@ -258,6 +258,29 @@ def main() -> int:
             page.locator(".chat-composer-primary-tools").wait_for(state="visible", timeout=10000)
             page.locator(".chat-composer-response-tools").wait_for(state="visible", timeout=10000)
             page.locator("#chatThinkToggle").wait_for(state="visible", timeout=10000)
+            page.locator("#ialocalResourceMonitor").wait_for(state="visible", timeout=10000)
+            page.wait_for_function(
+                "document.querySelector('#ialocalResourceMonitor')?.dataset.placement === 'side'",
+                timeout=5000,
+            )
+            page.locator("#resourceMonitorToggle").click()
+            close_glyph_layout = page.locator(".resource-monitor-close-mark").evaluate("""glyph => {
+              const glyphBox=glyph.getBoundingClientRect();
+              const buttonBox=glyph.closest("#resourceMonitorToggle").getBoundingClientRect();
+              return {
+                centerX: Math.abs((glyphBox.left+glyphBox.right)/2-(buttonBox.left+buttonBox.right)/2),
+                centerY: Math.abs((glyphBox.top+glyphBox.bottom)/2-(buttonBox.top+buttonBox.bottom)/2),
+                widthDelta: Math.abs(glyphBox.width-buttonBox.width),
+                heightDelta: Math.abs(glyphBox.height-buttonBox.height),
+              };
+            }""")
+            assert close_glyph_layout["centerX"] <= 1 and close_glyph_layout["centerY"] <= 1, (
+                f"Expanded close glyph must be centered inside its toggle: {close_glyph_layout}"
+            )
+            assert close_glyph_layout["widthDelta"] <= 1 and close_glyph_layout["heightDelta"] <= 1, (
+                f"Expanded close glyph must fill only its own toggle: {close_glyph_layout}"
+            )
+            page.locator("#resourceMonitorToggle").click()
 
             # A real fenced code block must be wrapped without moving an ancestor into itself.
             code_artifact = page.locator(".chat-code-artifact")
