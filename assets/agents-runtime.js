@@ -506,6 +506,10 @@
       if (!state.pollingEnabled) return;
       const session = full.session || {};
       state.lastMonitorUpdatedAt = String(session.progress_revision ?? session.updated_at ?? session.finished_at ?? session.created_at ?? updatedAt);
+      if (session.conversation_id) {
+        state.activeConversationId = String(session.conversation_id);
+        renderTeamHistory(state.teamConversations);
+      }
       renderTeamSession(session);
       const status = $("agentTeamStatus");
       if (status && teamSessionIsActive(session.status)) {
