@@ -1310,7 +1310,13 @@
     target.dataset.state = kind;
   }
 
+  function syncHistoryLayout() {
+    const compact = window.innerWidth <= 1100;
+    document.body.classList.toggle("agents-history-full-width", compact);
+  }
+
   function setHistoryView(open) {
+    syncHistoryLayout();
     const workbench = $("agentTeamConsole");
     const view = $("agentTeamHistoryView");
     const button = $("agentTeamHistoryToggle");
@@ -1653,6 +1659,8 @@
     $("agentTeamNewConversation").addEventListener("click", startNewTeamConversation);
     $("agentTeamHistoryToggle").addEventListener("click", () => setHistoryView(true));
     $("agentTeamHistoryBack").addEventListener("click", () => setHistoryView(false));
+    window.addEventListener("resize", syncHistoryLayout, { passive: true });
+    syncHistoryLayout();
     const detailsDialog = $("agentTeamDetailsDialog");
     const detailsToggle = $("agentTeamDetailsToggle");
     const detailsClose = $("agentTeamDetailsClose");
