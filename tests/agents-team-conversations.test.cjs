@@ -31,6 +31,7 @@ assert.match(runtime, /result.deleted_conversation_id !== conversationId/);
 assert.match(runtime, /method: "DELETE"/);
 assert.match(runtime, /data-delete-team-conversation-id/);
 assert.match(agent, /def do_DELETE\(/);
+assert.doesNotMatch(agent, /^\s*do_DELETE\s*=\s*do_POST\s*$/m);
 assert.match(agent, /\/v1\/agents\/team\/conversations/);
 assert.match(workspace, /def list_team_conversations\(/);
 assert.match(workspace, /def delete_team_conversation\(/);
