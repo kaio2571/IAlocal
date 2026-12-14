@@ -46,6 +46,7 @@
     ollama_unavailable: "O Ollama não está respondendo. Inicie o runtime local e tente novamente.",
     agent_ollama_model_unavailable: "Nenhum modelo Ollama pronto foi encontrado. Instale ou inicie um modelo local.",
     agent_model_not_available: "O modelo local escolhido internamente não está disponível.",
+    agent_auto_model_exceeds_safe_size_limit: "Nenhum modelo pronto cabe no limite da seleção automática. Escolha um modelo menor ou configure um modelo explicitamente.",
     agent_generation_timeout: "A geração local excedeu o tempo limite.",
     agent_generation_failed: "O executor local não conseguiu concluir a tarefa.",
     chat_context_budget_exceeded: "A solicitação excede a capacidade de contexto disponível. Reduza o conteúdo ou prepare um modelo com mais contexto."
