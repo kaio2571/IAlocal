@@ -485,15 +485,17 @@ def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
     profile = payload.get("profile", previous.get("profile", "balanced"))
     if profile not in gpu_fan.VALID_PROFILES:
         raise ValueError("invalid_gpu_fan_profile")
+    service_state = _gpu_fan_service_state()
     if enabled:
         hardware = gpu_fan.status()
         if not hardware.get("supported"):
             raise RuntimeError(str(hardware.get("reason") or "amd_gpu_fan_unavailable"))
         if not hardware.get("writable"):
             raise PermissionError("gpu_fan_permission_denied")
+        if not service_state["active"] and hardware.get("mode") != 2:
+            raise RuntimeError("gpu_fan_manual_control_conflict")
         if not _gpu_fan_service_path().is_file():
             raise RuntimeError("gpu_fan_service_not_installed")
-    service_state = _gpu_fan_service_state()
     previous_enabled = previous.get("enabled") is True
     previous_profile = previous.get("profile", "balanced")
     store.update({"gpu_fan": {"enabled": enabled, "profile": profile}})
@@ -4781,7 +4783,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(403, {"error": "gpu_fan_permission_denied"})
             except RuntimeError as exc:
                 code = str(exc) if str(exc).startswith("gpu_fan_") or str(exc).startswith("amd_gpu_") else "gpu_fan_apply_failed"
-                self._json(503, {"error": code})
+                self._json(409 if code == "gpu_fan_manual_control_conflict" else 503, {"error": code})
             except Exception as exc:
                 self._json(503, {"error": "gpu_fan_settings_write_failed", "message": type(exc).__name__})
             return
