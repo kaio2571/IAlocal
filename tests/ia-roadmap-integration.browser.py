@@ -502,7 +502,19 @@ def main() -> int:
             assert page.locator('[data-resource-value="temperature"]').inner_text() == "68°C"
             page.locator("#resourceMonitorToggle").click()
             assert page.locator("#resourceMonitorToggle").get_attribute("aria-expanded") == "true"
-            assert "junction" in page.locator('[data-resource-meta="temperature"]').inner_text()
+            expected_resources = [
+                ("cpu", "CPU", "38%"),
+                ("gpu", "GPU", "57%"),
+                ("memory", "RAM", "43%"),
+                ("temperature", "TEMP. GPU", "68°C"),
+            ]
+            for key, label, value in expected_resources:
+                card = page.locator('[data-resource-card="' + key + '"]')
+                assert card.locator(".resource-monitor-card-heading strong").inner_text() == label
+                assert card.locator("[data-resource-detail]").inner_text() == value
+                assert card.locator("small, p, .resource-monitor-track, [data-resource-meta]").count() == 0, (
+                    f"Resource card {key} must contain only icon, name and value"
+                )
             dock_layout = page.locator("#ialocalResourceMonitor").evaluate("""dock => {
               const dockBox=dock.getBoundingClientRect();
               const composerBox=document.querySelector("#agentTeamRunForm").getBoundingClientRect();
