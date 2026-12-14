@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Agentes locais especializados, conversa colaborativa e coordenação de tarefas no IAlocal.">
 <title>IAlocal — Agentes</title>
-<link rel="stylesheet" href="../assets/app.css?v=agents-chat-workspace-0.6.5">
+<link rel="stylesheet" href="../assets/app.css?v=agents-chat-workspace-0.6.6">
 </head>
 <body data-page="agents">
 <div class="app-shell">
@@ -31,15 +31,18 @@
         </div>
         <div class="agents-chat-toolbar-actions">
           <span id="agentTeamAvailability" class="agents-chat-availability">Preparando equipe…</span>
+          <button id="agentTeamNewConversation" class="text-button agents-chat-new-conversation" type="button" title="Iniciar uma nova conversa">
+            <span data-lucide="plus" aria-hidden="true"></span>Nova conversa
+          </button>
           <button id="agentTeamHistoryToggle" class="text-button agents-chat-history-toggle" type="button" aria-expanded="false" aria-controls="agentTeamHistoryPanel">
-            <span data-lucide="history" aria-hidden="true"></span>Histórico <span id="agentTeamHistoryCount" class="chat-history-count">0</span>
+            <span data-lucide="history" aria-hidden="true"></span>Conversas <span id="agentTeamHistoryCount" class="chat-history-count">0</span>
           </button>
         </div>
       </header>
 
       <section id="agentTeamHistoryPanel" class="agents-chat-history-panel" aria-label="Histórico da equipe" hidden>
         <div class="agents-chat-history-heading">
-          <div><strong>Execuções anteriores</strong><span>Selecione uma tarefa para recuperar resultados e artefatos.</span></div>
+          <div><strong>Conversas da equipe</strong><span>Abra um projeto para continuar ou exclua somente a conversa selecionada.</span></div>
           <button id="agentTeamHistoryClose" class="chat-runtime-close" type="button" aria-label="Fechar histórico" title="Fechar">×</button>
         </div>
         <div id="agentTeamHistory" class="agents-team-history"><p>Nenhuma execução registrada.</p></div>
@@ -51,6 +54,8 @@
           <h2>Aguardando uma tarefa</h2>
           <p>Descreva o objetivo. O Coordenador organiza os especialistas, acompanha a revisão cruzada e reúne os resultados neste monitor.</p>
         </div>
+
+        <div id="agentTeamConversationHistory" class="agents-team-conversation-history" aria-label="Mensagens anteriores da conversa" hidden></div>
 
         <article id="agentTeamUserMessage" class="chat-message user agents-chat-user-message" hidden>
           <div class="chat-message-meta">Você</div>
@@ -120,7 +125,7 @@
 </div>
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
-<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.7.2" defer></script>
+<script src="../assets/agents-runtime.js?v=team-chat-workspace-0.8.0" defer></script>
 <script src="../assets/app.js?v=chat-image-reference-edit-0.1.0" defer></script>
 </body>
 </html>

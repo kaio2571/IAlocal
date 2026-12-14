@@ -709,6 +709,74 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(error["error_code"], "ValueError")
             self.assertEqual(error["retry_policy"], "not_retried")
 
+
+    def test_legacy_team_sessions_migrate_to_deletable_conversations(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace._prepare_storage(create=True)
+            session_id = "a" * 32
+            session = {
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": session_id,
+                "status": "completed",
+                "message": "Criar a primeira versão do projeto",
+                "created_at": "2026-12-13T10:00:00Z",
+                "updated_at": "2026-12-13T10:05:00Z",
+                "finished_at": "2026-12-13T10:05:00Z",
+                "final_output": "A primeira versão foi criada.",
+                "participants": [],
+            }
+            workspace._write_json(workspace._team_session_path(session_id), session, agents_runtime.MAX_TEAM_SESSION_BYTES)
+            listed = workspace.list_team_conversations()
+            self.assertEqual(listed["count"], 1)
+            conversation = listed["conversations"][0]
+            self.assertEqual(conversation["id"], session_id)
+            self.assertTrue(conversation["legacy_imported"])
+            recovered = workspace.get_team_conversation(session_id)["conversation"]
+            self.assertEqual([item["role"] for item in recovered["messages"]], ["user", "assistant"])
+            saved_session = workspace.get_team_session(session_id)["session"]
+            self.assertEqual(saved_session["conversation_id"], session_id)
+            deleted = workspace.delete_team_conversation(session_id)
+            self.assertTrue(deleted["success"])
+            self.assertEqual(deleted["deleted_execution_count"], 1)
+            self.assertFalse(workspace._team_conversation_path(session_id).exists())
+            self.assertFalse(workspace._team_session_path(session_id).exists())
+            self.assertEqual(workspace.list_team_conversations()["count"], 0)
+
+    def test_team_conversation_context_carries_prior_user_and_team_messages(self):
+        workspace = agents_runtime.AgentWorkspace("unused")
+        conversation = {"messages": [
+            {"role": "user", "content": "O projeto usa Python e SQLite."},
+            {"role": "assistant", "content": "A equipe definiu persistência transacional."},
+        ]}
+        prompt = workspace._team_conversation_context(conversation, "Adicione a próxima funcionalidade.")
+        self.assertIn("O projeto usa Python e SQLite.", prompt)
+        self.assertIn("persistência transacional", prompt)
+        self.assertIn("PEDIDO ATUAL DO USUÁRIO", prompt)
+        self.assertTrue(prompt.endswith("Adicione a próxima funcionalidade."))
+
+    def test_team_conversation_delete_is_blocked_while_team_is_running(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace._prepare_storage(create=True)
+            conversation_id = "b" * 32
+            workspace._write_team_conversation({
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": conversation_id,
+                "title": "Projeto em execução",
+                "created_at": "2026-12-13T10:00:00Z",
+                "updated_at": "2026-12-13T10:00:00Z",
+                "messages": [],
+                "execution_ids": [],
+            })
+            self.assertTrue(agents_runtime._TEAM_EXECUTION_LOCK.acquire(blocking=False))
+            try:
+                with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                    workspace.delete_team_conversation(conversation_id)
+                self.assertEqual(caught.exception.code, "agent_team_already_running")
+            finally:
+                agents_runtime._TEAM_EXECUTION_LOCK.release()
+
     def test_team_run_coordinates_specialists_peer_review_and_final_synthesis(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)

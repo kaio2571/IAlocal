@@ -3033,3 +3033,18 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   .agents-team-details-header h2{font-size:.8rem}
   .agents-team-details-header p{max-width:55vw}
 }
+
+/* Persistent shared-agent conversations */
+.agents-team-history-row{display:flex;align-items:stretch;gap:5px;min-width:0}
+.agents-team-history-row .agents-team-history-item{flex:1 1 auto;min-width:0}
+.agents-team-history-delete{flex:0 0 30px;align-self:stretch;border:1px solid rgba(255,255,255,.07);border-radius:7px;background:rgba(255,255,255,.018);color:#929292;font-size:1rem;cursor:pointer}
+.agents-team-history-delete:hover{border-color:rgba(226,120,120,.35);background:rgba(180,65,65,.12);color:#f0a0a0}
+.agents-team-history-item[aria-current="true"]{border-color:rgba(143,178,220,.42);background:rgba(82,139,204,.10)}
+.agents-chat-new-conversation{display:inline-flex;align-items:center;gap:6px}
+.agents-team-conversation-history{display:grid;gap:13px;width:100%;min-width:0;padding-bottom:14px}
+.agents-team-conversation-history[hidden]{display:none!important}
+.agents-team-conversation-history .chat-message{margin:0}
+.agents-team-conversation-history .agents-chat-user-message{max-width:min(82%,820px)}
+.agents-team-conversation-history .agents-chat-assistant-message{width:100%;max-width:100%;align-items:stretch}
+.agents-team-conversation-history .agents-team-assistant-bubble{padding:13px 16px;line-height:1.7}
+@media(max-width:760px){.agents-chat-new-conversation{font-size:.58rem}.agents-team-history-row{gap:4px}}
