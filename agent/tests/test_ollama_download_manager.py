@@ -44,6 +44,8 @@ class OllamaDownloadLifecycleTests(unittest.TestCase):
 
     def test_completed_attempt_is_persisted_and_can_be_reconciled_as_uninstalled(self):
         def pull(model, on_progress, *, cancel_event):
+            self.started.set()
+            self.release.wait(2.0)
             on_progress({
                 "status": "pulling layer", "digest": "sha256:" + "a" * 64,
                 "progress_scope": "digest", "completed": 40, "total": 100,
@@ -52,10 +54,12 @@ class OllamaDownloadLifecycleTests(unittest.TestCase):
 
         manager = self.manager(pull, installed=[])
         started = manager.start("qwen3:4b")
+        self.assertTrue(self.started.wait(1.0), "accepted pull must begin in its background worker")
         with downloads._LOCK:
             active = downloads._ACTIVE.get(started["job_id"])
             worker = active.get("thread") if active else None
         self.assertIsNotNone(worker, "accepted pull must register its background worker")
+        self.release.set()
         worker.join(timeout=2.0)
         self.assertFalse(worker.is_alive(), "completed pull worker must terminate")
         stored = json.loads(manager._path(started["job_id"]).read_text(encoding="utf-8"))
