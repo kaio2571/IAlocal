@@ -34,6 +34,10 @@ body[data-page="agents"] .agents-chat-workbench {
   margin: 0;
 }
 
+body[data-page="agents"] .agents-chat-workbench:not(.has-team-progress) {
+  grid-template-areas: "chat";
+}
+
 body[data-page="agents"] .agents-chat-workbench .agents-chat-panel {
   grid-area: chat;
   display: flex;
