@@ -16,7 +16,7 @@ assert.match(page, /id="agentTeamHistoryView"/);
 assert.match(page, /id="agentTeamHistorySearch"/);
 assert.match(page, /id="agentTeamHistoryBack"/);
 assert.match(page, /Histórico de conversas/);
-assert.match(page, /team-chat-workspace-0\.12\.4/);
+assert.match(page, /team-chat-workspace-0\.12\.5/);
 assert.match(runtime, /currentConversationId/);
 assert.match(runtime, /conversation_id: conversationId/);
 assert.match(runtime, /\/v1\/agents\/team\/conversations/);
