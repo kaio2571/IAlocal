@@ -1,4 +1,3 @@
-import re
 import unittest
 from pathlib import Path
 
@@ -23,7 +22,7 @@ class AgentSystemdStorageSandboxTests(unittest.TestCase):
     def test_runtime_uses_systemd_state_directory_before_home_fallbacks(self):
         runtime = (Path(__file__).resolve().parents[1] / "agents_runtime.py").read_text(encoding="utf-8")
         state_root = runtime.index('os.environ.get("STATE_DIRECTORY")')
-        xdg_root = runtime.index('os.environ.get("XDG_STATE_HOME")')
+        xdg_root = runtime.index('os.environ.get("XDG_STATE_HOME"')
         self.assertLess(state_root, xdg_root)
         self.assertIn('"agent-workspaces"', runtime[state_root:xdg_root])
 
