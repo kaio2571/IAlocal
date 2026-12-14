@@ -28,6 +28,16 @@ assert.match(setup, /id="settingsPersistencePath"/,
   "the actual PC config directory must be shown separately from connection status");
 assert.match(setup, /id="settingsPersistenceCopy"/,
   "the local config directory must be copyable");
+assert.match(app, /gpu_fan/,
+  "the native adaptive fan profile must be stored in local PC preferences");
+assert.match(app, /GPU_FAN_URL/,
+  "the settings UI must talk to the local Agent fan controller endpoint");
+assert.match(agent, /local_gpu_fan_configuration\(\)/,
+  "the Agent must reconcile fan controller preferences with live sysfs and systemd state");
+assert.ok(manifest.agent_python_modules.includes("gpu_fan.py"),
+  "the environment manifest must ship the native fan controller");
+assert.match(installer, /ialocal-gpu-fan\.service/,
+  "the installer must create the dedicated unprivileged fan service");
 assert.match(app, /gpu_power_percent/,
   "the requested GPU limit must be represented in the local settings contract");
 assert.match(app, /const desiredPercent=savedPercent!==null\?savedPercent:/,
