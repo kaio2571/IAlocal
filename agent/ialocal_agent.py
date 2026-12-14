@@ -66,7 +66,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 
-VERSION = "0.31.45"
+VERSION = "0.31.46"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -246,6 +246,172 @@ def _format_bytes(value: int | None) -> str:
             return f"{amount:.1f} {unit}" if unit in {"MB", "GB", "TB"} else f"{int(amount)} {unit}"
         amount /= 1024
     return ""
+
+
+
+_RESOURCE_CPU_SAMPLE_LOCK = threading.Lock()
+_RESOURCE_CPU_SAMPLE: tuple[int, int] | None = None
+
+
+def _cpu_usage_percent() -> float | None:
+    """Return CPU busy percentage from successive Linux kernel counter samples."""
+    global _RESOURCE_CPU_SAMPLE
+    if not sys.platform.startswith("linux"):
+        return None
+    with _RESOURCE_CPU_SAMPLE_LOCK:
+        cpu_line = next((line for line in _read_text("/proc/stat").splitlines() if line.startswith("cpu ")), "")
+        if not cpu_line:
+            return None
+        try:
+            counters = [int(value) for value in cpu_line.split()[1:9]]
+        except ValueError:
+            return None
+        if len(counters) < 4 or any(value < 0 for value in counters):
+            return None
+        total = sum(counters)
+        idle = counters[3] + (counters[4] if len(counters) > 4 else 0)
+        previous = _RESOURCE_CPU_SAMPLE
+        _RESOURCE_CPU_SAMPLE = (total, idle)
+        if previous is None:
+            return None
+        total_delta = total - previous[0]
+        idle_delta = idle - previous[1]
+        if total_delta <= 0 or idle_delta < 0:
+            return None
+        busy = max(0.0, min(100.0, 100.0 * (total_delta - idle_delta) / total_delta))
+        return round(busy, 1)
+
+
+def _gpu_temperature_info(device_path: Path) -> dict[str, Any]:
+    """Read GPU temperature channels exposed by the kernel hwmon interface."""
+    sensors: list[dict[str, Any]] = []
+    try:
+        hwmon_dirs = sorted((device_path / "hwmon").glob("hwmon*"))
+    except OSError:
+        hwmon_dirs = []
+    for hwmon_dir in hwmon_dirs:
+        try:
+            inputs = sorted(hwmon_dir.glob("temp*_input"))
+        except OSError:
+            continue
+        for input_path in inputs:
+            match = re.fullmatch(r"temp(\d+)_input", input_path.name)
+            if not match:
+                continue
+            try:
+                temperature = int(_read_text(input_path)) / 1000.0
+            except (TypeError, ValueError):
+                continue
+            if not 0.0 <= temperature <= 150.0:
+                continue
+            label = _read_text(hwmon_dir / f"temp{match.group(1)}_label").strip() or f"Sensor {match.group(1)}"
+            sensors.append({"label": label, "temperature_celsius": round(temperature, 1)})
+    if not sensors:
+        return {}
+    core_sensors = [
+        sensor for sensor in sensors
+        if not any(token in str(sensor["label"]).lower() for token in ("mem", "memory", "vram"))
+    ]
+    selected = max(core_sensors or sensors, key=lambda sensor: sensor["temperature_celsius"])
+    return {
+        "temperature_celsius": selected["temperature_celsius"],
+        "temperature_sensor": selected["label"],
+        "temperature_sensors": sensors,
+    }
+
+
+def _gpu_telemetry_info() -> dict[str, Any] | None:
+    """Read live GPU utilization and temperature without PCI or model inventory scans."""
+    nvidia_smi = shutil.which("nvidia-smi")
+    if nvidia_smi:
+        output = _run([
+            nvidia_smi,
+            "--query-gpu=name,utilization.gpu,temperature.gpu",
+            "--format=csv,noheader,nounits",
+        ], timeout=1.5)
+        if output:
+            for line in output.splitlines():
+                parts = [part.strip() for part in line.split(",")]
+                if not parts:
+                    continue
+                result: dict[str, Any] = {"name": parts[0] or "NVIDIA GPU", "vendor": "NVIDIA"}
+                try:
+                    utilization = float(parts[1])
+                    if math.isfinite(utilization) and 0.0 <= utilization <= 100.0:
+                        result["utilization_percent"] = round(utilization, 1)
+                except (IndexError, ValueError):
+                    pass
+                try:
+                    temperature = float(parts[2])
+                    if math.isfinite(temperature) and 0.0 <= temperature <= 150.0:
+                        result["temperature_celsius"] = round(temperature, 1)
+                        result["temperature_sensor"] = "GPU"
+                        result["temperature_sensors"] = [{"label": "GPU", "temperature_celsius": round(temperature, 1)}]
+                except (IndexError, ValueError):
+                    pass
+                return result
+
+    candidates: list[dict[str, Any]] = []
+    for device_dir in sorted(glob.glob("/sys/class/drm/card[0-9]*/device")):
+        device_path = Path(device_dir)
+        vendor_id = _read_text(device_path / "vendor").strip().lower()
+        vendor = {"0x1002": "AMD", "0x10de": "NVIDIA", "0x8086": "Intel"}.get(vendor_id)
+        if not vendor:
+            continue
+        result: dict[str, Any] = {
+            "name": _read_text(device_path / "product_name").strip() or f"{vendor} GPU",
+            "vendor": vendor,
+        }
+        try:
+            utilization = int(_read_text(device_path / "gpu_busy_percent"))
+            if 0 <= utilization <= 100:
+                result["utilization_percent"] = utilization
+        except (OSError, TypeError, ValueError):
+            pass
+        result.update(_gpu_temperature_info(device_path))
+        try:
+            vram_total = int(_read_text(device_path / "mem_info_vram_total"))
+        except (OSError, TypeError, ValueError):
+            vram_total = 0
+        result["_discrete_rank"] = 0 if vendor in {"AMD", "NVIDIA"} else 1
+        result["_vram_rank"] = max(0, vram_total)
+        if len(result) > 2:
+            candidates.append(result)
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item["_discrete_rank"], -item["_vram_rank"]))
+    selected = candidates[0]
+    selected.pop("_discrete_rank", None)
+    selected.pop("_vram_rank", None)
+    return selected
+
+
+def collect_resource_telemetry() -> dict[str, Any]:
+    """Collect lightweight CPU, RAM and primary GPU metrics for the shared floating monitor."""
+    cpu = _cpu_info()
+    memory = _memory_info()
+    total = int(memory.get("total_bytes") or 0)
+    available = int(memory.get("available_bytes") or 0)
+    available = max(0, min(total, available)) if total > 0 else 0
+    used = max(0, total - available) if total > 0 else None
+    memory_percent = round((used / total) * 100.0, 1) if total > 0 else None
+    return {
+        "schema_version": 1,
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "cpu": {
+            "name": cpu.get("name", ""),
+            "logical_threads": cpu.get("logical_threads", os.cpu_count() or 0),
+            "usage_percent": _cpu_usage_percent(),
+        },
+        "memory": {
+            "total_bytes": total or None,
+            "available_bytes": available if total > 0 else None,
+            "used_bytes": used,
+            "usage_percent": memory_percent,
+        },
+        "gpu": _gpu_telemetry_info(),
+        "scope": "local-read-only",
+    }
 
 
 def _cpu_info() -> dict[str, Any]:
@@ -3583,6 +3749,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(200, collect_hardware_snapshot())
             except Exception as exc:
                 self._json(500, {"error": "hardware_snapshot_failed", "message": type(exc).__name__})
+        elif route == "/v1/telemetry/resources":
+            try:
+                self._json(200, collect_resource_telemetry())
+            except Exception as exc:
+                logging.getLogger("ialocal.telemetry").exception("GET /v1/telemetry/resources failed")
+                self._json(500, {"error": "resource_telemetry_failed", "message": type(exc).__name__})
         elif route == "/v1/environment/status":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()

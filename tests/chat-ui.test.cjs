@@ -6,11 +6,17 @@ const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "pages", "chat.html"), "utf8");
+const agentsHtml = fs.readFileSync(path.join(root, "pages", "agents.html"), "utf8");
 const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 const avatarCss = fs.readFileSync(path.join(root, "assets", "avatar", "avatar-conversation.css"), "utf8");
 const favicon = fs.readFileSync(path.join(root, "favicon.svg"), "utf8");
 
+assert.ok(app.includes("function setupFloatingResourceMonitor()"), "Chat and Agents must share one monitor initializer");
+assert.ok(app.includes("http://127.0.0.1:47653/v1/telemetry/resources"), "the floating monitor must use the Agent resource telemetry endpoint");
+assert.ok(app.includes('if(page==="chat"||page==="agents")setupFloatingResourceMonitor();'), "the monitor must initialize on Chat and Agents");
+assert.ok(css.includes(".resource-monitor-dock.is-expanded"), "the shared monitor must use the Store-style expandable dock");
+assert.ok(html.includes("resourceMonitor=0.1.0") && agentsHtml.includes("resourceMonitor=0.1.0"), "both pages must cache-bust the shared monitor assets");
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
 assert.match(html, /class="chat-composer-primary-tools" role="group" aria-label="Modelo e anexos"/,
