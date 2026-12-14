@@ -45,6 +45,128 @@ class _HTMLInspector(html.parser.HTMLParser):
             self._script_parts.append(data)
 
 
+
+class _HTMLPreviewInspector(html.parser.HTMLParser):
+    """Inspect whether a partial HTML checkpoint has enough visible structure.
+
+    This parser is intentionally non-executing. It does not run scripts, CSS,
+    custom elements, external resources, or browser event handlers.
+    """
+
+    _CONTENT_TAGS = frozenset({
+        "main", "header", "nav", "section", "article", "aside", "div",
+        "h1", "h2", "h3", "h4", "p", "ul", "ol", "li", "table",
+        "figure", "img", "svg", "canvas", "button",
+    })
+    _IGNORED_CONTENT = frozenset({"script", "style", "template", "noscript"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.has_html = False
+        self.has_head = False
+        self.has_body = False
+        self.in_body = False
+        self.ignored_stack: list[str] = []
+        self.body_tags: set[str] = set()
+        self.visible_text_chars = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        name = tag.lower()
+        if name == "html":
+            self.has_html = True
+        elif name == "head":
+            self.has_head = True
+        elif name == "body":
+            self.has_body = True
+            self.in_body = True
+        if name in self._IGNORED_CONTENT:
+            self.ignored_stack.append(name)
+            return
+        if self.in_body and not self.ignored_stack and name in self._CONTENT_TAGS:
+            self.body_tags.add(name)
+
+    def handle_endtag(self, tag: str) -> None:
+        name = tag.lower()
+        if name in self._IGNORED_CONTENT:
+            for index in range(len(self.ignored_stack) - 1, -1, -1):
+                if self.ignored_stack[index] == name:
+                    del self.ignored_stack[index:]
+                    break
+        if name == "body":
+            self.in_body = False
+
+    def handle_data(self, data: str) -> None:
+        if self.in_body and not self.ignored_stack:
+            self.visible_text_chars += len(data.strip())
+
+
+def inspect_html_preview(content: str) -> dict[str, Any]:
+    """Assess renderability of a persisted HTML checkpoint without executing it."""
+    if not isinstance(content, str) or not content.strip():
+        return {
+            "status": "awaiting_structure",
+            "reason": "html_empty",
+            "has_html": False,
+            "has_head": False,
+            "has_body": False,
+            "body_elements": 0,
+            "visible_text_chars": 0,
+        }
+    try:
+        byte_length = len(content.encode("utf-8", errors="strict"))
+    except UnicodeEncodeError:
+        return {
+            "status": "blocked",
+            "reason": "html_invalid_encoding",
+            "has_html": False,
+            "has_head": False,
+            "has_body": False,
+            "body_elements": 0,
+            "visible_text_chars": 0,
+        }
+    if byte_length > 1_500_000:
+        return {
+            "status": "blocked",
+            "reason": "artifact_too_large",
+            "has_html": False,
+            "has_head": False,
+            "has_body": False,
+            "body_elements": 0,
+            "visible_text_chars": 0,
+        }
+
+    inspector = _HTMLPreviewInspector()
+    try:
+        inspector.feed(content)
+        inspector.close()
+    except Exception:
+        return {
+            "status": "blocked",
+            "reason": "html_parse_error",
+            "has_html": inspector.has_html,
+            "has_head": inspector.has_head,
+            "has_body": inspector.has_body,
+            "body_elements": len(inspector.body_tags),
+            "visible_text_chars": inspector.visible_text_chars,
+        }
+
+    enough_body = bool(inspector.body_tags) or inspector.visible_text_chars >= 8
+    renderable = inspector.has_html and inspector.has_body and enough_body
+    return {
+        "status": "renderable" if renderable else "awaiting_structure",
+        "reason": "structure_available" if renderable else (
+            "html_root_missing" if not inspector.has_html else
+            "html_body_missing" if not inspector.has_body else
+            "visible_body_content_missing"
+        ),
+        "has_html": inspector.has_html,
+        "has_head": inspector.has_head,
+        "has_body": inspector.has_body,
+        "body_elements": len(inspector.body_tags),
+        "visible_text_chars": inspector.visible_text_chars,
+    }
+
+
 def _js_syntax_check(source: str) -> dict[str, Any]:
     node = shutil.which("node")
     if not node:
