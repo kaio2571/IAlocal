@@ -179,7 +179,8 @@
       synthesis_started: "Síntese iniciada",
       final: "Síntese do Coordenador",
       final_fallback: "Consolidação de contingência",
-      final_artifact: "Artefato + síntese"
+      final_artifact: "Artefato + síntese",
+      artifact_checkpoint: "Checkpoint do artefato"
     };
     return labels[stage] || "Mensagem da equipe";
   }
