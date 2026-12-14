@@ -6727,7 +6727,7 @@ function setupSetupPage(){
   if(gpuFanRefresh)gpuFanRefresh.addEventListener("click",()=>refreshGpuFan(true));
   if(gpuFanApply)gpuFanApply.addEventListener("click",applyGpuFan);
   if(gpuFanEnabled)gpuFanEnabled.addEventListener("change",()=>{void refreshGpuFan(false);});
-  if(gpuFanProfile)gpuFanProfile.addEventListener("change",()=>{if(gpuFanApply)gpuFanApply.disabled=false;});
+  if(gpuFanProfile)gpuFanProfile.addEventListener("change",()=>{void refreshGpuFan(false);});
   if(gpuFanCopyPermission&&gpuFanPermissionCommand)gpuFanCopyPermission.addEventListener("click",async()=>{
     try{await navigator.clipboard.writeText(gpuFanPermissionCommand.textContent);gpuFanCopyPermission.textContent="Comando copiado";}
     catch{gpuFanCopyPermission.textContent="Selecione e copie o comando acima";}
