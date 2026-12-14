@@ -50,8 +50,8 @@ assert.match(runtime, /agentTeamHistoryCount/);
 assert.match(styles, /\.agents-chat-panel/);
 assert.match(styles, /\.agents-chat-monitor/);
 assert.match(styles, /\.agents-chat-composer/);
-assert.match(page, /agents-chat-workspace-0\.6\.4/);
-assert.match(page, /team-chat-workspace-0\.7\.1/);
+assert.match(page, /agents-chat-workspace-0\.6\.5/);
+assert.match(page, /team-chat-workspace-0\.7\.2/);
 assert.match(styles, /\.agents-team-attachment/);
 assert.match(styles, /\.agents-team-artifact-download/);
 assert.match(runtime, /workbench\.classList\.toggle\("has-team-progress", !section\.hidden\)/);
@@ -61,6 +61,33 @@ assert.match(styles, /grid-template-columns:minmax\(0,min\(60%,1180px\)\) 260px/
 assert.match(styles, /Agents team progress — independent rail outside the chat panel/);
 
 assert.match(page, /id="agentTeamProgressList"/);
+
+assert.match(page, /id="agentTeamDetailsToggle"/);
+assert.match(page, /id="agentTeamDetailsDialog"/);
+assert.match(page, /id="agentTeamDetailsContent"/);
+assert.match(page, /id="agentTeamTimelineDetails"/);
+assert.match(runtime, /function renderTeamGenerationDetails\(session\)/);
+assert.match(runtime, /Contribuições dos agentes/);
+assert.match(runtime, /Revisão do Auditor/);
+assert.match(runtime, /Falhas e recuperações/);
+assert.match(runtime, /Métricas e configuração/);
+assert.match(styles, /\.agents-team-details-dialog/);
+assert.match(styles, /\.agents-team-details-agent-list/);
+assert.match(styles, /\.agents-team-details-toggle/);
+const progressAsideStart = page.indexOf('<aside id="agentTeamProgress"');
+const progressListEnd = page.indexOf('</div>', page.indexOf('id="agentTeamProgressList"', progressAsideStart));
+const detailsButton = page.indexOf('id="agentTeamDetailsToggle"', progressAsideStart);
+const dialog = page.indexOf('<dialog id="agentTeamDetailsDialog"', progressAsideStart);
+const timeline = page.indexOf('id="agentTeamTimelineDetails"');
+const resultStart = page.indexOf('id="agentTeamResult"');
+const resultEnd = page.indexOf('</section>', resultStart);
+assert.ok(progressAsideStart >= 0 && detailsButton > progressListEnd && dialog > detailsButton,
+  "generation details button and dialog must be below team progress");
+assert.ok(timeline > dialog && (timeline < page.indexOf("</dialog>", dialog)),
+  "execution timeline must be inside the generation details panel");
+assert.ok(timeline < resultStart || timeline > resultEnd,
+  "technical timeline must not occupy the final chat result");
+
 assert.match(page, /markdown-it@14\.3\.3/);
 assert.match(runtime, /function pollTeamMonitor\(\)/);
 assert.match(runtime, /function renderTeamProgress\(session\)/);
