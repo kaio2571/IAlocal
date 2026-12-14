@@ -10,6 +10,7 @@ from unittest.mock import patch
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import agents_runtime
+import artifact_validator
 
 
 class AgentWorkspaceTests(unittest.TestCase):
@@ -1328,6 +1329,143 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(any(item["stage"] == "peer_review_started" for item in final_session["messages"]))
             self.assertTrue(any(item["stage"] == "synthesis_started" for item in final_session["messages"]))
 
+    def test_team_html_checkpoints_update_session_before_generation_finishes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            by_preset = {
+                item["preset_id"]: item
+                for item in workspace.list_agents()["agents"]
+            }
+            first_chunk = (
+                "<!doctype html><html lang='pt-BR'><head><title>Checkpoint</title></head>"
+                "<body><main><h1>Versão parcial renderizável</h1>"
+            )
+            final_chunk = "</main><footer>Entrega concluída</footer></body></html>"
+            engineer_calls = 0
+            engineer_continuation_waiting = threading.Event()
+            release_engineer = threading.Event()
+            results = []
+            failures = []
+
+            def fake_generate(model, messages, **kwargs):
+                nonlocal engineer_calls
+                system = messages[0]["content"]
+                latest = messages[-1]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    return {
+                        "content": json.dumps({
+                            "objective": "Criar uma página HTML com checkpoints progressivos.",
+                            "tasks": [
+                                {
+                                    "agent_id": by_preset["pesquisador-tecnico"]["id"],
+                                    "task": "Identifique requisitos de conteúdo da página.",
+                                },
+                                {
+                                    "agent_id": by_preset["engenheiro-software"]["id"],
+                                    "task": "Implemente a página HTML em partes.",
+                                },
+                            ],
+                        }, ensure_ascii=False),
+                        "metrics": {"eval_count": 12},
+                    }
+
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in system.splitlines() if line.startswith("IDENTIDADE:")),
+                    "Agente",
+                )
+                if identity == "Engenheiro de Software":
+                    engineer_calls += 1
+                    payload = (
+                        {"action": "artifact_chunk", "content": first_chunk}
+                        if engineer_calls == 1
+                        else {"action": "final", "content": final_chunk}
+                    )
+                    if engineer_calls == 2:
+                        engineer_continuation_waiting.set()
+                        if not release_engineer.wait(timeout=10):
+                            raise TimeoutError("checkpoint test release was not signaled")
+                    return {
+                        "content": json.dumps(payload, ensure_ascii=False),
+                        "metrics": {"eval_count": 24},
+                    }
+                if "REVISÃO CRUZADA DA EQUIPE" in latest:
+                    answer = json.dumps({
+                        "verdict": "approve",
+                        "summary": "A estrutura HTML foi recebida e a página foi persistida.",
+                        "findings": [],
+                        "must_fix": [],
+                    }, ensure_ascii=False)
+                elif "SÍNTESE FINAL DA EQUIPE" in latest:
+                    answer = "A página HTML foi concluída e anexada."
+                else:
+                    answer = "Requisitos de conteúdo registrados para a página."
+                return {
+                    "content": json.dumps({"action": "final", "content": answer}, ensure_ascii=False),
+                    "metrics": {"eval_count": 8},
+                }
+
+            def run_team():
+                try:
+                    results.append(workspace.run_team(
+                        "Crie um HTML de uma página de vendas com conteúdo editável.",
+                        available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                        generate=fake_generate,
+                        resource_snapshot={},
+                    ))
+                except Exception as exc:
+                    failures.append(exc)
+
+            worker = threading.Thread(target=run_team, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(
+                    engineer_continuation_waiting.wait(timeout=10),
+                    "the engineer should request continuation after its first structured chunk",
+                )
+                sessions = workspace.list_team_sessions()["sessions"]
+                self.assertTrue(sessions, "the active session must be discoverable")
+                session_id = sessions[0]["id"]
+                active = workspace.get_team_session(session_id)["session"]
+                self.assertEqual(active["status"], "executing")
+                checkpoint_state = active["artifact_workspace"]
+                self.assertEqual(checkpoint_state["revision"], 1)
+                self.assertEqual(checkpoint_state["preview_status"], "renderable")
+                self.assertEqual(checkpoint_state["recovery_status"], "verified")
+                self.assertEqual(len(active["artifacts"]), 1)
+                self.assertEqual(active["artifacts"][0]["content"], first_chunk)
+                self.assertEqual(active["artifacts"][0]["preview_mode"], "isolated_static")
+                self.assertEqual(active["artifacts"][0]["workspace_revision"], 1)
+                self.assertGreater(active["progress_revision"], 0)
+
+                restarted_reader = agents_runtime.AgentWorkspace(temporary)
+                recovered = restarted_reader.get_team_session(session_id)["session"]
+                self.assertEqual(recovered["artifact_workspace"]["head"], checkpoint_state["head"])
+                self.assertEqual(recovered["artifacts"][0]["sha256"], checkpoint_state["sha256"])
+            finally:
+                release_engineer.set()
+                worker.join(timeout=25)
+
+            self.assertFalse(worker.is_alive(), "team execution must finish after the final chunk is released")
+            self.assertFalse(failures, str(failures))
+            self.assertEqual(len(results), 1)
+            final_session = workspace.get_team_session(results[0]["session"]["id"])["session"]
+            self.assertEqual(final_session["status"], "completed")
+            self.assertGreater(final_session["progress_revision"], active["progress_revision"])
+            self.assertEqual(final_session["artifact_workspace"]["revision"], 2)
+            self.assertEqual(final_session["artifact_workspace"]["preview_status"], "renderable")
+            self.assertEqual(len(final_session["artifacts"]), 1)
+            expected = first_chunk + "\n" + final_chunk
+            self.assertEqual(final_session["artifacts"][0]["content"], expected)
+            store = agents_runtime.artifact_workspace.ArtifactWorkspace(
+                workspace._team_artifact_workspace_path(final_session["id"]),
+                final_session["id"],
+            )
+            snapshot = store.read_snapshot("main")
+            self.assertEqual(snapshot["revision"], 2)
+            self.assertEqual(snapshot["files"]["index.html"], expected.encode("utf-8"))
+            self.assertEqual(store.verify()["status"], "passed")
+
     def test_team_code_request_requires_software_engineer_and_preserves_reports_on_synthesis_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
@@ -1465,6 +1603,11 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             second = "<p id='score'>0</p></main></body></html>"
             calls = []
+            artifact_store = agents_runtime.artifact_workspace.ArtifactWorkspace(
+                Path(temporary) / "artifact-workspace", "agent-checkpoint-session",
+            )
+            artifact_store.initialize()
+            checkpoints = []
 
             def fake_generate(model, messages, **kwargs):
                 calls.append((messages[-1]["content"], kwargs["options"]["num_predict"]))
@@ -1484,6 +1627,8 @@ class AgentWorkspaceTests(unittest.TestCase):
                 output_tokens_override=2048,
                 include_memory_context=False,
                 artifact_mode=True,
+                artifact_workspace_store=artifact_store,
+                on_artifact_checkpoint=checkpoints.append,
             )
             expected = first + "\n" + second
             self.assertTrue(agents_runtime.AgentWorkspace._is_complete_html_document(result["run"]["output"]))
@@ -1492,6 +1637,37 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual([item[1] for item in calls], [2048, 2048])
             self.assertEqual(result["run"]["metrics"]["artifact_chunks"], 1)
             self.assertEqual(len(workspace.list_runs(engineer["id"])), 1)
+            self.assertEqual([item["revision"] for item in checkpoints], [1, 2])
+            self.assertEqual([item["preview_status"] for item in checkpoints], ["renderable", "renderable"])
+            self.assertEqual(checkpoints[0]["action"], "artifact_chunk")
+            self.assertEqual(checkpoints[1]["action"], "final")
+            snapshot = artifact_store.read_snapshot("main")
+            self.assertEqual(snapshot["revision"], 2)
+            self.assertEqual(snapshot["files"]["index.html"], expected.encode("utf-8"))
+            self.assertEqual(
+                checkpoints[-1]["sha256"],
+                __import__("hashlib").sha256(expected.encode("utf-8")).hexdigest(),
+            )
+            self.assertEqual(artifact_store.verify()["status"], "passed")
+
+    def test_html_preview_inspection_accepts_renderable_partial_chunks_without_execution(self):
+        partial = (
+            "<!doctype html><html lang='pt-BR'><head><title>Prévia</title></head>"
+            "<body><main><h1>Primeiro checkpoint</h1>"
+        )
+        with patch.object(
+            artifact_validator.subprocess, "run",
+            side_effect=AssertionError("preview inspection must never execute generated code"),
+        ):
+            renderable = artifact_validator.inspect_html_preview(partial)
+            waiting = artifact_validator.inspect_html_preview(
+                "<!doctype html><html><head><title>Aguardando</title></head><body>"
+            )
+        self.assertEqual(renderable["status"], "renderable")
+        self.assertEqual(renderable["reason"], "structure_available")
+        self.assertTrue(renderable["has_body"])
+        self.assertEqual(waiting["status"], "awaiting_structure")
+        self.assertEqual(waiting["reason"], "visible_body_content_missing")
 
     def test_run_agent_rejects_artifact_mode_for_non_engineer_role(self):
         with tempfile.TemporaryDirectory() as temporary:

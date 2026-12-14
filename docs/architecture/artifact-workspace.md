@@ -1,12 +1,12 @@
 # Artifact Workspace — backend foundation
 
-**Implementation stage:** Phase 1 (backend foundation).  
+**Implementation stage:** Phase 1 (persistent backend) + Phase 2 (progressive generation).  
 **Runtime:** Linux / Python 3.10+.  
 **Module entry point:** \`agent/artifact_workspace.py\`.
 
 ## Scope
 
-This package provides the local persistence foundation for future shared, live artifacts. It is deliberately independent from \`run_team\`, the HTTP API, generation streaming, and the frontend. It does not execute generated code and does not replace Git repositories used for source development.
+This package provides the persistent backend and the progressive HTML checkpoint path used by shared-team sessions. It is integrated with `AgentWorkspace.run_team`, `run_agent()`, persisted session progress and the Agents frontend polling path. It does not execute generated code and does not replace Git repositories used for source development.
 
 The public \`ArtifactWorkspace\` facade composes storage, object, operation, and recovery mixins. This keeps the public interface small while allowing the backend concerns to remain independently testable.
 
@@ -15,7 +15,7 @@ The public \`ArtifactWorkspace\` facade composes storage, object, operation, and
 A workspace is created below the caller-provided root, normally:
 
 \`\`\`text
-AI/Agents/Teams/Workspaces/<session-id>/
+AI/Agents/Teams/<session-id>.artifacts/
 ├── manifest.json
 ├── .workspace.lock
 ├── blobs/sha256/<prefix>/<sha256>
@@ -67,6 +67,20 @@ When history must be shortened, \`compact_branch_history()\` is explicit: it cre
 
 The workspace then commits the resulting tree only if the branch still has the expected head. This ensures that edits calculated against a stale snapshot cannot overwrite a concurrent writer.
 
+## Progressive generation and preview (Phase 2)
+
+For HTML artifact requests, `AgentWorkspace.run_team` creates one workspace below `AgentWorkspace.teams_dir` using the session ID as workspace identity. The workspace begins with an empty immutable root snapshot on `main`; the first generated content is never written directly to the session JSON as the source of truth.
+
+`run_agent()` persists only after receiving a complete structured action object with `action=artifact_chunk` or `action=final`. It appends/merges the chunk into the current HTML buffer, reads the current branch head and revision, and commits the accumulated `index.html` with compare-and-swap preconditions. It then reopens the snapshot and verifies the exact bytes, SHA-256, commit ID and revision before invoking the session callback. A mismatch or storage failure aborts that generation path; the previous durable checkpoint remains intact.
+
+The callback updates `session.artifact_workspace`, records an `artifact_checkpoint` timeline event and increments `progress_revision`. The existing session polling endpoint (1.2-second frontend interval) observes this state; Phase 2 does not add a parallel notification transport. The generation callback receives structured output only after the inference adapter returns the JSON object; it does not reinterpret raw model-token fragments as artifact chunks.
+
+`artifact_validator.inspect_html_preview()` uses Python's non-executing HTML parser to decide whether the persisted snapshot has an HTML root, a body and meaningful visible body structure. A checkpoint that lacks this structure is still durable but remains `awaiting_structure`; it is not exposed as a preview. The previous renderable snapshot is retained separately when a later checkpoint is not renderable.
+
+The browser preview parses markup into an inert `DOMParser` document, strips executable and externally connected markup/attributes, and places the result in an iframe with an empty sandbox attribute and a restrictive Content Security Policy. Scripts, inline event handlers, forms and network-loaded resources are disabled. This is a **static visual preview**, not execution or verification of generated application behavior.
+
+On session reads after an interruption/restart, the Agent reopens the workspace snapshot, verifies blob integrity through the workspace reader, recomputes SHA-256 and rebuilds the response projection from persisted bytes. The session JSON is a projection; the workspace commit is the durable artifact state.
+
 ## Phase boundary
 
-Phase 1 supplies the persistent backend primitives and tests. It is not yet wired into \`AgentWorkspace.run_team\`, \`artifact_chunk\` streaming, HTTP routes, live preview updates, or the Agents Studio UI. Those integrations are later phases and must consume these contracts rather than bypassing them.
+Phase 1 and Phase 2 deliver the persistent workspace and progressive HTML checkpoints through the existing session-progress path. Current limits: only `index.html` is checkpointed; there is no SSE/WebSocket channel; previews are static and never execute generated JavaScript; structural renderability is not a security approval or independent quality verdict. Interactive execution, multi-file artifact streams and other media types require separate reviewed phases.

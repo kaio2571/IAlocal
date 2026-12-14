@@ -15,7 +15,7 @@ assert.match(page, /id="agentTeamHistoryView"/);
 assert.match(page, /id="agentTeamHistorySearch"/);
 assert.match(page, /id="agentTeamHistoryBack"/);
 assert.match(page, /Histórico de conversas/);
-assert.match(page, /team-chat-workspace-0\.12\.0/);
+assert.match(page, /team-chat-workspace-0\.12\.1/);
 assert.match(runtime, /currentConversationId/);
 assert.match(runtime, /conversation_id: conversationId/);
 assert.match(runtime, /\/v1\/agents\/team\/conversations/);
@@ -45,6 +45,6 @@ assert.match(workspace, /def _probe_workspace_writable/);
 assert.match(workspace, /fallback_active/);
 assert.match(runtime, /agent_storage_fallback_unavailable/);
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.39"/);
-assert.match(agent, /VERSION = "0\.31\.41"/);
+assert.match(agent, /VERSION = "0\.31\.42"/);
 
 console.log("Shared-agent conversation continuity and deletion tests passed.");
