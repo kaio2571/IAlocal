@@ -2013,27 +2013,40 @@ class AgentWorkspace:
                 artifact_id = str(hydrated.get("artifact_id") or uuid.uuid4().hex)
                 source_agent_id = str(hydrated.get("source_agent_id") or "")
                 source_agent = str(hydrated.get("source_agent") or "Engenheiro de Software")
+                previous_artifact = next(
+                    (
+                        item for item in session.get("artifacts", [])
+                        if isinstance(item, dict)
+                        and item.get("filename") == "index.html"
+                        and item.get("sha256") == digest
+                    ),
+                    {},
+                )
+                previous_validation = previous_artifact.get("validation")
                 artifact_record = {
-                    "artifact_id": artifact_id,
+                    **previous_artifact,
+                    "artifact_id": str(previous_artifact.get("artifact_id") or artifact_id),
                     "filename": "index.html",
                     "language": "html",
                     "mime_type": "text/html",
                     "content": content,
                     "size_bytes": len(content_bytes),
                     "sha256": digest,
-                    "validation": {
+                    # Reuse prior validation only when it is bound to these exact bytes.
+                    # Otherwise retain the structural-only, non-executing verdict.
+                    "validation": previous_validation if isinstance(previous_validation, dict) else {
                         "status": "renderable",
                         "checks": {"structure": "passed", "execution": "disabled"},
                         "preview": preview,
                     },
-                    "source_agent_id": source_agent_id,
-                    "source_agent": source_agent,
+                    "source_agent_id": str(previous_artifact.get("source_agent_id") or source_agent_id),
+                    "source_agent": str(previous_artifact.get("source_agent") or source_agent),
                     "revision": snapshot["revision"],
                     "workspace_revision": snapshot["revision"],
                     "workspace_commit_id": snapshot["head"],
                     "preview_status": "renderable",
                     "preview_mode": "isolated_static",
-                    "created_at": str(hydrated.get("updated_at") or _now()),
+                    "created_at": str(previous_artifact.get("created_at") or hydrated.get("updated_at") or _now()),
                 }
                 other_artifacts = [
                     item for item in session.get("artifacts", [])
