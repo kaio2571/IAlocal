@@ -764,3 +764,25 @@ body[data-page="agents"] #agentTeamHistory .chat-history-delete:disabled {
     justify-content: flex-start;
   }
 }
+
+
+body[data-page="agents"] .agents-team-history-notice {
+  margin: 0;
+  min-width: 0;
+  color: #9ca3ad;
+  font-size: .66rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+body[data-page="agents"] .agents-team-history-notice[data-state="success"] {
+  color: #a8cbb0;
+}
+
+body[data-page="agents"] .agents-team-history-notice[data-state="warn"] {
+  color: #d7bd8e;
+}
+
+body[data-page="agents"] .agents-team-history-notice[data-state="error"] {
+  color: #e3a09b;
+}
