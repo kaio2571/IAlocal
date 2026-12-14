@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.44";
+  const MINIMUM_AGENT_VERSION = "0.31.45";
   const $ = id => document.getElementById(id);
   const state = {
     busy: false,
@@ -53,7 +53,7 @@
     agent_team_synthesis_failed: "Os especialistas produziram relatórios, mas a síntese final não foi concluída.",
     agent_team_execution_failed: "A execução colaborativa falhou. Consulte os registros do IAlocal Agent.",
     agent_team_sessions_read_failed: "Não foi possível carregar o histórico compartilhado.",
-    agent_history_delete_api_unavailable: "O Agent local não reconhece a rota de exclusão do histórico. Atualize para a versão 0.31.44 e reinicie o serviço do IAlocal Agent.",
+    agent_history_delete_api_unavailable: "O Agent local não reconhece a rota de exclusão do histórico. Atualize para a versão 0.31.45 e reinicie o serviço do IAlocal Agent.",
     agent_team_conversation_not_found: "Esta conversa não existe mais.",
     agent_team_conversation_limit_reached: "Esta conversa atingiu o limite de mensagens armazenadas.",
     ollama_unavailable: "O Ollama não está respondendo. Inicie o runtime local e tente novamente.",
