@@ -2825,73 +2825,79 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
 }
 
 
-/* Agents team progress — compact right rail. */
-.agents-chat-result .agents-team-progress{align-self:start;min-width:0}
-.agents-chat-result .agents-chat-assistant-message,
-.agents-chat-result .agents-team-artifacts{min-width:0}
-.agents-chat-result.has-team-progress .agents-team-progress{grid-area:progress}
-.agents-chat-result.has-team-progress .agents-chat-assistant-message{grid-area:output}
-.agents-chat-result.has-team-progress .agents-team-artifacts{grid-area:artifacts}
-@media(min-width:851px){
-  body[data-page="agents"] .agents-chat-result.has-team-progress{
-    grid-template-columns:minmax(0,1fr) 204px;
-    grid-template-areas:
-      "output progress"
-      "artifacts artifacts";
+/* Agents team progress — independent rail outside the chat panel. */
+body[data-page="agents"] .agents-chat-workbench .agents-chat-panel{grid-area:chat;min-width:0;width:100%;flex:none}
+body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-area:progress;align-self:start;min-width:0;width:100%}
+@media(min-width:1101px){
+  body[data-page="agents"] .agents-chat-workbench{
+    display:grid;
+    grid-template-columns:minmax(0,min(60%,1180px));
+    grid-template-areas:"chat";
     align-items:start;
-    column-gap:14px;
-    row-gap:15px;
+    justify-content:start;
+    gap:16px;
+    width:100%;
+    margin:0;
   }
-  body[data-page="agents"] .agents-chat-result .agents-team-progress{
+  body[data-page="agents"] .agents-chat-workbench.has-team-progress{
+    grid-template-columns:minmax(0,min(60%,1180px)) 260px;
+    grid-template-areas:"chat progress";
+  }
+  body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{
     position:sticky;
-    top:10px;
+    top:16px;
+    max-height:calc(100vh - 132px);
+    overflow:auto;
     gap:7px;
-    padding:9px;
-    border:1px solid rgba(126,145,168,.16);
+    padding:10px;
+    border:1px solid rgba(126,145,168,.17);
     border-radius:8px;
-    background:rgba(12,14,17,.92);
+    background:rgba(12,14,17,.94);
     box-shadow:none;
   }
   .agents-team-progress-heading{
     display:grid;
     justify-content:stretch;
-    gap:3px;
-    padding:1px 2px 7px;
+    gap:4px;
+    padding:1px 2px 8px;
     border-bottom:1px solid rgba(255,255,255,.07);
   }
-  .agents-team-progress-heading strong{font-size:.62rem}
-  .agents-team-progress-heading span{text-align:left;font-size:.51rem;line-height:1.4}
-  .agents-team-progress-list{grid-template-columns:minmax(0,1fr);gap:4px}
+  .agents-team-progress-heading strong{font-size:.63rem}
+  .agents-team-progress-heading span{text-align:left;font-size:.52rem;line-height:1.4}
+  .agents-team-progress-list{grid-template-columns:minmax(0,1fr);gap:5px}
   .agents-team-progress-item{
-    min-height:34px;
+    min-height:36px;
     padding:6px 7px;
-    border:1px solid rgba(255,255,255,.055);
+    border:1px solid rgba(255,255,255,.06);
     border-radius:6px;
     background:rgba(255,255,255,.018);
     gap:5px;
   }
   .agents-team-progress-copy{gap:2px}
-  .agents-team-progress-copy strong{font-size:.54rem}
-  .agents-team-progress-copy small{font-size:.46rem}
-  .agents-team-progress-state{padding:3px 5px;font-size:.44rem;border-radius:4px}
+  .agents-team-progress-copy strong{font-size:.55rem}
+  .agents-team-progress-copy small{font-size:.47rem}
+  .agents-team-progress-state{padding:3px 5px;font-size:.45rem;border-radius:4px}
 }
-@media(max-width:850px){
-  body[data-page="agents"] .agents-chat-result.has-team-progress{
+@media(max-width:1100px){
+  body[data-page="agents"] .agents-chat-workbench{
+    display:grid;
     grid-template-columns:minmax(0,1fr);
-    grid-template-areas:
-      "progress"
-      "output"
-      "artifacts";
-    gap:11px;
+    grid-template-areas:"progress" "chat";
+    align-items:start;
+    gap:12px;
+    width:100%;
+    margin:0;
   }
-  body[data-page="agents"] .agents-chat-result .agents-team-progress{
+  body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{
     position:static;
+    max-height:none;
+    overflow:visible;
     padding:9px;
   }
-  .agents-team-progress-list{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:5px}
+  .agents-team-progress-list{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:5px}
   .agents-team-progress-item{padding:6px 7px;gap:6px}
   .agents-team-progress-state{padding:3px 5px;font-size:.46rem}
 }
-@media(max-width:380px){
+@media(max-width:560px){
   .agents-team-progress-list{grid-template-columns:minmax(0,1fr)}
 }
