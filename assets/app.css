@@ -3093,8 +3093,8 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 .resource-monitor-toggle:hover{background:#171717;color:#fff}
 .resource-monitor-toggle:focus-visible{outline:2px solid #d8d8d8;outline-offset:-4px}
 .resource-monitor-mark{display:grid;place-items:center;width:21px;height:21px;margin-right:12px;flex:0 0 auto}
-.resource-monitor-mark span{width:8px;height:8px;border-radius:50%;background:#ddd;box-shadow:none}
-.resource-monitor-dock[data-state="offline"] .resource-monitor-mark span{background:#777;box-shadow:none}
+.resource-monitor-mark span{width:8px;height:8px;border-radius:50%;background:#ddd;}
+.resource-monitor-dock[data-state="offline"] .resource-monitor-mark span{background:#777;}
 .resource-monitor-pill-metric{display:grid;gap:3px;min-width:0;flex:1 1 0;text-align:center}
 .resource-monitor-pill-metric small{color:#888;font-size:.55rem;font-weight:650;letter-spacing:.08em}
 .resource-monitor-pill-metric strong{color:#f0f0f0;font-size:.8rem;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -3118,9 +3118,9 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 .resource-monitor-kicker{color:#888;font-size:.55rem;font-weight:700;letter-spacing:.12em}
 .resource-monitor-heading h2{margin:0;color:#f2f2f2;font-size:.95rem;font-weight:650;letter-spacing:-.02em}
 .resource-monitor-live{display:inline-flex;align-items:center;gap:6px;color:#bdbdbd;font-size:.56rem;font-weight:700;letter-spacing:.08em}
-.resource-monitor-live i{width:6px;height:6px;border-radius:50%;background:#ddd;box-shadow:none}
+.resource-monitor-live i{width:6px;height:6px;border-radius:50%;background:#ddd;}
 .resource-monitor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.resource-monitor-card{min-width:0;padding:13px 14px 12px;border:1px solid #292929;border-radius:11px;background:#101010;box-shadow:none}
+.resource-monitor-card{min-width:0;padding:13px 14px 12px;border:1px solid #292929;border-radius:11px;background:#101010;}
 .resource-monitor-card-heading{display:flex;align-items:center;gap:9px;min-width:0}
 .resource-monitor-card-heading>div{display:grid;gap:3px;min-width:0}
 .resource-monitor-card-heading small{color:#888;font-size:.52rem;font-weight:650;letter-spacing:.08em}
