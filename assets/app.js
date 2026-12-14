@@ -8887,13 +8887,13 @@ function setupFloatingResourceMonitor(){
     <button id="resourceMonitorToggle" class="resource-monitor-toggle" type="button"
       aria-expanded="false" aria-controls="resourceMonitorContent" aria-label="Expandir monitor de recursos">
       <span class="resource-monitor-mark" aria-hidden="true"><span></span></span>
-      <span class="resource-monitor-pill-metric"><small>CPU</small><strong data-resource-value="cpu">—</strong></span>
+      <span class="resource-monitor-pill-metric" data-resource-tone="cpu"><small>CPU</small><strong data-resource-value="cpu">—</strong></span>
       <span class="resource-monitor-pill-divider" aria-hidden="true"></span>
-      <span class="resource-monitor-pill-metric"><small>GPU</small><strong data-resource-value="gpu">—</strong></span>
+      <span class="resource-monitor-pill-metric" data-resource-tone="gpu"><small>GPU</small><strong data-resource-value="gpu">—</strong></span>
       <span class="resource-monitor-pill-divider" aria-hidden="true"></span>
-      <span class="resource-monitor-pill-metric"><small>RAM</small><strong data-resource-value="memory">—</strong></span>
+      <span class="resource-monitor-pill-metric" data-resource-tone="memory"><small>RAM</small><strong data-resource-value="memory">—</strong></span>
       <span class="resource-monitor-pill-divider" aria-hidden="true"></span>
-      <span class="resource-monitor-pill-metric"><small>GPU °C</small><strong data-resource-value="temperature">—</strong></span>
+      <span class="resource-monitor-pill-metric" data-resource-tone="temperature"><small>TEMP</small><strong data-resource-value="temperature">—</strong></span>
       <span class="resource-monitor-close-mark" aria-hidden="true">×</span>
     </button>
     <div id="resourceMonitorContent" class="resource-monitor-content" aria-live="polite">
@@ -8903,23 +8903,16 @@ function setupFloatingResourceMonitor(){
       </header>
       <div class="resource-monitor-grid">
         <article class="resource-monitor-card" data-resource-card="cpu">
-          <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon cpu">C</span><div><small>PROCESSADOR</small><strong>CPU</strong></div><b data-resource-detail="cpu">—</b></div>
-          <div class="resource-monitor-track"><span data-resource-bar="cpu"></span></div>
-          <p data-resource-meta="cpu">Aguardando amostra do kernel…</p>
+          <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon">C</span><strong>CPU</strong><b data-resource-detail="cpu">—</b></div>
         </article>
         <article class="resource-monitor-card" data-resource-card="gpu">
-          <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon gpu">G</span><div><small>PROCESSAMENTO GRÁFICO</small><strong>GPU</strong></div><b data-resource-detail="gpu">—</b></div>
-          <div class="resource-monitor-track"><span data-resource-bar="gpu"></span></div>
-          <p data-resource-meta="gpu">Aguardando sensor do driver…</p>
+          <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon">G</span><strong>GPU</strong><b data-resource-detail="gpu">—</b></div>
         </article>
         <article class="resource-monitor-card" data-resource-card="memory">
-          <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon memory">R</span><div><small>MEMÓRIA DO SISTEMA</small><strong>RAM</strong></div><b data-resource-detail="memory">—</b></div>
-          <div class="resource-monitor-track"><span data-resource-bar="memory"></span></div>
-          <p data-resource-meta="memory">Aguardando /proc/meminfo…</p>
+          <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon">R</span><strong>RAM</strong><b data-resource-detail="memory">—</b></div>
         </article>
-        <article class="resource-monitor-card resource-monitor-temperature-card" data-resource-card="temperature">
-          <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon temperature">°</span><div><small>SENSOR TÉRMICO</small><strong>Temperatura da GPU</strong></div><b data-resource-detail="temperature">—</b></div>
-          <div class="resource-monitor-temperature-sensors" data-resource-meta="temperature">Aguardando sensores hwmon…</div>
+        <article class="resource-monitor-card" data-resource-card="temperature">
+          <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon">°</span><strong>TEMP. GPU</strong><b data-resource-detail="temperature">—</b></div>
         </article>
       </div>
       <footer class="resource-monitor-footer"><span data-resource-status role="status">Conectando ao IAlocal Agent…</span><span>Coleta local · somente leitura</span></footer>
@@ -8935,8 +8928,6 @@ function setupFloatingResourceMonitor(){
   let pollTimer=null,requestController=null;
   const valueNodes=new Map(Array.from(root.querySelectorAll("[data-resource-value]")).map(node=>[node.dataset.resourceValue,node]));
   const detailNodes=new Map(Array.from(root.querySelectorAll("[data-resource-detail]")).map(node=>[node.dataset.resourceDetail,node]));
-  const barNodes=new Map(Array.from(root.querySelectorAll("[data-resource-bar]")).map(node=>[node.dataset.resourceBar,node]));
-  const metaNodes=new Map(Array.from(root.querySelectorAll("[data-resource-meta]")).map(node=>[node.dataset.resourceMeta,node]));
   const statusNode=root.querySelector("[data-resource-status]");
   const endpoint="http://127.0.0.1:47653/v1/telemetry/resources";
 
@@ -9022,40 +9013,25 @@ function setupFloatingResourceMonitor(){
     return value===null||value===undefined||value===""||!Number.isFinite(number)||number<0||number>150
       ?"—":number.toLocaleString("pt-BR",{maximumFractionDigits:1})+"°C";
   };
-  const formatGiB=value=>{
-    if(value===null||value===undefined||value==="")return "—";
-    const number=Number(value);
-    return Number.isFinite(number)&&number>=0?(number/1073741824).toLocaleString("pt-BR",{maximumFractionDigits:1})+" GiB":"—";
-  };
-  function renderPercent(key,value,meta){
+  function renderPercent(key,value){
     const text=formatPercent(value);
     valueNodes.get(key).textContent=text;
     detailNodes.get(key).textContent=text;
     const number=Number(value);
     const valid=value!==null&&value!==undefined&&Number.isFinite(number)&&number>=0&&number<=100;
-    const bar=barNodes.get(key);
-    if(bar)bar.style.width=valid?number+"%":"0%";
     const card=root.querySelector('[data-resource-card="'+key+'"]');
     if(card)card.dataset.available=String(valid);
-    if(meta!==undefined&&metaNodes.get(key))metaNodes.get(key).textContent=meta;
   }
   function renderSnapshot(data){
     const cpu=data.cpu||{},gpu=data.gpu||null,memory=data.memory||{};
-    const cpuMeta=[cpu.name||"CPU",cpu.logical_threads?cpu.logical_threads+" threads":""].filter(Boolean).join(" · ");
-    const gpuMeta=gpu?[gpu.name||gpu.vendor||"GPU",gpu.temperature_sensor?"Sensor: "+gpu.temperature_sensor:""].filter(Boolean).join(" · "):"GPU não detectada pelo Agent";
-    const memoryMeta=[formatGiB(memory.used_bytes)+" usados",formatGiB(memory.total_bytes)+" total"].join(" / ");
-    renderPercent("cpu",cpu.usage_percent,cpuMeta||"CPU disponível; aguardando intervalo de amostragem");
-    renderPercent("gpu",gpu?gpu.utilization_percent:null,gpuMeta);
-    renderPercent("memory",memory.usage_percent,memoryMeta);
+    renderPercent("cpu",cpu.usage_percent);
+    renderPercent("gpu",gpu?gpu.utilization_percent:null);
+    renderPercent("memory",memory.usage_percent);
     const temperature=formatTemperature(gpu&&gpu.temperature_celsius);
     valueNodes.get("temperature").textContent=temperature;
     detailNodes.get("temperature").textContent=temperature;
     const tempCard=root.querySelector('[data-resource-card="temperature"]');
     tempCard.dataset.available=String(Boolean(gpu&&gpu.temperature_celsius!==null&&gpu.temperature_celsius!==undefined));
-    const sensors=Array.isArray(gpu&&gpu.temperature_sensors)?gpu.temperature_sensors:[];
-    metaNodes.get("temperature").textContent=sensors.length
-      ?sensors.map(sensor=>(sensor.label||"Sensor")+": "+formatTemperature(sensor.temperature_celsius)).join(" · ")
-      :gpu&&gpu.temperature_sensor?"Sensor: "+gpu.temperature_sensor:"Sensor térmico não exposto pelo driver";
     const generated=Date.parse(data.generated_at||"");
     const time=Number.isFinite(generated)?new Date(generated).toLocaleTimeString("pt-BR"):"";
     statusNode.textContent="Atualizado"+(time?" às "+time:"")+" · Agent local";
@@ -9081,13 +9057,11 @@ function setupFloatingResourceMonitor(){
       root.dataset.state="offline";
       for(const key of ["cpu","gpu","memory"]){
         valueNodes.get(key).textContent="—";detailNodes.get(key).textContent="—";
-        if(barNodes.get(key))barNodes.get(key).style.width="0%";
         const card=root.querySelector('[data-resource-card="'+key+'"]');
         if(card)card.dataset.available="false";
       }
       valueNodes.get("temperature").textContent="—";detailNodes.get("temperature").textContent="—";
       root.querySelector('[data-resource-card="temperature"]').dataset.available="false";
-      metaNodes.get("temperature").textContent="Aguardando conexão com o Agent";
     }finally{
       window.clearTimeout(timeout);requestController=null;refreshing=false;
     }
