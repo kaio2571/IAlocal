@@ -62,7 +62,7 @@ assert.match(styles, /\.agents-chat-panel/);
 assert.match(styles, /\.agents-chat-monitor/);
 assert.match(styles, /\.agents-chat-composer/);
 assert.match(page, /agents-chat-workspace-0\.6\.6/);
-assert.ok(page.includes("team-chat-workspace-0.12.4"));
+assert.ok(page.includes("team-chat-workspace-0.12.5"));
 assert.match(styles, /\.agents-team-attachment/);
 assert.match(styles, /\.agents-team-artifact-download/);
 assert.match(runtime, /workbench\.classList\.toggle\("has-team-progress", !section\.hidden\)/);
