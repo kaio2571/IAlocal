@@ -478,6 +478,41 @@ class AgentWorkspaceTests(unittest.TestCase):
         self.assertNotIn("Plano executado", output)
         self.assertLessEqual(len(output.split()), 80)
 
+    def test_team_final_output_filters_internal_report_and_hardware_details(self):
+        noisy = (
+            "CONSOLIDAÇÃO FINAL: MELHORAR O JOGO. "
+            "STATUS ATUAL: BLOQUEADO (Falta contexto crítico). "
+            "CONSENSO DA EQUIPE: pedido genérico. "
+            "Risco de VRAM crítica: GPU com 877MB livres. "
+            "DIVERGÊNCIAS IDENTIFICADAS: sem testes de regressão. "
+            "chat_context_budget_exceeded"
+        )
+        result = agents_runtime.AgentWorkspace._compact_team_final_output(
+            noisy,
+            has_artifact=True,
+            partial=True,
+        )
+        self.assertIn("concluiu parcialmente", result)
+        self.assertIn("arquivo produzido está anexado", result)
+        self.assertIn("Detalhes da geração", result)
+        self.assertNotIn("VRAM", result)
+        self.assertNotIn("chat_context_budget_exceeded", result)
+        self.assertNotIn("CONSENSO DA EQUIPE", result)
+        self.assertLessEqual(len(result.split()), 120)
+
+    def test_team_final_output_preserves_short_user_facing_answer(self):
+        answer = "O jogo foi atualizado e o novo arquivo index.html está anexado à conversa."
+        self.assertEqual(
+            agents_runtime.AgentWorkspace._compact_team_final_output(answer, has_artifact=True),
+            answer,
+        )
+
+    def test_team_final_output_caps_overlong_but_user_facing_response(self):
+        answer = " ".join("resultado" for _ in range(160))
+        compact = agents_runtime.AgentWorkspace._compact_team_final_output(answer, maximum_words=120)
+        self.assertEqual(len(compact.removesuffix("…").split()), 120)
+        self.assertTrue(compact.endswith("…"))
+
     def test_agent_output_quality_gate_detects_repeated_phrase_and_accepts_varied_report(self):
         repeated = "Revisão do Auditor: " * 25
         varied = (
