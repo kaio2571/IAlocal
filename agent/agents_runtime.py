@@ -3744,6 +3744,8 @@ class AgentWorkspace:
         system_context: str = "",
         artifact_mode: bool = False,
         context_window_resolver: Callable[[str], int] | None = None,
+        artifact_workspace_store: Any | None = None,
+        on_artifact_checkpoint: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
         user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_message")
         if context_tokens_override is not None and (
@@ -3758,6 +3760,12 @@ class AgentWorkspace:
             raise AgentWorkspaceError("invalid_agent_memory_context", 400)
         if not isinstance(artifact_mode, bool):
             raise AgentWorkspaceError("invalid_agent_artifact_mode", 400)
+        if artifact_workspace_store is not None and not artifact_mode:
+            raise AgentWorkspaceError("agent_artifact_workspace_requires_artifact_mode", 400)
+        if on_artifact_checkpoint is not None and (
+            artifact_workspace_store is None or not callable(on_artifact_checkpoint)
+        ):
+            raise AgentWorkspaceError("invalid_agent_artifact_checkpoint_callback", 400)
         if not isinstance(system_context, str) or len(system_context) > 6000:
             raise AgentWorkspaceError("invalid_agent_system_context", 400)
         with _agent_lock(agent_id):
@@ -3836,6 +3844,64 @@ class AgentWorkspace:
             maximum_calls = MAX_TOOL_CALLS + 1 + MAX_PROTOCOL_REPAIRS + MAX_GENERATION_REPAIRS + (
                 MAX_ARTIFACT_CHUNKS if artifact_mode else 0
             )
+
+            def persist_artifact_checkpoint(action_name: str) -> None:
+                if artifact_workspace_store is None:
+                    return
+                try:
+                    observed = artifact_workspace_store.head("main")
+                    content_bytes = final_content.encode("utf-8", errors="strict")
+                    receipt = artifact_workspace_store.commit_files(
+                        "main",
+                        {"index.html": content_bytes},
+                        expected_head=observed["head"],
+                        expected_revision=observed["revision"],
+                        message="Progressive HTML checkpoint " + str(observed["revision"] + 1),
+                        author=agent_id,
+                    )
+                    persisted = artifact_workspace_store.read_snapshot("main")
+                    persisted_bytes = persisted["files"].get("index.html")
+                    if not isinstance(persisted_bytes, bytes):
+                        raise RuntimeError("artifact_workspace_checkpoint_missing")
+                    digest = hashlib.sha256(persisted_bytes).hexdigest()
+                    receipt_file = receipt.get("files", {}).get("index.html", {})
+                    if (
+                        persisted["head"] != receipt.get("commit_id")
+                        or persisted["revision"] != receipt.get("revision")
+                        or digest != receipt_file.get("sha256")
+                        or persisted_bytes != content_bytes
+                    ):
+                        raise RuntimeError("artifact_workspace_checkpoint_verification_failed")
+                    persisted_content = persisted_bytes.decode("utf-8", errors="strict")
+                    preview = artifact_validator.inspect_html_preview(persisted_content)
+                    checkpoint = {
+                        "workspace_id": artifact_workspace_store.workspace_id,
+                        "branch": "main",
+                        "commit_id": persisted["head"],
+                        "revision": persisted["revision"],
+                        "sha256": digest,
+                        "byte_length": len(persisted_bytes),
+                        "action": action_name,
+                        "checkpoint_index": persisted["revision"],
+                        "preview_status": preview["status"],
+                        "preview_reason": preview["reason"],
+                        "preview": preview,
+                        "content": persisted_content,
+                        "created_at": receipt.get("created_at") or _now(),
+                    }
+                    if on_artifact_checkpoint is not None:
+                        on_artifact_checkpoint(checkpoint)
+                except AgentWorkspaceError:
+                    raise
+                except Exception as exc:
+                    raise AgentWorkspaceError(
+                        "agent_artifact_checkpoint_failed",
+                        507,
+                        diagnostics={
+                            "phase": "artifact_checkpoint",
+                            "cause": type(exc).__name__,
+                        },
+                    ) from None
 
             def request_protocol_repair(raw_response: str, reason: str) -> bool:
                 nonlocal protocol_repairs
@@ -3988,6 +4054,7 @@ class AgentWorkspace:
                     final_content = self._merge_html_artifact_chunk(final_content, generated_content)
                     if len(final_content) > MAX_TEAM_ARTIFACT_CHARS:
                         raise AgentWorkspaceError("agent_artifact_size_limit", 413)
+                    persist_artifact_checkpoint(action["action"])
                     if self._is_complete_html_document(final_content):
                         break
                     artifact_chunk_count += 1
