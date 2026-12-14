@@ -703,7 +703,18 @@
 
     const assignmentsById = new Map(assignments.map(item => [String(item.agent_id || ""), item]));
     const namesById = new Map(participants.map(item => [String(item.agent_id || ""), String(item.name || "Especialista")]));
-    const planSection = makeSection("Planejamento do Coordenador", assignments.length + " tarefa(s) distribuída(s)", { collapsible: true });
+
+    const coordinatorSection = makeSection("Coordenador · planejamento e síntese", "Organização do trabalho e consolidação da resposta.", { collapsible: true });
+    addField(coordinatorSection, "Objetivo", String(plan.objective || ""));
+    addField(coordinatorSection, "Origem do plano", String(session.plan_source || ""));
+    addField(coordinatorSection, "Modelo usado", String(session.coordinator_model || session.planner_metrics?.selected_model || ""));
+    addField(coordinatorSection, "Execução de planejamento", String(session.planner_metrics?.planner_run_id || ""));
+    addField(coordinatorSection, "Execução de síntese", String(session.coordinator_run_id || ""));
+    addField(coordinatorSection, "Métricas de planejamento", session.planner_metrics || {});
+    addField(coordinatorSection, "Métricas de síntese", session.coordinator_metrics || {});
+    if (session.synthesis_error) addMarkdown(coordinatorSection, "Falha de síntese", session.synthesis_error);
+
+    const planSection = makeSection("Plano distribuído", assignments.length + " tarefa(s) distribuída(s)", { collapsible: true });
     const planGrid = document.createElement("div");
     planGrid.className = "agents-team-details-plan-grid";
     for (const assignment of assignments) {
@@ -763,6 +774,7 @@
       addArray(body, "Critérios de aceitação", participant.acceptance_criteria);
       addField(body, "Modelo utilizado", participant.model);
       addField(body, "Identificador da execução", participant.run_id);
+      addField(body, "Métricas de inferência", participant.metrics || {});
       addField(body, "Rodadas de revisão", participant.revision_count ? String(participant.revision_count) : "");
 
       const artifact = artifacts.find(item => String(item.source_agent_id || "") === String(participant.agent_id || ""));
@@ -802,7 +814,15 @@
         verdict.textContent = statusLabel(review.verdict || review.status);
         header.append(name, verdict);
         card.append(header);
+        addField(card, "Modelo utilizado", review.model);
+        addField(card, "Identificador da execução", review.run_id);
+        addField(card, "Métricas", review.metrics || {});
         addMarkdown(card, "Resumo", review.summary);
+        if (review.revision_run_id) {
+          addField(card, "Modelo da reauditoria", review.revision_model);
+          addField(card, "Identificador da reauditoria", review.revision_run_id);
+          addField(card, "Métricas da reauditoria", review.revision_metrics || {});
+        }
         if (Array.isArray(review.findings) && review.findings.length) {
           for (const finding of review.findings) {
             const findingCard = document.createElement("div");
@@ -871,7 +891,9 @@
     const metrics = {
       parallelism: session.parallelism || {},
       planner_metrics: session.planner_metrics || {},
+      coordinator_metrics: session.coordinator_metrics || {},
       model_selection_policy: session.model_selection_policy || "",
+      coordinator_model: session.coordinator_model || "",
       coordinator_run_id: session.coordinator_run_id || "",
       synthesis_retry: session.synthesis_retry || "",
       finalization_mode: session.finalization_mode || ""
