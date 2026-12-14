@@ -1401,6 +1401,74 @@ class HttpSecurityTests(unittest.TestCase):
                 self.assertEqual(invalid_status, 400)
                 self.assertEqual(json.loads(invalid_body)["error"], "invalid_chat_font_size")
 
+    def test_gpu_fan_endpoint_enables_and_persists_native_controller(self):
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with tempfile.TemporaryDirectory() as temporary:
+            service_file = Path(temporary) / "ialocal-gpu-fan.service"
+            service_file.write_text("[Service]\\n", encoding="utf-8")
+            status_snapshot = {
+                "supported": True, "writable": True, "mode": 2, "pwm": 87,
+                "pwm_percent": 34.1, "fan_rpm": 2081, "fan_max_rpm": 3500,
+                "sensors": {"edge": 58.0, "junction": 61.0, "memory": 68.0},
+                "control_temp_c": 68.0, "control_sensor": "memory",
+            }
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}), \\
+                 mock.patch.object(agent.gpu_fan, "status", return_value=status_snapshot), \\
+                 mock.patch.object(agent, "_gpu_fan_service_path", return_value=service_file), \\
+                 mock.patch.object(agent, "_gpu_fan_service_state", return_value={"installed": True, "active": False, "enabled": False}), \\
+                 mock.patch.object(agent, "_gpu_fan_service_action") as action:
+                status, _, body = self.request("POST", "/v1/settings/gpu-fan", headers, {
+                    "enabled": True, "profile": "balanced",
+                })
+            self.assertEqual(status, 200, body.decode("utf-8", errors="replace"))
+            result = json.loads(body)
+            self.assertTrue(result["saved_enabled"] if "saved_enabled" in result else result["success"] and result["saved_profile"] == "balanced")
+            action.assert_called_once_with("enable")
+            stored = settings_store.IAlocalSettingsStore(temporary).read()["settings"]["gpu_fan"]
+            self.assertEqual(stored, {"enabled": True, "profile": "balanced"})
+
+    def test_gpu_fan_endpoint_restarts_active_service_when_profile_changes(self):
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with tempfile.TemporaryDirectory() as temporary:
+            service_file = Path(temporary) / "ialocal-gpu-fan.service"
+            service_file.write_text("[Service]\\n", encoding="utf-8")
+            store = settings_store.IAlocalSettingsStore(temporary)
+            store.update({"gpu_fan": {"enabled": True, "profile": "balanced"}})
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}), \\
+                 mock.patch.object(agent.gpu_fan, "status", return_value={"supported": True, "writable": True, "sensors": {"edge": 55.0}, "control_temp_c": 55.0}), \\
+                 mock.patch.object(agent, "_gpu_fan_service_path", return_value=service_file), \\
+                 mock.patch.object(agent, "_gpu_fan_service_state", return_value={"installed": True, "active": True, "enabled": True}), \\
+                 mock.patch.object(agent, "_gpu_fan_service_action") as action:
+                status, _, body = self.request("POST", "/v1/settings/gpu-fan", headers, {
+                    "enabled": True, "profile": "cooling",
+                })
+            self.assertEqual(status, 200, body.decode("utf-8", errors="replace"))
+            self.assertEqual(json.loads(body)["saved_profile"], "cooling")
+            action.assert_called_once_with("restart")
+
+    def test_gpu_fan_endpoint_rejects_enable_without_pwm_permission(self):
+        headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+                   agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        with tempfile.TemporaryDirectory() as temporary:
+            with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": temporary}), \\
+                 mock.patch.object(agent.gpu_fan, "status", return_value={"supported": True, "writable": False}), \\
+                 mock.patch.object(agent, "_gpu_fan_service_action") as action:
+                status, _, body = self.request("POST", "/v1/settings/gpu-fan", headers, {
+                    "enabled": True, "profile": "balanced",
+                })
+            self.assertEqual(status, 403)
+            self.assertEqual(json.loads(body)["error"], "gpu_fan_permission_denied")
+            action.assert_not_called()
+            self.assertFalse(settings_store.IAlocalSettingsStore(temporary).read()["settings"]["gpu_fan"]["enabled"])
+
+    def test_gpu_fan_get_requires_client_header(self):
+        status, _, body = self.request("GET", "/v1/settings/gpu-fan", {
+            "Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
+        })
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body)["error"], "client_header_required")
     def test_gpu_power_endpoint_persists_and_restores_saved_target_after_driver_reset(self):
         headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
                    agent.CLIENT_HEADER: agent.CLIENT_VALUE}
