@@ -725,6 +725,8 @@
     planSection.append(planGrid);
 
     const agentsSection = makeSection("Contribuições dos agentes", participants.length + " especialista(s)", { className: "is-agent-list" });
+    const agentGrid = document.createElement("div");
+    agentGrid.className = "agents-team-details-agent-list";
     for (const participant of participants) {
       const agent = document.createElement("details");
       agent.className = "agents-team-details-agent";
@@ -768,14 +770,15 @@
         addField(body, "Diagnóstico técnico", participant.error_details);
       }
       agent.append(body);
-      agentsSection.append(agent);
+      agentGrid.append(agent);
     }
     if (!participants.length) {
       const note = document.createElement("p");
       note.className = "agents-team-details-empty";
       note.textContent = "Nenhum especialista foi registrado nesta sessão.";
-      agentsSection.append(note);
+      agentGrid.append(note);
     }
+    agentsSection.append(agentGrid);
 
     const auditSection = makeSection("Revisão do Auditor", reviews.length + " revisão(ões)", { collapsible: true });
     if (reviews.length) {
