@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.40, com telemetria progressiva de geração no Chat (estimativa ao vivo e métricas finais medidas pelo executor) mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas e recuperação de sessões órfãs após reinício. Também mantém cancelamento cooperativo das equipes: a solicitação de parada impede novas fases após as inferências já iniciadas retornarem e preserva os resultados concluídos.
+Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.40 adiciona telemetria progressiva de geração no Chat: estimativa ao vivo e métricas finais medidas pelo executor. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
 
 
 ### Análise integral de anexos e orçamento de contexto
