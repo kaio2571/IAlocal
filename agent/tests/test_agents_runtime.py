@@ -911,6 +911,34 @@ class AgentWorkspaceTests(unittest.TestCase):
             history = workspace.list_team_sessions()["sessions"]
             self.assertEqual(history[0]["id"], session["id"])
             self.assertEqual(history[0]["status"], "completed")
+            conversation_id = result["conversation_id"]
+            stored_conversation = workspace.get_team_conversation(conversation_id)["conversation"]
+            self.assertEqual(stored_conversation["execution_ids"], [session["id"]])
+            self.assertEqual(
+                [item["role"] for item in stored_conversation["messages"]],
+                ["user", "assistant"],
+            )
+
+            second_result = workspace.run_team(
+                "Continue o mesmo projeto e acrescente uma nova etapa de implementação.",
+                conversation_id=conversation_id,
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            self.assertEqual(second_result["conversation_id"], conversation_id)
+            self.assertNotEqual(second_result["session"]["id"], session["id"])
+            continued = workspace.get_team_conversation(conversation_id)["conversation"]
+            self.assertEqual(continued["execution_ids"], [session["id"], second_result["session"]["id"]])
+            self.assertEqual(
+                [item["role"] for item in continued["messages"]],
+                ["user", "assistant", "user", "assistant"],
+            )
+            self.assertTrue(any(
+                "CONTEXTO DA CONVERSA PERSISTENTE" in prompt
+                and "Analisar o projeto por especialidade." in prompt
+                for _, prompt in worker_inputs
+            ))
 
             for preset_id in (
                 "pesquisador-tecnico",
