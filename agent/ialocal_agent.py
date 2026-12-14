@@ -65,7 +65,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 
-VERSION = "0.31.37"
+VERSION = "0.31.38"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -194,6 +194,7 @@ def _post_route_allowed(route: str) -> bool:
     return (
         re.fullmatch(r"/v1/chat/uploads/[0-9a-f]{32}/chunks/[0-9]+", route) is not None
         or re.fullmatch(r"/v1/chat/uploads/[0-9a-f]{32}/(complete|cancel)", route) is not None
+        or re.fullmatch(r"/v1/agents/team/sessions/[a-f0-9]{32}/cancel", route) is not None
     )
 MODEL_EXTENSIONS = {".gguf", ".safetensors", ".onnx", ".pt", ".pth", ".ggml", ".model", ".bin"}
 FILE_OUTPUT_SCHEMA: dict[str, Any] = {
@@ -3860,6 +3861,28 @@ class AgentHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 logging.getLogger("ialocal.agents").exception("Team-only workspace migration failed")
                 self._json(500, {"error": "agent_team_bootstrap_failed", "message": type(exc).__name__})
+            return
+
+
+        cancel_match = re.fullmatch(r"/v1/agents/team/sessions/([a-f0-9]{32})/cancel", route)
+        if cancel_match is not None:
+            try:
+                if payload:
+                    raise agents_runtime.AgentWorkspaceError("agent_team_cancel_payload_must_be_empty", 400)
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                result = agents_runtime.AgentWorkspace(ai_root).cancel_team_session(cancel_match.group(1))
+                self._json(202 if result.get("status") == "cancelling" else 200, result)
+            except agents_runtime.AgentWorkspaceError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except OSError as exc:
+                self._json(507, {
+                    "error": agents_runtime.storage_error_code(exc),
+                    "filesystem_error": type(exc).__name__,
+                    "errno": exc.errno,
+                })
+            except Exception as exc:
+                logging.getLogger("ialocal.agents").exception("Team cancellation request failed")
+                self._json(500, {"error": "agent_team_cancellation_failed", "message": type(exc).__name__})
             return
 
         if route == "/v1/agents/team/run":

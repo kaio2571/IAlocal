@@ -1095,6 +1095,87 @@ class AgentWorkspaceTests(unittest.TestCase):
                 profile = by_preset[preset_id]
                 self.assertGreaterEqual(len(workspace.list_runs(profile["id"])), 1)
 
+    def test_team_cancellation_stops_future_phases_and_preserves_session(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            by_preset = {
+                item["preset_id"]: item
+                for item in workspace.list_agents()["agents"]
+            }
+            planner_started = threading.Event()
+            release_planner = threading.Event()
+            outcomes = []
+            failures = []
+
+            def fake_generate(model, messages, **kwargs):
+                system = messages[0]["content"]
+                if "Você é o Coordenador de uma equipe" in system:
+                    planner_started.set()
+                    if not release_planner.wait(timeout=10):
+                        raise TimeoutError("planner release was not signaled")
+                    return {
+                        "content": json.dumps({
+                            "objective": "Validar cancelamento cooperativo.",
+                            "tasks": [
+                                {
+                                    "agent_id": by_preset["pesquisador-tecnico"]["id"],
+                                    "task": "Investigue o comportamento esperado.",
+                                },
+                                {
+                                    "agent_id": by_preset["engenheiro-software"]["id"],
+                                    "task": "Revise a implementação proposta.",
+                                },
+                            ],
+                        }),
+                        "metrics": {"eval_count": 12},
+                    }
+                raise AssertionError("nenhuma fase posterior ao planejamento deve iniciar")
+
+            def run_team():
+                try:
+                    outcomes.append(workspace.run_team(
+                        "Interrompa a equipe após o planejamento.",
+                        available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                        generate=fake_generate,
+                    ))
+                except Exception as exc:
+                    failures.append(exc)
+
+            worker = threading.Thread(target=run_team, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(planner_started.wait(timeout=8), "the coordinator should enter planning")
+                sessions = workspace.list_team_sessions()["sessions"]
+                self.assertTrue(sessions, "the in-flight session must be persisted before planning")
+                session_id = sessions[0]["id"]
+
+                cancellation = workspace.cancel_team_session(session_id)
+                self.assertTrue(cancellation["success"])
+                self.assertEqual(cancellation["status"], "cancelling")
+                self.assertEqual(cancellation["mode"], "cooperative")
+            finally:
+                release_planner.set()
+                worker.join(timeout=20)
+
+            self.assertFalse(worker.is_alive(), "team execution should stop after the active inference returns")
+            self.assertEqual(outcomes, [])
+            self.assertEqual(len(failures), 1)
+            self.assertIsInstance(failures[0], agents_runtime.AgentWorkspaceError)
+            self.assertEqual(failures[0].code, "agent_team_cancelled")
+            self.assertEqual(failures[0].diagnostics.get("session_id"), session_id)
+
+            saved = workspace.get_team_session(session_id)["session"]
+            self.assertEqual(saved["status"], "cancelled")
+            self.assertTrue(saved["cancel_requested"])
+            self.assertIn("cancelada", saved["final_output"].lower())
+            self.assertEqual(saved["participants"], [])
+            self.assertEqual(saved["messages"][-1]["stage"], "cancelled")
+
+            conversation = workspace.get_team_conversation(saved["conversation_id"])["conversation"]
+            self.assertEqual([item["role"] for item in conversation["messages"]], ["user", "assistant"])
+            self.assertIn("cancelada", conversation["messages"][-1]["content"].lower())
+
     def test_team_session_checkpoints_are_readable_while_specialists_are_running(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)

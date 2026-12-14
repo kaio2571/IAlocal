@@ -583,3 +583,131 @@ body[data-page="agents"] .agents-team-details-plan-card > p {
     scroll-behavior: auto;
   }
 }
+
+
+/* Live execution phases stay in the conversation; technical reports remain in Details. */
+body[data-page="agents"] .agents-team-live-progress {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  margin: 0 0 12px;
+}
+
+body[data-page="agents"] .agents-team-live-progress[hidden] {
+  display: none !important;
+}
+
+body[data-page="agents"] .agents-team-live-summary {
+  margin: 0 0 2px;
+  color: #9ca9b8;
+  font-size: .68rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+body[data-page="agents"] .agents-team-live-phase {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #2d333b;
+  border-radius: 8px;
+  background: rgba(255,255,255,.018);
+}
+
+body[data-page="agents"] .agents-team-live-phase-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+body[data-page="agents"] .agents-team-live-phase-copy strong {
+  color: #dfe6ef;
+  font-size: .68rem;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+body[data-page="agents"] .agents-team-live-phase-copy small {
+  color: #858f9d;
+  font-size: .59rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+body[data-page="agents"] .agents-team-live-phase-state {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 6px;
+  color: #aab3be;
+  font-size: .55rem;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+body[data-page="agents"] .agents-team-live-phase.is-active {
+  border-color: rgba(112,157,211,.35);
+  background: rgba(65,105,151,.08);
+}
+
+body[data-page="agents"] .agents-team-live-phase-state.is-active {
+  border-color: rgba(112,157,211,.35);
+  color: #b7d0ee;
+}
+
+body[data-page="agents"] .agents-team-live-phase.is-completed {
+  border-color: rgba(104,170,126,.18);
+}
+
+body[data-page="agents"] .agents-team-live-phase-state.is-completed {
+  border-color: rgba(104,170,126,.27);
+  color: #a4c9ad;
+}
+
+body[data-page="agents"] .agents-team-live-phase-state.is-queued {
+  color: #8e98a5;
+}
+
+body[data-page="agents"] .agents-team-live-phase.is-cancelled {
+  border-color: rgba(197,157,94,.24);
+  background: rgba(197,157,94,.035);
+}
+
+body[data-page="agents"] .agents-team-live-phase-state.is-cancelled {
+  border-color: rgba(197,157,94,.28);
+  color: #d4bc91;
+}
+
+body[data-page="agents"] .agents-team-progress-state.is-cancelled {
+  border-color: rgba(197,157,94,.28);
+  color: #d4bc91;
+}
+
+@media (max-width: 480px) {
+  body[data-page="agents"] .agents-team-live-phase {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px 10px;
+  }
+
+  body[data-page="agents"] .agents-team-live-phase-state {
+    align-self: flex-start;
+  }
+}
+
+
+@media (max-width: 560px) {
+  body[data-page="agents"] .agents-chat-send span:last-child {
+    display: inline;
+  }
+
+  body[data-page="agents"] .agents-chat-send {
+    min-width: 92px;
+  }
+}

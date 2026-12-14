@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local, leve, com inventário de leitura e remoção explícita de modelos Ollama para complementar o site [IAlocal Detector](https://kaio2571.github.io/IAlocal/). A versão 0.31.13 oferece suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains, incluindo inventário hierárquico de discos, partições e pontos de montagem. O manifesto desta versão inclui o catálogo de downloads Chroma1-HD GGUF Q4_K_S; instale o Agent 0.31.13 ou superior para usar os novos identificadores da Loja.
+Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.38 mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui cancelamento cooperativo das equipes: a solicitação de parada impede novas fases após as inferências já iniciadas retornarem e preserva os resultados concluídos.
 
 
 ### Análise integral de anexos e orçamento de contexto

@@ -1635,6 +1635,46 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertEqual(json.loads(body), expected_session)
         get_session.assert_called_once_with(session_id)
 
+    def test_team_cancellation_route_is_allowlisted_and_requests_cooperative_stop(self):
+        session_id = "b" * 32
+        expected = {
+            "success": True,
+            "session_id": session_id,
+            "status": "cancelling",
+            "mode": "cooperative",
+        }
+        headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            agent.CLIENT_HEADER: agent.CLIENT_VALUE,
+        }
+        route = f"/v1/agents/team/sessions/{session_id}/cancel"
+        workspace_cancel = mock.patch.object(
+            agent.agents_runtime.AgentWorkspace,
+            "cancel_team_session",
+            return_value=expected,
+        )
+        with (
+            mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": "/tmp/ialocal-team-cancel-test"}),
+            workspace_cancel as cancel,
+        ):
+            status, _, body = self.request("POST", route, headers, {})
+            self.assertEqual(status, 202)
+            self.assertEqual(json.loads(body), expected)
+        cancel.assert_called_once_with(session_id)
+        self.assertTrue(agent._post_route_allowed(route))
+
+        preflight_headers = {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": agent.PUBLIC_ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-ialocal-client",
+        }
+        status, response_headers, _ = self.request("OPTIONS", route, preflight_headers)
+        self.assertEqual(status, 204)
+        self.assertEqual(response_headers.get("Access-Control-Allow-Origin"), agent.PUBLIC_ORIGIN)
+        self.assertIn("POST", response_headers.get("Access-Control-Allow-Methods", ""))
+
     def test_team_run_cors_preflight_is_allowlisted(self):
         headers = {
             "Host": f"{agent.HOST}:{self.port}",

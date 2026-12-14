@@ -150,6 +150,8 @@ PREDEFINED_AGENT_PRESET_IDS = frozenset(item["preset_id"] for item in PREDEFINED
 
 _WRITE_LOCK = threading.RLock()
 _TEAM_EXECUTION_LOCK = threading.Lock()
+_TEAM_CANCEL_EVENTS: dict[str, threading.Event] = {}
+_TEAM_CANCEL_EVENTS_GUARD = threading.RLock()
 _AGENT_LOCKS: dict[str, threading.RLock] = {}
 _AGENT_LOCKS_GUARD = threading.Lock()
 
@@ -1957,6 +1959,36 @@ class AgentWorkspace:
             raise AgentWorkspaceError("agent_team_session_corrupt", 500)
         return {"session": session}
 
+    def cancel_team_session(self, session_id: str) -> dict[str, Any]:
+        """Request cooperative cancellation of the active team session.
+
+        Calls already running inside a local model backend are allowed to return.
+        The coordinator then preserves completed reports and skips every remaining
+        phase. This avoids pretending that closing the browser request kills inference.
+        """
+        if not isinstance(session_id, str) or not AGENT_ID_RE.fullmatch(session_id):
+            raise AgentWorkspaceError("invalid_agent_team_session_id", 400)
+        with _TEAM_CANCEL_EVENTS_GUARD:
+            cancel_event = _TEAM_CANCEL_EVENTS.get(session_id)
+            if cancel_event is not None:
+                cancel_event.set()
+                return {
+                    "success": True,
+                    "session_id": session_id,
+                    "status": "cancelling",
+                    "mode": "cooperative",
+                }
+        session = self.get_team_session(session_id)["session"]
+        status = str(session.get("status") or "")
+        if status in {"completed", "partial", "failed", "cancelled"}:
+            return {
+                "success": False,
+                "session_id": session_id,
+                "status": status,
+                "message": "A execução já terminou.",
+            }
+        raise AgentWorkspaceError("agent_team_cancellation_unavailable", 409)
+
     def list_team_sessions(self, limit: int = MAX_TEAM_SESSIONS) -> dict[str, Any]:
         if type(limit) is not int or not 1 <= limit <= MAX_TEAM_SESSIONS:
             raise AgentWorkspaceError("invalid_agent_team_session_limit", 400)
@@ -2274,6 +2306,9 @@ class AgentWorkspace:
             context_window_resolver = cached_context_window_resolver
 
         session_id = uuid.uuid4().hex
+        cancel_event = threading.Event()
+        with _TEAM_CANCEL_EVENTS_GUARD:
+            _TEAM_CANCEL_EVENTS[session_id] = cancel_event
         started = _now()
         session: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
@@ -2330,6 +2365,13 @@ class AgentWorkspace:
                 with agent_runs_lock:
                     self._write_team_session(session)
 
+        def ensure_not_cancelled() -> None:
+            if cancel_event.is_set():
+                raise AgentWorkspaceError(
+                    "agent_team_cancelled", 409,
+                    diagnostics={"session_id": session_id, "cancellation": "cooperative"},
+                )
+
         try:
             if conversation is None:
                 raise AgentWorkspaceError("agent_team_conversation_not_found", 404)
@@ -2364,11 +2406,13 @@ class AgentWorkspace:
             if len(specialists) < 2:
                 raise AgentWorkspaceError("agent_team_specialists_missing", 409)
 
+            ensure_not_cancelled()
             plan, plan_source, planner_metrics = self._plan_team(
                 coordinator, specialists, user_message,
                 available_models=available_models, generate=generate,
                 context_window_resolver=context_window_resolver,
             )
+            ensure_not_cancelled()
             session["plan"] = plan
             session["plan_source"] = plan_source
             session["planner_metrics"] = planner_metrics
@@ -2500,6 +2544,7 @@ class AgentWorkspace:
             execution_wave = 0
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ialocal-agent-team") as executor:
                 while pending:
+                    ensure_not_cancelled()
                     blocked = [
                         item for item in pending.values()
                         if set(item.get("depends_on", [])) & failed_ids
@@ -2622,6 +2667,7 @@ class AgentWorkspace:
                         (completed_ids if result is not None else failed_ids).add(agent_id)
                         pending.pop(agent_id, None)
 
+            ensure_not_cancelled()
             if not execution_results:
                 def mark_team_failed() -> None:
                     session["status"] = "failed"
@@ -2713,6 +2759,7 @@ class AgentWorkspace:
                 {"agent": item["name"], "agent_id": item["agent_id"], "role": item["role"], "status": "failed", "error": item["error"]}
                 for item in session["participants"] if item["status"] != "completed"
             ]
+            ensure_not_cancelled()
             audit_profile = next(
                 (item for item in agents if item.get("preset_id") == "auditor-qualidade-seguranca"),
                 None,
@@ -2832,6 +2879,7 @@ class AgentWorkspace:
                             system_context=current_contract,
                             context_window_resolver=context_window_resolver,
                         )
+                        ensure_not_cancelled()
                         audit_run = audit_result["run"]
                         record_agent_run(audit_profile["id"], audit_run)
                         audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
@@ -2924,6 +2972,7 @@ class AgentWorkspace:
                                     artifact_mode=html_artifact_requested,
                                     context_window_resolver=context_window_resolver,
                                 )
+                                ensure_not_cancelled()
                                 record_agent_run(engineer["id"], revised.get("run"))
                                 revised_output = str(revised["run"].get("output", ""))
                                 if html_artifact_requested:
@@ -2997,6 +3046,7 @@ class AgentWorkspace:
                                         system_context=audit_contract + " Esta é a segunda e última rodada. Verifique a correção de cada must_fix.",
                                         context_window_resolver=context_window_resolver,
                                     )
+                                    ensure_not_cancelled()
                                     audit_run = audit_result["run"]
                                     record_agent_run(audit_profile["id"], audit_run)
                                     audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
@@ -3119,6 +3169,7 @@ class AgentWorkspace:
                 }
                 for item in reports
             ]
+            ensure_not_cancelled()
             def begin_synthesis() -> None:
                 session["status"] = "synthesizing"
                 session["messages"].append({
@@ -3165,7 +3216,10 @@ class AgentWorkspace:
                         "execuções, ferramentas e relatórios registrados."
                     ),
                 )
+                ensure_not_cancelled()
             except Exception as exc:
+                if cancel_event.is_set():
+                    raise AgentWorkspaceError("agent_team_cancelled", 409) from exc
                 synthesis_error = self._format_exception_diagnostic(exc)
                 synthesis_error_record = {
                     "agent_id": coordinator["id"],
@@ -3187,6 +3241,7 @@ class AgentWorkspace:
                                 "Os detalhes internos estão no painel Detalhes da geração. Não invente fatos."
                             ),
                         )
+                        ensure_not_cancelled()
                         session["synthesis_retry"] = "reduced_output_budget"
                         session["recovered_errors"].append(synthesis_error_record)
                         session["errors"].remove(synthesis_error_record)
@@ -3239,6 +3294,7 @@ class AgentWorkspace:
                 final_stage = "final_fallback"
                 final_sender = "IAlocal · consolidação de contingência"
 
+            ensure_not_cancelled()
             final_output = self._compact_team_final_output(
                 final_output,
                 has_artifact=bool(session.get("artifacts")),
@@ -3267,34 +3323,54 @@ class AgentWorkspace:
                 )
             return {"success": True, "conversation_id": conversation_id, "session": session}
         except Exception as exc:
-            if (
-                conversation is not None
-                and session_id in conversation.get("execution_ids", [])
-                and session.get("status") not in {"completed", "partial", "failed"}
-            ):
-                def mark_unexpected_failure() -> None:
-                    session["status"] = "failed"
-                    session["finished_at"] = _now()
-                    session["errors"].append({
-                        "error": self._safe_exception_detail(exc, maximum=240) or "agent_team_execution_failed"
-                    })
-                try:
-                    persist_progress(mark_unexpected_failure)
-                except Exception:
-                    pass
+            if conversation is not None and session_id in conversation.get("execution_ids", []):
+                if cancel_event.is_set():
+                    def mark_team_cancelled() -> None:
+                        session["status"] = "cancelled"
+                        session["cancel_requested"] = True
+                        session["finished_at"] = _now()
+                        session["final_output"] = (
+                            "Execução cancelada pelo usuário. Os resultados concluídos antes da parada "
+                            "foram preservados em Detalhes da geração."
+                        )
+                        session["messages"].append({
+                            "stage": "cancelled",
+                            "from_agent": "IAlocal",
+                            "to_agent_ids": [],
+                            "content": "O usuário solicitou a parada. Novas fases foram interrompidas e os resultados parciais foram preservados.",
+                            "created_at": _now(),
+                        })
+                    try:
+                        persist_progress(mark_team_cancelled)
+                    except Exception:
+                        pass
+                elif session.get("status") not in {"completed", "partial", "failed", "cancelled"}:
+                    def mark_unexpected_failure() -> None:
+                        session["status"] = "failed"
+                        session["finished_at"] = _now()
+                        session["errors"].append({
+                            "error": self._safe_exception_detail(exc, maximum=240) or "agent_team_execution_failed"
+                        })
+                    try:
+                        persist_progress(mark_unexpected_failure)
+                    except Exception:
+                        pass
             if conversation is not None and session_id in conversation.get("execution_ids", []):
                 try:
                     if not any(item.get("role") == "assistant" and item.get("execution_id") == session_id
                                for item in conversation.get("messages", []) if isinstance(item, dict)):
+                        preserved = str(session.get("final_output") or "")
                         self._append_team_conversation_message(
                             conversation, role="assistant",
-                            content="A equipe não conseguiu concluir esta execução. O registro disponível foi preservado.",
+                            content=preserved or "A equipe não conseguiu concluir esta execução. O registro disponível foi preservado.",
                             execution_id=session_id,
                         )
                 except Exception:
                     pass
             raise
         finally:
+            with _TEAM_CANCEL_EVENTS_GUARD:
+                _TEAM_CANCEL_EVENTS.pop(session_id, None)
             _TEAM_EXECUTION_LOCK.release()
 
     def update_agent(self, agent_id: str, payload: Any) -> dict[str, Any]:
