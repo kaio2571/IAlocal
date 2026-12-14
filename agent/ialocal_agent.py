@@ -65,7 +65,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 
-VERSION = "0.31.43"
+VERSION = "0.31.44"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -5326,8 +5326,9 @@ class AgentHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             self._json(500, {"error": "uninstall_failed", "message": type(exc).__name__})
 
+    # Keep the dedicated do_DELETE() implementation above. Aliasing DELETE to
+    # do_POST silently routes conversation deletion through the POST allowlist.
     do_PUT = do_POST
-    do_DELETE = do_POST
     do_PATCH = do_POST
 
 
