@@ -2063,6 +2063,7 @@ class AgentWorkspace:
                                         "stage": "specialist",
                                         "run_id": revised["run"].get("id", ""),
                                         "model": revised["run"].get("model", ""),
+                                        "metrics": revised["run"].get("metrics", {}) if isinstance(revised["run"].get("metrics"), dict) else {},
                                         "output": revised_output[:MAX_TEAM_REPORT_CHARS],
                                         "revision_count": 1,
                                         "finished_at": _now(),
