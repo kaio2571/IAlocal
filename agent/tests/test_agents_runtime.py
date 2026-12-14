@@ -315,6 +315,11 @@ class AgentWorkspaceTests(unittest.TestCase):
         self.assertEqual(agents_runtime.AgentWorkspace._select_auto_model(models), "qwen3.5:9b")
         bounded = [item for item in models if item["name"] != "qwen3.5:9b"]
         self.assertEqual(agents_runtime.AgentWorkspace._select_auto_model(bounded), "qwen3:4b")
+        with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+            agents_runtime.AgentWorkspace._select_auto_model([
+                {"name": "qwen3-coder-next:latest", "ready": True, "size_bytes": 148 * 1024**3},
+            ])
+        self.assertEqual(caught.exception.code, "agent_auto_model_exceeds_safe_size_limit")
 
     def test_simple_software_request_routes_directly_to_engineer(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -381,6 +386,49 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(all(model == "qwen3.5:9b" for model in selected_models))
             self.assertEqual(len(session["artifacts"]), 1)
             self.assertIn("addEventListener", session["artifacts"][0]["content"])
+
+    def test_auditor_failure_keeps_generation_guard_cause_and_sample(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            html_document = (
+                "<!doctype html><html lang='pt-BR'><head><title>Click</title></head>"
+                "<body><button type='button'>Clique</button></body></html>"
+            )
+            auditor_calls = []
+
+            def fake_generate(model, messages, **kwargs):
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in messages[0]["content"].splitlines()
+                     if line.startswith("IDENTIDADE:")),
+                    "",
+                )
+                latest = messages[-1]["content"]
+                if identity == "Engenheiro de Software":
+                    return {"content": html_document, "metrics": {}}
+                if identity == "Auditor de Qualidade e Segurança":
+                    auditor_calls.append(1)
+                    kwargs["on_chunk"]("FALHA-AUDITOR-0123456789-" * 25, None)
+                    raise AssertionError("the watchdog should interrupt before the model response returns")
+                if identity == "Coordenador" and "SÍNTESE FINAL DA EQUIPE" in latest:
+                    return {
+                        "content": json.dumps({"action": "final", "content": "O artefato foi preservado; auditoria indisponível."}),
+                        "metrics": {},
+                    }
+                raise AssertionError("Unexpected call: " + identity)
+
+            result = workspace.run_team(
+                "me gere um html de um jogo de click",
+                available_models=[{"name": "qwen3:4b", "ready": True}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            review = result["session"]["reviews"][0]
+            self.assertEqual(len(auditor_calls), 2)
+            self.assertEqual(review["status"], "failed")
+            self.assertIn("generation_loop_detected", review["summary"])
+            self.assertIn("padrão repetido", review["summary"])
+            self.assertIn("sample_excerpt", review["error_details"])
 
     def test_run_agent_html_mode_allows_repeated_board_cells(self):
         with tempfile.TemporaryDirectory() as temporary:
