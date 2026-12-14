@@ -36,6 +36,23 @@ class GPUFanCurveTests(unittest.TestCase):
         self.assertEqual(gpu_fan.calculate_pwm(100, "cooling"), 255)
 
 
+class GPUFanRampTests(unittest.TestCase):
+    def test_pwm_ramps_up_quickly_when_target_increases(self):
+        self.assertEqual(gpu_fan.calculate_next_pwm(80, 160, 70.0, 69.0), 112)
+
+    def test_pwm_ramps_up_to_critical_floor_immediately(self):
+        self.assertEqual(gpu_fan.calculate_next_pwm(80, 180, 85.0, 84.0), 230)
+        self.assertEqual(gpu_fan.calculate_next_pwm(180, 200, 90.0, 89.0), 255)
+
+    def test_pwm_ramps_down_gradually_after_cooling_or_stable_temperature(self):
+        self.assertEqual(gpu_fan.calculate_next_pwm(180, 100, 65.0, 65.0), 172)
+
+    def test_pwm_does_not_ramp_down_while_temperature_is_rising(self):
+        self.assertEqual(gpu_fan.calculate_next_pwm(180, 100, 66.0, 65.0), 180)
+
+    def test_pwm_hysteresis_holds_small_target_changes(self):
+        self.assertEqual(gpu_fan.calculate_next_pwm(130, 125, 60.0, 60.0), 130)
+
 class GPUFanHwmonTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
