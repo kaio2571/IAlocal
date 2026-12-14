@@ -2388,15 +2388,32 @@ class AgentWorkspace:
             # A different historical production can be removed while another project
             # continues running; its session and agent run IDs are disjoint.
             self._prepare_storage(create=True)
-            conversation = self.get_team_conversation(conversation_id)["conversation"]
+            conversation_path = self._team_conversation_path(conversation_id)
+            if conversation_path.is_symlink():
+                raise RuntimeError("agent_storage_symlink_rejected")
+            try:
+                # Deletion needs ownership metadata, not the full UI projection.
+                # Older/corrupt message projections must not make a visible history
+                # entry permanently undeletable when its execution index is intact.
+                conversation = self._read_json(conversation_path, MAX_TEAM_CONVERSATION_BYTES)
+            except FileNotFoundError:
+                raise AgentWorkspaceError("agent_team_conversation_not_found", 404) from None
+            if not isinstance(conversation, dict) or conversation.get("id") != conversation_id:
+                raise AgentWorkspaceError("agent_team_conversation_corrupt", 500)
             ids = conversation.get("execution_ids", [])
             if not isinstance(ids, list):
                 raise AgentWorkspaceError("agent_team_conversation_corrupt", 500)
             paths = []
+            artifact_paths = []
             for session_id in ids:
                 path = self._team_session_path(session_id)
-                if path.is_symlink():
+                artifact_path = self._team_artifact_workspace_path(session_id)
+                if artifact_path.is_symlink() or path.is_symlink():
                     raise RuntimeError("agent_storage_symlink_rejected")
+                if artifact_path.exists():
+                    if not artifact_path.is_dir():
+                        raise AgentWorkspaceError("agent_team_artifact_workspace_corrupt", 500)
+                    artifact_paths.append(artifact_path)
                 if path.exists():
                     session = self._read_json(path, MAX_TEAM_SESSION_BYTES)
                     if session.get("conversation_id") != conversation_id:
@@ -2443,14 +2460,15 @@ class AgentWorkspace:
                     record = self._read_json(run_path, MAX_RUN_BYTES)
                     if record.get("id") == run_id:
                         run_records_to_delete.append(run_path)
-            conversation_path = self._team_conversation_path(conversation_id)
-            if conversation_path.is_symlink():
-                raise RuntimeError("agent_storage_symlink_rejected")
             with _WRITE_LOCK:
                 for run_path in run_records_to_delete:
                     run_path.unlink(missing_ok=True)
                 for path in paths:
                     path.unlink(missing_ok=True)
+                # Phase 2 stores each session's durable artifact workspace beside
+                # its session record; remove only validated, session-owned folders.
+                for artifact_path in artifact_paths:
+                    shutil.rmtree(artifact_path)
                 conversation_path.unlink(missing_ok=True)
             return {
                 "success": True,
