@@ -1104,6 +1104,42 @@ class AgentWorkspace:
         )
 
 
+    @staticmethod
+    def _compact_team_final_output(
+        content: str,
+        *,
+        has_artifact: bool = False,
+        partial: bool = False,
+        maximum_words: int = 120,
+    ) -> str:
+        """Keep internal team reports out of the chat while retaining their source in session details."""
+        text = " ".join(str(content or "").split())
+        if not text:
+            text = "A equipe concluiu a execução sem uma resposta final validada."
+
+        internal_markers = re.compile(
+            r"(?i)\b(status atual|consenso da equipe|divergências identificadas|"
+            r"plano executado|relatórios dos especialistas|revisão cruzada do auditor|"
+            r"revisão do auditor|execuções não concluídas|diagnóstico de consolidação|"
+            r"métricas e configuração|falhas e recuperações|chat_context_budget_exceeded|"
+            r"generation_loop_detected|vram crítica|telemetria limitada)\b"
+        )
+        if internal_markers.search(text):
+            result = (
+                "A equipe concluiu parcialmente; a resposta final não pôde ser validada."
+                if partial
+                else "A equipe preservou os resultados, mas a síntese final precisa de revisão."
+            )
+            if has_artifact:
+                result += " O arquivo produzido está anexado à conversa."
+            result += " Consulte Detalhes da geração para ver as contribuições, a auditoria e as pendências."
+            return result
+
+        words = text.split()
+        if len(words) <= maximum_words:
+            return text
+        return " ".join(words[:maximum_words]).rstrip(" ,;:") + "…"
+
     def _plan_team(
         self,
         coordinator: dict[str, Any],
@@ -2338,6 +2374,13 @@ class AgentWorkspace:
                 session["synthesis_error"] = synthesis_error
                 final_stage = "final_fallback"
                 final_sender = "IAlocal · consolidação de contingência"
+
+            final_output = self._compact_team_final_output(
+                final_output,
+                has_artifact=bool(session.get("artifacts")),
+                partial=bool(session.get("errors")) or bool(failed_reports),
+                maximum_words=120,
+            )
 
             session.update({
                 "status": "completed" if not session["errors"] else "partial",
