@@ -65,7 +65,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 
-VERSION = "0.31.33"
+VERSION = "0.31.34"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -3311,7 +3311,7 @@ class AgentHandler(BaseHTTPRequestHandler):
         if origin in allowed_origins():
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type, X-IAlocal-Chunk-SHA256")
             self.send_header("Access-Control-Max-Age", "600")
 
@@ -3350,7 +3350,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
             return
         requested_method = self.headers.get("Access-Control-Request-Method", "").upper()
-        if requested_method not in {"GET", "POST"}:
+        if requested_method not in {"GET", "POST", "DELETE"}:
             self._json(403, {"error": "method_not_allowed"}, cors=False)
             return
         requested = {item.strip().lower() for item in self.headers.get("Access-Control-Request-Headers", "").split(",") if item.strip()}
@@ -3361,6 +3361,11 @@ class AgentHandler(BaseHTTPRequestHandler):
             if re.fullmatch(r"/v1/chat/uploads/[0-9a-f]{32}/chunks/[0-9]+", requested_path):
                 required_headers.add("x-ialocal-chunk-sha256")
             elif not _post_route_allowed(requested_path):
+                self._json(405, {"error": "method_not_allowed"}, cors=False)
+                return
+        elif requested_method == "DELETE":
+            requested_path = urlparse(self.path).path
+            if not re.fullmatch(r"/v1/agents/team/conversations/[a-f0-9]{32}", requested_path):
                 self._json(405, {"error": "method_not_allowed"}, cors=False)
                 return
         if not required_headers.issubset(requested):
@@ -3647,6 +3652,27 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(status, {"error": exc.code})
             except Exception:
                 self._json(500, {"error": "chat_attachment_lookup_failed"})
+        elif route == "/v1/agents/team/conversations":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, agents_runtime.AgentWorkspace(ai_root).list_team_conversations())
+            except agents_runtime.AgentWorkspaceError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except OSError as exc:
+                self._json(507, {"error": agents_runtime.storage_error_code(exc), "filesystem_error": type(exc).__name__, "errno": exc.errno})
+            except Exception as exc:
+                self._json(503, {"error": "agent_team_conversations_read_failed", "message": type(exc).__name__})
+        elif re.fullmatch(r"/v1/agents/team/conversations/[a-f0-9]{32}", route):
+            conversation_id = route.rsplit("/", 1)[-1]
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, agents_runtime.AgentWorkspace(ai_root).get_team_conversation(conversation_id))
+            except agents_runtime.AgentWorkspaceError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except OSError as exc:
+                self._json(507, {"error": agents_runtime.storage_error_code(exc), "filesystem_error": type(exc).__name__, "errno": exc.errno})
+            except Exception as exc:
+                self._json(500, {"error": "agent_team_conversation_read_failed", "message": type(exc).__name__})
         elif route == "/v1/agents/team/sessions":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
@@ -3684,6 +3710,33 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(200, {"python": bool(shutil.which("systemd-run") and os.environ.get("XDG_RUNTIME_DIR"))})
         else:
             self._json(404, {"error": "not_found"})
+
+
+    def do_DELETE(self) -> None:
+        if not self._host_allowed() or not self._origin_allowed():
+            self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
+            return
+        if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE:
+            self._json(403, {"error": "client_header_required"})
+            return
+        match = re.fullmatch(r"/v1/agents/team/conversations/([a-f0-9]{32})", urlparse(self.path).path)
+        if match is None:
+            self._json(405, {"error": "method_not_allowed"})
+            return
+        try:
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            result = agents_runtime.AgentWorkspace(ai_root).delete_team_conversation(match.group(1))
+            self._json(200, result)
+        except agents_runtime.AgentWorkspaceError as exc:
+            self._json(exc.status, {"error": exc.code})
+        except OSError as exc:
+            self._json(507, {
+                "error": agents_runtime.storage_error_code(exc),
+                "filesystem_error": type(exc).__name__, "errno": exc.errno,
+            })
+        except Exception as exc:
+            logging.getLogger("ialocal.agents").exception("Agent team conversation deletion failed")
+            self._json(500, {"error": "agent_team_conversation_delete_failed", "message": type(exc).__name__})
 
     def do_POST(self) -> None:
         if not self._host_allowed() or not self._origin_allowed():
@@ -3773,8 +3826,13 @@ class AgentHandler(BaseHTTPRequestHandler):
 
         if route == "/v1/agents/team/run":
             try:
-                if set(payload) != {"message"}:
+                if set(payload) not in ({"message"}, {"message", "conversation_id"}):
                     raise agents_runtime.AgentWorkspaceError("agent_team_request_invalid", 400)
+                conversation_id = payload.get("conversation_id")
+                if conversation_id is not None and (
+                    not isinstance(conversation_id, str) or not agents_runtime.AGENT_ID_RE.fullmatch(conversation_id)
+                ):
+                    raise agents_runtime.AgentWorkspaceError("invalid_agent_team_conversation_id", 400)
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                 workspace = agents_runtime.AgentWorkspace(ai_root)
                 workspace.migrate_to_team_only()
@@ -3804,7 +3862,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                     tool_handlers=tool_handlers,
                     resource_snapshot=hardware if isinstance(hardware, dict) else {},
                     max_parallel="auto",
-                )
+                    conversation_id=conversation_id,
                 self._json(200, result)
             except agents_runtime.AgentWorkspaceError as exc:
                 self._json(exc.status, {"error": exc.code})
