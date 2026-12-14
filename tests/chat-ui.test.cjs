@@ -178,4 +178,15 @@ assert.match(css, /\.chat-message\.assistant \.chat-avatar-open-button/);
 assert.match(css, /\.chat-message-context \.chat-cognitive-panel/);
 assert.match(css, /\.chat-message-context \.chat-thinking-details/);
 
+assert.match(app, /function updateCognitiveMetrics\(event\)/,
+  "Chat must render live token and throughput metrics during generation");
+assert.match(app, /estimated_eval_count/,
+  "live token counts must be marked as estimates until the executor completes");
+assert.match(app, /observed_output_tokens_per_second/,
+  "final throughput must use executor-reported performance data");
+assert.match(css, /\.chat-generation-metrics/,
+  "live generation metrics must have a dedicated responsive panel");
+assert.ok(html.includes("liveTokenTelemetry=0.1.0"),
+  "Chat must refresh cached assets for live telemetry");
+
 console.log("Chat UI regression checks passed.");
