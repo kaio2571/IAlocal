@@ -4,7 +4,7 @@
   const API = "http://127.0.0.1:47653";
   const CLIENT_HEADER = "X-IAlocal-Client";
   const CLIENT_VALUE = "web-v1";
-  const MINIMUM_AGENT_VERSION = "0.31.39";
+  const MINIMUM_AGENT_VERSION = "0.31.43";
   const $ = id => document.getElementById(id);
   const state = {
     busy: false,
@@ -53,6 +53,7 @@
     agent_team_synthesis_failed: "Os especialistas produziram relatórios, mas a síntese final não foi concluída.",
     agent_team_execution_failed: "A execução colaborativa falhou. Consulte os registros do IAlocal Agent.",
     agent_team_sessions_read_failed: "Não foi possível carregar o histórico compartilhado.",
+    agent_history_delete_api_unavailable: "O Agent local não reconhece a rota de exclusão do histórico. Atualize para a versão 0.31.43 e reinicie o serviço do IAlocal Agent.",
     agent_team_conversation_not_found: "Esta conversa não existe mais.",
     agent_team_conversation_limit_reached: "Esta conversa atingiu o limite de mensagens armazenadas.",
     ollama_unavailable: "O Ollama não está respondendo. Inicie o runtime local e tente novamente.",
@@ -137,6 +138,10 @@
     try { payload = await response.json(); } catch {}
     if (!response.ok) {
       let code = payload.error || "";
+      const isDeleteRequest = String(options.method || "GET").toUpperCase() === "DELETE";
+      if (isDeleteRequest && [405, 501].includes(response.status)) {
+        code = "agent_history_delete_api_unavailable";
+      }
       if (path === "/health" && response.status === 404) code = "agent_api_missing";
       const fallback = payload.detail || payload.message || ("O Agent respondeu HTTP " + response.status + ".");
       const error = new Error(errorMessage(code, fallback));
@@ -1445,6 +1450,23 @@
       setHistoryNotice(successMessage, "success");
       setNotice(successMessage, "ok");
     } catch (error) {
+      // A transport error can arrive after the Agent has already removed the
+      // record. Re-read the authoritative list before showing a failed deletion.
+      try {
+        const latest = await request("/v1/agents/team/conversations");
+        const refreshed = Array.isArray(latest.conversations) ? latest.conversations : [];
+        state.teamConversations = refreshed;
+        renderTeamHistory(refreshed);
+        if (!refreshed.some(item => item && item.id === conversationId)) {
+          if (state.currentConversationId === conversationId) startNewTeamConversation();
+          const successMessage = "Produção removida. O histórico foi sincronizado com o Agent.";
+          setHistoryNotice(successMessage, "success");
+          setNotice(successMessage, "ok");
+          return;
+        }
+      } catch {
+        // Keep the original deletion error when the list cannot be refreshed.
+      }
       if (remove) {
         remove.disabled = state.busy && conversationId === state.activeConversationId;
         remove.textContent = "×";
