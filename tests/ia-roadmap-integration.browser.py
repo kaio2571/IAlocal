@@ -456,6 +456,8 @@ def main() -> int:
             assert not page.locator("#agentTeamRunButton").is_disabled(), "Shared chat should enable after automatic bootstrap"
             assert any(call["method"] == "POST" and call["path"] == "/v1/agents/team/bootstrap" for call in calls)
             agents_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            agents_history_metrics = []
+            page.set_viewport_size({"width": 1440, "height": 900})
             page.screenshot(path=str(ROOT / "artifacts" / "agents-page.png"), full_page=True, animations="disabled")
 
             page.locator("#agentTeamTask").fill("Analise a arquitetura e consolide recomendações.")
@@ -501,6 +503,9 @@ def main() -> int:
             page.locator("#agentTeamHistoryView").wait_for(state="visible", timeout=3000)
             assert page.locator("#agentTeamConsole").is_hidden(), "The history must replace the conversation workbench."
             assert page.locator("#agentTeamHistory .chat-history-entry").count() == 2
+            agents_history_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.screenshot(path=str(ROOT / "artifacts" / "agents-history-page.png"), full_page=True, animations="disabled")
             page.locator("#agentTeamHistorySearch").fill("Outra produção")
             assert page.locator("#agentTeamHistory .chat-history-entry").count() == 1, "History search should filter by the latest user prompt."
             assert page.locator("#agentTeamHistory .chat-history-title").inner_text() == "Outra produção histórica para exclusão"
@@ -1199,6 +1204,7 @@ def main() -> int:
                 "result": "PASS",
                 "browser": "Chromium",
                 "agents_viewports": VIEWPORTS,
+                "agents_history_viewports": VIEWPORTS,
                 "library_viewports": VIEWPORTS,
                 "library_file_flow": "PASS",
                 "image_studio_viewports": VIEWPORTS,
