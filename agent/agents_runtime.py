@@ -472,11 +472,11 @@ class AgentWorkspace:
                     continue
                 temporary = dst.parent / (".migrate-" + uuid.uuid4().hex + ".tmp")
                 try:
-                    with src.open("rb") as reader, temporary.open("xb") as writer:
+                    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with src.open("rb") as reader, os.fdopen(descriptor, "wb") as writer:
                         shutil.copyfileobj(reader, writer, length=1024 * 1024)
                         writer.flush()
                         os.fsync(writer.fileno())
-                    os.chmod(temporary, 0o600)
                     os.replace(temporary, dst)
                 finally:
                     try:
@@ -502,11 +502,11 @@ class AgentWorkspace:
         }
         temporary = root / (".routing-" + uuid.uuid4().hex + ".tmp")
         try:
-            with temporary.open("x", encoding="utf-8") as handle:
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 json.dump(document, handle, ensure_ascii=False, sort_keys=True)
                 handle.flush()
                 os.fsync(handle.fileno())
-            os.chmod(temporary, 0o600)
             os.replace(temporary, marker)
         finally:
             try:

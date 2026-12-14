@@ -27,6 +27,10 @@ assert.match(workspace, /def delete_team_conversation\(/);
 assert.match(workspace, /def _team_conversation_context\(/);
 assert.match(workspace, /"conversation_id": conversation_id/);
 assert.match(workspace, /_migrate_legacy_team_conversations/);
-assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.35"/);
+assert.match(workspace, /def _activate_local_fallback/);
+assert.match(workspace, /def _probe_workspace_writable/);
+assert.match(workspace, /fallback_active/);
+assert.match(runtime, /agent_storage_fallback_unavailable/);
+assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\\.31\\.36"/);
 
 console.log("Shared-agent conversation continuity and deletion tests passed.");
