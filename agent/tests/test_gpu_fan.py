@@ -135,6 +135,22 @@ class GPUFanHwmonTests(unittest.TestCase):
         self.assertEqual(str(error.exception), "gpu_fan_manual_control_conflict")
         self.assertFalse(gpu_fan._state_path(self.ai_root).exists())
 
+    def test_run_controller_restores_driver_automatic_mode_after_stop(self):
+        class StopAfterTwoSamples(__import__("threading").Event):
+            def __init__(self):
+                super().__init__()
+                self.samples = 0
+            def wait(self, timeout=None):
+                self.samples += 1
+                if self.samples >= 2:
+                    self.set()
+                return self.is_set()
+
+        stop = StopAfterTwoSamples()
+        with mock.patch.object(gpu_fan, "_systemd_notify"):
+            gpu_fan.run_controller("balanced", ai_root=self.ai_root, stop_event=stop, sample_interval=0)
+        self.assertEqual(self.mode.read_text(encoding="ascii"), "2")
+        self.assertFalse(gpu_fan._state_path(self.ai_root).exists())
     def test_non_amd_hwmon_is_not_selected(self):
         (self.device / "vendor").write_text("0x10de", encoding="ascii")
         self.assertIsNone(gpu_fan._candidate())
