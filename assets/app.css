@@ -2826,9 +2826,12 @@ body[data-page="agents"] .agents-chat-content footer{display:none}
 
 
 /* Agents team progress — compact right rail. */
-.agents-chat-result .agents-team-progress{grid-area:progress;align-self:start;min-width:0}
-.agents-chat-result .agents-chat-assistant-message{grid-area:output;min-width:0}
-.agents-chat-result .agents-team-artifacts{grid-area:artifacts;min-width:0}
+.agents-chat-result .agents-team-progress{align-self:start;min-width:0}
+.agents-chat-result .agents-chat-assistant-message,
+.agents-chat-result .agents-team-artifacts{min-width:0}
+.agents-chat-result.has-team-progress .agents-team-progress{grid-area:progress}
+.agents-chat-result.has-team-progress .agents-chat-assistant-message{grid-area:output}
+.agents-chat-result.has-team-progress .agents-team-artifacts{grid-area:artifacts}
 @media(min-width:851px){
   body[data-page="agents"] .agents-chat-result.has-team-progress{
     grid-template-columns:minmax(0,1fr) 204px;
