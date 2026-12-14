@@ -2406,6 +2406,11 @@ class AgentWorkspace:
             paths = []
             artifact_paths = []
             for session_id in ids:
+                # Stale/corrupt index entries cannot point to a valid session.
+                # Ignore them so one malformed reference does not strand the
+                # otherwise addressable history record.
+                if not isinstance(session_id, str) or not AGENT_ID_RE.fullmatch(session_id):
+                    continue
                 path = self._team_session_path(session_id)
                 artifact_path = self._team_artifact_workspace_path(session_id)
                 if artifact_path.is_symlink() or path.is_symlink():
