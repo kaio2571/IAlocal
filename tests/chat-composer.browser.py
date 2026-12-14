@@ -266,14 +266,16 @@ def main() -> int:
             page.locator("#resourceMonitorToggle").click()
             close_glyph_layout = page.locator(".resource-monitor-close-mark").evaluate("""glyph => {
               const glyphBox=glyph.getBoundingClientRect();
-              const buttonBox=glyph.closest("#resourceMonitorToggle").getBoundingClientRect();
+              const toggle=glyph.closest("#resourceMonitorToggle");
+              const buttonBox=toggle.getBoundingClientRect();
+              const dockBox=glyph.closest("#ialocalResourceMonitor").getBoundingClientRect();
               return {
                 centerX: Math.abs((glyphBox.left+glyphBox.right)/2-(buttonBox.left+buttonBox.right)/2),
                 centerY: Math.abs((glyphBox.top+glyphBox.bottom)/2-(buttonBox.top+buttonBox.bottom)/2),
-                widthDelta: Math.abs(glyphBox.width-glyph.closest("#resourceMonitorToggle").clientWidth),
-                heightDelta: Math.abs(glyphBox.height-glyph.closest("#resourceMonitorToggle").clientHeight),
-                rightGap: window.innerWidth-buttonBox.right,
-                bottomGap: window.innerHeight-buttonBox.bottom,
+                widthDelta: Math.abs(glyphBox.width-toggle.clientWidth),
+                heightDelta: Math.abs(glyphBox.height-toggle.clientHeight),
+                rightGap: window.innerWidth-dockBox.right,
+                bottomGap: window.innerHeight-dockBox.bottom,
               };
             }""")
             assert close_glyph_layout["centerX"] <= 1 and close_glyph_layout["centerY"] <= 1, (
