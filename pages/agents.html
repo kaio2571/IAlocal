@@ -58,10 +58,7 @@
         </article>
 
         <section id="agentTeamResult" class="agents-chat-result" hidden>
-          <section id="agentTeamProgress" class="agents-team-progress" hidden aria-label="Andamento dos agentes">
-            <div class="agents-team-progress-heading"><strong>Andamento da equipe</strong><span id="agentTeamProgressSummary">Preparando execução…</span></div>
-            <div id="agentTeamProgressList" class="agents-team-progress-list" role="list"></div>
-          </section>
+          
           <article class="chat-message assistant agents-chat-assistant-message">
             <div class="chat-message-meta"><span id="agentTeamResultTitle">Resultado da equipe</span><span id="agentTeamMeta" class="agents-chat-result-meta"></span></div>
             <div id="agentTeamOutput" class="chat-bubble agents-team-output" aria-live="polite">Os resultados aparecerão aqui.</div>
@@ -95,6 +92,10 @@
         </div>
       </form>
     </section>
+    <aside id="agentTeamProgress" class="agents-team-progress agents-team-progress-rail" hidden aria-label="Andamento dos agentes">
+      <div class="agents-team-progress-heading"><strong>Andamento da equipe</strong><span id="agentTeamProgressSummary">Preparando execução…</span></div>
+      <div id="agentTeamProgressList" class="agents-team-progress-list" role="list"></div>
+    </aside>
   </section>
 </main>
 </div>
