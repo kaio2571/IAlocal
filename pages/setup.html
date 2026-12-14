@@ -323,7 +323,46 @@
         <button id="gpuPowerCopyPermission" class="settings-secondary-action" type="button" hidden>Copiar comando de permissão</button>
       </div>
       <p class="settings-footnote">Este controle limita a potência, não a utilização percentual da GPU. O driver pode redefini-lo após uma reinicialização.</p>
-    </section></div>
+    </section>
+    <section class="panel settings-card" id="gpuFanPanel">
+      <div class="settings-card-heading">
+        <div class="settings-card-heading-main">
+          <span class="settings-card-symbol" data-lucide="fan" aria-hidden="true"></span>
+          <div><span class="settings-card-index">CONTROLE TÉRMICO AMDGPU</span><h3>Ventoinha inteligente</h3></div>
+        </div>
+        <span id="gpuFanStatus" class="status">Consultando sensores</span>
+      </div>
+      <p class="panel-description">Controlador nativo do IAlocal. Ajusta a ventoinha conforme a temperatura mais alta entre Edge, Junction e memória. Continua ativo em segundo plano mesmo quando esta página é fechada.</p>
+      <div class="gpu-fan-controls">
+        <label class="gpu-fan-toggle" for="gpuFanEnabled">
+          <input id="gpuFanEnabled" type="checkbox">
+          <span><strong>Ativar controle adaptativo</strong><small>O modo automático original é restaurado ao desativar o controlador.</small></span>
+        </label>
+        <label for="gpuFanProfile">Perfil térmico</label>
+        <select id="gpuFanProfile" class="gpu-fan-profile">
+          <option value="quiet">Silencioso · menor rotação quando frio</option>
+          <option value="balanced" selected>Equilibrado · uso diário</option>
+          <option value="cooling">Resfriamento · prioriza temperaturas menores</option>
+        </select>
+      </div>
+      <div class="gpu-fan-telemetry" aria-live="polite">
+        <div><span>Ventoinha</span><strong id="gpuFanRpm">— RPM</strong></div>
+        <div><span>PWM aplicado</span><strong id="gpuFanPwm">—</strong></div>
+        <div><span>Temperatura de controle</span><strong id="gpuFanControlTemp">— °C</strong></div>
+        <div><span>Edge</span><strong id="gpuFanEdge">— °C</strong></div>
+        <div><span>Junction / Hotspot</span><strong id="gpuFanJunction">— °C</strong></div>
+        <div><span>Memória</span><strong id="gpuFanMemory">— °C</strong></div>
+      </div>
+      <div class="setup-actions">
+        <button id="gpuFanApply" class="primary" type="button" disabled><span data-lucide="check" aria-hidden="true"></span> Aplicar controlador</button>
+        <button id="gpuFanRefresh" type="button"><span data-lucide="refresh-cw" aria-hidden="true"></span> Atualizar leituras</button>
+      </div>
+      <p id="gpuFanDetail" class="setup-note">O controle começa desativado. Ative-o somente depois de configurar a permissão específica para PWM.</p>
+      <code id="gpuFanPermissionCommand" class="setup-command" hidden></code>
+      <button id="gpuFanCopyPermission" class="settings-secondary-action" type="button" hidden>Copiar comando de permissão</button>
+      <p class="settings-footnote">O serviço do sistema monitora sensores reais, usa histerese para evitar oscilações e restaura o controle automático do driver quando é encerrado. Não altera clocks, tensão ou limite de potência.</p>
+    </section>
+  </div>
 </section>
 
 <section class="settings-section" id="maintenanceSettings" aria-labelledby="maintenanceSettingsTitle">
