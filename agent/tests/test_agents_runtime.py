@@ -305,8 +305,160 @@ class AgentWorkspaceTests(unittest.TestCase):
             with self.subTest(request=request):
                 self.assertTrue(agents_runtime.AgentWorkspace._is_software_artifact_request(request))
 
+    def test_auto_model_prefers_qwen_35_9b_and_avoids_unbounded_model_sizes(self):
+        models = [
+            {"name": "llama3.2:3b", "ready": True, "size_bytes": 2 * 1024**3},
+            {"name": "qwen3:4b", "ready": True, "size_bytes": 3 * 1024**3},
+            {"name": "qwen3.5:9b", "ready": True, "size_bytes": 6 * 1024**3},
+            {"name": "qwen3-coder-next:latest", "ready": True, "size_bytes": 148 * 1024**3},
+        ]
+        self.assertEqual(agents_runtime.AgentWorkspace._select_auto_model(models), "qwen3.5:9b")
+        bounded = [item for item in models if item["name"] != "qwen3.5:9b"]
+        self.assertEqual(agents_runtime.AgentWorkspace._select_auto_model(bounded), "qwen3:4b")
+        with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+            agents_runtime.AgentWorkspace._select_auto_model([
+                {"name": "qwen3-coder-next:latest", "ready": True, "size_bytes": 148 * 1024**3},
+            ])
+        self.assertEqual(caught.exception.code, "agent_auto_model_exceeds_safe_size_limit")
+
+    def test_simple_software_request_routes_directly_to_engineer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            profiles = workspace.list_agents()["agents"]
+            by_preset = {item["preset_id"]: item for item in profiles}
+            selected_models = []
+            html_document = (
+                "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'>"
+                "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                "<title>Click Game</title></head><body><main><h1>Click Game</h1>"
+                "<button id='clicker' type='button'>Clique aqui</button><p id='score'>0</p>"
+                "<script>let score=0;document.getElementById('clicker').addEventListener('click',()=>{"
+                "score+=1;document.getElementById('score').textContent=String(score);});</script>"
+                "</main></body></html>"
+            )
+
+            def fake_generate(model, messages, **kwargs):
+                selected_models.append(model)
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in messages[0]["content"].splitlines()
+                     if line.startswith("IDENTIDADE:")),
+                    "",
+                )
+                latest = messages[-1]["content"]
+                if identity == "Engenheiro de Software":
+                    self.assertIn("Implemente diretamente o pedido", latest)
+                    return {"content": html_document, "metrics": {"eval_count": 120}}
+                if identity == "Auditor de Qualidade e Segurança":
+                    audit = {
+                        "verdict": "approve",
+                        "summary": "HTML autocontido, interação principal implementada e sem achados bloqueadores.",
+                        "findings": [],
+                        "must_fix": [],
+                    }
+                    return {
+                        "content": json.dumps({"action": "final", "content": json.dumps(audit, ensure_ascii=False)}),
+                        "metrics": {},
+                    }
+                if identity == "Coordenador" and "SÍNTESE FINAL DA EQUIPE" in latest:
+                    return {
+                        "content": json.dumps({"action": "final", "content": "Jogo de click gerado e revisado."}),
+                        "metrics": {},
+                    }
+                raise AssertionError("Unexpected role or call: " + identity + " / " + latest[:80])
+
+            result = workspace.run_team(
+                "me gere um html de um jogo de click",
+                available_models=[
+                    {"name": "llama3.2:3b", "ready": True, "size_bytes": 2 * 1024**3},
+                    {"name": "qwen3.5:9b", "ready": True, "size_bytes": 6 * 1024**3},
+                    {"name": "qwen3-coder-next:latest", "ready": True, "size_bytes": 148 * 1024**3},
+                ],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            session = result["session"]
+            self.assertTrue(result["success"])
+            self.assertEqual(session["plan_source"], "policy_direct_engineer")
+            self.assertEqual(len(session["participants"]), 1)
+            self.assertEqual(session["participants"][0]["preset_id"] if "preset_id" in session["participants"][0] else session["participants"][0]["name"], "Engenheiro de Software")
+            self.assertEqual(session["participants"][0]["depends_on"], [])
+            self.assertTrue(all(model == "qwen3.5:9b" for model in selected_models))
+            self.assertEqual(len(session["artifacts"]), 1)
+            self.assertIn("addEventListener", session["artifacts"][0]["content"])
+
+    def test_auditor_failure_keeps_generation_guard_cause_and_sample(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            html_document = (
+                "<!doctype html><html lang='pt-BR'><head><title>Click</title></head>"
+                "<body><button type='button'>Clique</button></body></html>"
+            )
+            auditor_calls = []
+
+            def fake_generate(model, messages, **kwargs):
+                identity = next(
+                    (line.split(":", 1)[1].strip() for line in messages[0]["content"].splitlines()
+                     if line.startswith("IDENTIDADE:")),
+                    "",
+                )
+                latest = messages[-1]["content"]
+                if identity == "Engenheiro de Software":
+                    return {"content": html_document, "metrics": {}}
+                if identity == "Auditor de Qualidade e Segurança":
+                    auditor_calls.append(1)
+                    kwargs["on_chunk"]("FALHA-AUDITOR-0123456789-" * 25, None)
+                    raise AssertionError("the watchdog should interrupt before the model response returns")
+                if identity == "Coordenador" and "SÍNTESE FINAL DA EQUIPE" in latest:
+                    return {
+                        "content": json.dumps({"action": "final", "content": "O artefato foi preservado; auditoria indisponível."}),
+                        "metrics": {},
+                    }
+                raise AssertionError("Unexpected call: " + identity)
+
+            result = workspace.run_team(
+                "me gere um html de um jogo de click",
+                available_models=[{"name": "qwen3:4b", "ready": True}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            review = result["session"]["reviews"][0]
+            self.assertEqual(len(auditor_calls), 2)
+            self.assertEqual(review["status"], "failed")
+            self.assertIn("generation_loop_detected", review["summary"])
+            self.assertIn("padrão repetido", review["summary"])
+            self.assertIn("sample_excerpt", review["error_details"])
+
+    def test_run_agent_html_mode_allows_repeated_board_cells(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            engineer = next(
+                item for item in workspace.list_agents()["agents"]
+                if item["preset_id"] == "engenheiro-software"
+            )
+            cells = "<div class='cell' aria-hidden='true'></div>" * 64
+            html_document = (
+                "<!doctype html><html lang='pt-BR'><head><title>Board</title></head>"
+                "<body><main class='board'>" + cells + "</main></body></html>"
+            )
+
+            def fake_generate(model, messages, **kwargs):
+                kwargs["on_chunk"](html_document, None)
+                return {"content": html_document, "metrics": {}}
+
+            result = workspace.run_agent(
+                engineer["id"], "Crie um HTML para um tabuleiro com 64 casas.",
+                available_models=[{"name": "qwen3:4b", "ready": True}],
+                generate=fake_generate,
+                artifact_mode=True,
+            )
+            self.assertTrue(agents_runtime.AgentWorkspace._is_complete_html_document(result["run"]["output"]))
+            self.assertEqual(result["run"]["output"], html_document)
+
     def test_agent_output_quality_gate_detects_repeated_phrase_and_accepts_varied_report(self):
-        repeated = "Revisão do Auditor: " * 12
+        repeated = "Revisão do Auditor: " * 25
         varied = (
             "O relatório do Pesquisador identifica três requisitos distintos. "
             "A evidência disponível sustenta o primeiro requisito, mas não comprova a execução. "
@@ -328,7 +480,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             def fake_generate(model, messages, **kwargs):
                 calls.append(messages[-1]["content"])
                 content = (
-                    "Revisão do Auditor: " * 12
+                    "Revisão do Auditor: " * 25
                     if len(calls) == 1
                     else "O diagnóstico aponta uma lacuna verificável e recomenda um teste controlado."
                 )
@@ -423,7 +575,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 return {
                     "content": json.dumps({
                         "action": "final",
-                        "content": "Revisão do Auditor: " * 12,
+                        "content": "Revisão do Auditor: " * 25,
                     }, ensure_ascii=False),
                     "metrics": {},
                 }
@@ -767,7 +919,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 }
 
             result = workspace.run_team(
-                "Me faça um HTML de um jogo da cobrinha.",
+                "Me faça um HTML de um jogo da cobrinha com placar online, autenticação e sincronização via API.",
                 available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
                 generate=fake_generate,
                 resource_snapshot={},

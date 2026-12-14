@@ -132,7 +132,7 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
 
             # The coordinator's structured planner.
             if "Você é o Coordenador de uma equipe" in system:
-                if active_step % 20 == 0:
+                if active_step % 20 == 2:
                     return {"content": "{planner response intentionally malformed", "metrics": {}}
                 plan = {
                     "objective": f"Executar cenário {active_step}",
@@ -250,14 +250,17 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                     raise AssertionError("team_run_did_not_return_success")
                 if session.get("status") != "completed":
                     raise AssertionError(f"unexpected_session_status:{session.get('status')}")
-                if len(session.get("participants", [])) < 2:
+                minimum_specialists = 1 if session.get("plan_source") == "policy_direct_engineer" else 2
+                if len(session.get("participants", [])) < minimum_specialists:
                     raise AssertionError("too_few_specialist_participants")
                 if not session.get("reviews") or session["reviews"][0].get("status") != "completed":
                     raise AssertionError("peer_review_missing")
                 if "Síntese consolidada" not in session.get("final_output", ""):
                     raise AssertionError("coordinator_synthesis_missing")
-                if step % 20 == 0 and session.get("plan_source") != "fallback_specialty_policy":
+                if step % 20 == 2 and session.get("plan_source") != "fallback_specialty_policy":
                     raise AssertionError("invalid_planner_fault_not_recovered")
+                if message_kind in {"html", "software"} and session.get("plan_source") != "policy_direct_engineer":
+                    raise AssertionError("simple_software_request_not_routed_directly")
 
                 if message_kind == "html":
                     artifacts = session.get("artifacts", [])
@@ -291,7 +294,7 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                 saved_session = workspace.get_team_session(session["id"])["session"]
                 if saved_session.get("final_output") != session.get("final_output"):
                     raise AssertionError("session_final_output_persistence_mismatch")
-                if step % 20 == 0:
+                if step % 20 == 2:
                     planner_fallbacks += 1
 
             except Exception as exc:
@@ -368,7 +371,7 @@ def run_campaign(steps: int = 1000, checkpoint_size: int = 100) -> dict[str, Any
                 "One thousand unique deterministic team requests exercise planning, specialist execution, peer review and coordinator synthesis.",
                 "Ten scenario classes include HTML generation, Python implementation, hardware, research, planning, security, data, recovery, integration and quality.",
                 "HTML scenarios return two chunks and verify assembled content, SHA-256, static validation and persisted session reload.",
-                "Every twentieth planner response is malformed to verify the deterministic fallback plan.",
+                "Every twentieth hardware-planning request (step modulo 20 equals 2) is malformed to verify the deterministic fallback plan; simple code requests bypass planning and route directly to the Engineer.",
                 "Every twenty-fifth coordinator synthesis raises one ValueError and must recover using the reduced-output retry path.",
                 "A deterministic fake callback is used; this is a runtime correctness campaign, not semantic model evaluation or neural-network training.",
             ],
