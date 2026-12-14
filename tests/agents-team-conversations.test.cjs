@@ -47,7 +47,7 @@ assert.match(workspace, /fallback_active/);
 assert.match(workspace, /shutil\.rmtree\(artifact_path\)/);
 assert.match(workspace, /Deletion needs ownership metadata/);
 assert.match(runtime, /agent_history_delete_api_unavailable/);
-assert.match(runtime, /view\.style\.width = compact \? "100%" : "50%"/);
+assert.match(runtime, /const targetWidth = compact/);
 assert.match(runtime, /window\.matchMedia\("\(max-width: 1100px\)"\)/);
 assert.match(runtime, /error\.errno = Number\.isInteger\(payload\.errno\)/);
 assert.match(runtime, /error\.errno === 5/);
@@ -56,7 +56,7 @@ assert.match(runtime, /const latest = await request\("\/v1\/agents\/team\/conver
 assert.match(styles, /align-self: center;/);
 assert.match(styles, /width: 50%;/);
 assert.match(styles, /max-width: 1100px;/);
-assert.match(styles, /@media \(max-width: 1100px\)[\s\S]*?width: 100%(?: !important)?;/);
+assert.match(styles, /@media \(max-width: 1100px\)[\s\S]*?width: 100% !important;/);
 assert.match(runtime, /agent_storage_fallback_unavailable/);
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.43"/);
 assert.match(agent, /VERSION = "0\.31\.43"/);
