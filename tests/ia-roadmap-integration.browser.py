@@ -86,7 +86,10 @@ def main() -> int:
     calls: list[dict[str, Any]] = []
     errors: list[str] = []
     team_session_id = "c" * 32
+    team_conversation_id = "d" * 32
     team_sessions_fixture: list[dict[str, Any]] = []
+    team_conversation_fixture: dict[str, Any] = {}
+    team_conversations_fixture: list[dict[str, Any]] = []
     bootstrap_failure = {"code": ""}
 
     def agent_mock(route: Any) -> None:
@@ -95,7 +98,7 @@ def main() -> int:
         method = request.method.upper()
         cors = {
             "Access-Control-Allow-Origin": origin,
-            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
             "Access-Control-Allow-Headers": "Content-Type, X-IAlocal-Client",
             "Access-Control-Max-Age": "600",
         }
@@ -105,13 +108,25 @@ def main() -> int:
         calls.append({"method": method, "path": url.path})
         payload: Any
         if method == "GET" and url.path == "/health":
-            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.33"}
+            payload = {"status": "ok", "agent": "IAlocal Agent", "version": "0.31.34"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/chat/models":
             payload = {
                 "online": True,
                 "models": [{"name": "qwen3:4b", "family": "qwen3", "backend": "ollama", "ready": True}],
             }
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/agents/team/conversations":
+            payload = {"conversations": team_conversations_fixture, "count": len(team_conversations_fixture)}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/agents/team/conversations/" + team_conversation_id:
+            payload = {"conversation": team_conversation_fixture}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "DELETE" and url.path == "/v1/agents/team/conversations/" + team_conversation_id:
+            team_conversations_fixture.clear()
+            team_sessions_fixture.clear()
+            team_conversation_fixture.clear()
+            payload = {"success": True, "deleted_conversation_id": team_conversation_id, "deleted_execution_count": 1, "deleted_agent_run_count": 0}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/agents/team/sessions":
             payload = {"sessions": team_sessions_fixture[-30:], "count": len(team_sessions_fixture)}
@@ -134,10 +149,13 @@ def main() -> int:
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "POST" and url.path == "/v1/agents/team/run":
-            assert request.post_data_json.get("message"), "Team orchestration must receive one user prompt"
+            request_body = request.post_data_json
+            assert request_body.get("message"), "Team orchestration must receive one user prompt"
+            assert request_body.get("conversation_id", team_conversation_id) == team_conversation_id
             session = {
                 "schema_version": 1,
                 "id": team_session_id,
+                "conversation_id": team_conversation_id,
                 "status": "partial",
                 "finalization_mode": "fallback_reports",
                 "synthesis_error": "agent_model_invalid_action_json",
@@ -163,7 +181,32 @@ def main() -> int:
                 "errors": [],
             }
             team_sessions_fixture.append(session)
-            payload = {"success": True, "session": session}
+            team_conversation_fixture.update({
+                "schema_version": 1,
+                "id": team_conversation_id,
+                "title": request_body["message"][:120],
+                "created_at": "2026-12-13T02:00:00Z",
+                "updated_at": "2026-12-13T02:00:05Z",
+                "messages": [
+                    {"id": "1" * 32, "role": "user", "content": request_body["message"], "execution_id": team_session_id, "created_at": "2026-12-13T02:00:00Z"},
+                    {"id": "2" * 32, "role": "assistant", "content": session["final_output"], "execution_id": team_session_id, "created_at": "2026-12-13T02:00:05Z"},
+                ],
+                "execution_ids": [team_session_id],
+            })
+            team_conversations_fixture[:] = [{
+                "id": team_conversation_id,
+                "title": team_conversation_fixture["title"],
+                "created_at": team_conversation_fixture["created_at"],
+                "updated_at": team_conversation_fixture["updated_at"],
+                "message_count": len(team_conversation_fixture["messages"]),
+                "execution_count": len(team_conversation_fixture["execution_ids"]),
+                "execution_ids": list(team_conversation_fixture["execution_ids"]),
+                "last_message": session["final_output"],
+                "last_role": "assistant",
+                "last_status": session["status"],
+                "legacy_imported": False,
+            }]
+            payload = {"success": True, "conversation_id": team_conversation_id, "session": session}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/environment/status":
             payload = {
@@ -394,7 +437,10 @@ def main() -> int:
             assert "VRAM" not in final_text
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
             assert "Síntese do Coordenador indisponível" in page.locator("#agentTeamStatus").inner_text()
-            assert "Os relatórios dos especialistas foram preservados" in page.locator("#agentsNoticeText").inner_text()
+            fallback_notice = page.locator("#agentsNoticeText").inner_text()
+            assert "relatórios" in fallback_notice.casefold() and "preservados" in fallback_notice.casefold(), (
+                f"Expected the fallback-preservation notice after the team run; got: {fallback_notice!r}"
+            )
             assert page.locator("#agentTeamDetailsToggle").is_visible(), "Generation details action must be below team progress"
             assert page.locator("#agentTeamTimeline").evaluate("(node) => node.closest('#agentTeamDetailsDialog') !== null"), "Execution timeline must be inside the details dialog"
             assert page.locator("#agentTeamTimeline").evaluate("(node) => node.closest('#agentTeamResult') === null"), "Execution timeline must not be part of the chat result"
@@ -418,8 +464,20 @@ def main() -> int:
             page.locator("#agentTeamHistoryPanel").wait_for(state="visible", timeout=3000)
             page.locator("#agentTeamHistory .agents-team-history-item").wait_for(state="visible", timeout=3000)
             page.locator("#agentTeamHistory .agents-team-history-item").click()
-            page.get_by_text("Execução anterior carregada com resultados parciais.", exact=False).wait_for(state="visible", timeout=10000)
+            page.get_by_text("Conversa recuperada com uma execução parcial.", exact=False).wait_for(state="visible", timeout=10000)
             assert any(call["method"] == "GET" and call["path"] == "/v1/agents/team/sessions/" + team_session_id for call in calls)
+            assert page.locator("#agentTeamConversationHistory .chat-message").count() == 0, (
+                "The latest run should stay in the primary result panel while prior turns use the conversation thread"
+            )
+            page.locator("#agentTeamHistoryToggle").click()
+            page.locator("#agentTeamHistoryPanel").wait_for(state="visible", timeout=3000)
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.locator("#agentTeamHistory .agents-team-history-delete").click()
+            page.wait_for_function(
+                "() => document.querySelectorAll('#agentTeamHistory .agents-team-history-item').length === 0",
+                timeout=5000,
+            )
+            assert any(call["method"] == "DELETE" and call["path"] == "/v1/agents/team/conversations/" + team_conversation_id for call in calls)
 
             bootstrap_failure["code"] = "agent_storage_permissions_unsupported"
             page.reload(wait_until="networkidle")

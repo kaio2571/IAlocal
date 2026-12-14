@@ -43,6 +43,9 @@ MAX_ARTIFACT_CHUNKS = 8
 MAX_TEAM_REPORT_CHARS = 24000
 MAX_TEAM_FALLBACK_OUTPUT_CHARS = 64000
 MAX_TEAM_SESSIONS = 30
+MAX_TEAM_CONVERSATIONS = 200
+MAX_TEAM_CONVERSATION_MESSAGES = 500
+MAX_TEAM_CONVERSATION_BYTES = 8_000_000
 
 PREDEFINED_AGENT_PRESETS: tuple[dict[str, Any], ...] = (
     {
@@ -250,6 +253,7 @@ class AgentWorkspace:
         self.registry_dir = self.agents_root / "Registry"
         self.instances_dir = self.agents_root / "Instances"
         self.teams_dir = self.agents_root / "Teams"
+        self.team_conversations_dir = self.agents_root / "TeamConversations"
 
     @staticmethod
     def _ensure_private_mode(path: Path, expected_mode: int) -> None:
@@ -290,6 +294,7 @@ class AgentWorkspace:
         self._ensure_directory(self.registry_dir, create=create)
         self._ensure_directory(self.instances_dir, create=create)
         self._ensure_directory(self.teams_dir, create=create)
+        self._ensure_directory(self.team_conversations_dir, create=create)
 
     def _profile_path(self, agent_id: str) -> Path:
         self._validate_id(agent_id)
@@ -1497,6 +1502,239 @@ class AgentWorkspace:
             })
         return {"sessions": sessions, "count": len(sessions)}
 
+
+    def _team_conversation_path(self, conversation_id: str) -> Path:
+        if not isinstance(conversation_id, str) or not AGENT_ID_RE.fullmatch(conversation_id):
+            raise AgentWorkspaceError("invalid_agent_team_conversation_id", 400)
+        return self.team_conversations_dir / (conversation_id + ".json")
+
+    def _write_team_conversation(self, conversation: dict[str, Any]) -> None:
+        self._prepare_storage(create=True)
+        with _WRITE_LOCK:
+            self._write_json(self._team_conversation_path(conversation.get("id")), conversation, MAX_TEAM_CONVERSATION_BYTES)
+
+    def get_team_conversation(self, conversation_id: str) -> dict[str, Any]:
+        self._prepare_storage()
+        path = self._team_conversation_path(conversation_id)
+        try:
+            conversation = self._read_json(path, MAX_TEAM_CONVERSATION_BYTES)
+        except FileNotFoundError:
+            raise AgentWorkspaceError("agent_team_conversation_not_found", 404) from None
+        if (
+            conversation.get("schema_version") != SCHEMA_VERSION
+            or conversation.get("id") != conversation_id
+            or not isinstance(conversation.get("messages"), list)
+            or not isinstance(conversation.get("execution_ids"), list)
+        ):
+            raise AgentWorkspaceError("agent_team_conversation_corrupt", 500)
+        return {"conversation": conversation}
+
+    def _migrate_legacy_team_conversations(self) -> None:
+        """Expose pre-conversation team runs as one-turn conversations without losing data."""
+        self._prepare_storage(create=True)
+        for path in sorted(self.teams_dir.glob("*.json"), key=lambda item: item.name):
+            if path.is_symlink() or not AGENT_ID_RE.fullmatch(path.stem):
+                continue
+            try:
+                session = self._read_json(path, MAX_TEAM_SESSION_BYTES)
+            except (OSError, RuntimeError, ValueError):
+                continue
+            session_id = session.get("id")
+            if not isinstance(session_id, str) or not AGENT_ID_RE.fullmatch(session_id):
+                continue
+            conversation_id = session.get("conversation_id") or session_id
+            try:
+                conversation_path = self._team_conversation_path(conversation_id)
+            except AgentWorkspaceError:
+                continue
+            if not conversation_path.exists():
+                message = str(session.get("message") or "Execução anterior da equipe")
+                messages = [{
+                    "id": uuid.uuid4().hex, "role": "user", "content": message,
+                    "execution_id": session_id, "created_at": session.get("created_at") or _now(),
+                }]
+                final_output = str(session.get("final_output") or "").strip()
+                if final_output:
+                    messages.append({
+                        "id": uuid.uuid4().hex, "role": "assistant", "content": final_output,
+                        "execution_id": session_id,
+                        "created_at": session.get("finished_at") or session.get("updated_at") or _now(),
+                    })
+                self._write_team_conversation({
+                    "schema_version": SCHEMA_VERSION, "id": conversation_id,
+                    "title": message.splitlines()[0][:120] if message else "Conversa anterior",
+                    "created_at": session.get("created_at") or _now(),
+                    "updated_at": session.get("updated_at") or session.get("finished_at") or session.get("created_at") or _now(),
+                    "messages": messages, "execution_ids": [session_id], "legacy_imported": True,
+                })
+            if session.get("conversation_id") != conversation_id:
+                session["conversation_id"] = conversation_id
+                self._write_team_session(session)
+
+    def list_team_conversations(self, limit: int = MAX_TEAM_CONVERSATIONS) -> dict[str, Any]:
+        if type(limit) is not int or not 1 <= limit <= MAX_TEAM_CONVERSATIONS:
+            raise AgentWorkspaceError("invalid_agent_team_conversation_limit", 400)
+        self._migrate_legacy_team_conversations()
+        paths = sorted(
+            (item for item in self.team_conversations_dir.glob("*.json")
+             if not item.is_symlink() and AGENT_ID_RE.fullmatch(item.stem)),
+            key=lambda item: item.stat().st_mtime_ns if item.exists() else 0,
+            reverse=True,
+        )[:limit]
+        conversations = []
+        for path in paths:
+            try:
+                item = self._read_json(path, MAX_TEAM_CONVERSATION_BYTES)
+            except (OSError, RuntimeError, ValueError):
+                continue
+            ids = item.get("execution_ids", [])
+            ids = [value for value in ids if isinstance(value, str) and AGENT_ID_RE.fullmatch(value)] if isinstance(ids, list) else []
+            latest = {}
+            if ids:
+                try:
+                    latest = self._read_json(self._team_session_path(ids[-1]), MAX_TEAM_SESSION_BYTES)
+                except (AgentWorkspaceError, OSError, RuntimeError, ValueError):
+                    latest = {}
+            messages = item.get("messages", [])
+            last = messages[-1] if isinstance(messages, list) and messages else {}
+            conversations.append({
+                "id": item.get("id"), "title": str(item.get("title") or "Conversa da equipe")[:120],
+                "created_at": item.get("created_at"), "updated_at": item.get("updated_at") or item.get("created_at"),
+                "message_count": len(messages) if isinstance(messages, list) else 0,
+                "execution_count": len(ids), "execution_ids": ids,
+                "last_message": str(last.get("content") or "")[:240] if isinstance(last, dict) else "",
+                "last_role": last.get("role", "") if isinstance(last, dict) else "",
+                "last_status": latest.get("status", "completed"),
+                "legacy_imported": bool(item.get("legacy_imported", False)),
+            })
+        return {"conversations": conversations, "count": len(conversations)}
+
+    def _team_conversation_context(self, conversation: dict[str, Any], current_message: str) -> str:
+        messages = conversation.get("messages", [])
+        if not isinstance(messages, list) or not messages:
+            return current_message
+        budget = min(10_000, max(0, MAX_AGENT_MESSAGE_CHARS - len(current_message) - 512))
+        if budget < 160:
+            return current_message
+        selected = []
+        used = 0
+        for item in reversed(messages[-12:]):
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+                continue
+            content = item.get("content")
+            if not isinstance(content, str) or not content.strip():
+                continue
+            remaining = budget - used
+            if remaining <= 0:
+                break
+            excerpt = content.strip()[-min(3000, remaining):]
+            selected.append((item["role"], excerpt))
+            used += len(excerpt)
+        if not selected:
+            return current_message
+        selected.reverse()
+        lines = [
+            "CONTEXTO DA CONVERSA PERSISTENTE",
+            "Use as mensagens anteriores para manter continuidade, preservar decisões e interpretar referências. "
+            "O pedido atual tem prioridade quando alterar uma decisão anterior.",
+        ]
+        for role, content in selected:
+            lines.append(("USUÁRIO: " if role == "user" else "EQUIPE: ") + content)
+        prefix = "\n\n".join(lines) + "\n\nPEDIDO ATUAL DO USUÁRIO:\n"
+        available = max(0, MAX_AGENT_MESSAGE_CHARS - len(prefix))
+        return prefix + current_message[-available:] if available else current_message
+
+    def _append_team_conversation_message(
+        self, conversation: dict[str, Any], *, role: str, content: str, execution_id: str,
+    ) -> None:
+        messages = conversation.setdefault("messages", [])
+        if not isinstance(messages, list) or len(messages) >= MAX_TEAM_CONVERSATION_MESSAGES:
+            raise AgentWorkspaceError("agent_team_conversation_limit_reached", 413)
+        messages.append({
+            "id": uuid.uuid4().hex, "role": role,
+            "content": str(content)[:MAX_AGENT_MESSAGE_CHARS],
+            "execution_id": execution_id, "created_at": _now(),
+        })
+        conversation["updated_at"] = _now()
+        self._write_team_conversation(conversation)
+
+    def delete_team_conversation(self, conversation_id: str) -> dict[str, Any]:
+        if not _TEAM_EXECUTION_LOCK.acquire(blocking=False):
+            raise AgentWorkspaceError("agent_team_already_running", 409)
+        try:
+            conversation = self.get_team_conversation(conversation_id)["conversation"]
+            ids = conversation.get("execution_ids", [])
+            if not isinstance(ids, list):
+                raise AgentWorkspaceError("agent_team_conversation_corrupt", 500)
+            paths = []
+            for session_id in ids:
+                path = self._team_session_path(session_id)
+                if path.is_symlink():
+                    raise RuntimeError("agent_storage_symlink_rejected")
+                if path.exists():
+                    session = self._read_json(path, MAX_TEAM_SESSION_BYTES)
+                    if session.get("conversation_id") != conversation_id:
+                        raise AgentWorkspaceError("agent_team_conversation_execution_mismatch", 409)
+                    paths.append(path)
+            run_records_to_delete: list[Path] = []
+            associated_runs: set[tuple[str, str]] = set()
+            coordinator = next(
+                (item for item in self.list_agents()["agents"] if item.get("preset_id") == "coordenador"),
+                None,
+            )
+            for session_path in paths:
+                session = self._read_json(session_path, MAX_TEAM_SESSION_BYTES)
+                for participant in session.get("participants", []):
+                    if isinstance(participant, dict):
+                        agent_id, run_id = participant.get("agent_id"), participant.get("run_id")
+                        if isinstance(agent_id, str) and AGENT_ID_RE.fullmatch(agent_id) and isinstance(run_id, str) and AGENT_ID_RE.fullmatch(run_id):
+                            associated_runs.add((agent_id, run_id))
+                for review in session.get("reviews", []):
+                    if isinstance(review, dict):
+                        agent_id, run_id = review.get("agent_id"), review.get("run_id")
+                        if isinstance(agent_id, str) and AGENT_ID_RE.fullmatch(agent_id) and isinstance(run_id, str) and AGENT_ID_RE.fullmatch(run_id):
+                            associated_runs.add((agent_id, run_id))
+                for owned_run in session.get("agent_runs", []):
+                    if isinstance(owned_run, dict):
+                        agent_id, run_id = owned_run.get("agent_id"), owned_run.get("run_id")
+                        if isinstance(agent_id, str) and AGENT_ID_RE.fullmatch(agent_id) and isinstance(run_id, str) and AGENT_ID_RE.fullmatch(run_id):
+                            associated_runs.add((agent_id, run_id))
+                coordinator_run_id = session.get("coordinator_run_id")
+                if coordinator and isinstance(coordinator_run_id, str) and AGENT_ID_RE.fullmatch(coordinator_run_id):
+                    associated_runs.add((coordinator["id"], coordinator_run_id))
+            for agent_id, run_id in associated_runs:
+                instance_dir = self._instance_dir(agent_id)
+                if instance_dir.is_symlink():
+                    raise RuntimeError("agent_storage_symlink_rejected")
+                run_dir = instance_dir / "runs"
+                if run_dir.is_symlink():
+                    raise RuntimeError("agent_storage_symlink_rejected")
+                if not run_dir.is_dir():
+                    continue
+                for run_path in run_dir.glob("*-" + run_id + ".json"):
+                    if run_path.is_symlink():
+                        raise RuntimeError("agent_storage_symlink_rejected")
+                    record = self._read_json(run_path, MAX_RUN_BYTES)
+                    if record.get("id") == run_id:
+                        run_records_to_delete.append(run_path)
+            conversation_path = self._team_conversation_path(conversation_id)
+            if conversation_path.is_symlink():
+                raise RuntimeError("agent_storage_symlink_rejected")
+            with _WRITE_LOCK:
+                for run_path in run_records_to_delete:
+                    run_path.unlink(missing_ok=True)
+                for path in paths:
+                    path.unlink(missing_ok=True)
+                conversation_path.unlink(missing_ok=True)
+            return {
+                "success": True,
+                "deleted_conversation_id": conversation_id,
+                "deleted_execution_count": len(paths),
+                "deleted_agent_run_count": len(run_records_to_delete),
+            }
+        finally:
+            _TEAM_EXECUTION_LOCK.release()
+
     def run_team(
         self,
         message: Any,
@@ -1506,17 +1744,32 @@ class AgentWorkspace:
         tool_handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] | None = None,
         resource_snapshot: dict[str, Any] | None = None,
         max_parallel: Any = "auto",
+        conversation_id: str | None = None,
     ) -> dict[str, Any]:
-        user_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_team_message")
+        original_message = _valid_text(message, minimum=1, maximum=MAX_AGENT_MESSAGE_CHARS, field="agent_team_message")
         if not _TEAM_EXECUTION_LOCK.acquire(blocking=False):
             raise AgentWorkspaceError("agent_team_already_running", 409)
+        is_existing_conversation = conversation_id is not None
+        if conversation_id is None:
+            conversation_id = uuid.uuid4().hex
+            conversation = None
+        elif not isinstance(conversation_id, str) or not AGENT_ID_RE.fullmatch(conversation_id):
+            _TEAM_EXECUTION_LOCK.release()
+            raise AgentWorkspaceError("invalid_agent_team_conversation_id", 400)
+        else:
+            try:
+                conversation = self.get_team_conversation(conversation_id)["conversation"]
+            except Exception:
+                _TEAM_EXECUTION_LOCK.release()
+                raise
         session_id = uuid.uuid4().hex
         started = _now()
         session: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
             "id": session_id,
+            "conversation_id": conversation_id,
             "status": "planning",
-            "message": user_message,
+            "message": original_message,
             "created_at": started,
             "updated_at": started,
             "progress_revision": 0,
@@ -1529,12 +1782,33 @@ class AgentWorkspace:
             "participants": [],
             "messages": [],
             "reviews": [],
+            "agent_runs": [],
             "final_output": "",
             "artifacts": [],
             "errors": [],
             "recovered_errors": [],
         }
         progress_lock = threading.Lock()
+        agent_runs_lock = threading.Lock()
+
+        def record_agent_run(agent_id: str, run: dict[str, Any] | None) -> None:
+            if not isinstance(agent_id, str) or not AGENT_ID_RE.fullmatch(agent_id) or not isinstance(run, dict):
+                return
+            run_id = run.get("id")
+            if not isinstance(run_id, str) or not AGENT_ID_RE.fullmatch(run_id):
+                return
+            with agent_runs_lock:
+                records = session.setdefault("agent_runs", [])
+                entry = {"agent_id": agent_id, "run_id": run_id}
+                if entry not in records:
+                    records.append(entry)
+
+        if conversation is None and not is_existing_conversation:
+            conversation = {
+                "schema_version": SCHEMA_VERSION, "id": conversation_id,
+                "title": original_message.splitlines()[0][:120], "created_at": started,
+                "updated_at": started, "messages": [], "execution_ids": [],
+            }
 
         def persist_progress(update: Callable[[], None] | None = None) -> None:
             with progress_lock:
@@ -1542,10 +1816,19 @@ class AgentWorkspace:
                     update()
                 session["progress_revision"] = int(session.get("progress_revision", 0)) + 1
                 session["updated_at"] = _now()
-                self._write_team_session(session)
+                with agent_runs_lock:
+                    self._write_team_session(session)
 
         try:
-            # Publish the session before model inference so the UI can monitor real progress.
+            if conversation is None:
+                raise AgentWorkspaceError("agent_team_conversation_not_found", 404)
+            if len(conversation.get("messages", [])) > MAX_TEAM_CONVERSATION_MESSAGES - 2:
+                raise AgentWorkspaceError("agent_team_conversation_limit_reached", 413)
+            user_message = self._team_conversation_context(conversation, original_message)
+            conversation.setdefault("execution_ids", []).append(session_id)
+            self._append_team_conversation_message(
+                conversation, role="user", content=original_message, execution_id=session_id,
+            )
             self._write_team_session(session)
             agents = self.list_agents()["agents"]
             coordinator = next((item for item in agents if item.get("preset_id") == "coordenador"), None)
@@ -1681,6 +1964,7 @@ class AgentWorkspace:
                         system_context=software_context,
                         artifact_mode=html_artifact,
                     )
+                    record_agent_run(profile["id"], result.get("run"))
                     if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
                         return profile["id"], None, "agent_html_artifact_incomplete"
                     return profile["id"], result, "", {}
@@ -1975,6 +2259,7 @@ class AgentWorkspace:
                             system_context=current_contract,
                         )
                         audit_run = audit_result["run"]
+                        record_agent_run(audit_profile["id"], audit_run)
                         audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
                         audit_payload = self._parse_team_audit_output(audit_text)
                         if audit_payload is not None:
@@ -2064,6 +2349,7 @@ class AgentWorkspace:
                                     ),
                                     artifact_mode=html_artifact_requested,
                                 )
+                                record_agent_run(engineer["id"], revised.get("run"))
                                 revised_output = str(revised["run"].get("output", ""))
                                 if html_artifact_requested:
                                     if not self._is_complete_html_document(revised_output):
@@ -2136,6 +2422,7 @@ class AgentWorkspace:
                                         system_context=audit_contract + " Esta é a segunda e última rodada. Verifique a correção de cada must_fix.",
                                     )
                                     audit_run = audit_result["run"]
+                                    record_agent_run(audit_profile["id"], audit_run)
                                     audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
                                     revised_audit = self._parse_team_audit_output(audit_text)
                                     review_record.update({
@@ -2334,6 +2621,7 @@ class AgentWorkspace:
 
             if final_result is not None:
                 final_run = final_result["run"]
+                record_agent_run(coordinator["id"], final_run)
                 final_output = str(final_run.get("output", ""))
                 session["finalization_mode"] = "coordinator_model"
                 session["coordinator_run_id"] = final_run.get("id", "")
@@ -2397,9 +2685,17 @@ class AgentWorkspace:
                 "created_at": _now(),
             })
             persist_progress()
-            return {"success": True, "session": session}
+            if conversation is not None:
+                self._append_team_conversation_message(
+                    conversation, role="assistant", content=session["final_output"], execution_id=session_id,
+                )
+            return {"success": True, "conversation_id": conversation_id, "session": session}
         except Exception as exc:
-            if session.get("status") not in {"completed", "partial", "failed"}:
+            if (
+                conversation is not None
+                and session_id in conversation.get("execution_ids", [])
+                and session.get("status") not in {"completed", "partial", "failed"}
+            ):
                 def mark_unexpected_failure() -> None:
                     session["status"] = "failed"
                     session["finished_at"] = _now()
@@ -2408,6 +2704,17 @@ class AgentWorkspace:
                     })
                 try:
                     persist_progress(mark_unexpected_failure)
+                except Exception:
+                    pass
+            if conversation is not None and session_id in conversation.get("execution_ids", []):
+                try:
+                    if not any(item.get("role") == "assistant" and item.get("execution_id") == session_id
+                               for item in conversation.get("messages", []) if isinstance(item, dict)):
+                        self._append_team_conversation_message(
+                            conversation, role="assistant",
+                            content="A equipe não conseguiu concluir esta execução. O registro disponível foi preservado.",
+                            execution_id=session_id,
+                        )
                 except Exception:
                     pass
             raise

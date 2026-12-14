@@ -709,6 +709,113 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(error["error_code"], "ValueError")
             self.assertEqual(error["retry_policy"], "not_retried")
 
+
+    def test_legacy_team_sessions_migrate_to_deletable_conversations(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace._prepare_storage(create=True)
+            session_id = "a" * 32
+            session = {
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": session_id,
+                "status": "completed",
+                "message": "Criar a primeira versão do projeto",
+                "created_at": "2026-12-13T10:00:00Z",
+                "updated_at": "2026-12-13T10:05:00Z",
+                "finished_at": "2026-12-13T10:05:00Z",
+                "final_output": "A primeira versão foi criada.",
+                "participants": [],
+            }
+            workspace._write_json(workspace._team_session_path(session_id), session, agents_runtime.MAX_TEAM_SESSION_BYTES)
+            listed = workspace.list_team_conversations()
+            self.assertEqual(listed["count"], 1)
+            conversation = listed["conversations"][0]
+            self.assertEqual(conversation["id"], session_id)
+            self.assertTrue(conversation["legacy_imported"])
+            recovered = workspace.get_team_conversation(session_id)["conversation"]
+            self.assertEqual([item["role"] for item in recovered["messages"]], ["user", "assistant"])
+            saved_session = workspace.get_team_session(session_id)["session"]
+            self.assertEqual(saved_session["conversation_id"], session_id)
+            deleted = workspace.delete_team_conversation(session_id)
+            self.assertTrue(deleted["success"])
+            self.assertEqual(deleted["deleted_execution_count"], 1)
+            self.assertFalse(workspace._team_conversation_path(session_id).exists())
+            self.assertFalse(workspace._team_session_path(session_id).exists())
+            self.assertEqual(workspace.list_team_conversations()["count"], 0)
+
+    def test_team_conversation_context_carries_prior_user_and_team_messages(self):
+        workspace = agents_runtime.AgentWorkspace("unused")
+        conversation = {"messages": [
+            {"role": "user", "content": "O projeto usa Python e SQLite."},
+            {"role": "assistant", "content": "A equipe definiu persistência transacional."},
+        ]}
+        prompt = workspace._team_conversation_context(conversation, "Adicione a próxima funcionalidade.")
+        self.assertIn("O projeto usa Python e SQLite.", prompt)
+        self.assertIn("persistência transacional", prompt)
+        self.assertIn("PEDIDO ATUAL DO USUÁRIO", prompt)
+        self.assertTrue(prompt.endswith("Adicione a próxima funcionalidade."))
+
+    def test_deleting_team_conversation_removes_only_its_agent_run_records(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            profiles = workspace.install_predefined_agents()["agents"]
+            agent_id = profiles[0]["id"]
+            run_id = "c" * 32
+            session_id = "d" * 32
+            conversation_id = "e" * 32
+            instance_dir = workspace._ensure_instance_directory(agent_id, create=True)
+            run_dir = instance_dir / "runs"
+            workspace._ensure_directory(run_dir, create=True)
+            run_path = run_dir / ("20261213T100000000000Z-" + run_id + ".json")
+            workspace._write_json(run_path, {"id": run_id, "input": "private run"}, agents_runtime.MAX_RUN_BYTES)
+            workspace._write_team_session({
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": session_id,
+                "conversation_id": conversation_id,
+                "status": "completed",
+                "message": "Executar uma tarefa",
+                "participants": [{"agent_id": agent_id, "run_id": run_id}],
+                "reviews": [],
+                "agent_runs": [{"agent_id": agent_id, "run_id": run_id}],
+                "created_at": "2026-12-13T10:00:00Z",
+            })
+            workspace._write_team_conversation({
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": conversation_id,
+                "title": "Projeto de teste",
+                "created_at": "2026-12-13T10:00:00Z",
+                "updated_at": "2026-12-13T10:00:00Z",
+                "messages": [],
+                "execution_ids": [session_id],
+            })
+
+            result = workspace.delete_team_conversation(conversation_id)
+            self.assertEqual(result["deleted_agent_run_count"], 1)
+            self.assertFalse(run_path.exists())
+            self.assertTrue(workspace._profile_path(agent_id).exists())
+
+    def test_team_conversation_delete_is_blocked_while_team_is_running(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace._prepare_storage(create=True)
+            conversation_id = "b" * 32
+            workspace._write_team_conversation({
+                "schema_version": agents_runtime.SCHEMA_VERSION,
+                "id": conversation_id,
+                "title": "Projeto em execução",
+                "created_at": "2026-12-13T10:00:00Z",
+                "updated_at": "2026-12-13T10:00:00Z",
+                "messages": [],
+                "execution_ids": [],
+            })
+            self.assertTrue(agents_runtime._TEAM_EXECUTION_LOCK.acquire(blocking=False))
+            try:
+                with self.assertRaises(agents_runtime.AgentWorkspaceError) as caught:
+                    workspace.delete_team_conversation(conversation_id)
+                self.assertEqual(caught.exception.code, "agent_team_already_running")
+            finally:
+                agents_runtime._TEAM_EXECUTION_LOCK.release()
+
     def test_team_run_coordinates_specialists_peer_review_and_final_synthesis(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
@@ -805,6 +912,34 @@ class AgentWorkspaceTests(unittest.TestCase):
             history = workspace.list_team_sessions()["sessions"]
             self.assertEqual(history[0]["id"], session["id"])
             self.assertEqual(history[0]["status"], "completed")
+            conversation_id = result["conversation_id"]
+            stored_conversation = workspace.get_team_conversation(conversation_id)["conversation"]
+            self.assertEqual(stored_conversation["execution_ids"], [session["id"]])
+            self.assertEqual(
+                [item["role"] for item in stored_conversation["messages"]],
+                ["user", "assistant"],
+            )
+
+            second_result = workspace.run_team(
+                "Continue o mesmo projeto e acrescente uma nova etapa de implementação.",
+                conversation_id=conversation_id,
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+                resource_snapshot={},
+            )
+            self.assertEqual(second_result["conversation_id"], conversation_id)
+            self.assertNotEqual(second_result["session"]["id"], session["id"])
+            continued = workspace.get_team_conversation(conversation_id)["conversation"]
+            self.assertEqual(continued["execution_ids"], [session["id"], second_result["session"]["id"]])
+            self.assertEqual(
+                [item["role"] for item in continued["messages"]],
+                ["user", "assistant", "user", "assistant"],
+            )
+            self.assertTrue(any(
+                "CONTEXTO DA CONVERSA PERSISTENTE" in prompt
+                and "Analise como evoluir a execução dos modelos locais." in prompt
+                for _, prompt in worker_inputs
+            ))
 
             for preset_id in (
                 "pesquisador-tecnico",
