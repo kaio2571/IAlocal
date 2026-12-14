@@ -570,11 +570,15 @@ def main() -> int:
             # Playwright changes the emulated viewport before the page's resize
             # listener necessarily runs; wait for the responsive state to settle.
             page.wait_for_function(
-                """() => window.innerWidth > 1100
-                    || (
-                      document.body.classList.contains("agents-history-full-width")
-                      && document.querySelector("#agentTeamHistoryView")?.style.width === "100%"
-                    )""",
+                """() => {
+                  const node = document.querySelector("#agentTeamHistoryView");
+                  return window.innerWidth > 1100 || (
+                    node
+                    && document.body.classList.contains("agents-history-full-width")
+                    && node.style.width.endsWith("px")
+                    && Number.parseFloat(node.style.width) > 0
+                  );
+                }""",
                 timeout=3000,
             )
             tablet_history_layout = page.locator("#agentTeamHistoryView").evaluate(
@@ -605,6 +609,11 @@ def main() -> int:
             )
             assert abs(tablet_history_layout["width"] / tablet_history_layout["contentWidth"] - 1) < 0.02, (
                 f"History should use available width at tablet sizes: {tablet_history_layout}"
+            )
+            assert abs(
+                tablet_history_layout["inlineWidthPx"] - min(tablet_history_layout["contentWidth"], 820)
+            ) < 1, (
+                f"Tablet history target width must match the container geometry: {tablet_history_layout}"
             )
             agents_history_metrics = [assert_no_horizontal_overflow(page, width) for width in VIEWPORTS]
             page.set_viewport_size({"width": 1440, "height": 900})
