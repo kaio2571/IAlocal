@@ -693,18 +693,131 @@ class AgentWorkspace:
         }
 
     @staticmethod
-    def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, str]]:
-        return [
-            {
+    def _team_fallback_tasks(specialists: list[dict[str, Any]], user_message: str) -> list[dict[str, Any]]:
+        """Role-aware safety net; the Coordinator model remains the primary planner."""
+        by_role = {item.get("preset_id"): item for item in specialists}
+        software_request = AgentWorkspace._is_software_artifact_request(user_message)
+        hardware_request = bool(re.search(
+            r"\b(cpu|gpu|vram|ram|memoria|memória|hardware|zyphon|placa de video|placa de vídeo)\b",
+            user_message,
+            re.IGNORECASE,
+        ))
+        tasks: list[dict[str, Any]] = []
+        researcher = by_role.get("pesquisador-tecnico")
+        engineer = by_role.get("engenheiro-software")
+        hardware = by_role.get("analista-hardware")
+        if researcher is not None:
+            tasks.append({
+                "agent_id": researcher["id"],
+                "task": (
+                    "Investigue o pedido. Extraia requisitos explícitos e implícitos, regras do domínio, restrições, "
+                    "casos de borda e critérios de aceitação. Separe dados fornecidos de hipóteses; entregue uma "
+                    "especificação técnica que outro especialista consiga executar."
+                ),
+                "depends_on": [],
+                "deliverable": "Especificação técnica, requisitos e critérios de aceitação.",
+                "acceptance_criteria": ["Requisitos rastreáveis ao pedido", "Hipóteses e lacunas identificadas"],
+            })
+        if engineer is not None and software_request:
+            tasks.append({
+                "agent_id": engineer["id"],
+                "task": (
+                    "Implemente o artefato solicitado usando os requisitos e relatórios das dependências. "
+                    "Entregue o trabalho completo, explique as decisões e declare o que não foi executado ou testado."
+                ),
+                "depends_on": [researcher["id"]] if researcher is not None else [],
+                "deliverable": "Código ou artefato utilizável, instruções e limitações.",
+                "acceptance_criteria": ["Entregável corresponde ao pedido", "Estrutura e conteúdo completos"],
+            })
+        if hardware_request and hardware is not None:
+            tasks.append({
+                "agent_id": hardware["id"],
+                "task": (
+                    "Avalie requisitos de recursos e viabilidade no hardware informado. Quantifique memória, CPU/GPU, "
+                    "armazenamento, concorrência e margens; não presuma medições não fornecidas."
+                ),
+                "depends_on": [],
+                "deliverable": "Avaliação de viabilidade e orçamento de recursos.",
+                "acceptance_criteria": ["Capacidade nominal e livre separadas", "Premissas explicitadas"],
+            })
+        if not tasks:
+            tasks = [{
                 "agent_id": item["id"],
                 "task": (
-                    "Analise o pedido original sob sua especialidade. Entregue: (1) diagnóstico ou análise, "
-                    "(2) evidências disponíveis e lacunas, (3) riscos/limitações, (4) recomendações concretas. "
-                    "Não presuma resultados que não foram observados."
+                    "Analise o pedido sob sua especialidade. Entregue diagnóstico, evidências, incertezas, riscos e "
+                    "recomendação específica; não repita o enunciado."
                 ),
-            }
-            for item in specialists[:MAX_TEAM_SPECIALISTS]
-        ]
+                "depends_on": [],
+                "deliverable": "Relatório especializado com evidências e limitações.",
+                "acceptance_criteria": ["Conclusões justificadas", "Lacunas declaradas"],
+            } for item in specialists[:MAX_TEAM_SPECIALISTS]]
+        if len(tasks) < 2:
+            for item in specialists:
+                if any(task["agent_id"] == item["id"] for task in tasks):
+                    continue
+                tasks.append({
+                    "agent_id": item["id"],
+                    "task": (
+                        "Faça uma revisão complementar dos requisitos, riscos, dependências e critérios de aceitação, "
+                        "apontando apenas informação nova que ajude o responsável pela execução."
+                    ),
+                    "depends_on": [],
+                    "deliverable": "Revisão complementar independente.",
+                    "acceptance_criteria": ["Contribuição não redundante", "Riscos verificáveis"],
+                })
+                if len(tasks) >= 2:
+                    break
+        return tasks[:MAX_TEAM_SPECIALISTS]
+
+    @staticmethod
+    def _parse_team_audit_output(output: str) -> dict[str, Any] | None:
+        """Only a validated review object counts as an Auditor approval."""
+        try:
+            value = json.loads(output)
+        except (TypeError, json.JSONDecodeError):
+            return None
+        if not isinstance(value, dict) or value.get("verdict") not in {"approve", "revise", "blocked"}:
+            return None
+        summary = value.get("summary")
+        findings = value.get("findings", [])
+        must_fix = value.get("must_fix", [])
+        if not isinstance(summary, str) or not summary.strip():
+            return None
+        if not isinstance(findings, list) or not isinstance(must_fix, list):
+            return None
+        normalized_findings = []
+        for finding in findings[:20]:
+            if not isinstance(finding, dict):
+                return None
+            if finding.get("severity") not in {"critical", "high", "medium", "low", "info"}:
+                return None
+            if (
+                not isinstance(finding.get("title"), str) or not finding["title"].strip()
+                or not isinstance(finding.get("evidence"), str) or not finding["evidence"].strip()
+            ):
+                return None
+            normalized_findings.append({
+                "severity": finding["severity"],
+                "title": finding["title"][:240],
+                "evidence": finding["evidence"][:1200],
+                "recommendation": str(finding.get("recommendation") or "")[:800],
+            })
+        if any(not isinstance(item, str) or not item.strip() for item in must_fix[:12]):
+            return None
+        normalized_must_fix = [item.strip()[:800] for item in must_fix[:12]]
+        if value["verdict"] == "approve" and (
+            normalized_must_fix
+            or any(item["severity"] in {"critical", "high"} for item in normalized_findings)
+        ):
+            return None
+        if value["verdict"] == "revise" and not normalized_must_fix:
+            return None
+        return {
+            "verdict": value["verdict"],
+            "summary": summary.strip()[:1200],
+            "findings": normalized_findings,
+            "must_fix": normalized_must_fix,
+        }
 
     @staticmethod
     def _is_planning_request(message: str) -> bool:
@@ -959,8 +1072,18 @@ class AgentWorkspace:
                     "items": {
                         "type": "object",
                         "properties": {
-                            "agent_id": {"type": "string"},
-                            "task": {"type": "string"},
+                            "agent_id": {"type": "string", "enum": [item["id"] for item in specialists[:MAX_TEAM_SPECIALISTS]]},
+                            "task": {"type": "string", "minLength": 12},
+                            "depends_on": {
+                                "type": "array",
+                                "items": {"type": "string", "enum": [item["id"] for item in specialists[:MAX_TEAM_SPECIALISTS]]},
+                            },
+                            "deliverable": {"type": "string"},
+                            "acceptance_criteria": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "maxItems": 6,
+                            },
                         },
                         "required": ["agent_id", "task"],
                         "additionalProperties": False,
@@ -975,7 +1098,10 @@ class AgentWorkspace:
                 "role": "system",
                 "content": (
                     "Você é o Coordenador de uma equipe de agentes locais do IAlocal. "
-                    "Distribua um único pedido em subtarefas independentes e complementares. "
+                    "Decomponha o pedido em um fluxo de trabalho explícito. Cada tarefa deve ter responsável, "
+                    "entregável, critérios de aceitação e depends_on quando depender de outra tarefa. "
+                    "Use dependências para criar uma ordem real: pesquisa e requisitos antes de implementação quando "
+                    "o Engenheiro depender deles; mantenha paralelas apenas tarefas realmente independentes. "
                     "Escolha somente IDs da lista de especialistas fornecida; não invente agentes. "
                     "Prefira incluir todos os especialistas quando forem relevantes, sem criar tarefas redundantes. "
                     "Inclua obrigatoriamente o Engenheiro de Software quando o pedido solicitar explicitamente gerar, "
@@ -983,9 +1109,9 @@ class AgentWorkspace:
                     "de planejamento, pesquisa, arquitetura ou requisitos NÃO significam pedido de implementação. "
                     "Nesses casos, atribua trabalho de análise e planejamento, sem forçar a geração de arquivos. "
                     "Não atribua trabalho de hardware se o pedido não envolver hardware. "
-                    "Cada tarefa deve ser específica, verificável e executável apenas com o modelo e as ferramentas locais "
-                    "do agente. Os especialistas receberão também o pedido original integral. "
-                    "Retorne exclusivamente JSON conforme o schema, sem Markdown."
+                    "Cada tarefa deve ser específica, não redundante e verificável. Cada especialista receberá o pedido "
+                    "original e os relatórios concluídos de suas dependências. Não finja colaboração: declare depends_on "
+                    "no JSON para que o runtime aguarde os relatórios. Retorne JSON conforme o schema, sem Markdown."
                 ),
             },
             {
@@ -993,7 +1119,8 @@ class AgentWorkspace:
                 "content": (
                     "PEDIDO ORIGINAL DO USUÁRIO:\n" + user_message + "\n\n"
                     "ESPECIALISTAS DISPONÍVEIS:\n" + json.dumps(candidates, ensure_ascii=False) + "\n\n"
-                    "Crie o plano de trabalho e atribua pelo menos dois especialistas distintos."
+                    "Crie o DAG de trabalho e atribua pelo menos dois especialistas distintos. Cada dependência deve "
+                    "apontar para um agent_id incluído no plano; não crie ciclos."
                 ),
             },
         ]
@@ -1021,10 +1148,13 @@ class AgentWorkspace:
             plan = None
 
         candidate_ids = {item["id"] for item in specialists[:MAX_TEAM_SPECIALISTS]}
-        assignments: list[dict[str, str]] = []
-        if isinstance(plan, dict) and isinstance(plan.get("tasks"), list):
+
+        def parse_assignments(candidate_plan: Any) -> list[dict[str, Any]]:
+            parsed: list[dict[str, Any]] = []
+            if not isinstance(candidate_plan, dict) or not isinstance(candidate_plan.get("tasks"), list):
+                return parsed
             seen: set[str] = set()
-            for task in plan["tasks"]:
+            for task in candidate_plan["tasks"]:
                 if not isinstance(task, dict):
                     continue
                 agent_id = task.get("agent_id")
@@ -1035,13 +1165,53 @@ class AgentWorkspace:
                 ):
                     continue
                 try:
-                    cleaned = _valid_text(task_text, minimum=1, maximum=2400, field="agent_team_task")
+                    cleaned = _valid_text(task_text, minimum=12, maximum=2400, field="agent_team_task")
                 except ValueError:
                     continue
-                assignments.append({"agent_id": agent_id, "task": cleaned})
+                raw_dependencies = task.get("depends_on", [])
+                if not isinstance(raw_dependencies, list):
+                    continue
+                dependencies = list(dict.fromkeys(
+                    item for item in raw_dependencies
+                    if isinstance(item, str) and item in candidate_ids and item != agent_id
+                ))
+                deliverable = task.get("deliverable", "")
+                if not isinstance(deliverable, str):
+                    deliverable = ""
+                criteria = task.get("acceptance_criteria", [])
+                if not isinstance(criteria, list):
+                    criteria = []
+                criteria = [item.strip()[:300] for item in criteria if isinstance(item, str) and item.strip()][:6]
+                parsed.append({
+                    "agent_id": agent_id,
+                    "task": cleaned,
+                    "depends_on": dependencies,
+                    "deliverable": deliverable.strip()[:600],
+                    "acceptance_criteria": criteria,
+                })
                 seen.add(agent_id)
-                if len(assignments) >= MAX_TEAM_SPECIALISTS:
+                if len(parsed) >= MAX_TEAM_SPECIALISTS:
                     break
+            return parsed
+
+        def has_dependency_cycle(items: list[dict[str, Any]]) -> bool:
+            graph = {item["agent_id"]: set(item.get("depends_on", [])) for item in items}
+            resolved: set[str] = set()
+            while len(resolved) < len(graph):
+                ready_ids = {
+                    agent_id for agent_id, dependencies in graph.items()
+                    if agent_id not in resolved and dependencies.issubset(resolved)
+                }
+                if not ready_ids:
+                    return True
+                resolved.update(ready_ids)
+            return False
+
+        assignments = parse_assignments(plan)
+        if len(assignments) >= 2 and has_dependency_cycle(assignments):
+            assignments = []
+            planner_error = planner_error or "planner_dependency_cycle"
+            metrics = {**metrics, "planner_validation_error": "planner_dependency_cycle"}
 
         if len(assignments) < 2:
             assignments = self._team_fallback_tasks(specialists, user_message)
@@ -1059,19 +1229,69 @@ class AgentWorkspace:
                 (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
                 None,
             )
+            researcher = next(
+                (item for item in specialists if item.get("preset_id") == "pesquisador-tecnico"),
+                None,
+            )
             if engineer is not None and not any(item["agent_id"] == engineer["id"] for item in assignments):
                 engineer_task = (
-                    "Produza diretamente o artefato de software solicitado pelo usuário. "
-                    "Entregue código completo, funcional e autocontido quando possível, com dependências "
-                    "mínimas e instruções curtas para executar/testar. Não responda apenas com um plano."
+                    "Implemente diretamente o artefato solicitado. Consuma os relatórios das dependências, "
+                    "transforme requisitos em critérios verificáveis, entregue código completo e inclua instruções "
+                    "de execução e casos de teste. Não responda apenas com um plano."
                 )
-                forced = {"agent_id": engineer["id"], "task": engineer_task}
+                forced = {
+                    "agent_id": engineer["id"],
+                    "task": engineer_task,
+                    "depends_on": [researcher["id"]] if researcher is not None else [],
+                    "deliverable": "Implementação executável, instruções e evidências disponíveis.",
+                    "acceptance_criteria": ["Requisitos atendidos", "Casos de borda tratados", "Limitações declaradas"],
+                }
                 if len(assignments) >= MAX_TEAM_SPECIALISTS:
                     assignments[-1] = forced
                 else:
                     assignments.append(forced)
                 if plan_source == "coordinator_model":
                     plan_source = "coordinator_model_with_required_software_specialist"
+            if researcher is not None:
+                researcher_id = researcher["id"]
+                if not any(item["agent_id"] == researcher_id for item in assignments):
+                    research_task = {
+                        "agent_id": researcher_id,
+                        "task": (
+                            "Extraia requisitos, regras do domínio, restrições e critérios de aceitação para a "
+                            "implementação solicitada. Entregue uma especificação que o Engenheiro possa executar."
+                        ),
+                        "depends_on": [],
+                        "deliverable": "Requisitos e especificação técnica.",
+                        "acceptance_criteria": ["Requisitos rastreáveis", "Regras e casos de borda identificados"],
+                    }
+                    if len(assignments) >= MAX_TEAM_SPECIALISTS:
+                        replace_index = next(
+                            (index for index, item in enumerate(assignments) if item["agent_id"] != (engineer or {}).get("id")),
+                            None,
+                        )
+                        if replace_index is not None:
+                            assignments[replace_index] = research_task
+                    else:
+                        assignments.append(research_task)
+                engineer_assignment = next(
+                    (item for item in assignments if item["agent_id"] == (engineer or {}).get("id")),
+                    None,
+                )
+                if engineer_assignment is not None and any(item["agent_id"] == researcher_id for item in assignments):
+                    engineer_assignment["depends_on"] = list(dict.fromkeys(
+                        engineer_assignment.get("depends_on", []) + [researcher_id]
+                    ))
+
+        assigned_ids = {item["agent_id"] for item in assignments}
+        for assignment in assignments:
+            assignment["depends_on"] = [
+                dependency for dependency in assignment.get("depends_on", []) if dependency in assigned_ids
+            ]
+        if len(assignments) >= 2 and has_dependency_cycle(assignments):
+            assignments = self._team_fallback_tasks(specialists, user_message)
+            plan_source = "fallback_invalid_dependency_graph"
+            plan_objective = user_message[:500]
         return {"objective": plan_objective, "assignments": assignments}, plan_source, metrics
 
     def _team_session_path(self, session_id: str) -> Path:
@@ -1223,19 +1443,15 @@ class AgentWorkspace:
             profiles_by_id = {item["id"]: item for item in specialists}
             for assignment in plan["assignments"]:
                 profile = profiles_by_id[assignment["agent_id"]]
-                task_input = (
-                    "PEDIDO ORIGINAL DO USUÁRIO (contexto comum da equipe):\n"
-                    + user_message
-                    + "\n\nSUA ATRIBUIÇÃO ESPECÍFICA:\n"
-                    + assignment["task"]
-                    + "\n\nEntregue análise, evidências disponíveis, lacunas, riscos e recomendação. "
-                    "Não afirme que outros agentes executaram ações."
-                )
                 session["participants"].append({
                     "agent_id": profile["id"],
                     "name": profile["name"],
                     "role": profile["role"],
                     "stage": "specialist",
+                    "task": assignment["task"],
+                    "depends_on": list(assignment.get("depends_on", [])),
+                    "deliverable": assignment.get("deliverable", ""),
+                    "acceptance_criteria": list(assignment.get("acceptance_criteria", [])),
                     "status": "queued",
                     "run_id": "",
                     "model": "",
@@ -1245,7 +1461,8 @@ class AgentWorkspace:
             persist_progress()
 
             def execute_assignment(
-                assignment: dict[str, str],
+                assignment: dict[str, Any],
+                dependency_reports: list[dict[str, str]],
             ) -> tuple[str, dict[str, Any] | None, str, dict[str, Any]]:
                 profile = profiles_by_id[assignment["agent_id"]]
 
@@ -1267,8 +1484,14 @@ class AgentWorkspace:
                 task_input = (
                     "PEDIDO ORIGINAL DO USUÁRIO (contexto comum da equipe):\n"
                     + user_message
-                    + "\n\nSUA ATRIBUIÇÃO ESPECÍFICA:\n"
+                    + "\n\nATRIBUIÇÃO DESTA ETAPA:\n"
                     + assignment["task"]
+                    + "\n\nENTREGÁVEL ESPERADO:\n"
+                    + str(assignment.get("deliverable") or "Relatório especializado")
+                    + "\n\nCRITÉRIOS DE ACEITAÇÃO:\n"
+                    + json.dumps(assignment.get("acceptance_criteria", []), ensure_ascii=False)
+                    + "\n\nRELATÓRIOS DAS DEPENDÊNCIAS JÁ CONCLUÍDAS:\n"
+                    + json.dumps(dependency_reports, ensure_ascii=False)
                     + (
                         "\n\nIMPLEMENTAÇÃO OBRIGATÓRIA: entregue agora um documento HTML5 completo e autocontido, "
                         "não um título, plano, descrição ou explicação. Inclua <!doctype html>, <html lang='pt-BR'>, "
@@ -1321,46 +1544,132 @@ class AgentWorkspace:
                     return profile["id"], None, self._safe_exception_detail(exc), error_details
 
             execution_results: dict[str, dict[str, Any]] = {}
+            pending = {item["agent_id"]: item for item in plan["assignments"]}
+            completed_ids: set[str] = set()
+            failed_ids: set[str] = set()
+            execution_wave = 0
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ialocal-agent-team") as executor:
-                futures = [executor.submit(execute_assignment, item) for item in plan["assignments"]]
-                for future in as_completed(futures):
-                    agent_id, result, error, error_details = future.result()
-
-                    def record_specialist_result() -> None:
-                        participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
-                        if result is None:
+                while pending:
+                    blocked = [
+                        item for item in pending.values()
+                        if set(item.get("depends_on", [])) & failed_ids
+                    ]
+                    for assignment in blocked:
+                        agent_id = assignment["agent_id"]
+                        dependencies = sorted(set(assignment.get("depends_on", [])) & failed_ids)
+                        def mark_dependency_blocked() -> None:
+                            participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
                             participant["status"] = "failed"
-                            participant["error"] = error
-                            participant["error_details"] = error_details
+                            participant["error"] = "agent_team_dependency_failed"
+                            participant["error_details"] = {
+                                "phase": "dependency_resolution",
+                                "blocked_by": dependencies,
+                                "retry_policy": "not_retried",
+                            }
                             participant["finished_at"] = _now()
                             session["errors"].append({
                                 "agent_id": agent_id,
-                                "error": error,
-                                **error_details,
+                                "error": "agent_team_dependency_failed",
+                                **participant["error_details"],
                             })
-                            return
-                        run = result["run"]
-                        participant.update({
-                            "status": "completed",
-                            "run_id": run.get("id", ""),
-                            "model": run.get("model", ""),
-                            "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                            "finished_at": _now(),
-                        })
-                        execution_results[agent_id] = {
-                            "profile": profiles_by_id[agent_id],
-                            "run": run,
-                        }
+                        persist_progress(mark_dependency_blocked)
+                        failed_ids.add(agent_id)
+                        pending.pop(agent_id, None)
+
+                    ready_assignments = [
+                        item for item in pending.values()
+                        if set(item.get("depends_on", [])).issubset(completed_ids)
+                    ]
+                    if not ready_assignments:
+                        for assignment in list(pending.values()):
+                            agent_id = assignment["agent_id"]
+                            def mark_invalid_graph() -> None:
+                                participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
+                                participant["status"] = "failed"
+                                participant["error"] = "agent_team_dependency_cycle"
+                                participant["finished_at"] = _now()
+                                session["errors"].append({
+                                    "agent_id": agent_id,
+                                    "error": "agent_team_dependency_cycle",
+                                    "phase": "dependency_resolution",
+                                })
+                            persist_progress(mark_invalid_graph)
+                            failed_ids.add(agent_id)
+                            pending.pop(agent_id, None)
+                        break
+
+                    execution_wave += 1
+                    wave_ids = {item["agent_id"] for item in ready_assignments}
+                    def mark_wave_started() -> None:
                         session["messages"].append({
-                            "stage": "specialist_report",
-                            "from_agent_id": agent_id,
-                            "from_agent": profiles_by_id[agent_id]["name"],
-                            "to_agent_ids": [coordinator["id"]],
-                            "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                            "stage": "execution_wave_started",
+                            "from_agent_id": coordinator["id"],
+                            "from_agent": coordinator["name"],
+                            "to_agent_ids": sorted(wave_ids),
+                            "content": (
+                                "Iniciando etapa de execução " + str(execution_wave)
+                                + "; os relatórios das dependências concluídas foram disponibilizados."
+                            ),
                             "created_at": _now(),
                         })
+                    persist_progress(mark_wave_started)
 
-                    persist_progress(record_specialist_result)
+                    futures = {}
+                    for assignment in ready_assignments:
+                        dependency_reports = []
+                        for dependency_id in assignment.get("depends_on", []):
+                            dependency = execution_results.get(dependency_id)
+                            if dependency is not None:
+                                dependency_reports.append({
+                                    "agent": dependency["profile"]["name"],
+                                    "role": dependency["profile"]["role"],
+                                    "agent_id": dependency_id,
+                                    "run_id": dependency["run"].get("id", ""),
+                                    "report": str(dependency["run"].get("output", ""))[:12000],
+                                })
+                        future = executor.submit(execute_assignment, assignment, dependency_reports)
+                        futures[future] = assignment
+
+                    for future in as_completed(futures):
+                        agent_id, result, error, error_details = future.result()
+
+                        def record_specialist_result() -> None:
+                            participant = next(item for item in session["participants"] if item["agent_id"] == agent_id)
+                            if result is None:
+                                participant["status"] = "failed"
+                                participant["error"] = error
+                                participant["error_details"] = error_details
+                                participant["finished_at"] = _now()
+                                session["errors"].append({
+                                    "agent_id": agent_id,
+                                    "error": error,
+                                    **error_details,
+                                })
+                                return
+                            run = result["run"]
+                            participant.update({
+                                "status": "completed",
+                                "run_id": run.get("id", ""),
+                                "model": run.get("model", ""),
+                                "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                                "finished_at": _now(),
+                            })
+                            execution_results[agent_id] = {
+                                "profile": profiles_by_id[agent_id],
+                                "run": run,
+                            }
+                            session["messages"].append({
+                                "stage": "specialist_report",
+                                "from_agent_id": agent_id,
+                                "from_agent": profiles_by_id[agent_id]["name"],
+                                "to_agent_ids": [coordinator["id"]],
+                                "content": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                                "created_at": _now(),
+                            })
+
+                        persist_progress(record_specialist_result)
+                        (completed_ids if result is not None else failed_ids).add(agent_id)
+                        pending.pop(agent_id, None)
 
             if not execution_results:
                 def mark_team_failed() -> None:
@@ -1378,6 +1687,7 @@ class AgentWorkspace:
                     "role": value["profile"]["role"],
                     "preset_id": value["profile"].get("preset_id"),
                     "status": "completed",
+                    "run_id": value["run"].get("id", ""),
                     "report": str(value["run"].get("output", ""))[
                         :(
                             MAX_TEAM_ARTIFACT_CHARS
@@ -1451,43 +1761,274 @@ class AgentWorkspace:
                         "created_at": _now(),
                     })
                 persist_progress(begin_peer_review)
-                audit_input = (
-                    "REVISÃO CRUZADA DA EQUIPE\nPEDIDO ORIGINAL:\n" + user_message[:3000]
-                    + "\n\nRELATÓRIOS COMPARTILHADOS:\n" + json.dumps(
-                        [
-                            {**item, "report": str(item.get("report", ""))[:1200]}
-                            for item in reports
-                        ],
-                        ensure_ascii=False,
+                def build_audit_input(review_round: int) -> str:
+                    return (
+                        "REVISÃO CRUZADA DA EQUIPE · RODADA " + str(review_round) + "\n"
+                        "PEDIDO ORIGINAL:\n" + user_message[:3000]
+                        + "\n\nPLANO E CRITÉRIOS:\n" + json.dumps(plan, ensure_ascii=False)[:5000]
+                        + "\n\nRELATÓRIOS COMPARTILHADOS:\n" + json.dumps(
+                            [
+                                {**item, "report": str(item.get("report", ""))[:5000]}
+                                for item in reports
+                            ],
+                            ensure_ascii=False,
+                        )[:18000]
+                        + "\n\nEXECUÇÕES QUE FALHARAM:\n" + json.dumps(failed_reports, ensure_ascii=False)
+                        + "\n\nARTEFATOS E VALIDAÇÕES ESTÁTICAS:\n"
+                        + json.dumps([
+                            {
+                                "filename": item.get("filename"),
+                                "sha256": item.get("sha256"),
+                                "validation": item.get("validation"),
+                                "content_excerpt": str(item.get("content", ""))[:8000],
+                            } for item in session.get("artifacts", [])
+                        ], ensure_ascii=False)[:10000]
+                        + "\n\nRevise o trabalho real, não a descrição do trabalho. Verifique aderência ao pedido, "
+                        "requisitos, casos de borda, evidências, consistência dos relatórios, riscos e limitações. "
+                        "Não declare teste executado sem evidência. Responda em JSON com verdict=approve, revise ou blocked; "
+                        "summary; findings [{severity,title,evidence,recommendation}]; must_fix[]. "
+                        "Use approve somente se não houver correção bloqueadora. "
+                        "Na rodada 2, confirme se cada item obrigatório foi efetivamente corrigido."
                     )
-                    + "\n\nEXECUÇÕES QUE FALHARAM:\n" + json.dumps(failed_reports, ensure_ascii=False)
-                    + "\n\nRevise criticamente os relatórios. Procure contradições, afirmações sem evidência, "
-                    "lacunas e riscos. Distinga fatos de hipóteses. Não reexecute tarefas nem invente verificações."
+
+                audit_contract = (
+                    "Você é o Auditor independente. O campo content da resposta final deve conter somente um objeto "
+                    "JSON válido com as chaves verdict, summary, findings e must_fix. verdict deve ser approve, revise "
+                    "ou blocked. Cada finding contém severity (critical/high/medium/low/info), title, evidence e "
+                    "recommendation. must_fix é uma lista de correções obrigatórias. Não aprove por cortesia; se não "
+                    "conseguir verificar o conteúdo, use revise ou blocked e explique a limitação."
                 )
+                audit_input = build_audit_input(1)
+                audit_result = None
+                audit_run = None
+                audit_payload = None
+                audit_text = ""
                 try:
-                    audit_result = self.run_agent(
-                        audit_profile["id"], audit_input,
-                        available_models=available_models, generate=generate, tool_handlers=tool_handlers,
-                        context_tokens_override=8192,
-                        output_tokens_override=2048,
-                        include_memory_context=False,
-                    )
-                    audit_run = audit_result["run"]
-                    session["reviews"].append({
+                    for audit_attempt in range(2):
+                        current_contract = audit_contract
+                        if audit_attempt:
+                            current_contract += (
+                                " A resposta anterior não cumpriu o contrato JSON. Reavalie e devolva o objeto "
+                                "estruturado exigido; não copie texto repetitivo."
+                            )
+                            audit_input += "\n\nRESPOSTA ANTERIOR NÃO ESTRUTURADA:\n" + audit_text[:3000]
+                        audit_result = self.run_agent(
+                            audit_profile["id"], audit_input,
+                            available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                            context_tokens_override=8192,
+                            output_tokens_override=2048,
+                            include_memory_context=False,
+                            system_context=current_contract,
+                        )
+                        audit_run = audit_result["run"]
+                        audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
+                        audit_payload = self._parse_team_audit_output(audit_text)
+                        if audit_payload is not None:
+                            break
+
+                    review_record = {
                         "agent_id": audit_profile["id"],
                         "agent": audit_profile["name"],
-                        "status": "completed",
-                        "run_id": audit_run.get("id", ""),
-                        "output": str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
-                    })
+                        "status": "completed" if audit_payload else "unverified",
+                        "verdict": audit_payload["verdict"] if audit_payload else "unverified",
+                        "findings": audit_payload["findings"] if audit_payload else [],
+                        "must_fix": audit_payload["must_fix"] if audit_payload else [],
+                        "summary": audit_payload["summary"] if audit_payload else "O Auditor não entregou revisão estruturada verificável.",
+                        "run_id": audit_run.get("id", "") if audit_run else "",
+                        "output": audit_text,
+                    }
+                    session["reviews"].append(review_record)
                     session["messages"].append({
                         "stage": "peer_review",
                         "from_agent_id": audit_profile["id"],
                         "from_agent": audit_profile["name"],
                         "to_agent_ids": [coordinator["id"]],
-                        "content": str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
+                        "content": audit_text,
                         "created_at": _now(),
                     })
+                    persist_progress()
+
+                    # One bounded feedback cycle: Engineer revises from actual Auditor findings.
+                    if (
+                        audit_payload
+                        and audit_payload["verdict"] == "revise"
+                        and audit_payload["must_fix"]
+                        and prioritize_software
+                    ):
+                        engineer = next(
+                            (item for item in specialists if item.get("preset_id") == "engenheiro-software"),
+                            None,
+                        )
+                        engineer_state = next(
+                            (item for item in session["participants"] if engineer and item["agent_id"] == engineer["id"]),
+                            None,
+                        )
+                        if engineer and engineer_state and engineer_state.get("status") == "completed":
+                            def begin_engineer_revision() -> None:
+                                engineer_state["status"] = "running"
+                                engineer_state["stage"] = "revision"
+                                session["messages"].append({
+                                    "stage": "engineer_revision_started",
+                                    "from_agent_id": engineer["id"],
+                                    "from_agent": engineer["name"],
+                                    "to_agent_ids": [audit_profile["id"], coordinator["id"]],
+                                    "content": "Engenheiro recebeu achados obrigatórios do Auditor e iniciou uma rodada de correção.",
+                                    "created_at": _now(),
+                                })
+                            persist_progress(begin_engineer_revision)
+                            upstream = [
+                                {"agent": item["agent"], "role": item["role"], "report": item["report"][:5000]}
+                                for item in reports if item.get("preset_id") != "engenheiro-software"
+                            ]
+                            previous_engineer_report = str(next(
+                                (item["report"] for item in reports if item.get("preset_id") == "engenheiro-software"),
+                                "",
+                            ))
+                            revision_input = (
+                                "RODADA DE REVISÃO DE ENGENHARIA · 1/1\nPEDIDO ORIGINAL:\n" + user_message[:4000]
+                                + "\n\nRELATÓRIOS DE REQUISITOS E PESQUISA:\n"
+                                + json.dumps(upstream, ensure_ascii=False)[:9000]
+                                + "\n\nENTREGA ANTERIOR (referência):\n" + previous_engineer_report[:12000]
+                                + "\n\nACHADOS BLOQUEADORES DO AUDITOR:\n"
+                                + json.dumps(audit_payload["must_fix"], ensure_ascii=False)
+                                + "\n\nCorrija os achados sem remover requisitos já atendidos. Entregue novamente o "
+                                "artefato completo ou relatório atualizado. Declare o que não conseguiu corrigir."
+                            )
+                            try:
+                                revised = self.run_agent(
+                                    engineer["id"], revision_input,
+                                    available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                                    context_tokens_override=12288 if html_artifact_requested else 8192,
+                                    output_tokens_override=2048 if html_artifact_requested else 4096,
+                                    include_memory_context=False,
+                                    system_context=(
+                                        "Você está na única rodada de revisão depois de uma auditoria independente. "
+                                        "Resolva cada must_fix, preserve características úteis da entrega anterior e "
+                                        "não alegue testes que não executou."
+                                    ),
+                                    artifact_mode=html_artifact_requested,
+                                )
+                                revised_output = str(revised["run"].get("output", ""))
+                                if html_artifact_requested:
+                                    if not self._is_complete_html_document(revised_output):
+                                        raise AgentWorkspaceError("agent_html_revision_incomplete", 502)
+                                    validation = artifact_validator.validate_artifact("index.html", "html", revised_output)
+                                    if validation.get("status") == "failed":
+                                        raise AgentWorkspaceError("agent_html_revision_validation_failed", 502)
+                                    artifact_bytes = revised_output.encode("utf-8")
+                                    session["artifacts"] = [{
+                                        "artifact_id": uuid.uuid4().hex,
+                                        "filename": "index.html",
+                                        "language": "html",
+                                        "mime_type": "text/html",
+                                        "content": revised_output,
+                                        "size_bytes": len(artifact_bytes),
+                                        "sha256": hashlib.sha256(artifact_bytes).hexdigest(),
+                                        "validation": validation,
+                                        "source_agent_id": engineer["id"],
+                                        "source_agent": engineer["name"],
+                                        "revision": 1,
+                                        "created_at": _now(),
+                                    }]
+                                engineer_report = next(
+                                    (item for item in reports if item.get("preset_id") == "engenheiro-software"),
+                                    None,
+                                )
+                                if engineer_report is not None:
+                                    engineer_report["report"] = revised_output
+                                execution_results[engineer["id"]]["run"] = revised["run"]
+                                def record_engineer_revision() -> None:
+                                    engineer_state.update({
+                                        "status": "completed",
+                                        "stage": "specialist",
+                                        "run_id": revised["run"].get("id", ""),
+                                        "model": revised["run"].get("model", ""),
+                                        "output": revised_output[:MAX_TEAM_REPORT_CHARS],
+                                        "revision_count": 1,
+                                        "finished_at": _now(),
+                                    })
+                                    session["messages"].append({
+                                        "stage": "engineer_revision",
+                                        "from_agent_id": engineer["id"],
+                                        "from_agent": engineer["name"],
+                                        "to_agent_ids": [audit_profile["id"], coordinator["id"]],
+                                        "content": revised_output[:MAX_TEAM_REPORT_CHARS],
+                                        "created_at": _now(),
+                                    })
+                                persist_progress(record_engineer_revision)
+                            except Exception as revision_exc:
+                                detail = self._safe_exception_detail(revision_exc)
+                                engineer_state["status"] = "failed"
+                                engineer_state["error"] = "engineer_revision_failed: " + detail
+                                session["errors"].append({
+                                    "agent_id": engineer["id"],
+                                    "error": engineer_state["error"],
+                                    "phase": "engineer_revision",
+                                })
+                                persist_progress()
+                            else:
+                                # The Engineer succeeded. A failure in the independent re-audit must
+                                # be attributed to the Auditor, not overwrite the Engineer's status.
+                                try:
+                                    audit_result = self.run_agent(
+                                        audit_profile["id"], build_audit_input(2),
+                                        available_models=available_models, generate=generate, tool_handlers=tool_handlers,
+                                        context_tokens_override=8192,
+                                        output_tokens_override=2048,
+                                        include_memory_context=False,
+                                        system_context=audit_contract + " Esta é a segunda e última rodada. Verifique a correção de cada must_fix.",
+                                    )
+                                    audit_run = audit_result["run"]
+                                    audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
+                                    revised_audit = self._parse_team_audit_output(audit_text)
+                                    review_record.update({
+                                        "status": "completed" if revised_audit else "unverified",
+                                        "verdict": revised_audit["verdict"] if revised_audit else "unverified",
+                                        "findings": revised_audit["findings"] if revised_audit else [],
+                                        "must_fix": revised_audit["must_fix"] if revised_audit else [],
+                                        "summary": revised_audit["summary"] if revised_audit else "A segunda revisão não pôde ser validada.",
+                                        "revision_run_id": audit_run.get("id", ""),
+                                        "revision_output": audit_text,
+                                    })
+                                    session["messages"].append({
+                                        "stage": "peer_review_revision",
+                                        "from_agent_id": audit_profile["id"],
+                                        "from_agent": audit_profile["name"],
+                                        "to_agent_ids": [coordinator["id"]],
+                                        "content": audit_text,
+                                        "created_at": _now(),
+                                    })
+                                    persist_progress()
+                                except Exception as audit_revision_exc:
+                                    audit_text = ""
+                                    detail = self._safe_exception_detail(audit_revision_exc)
+                                    review_record.update({
+                                        "status": "unverified",
+                                        "verdict": "unverified",
+                                        "summary": "A reauditoria após a correção do Engenheiro falhou: " + detail,
+                                        "revision_error": detail,
+                                    })
+                                    session["errors"].append({
+                                        "agent_id": audit_profile["id"],
+                                        "error": "agent_team_audit_revision_failed: " + detail,
+                                        "phase": "peer_review_revision",
+                                    })
+                                    persist_progress()
+                    audit_payload = self._parse_team_audit_output(audit_text)
+                    if audit_payload is None:
+                        session["errors"].append({
+                            "agent_id": audit_profile["id"],
+                            "error": "agent_team_audit_unverified",
+                            "phase": "peer_review_validation",
+                        })
+                    elif audit_payload["verdict"] != "approve":
+                        session["errors"].append({
+                            "agent_id": audit_profile["id"],
+                            "error": "agent_team_audit_requires_changes",
+                            "phase": "peer_review_validation",
+                            "verdict": audit_payload["verdict"],
+                            "must_fix": audit_payload["must_fix"],
+                        })
                     persist_progress()
                 except Exception as exc:
                     audit_text = ""
@@ -1496,22 +2037,53 @@ class AgentWorkspace:
                         "agent_id": audit_profile["id"],
                         "agent": audit_profile["name"],
                         "status": "failed",
+                        "verdict": "unverified",
+                        "summary": "A revisão do Auditor falhou antes de produzir um parecer verificável.",
                         "error": error_code,
                     })
                     session["errors"].append({
                         "agent_id": audit_profile["id"],
                         "error": error_code,
+                        "phase": "peer_review",
                     })
                     persist_progress()
             else:
                 audit_text = ""
-            if session["reviews"] and session["reviews"][0].get("status") == "completed":
-                audit_text = str(session["reviews"][0].get("output", ""))[:MAX_TEAM_REPORT_CHARS]
+            if session["reviews"]:
+                latest_review = session["reviews"][-1]
+                audit_text = (
+                    json.dumps({
+                        "verdict": latest_review.get("verdict"),
+                        "summary": latest_review.get("summary"),
+                        "findings": latest_review.get("findings", []),
+                        "must_fix": latest_review.get("must_fix", []),
+                    }, ensure_ascii=False)
+                    if latest_review.get("status") == "completed"
+                    else "AUDITORIA NÃO VERIFICADA: " + str(
+                        latest_review.get("summary") or latest_review.get("error") or "sem revisão estruturada"
+                    )
+                )[:MAX_TEAM_REPORT_CHARS]
+
+            failed_reports = [
+                {
+                    "agent": item["name"],
+                    "role": item["role"],
+                    "status": "failed",
+                    "error": item.get("error") or "execution_not_completed",
+                }
+                for item in session["participants"] if item.get("status") != "completed"
+            ]
 
             compact_plan = {
                 "objective": str(plan.get("objective") or "")[:500],
                 "assignments": [
-                    {"agent_id": item.get("agent_id"), "task": str(item.get("task") or "")[:400]}
+                    {
+                        "agent_id": item.get("agent_id"),
+                        "task": str(item.get("task") or "")[:400],
+                        "depends_on": item.get("depends_on", []),
+                        "deliverable": item.get("deliverable", ""),
+                        "acceptance_criteria": item.get("acceptance_criteria", []),
+                    }
                     for item in plan.get("assignments", []) if isinstance(item, dict)
                 ],
             }
@@ -1869,7 +2441,9 @@ class AgentWorkspace:
             "MEMÓRIA PERSISTENTE DO AGENTE:\n" + (memory_text or "(vazia)") + "\n"
             "FERRAMENTAS AUTORIZADAS:\n" + (tools_description or "(nenhuma)") + "\n"
             "POLÍTICA: use somente os dados e ferramentas acima; não afirme ter executado ações que não ocorreram. "
-            "Não invente resultados. Ferramentas são locais e limitadas à lista autorizada.\n"
+            "Não invente resultados. Ferramentas são locais e limitadas à lista autorizada. "
+            "Toda resposta JSON exige content não vazio; em ações tool, content resume a chamada e tool/arguments "
+            "transportam os parâmetros.\n"
             "PROTOCOLO OBRIGATÓRIO: responda em JSON conforme o schema. Para responder, use "
             '{"action":"final","content":"resposta para o usuário"}. Para usar uma ferramenta, use '
             '{"action":"tool","tool":"nome_da_ferramenta","arguments":{}}. '
@@ -1942,11 +2516,11 @@ class AgentWorkspace:
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "enum": actions if artifact_mode else ["final", "tool"] if tools else ["final"]},
-                    "content": {"type": "string"},
+                    "content": {"type": "string", "minLength": 1},
                     "tool": {"type": "string", "enum": tools or [""]},
                     "arguments": {"type": "object"},
                 },
-                "required": ["action"],
+                "required": ["action", "content"],
                 "additionalProperties": False,
             }
             run_started = _now()
@@ -1977,6 +2551,23 @@ class AgentWorkspace:
             maximum_calls = MAX_TOOL_CALLS + 1 + MAX_PROTOCOL_REPAIRS + MAX_GENERATION_REPAIRS + (
                 MAX_ARTIFACT_CHUNKS if artifact_mode else 0
             )
+
+            def request_protocol_repair(raw_response: str, reason: str) -> bool:
+                nonlocal protocol_repairs
+                if protocol_repairs >= MAX_PROTOCOL_REPAIRS:
+                    return False
+                protocol_repairs += 1
+                messages.append({"role": "assistant", "content": raw_response[:MAX_AGENT_MESSAGE_CHARS]})
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "CORREÇÃO OBRIGATÓRIA DO PROTOCOLO: " + reason + " "
+                        "Retorne um objeto JSON completo com action e content não vazio. "
+                        "Para action=tool, inclua também tool autorizado e arguments como objeto. "
+                        "Para artefatos, use artifact_chunk até concluir o documento e final no último trecho."
+                    ),
+                })
+                return True
 
             for _ in range(maximum_calls):
                 stream_guard = generation_guard.GenerationGuard(
@@ -2041,30 +2632,28 @@ class AgentWorkspace:
                     action = {"action": "final", "content": raw}
                 allowed_actions = {"final", "tool", "artifact_chunk"} if artifact_mode else {"final", "tool"}
                 if not isinstance(action, dict) or action.get("action") not in allowed_actions:
-                    if protocol_repairs >= MAX_PROTOCOL_REPAIRS:
+                    if not request_protocol_repair(
+                        raw,
+                        "A resposta anterior não respeitou o schema JSON ou trouxe uma ação desconhecida."
+                    ):
                         code = "agent_model_invalid_action_json" if action is None else "agent_model_invalid_action"
                         raise AgentWorkspaceError(code, 502)
-                    protocol_repairs += 1
-                    messages.append({"role": "assistant", "content": raw[:MAX_AGENT_MESSAGE_CHARS]})
-                    messages.append({
-                        "role": "user",
-                        "content": (
-                            "CORREÇÃO DO PROTOCOLO: sua resposta anterior não respeitou o JSON exigido. "
-                            "Retorne somente um objeto JSON válido, sem Markdown ou texto externo, usando "
-                            + (
-                                '{"action":"artifact_chunk","content":"trecho HTML"} ou '
-                                if artifact_mode else ""
-                            )
-                            + '{"action":"final","content":"..."} ou uma chamada de ferramenta autorizada.'
-                        ),
-                    })
                     continue
 
                 if action["action"] in {"final", "artifact_chunk"}:
                     maximum_output = MAX_TEAM_ARTIFACT_CHARS if artifact_mode else MAX_AGENT_MESSAGE_CHARS * 4
-                    generated_content = _valid_text(
-                        action.get("content"), minimum=1, maximum=maximum_output, field="agent_output"
-                    )
+                    try:
+                        generated_content = _valid_text(
+                            action.get("content"), minimum=1, maximum=maximum_output, field="agent_output"
+                        )
+                    except ValueError:
+                        reason = (
+                            "O campo content estava ausente, vazio ou excedeu o limite. "
+                            + ("Divida o HTML em trechos menores." if artifact_mode else "Produza conteúdo textual útil.")
+                        )
+                        if request_protocol_repair(raw, reason):
+                            continue
+                        raise AgentWorkspaceError("agent_model_invalid_output", 502) from None
                     if not artifact_mode and self._is_repetitive_output(generated_content):
                         if generation_repairs >= MAX_GENERATION_REPAIRS:
                             raise AgentWorkspaceError("agent_generation_loop_detected", 502)
@@ -2099,7 +2688,15 @@ class AgentWorkspace:
 
                 tool_name = action.get("tool")
                 arguments = action.get("arguments", {})
-                if not isinstance(tool_name, str) or tool_name not in tools or tool_name not in SAFE_TOOLS:
+                if (
+                    not isinstance(tool_name, str) or tool_name not in tools or tool_name not in SAFE_TOOLS
+                    or not isinstance(arguments, dict)
+                ):
+                    if request_protocol_repair(
+                        raw,
+                        "A ação tool não contém ferramenta autorizada e arguments como objeto."
+                    ):
+                        continue
                     raise AgentWorkspaceError("agent_tool_not_authorized", 403)
                 tool_call_count += 1
                 if tool_call_count > MAX_TOOL_CALLS:

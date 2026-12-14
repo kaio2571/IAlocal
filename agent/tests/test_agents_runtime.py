@@ -250,7 +250,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 calls.append(messages[-1]["content"])
                 if len(calls) == 1:
                     return {"content": "{malformed json", "metrics": {}}
-                self.assertIn("CORREÇÃO DO PROTOCOLO", messages[-1]["content"])
+                self.assertIn("CORREÇÃO OBRIGATÓRIA DO PROTOCOLO", messages[-1]["content"])
                 return {"content": json.dumps({
                     "action": "final", "content": "Resposta recuperada após correção do protocolo."
                 }), "metrics": {"eval_count": 8}}
@@ -348,6 +348,68 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertIn("lacuna verificável", result["run"]["output"])
             self.assertEqual(len(workspace.list_runs(researcher["id"])), 1)
 
+    def test_run_agent_repairs_action_without_content_instead_of_raising_value_error(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = agents_runtime.AgentWorkspace(temporary)
+            workspace.install_predefined_agents()
+            researcher = next(
+                item for item in workspace.list_agents()["agents"]
+                if item["preset_id"] == "pesquisador-tecnico"
+            )
+            calls = []
+
+            def fake_generate(model, messages, **kwargs):
+                calls.append(messages[-1]["content"])
+                if len(calls) == 1:
+                    return {"content": json.dumps({"action": "final"}), "metrics": {}}
+                return {
+                    "content": json.dumps({
+                        "action": "final",
+                        "content": "A análise contém requisitos, evidências, riscos e critérios verificáveis.",
+                    }, ensure_ascii=False),
+                    "metrics": {},
+                }
+
+            result = workspace.run_agent(
+                researcher["id"],
+                "Analise os requisitos do projeto.",
+                available_models=[{"name": "qwen3:4b", "ready": True, "backend": "ollama"}],
+                generate=fake_generate,
+            )
+            self.assertEqual(len(calls), 2)
+            self.assertIn("CORREÇÃO OBRIGATÓRIA DO PROTOCOLO", calls[1])
+            self.assertIn("critérios verificáveis", result["run"]["output"])
+            self.assertEqual(len(workspace.list_runs(researcher["id"])), 1)
+
+    def test_auditor_free_text_is_not_mistaken_for_a_verified_review(self):
+        self.assertIsNone(agents_runtime.AgentWorkspace._parse_team_audit_output(
+            "Revisão crítica dos relatórios."
+        ))
+        parsed = agents_runtime.AgentWorkspace._parse_team_audit_output(json.dumps({
+            "verdict": "approve",
+            "summary": "Sem bloqueios com as evidências fornecidas.",
+            "findings": [],
+            "must_fix": [],
+        }))
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["verdict"], "approve")
+        self.assertIsNone(agents_runtime.AgentWorkspace._parse_team_audit_output(json.dumps({
+            "verdict": "approve",
+            "summary": "Aprovação inconsistente.",
+            "findings": [{
+                "severity": "critical",
+                "title": "Defeito crítico",
+                "evidence": "Evidência reproduzível.",
+            }],
+            "must_fix": [],
+        })))
+        self.assertIsNone(agents_runtime.AgentWorkspace._parse_team_audit_output(json.dumps({
+            "verdict": "revise",
+            "summary": "Precisa corrigir.",
+            "findings": [],
+            "must_fix": [],
+        })))
+
     def test_run_agent_rejects_repetitive_output_after_bounded_retry(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = agents_runtime.AgentWorkspace(temporary)
@@ -403,7 +465,17 @@ class AgentWorkspaceTests(unittest.TestCase):
                 if identity == "Pesquisador Técnico":
                     raise ValueError("invalid_context_budget")
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
-                    answer = "A revisão encontrou uma execução inconclusiva e solicita validação adicional."
+                    answer = json.dumps({
+                        "verdict": "revise",
+                        "summary": "A pesquisa principal não foi concluída; não há base suficiente para aprovar a análise.",
+                        "findings": [{
+                            "severity": "high",
+                            "title": "Pesquisa especializada ausente",
+                            "evidence": "O Pesquisador Técnico falhou antes de produzir um relatório.",
+                            "recommendation": "Reexecutar a análise quando a falha de contexto for corrigida.",
+                        }],
+                        "must_fix": ["Não apresentar a análise como concluída enquanto faltar a pesquisa principal."],
+                    }, ensure_ascii=False)
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
                     answer = "A equipe identificou uma falha de orçamento de contexto e uma análise parcial."
                 else:
@@ -448,7 +520,11 @@ class AgentWorkspaceTests(unittest.TestCase):
                             "objective": "Analisar o projeto por especialidade.",
                             "tasks": [
                                 {"agent_id": by_preset["pesquisador-tecnico"]["id"], "task": "Investigue as evidências e riscos."},
-                                {"agent_id": by_preset["engenheiro-software"]["id"], "task": "Analise a arquitetura e proponha implementação."},
+                                {
+                                    "agent_id": by_preset["engenheiro-software"]["id"],
+                                    "task": "Analise a arquitetura e proponha implementação.",
+                                    "depends_on": [by_preset["pesquisador-tecnico"]["id"]],
+                                },
                                 {"agent_id": by_preset["analista-hardware"]["id"], "task": "Avalie recursos e capacidade local."},
                             ],
                         }),
@@ -461,7 +537,12 @@ class AgentWorkspaceTests(unittest.TestCase):
                 )
                 worker_inputs.append((identity, latest))
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
-                    answer = "Auditoria: não há evidência de execução física; validar no Zyphon."
+                    answer = json.dumps({
+                        "verdict": "approve",
+                        "summary": "A revisão não encontrou bloqueios nos dados fornecidos.",
+                        "findings": [],
+                        "must_fix": [],
+                    }, ensure_ascii=False)
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
                     self.assertIn("CONTEXTO CONTROLADO DA SESSÃO", system)
                     self.assertIn("Sua função nesta chamada é exclusivamente consolidar", system)
@@ -493,10 +574,21 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertIn("Síntese consolidada", session["final_output"])
             self.assertEqual(session["parallelism"]["effective"], 1)
             self.assertEqual(len(planner_calls), 1)
-            self.assertEqual(len(session["messages"]), 8)
+            self.assertEqual(len(session["messages"]), 10)
+            self.assertEqual(
+                sum(item["stage"] == "execution_wave_started" for item in session["messages"]),
+                2,
+            )
             self.assertTrue(any(item["stage"] == "peer_review_started" for item in session["messages"]))
             self.assertTrue(any(item["stage"] == "synthesis_started" for item in session["messages"]))
             self.assertTrue(any("PEDIDO ORIGINAL DO USUÁRIO" in prompt for _, prompt in worker_inputs))
+            engineer_input = next(prompt for identity, prompt in worker_inputs if identity == "Engenheiro de Software")
+            self.assertIn("RELATÓRIOS DAS DEPENDÊNCIAS JÁ CONCLUÍDAS", engineer_input)
+            self.assertIn("Relatório de Pesquisador Técnico: análise especializada concluída.", engineer_input)
+            self.assertLess(
+                [identity for identity, _ in worker_inputs].index("Pesquisador Técnico"),
+                [identity for identity, _ in worker_inputs].index("Engenheiro de Software"),
+            )
             self.assertTrue(any("REVISÃO CRUZADA DA EQUIPE" in prompt for _, prompt in worker_inputs))
             self.assertTrue(any("SÍNTESE FINAL DA EQUIPE" in prompt for _, prompt in worker_inputs))
 
@@ -541,7 +633,12 @@ class AgentWorkspaceTests(unittest.TestCase):
                         "metrics": {"eval_count": 12},
                     }
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
-                    answer = "Auditoria concluída."
+                    answer = json.dumps({
+                        "verdict": "approve",
+                        "summary": "A revisão não encontrou bloqueios nos dados fornecidos.",
+                        "findings": [],
+                        "must_fix": [],
+                    }, ensure_ascii=False)
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
                     answer = "Síntese final concluída."
                 else:
@@ -602,6 +699,7 @@ class AgentWorkspaceTests(unittest.TestCase):
             engineer_inputs = []
             coordinator_options = []
             synthesis_attempts = []
+            audit_attempts = []
 
             def fake_generate(model, messages, **kwargs):
                 system = messages[0]["content"]
@@ -629,10 +727,33 @@ class AgentWorkspaceTests(unittest.TestCase):
                     answer = (
                         "HTML da página de vendas"
                         if len(engineer_inputs) == 1
-                        else "<!doctype html><html lang='pt-BR'><head><title>Jogo</title></head><body><canvas id='snake'></canvas><script>/* jogo funcional */</script></body></html>"
+                        else (
+                            "<!doctype html><html lang='pt-BR'><head><title>Jogo</title></head>"
+                            "<body><canvas id='snake'></canvas><p>Instruções revisadas e controles descritos.</p>"
+                            "<script>/* jogo funcional com instruções */</script></body></html>"
+                        )
                     )
                 elif "REVISÃO CRUZADA DA EQUIPE" in latest:
-                    answer = "Auditoria: o código está presente; executar no navegador para validar."
+                    audit_attempts.append(1)
+                    if len(audit_attempts) == 1:
+                        answer = json.dumps({
+                            "verdict": "revise",
+                            "summary": "A implementação precisa explicitar controles e instruções.",
+                            "findings": [{
+                                "severity": "medium",
+                                "title": "Instruções do jogo",
+                                "evidence": "O HTML anterior não apresenta instruções visíveis ao usuário.",
+                                "recommendation": "Adicionar controles e objetivo do jogo na interface.",
+                            }],
+                            "must_fix": ["Adicionar controles e instruções visíveis no HTML."],
+                        }, ensure_ascii=False)
+                    else:
+                        answer = json.dumps({
+                        "verdict": "approve",
+                        "summary": "A revisão não encontrou bloqueios nos dados fornecidos.",
+                        "findings": [],
+                        "must_fix": [],
+                    }, ensure_ascii=False)
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
                     self.assertNotIn("MEMORY_SENTINEL_COORDINATOR", system)
                     synthesis_attempts.append(1)
@@ -660,9 +781,20 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertIn("Engenheiro de Software", participant_names)
             self.assertNotIn("Auditor de Qualidade e Segurança", participant_names)
             self.assertEqual(len(synthesis_attempts), 1)
-            self.assertEqual(len(engineer_options), 2)
+            self.assertEqual(len(engineer_options), 3)
             self.assertEqual(engineer_options[0]["num_predict"], 2048)
             self.assertIn("REINICIE a entrega", engineer_inputs[1])
+            self.assertIn("ACHADOS BLOQUEADORES DO AUDITOR", engineer_inputs[2])
+            self.assertEqual(len(audit_attempts), 2)
+            self.assertEqual(session["reviews"][0]["verdict"], "approve")
+            self.assertFalse(any(
+                item.get("error") == "agent_team_audit_requires_changes"
+                for item in session["errors"]
+            ))
+            self.assertEqual(
+                next(item for item in session["participants"] if item["name"] == "Engenheiro de Software")["revision_count"],
+                1,
+            )
             self.assertEqual(coordinator_options[0]["num_predict"], 2048)
             self.assertIn("index.html", session["final_output"])
             self.assertEqual(len(session["artifacts"]), 1)
@@ -785,7 +917,17 @@ class AgentWorkspaceTests(unittest.TestCase):
                 if identity == "Engenheiro de Software":
                     answer = html_document
                 elif "REVISÃO CRUZADA DA EQUIPE" in latest:
-                    answer = "Revisão: estrutura HTML e CTA presentes; dados comerciais devem ser preenchidos."
+                    answer = json.dumps({
+                        "verdict": "approve",
+                        "summary": "Estrutura HTML e chamada para ação presentes; os placeholders comerciais permanecem claramente editáveis.",
+                        "findings": [{
+                            "severity": "low",
+                            "title": "Dados comerciais",
+                            "evidence": "Nome, preço e demais dados foram deixados como placeholders por falta de informação do usuário.",
+                            "recommendation": "Preencher os campos reais antes de publicar.",
+                        }],
+                        "must_fix": [],
+                    }, ensure_ascii=False)
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
                     answer = "A equipe preparou a página; substitua os placeholders pelos dados reais."
                 else:
@@ -853,7 +995,12 @@ class AgentWorkspaceTests(unittest.TestCase):
                         "metrics": {},
                     }
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
-                    answer = "Auditoria concluída."
+                    answer = json.dumps({
+                        "verdict": "approve",
+                        "summary": "A revisão não encontrou bloqueios nos dados fornecidos.",
+                        "findings": [],
+                        "must_fix": [],
+                    }, ensure_ascii=False)
                 else:
                     answer = "Relatório especializado concluído."
                 return {
@@ -914,7 +1061,12 @@ class AgentWorkspaceTests(unittest.TestCase):
                 if "IDENTIDADE: Coordenador" in system:
                     output = "Resposta consolidada com plano de fallback."
                 elif "IDENTIDADE: Auditor de Qualidade e Segurança" in system:
-                    output = "Revisão concluída."
+                    output = json.dumps({
+                        "verdict": "approve",
+                        "summary": "A revisão não encontrou bloqueios nos relatórios e critérios fornecidos.",
+                        "findings": [],
+                        "must_fix": [],
+                    }, ensure_ascii=False)
                 else:
                     output = "Relatório baseado na especialidade do agente."
                 return {"content": json.dumps({"action": "final", "content": output}), "metrics": {}}
@@ -927,7 +1079,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             )
             self.assertTrue(result["success"])
             self.assertEqual(result["session"]["plan_source"], "fallback_specialty_policy")
-            self.assertEqual(len(result["session"]["participants"]), 3)
+            self.assertEqual(len(result["session"]["participants"]), 2)
+            selected_roles = {item["role"] for item in result["session"]["participants"]}
+            self.assertIn("Pesquisa e análise técnica", selected_roles)
 
     def test_team_falls_back_when_coordinator_planner_generation_raises(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -944,7 +1098,12 @@ class AgentWorkspaceTests(unittest.TestCase):
                     "Agente",
                 )
                 if "REVISÃO CRUZADA DA EQUIPE" in latest:
-                    output = "Revisão concluída."
+                    output = json.dumps({
+                        "verdict": "approve",
+                        "summary": "A revisão não encontrou bloqueios nos relatórios e critérios fornecidos.",
+                        "findings": [],
+                        "must_fix": [],
+                    }, ensure_ascii=False)
                 elif "SÍNTESE FINAL DA EQUIPE" in latest:
                     output = "Síntese por plano alternativo concluída."
                 else:
@@ -961,7 +1120,9 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(result["success"])
             self.assertEqual(session["plan_source"], "fallback_planner_error")
             self.assertEqual(session["planner_metrics"]["planner_error"], "TimeoutError")
-            self.assertEqual(len(session["participants"]), 3)
+            self.assertEqual(len(session["participants"]), 2)
+            selected_roles = {item["role"] for item in session["participants"]}
+            self.assertIn("Pesquisa e análise técnica", selected_roles)
             self.assertEqual(session["status"], "completed")
 
     def test_team_run_rejects_when_a_team_is_already_running(self):
