@@ -19,7 +19,12 @@ assert.ok(app.includes('if(page==="chat"||page==="agents")setupFloatingResourceM
 assert.ok(css.includes(".resource-monitor-dock.is-expanded"), "the shared monitor must use the Store-style expandable dock");
 assert.ok(app.includes('window.requestAnimationFrame(()=>root.classList.add("is-visible"));'), "the shared monitor must fade in after mounting");
 assert.match(resourceMonitorCss, /\.resource-monitor-dock\.is-visible\{opacity:1\}/, "the mounted dock must transition to visible");
-assert.ok(resourceMonitorCss.includes("transition:opacity .22s ease,transform .22s ease,visibility 0s linear .22s"), "collapsed content must fade out");,assert.ok(resourceMonitorCss.includes("transition:opacity .22s ease,transform .22s ease,visibility 0s"), "expanded content must fade in");
+assert.ok(resourceMonitorCss.includes(".resource-monitor-dock.is-visible{opacity:1}"), "the mounted dock must transition to visible");
+assert.ok(resourceMonitorCss.includes("transition:opacity .22s ease,transform .22s ease,visibility 0s linear .22s"), "collapsed content must fade out");
+assert.ok(resourceMonitorCss.includes("transition:opacity .22s ease,transform .22s ease,visibility 0s"), "expanded content must fade in");
+assert.doesNotMatch(resourceMonitorCss, /backdrop-filter|linear-gradient|radial-gradient/i, "resource monitors must not use glass blur or gradients");
+assert.doesNotMatch(resourceMonitorCss, /box-shadow\\s*:\\s*(?!none)/i, "resource monitors must not use glow shadows");
+assert.doesNotMatch(resourceMonitorCss, /#8bd6a4|#b8c8f3|#b8dbc8|#efc9a1/i, "resource monitor accents must stay monochrome");
 assert.doesNotMatch(resourceMonitorCss, /backdrop-filter|linear-gradient|radial-gradient|box-shadow/i, "resource monitors must not use glass blur, gradients, or glow shadows");
 assert.doesNotMatch(resourceMonitorCss, /#8bd6a4|#b8c8f3|#b8dbc8|#efc9a1/i, "resource monitor accents must stay monochrome");
 assert.ok(css.includes('.resource-monitor-dock[data-placement="side"]'), "Chat and Agents must support the bottom-right resource-monitor placement");
