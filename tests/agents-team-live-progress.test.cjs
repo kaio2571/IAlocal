@@ -29,8 +29,8 @@ assert.ok(workspace.includes("recovered_after_restart"));
 assert.ok(workspace.includes('"conversation_id": item.get("conversation_id")'));
 assert.ok(runtime.includes("state.activeConversationId = String(session.conversation_id)"));
 assert.ok(runtime.includes('item.disabled = state.busy && item.dataset.deleteTeamConversationId === state.activeConversationId'));
-assert.ok(page.includes("team-chat-workspace-0.12.6"));
-assert.ok(page.includes("agents-responsive-1.9.0"));
+assert.ok(page.includes("team-chat-workspace-0.12.7"));
+assert.ok(page.includes("agents-responsive-1.10.0"));
 
 assert.ok(runtime.includes('MINIMUM_AGENT_VERSION = "0.31.43"'));
 assert.ok(runtime.includes("function renderTeamLiveProgress(session)"));
