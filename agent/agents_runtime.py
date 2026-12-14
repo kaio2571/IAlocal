@@ -1694,6 +1694,11 @@ class AgentWorkspace:
                         agent_id, run_id = review.get("agent_id"), review.get("run_id")
                         if isinstance(agent_id, str) and AGENT_ID_RE.fullmatch(agent_id) and isinstance(run_id, str) and AGENT_ID_RE.fullmatch(run_id):
                             associated_runs.add((agent_id, run_id))
+                for owned_run in session.get("agent_runs", []):
+                    if isinstance(owned_run, dict):
+                        agent_id, run_id = owned_run.get("agent_id"), owned_run.get("run_id")
+                        if isinstance(agent_id, str) and AGENT_ID_RE.fullmatch(agent_id) and isinstance(run_id, str) and AGENT_ID_RE.fullmatch(run_id):
+                            associated_runs.add((agent_id, run_id))
                 coordinator_run_id = session.get("coordinator_run_id")
                 if coordinator and isinstance(coordinator_run_id, str) and AGENT_ID_RE.fullmatch(coordinator_run_id):
                     associated_runs.add((coordinator["id"], coordinator_run_id))
@@ -1777,12 +1782,27 @@ class AgentWorkspace:
             "participants": [],
             "messages": [],
             "reviews": [],
+            "agent_runs": [],
             "final_output": "",
             "artifacts": [],
             "errors": [],
             "recovered_errors": [],
         }
         progress_lock = threading.Lock()
+        agent_runs_lock = threading.Lock()
+
+        def record_agent_run(agent_id: str, run: dict[str, Any] | None) -> None:
+            if not isinstance(agent_id, str) or not AGENT_ID_RE.fullmatch(agent_id) or not isinstance(run, dict):
+                return
+            run_id = run.get("id")
+            if not isinstance(run_id, str) or not AGENT_ID_RE.fullmatch(run_id):
+                return
+            with agent_runs_lock:
+                records = session.setdefault("agent_runs", [])
+                entry = {"agent_id": agent_id, "run_id": run_id}
+                if entry not in records:
+                    records.append(entry)
+
         if conversation is None and not is_existing_conversation:
             conversation = {
                 "schema_version": SCHEMA_VERSION, "id": conversation_id,
@@ -1796,7 +1816,8 @@ class AgentWorkspace:
                     update()
                 session["progress_revision"] = int(session.get("progress_revision", 0)) + 1
                 session["updated_at"] = _now()
-                self._write_team_session(session)
+                with agent_runs_lock:
+                    self._write_team_session(session)
 
         try:
             if conversation is None:
@@ -1943,6 +1964,7 @@ class AgentWorkspace:
                         system_context=software_context,
                         artifact_mode=html_artifact,
                     )
+                    record_agent_run(profile["id"], result.get("run"))
                     if html_artifact and not self._is_complete_html_document(str(result["run"].get("output", ""))):
                         return profile["id"], None, "agent_html_artifact_incomplete"
                     return profile["id"], result, "", {}
@@ -2237,6 +2259,7 @@ class AgentWorkspace:
                             system_context=current_contract,
                         )
                         audit_run = audit_result["run"]
+                        record_agent_run(audit_profile["id"], audit_run)
                         audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
                         audit_payload = self._parse_team_audit_output(audit_text)
                         if audit_payload is not None:
@@ -2326,6 +2349,7 @@ class AgentWorkspace:
                                     ),
                                     artifact_mode=html_artifact_requested,
                                 )
+                                record_agent_run(engineer["id"], revised.get("run"))
                                 revised_output = str(revised["run"].get("output", ""))
                                 if html_artifact_requested:
                                     if not self._is_complete_html_document(revised_output):
@@ -2398,6 +2422,7 @@ class AgentWorkspace:
                                         system_context=audit_contract + " Esta é a segunda e última rodada. Verifique a correção de cada must_fix.",
                                     )
                                     audit_run = audit_result["run"]
+                                    record_agent_run(audit_profile["id"], audit_run)
                                     audit_text = str(audit_run.get("output", ""))[:MAX_TEAM_REPORT_CHARS]
                                     revised_audit = self._parse_team_audit_output(audit_text)
                                     review_record.update({
@@ -2596,6 +2621,7 @@ class AgentWorkspace:
 
             if final_result is not None:
                 final_run = final_result["run"]
+                record_agent_run(coordinator["id"], final_run)
                 final_output = str(final_run.get("output", ""))
                 session["finalization_mode"] = "coordinator_model"
                 session["coordinator_run_id"] = final_run.get("id", "")

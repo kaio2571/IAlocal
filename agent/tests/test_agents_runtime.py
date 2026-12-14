@@ -776,6 +776,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 "message": "Executar uma tarefa",
                 "participants": [{"agent_id": agent_id, "run_id": run_id}],
                 "reviews": [],
+                "agent_runs": [{"agent_id": agent_id, "run_id": run_id}],
                 "created_at": "2026-12-13T10:00:00Z",
             })
             workspace._write_team_conversation({
