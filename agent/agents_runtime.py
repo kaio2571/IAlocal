@@ -2367,7 +2367,10 @@ class AgentWorkspace:
 
         def ensure_not_cancelled() -> None:
             if cancel_event.is_set():
-                raise AgentWorkspaceError("agent_team_cancelled", 409)
+                raise AgentWorkspaceError(
+                    "agent_team_cancelled", 409,
+                    diagnostics={"session_id": session_id, "cancellation": "cooperative"},
+                )
 
         try:
             if conversation is None:
