@@ -1088,50 +1088,57 @@ class AgentWorkspace:
         *,
         prioritize_software: bool = False,
     ) -> str:
-        ordered_reports = list(reports)
-        if prioritize_software:
-            ordered_reports.sort(key=lambda item: (
-                0 if item.get("preset_id") == "engenheiro-software" else 1,
-                str(item.get("agent", "")).casefold(),
-            ))
-        parts = [
-            "# Resultado da equipe · consolidação de contingência",
-            (
-                "O Coordenador não concluiu a síntese automática. Para preservar o trabalho realizado, "
-                "esta resposta reúne diretamente os relatórios concluídos e a revisão disponível. "
-                "Ela não substitui uma validação final do Coordenador."
-            ),
-            "## Pedido original",
-            user_message[:6000],
-            "## Plano executado",
-            str(plan.get("objective") or "Plano por especialidade") + "\n"
-            + "\n".join(
-                "- " + str(item.get("task") or "")
-                for item in plan.get("assignments", []) if isinstance(item, dict)
-            ),
-        ]
-        for report in ordered_reports:
-            parts.extend([
-                "## " + str(report.get("agent") or "Especialista")
-                + " · " + str(report.get("role") or "Especialidade"),
-                str(report.get("report") or "(Relatório vazio)"),
-            ])
-        if audit_text:
-            parts.extend(["## Revisão cruzada do Auditor", audit_text[:MAX_TEAM_REPORT_CHARS]])
-        if failed_reports:
-            parts.extend([
-                "## Execuções não concluídas",
-                "\n".join(
-                    "- " + str(item.get("agent") or "Agente") + ": " + str(item.get("error") or "falha")
-                    for item in failed_reports
-                ),
-            ])
-        parts.extend([
-            "## Diagnóstico de consolidação",
-            "A geração final do Coordenador falhou nesta sessão (" + (synthesis_error or "erro não identificado") + "). "
-            "Os relatórios acima foram preservados sem serem apresentados como uma síntese validada.",
-        ])
-        return "\n\n".join(parts)[:MAX_TEAM_FALLBACK_OUTPUT_CHARS]
+        """Return a user-facing fallback; preserve technical evidence in the session details panel."""
+        if reports:
+            opening = (
+                "A equipe concluiu parte do trabalho, mas não conseguiu validar uma síntese final nesta execução."
+                if failed_reports or audit_text.startswith("AUDITORIA NÃO VERIFICADA")
+                else "Os especialistas concluíram suas análises, mas a síntese final não pôde ser validada."
+            )
+        else:
+            opening = "A equipe não conseguiu concluir o trabalho nesta execução."
+        return (
+            opening
+            + " O plano, as contribuições individuais, a auditoria, os eventos e as falhas foram preservados "
+            "em **Detalhes da geração**, abaixo do andamento da equipe."
+        )
+
+
+    @staticmethod
+    def _compact_team_final_output(
+        content: str,
+        *,
+        has_artifact: bool = False,
+        partial: bool = False,
+        maximum_words: int = 120,
+    ) -> str:
+        """Keep internal team reports out of the chat while retaining their source in session details."""
+        text = " ".join(str(content or "").split())
+        if not text:
+            text = "A equipe concluiu a execução sem uma resposta final validada."
+
+        internal_markers = re.compile(
+            r"(?i)\b(status atual|consenso da equipe|divergências identificadas|"
+            r"plano executado|relatórios dos especialistas|revisão cruzada do auditor|"
+            r"revisão do auditor|execuções não concluídas|diagnóstico de consolidação|"
+            r"métricas e configuração|falhas e recuperações|chat_context_budget_exceeded|"
+            r"generation_loop_detected|vram crítica|telemetria limitada)\b"
+        )
+        if internal_markers.search(text):
+            result = (
+                "A equipe concluiu parcialmente; a resposta final não pôde ser validada."
+                if partial
+                else "A equipe preservou os resultados, mas a síntese final precisa de revisão."
+            )
+            if has_artifact:
+                result += " O arquivo produzido está anexado à conversa."
+            result += " Consulte Detalhes da geração para ver as contribuições, a auditoria e as pendências."
+            return result
+
+        words = text.split()
+        if len(words) <= maximum_words:
+            return text
+        return " ".join(words[:maximum_words]).rstrip(" ,;:") + "…"
 
     def _plan_team(
         self,
@@ -1797,6 +1804,7 @@ class AgentWorkspace:
                                 "status": "completed",
                                 "run_id": run.get("id", ""),
                                 "model": run.get("model", ""),
+                                "metrics": run.get("metrics", {}) if isinstance(run.get("metrics"), dict) else {},
                                 "output": str(run.get("output", ""))[:MAX_TEAM_REPORT_CHARS],
                                 "finished_at": _now(),
                             })
@@ -1981,6 +1989,8 @@ class AgentWorkspace:
                         "must_fix": audit_payload["must_fix"] if audit_payload else [],
                         "summary": audit_payload["summary"] if audit_payload else "O Auditor não entregou revisão estruturada verificável.",
                         "run_id": audit_run.get("id", "") if audit_run else "",
+                        "model": audit_run.get("model", "") if audit_run else "",
+                        "metrics": audit_run.get("metrics", {}) if audit_run and isinstance(audit_run.get("metrics"), dict) else {},
                         "output": audit_text,
                     }
                     session["reviews"].append(review_record)
@@ -2089,6 +2099,7 @@ class AgentWorkspace:
                                         "stage": "specialist",
                                         "run_id": revised["run"].get("id", ""),
                                         "model": revised["run"].get("model", ""),
+                                        "metrics": revised["run"].get("metrics", {}) if isinstance(revised["run"].get("metrics"), dict) else {},
                                         "output": revised_output[:MAX_TEAM_REPORT_CHARS],
                                         "revision_count": 1,
                                         "finished_at": _now(),
@@ -2134,6 +2145,8 @@ class AgentWorkspace:
                                         "must_fix": revised_audit["must_fix"] if revised_audit else [],
                                         "summary": revised_audit["summary"] if revised_audit else "A segunda revisão não pôde ser validada.",
                                         "revision_run_id": audit_run.get("id", ""),
+                                        "revision_model": audit_run.get("model", ""),
+                                        "revision_metrics": audit_run.get("metrics", {}) if isinstance(audit_run.get("metrics"), dict) else {},
                                         "revision_output": audit_text,
                                     })
                                     session["messages"].append({
@@ -2260,9 +2273,12 @@ class AgentWorkspace:
                 + "\n\nRELATÓRIOS DOS ESPECIALISTAS:\n" + json.dumps(synthesis_reports, ensure_ascii=False)
                 + "\n\nFALHAS PARCIAIS:\n" + json.dumps(failed_reports, ensure_ascii=False)
                 + "\n\nREVISÃO DO AUDITOR:\n" + (audit_text[:1800] or "Auditoria indisponível; declare essa limitação.")
-                + "\n\nConsolide uma única resposta em português. Preserve integralmente os trechos de código "
-                "disponíveis nos relatórios, nomes de arquivos, comandos e requisitos do usuário. "
-                "Separe consenso, divergências, evidências, incertezas e próximos passos. "
+                + "\n\nProduza somente a resposta final destinada ao usuário, em português, com no máximo 120 palavras. "
+                "Informe o resultado concreto, o que foi efetivamente entregue e, somente se necessário, uma limitação "
+                "ou uma próxima informação essencial. Não inclua plano de trabalho, lista de agentes, relatórios, consenso, "
+                "divergências, auditoria, telemetria, métricas de CPU/RAM/VRAM, erros internos, códigos de falha ou logs. "
+                "Não copie código-fonte para a resposta: arquivos gerados serão anexados separadamente ao chat. "
+                "Os dados técnicos e as contribuições individuais permanecem no painel Detalhes da geração. "
                 "Não afirme que ferramentas executaram ações não registradas."
             )
             synthesis_error = ""
@@ -2272,14 +2288,18 @@ class AgentWorkspace:
                     coordinator["id"], final_input,
                     available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                     context_tokens_override=8192,
-                    output_tokens_override=2048,
+                    output_tokens_override=768,
                     include_memory_context=False,
                     system_context=(
                         "O IAlocal já executou o plano desta sessão e reuniu os relatórios abaixo. "
-                        "Sua função nesta chamada é exclusivamente consolidar o material fornecido. "
-                        "Preserve código e artefatos produzidos pelos especialistas sem os resumir ou omitir. "
-                        "Não diga que não delegou ou que não executou especialistas; use os registros da sessão. "
-                        "Não afirme ações além das execuções, ferramentas e relatórios registrados."
+                        "Sua função nesta chamada é exclusivamente consolidar o material fornecido em uma resposta final curta ao usuário, "
+                        "não narrar o processo interno. Limite a resposta a 120 palavras e 1 a 3 parágrafos. "
+                        "Diga o que foi concluído e qual resultado concreto foi entregue. Quando houver arquivo, "
+                        "mencione apenas seu nome; o arquivo será anexado à mensagem. Se faltar contexto essencial, "
+                        "faça uma pergunta objetiva em vez de despejar diagnósticos. Nunca inclua lista de agentes, "
+                        "plano, relatórios, consenso, divergências, auditoria, logs, métricas de hardware ou códigos "
+                        "de erro. Esses dados estão disponíveis em Detalhes da geração. Não afirme ações além das "
+                        "execuções, ferramentas e relatórios registrados."
                     ),
                 )
             except Exception as exc:
@@ -2295,12 +2315,13 @@ class AgentWorkspace:
                             coordinator["id"], final_input,
                             available_models=available_models, generate=generate, tool_handlers=tool_handlers,
                             context_tokens_override=8192,
-                            output_tokens_override=1024,
+                            output_tokens_override=512,
                             include_memory_context=False,
                             system_context=(
-                                "REPETIÇÃO DE CONTINGÊNCIA: a primeira chamada de síntese falhou com erro de validação. "
-                                "Produza uma síntese curta baseada apenas no plano, relatórios e revisão fornecidos. "
-                                "Não invente fatos nem alegue ações não registradas."
+                                "REPETIÇÃO DE CONTINGÊNCIA: entregue somente a resposta final ao usuário em até 120 palavras. "
+                                "Não reproduza relatórios, plano, detalhes de agentes, auditoria, logs ou métricas. "
+                                "Diga o resultado entregue e uma limitação essencial, se houver. Arquivos aparecem como anexos. "
+                                "Os detalhes internos estão no painel Detalhes da geração. Não invente fatos."
                             ),
                         )
                         session["synthesis_retry"] = "reduced_output_budget"
@@ -2317,38 +2338,15 @@ class AgentWorkspace:
                 session["finalization_mode"] = "coordinator_model"
                 session["coordinator_run_id"] = final_run.get("id", "")
                 session["coordinator_model"] = final_run.get("model", "")
+                session["coordinator_metrics"] = final_run.get("metrics", {}) if isinstance(final_run.get("metrics"), dict) else {}
                 final_stage = "final"
                 final_sender = coordinator["name"]
-                if prioritize_software:
-                    engineer_report = next(
-                        (
-                            str(item.get("report", ""))
-                            for item in reports
-                            if item.get("preset_id") == "engenheiro-software"
-                        ),
-                        "",
-                    )
-                    artifact_is_valid = (
-                        not self._is_html_artifact_request(user_message)
-                        or bool(session.get("artifacts"))
-                    )
-                    if engineer_report and artifact_is_valid:
-                        if self._is_html_artifact_request(user_message):
-                            artifact = session["artifacts"][0]
-                            final_output += (
-                                "\n\n## Documento HTML gerado\n\n"
-                                + artifact["filename"] + " · "
-                                + str(artifact["size_bytes"]) + " bytes · validação estática: "
-                                + str(artifact["validation"].get("status", "unknown"))
-                                + ". Pré-visualização e download disponíveis na seção de artefatos."
-                            )
-                        else:
-                            final_output += (
-                                "\n\n## Artefato completo produzido pelo Engenheiro de Software\n\n"
-                                + engineer_report
-                            )
-                        session["finalization_mode"] = "coordinator_model_with_artifact"
-                        final_stage = "final_artifact"
+                if prioritize_software and session.get("artifacts"):
+                    # The actual file is delivered as a chat attachment; keep source and technical notes
+                    # out of the user-facing synthesis.
+                    session["finalization_mode"] = "coordinator_model_with_artifact"
+                    final_stage = "final_artifact"
+
             else:
                 fallback_reports = reports
                 if session.get("artifacts"):
@@ -2377,14 +2375,12 @@ class AgentWorkspace:
                 final_stage = "final_fallback"
                 final_sender = "IAlocal · consolidação de contingência"
 
-            if session.get("artifacts") and "Documento HTML gerado" not in final_output:
-                artifact = session["artifacts"][0]
-                final_output += (
-                    "\n\n## Documento HTML gerado\n\n"
-                    + artifact["filename"] + " · "
-                    + str(artifact["size_bytes"]) + " bytes · SHA-256 " + artifact["sha256"][:16]
-                    + ". Pré-visualização e download disponíveis na seção de artefatos."
-                )
+            final_output = self._compact_team_final_output(
+                final_output,
+                has_artifact=bool(session.get("artifacts")),
+                partial=bool(session.get("errors")) or bool(failed_reports),
+                maximum_words=120,
+            )
 
             session.update({
                 "status": "completed" if not session["errors"] else "partial",

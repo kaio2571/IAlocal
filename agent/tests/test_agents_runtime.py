@@ -457,6 +457,62 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertTrue(agents_runtime.AgentWorkspace._is_complete_html_document(result["run"]["output"]))
             self.assertEqual(result["run"]["output"], html_document)
 
+    def test_team_fallback_output_keeps_internal_reports_out_of_user_final(self):
+        output = agents_runtime.AgentWorkspace._build_team_fallback_output(
+            "melhore o jogo",
+            {"objective": "Revisar o jogo", "assignments": [{"task": "Inspecionar implementação"}]},
+            [{
+                "agent": "Engenheiro de Software",
+                "role": "Engenharia",
+                "preset_id": "engenheiro-software",
+                "report": "RELATORIO_INTERNO_SENTINEL: stack, métricas e plano técnico completo.",
+            }],
+            [{"agent": "Auditor", "error": "chat_context_budget_exceeded"}],
+            "AUDITORIA NÃO VERIFICADA: detalhes técnicos preservados",
+            "chat_context_budget_exceeded",
+            prioritize_software=True,
+        )
+        self.assertIn("Detalhes da geração", output)
+        self.assertNotIn("RELATORIO_INTERNO_SENTINEL", output)
+        self.assertNotIn("chat_context_budget_exceeded", output)
+        self.assertNotIn("Plano executado", output)
+        self.assertLessEqual(len(output.split()), 80)
+
+    def test_team_final_output_filters_internal_report_and_hardware_details(self):
+        noisy = (
+            "CONSOLIDAÇÃO FINAL: MELHORAR O JOGO. "
+            "STATUS ATUAL: BLOQUEADO (Falta contexto crítico). "
+            "CONSENSO DA EQUIPE: pedido genérico. "
+            "Risco de VRAM crítica: GPU com 877MB livres. "
+            "DIVERGÊNCIAS IDENTIFICADAS: sem testes de regressão. "
+            "chat_context_budget_exceeded"
+        )
+        result = agents_runtime.AgentWorkspace._compact_team_final_output(
+            noisy,
+            has_artifact=True,
+            partial=True,
+        )
+        self.assertIn("concluiu parcialmente", result)
+        self.assertIn("arquivo produzido está anexado", result)
+        self.assertIn("Detalhes da geração", result)
+        self.assertNotIn("VRAM", result)
+        self.assertNotIn("chat_context_budget_exceeded", result)
+        self.assertNotIn("CONSENSO DA EQUIPE", result)
+        self.assertLessEqual(len(result.split()), 120)
+
+    def test_team_final_output_preserves_short_user_facing_answer(self):
+        answer = "O jogo foi atualizado e o novo arquivo index.html está anexado à conversa."
+        self.assertEqual(
+            agents_runtime.AgentWorkspace._compact_team_final_output(answer, has_artifact=True),
+            answer,
+        )
+
+    def test_team_final_output_caps_overlong_but_user_facing_response(self):
+        answer = " ".join("resultado" for _ in range(160))
+        compact = agents_runtime.AgentWorkspace._compact_team_final_output(answer, maximum_words=120)
+        self.assertEqual(len(compact.removesuffix("…").split()), 120)
+        self.assertTrue(compact.endswith("…"))
+
     def test_agent_output_quality_gate_detects_repeated_phrase_and_accepts_varied_report(self):
         repeated = "Revisão do Auditor: " * 25
         varied = (
@@ -947,15 +1003,17 @@ class AgentWorkspaceTests(unittest.TestCase):
                 next(item for item in session["participants"] if item["name"] == "Engenheiro de Software")["revision_count"],
                 1,
             )
-            self.assertEqual(coordinator_options[0]["num_predict"], 2048)
-            self.assertIn("index.html", session["final_output"])
+            self.assertEqual(coordinator_options[0]["num_predict"], 768)
+            self.assertNotIn("index.html", session["final_output"])
+            self.assertIn("Detalhes da geração", session["final_output"])
             self.assertEqual(len(session["artifacts"]), 1)
             self.assertIn("<!doctype html>", session["artifacts"][0]["content"])
             self.assertIn("jogo funcional", session["artifacts"][0]["content"])
             self.assertEqual(session["artifacts"][0]["validation"]["status"], "passed")
             self.assertEqual(session["messages"][-1]["stage"], "final_fallback")
             saved = workspace.get_team_session(session["id"])["session"]
-            self.assertIn("index.html", saved["final_output"])
+            self.assertNotIn("index.html", saved["final_output"])
+            self.assertIn("Detalhes da geração", saved["final_output"])
             self.assertEqual(saved["artifacts"], session["artifacts"])
             self.assertEqual(saved["finalization_mode"], "fallback_reports")
             self.assertTrue(any(item["stage"] == "peer_review" for item in saved["messages"]))
@@ -1099,7 +1157,8 @@ class AgentWorkspaceTests(unittest.TestCase):
             self.assertEqual(session["status"], "completed")
             self.assertEqual(session["finalization_mode"], "coordinator_model_with_artifact")
             self.assertIn("A equipe preparou a página", session["final_output"])
-            self.assertIn("index.html", session["final_output"])
+            self.assertNotIn("index.html", session["final_output"])
+            self.assertLessEqual(len(session["final_output"].split()), 120)
             self.assertEqual(len(session["artifacts"]), 1)
             artifact = session["artifacts"][0]
             self.assertEqual(artifact["content"], html_document)
@@ -1167,7 +1226,7 @@ class AgentWorkspaceTests(unittest.TestCase):
                 resource_snapshot={},
             )
             session = result["session"]
-            self.assertEqual(synthesis_calls, [2048, 1024])
+            self.assertEqual(synthesis_calls, [768, 512])
             self.assertEqual(session["status"], "completed")
             self.assertEqual(session["finalization_mode"], "coordinator_model")
             self.assertEqual(session["synthesis_retry"], "reduced_output_budget")
