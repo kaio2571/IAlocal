@@ -48,7 +48,7 @@ assert.match(store, /compat-engine-0.2.0/);
 assert.match(modelDetailPage, /compat-engine-0.2.0/);
 assert.match(store, /app\.js\?v=chat-image-reference-edit-0\.1\.0/);
 assert.match(modelDetailPage, /app\.js\?v=chat-image-reference-edit-0\.1\.0/);
-assert.match(store, /app\.css\?v=store-unified-cards-0\.2\.0/);
+assert.match(store, /app\.css\?v=store-download-history-responsive-0\.1\.0/);
 assert.match(modelDetailPage, /app\.css\?v=store-unified-cards-0\.2\.0/);
 assert.match(store, /13 opções/);
 assert.match(store, /media-model-compatibility\.js/);
