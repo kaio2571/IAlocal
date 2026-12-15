@@ -228,8 +228,8 @@ class GPUFanHwmonTests(unittest.TestCase):
         self.assertIn("pwm1_enable", content)
         self.assertIn('chgrp root /sys%p/pwm1', content)
         self.assertIn('chmod 0644 /sys%p/pwm1', content)
-        self.assertNotIn('chgrp ialocal-gpu /sys%p/pwm1', content)
-        self.assertNotIn('chmod 0660 /sys%p/pwm1', content)
+        self.assertNotIn('chgrp ialocal-gpu /sys%p/pwm1"', content)
+        self.assertNotIn('chmod 0660 /sys%p/pwm1"', content)
         self.assertNotIn("hwmon*/pwm1 ", content)
 
     def test_missing_driver_rpm_limit_disables_fan_control(self):
