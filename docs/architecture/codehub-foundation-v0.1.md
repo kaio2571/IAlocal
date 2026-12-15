@@ -9,7 +9,7 @@
 
 Adicionar ao IAlocal uma área de desenvolvimento baseada em Git real, com armazenamento de metadados próprio e fronteiras claras em relação ao Artifact Workspace e à Browser–Repository Bridge.
 
-A regra central é: **Git é a fonte de verdade do repositório; SQLite guarda metadados e histórico operacional do Codehub.** O banco não duplica objetos Git, árvores, commits ou arquivos do projeto.
+A regra central é: **Git é a fonte de verdade do repositório; SQLite guarda metadados e histórico operacional do Codehub.** O banco não duplica objetos Git, árvores, commits ou arquivos do projeto. A revisão de schema atual é 2; a migração 1→2 acrescenta a referência do workspace de origem aos checkpoints.
 
 ## 2. Componentes
 
@@ -28,7 +28,7 @@ Banco e dados operacionais ficam sob IALOCAL_AI_ROOT/Agents/ialocal-agent/state/
 
 - **Project:** identidade local estável, nome e raiz canônica de um checkout selecionado pelo usuário.
 - **Repository:** continua sendo o repositório Git no disco; o Codehub não cria uma cópia interna.
-- **Worktree:** checkout Git real. Worktrees de desenvolvimento recebem uma branch nova; worktrees de recuperação são criadas detached a partir do commit-base.
+- **Worktree:** checkout Git real. A interface permite selecionar o checkout original ou uma worktree gerenciada; stage, commit e checkpoint operam no workspace selecionado. Worktrees de desenvolvimento recebem uma branch nova a partir do HEAD do workspace ativo; worktrees de recuperação são criadas detached a partir do commit-base.
 - **Checkpoint:** diretório privado com SHA do commit-base, diff binário do índice, diff binário da árvore de trabalho, arquivo ZIP de arquivos não rastreados elegíveis e manifesto de integridade.
 - **Event:** registro append-only de operações do Codehub.
 
@@ -50,7 +50,7 @@ Uma ação explícita cria uma branch nova e uma worktree gerenciada sob a raiz 
 
 ### 4.4 Stage e commit
 
-O usuário seleciona caminhos específicos para git add. O commit usa somente o índice staged; não executa git add -A ou inclui arquivos não selecionados. A criação de commit é uma ação separada e exige mensagem.
+O usuário seleciona caminhos específicos para git add. O commit usa somente o índice staged; não executa git add -A ou inclui arquivos não selecionados. A criação de commit é uma ação separada e exige mensagem. Commits diretos em `main` e `master` são bloqueados nesta versão: o usuário deve criar uma worktree de desenvolvimento primeiro. As operações carregam o `worktree_id` selecionado, sem voltar implicitamente ao checkout original.
 
 **Limitação intencional:** hooks do repositório e assinatura GPG não são executados pelo commit do Codehub nesta versão. Hooks são programas executáveis do repositório e poderiam rodar com os privilégios do Agent. O evento e a resposta registram hooks_executed=false. A UI informa essa limitação.
 
@@ -63,7 +63,7 @@ O checkpoint guarda:
 - arquivos não rastreados e não ignorados, em arquivos regulares, com limite de quantidade/tamanho;
 - SHA-256 dos três conteúdos e metadados.
 
-A recuperação cria uma **nova worktree detached** no commit-base, reaplica separadamente staged e unstaged e restaura os arquivos não rastreados. O checkout original não recebe reset, checkout, limpeza ou sobrescrita.
+A recuperação cria uma **nova worktree detached** no commit-base, reaplica separadamente staged e unstaged e restaura os arquivos não rastreados. O checkpoint fica vinculado ao `worktree_id` de origem e é listado quando esse workspace está selecionado. O checkout original não recebe reset, checkout, limpeza ou sobrescrita.
 
 Symlinks e tipos especiais no conjunto não rastreado bloqueiam o checkpoint. Arquivos ignorados pelo Git não são incluídos. Corrupção ou divergência dos hashes bloqueia a recuperação.
 
