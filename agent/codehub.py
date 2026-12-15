@@ -487,6 +487,13 @@ class Codehub:
         for value in paths:
             relative = _safe_relative(value)
             candidate = root.joinpath(*relative.parts)
+            cursor = root
+            for part in relative.parts[:-1]:
+                cursor = cursor / part
+                if cursor.is_symlink():
+                    raise CodehubError("stage_symlink_parent_rejected", 403, value)
+                if cursor.exists() and not cursor.is_dir():
+                    raise CodehubError("stage_parent_not_directory", 409, value)
             resolved = candidate.resolve(strict=False)
             if not _inside(resolved, root):
                 raise CodehubError("stage_path_outside_repository", 403)
