@@ -34,7 +34,7 @@ PROFILE_CURVES: dict[str, tuple[tuple[int, int], ...]] = {
 }
 VALID_PROFILES = frozenset(PROFILE_CURVES)
 SAMPLE_INTERVAL_SECONDS = 2.0
-MINIMUM_MANUAL_PWM_PERCENT = 24
+MINIMUM_FAN_CURVE_PERCENT = 24
 WATCHDOG_INTERVAL_SECONDS = 5
 MAX_SAFE_SENSOR_TEMP_C = 125
 STATE_RELATIVE_PATH = Path("Agents/ialocal-agent/state/gpu-fan-controller.json")
@@ -182,8 +182,8 @@ def status() -> dict[str, Any]:
     }
 
 
-def calculate_pwm(temperature_c: float, profile: str = "balanced") -> int:
-    """Interpolate a monotonic temperature-to-PWM curve and enforce a safe floor."""
+def calculate_curve_level(temperature_c: float, profile: str = "balanced") -> int:
+    """Return a normalized thermal curve level; never write this value to pwm1."""
     if not isinstance(profile, str) or profile not in VALID_PROFILES:
         raise ValueError("invalid_gpu_fan_profile")
     if isinstance(temperature_c, bool) or not isinstance(temperature_c, (int, float)):
@@ -205,7 +205,7 @@ def calculate_pwm(temperature_c: float, profile: str = "balanced") -> int:
                 percent = left_pwm + ratio * (right_pwm - left_pwm)
                 break
 
-    percent = max(MINIMUM_MANUAL_PWM_PERCENT, min(100.0, percent))
+    percent = max(MINIMUM_FAN_CURVE_PERCENT, min(100.0, percent))
     return max(1, min(255, round(255 * percent / 100.0)))
 
 
@@ -237,7 +237,7 @@ def calculate_target_rpm(
     if isinstance(fan_min_rpm, bool) or not isinstance(fan_min_rpm, int) or fan_min_rpm < 0:
         raise ValueError("invalid_gpu_fan_rpm_limit")
 
-    curve_pwm = calculate_pwm(temperature, profile)
+    curve_level = calculate_curve_level(temperature, profile)
     if calibration_rpm_per_pwm is not None:
         if (
             isinstance(calibration_rpm_per_pwm, bool)
@@ -245,9 +245,9 @@ def calculate_target_rpm(
             or calibration_rpm_per_pwm <= 0
         ):
             raise ValueError("invalid_gpu_fan_rpm_calibration")
-        requested_rpm = round(curve_pwm * float(calibration_rpm_per_pwm))
+        requested_rpm = round(curve_level * float(calibration_rpm_per_pwm))
     else:
-        requested_rpm = round(fan_max_rpm * curve_pwm / 255.0)
+        requested_rpm = round(fan_max_rpm * curve_level / 255.0)
 
     # Do not invent a minimum RPM when the driver reports fan1_min=0.
     # A stopped/unresponsive fan is detected through fan1_input and fails safe.
