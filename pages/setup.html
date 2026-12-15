@@ -332,7 +332,7 @@
         </div>
         <span id="gpuFanStatus" class="status">Consultando sensores</span>
       </div>
-      <p class="panel-description">Controlador nativo do IAlocal. Ajusta a ventoinha conforme a temperatura mais alta entre Edge, Junction e memória. Continua ativo em segundo plano mesmo quando esta página é fechada.</p>
+      <p class="panel-description">Controlador nativo do IAlocal. Ajusta a rotação por RPM conforme a temperatura mais alta entre Edge, Junction e memória, sempre respeitando o limite máximo reportado pelo driver.</p>
       <div class="gpu-fan-controls">
         <label class="gpu-fan-toggle" for="gpuFanEnabled">
           <input id="gpuFanEnabled" type="checkbox">
@@ -347,7 +347,7 @@
       </div>
       <div class="gpu-fan-telemetry" aria-live="polite">
         <div><span>Ventoinha</span><strong id="gpuFanRpm">— RPM</strong></div>
-        <div><span>PWM aplicado</span><strong id="gpuFanPwm">—</strong></div>
+        <div><span>Limite do driver</span><strong id="gpuFanMaxRpm">— RPM</strong></div>
         <div><span>Temperatura de controle</span><strong id="gpuFanControlTemp">— °C</strong></div>
         <div><span>Edge</span><strong id="gpuFanEdge">— °C</strong></div>
         <div><span>Junction / Hotspot</span><strong id="gpuFanJunction">— °C</strong></div>
@@ -357,10 +357,10 @@
         <button id="gpuFanApply" class="primary" type="button" disabled><span data-lucide="check" aria-hidden="true"></span> Aplicar controlador</button>
         <button id="gpuFanRefresh" type="button"><span data-lucide="refresh-cw" aria-hidden="true"></span> Atualizar leituras</button>
       </div>
-      <p id="gpuFanDetail" class="setup-note">O controle começa desativado. Ative-o somente depois de configurar a permissão específica para PWM.</p>
+      <p id="gpuFanDetail" class="setup-note">O controle começa desativado. Ative-o somente depois de configurar a permissão específica para controle de RPM.</p>
       <code id="gpuFanPermissionCommand" class="setup-command" hidden></code>
       <button id="gpuFanCopyPermission" class="settings-secondary-action" type="button" hidden>Copiar comando de permissão</button>
-      <p class="settings-footnote">O serviço do sistema monitora sensores reais, usa histerese para evitar oscilações e restaura o controle automático do driver quando é encerrado. Não altera clocks, tensão ou limite de potência.</p>
+      <p class="settings-footnote">O serviço usa alvo de rotação em RPM, limita cada comando abaixo de fan1_max com margem de segurança e restaura o controle automático do driver quando é encerrado. Não altera clocks, tensão ou limite de potência.</p>
     </section>
   </div>
 </section>
