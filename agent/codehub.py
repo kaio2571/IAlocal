@@ -252,7 +252,7 @@ class Codehub:
 
     def _assert_no_custom_filters(self, root: Path) -> None:
         configured = self._run_git(
-            root, ["config", "--get-regexp", r"^filter\\."], accepted=(0, 1)
+            root, ["config", "--get-regexp", r"^filter\."], accepted=(0, 1)
         )
         if configured.returncode == 0 and configured.stdout.strip():
             raise CodehubError("custom_git_filters_not_supported", 409)
