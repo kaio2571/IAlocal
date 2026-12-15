@@ -12,7 +12,7 @@ body[data-page="home"] .home-hero{
   background-color:#060708;
   background-image:
     linear-gradient(90deg,rgba(5,6,7,.86) 0%,rgba(5,6,7,.62) 35%,rgba(5,6,7,.16) 72%,rgba(5,6,7,.2) 100%),
-    url("../Futuristic%20Neural%20Circuit%20Chip.png");
+    url("../background.webp");
   background-position:center center;background-size:cover;background-repeat:no-repeat;
 }
 @media(min-width:781px){
@@ -59,7 +59,7 @@ body[data-page="home"] .home-hero{
     background-position:62% center;
     background-image:
       linear-gradient(90deg,rgba(5,6,7,.78) 0%,rgba(5,6,7,.52) 58%,rgba(5,6,7,.2) 100%),
-      url("../Futuristic%20Neural%20Circuit%20Chip.png");
+      url("../background.webp");
   }
   .home-hero-copy{width:100%;max-width:590px;gap:24px}
   .home-hero h1{font-size:clamp(3rem,10vw,5.5rem);line-height:.98}
