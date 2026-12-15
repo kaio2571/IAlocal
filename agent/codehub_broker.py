@@ -104,6 +104,60 @@ def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
 
 
+def _validate_tool_manifest(item: dict[str, Any]) -> None:
+    """Validate the broker's fixed local manifest format.
+
+    ToolManifest is present as a reusable $defs schema in Agent Platform v0.2,
+    but is not listed as a top-level envelope entity. Do not pretend that
+    validate_record("ToolManifest") is supported by that contract revision.
+    """
+    required = {
+        "schema_version", "tool_id", "version", "title", "description",
+        "input_schema", "output_schema", "required_capabilities", "risk_class",
+        "effects", "mutating", "sandbox_profile", "timeout_ms", "resource_limits",
+        "idempotency", "supports_cancellation", "network_policy", "audit_required", "status",
+    }
+    if set(item) != required or item.get("schema_version") != CONTRACT_VERSION:
+        raise CodehubBrokerError("invalid_tool_manifest_shape", 500)
+    if not isinstance(item["tool_id"], str) or not re.fullmatch(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", item["tool_id"]):
+        raise CodehubBrokerError("invalid_tool_manifest_id", 500)
+    if item["version"] != MANIFEST_VERSION or not isinstance(item["title"], str) or not item["title"]:
+        raise CodehubBrokerError("invalid_tool_manifest_version", 500)
+    if not isinstance(item["description"], str) or not item["description"]:
+        raise CodehubBrokerError("invalid_tool_manifest_description", 500)
+    if not isinstance(item["input_schema"], dict) or not isinstance(item["output_schema"], dict):
+        raise CodehubBrokerError("invalid_tool_manifest_schema", 500)
+    input_schema = item["input_schema"]
+    if input_schema.get("type") != "object" or input_schema.get("additionalProperties") is not False:
+        raise CodehubBrokerError("tool_manifest_input_must_be_strict_object", 500)
+    if set(input_schema.get("required", [])) - set(input_schema.get("properties", {})):
+        raise CodehubBrokerError("tool_manifest_required_field_missing", 500)
+    capabilities = item["required_capabilities"]
+    if not isinstance(capabilities, list) or not capabilities or len(set(capabilities)) != len(capabilities):
+        raise CodehubBrokerError("invalid_tool_manifest_capabilities", 500)
+    if any(not isinstance(value, str) or not re.fullmatch(r"^[a-z][a-z0-9_.-]{1,127}$", value) for value in capabilities):
+        raise CodehubBrokerError("invalid_tool_manifest_capabilities", 500)
+    if item["risk_class"] not in {"read", "mutate", "execute", "external", "destructive", "admin"}:
+        raise CodehubBrokerError("invalid_tool_manifest_risk", 500)
+    if not isinstance(item["effects"], list) or any(
+        value not in {"read", "create", "update", "delete", "execute", "network", "publish", "financial", "physical"}
+        for value in item["effects"]
+    ):
+        raise CodehubBrokerError("invalid_tool_manifest_effects", 500)
+    if type(item["mutating"]) is not bool or type(item["supports_cancellation"]) is not bool or type(item["audit_required"]) is not bool:
+        raise CodehubBrokerError("invalid_tool_manifest_boolean", 500)
+    if type(item["timeout_ms"]) is not int or not 1 <= item["timeout_ms"] <= 86400000:
+        raise CodehubBrokerError("invalid_tool_manifest_timeout", 500)
+    if not isinstance(item["resource_limits"], dict):
+        raise CodehubBrokerError("invalid_tool_manifest_resource_limits", 500)
+    if item["idempotency"] not in {"required", "supported", "not_supported"}:
+        raise CodehubBrokerError("invalid_tool_manifest_idempotency", 500)
+    if item["network_policy"] not in {"disabled", "allowlisted", "required"}:
+        raise CodehubBrokerError("invalid_tool_manifest_network_policy", 500)
+    if item["status"] not in {"experimental", "active", "deprecated", "disabled"}:
+        raise CodehubBrokerError("invalid_tool_manifest_status", 500)
+
+
 def _manifests() -> list[dict[str, Any]]:
     return [
         {
@@ -287,7 +341,7 @@ class CodehubToolBroker:
                 (str(BROKER_SCHEMA_VERSION),),
             )
             for item in _manifests():
-                platform_contracts.validate_record("ToolManifest", item, schema_path=_SCHEMA_PATH)
+                _validate_tool_manifest(item)
                 encoded = _json(item)
                 existing = db.execute(
                     "SELECT version,manifest_json FROM codehub_tool_manifests WHERE tool_id=?",
