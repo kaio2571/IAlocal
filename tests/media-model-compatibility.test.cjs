@@ -178,19 +178,31 @@ const amdHost = compatibility.normalizeHardware({
 assert.equal(amdHost.gpuVendor, "AMD");
 assert.equal(amdHost.vramGb, 8);
 assert.equal(compatibility.evaluateModelFit({ vramGb: 0, ramGb: 1, cpuFallback: true }, amdHost).fit, "green");
-assert.equal(compatibility.evaluateModelFit({ vramGb: 4, ramGb: 8, cpuFallback: true, amdBackendUnverified: true }, amdHost).fit, "yellow",
-  "unverified AMD backend must not be labeled as a comfortable confirmed run");
-assert.equal(compatibility.evaluateModelFit({ vramGb: 16, ramGb: 22, cpuFallback: false }, amdHost).fit, "red");
-
-const amdBackendFit=compatibility.evaluateModelFit({
+const amdComfortFit=compatibility.evaluateModelFit({
   vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true
 },amdHost);
+assert.equal(amdComfortFit.fit,"green",
+  "adequate physical RAM/VRAM with comfort margin must be green even when the AMD backend is unverified");
+assert.equal(amdComfortFit.backendUnverified,true,
+  "backend uncertainty must remain independent from memory compatibility");
+assert.match(amdComfortFit.reason,/backend AMD\/Vulkan ainda não foi validado/,
+  "green memory compatibility must not imply that AMD GPU inference was proven");
+const amdLimitedFit=compatibility.evaluateModelFit({
+  vramGb:6.2,ramGb:8,cpuFallback:true,amdBackendUnverified:true
+},amdHost);
+assert.equal(amdLimitedFit.fit,"yellow",
+  "yellow must remain when the physical memory minimum fits but the comfort margin is reduced");
+assert.match(amdLimitedFit.reason,/margem é reduzida/,
+  "the yellow status must identify reduced memory headroom");
+assert.equal(compatibility.evaluateModelFit({ vramGb: 16, ramGb: 22, cpuFallback: false }, amdHost).fit, "red");
+
+const amdBackendFit=amdComfortFit;
 assert.equal(amdBackendFit.backendUnverified,true,
   "AMD backend uncertainty must be attached to the AMD hardware result");
 const amdGuidance=compatibility.formatCompatibilityGuidance(
   amdBackendFit,{vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true},"catalog_reference"
 );
-assert.equal(amdGuidance.statusLabel,"Limitado · estimativa");
+assert.equal(amdGuidance.statusLabel,"Compatível · estimativa");
 assert.equal(amdGuidance.processingLabel,"GPU / Vulkan não validado · CPU possível");
 assert.equal(amdGuidance.confidenceLabel,"Estimativa de referência do catálogo · não oficial");
 
