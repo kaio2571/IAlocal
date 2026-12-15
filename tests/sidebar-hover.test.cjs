@@ -23,6 +23,8 @@ assert.match(setup, /sidebar\.addEventListener\("focusin"/);
 assert.match(setup, /sidebar\.addEventListener\("focusout"/);
 assert.match(setup, /saveLocalPreference\("sidebar_pinned_open",pinnedExpanded\)/);
 
+assert.match(css, /\.brand-mark\{[^}]*width:56px[^}]*height:30px[^}]*overflow:hidden/);
+assert.match(css, /\.brand-mark \.brand-logo\{[^}]*width:174px[^}]*height:174px/);
 assert.match(css, /body\.sidebar-collapsed \.app-shell\{grid-template-columns:var\(--sidebar-small\)/);
 assert.match(css, /body\.sidebar-collapsed \.nav-label\{opacity:0;visibility:hidden/);
 assert.match(css, /body\.sidebar-collapsed \.nav-group\{margin-top:22px\}/, "collapsed groups must preserve expanded-state vertical spacing");
@@ -63,6 +65,9 @@ let sharedAppVersion = null;
 for (const file of pages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
   assert.match(html, /id="sidebar"/, file + " must expose the shared sidebar");
+  const brandAssetPath = file === "index.html" ? "Minimalist%20iA%20Geometric%20Logo.png" : "../Minimalist%20iA%20Geometric%20Logo.png";
+  assert.ok(html.includes('<span class="brand-mark"><img class="brand-logo" src="' + brandAssetPath + '" alt="Símbolo geométrico iA"></span>'), file + " must use the geometric iA logo instead of the legacy text mark");
+  assert.ok(html.includes("sidebarBrand=geometric-logo-0.1.0"), file + " must bust the sidebar CSS cache");
   const navigation = [...html.matchAll(/data-page-link="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(navigation, expectedNavigation, file + " must expose identical ordered navigation destinations");
   assert.match(html, /data-page-link="agents"[^>]*title="Agentes"/, file + " must expose the Agents destination with the short label");
