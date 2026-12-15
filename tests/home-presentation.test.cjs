@@ -20,7 +20,7 @@ assert.match(html, /<a class="home-button home-button-primary" href="pages\/stor
 const main = html.slice(html.indexOf('<main class="content home-content">'), html.indexOf("</main>"));
 assert.equal((main.match(/<a\b/g) || []).length, 1, "the landing content must expose only the model-store action");
 assert.doesNotMatch(main, /pageDescription|home-visual|home-capabilities|home-process|home-environment|home-reach|home-divider|home-footer|scanButton|copyInstall|clearButton/);
-assert.match(html, /assets\/home\.css\?v=home-intro-video-0\.1\.0/);
+assert.match(html, /assets\/home\.css\?v=home-intro-video-0\.1\.1/);
 assert.match(html, /href="pages\/store\.html"/);
 
 const videoPosition = html.indexOf('id="homeIntroVideo"');
