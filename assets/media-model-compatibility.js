@@ -151,14 +151,18 @@
       reason = ramComfort
         ? "A capacidade física de RAM comporta a estimativa para execução em CPU; desempenho depende do processador."
         : "A capacidade de RAM atende com margem reduzida; execução em CPU pode ser lenta.";
-    } else if (gpuComfort && ramComfort && !backendUnverified) {
+    } else if (gpuComfort && ramComfort) {
       fit = "green";
       executionMode = "GPU";
-      reason = "A capacidade física de RAM e VRAM comporta a estimativa. A disponibilidade instantânea de memória é acompanhada separadamente.";
-    } else if (gpuMinimum && !backendUnverified) {
+      reason = backendUnverified
+        ? "A capacidade física de RAM e VRAM comporta a estimativa com margem. O backend AMD/Vulkan ainda não foi validado; esta classificação avalia memória e não comprova a inferência."
+        : "A capacidade física de RAM e VRAM comporta a estimativa. A disponibilidade instantânea de memória é acompanhada separadamente.";
+    } else if (gpuMinimum) {
       fit = "yellow";
       executionMode = gpuPressure && cpuFallback ? "GPU + CPU/offload possível" : "GPU";
-      reason = "A capacidade física atende ao mínimo estimado, mas a margem é reduzida para contexto, concorrência e runtime.";
+      reason = backendUnverified
+        ? "A capacidade física atende ao mínimo estimado, mas a margem é reduzida para contexto, concorrência e runtime. O backend AMD/Vulkan ainda não foi validado."
+        : "A capacidade física atende ao mínimo estimado, mas a margem é reduzida para contexto, concorrência e runtime.";
     } else if (cpuFallback) {
       fit = "yellow";
       executionMode = bestCapacityGpu && gpuCapacity > 0 ? "GPU + CPU/offload possível" : "CPU";
