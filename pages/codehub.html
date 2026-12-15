@@ -42,6 +42,11 @@
       <div id="codehubProjectDetail" hidden>
         <section class="panel codehub-project-summary">
           <div class="codehub-project-title-row"><div><span class="codehub-kicker">REPOSITÓRIO ATIVO</span><h2 id="codehubProjectName">—</h2><p id="codehubProjectPath" class="codehub-path">—</p></div><button id="codehubRefreshProject" type="button" class="secondary-button">Atualizar</button></div>
+          <div class="codehub-workspace-switch">
+            <label for="codehubActiveWorktree">Workspace Git ativo</label>
+            <select id="codehubActiveWorktree" aria-describedby="codehubWorkspaceHelp"><option value="">Checkout principal</option></select>
+            <small id="codehubWorkspaceHelp">Stage, commits e checkpoints atuarão somente no workspace selecionado.</small>
+          </div>
           <div class="codehub-metrics"><div><span>Branch atual</span><strong id="codehubCurrentBranch">—</strong></div><div><span>HEAD</span><strong id="codehubHead">—</strong></div><div><span>Alterações</span><strong id="codehubChangeCount">0</strong></div></div>
           <pre id="codehubGitStatus" class="codehub-git-status">—</pre>
         </section>
