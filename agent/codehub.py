@@ -553,6 +553,59 @@ class Codehub:
             result.append((relative.as_posix(), candidate, metadata))
         return result
 
+    def _read_untracked_file(self, root: Path, relative_value: str, expected: os.stat_result) -> bytes:
+        relative = _safe_relative(relative_value)
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | nofollow | getattr(os, "O_CLOEXEC", 0)
+        file_flags = os.O_RDONLY | nofollow | getattr(os, "O_CLOEXEC", 0)
+        opened_directories: list[int] = []
+        descriptor: int | None = None
+        try:
+            current = os.open(root, directory_flags)
+            opened_directories.append(current)
+            for part in relative.parts[:-1]:
+                current = os.open(part, directory_flags, dir_fd=current)
+                opened_directories.append(current)
+            descriptor = os.open(relative.parts[-1], file_flags, dir_fd=current)
+            before = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(before.st_mode)
+                or before.st_dev != expected.st_dev
+                or before.st_ino != expected.st_ino
+                or before.st_size != expected.st_size
+                or before.st_mtime_ns != expected.st_mtime_ns
+            ):
+                raise CodehubError("checkpoint_untracked_file_changed", 409, relative_value)
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                chunk = os.read(descriptor, 64 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_UNTRACKED_FILE_BYTES:
+                    raise CodehubError("checkpoint_untracked_file_too_large", 413, relative_value)
+                chunks.append(chunk)
+            after = os.fstat(descriptor)
+            if (
+                after.st_dev != before.st_dev
+                or after.st_ino != before.st_ino
+                or after.st_size != before.st_size
+                or after.st_mtime_ns != before.st_mtime_ns
+                or total != before.st_size
+            ):
+                raise CodehubError("checkpoint_untracked_file_changed", 409, relative_value)
+            return b"".join(chunks)
+        except CodehubError:
+            raise
+        except OSError:
+            raise CodehubError("checkpoint_untracked_path_changed", 409, relative_value) from None
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            for opened in reversed(opened_directories):
+                os.close(opened)
+
     def create_checkpoint(self, project_id: str) -> dict[str, Any]:
         row, root = self._project_root(project_id)
         base_sha = self._text(root, "rev-parse", "HEAD")
@@ -575,7 +628,7 @@ class Codehub:
                 for relative, source, metadata in untracked:
                     info = zipfile.ZipInfo(relative)
                     info.external_attr = (stat.S_IFREG | (metadata.st_mode & 0o777)) << 16
-                    archive.writestr(info, source.read_bytes())
+                    archive.writestr(info, self._read_untracked_file(root, relative, metadata))
             archive_bytes = archive_path.read_bytes()
             if len(archive_bytes) > MAX_CHECKPOINT_ARCHIVE_BYTES:
                 raise CodehubError("checkpoint_archive_size_limit", 413)
@@ -659,47 +712,79 @@ class Codehub:
         root = destination.resolve(strict=True)
         restored: list[str] = []
         total = 0
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | nofollow | getattr(os, "O_CLOEXEC", 0)
         try:
             archive_context = zipfile.ZipFile(__import__("io").BytesIO(archive_bytes), "r")
         except (OSError, zipfile.BadZipFile):
             raise CodehubError("checkpoint_archive_invalid", 409) from None
+        try:
+            root_descriptor = os.open(root, directory_flags)
+        except OSError:
+            raise CodehubError("checkpoint_restore_root_invalid", 409) from None
         with archive_context as archive:
-            infos = archive.infolist()
-            if len(infos) > MAX_UNTRACKED_FILES:
-                raise CodehubError("checkpoint_archive_file_count_limit", 413)
-            seen: set[str] = set()
-            for info in infos:
-                if info.is_dir():
-                    continue
-                relative = _safe_relative(info.filename)
-                name = relative.as_posix()
-                if name in seen:
-                    raise CodehubError("checkpoint_archive_duplicate_path", 409)
-                seen.add(name)
-                total += info.file_size
-                if info.file_size > MAX_UNTRACKED_FILE_BYTES or total > MAX_UNTRACKED_TOTAL_BYTES:
-                    raise CodehubError("checkpoint_archive_size_limit", 413)
-                mode = (info.external_attr >> 16) & 0o170000
-                if mode not in {0, stat.S_IFREG}:
-                    raise CodehubError("checkpoint_archive_unsupported_file_type", 409)
-                target = root.joinpath(*relative.parts)
-                if not _inside(target.resolve(strict=False), root):
-                    raise CodehubError("checkpoint_archive_path_escape", 403)
-                cursor = root
-                for part in relative.parts[:-1]:
-                    cursor = cursor / part
-                    if cursor.is_symlink():
-                        raise CodehubError("checkpoint_restore_symlink_conflict", 409)
-                    cursor.mkdir(exist_ok=True, mode=0o700)
-                if target.exists() or target.is_symlink():
-                    raise CodehubError("checkpoint_restore_path_conflict", 409, name)
-                data = archive.read(info)
-                if len(data) != info.file_size:
-                    raise CodehubError("checkpoint_archive_size_mismatch", 409)
-                descriptor = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                with os.fdopen(descriptor, "wb") as stream:
-                    stream.write(data)
-                restored.append(name)
+            try:
+                infos = archive.infolist()
+                if len(infos) > MAX_UNTRACKED_FILES:
+                    raise CodehubError("checkpoint_archive_file_count_limit", 413)
+                seen: set[str] = set()
+                for info in infos:
+                    if info.is_dir():
+                        continue
+                    relative = _safe_relative(info.filename)
+                    name = relative.as_posix()
+                    if name in seen:
+                        raise CodehubError("checkpoint_archive_duplicate_path", 409)
+                    seen.add(name)
+                    total += info.file_size
+                    if info.file_size > MAX_UNTRACKED_FILE_BYTES or total > MAX_UNTRACKED_TOTAL_BYTES:
+                        raise CodehubError("checkpoint_archive_size_limit", 413)
+                    mode = (info.external_attr >> 16) & 0o170000
+                    if mode not in {0, stat.S_IFREG}:
+                        raise CodehubError("checkpoint_archive_unsupported_file_type", 409)
+                    current = root_descriptor
+                    opened: list[int] = []
+                    file_descriptor: int | None = None
+                    try:
+                        for part in relative.parts[:-1]:
+                            try:
+                                os.mkdir(part, mode=0o700, dir_fd=current)
+                            except FileExistsError:
+                                pass
+                            current = os.open(part, directory_flags, dir_fd=current)
+                            opened.append(current)
+                        file_descriptor = os.open(
+                            relative.parts[-1],
+                            os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow | getattr(os, "O_CLOEXEC", 0),
+                            0o600,
+                            dir_fd=current,
+                        )
+                        permissions = (info.external_attr >> 16) & 0o777
+                        os.fchmod(file_descriptor, permissions if permissions else 0o600)
+                        data = archive.read(info)
+                        if len(data) != info.file_size:
+                            raise CodehubError("checkpoint_archive_size_mismatch", 409)
+                        view = memoryview(data)
+                        while view:
+                            written = os.write(file_descriptor, view)
+                            if written <= 0:
+                                raise CodehubError("checkpoint_restore_write_failed", 507)
+                            view = view[written:]
+                        os.fsync(file_descriptor)
+                        restored.append(name)
+                    except CodehubError:
+                        raise
+                    except FileExistsError:
+                        raise CodehubError("checkpoint_restore_path_conflict", 409, name) from None
+                    except OSError:
+                        raise CodehubError("checkpoint_restore_path_invalid", 409, name) from None
+                    finally:
+                        if file_descriptor is not None:
+                            os.close(file_descriptor)
+                        for opened_descriptor in reversed(opened):
+                            os.close(opened_descriptor)
+            finally:
+                os.close(root_descriptor)
         return restored
 
     def restore_checkpoint(self, project_id: str, checkpoint_id: str) -> dict[str, Any]:
