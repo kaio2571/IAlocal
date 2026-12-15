@@ -11,13 +11,13 @@ const voice = fs.readFileSync(path.join(root, "agent", "voice_install_manager.py
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 
 const catalogStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
-const catalogEnd = app.indexOf("\\nconst MODEL_FIT_LABELS", catalogStart);
+const catalogEnd = app.indexOf("const MODEL_FIT_LABELS", catalogStart);
 assert.ok(catalogStart >= 0 && catalogEnd > catalogStart, "media model catalog must exist");
 const catalog = app.slice(catalogStart, catalogEnd);
 const ttsStart = catalog.indexOf("tts:[");
-const ttsEnd = catalog.indexOf("\\n],\\nimage:[", ttsStart);
+const ttsEnd = catalog.indexOf("image:[", ttsStart);
 assert.ok(ttsStart >= 0 && ttsEnd > ttsStart, "TTS catalog must be a distinct category");
-const tts = catalog.slice(ttsStart, ttsEnd);
+const tts = catalog.slice(ttsStart, catalog.lastIndexOf("]", ttsEnd));
 
 const expected = [
   ["Piper TTS · Cadu pt-BR", "piper-cadu-medium", "piper"],
@@ -28,14 +28,14 @@ const expected = [
   ["Kokoro TTS · pm_santa", "kokoro-82m-pm-santa", "kokoro.cpp"],
 ];
 
-const rows = tts.split("\\n").filter(line => line.trim().startsWith("{name:"));
+const rows = tts.split(/\r?\n/).filter(line => line.trim().startsWith("{name:"));
 assert.equal(rows.length, expected.length, "the visible TTS catalog must contain only six managed voice packages");
 assert.equal(rows.length, 6);
 assert.doesNotMatch(tts, /downloadDisabledReason|Download não habilitado/,
   "the visible TTS catalog must not contain disabled download cards");
 
 const adapterStart = voice.indexOf("SUPPORTED_ADAPTERS = {");
-const adapterEnd = voice.indexOf("\\n}", adapterStart);
+const adapterEnd = voice.indexOf("};", adapterStart);
 assert.ok(adapterStart >= 0 && adapterEnd > adapterStart, "validated voice runtime adapter allowlist must exist");
 const adapters = voice.slice(adapterStart, adapterEnd);
 
@@ -57,7 +57,7 @@ for (const removed of [
 }
 
 assert.match(app, /if\(item\.downloadId\)/, "validated TTS models must keep the shared managed download action");
-assert.match(app, /const downloadUrl="http:\\/\\/127\\.0\\.0\\.1:47653\\/v1\\/models\\/media\\/download"/);
+assert.ok(app.includes('const downloadUrl="http://127.0.0.1:47653/v1/models/media/download"'));
 assert.match(app, /function mediaDownloadProgressModel\(data=\{\}\)/,
   "downloads and voice preparation must keep the shared lifecycle progress model");
 assert.match(app, /const stage=number\(data\.stage_progress\)/,
