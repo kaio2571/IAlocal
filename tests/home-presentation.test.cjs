@@ -20,7 +20,7 @@ assert.match(html, /<a class="home-button home-button-primary" href="pages\/stor
 const main = html.slice(html.indexOf('<main class="content home-content">'), html.indexOf("</main>"));
 assert.equal((main.match(/<a\b/g) || []).length, 1, "the landing content must expose only the model-store action");
 assert.doesNotMatch(main, /pageDescription|home-visual|home-capabilities|home-process|home-environment|home-reach|home-divider|home-footer|scanButton|copyInstall|clearButton/);
-assert.match(html, /assets\/home\.css\?v=home-background-0\.1\.1/);
+assert.match(html, /assets\/home\.css\?v=home-title-orbitron-0\.1\.0/);
 assert.match(html, /href="pages\/store\.html"/);
 
 const videoPosition = html.indexOf('id="homeIntroVideo"');
@@ -44,6 +44,14 @@ assert.doesNotMatch(html, /Reproduzir apresentação com som/);
 
 assert.equal((css.match(/\.\.\/background\.webp/g) || []).length, 2, "desktop and mobile heroes must use the uploaded background.webp");
 assert.doesNotMatch(css, /Futuristic%20Neural%20Circuit%20Chip\.png/, "the previous hero image must no longer be referenced");
+const titleFontStart = css.indexOf(".home-hero h1{");
+const titleFontEnd = css.indexOf("}", titleFontStart);
+const titleFontCss = css.slice(titleFontStart, titleFontEnd);
+assert.match(titleFontCss, /font-family:"Orbitron",sans-serif/, "Orbitron must be applied to the homepage headline");
+assert.match(titleFontCss, /font-weight:600/, "the homepage headline should use Orbitron SemiBold");
+assert.match(css, /url\("fonts\/Orbitron-SemiBold\.woff2"\)/, "Orbitron must load from the repository-local WOFF2 asset");
+assert.match(css, /font-display:swap/, "the local display font should not block initial text rendering");
+assert.equal((css.match(/font-family:"Orbitron"/g) || []).length, 2, "Orbitron should be declared once and applied only to the homepage headline");
 assert.match(css, /min-height:100vh/, "desktop hero must fill the visible workspace");
 assert.match(css, /min-height:calc\(100dvh - 56px\)/, "mobile hero must account for the mobile navigation strip");
 assert.match(css, /background-size:cover/, "the generated image must cover the hero");
