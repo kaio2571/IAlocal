@@ -16,8 +16,8 @@ body.sidebar-collapsed .app-shell{grid-template-columns:var(--sidebar-small) min
 .sidebar{position:sticky;top:0;height:100vh;min-height:540px;display:flex;flex-direction:column;padding:22px 13px 15px;background:var(--sidebar);border-right:1px solid var(--line);z-index:30;overflow-x:hidden;transition:padding .24s ease}
 .sidebar-brand{display:flex;align-items:center;gap:11px;min-height:49px;padding:0 9px 17px;border-bottom:1px solid var(--line-soft);white-space:nowrap;transition:padding .24s ease}
 .brand-name-wrap{display:block;max-width:170px;min-width:0;overflow:hidden;opacity:1;visibility:visible;transform:translateX(0);transition:max-width .24s ease,opacity .16s ease,transform .24s ease,visibility 0s}
-.brand-mark{position:relative;display:block;flex:0 0 56px;width:56px;height:30px;overflow:hidden;background:#000}.brand-mark .brand-logo{position:absolute;top:50%;left:50%;display:block;width:174px;height:174px;max-width:none;object-fit:contain;transform:translate(-50%,-50%)}
-body.sidebar-collapsed .sidebar-brand .brand-mark{margin-inline:auto}
+.brand-mark{position:relative;display:block;flex:0 0 56px;width:56px;height:30px;overflow:hidden;background:#000}.brand-mark .brand-logo{position:absolute;top:50%;left:calc(50% - 3px);display:block;width:174px;height:174px;max-width:none;object-fit:contain;transform:translate(-50%,-50%)}
+@media(min-width:781px){body.sidebar-collapsed .sidebar-brand .brand-mark{margin-inline:auto;transform:translateX(7px)}}
 .brand-name{display:block;font-size:.85rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
 .brand-caption{display:block;margin-top:3px;color:var(--dim);font-size:.57rem;letter-spacing:.13em;text-transform:uppercase}
 .nav-group{margin-top:22px}
