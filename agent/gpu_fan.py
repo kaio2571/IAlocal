@@ -249,9 +249,9 @@ def calculate_target_rpm(
     else:
         requested_rpm = round(fan_max_rpm * curve_pwm / 255.0)
 
-    # fan1_min is frequently reported as zero on AMDGPU. A conservative 30%
-    # floor avoids requesting an RPM below a reliably spinning range.
-    minimum = max(1, fan_min_rpm, round(fan_max_rpm * 0.30))
+    # Do not invent a minimum RPM when the driver reports fan1_min=0.
+    # A stopped/unresponsive fan is detected through fan1_input and fails safe.
+    minimum = max(1, fan_min_rpm)
     minimum = min(minimum, ceiling)
     return max(minimum, min(ceiling, requested_rpm))
 
@@ -557,7 +557,7 @@ def run_controller(
                 candidate["target"].write_text(str(next_target_rpm), encoding="ascii")
                 current_target_rpm = next_target_rpm
 
-            if isinstance(fan_rpm, int) and fan_rpm <= 0 and current_target_rpm >= round(fan_max * 0.30):
+            if isinstance(fan_rpm, int) and fan_rpm <= 0 and current_target_rpm >= max(1, int(fan_min)):
                 zero_rpm_samples += 1
             else:
                 zero_rpm_samples = 0
