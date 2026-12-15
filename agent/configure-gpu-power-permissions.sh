@@ -20,7 +20,7 @@ usermod -aG "$GROUP" "$TARGET_USER"
 
 install -d -m 0755 /etc/udev/rules.d
 cat > "$RULE" <<'EOF'
-SUBSYSTEM=="hwmon", ATTR{name}=="amdgpu", ATTRS{vendor}=="0x1002", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/power1_cap", RUN+="/usr/bin/chmod 0660 /sys%p/power1_cap", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/pwm1_enable", RUN+="/usr/bin/chmod 0660 /sys%p/pwm1_enable", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/fan1_target", RUN+="/usr/bin/chmod 0660 /sys%p/fan1_target"
+SUBSYSTEM=="hwmon", ATTR{name}=="amdgpu", ATTRS{vendor}=="0x1002", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/power1_cap", RUN+="/usr/bin/chmod 0660 /sys%p/power1_cap", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/pwm1_enable", RUN+="/usr/bin/chmod 0660 /sys%p/pwm1_enable", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/fan1_target", RUN+="/usr/bin/chmod 0660 /sys%p/fan1_target", RUN+="/usr/bin/chgrp root /sys%p/pwm1", RUN+="/usr/bin/chmod 0644 /sys%p/pwm1"
 EOF
 chmod 0644 "$RULE"
 
@@ -31,6 +31,17 @@ for control in /sys/class/drm/card*/device/hwmon/hwmon*/power1_cap /sys/class/dr
   if [[ -r "$device/vendor" && "$(cat "$device/vendor")" == "0x1002" ]]; then
     chgrp "$GROUP" "$control"
     chmod 0660 "$control"
+  fi
+done
+
+# Revoke the write access granted by older IAlocal releases. AMDGPU pwm1
+# returns to the kernel's standard root-owned, read-only sysfs permissions.
+for control in /sys/class/drm/card*/device/hwmon/hwmon*/pwm1; do
+  [[ -f "$control" ]] || continue
+  device="$(dirname "$(dirname "$(dirname "$control")")")"
+  if [[ -r "$device/vendor" && "$(cat "$device/vendor")" == "0x1002" ]]; then
+    chgrp root "$control"
+    chmod 0644 "$control"
   fi
 done
 
