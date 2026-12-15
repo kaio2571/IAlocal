@@ -76,7 +76,7 @@ body[data-page="home"] .home-hero{
   margin-inline:auto;
   object-fit:contain;
   background:#050708;
-  border:1px solid rgba(220,235,240,.2);
+  border:0;
   border-radius:7px;
 }
 .home-video-retry{
