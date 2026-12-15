@@ -713,7 +713,8 @@ class Codehub:
                 raise CodehubError("checkpoint_archive_size_limit", 413)
             manifest = {
                 "schema_version": SCHEMA_VERSION, "checkpoint_id": checkpoint_id,
-                "project_id": project_id, "base_sha": base_sha, "branch_name": branch,
+                "project_id": project_id, "worktree_id": worktree_id,
+                "base_sha": base_sha, "branch_name": branch,
                 "created_at": _now(), "tracked_staged_sha256": _digest(staged_patch),
                 "tracked_unstaged_sha256": _digest(unstaged_patch),
                 "untracked_sha256": _digest(archive_bytes),
@@ -780,6 +781,7 @@ class Codehub:
             metadata.get("checkpoint_id") != checkpoint_id
             or metadata.get("project_id") != project_id
             or metadata.get("base_sha") != row["base_sha"]
+            or metadata.get("worktree_id") != row["worktree_id"]
             or _digest(staged) != row["staged_sha256"]
             or _digest(unstaged) != row["unstaged_sha256"]
             or _digest(archive) != row["untracked_sha256"]
