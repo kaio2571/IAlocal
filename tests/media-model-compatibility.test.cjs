@@ -284,6 +284,43 @@ assert.ok(modelCatalogStart >= 0 && modelCatalogEnd > modelCatalogStart, "Ollama
 const modelCatalog = new Function(
   app.slice(modelCatalogStart, modelCatalogEnd + 3).replace("const MODEL_STORE_CATALOG=", "return ")
 )();
+
+const addedOllamaNames = [
+  "qwen2.5-coder:1.5b","qwen2.5-coder:7b","starcoder2:7b","granite-code:3b",
+  "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b"
+];
+assert.equal(modelCatalog.length,28,"quick Ollama catalog must contain 20 existing and 8 additional entries");
+assert.equal(new Set(modelCatalog.map(item=>item.name)).size,modelCatalog.length,
+  "Ollama model identifiers must be unique");
+for(const name of addedOllamaNames){
+  const item=modelCatalog.find(candidate=>candidate.name===name);
+  assert.ok(item,name+" must exist in the quick Ollama catalog");
+  assert.ok(item.license,name+" must declare its publisher license");
+  assert.ok(item.source&&item.source.startsWith("https://ollama.com/library/"),
+    name+" must point to a verified Ollama Library page");
+  assert.ok(item.downloadSizeLabel,name+" must expose its published artifact size");
+  assert.ok(item.requirements&&item.requirements.ramGb>0&&item.requirements.vramGb>0,
+    name+" must have explicit estimated RAM and VRAM requirements");
+  assert.equal(item.requirements.cpuFallback,true,name+" must allow CPU/offload fallback");
+  assert.equal(item.requirements.contextTokens,8192,name+" must use a conservative 8K initial context");
+  assert.ok(item.maxContextTokens>=item.requirements.contextTokens,
+    name+" must separate maximum published context from initial context");
+}
+assert.match(app,/item\.maxContextTokens\?/,
+  "model details must render the maximum published context separately");
+
+const addedModels=modelCatalog.filter(item=>addedOllamaNames.includes(item.name));
+const zyphonCatalogHost=compatibility.normalizeHardware({
+  memory:{total_bytes:15*gib,available_bytes:7*gib},
+  gpus:[{name:"Radeon RX 5700 XT",vendor:"AMD",vram_bytes:8*gib}]
+});
+for(const item of addedModels){
+  const requirements={...item.requirements,amdBackendUnverified:item.requirements.vramGb>0};
+  const fit=compatibility.evaluateModelFit(requirements,zyphonCatalogHost);
+  assert.notEqual(fit.fit,"red",item.name+" must not be marked physically incompatible on the Zyphon capacity profile");
+  assert.equal(fit.backendUnverified,true,item.name+" must retain unverified AMD backend status");
+}
+
 const deepseekR1 = modelCatalog.find(item => item.name === "deepseek-r1:8b");
 assert.ok(deepseekR1, "DeepSeek-R1 8B must exist in the Ollama catalog");
 assert.deepEqual(
