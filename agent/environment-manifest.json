@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.53",
-  "agent_version": "0.31.47",
+  "manifest_version": "1.0.54",
+  "agent_version": "0.31.48",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -20,6 +20,7 @@
     "attachment_stream_validation.py",
     "attachment_uploads.py",
     "agents_runtime.py",
+    "codehub.py",
     "comfyui_runtime.py",
     "dependency_manager.py",
     "generation_guard.py",

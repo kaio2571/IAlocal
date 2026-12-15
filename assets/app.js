@@ -65,7 +65,8 @@ const NAV_ICONS = {
   software: "code",
   chat: "message-circle",
   setup: "settings",
-  agents: "users"
+  agents: "users",
+  codehub: "file-code"
 };
 function renderNavigationIcons() {
   document.querySelectorAll("[data-page-link]").forEach(link => {
@@ -563,6 +564,7 @@ const titles = {
   storage:["Armazenamento","Discos e modelos","Compare a capacidade dos discos, acompanhe o espaço disponível e explore o conteúdo de cada volume."],
   software:["Software","Bibliotecas e ambiente","Bibliotecas Python e informações técnicas reconhecidas pelo agente."],
   chat:["Chat","Conversa local","Converse diretamente com os modelos servidos pelo Ollama neste computador."],
+  codehub:["Codehub","Projetos e repositórios Git","Gerencie projetos, branches, worktrees, histórico e recuperação em Git real."],
   setup:["Configuração","Preparar ambiente local","Instale, verifique e gerencie os componentes locais do IAlocal."]
 };
 function safeGet(key){try{return localStorage.getItem(key);}catch{return null;}}
@@ -848,6 +850,7 @@ function shellMarkup(pageName){
     {key:"home",label:"Início",icon:"⌂"},
     {key:"overview",label:"Visão geral",icon:"▦"},
     {key:"models",label:"Modelos",icon:"◇"},
+    {key:"codehub",label:"Codehub",icon:"⌘"},
     {key:"executors",label:"Executores",icon:"↗"},
     {key:"hardware",label:"Hardware",icon:"▣"},
     {key:"storage",label:"Armazenamento",icon:"▱"},
@@ -858,6 +861,27 @@ function shellMarkup(pageName){
     const active=item.key===pageName;
     return '<a class="nav-link'+(active?" active":"")+'" href="'+path+'" data-page-link="'+item.key+'" title="'+item.label+'"'+(active?' aria-current="page"':'')+'><span class="nav-icon" aria-hidden="true">'+item.icon+'</span><span class="nav-text">'+item.label+'</span></a>';
   }).join("");
+}
+function setupCodehubNavigation(){
+  const sidebar=$("sidebar");
+  if(!sidebar)return;
+  const existing=sidebar.querySelector('[data-page-link="codehub"]');
+  if(existing){
+    existing.classList.toggle("active",page==="codehub");
+    if(page==="codehub")existing.setAttribute("aria-current","page");
+    else existing.removeAttribute("aria-current");
+    return;
+  }
+  const agents=sidebar.querySelector('[data-page-link="agents"]');
+  if(!agents)return;
+  const link=document.createElement("a");
+  link.className="nav-link"+(page==="codehub"?" active":"");
+  link.href=page==="home"?"pages/codehub.html":"codehub.html";
+  link.dataset.pageLink="codehub";
+  link.title="Codehub";
+  if(page==="codehub")link.setAttribute("aria-current","page");
+  link.innerHTML='<span class="nav-icon" aria-hidden="true">⌘</span><span class="nav-text">Codehub</span>';
+  agents.insertAdjacentElement("afterend",link);
 }
 function updatePageHeading(){
   const item=titles[page]||titles.home;
@@ -9102,6 +9126,7 @@ async function initialize(){
   applyReducedTransparencyPreference();
   await loadLocalSettings();
   applyChatFontSize();
+  setupCodehubNavigation();
   renderNavigationIcons();
   const title=titles[page]||titles.home;
   const heading=$("pageHeading");
@@ -9113,6 +9138,7 @@ async function initialize(){
   document.title="IAlocal — "+title[0];
   setupSidebar();setupCopyButton();
   if(page==="chat"||page==="agents")setupFloatingResourceMonitor();
+  if(page==="codehub"){if(typeof window.setupCodehubPage==="function")void window.setupCodehubPage();return;}
   if(page==="agents"){setupAgentsPage();return;}
   const payload=getInventory();
   if(page==="models"){

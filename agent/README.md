@@ -1,7 +1,19 @@
 # IAlocal Agent (Linux preview)
 
-Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.46 adiciona telemetria nativa de recursos para o monitor flutuante compartilhado; a versão 0.31.45 corrige o despacho HTTP DELETE do histórico de conversas: o handler dedicado não pode ser sobrescrito pelo alias de POST. A versão 0.31.45 adiciona geração progressiva de artefatos HTML com checkpoints duráveis no Artifact Workspace, revisão/hash por snapshot e prévia estática isolada. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, limpeza dos workspaces de artefatos pertencentes ao histórico, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
+Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.48 adiciona a fundação Codehub para registro de repositórios Git, branches/worktrees isoladas, histórico, commits de arquivos staged e checkpoints recuperáveis. A versão 0.31.46 adiciona telemetria nativa de recursos para o monitor flutuante compartilhado; a versão 0.31.45 corrige o despacho HTTP DELETE do histórico de conversas: o handler dedicado não pode ser sobrescrito pelo alias de POST. A versão 0.31.45 adiciona geração progressiva de artefatos HTML com checkpoints duráveis no Artifact Workspace, revisão/hash por snapshot e prévia estática isolada. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, limpeza dos workspaces de artefatos pertencentes ao histórico, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
 
+
+### Codehub — fundação Git (0.31.48)
+
+O módulo independente `codehub.py` registra checkouts Git escolhidos explicitamente pelo usuário em um SQLite local sob `Agents/ialocal-agent/state/codehub/`. Git continua sendo a fonte de verdade de commits, branches, estado e worktrees; o banco conserva metadados de projeto e eventos append-only. O Codehub não reutiliza nem substitui o Artifact Workspace. O schema SQLite v2 registra o workspace de origem de cada checkpoint e migra automaticamente bancos v1.
+
+A interface permite escolher o checkout principal ou uma worktree gerenciada. O usuário cria uma branch/worktree nova a partir do HEAD do workspace ativo; stage, commit e checkpoint são sempre direcionados ao workspace selecionado. Commits diretos em `main` e `master` são bloqueados nesta versão; crie uma worktree de desenvolvimento antes de registrar commits.
+
+A primeira fatia oferece consulta de estado, branches, histórico e worktrees; stage explícito de caminhos selecionados e commit somente do índice staged. A operação de commit não executa hooks do repositório nesta versão, pois hooks podem executar código arbitrário com os privilégios do Agent. Operações Git controladas também desativam `core.fsmonitor`, desativam diffs externos/textconv e recusam repositórios com drivers `filter.*` configurados.
+
+Checkpoints guardam o commit-base, diffs staged/unstaged e arquivos não rastreados não ignorados. A recuperação é materializada em uma nova worktree destacada; o checkout original não recebe reset nem sobrescrita. Symlinks e arquivos especiais no conjunto não rastreado bloqueiam o checkpoint. Arquivos ignorados pelo Git não são incluídos; a leitura e restauração usam diretórios abertos sem seguir symlinks.
+
+A interface local usa sessão temporária vinculada à origem do navegador. As operações são endpoints fixos acionados pela interface, com limites de payload e timeout; não existe endpoint de shell genérico nem ferramenta Codehub exposta aos agentes. A Bridge Browser–Repository continua limitada a C0/C1 somente leitura conforme ADR-0003. Esta fundação não é certificação de segurança nem libera escrita/execução autônoma de agentes.
 
 ### Artifact Workspace (0.31.45)
 
