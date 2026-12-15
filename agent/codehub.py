@@ -24,7 +24,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAX_GIT_OUTPUT_BYTES = 2 * 1024 * 1024
 MAX_REQUEST_PATHS = 100
 MAX_UNTRACKED_FILES = 500
@@ -156,6 +156,7 @@ class Codehub:
                     CREATE TABLE checkpoints (
                         checkpoint_id TEXT PRIMARY KEY,
                         project_id TEXT NOT NULL REFERENCES projects(project_id),
+                        worktree_id TEXT,
                         base_sha TEXT NOT NULL,
                         branch_name TEXT NOT NULL DEFAULT '',
                         directory TEXT NOT NULL UNIQUE,
@@ -175,9 +176,12 @@ class Codehub:
                     BEGIN SELECT RAISE(ABORT, 'codehub_events_are_append_only'); END;
                     CREATE TRIGGER events_no_delete BEFORE DELETE ON events
                     BEGIN SELECT RAISE(ABORT, 'codehub_events_are_append_only'); END;
-                    PRAGMA user_version = 1;
+                    PRAGMA user_version = 2;
                     """
                 )
+            elif version == 1:
+                db.execute("ALTER TABLE checkpoints ADD COLUMN worktree_id TEXT")
+                db.execute("PRAGMA user_version = 2")
 
     def _git_path(self) -> str:
         executable = shutil.which("git")
@@ -396,16 +400,58 @@ class Codehub:
             current[key] = item
         return result[:100]
 
-    def _checkpoint_rows(self, project_id: str) -> list[dict[str, str]]:
+    def _workspace_root(self, project_id: str, worktree_id: str | None = None) -> tuple[sqlite3.Row, Path, sqlite3.Row | None]:
+        project_row, project_root = self._project_root(project_id)
+        if worktree_id in (None, ""):
+            return project_row, project_root, None
+        if not isinstance(worktree_id, str) or not _ID_RE.fullmatch(worktree_id):
+            raise CodehubError("invalid_worktree_id")
+        with self._db() as db:
+            record = db.execute(
+                "SELECT * FROM worktrees WHERE worktree_id=? AND project_id=?",
+                (worktree_id, project_id),
+            ).fetchone()
+        if record is None:
+            raise CodehubError("worktree_not_found", 404)
+        workspace_path = Path(record["path"])
+        parent = (self.worktrees_root / project_id).resolve(strict=True)
+        try:
+            canonical = workspace_path.resolve(strict=True)
+        except OSError:
+            raise CodehubError("managed_worktree_unavailable", 404) from None
+        if (
+            workspace_path.is_symlink()
+            or canonical != workspace_path
+            or not _inside(canonical, parent)
+            or not canonical.is_dir()
+        ):
+            raise CodehubError("managed_worktree_identity_changed", 409)
+        actual_root = Path(self._text(canonical, "rev-parse", "--show-toplevel")).resolve(strict=True)
+        if actual_root != canonical:
+            raise CodehubError("managed_worktree_identity_changed", 409)
+        original_common = Path(self._text(project_root, "rev-parse", "--git-common-dir"))
+        workspace_common = Path(self._text(canonical, "rev-parse", "--git-common-dir"))
+        if not original_common.is_absolute():
+            original_common = project_root / original_common
+        if not workspace_common.is_absolute():
+            workspace_common = canonical / workspace_common
+        if original_common.resolve(strict=True) != workspace_common.resolve(strict=True):
+            raise CodehubError("managed_worktree_repository_mismatch", 409)
+        self._assert_no_custom_filters(canonical)
+        return project_row, canonical, record
+
+    def _checkpoint_rows(self, project_id: str, worktree_id: str | None = None) -> list[dict[str, str]]:
         with self._db() as db:
             rows = db.execute(
-                "SELECT checkpoint_id,base_sha,branch_name,created_at FROM checkpoints WHERE project_id=? ORDER BY created_at DESC LIMIT 30",
-                (project_id,),
+                """SELECT checkpoint_id,worktree_id,base_sha,branch_name,created_at
+                   FROM checkpoints WHERE project_id=? AND worktree_id IS ?
+                   ORDER BY created_at DESC LIMIT 30""",
+                (project_id, worktree_id),
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def project(self, project_id: str) -> dict[str, Any]:
-        row, root = self._project_root(project_id)
+    def project(self, project_id: str, worktree_id: str | None = None) -> dict[str, Any]:
+        row, root, workspace_record = self._workspace_root(project_id, worktree_id)
         status = self._text(root, "status", "--short", "--branch")
         head = self._text(root, "rev-parse", "HEAD")
         branch = self._text(root, "branch", "--show-current")
@@ -418,8 +464,15 @@ class Codehub:
             ).fetchall()
         return {
             "project": {
-                "project_id": row["project_id"], "name": row["name"], "root_path": str(root),
+                "project_id": row["project_id"], "name": row["name"], "root_path": row["root_path"],
                 "created_at": row["created_at"], "last_opened_at": row["last_opened_at"],
+            },
+            "workspace": {
+                "worktree_id": workspace_record["worktree_id"] if workspace_record else None,
+                "path": str(root),
+                "branch_name": branch,
+                "purpose": workspace_record["purpose"] if workspace_record else "original",
+                "is_original_checkout": workspace_record is None,
             },
             "git": {
                 "head": head, "branch": branch, "status": status,
@@ -428,11 +481,13 @@ class Codehub:
                 "worktrees": worktrees,
             },
             "managed_worktrees": [dict(item) for item in managed],
-            "checkpoints": self._checkpoint_rows(project_id),
+            "checkpoints": self._checkpoint_rows(project_id, worktree_id),
         }
 
-    def create_worktree(self, project_id: str, branch_name: str) -> dict[str, Any]:
-        row, root = self._project_root(project_id)
+    def create_worktree(
+        self, project_id: str, branch_name: str, base_worktree_id: str | None = None
+    ) -> dict[str, Any]:
+        row, root, _ = self._workspace_root(project_id, base_worktree_id)
         if not isinstance(branch_name, str) or not _BRANCH_RE.fullmatch(branch_name):
             raise CodehubError("invalid_branch_name")
         self._run_git(root, ["check-ref-format", "--branch", branch_name])
@@ -479,8 +534,10 @@ class Codehub:
             raise
         return {"worktree_id": worktree_id, "path": str(path), "branch": branch_name, "base_sha": created_head}
 
-    def stage_paths(self, project_id: str, paths: list[str]) -> dict[str, Any]:
-        _, root = self._project_root(project_id)
+    def stage_paths(
+        self, project_id: str, paths: list[str], worktree_id: str | None = None
+    ) -> dict[str, Any]:
+        _, root, _ = self._workspace_root(project_id, worktree_id)
         if not isinstance(paths, list) or not paths or len(paths) > MAX_REQUEST_PATHS:
             raise CodehubError("invalid_stage_paths")
         normalized: list[str] = []
@@ -502,13 +559,23 @@ class Codehub:
             raise CodehubError("duplicate_stage_path")
         self._run_git(root, ["add", "--", *normalized], timeout=WRITE_TIMEOUT_SECONDS)
         with self._db() as db:
-            self._record_event(db, project_id, "FILES_STAGED", {"paths": normalized})
-        return {"staged_paths": normalized, "git": self.project(project_id)["git"]}
+            self._record_event(db, project_id, "FILES_STAGED", {
+                "paths": normalized, "worktree_id": worktree_id,
+            })
+        return {
+            "staged_paths": normalized,
+            "git": self.project(project_id, worktree_id)["git"],
+        }
 
-    def create_commit(self, project_id: str, message: str) -> dict[str, Any]:
-        _, root = self._project_root(project_id)
+    def create_commit(
+        self, project_id: str, message: str, worktree_id: str | None = None
+    ) -> dict[str, Any]:
+        _, root, workspace_record = self._workspace_root(project_id, worktree_id)
         if not isinstance(message, str) or not message.strip() or len(message) > 2000:
             raise CodehubError("invalid_commit_message")
+        branch = self._text(root, "branch", "--show-current")
+        if branch in {"main", "master"}:
+            raise CodehubError("protected_branch_requires_new_worktree", 409)
         staged = self._run_git(root, ["diff", "--cached", "--name-only", "-z"]).stdout
         if not staged.strip(b"\0"):
             raise CodehubError("nothing_staged_for_commit", 409)
@@ -521,7 +588,10 @@ class Codehub:
         )
         head = self._text(root, "rev-parse", "HEAD")
         with self._db() as db:
-            self._record_event(db, project_id, "COMMIT_CREATED", {"head": head, "hooks_executed": False})
+            self._record_event(db, project_id, "COMMIT_CREATED", {
+                "head": head, "hooks_executed": False,
+                "worktree_id": workspace_record["worktree_id"] if workspace_record else None,
+            })
         return {"commit": next((item for item in self._commits(root, 100) if item["sha"] == head), None),
                 "head": head, "hooks_executed": False}
 
@@ -613,8 +683,10 @@ class Codehub:
             for opened in reversed(opened_directories):
                 os.close(opened)
 
-    def create_checkpoint(self, project_id: str) -> dict[str, Any]:
-        row, root = self._project_root(project_id)
+    def create_checkpoint(
+        self, project_id: str, worktree_id: str | None = None
+    ) -> dict[str, Any]:
+        row, root, workspace_record = self._workspace_root(project_id, worktree_id)
         base_sha = self._text(root, "rev-parse", "HEAD")
         branch = self._text(root, "branch", "--show-current")
         staged_patch = self._run_git(root, ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"]).stdout
@@ -658,16 +730,16 @@ class Codehub:
             with self._db() as db:
                 db.execute(
                     """INSERT INTO checkpoints(
-                       checkpoint_id,project_id,base_sha,branch_name,directory,
+                       checkpoint_id,project_id,worktree_id,base_sha,branch_name,directory,
                        staged_sha256,unstaged_sha256,untracked_sha256,created_at
-                       ) VALUES(?,?,?,?,?,?,?,?,?)""",
-                    (checkpoint_id, project_id, base_sha, branch, str(final_directory),
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (checkpoint_id, project_id, worktree_id, base_sha, branch, str(final_directory),
                      manifest["tracked_staged_sha256"], manifest["tracked_unstaged_sha256"],
                      manifest["untracked_sha256"], manifest["created_at"]),
                 )
                 self._record_event(db, project_id, "CHECKPOINT_CREATED", {
                     "checkpoint_id": checkpoint_id, "base_sha": base_sha,
-                    "untracked_count": len(untracked),
+                    "worktree_id": worktree_id, "untracked_count": len(untracked),
                 })
         except Exception:
             if temporary.exists():
@@ -676,6 +748,7 @@ class Codehub:
                 shutil.rmtree(final_directory, ignore_errors=True)
             raise
         return {"checkpoint_id": checkpoint_id, "base_sha": base_sha, "branch": branch,
+                "worktree_id": worktree_id,
                 "untracked_count": len(untracked), "created_at": manifest["created_at"]}
 
     def _read_checkpoint(self, project_id: str, checkpoint_id: str) -> tuple[sqlite3.Row, dict[str, Any], bytes, bytes, bytes]:
