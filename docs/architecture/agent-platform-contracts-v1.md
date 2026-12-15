@@ -54,7 +54,7 @@ O contrato é independente de linguagem e runtime. Ele define **o que os compone
 | **Document Revision** | Revisão imutável do conteúdo lógico de um documento. | Sobrescrita da revisão anterior. |
 | **Evidence** | Registro verificável que sustenta um requisito, uma ação ou uma conclusão. | Autodeclaração do modelo. |
 
-**Regra de separação:** modelo decide/propõe; perfil orienta; Skill descreve procedimento; ferramenta declara operação; grant autoriza uma invocação delimitada; broker aplica a política; executor realiza; evidência registra o que realmente aconteceu; verificador independente avalia.
+**Regra de separação:** modelo decide/propõe; perfil orienta; Skill descreve procedimento; ferramenta declara operação; grant autoriza uma invocação delimitada; broker aplica a política; executor realiza; evidência registra o que realmente aconteceu; verificador independente avalia.
 
 ## 3. Autoridade, confiança e precedência
 
@@ -125,7 +125,7 @@ Papéis operacionais possíveis incluem Coordenador, Pesquisador, Implementador,
 
 1. Perfil não autoriza ferramentas.
 2. `tool_preferences` não pode ser interpretado como `allowed_tools`.
-3. `required_host_capabilities` filtra compatibilidade, mas não concede acesso.
+3. `capability_requirements.host_capabilities` filtra compatibilidade, mas não concede acesso.
 4. Skill e Domain Profile são referenciados por versões específicas; “latest” não é reprodutível.
 5. Preferência de voz só é efetiva se o executor confirmar suporte e instalação.
 6. Janela de contexto é alvo/orçamento configurado; o runtime deve obter a capacidade efetiva do backend e aplicar reserva/margem.
@@ -163,7 +163,7 @@ Campos mínimos:
 - `issuer` autenticado e `subject` (agente/serviço/principal destinatário);
 - `project_id`, `task_id`, `workspace_id` e `snapshot_id` quando aplicáveis;
 - `capabilities[]` e `operations[]`;
-- `resource_scope` com `root_id`, paths relativos, artefatos/recursos e restrições;
+- `resource_scope` com `root_ids[]`, paths relativos, artefatos/recursos e restrições;
 - `constraints` com limites de chamadas, bytes, duração e recursos;
 - `approval_refs[]`;
 - `issued_at`, `expires_at`, `revoked_at`;
@@ -390,12 +390,14 @@ Pipeline inicial proposto:
 8. fundir/rerankear resultados quando justificado;
 9. entregar somente trechos relevantes ao modelo com proveniência e orçamento.
 
-Metadados mínimos de chunk: `chunk_id`, `document_id`, `document_version`, `content_sha256`, localização (página/heading/linhas/offset), extractor_version, chunker_version, texto, embedding profile (se houver), index revision e estado de inspeção.
+Metadados mínimos de chunk: `chunk_id`, `document_id`, `document_version`, `content_sha256`, localização (página/heading/linhas/offset), extractor_version, chunker_version, texto, `embedding_profile_id` + versão (se houver), index revision e estado de inspeção.
 
 ### 10.4 Compatibilidade de embeddings e índices
 
-Um perfil de embedding deve fixar:
-- model_id/provedor;
+Um `EmbeddingProfile` versionado deve fixar:
+- embedding_profile_id e versão SemVer;
+- provider e model_id;
+- revisão exata dos pesos/configuração;
 - revisão exata dos pesos/configuração;
 - dimensão;
 - normalização;
@@ -403,7 +405,7 @@ Um perfil de embedding deve fixar:
 - métrica/distância;
 - versão do pipeline.
 
-Não reutilizar vetores de espaços incompatíveis mesmo que a dimensão seja igual. Mudança incompatível exige re-embedding/reindexação. Índices vetoriais e textuais são derivados descartáveis, vinculados a digest do corpus, extractor, chunker, embedding profile e versão de índice. A fonte documental permanece a verdade. Acurácia de recuperação é avaliada com conjunto de consultas e métricas como Recall@K, Precision@K, MRR e nDCG; valores de coordenadas não são uma métrica de qualidade.
+Não reutilizar vetores de espaços incompatíveis mesmo que a dimensão seja igual. O `KnowledgeLibrary` referencia o ID e a versão exata do `EmbeddingProfile`, e cada índice registra o digest dessa configuração. Mudança incompatível exige re-embedding/reindexação. Índices vetoriais e textuais são derivados descartáveis, vinculados a digest do corpus, extractor, chunker, embedding profile e versão de índice. A fonte documental permanece a verdade. Acurácia de recuperação é avaliada com conjunto de consultas e métricas como Recall@K, Precision@K, MRR e nDCG; valores de coordenadas não são uma métrica de qualidade.
 
 ### 10.5 Representações complementares
 
