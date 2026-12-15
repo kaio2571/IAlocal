@@ -300,6 +300,7 @@
         if (result?.project?.project_id) {
           $("codehubRootPath").value = "";
           selectedProjectId = result.project.project_id;
+          selectedWorktreeId = null;
           await loadProjects(selectedProjectId);
         }
         return result;
@@ -321,6 +322,7 @@
       const button = event.target.closest("[data-codehub-project]");
       if (!button || button.dataset.codehubProject === selectedProjectId) return;
       selectedProjectId = button.dataset.codehubProject;
+      selectedWorktreeId = null;
       runAction(() => loadProjects(selectedProjectId), "Projeto selecionado.");
     });
     $("codehubChanges")?.addEventListener("change", updateStageButton);
