@@ -48,9 +48,17 @@ class CodehubToolBrokerTests(unittest.TestCase):
         return result.stdout.strip()
 
     def _grant(self, tools=None, approval_ref=None, **kwargs):
+        allowed_tools = kwargs.pop("allowed_tools", tools)
+        if allowed_tools is None:
+            allowed_tools = [item["tool_id"] for item in self.broker.catalog()]
+        if approval_ref is None and any(
+            item["tool_id"] in allowed_tools and item["mutating"]
+            for item in self.broker.catalog()
+        ):
+            approval_ref = "test-approval:broker-suite"
         return self.broker.issue_grant(
             self.task["task_id"], "agent-test", "user-test",
-            allowed_tools=tools, approval_ref=approval_ref, **kwargs,
+            allowed_tools=allowed_tools, approval_ref=approval_ref, **kwargs,
         )
 
     def test_catalog_is_versioned_and_excludes_shell_tests_and_merge(self):
