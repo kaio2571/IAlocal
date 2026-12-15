@@ -118,8 +118,11 @@ const mediaEnd = app.indexOf("\nfunction setupMediaModelCatalog(){", mediaStart)
 assert.ok(mediaStart >= 0 && mediaEnd > mediaStart, "media model catalog must exist");
 const mediaSource = app.slice(mediaStart, mediaEnd).replace("const MEDIA_MODEL_CATALOG=", "return ");
 const mediaCatalog = new Function(mediaSource)();
-const qwenTts = mediaCatalog.tts.find(item => item.name === "Qwen3-TTS 0.6B");
-assert.equal(qwenTts?.brand, "qwen-tts", "Qwen3-TTS must keep its distinct mark");
+assert.deepEqual(mediaCatalog.tts.map(item => item.brand),
+  ["piper", "piper", "piper", "kokoro", "kokoro", "kokoro"],
+  "the visible TTS catalog must use the curated Piper and Kokoro voice marks");
+assert.ok(mediaCatalog.tts.every(item => Boolean(item.downloadId)),
+  "every visible TTS card must point to an Agent-managed download package");
 assert.deepEqual(mediaCatalog.image.filter(item => item.brand === "bfl").map(item => item.name),
   ["FLUX.1 Schnell", "FLUX.1 Dev"], "BFL mark must remain exclusive to FLUX cards");
 
