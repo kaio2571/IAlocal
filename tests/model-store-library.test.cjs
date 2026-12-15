@@ -20,6 +20,15 @@ assert.match(app, /getModelRuntimeGuidance\("universal",item\)/);
 for (const name of ["qwen2.5-coder:3b", "starcoder2:3b", "deepseek-coder:1.3b"]) {
   assert.ok(app.includes('name:"' + name + '"'), name + " must be installable from the local Ollama catalog");
 }
+const additionalOllamaModels = [
+  "qwen2.5-coder:1.5b","qwen2.5-coder:7b","starcoder2:7b","granite-code:3b",
+  "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b"
+];
+for (const name of additionalOllamaModels) {
+  assert.ok(app.includes('name:"' + name + '"'), name + " must be available in the local Ollama catalog");
+}
+assert.match(app, /item\.maxContextTokens\?/,
+  "model details must show the published maximum context separately from the safe initial context");
 assert.match(app, /category:"Programação",task:"Geração e correção de código"/);
 assert.match(app, /category:"Programação",task:"Completar código · Fill-in-the-Middle"/);
 assert.match(app, /downloadId:"piper-cadu-medium"/);
