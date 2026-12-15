@@ -436,6 +436,14 @@ def main() -> int:
                 "unsupported_files_total": 1
             }
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/models/media/installed":
+            # The specialized TTS catalog must wait for a successful local inventory
+            # before enabling a new download. An empty inventory is a healthy state.
+            payload = {"items": [], "jobs": [], "attention": [], "history": []}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
+        elif method == "GET" and url.path == "/v1/models/media/downloads":
+            payload = {"jobs": [], "attention": [], "history": []}
+            route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
         elif method == "GET" and url.path == "/v1/images/status":
             payload = {"available": True, "backend": "ComfyUI"}
             route.fulfill(status=200, headers={**cors, "Content-Type": "application/json"}, body=json.dumps(payload))
@@ -1022,6 +1030,13 @@ def main() -> int:
 
             tts_cards = page.locator("#ttsModelList .media-model-card")
             tts_cards.first.wait_for(state="visible", timeout=15000)
+            page.wait_for_function(
+                "() => document.querySelector('#mediaInstalledModels .media-installed-empty') !== null",
+                timeout=10000,
+            )
+            assert any(call["method"] == "GET" and call["path"] == "/v1/models/media/installed" for call in calls), (
+                "The store must resolve the Agent's local TTS inventory before enabling download controls"
+            )
             assert tts_cards.count() == 6, "TTS catalog must show only six packages supported by the local download lifecycle"
             managed_voices = (
                 "Piper TTS · Cadu pt-BR",
