@@ -65,7 +65,8 @@ const NAV_ICONS = {
   software: "code",
   chat: "message-circle",
   setup: "settings",
-  agents: "users"
+  agents: "users",
+  codehub: "git-branch"
 };
 function renderNavigationIcons() {
   document.querySelectorAll("[data-page-link]").forEach(link => {
