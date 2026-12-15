@@ -114,7 +114,6 @@ body[data-page="home"] .home-hero{
   font-size:.68rem;
   font-weight:650;
   cursor:pointer;
-  backdrop-filter:blur(8px);
 }
 .home-video-sound:hover{background:rgba(35,40,43,.92)}
 .home-video-sound-icon{font-size:1rem;line-height:1}
