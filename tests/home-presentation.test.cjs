@@ -20,7 +20,7 @@ assert.match(html, /<a class="home-button home-button-primary" href="pages\/stor
 const main = html.slice(html.indexOf('<main class="content home-content">'), html.indexOf("</main>"));
 assert.equal((main.match(/<a\b/g) || []).length, 1, "the landing content must expose only the model-store action");
 assert.doesNotMatch(main, /pageDescription|home-visual|home-capabilities|home-process|home-environment|home-reach|home-divider|home-footer|scanButton|copyInstall|clearButton/);
-assert.match(html, /assets\/home\.css\?v=home-intro-video-0\.1\.2/);
+assert.match(html, /assets\/home\.css\?v=home-hero-black-split-0\.1\.0/);
 assert.match(html, /href="pages\/store\.html"/);
 
 const videoPosition = html.indexOf('id="homeIntroVideo"');
@@ -46,6 +46,13 @@ assert.match(css, /Futuristic%20Neural%20Circuit%20Chip\.png/, "the hero must us
 assert.match(css, /min-height:100vh/, "desktop hero must fill the visible workspace");
 assert.match(css, /min-height:calc\(100dvh - 56px\)/, "mobile hero must account for the mobile navigation strip");
 assert.match(css, /background-size:cover/, "the generated image must cover the hero");
+const desktopPanelStart = css.indexOf("@media(min-width:781px){");
+const desktopPanelEnd = css.indexOf(".home-hero-copy{", desktopPanelStart);
+assert(desktopPanelStart >= 0 && desktopPanelEnd > desktopPanelStart, "desktop hero black panel must be defined above the hero copy");
+const desktopPanelCss = css.slice(desktopPanelStart, desktopPanelEnd);
+assert.match(desktopPanelCss, /width:33%;/, "desktop hero black panel must occupy the marked third");
+assert.match(desktopPanelCss, /background:#000;/, "desktop hero left panel must be solid black");
+assert.match(css, /\.home-hero-copy\{position:relative;z-index:1;/, "hero content must render above the black panel");
 assert.doesNotMatch(css, /radial-gradient|box-shadow|backdrop-filter|filter:\s*blur/i, "home hero must avoid decorative glow and glass effects");
 assert.match(css, /\.home-button:focus-visible/);
 assert.match(css, /@media\(max-width:780px\)/);
