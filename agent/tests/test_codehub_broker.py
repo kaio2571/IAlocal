@@ -159,6 +159,7 @@ class CodehubToolBrokerTests(unittest.TestCase):
 
     def test_revoked_grant_is_rejected_and_invocation_log_is_append_only(self):
         grant = self._grant(allowed_tools=["codehub.project_status"])
+        self.broker.execute(grant["grant_token"], "codehub.project_status", {})
         self.broker.revoke_grant(grant["grant"]["grant_id"], "user-test", "test-revoke")
         with self.assertRaisesRegex(codehub_broker.CodehubBrokerError, "grant_not_active"):
             self.broker.execute(grant["grant_token"], "codehub.project_status", {})
