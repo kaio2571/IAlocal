@@ -1,0 +1,52 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "..");
+const page = fs.readFileSync(path.join(root, "pages/codehub.html"), "utf8");
+const app = fs.readFileSync(path.join(root, "assets/app.js"), "utf8");
+const script = fs.readFileSync(path.join(root, "assets/codehub.js"), "utf8");
+const css = fs.readFileSync(path.join(root, "assets/codehub.css"), "utf8");
+const agent = fs.readFileSync(path.join(root, "agent/ialocal_agent.py"), "utf8");
+
+assert.match(page, /<!doctype html>/i, "Codehub must declare HTML5");
+assert.match(page, /<html lang="pt-BR">/i, "Codehub must declare its document language");
+assert.match(page, /<meta name="viewport"/i, "Codehub must include a responsive viewport");
+assert.match(page, /<main\b/i, "Codehub must expose a main landmark");
+assert.match(page, /<body data-page="codehub">/i, "Codehub page routing key is missing");
+assert.match(page, /assets\/codehub\.css/i, "Codehub stylesheet is not referenced");
+assert.match(page, /assets\/codehub\.js/i, "Codehub controller is not referenced");
+assert.ok(page.indexOf("assets/codehub.js") < page.indexOf("assets/app.js"), "Codehub controller must load before app initialization");
+
+const ids = [...page.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
+assert.equal(new Set(ids).size, ids.length, "Codehub page contains duplicate IDs");
+
+const inputTags = [...page.matchAll(/<input\b[^>]*>/gi)].map((match) => match[0]);
+for (const input of inputTags) {
+  const id = input.match(/\bid="([^"]+)"/i)?.[1];
+  const type = input.match(/\btype="([^"]+)"/i)?.[1] || "text";
+  if (type === "checkbox") {
+    assert.match(input, /\baria-label=/i, "Checkbox controls need an accessible name");
+  } else {
+    assert.ok(id, "Form inputs need stable IDs");
+    assert.ok(page.includes('for="' + id + '"'), "Input " + id + " must have an associated label");
+  }
+}
+
+assert.match(app, /codehub:\["Codehub"/, "Codehub title and routing metadata are missing");
+assert.match(app, /function setupCodehubNavigation/, "Shared sidebar integration is missing");
+assert.match(app, /window\.setupCodehubPage/, "Codehub page initialization is not called");
+assert.match(script, /X-IAlocal-Codehub-Session/, "Codehub session header is missing");
+assert.match(script, /escapeHTML/, "Untrusted labels and paths must be escaped before rendering");
+assert.match(script, /window\.confirm/, "Checkpoint restoration must require an explicit confirmation");
+assert.doesNotMatch(script, /\beval\s*\(|new Function\s*\(/, "Dynamic code execution is forbidden");
+assert.doesNotMatch(script, /shell\s*:\s*true/i, "The UI must not enable shell execution");
+assert.match(css, /max-width:\s*760px/, "Codehub needs a narrow viewport layout");
+assert.doesNotMatch(css, /transition\s*:\s*all\b/i, "Global transition: all is not allowed");
+assert.match(agent, /_CODEHUB_SESSION_TTL_SECONDS\s*=\s*1800/, "Temporary Codehub sessions need a finite TTL");
+assert.match(agent, /codehub_session_required/, "Codehub reads must require a session");
+assert.match(agent, /\/v1\/codehub\/checkpoints\/restore/, "Checkpoint recovery route is missing");
+assert.match(agent, /subprocess\.run\(/, "Local Git adapter must use structured process invocation");
+assert.match(agent, /shell=False/, "Local Git adapter must not invoke a shell");
+
+console.log("Codehub UI static contract tests passed.");
