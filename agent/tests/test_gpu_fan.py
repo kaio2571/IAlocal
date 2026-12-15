@@ -209,6 +209,18 @@ class GPUFanHwmonTests(unittest.TestCase):
         self.assertEqual(str(error.exception), "gpu_fan_tachometer_unresponsive")
         self.assertEqual(self.pwm.read_text(encoding="ascii"), "87")
         self.assertEqual(self.mode.read_text(encoding="ascii"), "2")
+    def test_permission_helper_grants_rpm_target_without_pwm_write_access(self):
+        helper = Path(__file__).resolve().parents[1] / "configure-gpu-power-permissions.sh"
+        content = helper.read_text(encoding="utf-8")
+        self.assertIn("fan1_target", content)
+        self.assertIn("pwm1_enable", content)
+        self.assertNotIn('/sys%p/pwm1"', content)
+        self.assertNotIn("hwmon*/pwm1 ", content)
+
+    def test_missing_driver_rpm_limit_disables_fan_control(self):
+        (self.hwmon / "fan1_max").unlink()
+        self.assertFalse(gpu_fan.status()["supported"])
+
     def test_non_amd_hwmon_is_not_selected(self):
         (self.device / "vendor").write_text("0x10de", encoding="ascii")
         self.assertIsNone(gpu_fan._candidate())
