@@ -44,6 +44,10 @@ assert.doesNotMatch(html, /Reproduzir apresentação com som/);
 
 assert.equal((css.match(/\.\.\/background\.webp/g) || []).length, 2, "desktop and mobile heroes must use the uploaded background.webp");
 assert.doesNotMatch(css, /Futuristic%20Neural%20Circuit%20Chip\.png/, "the previous hero image must no longer be referenced");
+assert.match(css, /font-family:"Orbitron",sans-serif/, "only the homepage headline should use the locally bundled Orbitron family");
+assert.match(css, /font-weight:600/, "the homepage headline should use Orbitron SemiBold");
+assert.match(css, /url\("fonts\/Orbitron-SemiBold\\.woff2"\)/, "Orbitron must load from the repository-local WOFF2 asset");
+assert.match(css, /font-display:swap/, "the local display font should not block initial text rendering");
 assert.match(css, /min-height:100vh/, "desktop hero must fill the visible workspace");
 assert.match(css, /min-height:calc\(100dvh - 56px\)/, "mobile hero must account for the mobile navigation strip");
 assert.match(css, /background-size:cover/, "the generated image must cover the hero");

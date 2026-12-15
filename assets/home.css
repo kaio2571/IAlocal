@@ -1,4 +1,11 @@
 /* IAlocal minimal landing page: one headline, one generated hero image and one action. */
+@font-face{
+  font-family:"Orbitron";
+  src:url("fonts/Orbitron-SemiBold.woff2") format("woff2");
+  font-style:normal;
+  font-weight:600;
+  font-display:swap;
+}
 body[data-page="home"]{background:#060708;color:#f4f5f5}
 body[data-page="home"] .workspace{min-width:0;min-height:100vh}
 body[data-page="home"] .topbar{display:none}
@@ -28,8 +35,8 @@ body[data-page="home"] .home-hero{
 }
 .home-hero-copy{position:relative;z-index:1;display:grid;justify-items:start;gap:30px;width:min(720px,62%);margin:0}
 .home-hero h1{
-  max-width:760px;margin:0;color:#f5f6f6;font-size:clamp(3.4rem,7.2vw,7.25rem);
-  font-weight:760;line-height:.96;letter-spacing:-.075em;text-wrap:balance;
+  max-width:760px;margin:0;color:#f5f6f6;font-family:"Orbitron",sans-serif;font-size:clamp(3.4rem,7.2vw,7.25rem);
+  font-weight:600;line-height:.96;letter-spacing:-.04em;text-wrap:balance;
 }
 .home-hero h1 span{display:block}
 .home-hero h1 .home-title-line{color:#d6dfe2}
