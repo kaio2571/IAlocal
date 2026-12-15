@@ -6539,7 +6539,7 @@ function setupSetupPage(){
           gpu_fan_rpm_range_invalid:"A faixa de RPM informada pelo driver é inválida. O controlador não será ativado.",
           gpu_fan_rpm_limit_exceeded:"A rotação entrou na margem de proteção. O controlador foi interrompido e o modo automático será restaurado.",
           gpu_fan_tachometer_unresponsive:"O tacômetro não confirmou a rotação. O controlador foi interrompido sem forçar PWM máximo.",
-          gpu_fan_activation_failed:"O driver recusou o alvo de RPM. O modo automático foi restaurado."
+          gpu_fan_activation_failed:"O driver recusou o alvo de RPM. O modo automático foi restaurado.",
           gpu_fan_driver_control_disabled:"O driver informa pwm1_enable=0. Restaure o controle automático do driver antes de ativar o gerenciador.",
           amd_gpu_fan_unavailable:"O driver AMDGPU não disponibiliza controle de ventoinha compatível.",
           amd_gpu_fan_sensor_read_failed:"Não foi possível ler sensores térmicos válidos da GPU.",
