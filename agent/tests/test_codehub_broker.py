@@ -111,7 +111,10 @@ class CodehubToolBrokerTests(unittest.TestCase):
 
     def test_mutation_grant_requires_approval_reference(self):
         with self.assertRaisesRegex(codehub_broker.CodehubBrokerError, "mutation_approval_reference_required"):
-            self._grant(allowed_tools=["codehub.write_file"])
+            self.broker.issue_grant(
+                self.task["task_id"], "agent-test", "user-test",
+                allowed_tools=["codehub.write_file"],
+            )
         read_only = self._grant(allowed_tools=["codehub.read_file"])
         self.assertTrue(read_only["grant"]["approval_refs"] == [])
 
