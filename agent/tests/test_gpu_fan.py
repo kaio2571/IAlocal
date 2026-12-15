@@ -235,6 +235,12 @@ class GPUFanHwmonTests(unittest.TestCase):
         (self.hwmon / "fan1_max").unlink()
         self.assertFalse(gpu_fan.status()["supported"])
 
+    def test_missing_tachometer_disables_fan_control(self):
+        (self.hwmon / "fan1_input").unlink()
+        result = gpu_fan.status()
+        self.assertFalse(result["supported"])
+        self.assertFalse(result["rpm_limit_enforced"])
+
     def test_non_amd_hwmon_is_not_selected(self):
         (self.device / "vendor").write_text("0x10de", encoding="ascii")
         self.assertIsNone(gpu_fan._candidate())
