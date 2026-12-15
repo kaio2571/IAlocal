@@ -3711,8 +3711,12 @@ class AgentHandler(BaseHTTPRequestHandler):
             requested_path = urlparse(self.path).path
             if re.fullmatch(r"/v1/chat/uploads/[0-9a-f]{32}/chunks/[0-9]+", requested_path):
                 required_headers.add("x-ialocal-chunk-sha256")
-            elif requested_path.startswith("/v1/codehub/") and requested_path != "/v1/codehub/session":
-                required_headers.add("x-ialocal-codehub-session")
+            elif requested_path.startswith("/v1/codehub/"):
+                if not _post_route_allowed(requested_path):
+                    self._json(405, {"error": "method_not_allowed"}, cors=False)
+                    return
+                if requested_path != "/v1/codehub/session":
+                    required_headers.add("x-ialocal-codehub-session")
             elif not _post_route_allowed(requested_path):
                 self._json(405, {"error": "method_not_allowed"}, cors=False)
                 return
