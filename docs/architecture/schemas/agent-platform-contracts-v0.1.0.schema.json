@@ -11,47 +11,81 @@
     "contract_version": {
       "const": "0.1.0"
     },
-    "agent_profile": {
-      "$ref": "#/$defs/AgentProfile"
+    "entity_type": {
+      "enum": [
+        "agent_profile",
+        "execution_grant",
+        "tool_manifest",
+        "project",
+        "repository",
+        "workspace",
+        "task",
+        "work_package",
+        "checkpoint",
+        "knowledge_library",
+        "embedding_profile",
+        "document_revision",
+        "source_record",
+        "evidence",
+        "action_proposal",
+        "action_result",
+        "execution_receipt"
+      ]
     },
-    "execution_grant": {
-      "$ref": "#/$defs/ExecutionGrant"
-    },
-    "tool_manifest": {
-      "$ref": "#/$defs/ToolManifest"
-    },
-    "project": {
-      "$ref": "#/$defs/Project"
-    },
-    "repository": {
-      "$ref": "#/$defs/Repository"
-    },
-    "workspace": {
-      "$ref": "#/$defs/Workspace"
-    },
-    "task": {
-      "$ref": "#/$defs/Task"
-    },
-    "work_package": {
-      "$ref": "#/$defs/WorkPackage"
-    },
-    "checkpoint": {
-      "$ref": "#/$defs/Checkpoint"
-    },
-    "knowledge_library": {
-      "$ref": "#/$defs/KnowledgeLibrary"
-    },
-    "document_revision": {
-      "$ref": "#/$defs/DocumentRevision"
-    },
-    "source_record": {
-      "$ref": "#/$defs/SourceRecord"
-    },
-    "evidence": {
-      "$ref": "#/$defs/Evidence"
-    },
-    "embedding_profile": {
-      "$ref": "#/$defs/EmbeddingProfile"
+    "record": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AgentProfile"
+        },
+        {
+          "$ref": "#/$defs/ExecutionGrant"
+        },
+        {
+          "$ref": "#/$defs/ToolManifest"
+        },
+        {
+          "$ref": "#/$defs/Project"
+        },
+        {
+          "$ref": "#/$defs/Repository"
+        },
+        {
+          "$ref": "#/$defs/Workspace"
+        },
+        {
+          "$ref": "#/$defs/Task"
+        },
+        {
+          "$ref": "#/$defs/WorkPackage"
+        },
+        {
+          "$ref": "#/$defs/Checkpoint"
+        },
+        {
+          "$ref": "#/$defs/KnowledgeLibrary"
+        },
+        {
+          "$ref": "#/$defs/EmbeddingProfile"
+        },
+        {
+          "$ref": "#/$defs/DocumentRevision"
+        },
+        {
+          "$ref": "#/$defs/SourceRecord"
+        },
+        {
+          "$ref": "#/$defs/Evidence"
+        },
+        {
+          "$ref": "#/$defs/ActionProposal"
+        },
+        {
+          "$ref": "#/$defs/ActionResult"
+        },
+        {
+          "$ref": "#/$defs/ExecutionReceipt"
+        }
+      ]
     }
   },
   "additionalProperties": false,
@@ -2749,6 +2783,359 @@
         }
       },
       "additionalProperties": false
+    },
+    "ActionProposal": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "action_id",
+        "task_id",
+        "tool_id",
+        "tool_version",
+        "arguments",
+        "expected_effect",
+        "preconditions",
+        "risk_class",
+        "timeout_ms",
+        "resource_budget"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "0.1.0"
+        },
+        "action_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "task_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "work_package_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "tool_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "tool_version": {
+          "$ref": "#/$defs/SemVer"
+        },
+        "arguments": {
+          "type": "object"
+        },
+        "expected_effect": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "preconditions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "risk_class": {
+          "enum": [
+            "read",
+            "mutate",
+            "execute",
+            "external",
+            "destructive",
+            "admin",
+            "unknown"
+          ]
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resource_budget": {
+          "$ref": "#/$defs/Budget"
+        },
+        "idempotency_key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        },
+        "proposed_by": {
+          "$ref": "#/$defs/Principal"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ActionResult": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "action_id",
+        "status",
+        "started_at",
+        "finished_at",
+        "artifacts_changed",
+        "resource_usage",
+        "evidence_refs"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "0.1.0"
+        },
+        "action_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "status": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "blocked",
+            "cancelled",
+            "timed_out",
+            "inconclusive"
+          ]
+        },
+        "started_at": {
+          "$ref": "#/$defs/DateTime"
+        },
+        "finished_at": {
+          "$ref": "#/$defs/DateTime"
+        },
+        "exit_status": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stdout_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 512
+        },
+        "stderr_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 512
+        },
+        "artifacts_changed": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "before_state_hash": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "after_state_hash": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resource_usage": {
+          "type": "object"
+        },
+        "error_class": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ExecutionReceipt": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "receipt_id",
+        "action_id",
+        "task_id",
+        "snapshot_id",
+        "runner_identity",
+        "profile_id",
+        "profile_version",
+        "argv",
+        "started_at",
+        "finished_at",
+        "exit_status",
+        "workspace_digest_before",
+        "workspace_digest_after",
+        "artifacts_changed",
+        "limitations"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "0.1.0"
+        },
+        "receipt_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "action_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "task_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "snapshot_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "workspace_revision": {
+          "type": [
+            "integer",
+            "string"
+          ],
+          "minimum": 1
+        },
+        "runner_identity": {
+          "$ref": "#/$defs/Principal"
+        },
+        "attestation_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 512
+        },
+        "profile_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "profile_version": {
+          "$ref": "#/$defs/SemVer"
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "working_directory": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 1024
+        },
+        "started_at": {
+          "$ref": "#/$defs/DateTime"
+        },
+        "finished_at": {
+          "$ref": "#/$defs/DateTime"
+        },
+        "duration_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "exit_status": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "timeout": {
+          "type": "boolean"
+        },
+        "termination_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        },
+        "stdout_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 512
+        },
+        "stdout_sha256": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stderr_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 512
+        },
+        "stderr_sha256": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resource_usage": {
+          "type": "object"
+        },
+        "workspace_digest_before": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "workspace_digest_after": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "artifacts_changed": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      },
+      "additionalProperties": false
     }
-  }
+  },
+  "required": [
+    "schema_version",
+    "contract_version",
+    "entity_type",
+    "record"
+  ]
 }
