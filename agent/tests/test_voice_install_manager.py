@@ -12,6 +12,82 @@ import media_model_manager
 import voice_install_manager as voice
 
 
+class VoiceManifestArtifactTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name) / "AI"
+        self.manager = voice.VoiceInstallManager(
+            self.root, Path(__file__).resolve().parents[1], media_model_manager.MEDIA_MODELS["tts"]
+        )
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_every_visible_tts_adapter_uses_a_pinned_manifest_artifact(self):
+        expected = {
+            "piper-cadu-medium": "piper",
+            "piper-edresson-low": "piper",
+            "piper-faber-medium": "piper",
+            "kokoro-82m": "kokoro.cpp",
+            "kokoro-82m-pm-alex": "kokoro.cpp",
+            "kokoro-82m-pm-santa": "kokoro.cpp",
+        }
+        self.assertEqual(voice.SUPPORTED_ADAPTERS, expected)
+        for model_id, adapter in expected.items():
+            with self.subTest(model_id=model_id):
+                definition = media_model_manager.MEDIA_MODELS["tts"][model_id]
+                self.assertTrue(definition.get("allow_patterns"))
+                self.assertTrue(definition.get("model_file"))
+                if adapter == "kokoro.cpp":
+                    self.assertTrue(definition.get("voice_file"))
+
+    def test_piper_and_kokoro_artifacts_resolve_from_each_model_manifest(self):
+        definitions = media_model_manager.MEDIA_MODELS["tts"]
+        for model_id in (
+            "piper-cadu-medium", "piper-edresson-low", "piper-faber-medium",
+            "kokoro-82m", "kokoro-82m-pm-alex", "kokoro-82m-pm-santa",
+        ):
+            with self.subTest(model_id=model_id):
+                definition = definitions[model_id]
+                model_dir = self.root / "Models" / "Downloads" / "TTS" / model_id
+                model_rel = Path(definition["model_file"])
+                model_path = model_dir / model_rel
+                model_path.parent.mkdir(parents=True, exist_ok=True)
+                model_path.write_bytes(b"model-artifact")
+                resolved_model = self.manager._resolve_model_artifact(
+                    model_dir, definition["model_file"], "test_model_artifact_missing"
+                )
+                self.assertEqual(resolved_model, model_path)
+                if "voice_file" in definition:
+                    voice_rel = Path(definition["voice_file"])
+                    voice_path = model_dir / voice_rel
+                    voice_path.parent.mkdir(parents=True, exist_ok=True)
+                    voice_path.write_bytes(b"voice-artifact")
+                    resolved_voice = self.manager._resolve_model_artifact(
+                        model_dir, definition["voice_file"], "test_voice_artifact_missing"
+                    )
+                    self.assertEqual(resolved_voice, voice_path)
+                else:
+                    config = Path(str(model_path) + ".json")
+                    config.write_text("{}", encoding="utf-8")
+                    self.assertTrue(config.is_file())
+
+    def test_manifest_artifact_resolver_rejects_traversal_and_symlinks(self):
+        model_dir = self.root / "Models" / "Downloads" / "TTS" / "piper-cadu-medium"
+        model_dir.mkdir(parents=True)
+        with self.assertRaisesRegex(voice.VoicePreparationBlocked, "manifesto"):
+            self.manager._resolve_model_artifact(model_dir, "../outside.onnx", "test_artifact_missing")
+        outside = self.root / "outside.onnx"
+        outside.write_bytes(b"outside")
+        link = model_dir / "linked.onnx"
+        try:
+            link.symlink_to(outside)
+        except OSError:
+            self.skipTest("symlinks are unavailable")
+        with self.assertRaisesRegex(voice.VoicePreparationBlocked, "link simbólico"):
+            self.manager._resolve_model_artifact(model_dir, "linked.onnx", "test_artifact_missing")
+
+
 class KokoroBuildEvidenceTests(unittest.TestCase):
     def test_vulkan_compile_failure_records_cpu_as_the_compiled_backend(self):
         with tempfile.TemporaryDirectory() as temporary:
