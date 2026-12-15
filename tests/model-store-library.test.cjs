@@ -13,6 +13,12 @@ const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
 assert.match(app, /function setupModelStore\(/);
+const modelStoreRendererStart = app.indexOf("function setupModelStore(){");
+const mediaModelCatalogStart = app.indexOf("\nconst MEDIA_MODEL_CATALOG", modelStoreRendererStart);
+const modelStoreRenderer = app.slice(modelStoreRendererStart, mediaModelCatalogStart);
+assert.match(modelStoreRenderer,
+  /const filtered=MODEL_STORE_CATALOG\.filter\(item=>\{[\s\S]*?\}\)\.sort\(\(a,b\)=>\{[\s\S]*?aVram-bVram;\s*\}\);/,
+  "quick catalog results must be sorted by estimated VRAM ascending after search filtering");
 assert.doesNotMatch(app, /function createModelGuidanceBox\(/, "legacy verbose card builder must stay removed");
 assert.match(app, /function appendModelGuidanceMeta\(/);
 assert.match(app, /getModelRuntimeGuidance\("ollama"/);
