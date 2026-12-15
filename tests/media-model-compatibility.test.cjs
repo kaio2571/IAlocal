@@ -463,7 +463,7 @@ const compatibilityOrderHost = compatibility.normalizeHardware({
 });
 const compatibilityOrderModels = [
   {name:"Incompatível",requirements:{vramGb:16,ramGb:22,cpuFallback:false}},
-  {name:"Limitado",requirements:{vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true}},
+  {name:"AMD · memória suficiente · backend pendente",requirements:{vramGb:4,ramGb:8,cpuFallback:true,amdBackendUnverified:true}},
   {name:"Compatível",requirements:{vramGb:0,ramGb:1,cpuFallback:true}},
   {name:"Não verificado",requirements:{}},
   {name:"Segundo compatível",requirements:{vramGb:0,ramGb:1,cpuFallback:true}}
@@ -472,8 +472,8 @@ const compatibilityOrder = sortMediaModelsByCompatibility(
   compatibilityOrderModels, compatibilityOrderHost, compatibility.evaluateModelFit
 );
 assert.deepEqual(compatibilityOrder.map(entry=>entry.item.name), [
-  "Compatível","Segundo compatível","Limitado","Incompatível","Não verificado"
-], "catalog must put green, yellow, red, then unknown models while preserving order within each group");
+  "AMD · memória suficiente · backend pendente","Compatível","Segundo compatível","Incompatível","Não verificado"
+], "catalog must rank memory-compatible models first even when their GPU backend remains unverified");
 const ampleHardware = compatibility.normalizeHardware({
   memory:{total_bytes:64*compatibilityTestGib,available_bytes:52*compatibilityTestGib},
   gpus:[{name:"Large GPU",vendor:"NVIDIA",vram_bytes:24*gib}]
