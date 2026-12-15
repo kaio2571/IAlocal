@@ -13,13 +13,13 @@ class GPUFanCurveTests(unittest.TestCase):
     def test_profile_curves_are_bounded_monotonic_and_ordered_by_cooling_strength(self):
         temperatures = list(range(25, 101))
         for profile in gpu_fan.VALID_PROFILES:
-            values = [gpu_fan.calculate_pwm(value, profile) for value in temperatures]
+            values = [gpu_fan.calculate_curve_level(value, profile) for value in temperatures]
             self.assertTrue(all(1 <= value <= 255 for value in values))
             self.assertEqual(values, sorted(values))
         for temperature in temperatures:
-            quiet = gpu_fan.calculate_pwm(temperature, "quiet")
-            balanced = gpu_fan.calculate_pwm(temperature, "balanced")
-            cooling = gpu_fan.calculate_pwm(temperature, "cooling")
+            quiet = gpu_fan.calculate_curve_level(temperature, "quiet")
+            balanced = gpu_fan.calculate_curve_level(temperature, "balanced")
+            cooling = gpu_fan.calculate_curve_level(temperature, "cooling")
             self.assertLessEqual(quiet, balanced)
             self.assertLessEqual(balanced, cooling)
 
@@ -27,33 +27,47 @@ class GPUFanCurveTests(unittest.TestCase):
         for temperature in (True, -1, 126, "80", float("nan")):
             with self.subTest(temperature=temperature):
                 with self.assertRaises(ValueError):
-                    gpu_fan.calculate_pwm(temperature, "balanced")
+                    gpu_fan.calculate_curve_level(temperature, "balanced")
         with self.assertRaises(ValueError):
-            gpu_fan.calculate_pwm(70, "turbo")
+            gpu_fan.calculate_curve_level(70, "turbo")
         with self.assertRaises(ValueError):
-            gpu_fan.calculate_pwm(70, [])
+            gpu_fan.calculate_curve_level(70, [])
 
-    def test_high_temperature_requests_full_fan(self):
-        self.assertEqual(gpu_fan.calculate_pwm(92, "quiet"), 255)
-        self.assertEqual(gpu_fan.calculate_pwm(100, "cooling"), 255)
+    def test_high_temperature_uses_maximum_curve_level(self):
+        self.assertEqual(gpu_fan.calculate_curve_level(92, "quiet"), 255)
+        self.assertEqual(gpu_fan.calculate_curve_level(100, "cooling"), 255)
 
 
-class GPUFanRampTests(unittest.TestCase):
-    def test_pwm_ramps_up_quickly_when_target_increases(self):
-        self.assertEqual(gpu_fan.calculate_next_pwm(80, 160, 70.0, 69.0), 112)
+class GPURpmRampTests(unittest.TestCase):
+    def test_rpm_target_ramps_up_in_bounded_steps(self):
+        self.assertEqual(
+            gpu_fan.calculate_next_target_rpm(2000, 3000, 70.0, 69.0, 3500),
+            2250,
+        )
 
-    def test_pwm_ramps_up_to_critical_floor_immediately(self):
-        self.assertEqual(gpu_fan.calculate_next_pwm(80, 180, 85.0, 84.0), 230)
-        self.assertEqual(gpu_fan.calculate_next_pwm(180, 200, 90.0, 89.0), 255)
+    def test_critical_temperature_uses_guarded_driver_ceiling_not_full_pwm(self):
+        self.assertEqual(
+            gpu_fan.calculate_next_target_rpm(2000, 3500, 90.0, 89.0, 3500),
+            3395,
+        )
 
-    def test_pwm_ramps_down_gradually_after_cooling_or_stable_temperature(self):
-        self.assertEqual(gpu_fan.calculate_next_pwm(180, 100, 65.0, 65.0), 172)
+    def test_rpm_target_ramps_down_after_cooling_or_stable_temperature(self):
+        self.assertEqual(
+            gpu_fan.calculate_next_target_rpm(3000, 2000, 65.0, 65.0, 3500),
+            2895,
+        )
 
-    def test_pwm_does_not_ramp_down_while_temperature_is_rising(self):
-        self.assertEqual(gpu_fan.calculate_next_pwm(180, 100, 66.0, 65.0), 180)
+    def test_rpm_target_does_not_ramp_down_while_temperature_is_rising(self):
+        self.assertEqual(
+            gpu_fan.calculate_next_target_rpm(3000, 2000, 66.0, 65.0, 3500),
+            3000,
+        )
 
-    def test_pwm_hysteresis_holds_small_target_changes(self):
-        self.assertEqual(gpu_fan.calculate_next_pwm(130, 125, 60.0, 60.0), 130)
+    def test_rpm_ramp_clamps_existing_target_below_driver_ceiling(self):
+        self.assertEqual(
+            gpu_fan.calculate_next_target_rpm(3450, 4000, 70.0, 70.0, 3500),
+            3395,
+        )
 
 class GPUFanHwmonTests(unittest.TestCase):
     def setUp(self):
