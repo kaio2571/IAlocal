@@ -28,7 +28,10 @@ for (const name of ["qwen2.5-coder:3b", "starcoder2:3b", "deepseek-coder:1.3b"])
 }
 const additionalOllamaModels = [
   "qwen2.5-coder:1.5b","qwen2.5-coder:7b","starcoder2:7b","granite-code:3b",
-  "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b"
+  "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b",
+  "hf.co/souvik-biswas/qwen-frontend-0.8b-gguf",
+  "hf.co/JetBrains/Mellum-4b-sft-python-gguf:Q8_0",
+  "sqlcoder:7b","codegemma:2b","stable-code:3b","codeqwen:7b","deepcoder:1.5b","magicoder:7b"
 ];
 for (const name of additionalOllamaModels) {
   assert.ok(app.includes('name:"' + name + '"'), name + " must be available in the local Ollama catalog");
