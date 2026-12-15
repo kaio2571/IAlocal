@@ -342,6 +342,7 @@ class CodehubToolBroker:
             )
             for item in _manifests():
                 _validate_tool_manifest(item)
+                platform_contracts.validate_record("tool_manifest", item, schema_path=_SCHEMA_PATH)
                 encoded = _json(item)
                 existing = db.execute(
                     "SELECT version,manifest_json FROM codehub_tool_manifests WHERE tool_id=?",
@@ -460,7 +461,7 @@ class CodehubToolBroker:
             "issued_at": _ts(issued), "expires_at": _ts(expires), "revoked_at": None,
             "policy_revision": self.policy_revision, "decision_ref": None,
         }
-        platform_contracts.validate_record("ExecutionGrant", envelope, schema_path=_SCHEMA_PATH)
+        platform_contracts.validate_record("execution_grant", envelope, schema_path=_SCHEMA_PATH)
         now = _ts(issued)
         with self.service._db() as db:
             # One live grant per task. Expired grants are closed before inserting a replacement.
@@ -514,7 +515,7 @@ class CodehubToolBroker:
             envelope["status"] = "revoked"
             envelope["revoked_at"] = _ts()
             envelope["decision_ref"] = reason[:256]
-            platform_contracts.validate_record("ExecutionGrant", envelope, schema_path=_SCHEMA_PATH)
+            platform_contracts.validate_record("execution_grant", envelope, schema_path=_SCHEMA_PATH)
             db.execute(
                 "UPDATE codehub_execution_grants SET status='revoked',revoked_at=?,envelope_json=? WHERE grant_id=? AND status='issued'",
                 (envelope["revoked_at"], _json(envelope), grant_id),
@@ -611,7 +612,7 @@ class CodehubToolBroker:
             if row["status"] != "issued":
                 raise CodehubBrokerError("grant_not_active", 403)
             envelope = json.loads(row["envelope_json"])
-            platform_contracts.validate_record("ExecutionGrant", envelope, schema_path=_SCHEMA_PATH)
+            platform_contracts.validate_record("execution_grant", envelope, schema_path=_SCHEMA_PATH)
             if envelope["status"] != "issued" or envelope["policy_revision"] != self.policy_revision:
                 raise CodehubBrokerError("grant_policy_mismatch", 403)
             if _now() >= _parse_ts(row["expires_at"]):
@@ -988,7 +989,7 @@ class CodehubToolBroker:
                 envelope["status"] = "revoked"
                 envelope["revoked_at"] = now
                 envelope["decision_ref"] = "commit_created_refresh_required"
-                platform_contracts.validate_record("ExecutionGrant", envelope, schema_path=_SCHEMA_PATH)
+                platform_contracts.validate_record("execution_grant", envelope, schema_path=_SCHEMA_PATH)
                 db.execute(
                     "UPDATE codehub_execution_grants SET status='revoked',revoked_at=?,envelope_json=? WHERE grant_id=? AND status='issued'",
                     (now, _json(envelope), grant["grant_id"]),
