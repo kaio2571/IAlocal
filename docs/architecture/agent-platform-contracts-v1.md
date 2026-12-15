@@ -163,7 +163,7 @@ Campos mínimos:
 - `issuer` autenticado e `subject` (agente/serviço/principal destinatário);
 - `project_id`, `task_id`, `workspace_id` e `snapshot_id` quando aplicáveis;
 - `capabilities[]` e `operations[]`;
-- `resource_scope` com `root_ids[]`, paths relativos, artefatos/recursos e restrições;
+- `resource_scope` com `root_id`, paths relativos, artefatos/recursos e restrições;
 - `constraints` com limites de chamadas, bytes, duração e recursos;
 - `approval_refs[]`;
 - `issued_at`, `expires_at`, `revoked_at`;
@@ -210,7 +210,7 @@ Cada ferramenta publicada no catálogo possui um `ToolManifest` imutável por ve
 | `audit_required` | Exige evento e recibo auditável. |
 | `status` | `experimental`, `active`, `deprecated` ou `disabled`. |
 
-### 6.1 Fluxo de chamada
+### 6.1 ActionProposal e ActionResult\n\n`ActionProposal` registra `action_id`, `task_id`, `tool_id`/versão, argumentos estruturados, efeito esperado, pré-condições, classe de risco proposta, timeout, orçamento de recursos e `idempotency_key` quando aplicável. A proposta não executa a operação.\n\n`ActionResult` registra ação, início/fim, estado de saída, referências de stdout/stderr, artefatos alterados, hashes do estado antes/depois, uso de recursos, classe de erro e referências de evidência.\n\n### 6.2 Fluxo de chamada
 
 1. O modelo propõe `ActionProposal` com ferramenta, argumentos estruturados, efeito esperado, precondições, risco alegado, timeout e chave de idempotência.
 2. O runtime valida schema e associa a chamada à tarefa, projeto, workspace e snapshot atuais.
@@ -219,7 +219,7 @@ Cada ferramenta publicada no catálogo possui um `ToolManifest` imutável por ve
 5. O executor isolado realiza a operação e produz `ActionResult` e, quando aplicável, `ExecutionReceipt`.
 6. O resultado é tratado como dado não confiável até inspeção/verificação.
 
-### 6.2 Restrições de ferramentas
+### 6.3 Restrições de ferramentas
 
 - Não expor shell genérico ao modelo.
 - Testes devem usar perfis de execução cadastrados, com argumentos tipados; não texto livre de comando.
@@ -228,7 +228,7 @@ Cada ferramenta publicada no catálogo possui um `ToolManifest` imutável por ve
 - Execução de código não confiável requer sandbox, limites de CPU/RAM/tempo/processos, rede desativada por padrão, ausência de segredos e workspace descartável.
 - O catálogo só anuncia capabilities que o host demonstrou possuir; desconhecido é `unknown`, não `supported`.
 
-### 6.3 Erros normalizados
+### 6.4 Erros normalizados
 
 `INVALID_INPUT`, `SCHEMA_MISMATCH`, `PERMISSION_DENIED`, `HUMAN_APPROVAL_REQUIRED`, `GRANT_EXPIRED`, `GRANT_REVOKED`, `SCOPE_MISMATCH`, `PRECONDITION_FAILED`, `STATE_CONFLICT`, `RESOURCE_LIMIT`, `TIMEOUT`, `CANCELLED`, `TOOL_FAILURE`, `SANDBOX_UNAVAILABLE`, `EVIDENCE_INCOMPLETE`, `INTERNAL_INVARIANT_VIOLATION`.
 
@@ -366,7 +366,7 @@ Uma `KnowledgeLibrary` contém:
 - configuração de extração, chunking, retrieval e avaliação;
 - proveniência, digest e datas de atualização/verificação.
 
-A biblioteca pode ser global, de projeto, de tarefa ou privada do usuário. Seu escopo limita a recuperação e não cria acesso a documentos fora do escopo concedido.
+A biblioteca pode ser global, de projeto, de tarefa ou privada do usuário. Seu escopo limita a recuperação e não cria acesso a documentos fora do escopo concedido. Revisões `approved`/`active` registram `approval_ref`, principal aprovador e instante da aprovação.
 
 ### 10.2 Documento, fonte e revisão
 
@@ -473,9 +473,9 @@ Cada evidência inclui:
 - project/task/workspace/snapshot scope;
 - limitations e coverage.
 
-### 12.2 ActionResult e ExecutionReceipt
+### 12.2 ExecutionReceipt
 
-O modelo não fabrica recibos. O executor confiável os produz, contendo identidade do runner, tarefa/ação, snapshot, grant, manifesto da ferramenta, início/fim, exit status, timeout/cancelamento, referências e hashes de stdout/stderr, consumo de recursos, digest antes/depois e artefatos alterados.
+O modelo não fabrica recibos. O executor confiável os produz, contendo identidade do runner, tarefa/ação, snapshot, grant, manifesto da ferramenta, início/fim, exit status, timeout/cancelamento, referências e hashes de stdout/stderr, consumo de recursos, digest antes/depois e artefatos alterados. `ExecutionReceipt` deve incluir também `profile_id`/versão, identidade/atestado do executor e argv estruturado, nunca apenas uma string de shell.
 
 ### 12.3 Verificação independente
 
