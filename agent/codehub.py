@@ -503,6 +503,14 @@ class Codehub:
             candidate = root.joinpath(*relative.parts)
             if candidate.is_symlink():
                 raise CodehubError("checkpoint_untracked_symlink_not_supported", 409, value)
+            resolved = candidate.resolve(strict=True)
+            if not _inside(resolved, root):
+                raise CodehubError("checkpoint_untracked_path_escape", 403, value)
+            cursor = root
+            for part in relative.parts[:-1]:
+                cursor = cursor / part
+                if cursor.is_symlink():
+                    raise CodehubError("checkpoint_untracked_symlink_not_supported", 409, value)
             metadata = candidate.stat()
             if not stat.S_ISREG(metadata.st_mode):
                 raise CodehubError("checkpoint_untracked_non_regular_file", 409, value)
