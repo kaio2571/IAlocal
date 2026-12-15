@@ -149,6 +149,7 @@ def status() -> dict[str, Any]:
         and pwm_max is not None
         and pwm_max > 0
         and 0 <= effective_pwm_min <= pwm_value <= pwm_max
+        and fan_rpm is not None
         and fan_max is not None
         and fan_max > 0
         and fan_target is not None
@@ -169,6 +170,7 @@ def status() -> dict[str, Any]:
         "fan_min_rpm": fan_min,
         "fan_max_rpm": fan_max,
         "fan_target_rpm": fan_target,
+        "fan_control_ceiling_rpm": _rpm_ceiling(fan_max) if isinstance(fan_max, int) and fan_max > 0 else None,
         "fan_target_writable": target_writable,
         "rpm_limit_enforced": supported and writable,
         "control_method": "driver_rpm_target",
