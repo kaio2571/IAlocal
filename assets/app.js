@@ -850,6 +850,7 @@ function shellMarkup(pageName){
     {key:"home",label:"Início",icon:"⌂"},
     {key:"overview",label:"Visão geral",icon:"▦"},
     {key:"models",label:"Modelos",icon:"◇"},
+    {key:"codehub",label:"Codehub",icon:"⌘"},
     {key:"executors",label:"Executores",icon:"↗"},
     {key:"hardware",label:"Hardware",icon:"▣"},
     {key:"storage",label:"Armazenamento",icon:"▱"},
@@ -9125,8 +9126,8 @@ async function initialize(){
   applyReducedTransparencyPreference();
   await loadLocalSettings();
   applyChatFontSize();
-  renderNavigationIcons();
   setupCodehubNavigation();
+  renderNavigationIcons();
   const title=titles[page]||titles.home;
   const heading=$("pageHeading");
   if(heading&&page!=="home")heading.textContent=title[1];
