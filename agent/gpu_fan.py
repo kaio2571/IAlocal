@@ -134,7 +134,6 @@ def status() -> dict[str, Any]:
     fan_rpm = _read_int(hwmon / "fan1_input")
     fan_min = _read_int(hwmon / "fan1_min")
     fan_max = _read_int(hwmon / "fan1_max")
-    fan_target = _read_int(candidate["target"])
     pwm_min = _read_int(hwmon / "pwm1_min")
     pwm_max = _read_int(hwmon / "pwm1_max")
     sensors = _temperature_sensors(hwmon)
@@ -152,7 +151,6 @@ def status() -> dict[str, Any]:
         and fan_rpm is not None
         and fan_max is not None
         and fan_max > 0
-        and fan_target is not None
         and bool(sensors)
     )
     return {
@@ -169,7 +167,6 @@ def status() -> dict[str, Any]:
         "fan_rpm": fan_rpm,
         "fan_min_rpm": fan_min,
         "fan_max_rpm": fan_max,
-        "fan_target_rpm": fan_target,
         "fan_control_ceiling_rpm": _rpm_ceiling(fan_max) if isinstance(fan_max, int) and fan_max > 0 else None,
         "fan_target_writable": target_writable,
         "rpm_limit_enforced": supported and writable,
@@ -385,28 +382,17 @@ def restore(ai_root: Path | None = None) -> dict[str, Any]:
     if original_mode not in {0, 2}:
         original_mode = 2
     restored = False
-    target_restored = False
     if current_mode == 1:
-        original_target = saved.get("original_target_rpm")
-        current_max = _read_int(candidate["hwmon"] / "fan1_max") or 0
-        if isinstance(original_target, int) and 0 < original_target <= current_max:
-            try:
-                candidate["target"].write_text(str(original_target), encoding="ascii")
-                target_restored = True
-            except OSError:
-                target_restored = False
+        # fan1_target readback is the measured RPM on AMDGPU; it is not a
+        # reliable saved setpoint. Returning to automatic mode restores the
+        # firmware's own temperature-to-fan curve without writing a stale RPM.
         candidate["mode"].write_text(str(original_mode), encoding="ascii")
         restored = True
     try:
         state_path.unlink()
     except FileNotFoundError:
         pass
-    return {
-        "restored": restored,
-        "target_restored": target_restored,
-        "mode": original_mode,
-        "reason": "",
-    }
+    return {"restored": restored, "mode": original_mode, "reason": ""}
 
 
 def _begin_control(profile: str, ai_root: Path | None = None) -> tuple[dict[str, Path], dict[str, Any]]:
@@ -445,12 +431,10 @@ def _begin_control(profile: str, ai_root: Path | None = None) -> tuple[dict[str,
         fan_min_rpm=int(fan_min),
     )
     initial_target = _bounded_rpm(initial_target, snapshot)
-    original_target = snapshot.get("fan_target_rpm")
     original = {
         "schema_version": 1,
         "device": str(candidate["device"].resolve()),
         "original_mode": current_mode,
-        "original_target_rpm": original_target if isinstance(original_target, int) else None,
         "initial_target_rpm": initial_target,
         "calibration_rpm_per_pwm": calibration,
         "fan_max_rpm": int(fan_max),
