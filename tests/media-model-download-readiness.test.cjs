@@ -11,7 +11,7 @@ const voice = fs.readFileSync(path.join(root, "agent", "voice_install_manager.py
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 
 const catalogStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
-const catalogEnd = app.indexOf("const MODEL_FIT_LABELS", catalogStart);
+const catalogEnd = app.indexOf("\\nfunction setupUniversalCatalog(){", catalogStart);
 assert.ok(catalogStart >= 0 && catalogEnd > catalogStart, "media model catalog must exist");
 const catalog = app.slice(catalogStart, catalogEnd);
 const ttsStart = catalog.indexOf("tts:[");
