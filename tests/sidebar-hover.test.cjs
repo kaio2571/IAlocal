@@ -25,6 +25,8 @@ assert.match(setup, /saveLocalPreference\("sidebar_pinned_open",pinnedExpanded\)
 
 assert.match(css, /\.brand-mark\{[^}]*width:56px[^}]*height:30px[^}]*overflow:hidden/);
 assert.match(css, /\.brand-mark \.brand-logo\{[^}]*width:174px[^}]*height:174px/);
+assert.match(css, /\.brand-mark \.brand-logo\{[^}]*top:50%;left:50%/, "the geometric logo image must be centered in its crop viewport");
+assert.match(css, /body\.sidebar-collapsed \.sidebar-brand \.brand-mark\{margin-inline:auto\}/, "the logo viewport must be centered in the collapsed sidebar");
 assert.match(css, /body\.sidebar-collapsed \.app-shell\{grid-template-columns:var\(--sidebar-small\)/);
 assert.match(css, /body\.sidebar-collapsed \.nav-label\{opacity:0;visibility:hidden/);
 assert.match(css, /body\.sidebar-collapsed \.nav-group\{margin-top:22px\}/, "collapsed groups must preserve expanded-state vertical spacing");
