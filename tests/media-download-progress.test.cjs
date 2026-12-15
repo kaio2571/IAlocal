@@ -229,13 +229,13 @@ center.emit("focusout",{relatedTarget:null});
 assert.equal(center.classList.contains("is-expanded"),false,"leaving the panel focus closes it");
 
 
-const clearHistoryStyle=css.match(/\\.media-download-clear-history\\s*\\{([^}]*)\\}/)?.[1]||"";
+const clearHistoryStyle=css.match(/\.media-download-clear-history\s*\{([^}]*)\}/)?.[1]||"";
 assert.ok(clearHistoryStyle,"clear-history action must have a dedicated style override");
 for(const declaration of ["display:inline-flex","width:auto","height:auto","max-width:100%","white-space:nowrap"]){
   assert.ok(clearHistoryStyle.includes(declaration),
     "clear-history text button must override the fixed icon-button geometry: "+declaration);
 }
-const downloadActionsStyle=css.match(/\\.store-download-actions\\s*\\{([^}]*)\\}/)?.[1]||"";
+const downloadActionsStyle=css.match(/\.store-download-actions\s*\{([^}]*)\}/)?.[1]||"";
 assert.match(downloadActionsStyle,/min-width:0/,"download action row must be allowed to shrink with its panel");
 assert.match(downloadActionsStyle,/max-width:100%/,"download action row must stay within the panel width");
 
