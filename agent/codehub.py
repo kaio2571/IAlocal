@@ -202,7 +202,13 @@ class Codehub:
         env["LC_ALL"] = "C.UTF-8"
         try:
             result = subprocess.run(
-                [self._git_path(), "-C", str(root), *args],
+                [
+                    self._git_path(),
+                    "-c", "core.hooksPath=" + os.devnull,
+                    "-c", "core.fsmonitor=false",
+                    "-C", str(root),
+                    *args,
+                ],
                 input=input_bytes,
                 capture_output=True,
                 timeout=timeout,
@@ -244,6 +250,13 @@ class Codehub:
             (project_id, event_type, json.dumps(payload, ensure_ascii=False, sort_keys=True), _now()),
         )
 
+    def _assert_no_custom_filters(self, root: Path) -> None:
+        configured = self._run_git(
+            root, ["config", "--get-regexp", r"^filter\\."], accepted=(0, 1)
+        )
+        if configured.returncode == 0 and configured.stdout.strip():
+            raise CodehubError("custom_git_filters_not_supported", 409)
+
     def _inspect_repository(self, root_value: str | Path) -> tuple[Path, str, str]:
         if not isinstance(root_value, (str, Path)) or len(str(root_value)) > 4096 or "\x00" in str(root_value):
             raise CodehubError("invalid_repository_path")
@@ -262,6 +275,7 @@ class Codehub:
         is_bare = self._text(root, "rev-parse", "--is-bare-repository")
         if is_bare != "false":
             raise CodehubError("bare_repositories_not_supported")
+        self._assert_no_custom_filters(root)
         actual_root = Path(self._text(root, "rev-parse", "--show-toplevel")).resolve(strict=True)
         if actual_root != root:
             raise CodehubError("select_repository_root_not_subdirectory", 409)
@@ -309,6 +323,7 @@ class Codehub:
             actual = Path(self._text(canonical, "rev-parse", "--show-toplevel")).resolve(strict=True)
             if actual != canonical:
                 raise CodehubError("registered_repository_identity_changed", 409)
+            self._assert_no_custom_filters(canonical)
         except CodehubError:
             raise
         return row, canonical
@@ -542,8 +557,8 @@ class Codehub:
         row, root = self._project_root(project_id)
         base_sha = self._text(root, "rev-parse", "HEAD")
         branch = self._text(root, "branch", "--show-current")
-        staged_patch = self._run_git(root, ["diff", "--cached", "--binary", "HEAD"]).stdout
-        unstaged_patch = self._run_git(root, ["diff", "--binary"]).stdout
+        staged_patch = self._run_git(root, ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--binary", "HEAD"]).stdout
+        unstaged_patch = self._run_git(root, ["diff", "--no-ext-diff", "--no-textconv", "--binary"]).stdout
         untracked = self._untracked_files(root)
         checkpoint_id = uuid.uuid4().hex
         parent = self.checkpoints_root / project_id
