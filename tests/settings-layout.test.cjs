@@ -78,7 +78,7 @@ assert.match(gpuFanApplySource, /await refreshGpuFan\(false\);\s*gpuFanStatus\.t
   "the failure status must be restored after refreshing sensor telemetry");
 assert.match(gpuFanApplySource, /if\(!failureMessage\)await refreshGpuFan\(false\)/,
   "the final refresh must not overwrite a failed GPU fan operation");
-assert.match(gpuFanApplySource, /gpu_fan_service_not_installed:[^\n]+0\.31\.47/,
+assert.match(gpuFanApplySource, /gpu_fan_service_not_installed:[^\n]+0\.31\.49/,
   "the missing-service message must reference the current Agent version");
 assert.match(gpuFanApplySource, /gpu_fan_service_action_failed:/,
   "systemd action failures must have a useful diagnostic message");
