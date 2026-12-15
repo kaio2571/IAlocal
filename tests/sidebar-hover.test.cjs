@@ -65,8 +65,9 @@ let sharedAppVersion = null;
 for (const file of pages) {
   const html = fs.readFileSync(path.join(root, file), "utf8");
   assert.match(html, /id="sidebar"/, file + " must expose the shared sidebar");
-  assert.match(html, /class="brand-mark"><img class="brand-logo" src="(?:\\.\\.\\/)?Minimalist%20iA%20Geometric%20Logo\\.png" alt="Símbolo geométrico iA"><\\/span>/, file + " must use the geometric iA logo instead of the legacy text mark");
-  assert.match(html, /sidebarBrand=geometric-logo-0\\.1\\.0/, file + " must bust the sidebar CSS cache");
+  const brandAssetPath = file === "index.html" ? "Minimalist%20iA%20Geometric%20Logo.png" : "../Minimalist%20iA%20Geometric%20Logo.png";
+  assert.ok(html.includes('<span class="brand-mark"><img class="brand-logo" src="' + brandAssetPath + '" alt="Símbolo geométrico iA"></span>'), file + " must use the geometric iA logo instead of the legacy text mark");
+  assert.ok(html.includes("sidebarBrand=geometric-logo-0.1.0"), file + " must bust the sidebar CSS cache");
   const navigation = [...html.matchAll(/data-page-link="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(navigation, expectedNavigation, file + " must expose identical ordered navigation destinations");
   assert.match(html, /data-page-link="agents"[^>]*title="Agentes"/, file + " must expose the Agents destination with the short label");
