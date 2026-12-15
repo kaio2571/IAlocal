@@ -3764,8 +3764,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             try:
                 params = parse_qs(urlparse(self.path).query)
                 project_id = params.get("project_id", [""])[0]
+                worktree_id = params.get("worktree_id", [""])[0] or None
                 service = codehub.Codehub(Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser())
-                result = service.project(project_id)
+                result = service.project(project_id, worktree_id)
                 result["events"] = service.recent_events(project_id, 30)
                 self._json(200, result)
             except codehub.CodehubError as exc:
@@ -4226,14 +4227,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                 service = codehub.Codehub(ai_root)
                 if route == "/v1/codehub/projects/register" and set(payload) == {"root_path"}:
                     result = service.register_project(payload["root_path"])
-                elif route == "/v1/codehub/worktrees/create" and set(payload) == {"project_id", "branch_name"}:
-                    result = service.create_worktree(payload["project_id"], payload["branch_name"])
-                elif route == "/v1/codehub/files/stage" and set(payload) == {"project_id", "paths"}:
-                    result = service.stage_paths(payload["project_id"], payload["paths"])
-                elif route == "/v1/codehub/commits/create" and set(payload) == {"project_id", "message"}:
-                    result = service.create_commit(payload["project_id"], payload["message"])
-                elif route == "/v1/codehub/checkpoints/create" and set(payload) == {"project_id"}:
-                    result = service.create_checkpoint(payload["project_id"])
+                elif route == "/v1/codehub/worktrees/create" and set(payload) == {"project_id", "branch_name", "base_worktree_id"}:
+                    result = service.create_worktree(payload["project_id"], payload["branch_name"], payload["base_worktree_id"])
+                elif route == "/v1/codehub/files/stage" and set(payload) == {"project_id", "paths", "worktree_id"}:
+                    result = service.stage_paths(payload["project_id"], payload["paths"], payload["worktree_id"])
+                elif route == "/v1/codehub/commits/create" and set(payload) == {"project_id", "message", "worktree_id"}:
+                    result = service.create_commit(payload["project_id"], payload["message"], payload["worktree_id"])
+                elif route == "/v1/codehub/checkpoints/create" and set(payload) == {"project_id", "worktree_id"}:
+                    result = service.create_checkpoint(payload["project_id"], payload["worktree_id"])
                 elif route == "/v1/codehub/checkpoints/restore" and set(payload) == {"project_id", "checkpoint_id"}:
                     result = service.restore_checkpoint(payload["project_id"], payload["checkpoint_id"])
                 else:
