@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="IAlocal: explore modelos e execute inteligência localmente, sob seu controle.">
-<title>Sob seu controle. — IAlocal</title><link rel="stylesheet" href="assets/app.css?v=sidebar-alignment-motion-0.1.0&llamaRuntime=adaptive-0.7.0"><link rel="stylesheet" href="assets/home.css?v=home-intro-video-0.1.0">
+<title>Sob seu controle. — IAlocal</title><link rel="stylesheet" href="assets/app.css?v=sidebar-alignment-motion-0.1.0&llamaRuntime=adaptive-0.7.0"><link rel="stylesheet" href="assets/home.css?v=home-intro-video-0.1.1">
 </head><body data-page="home">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -18,7 +18,7 @@
 <section class="home-hero" aria-labelledby="pageHeading">
   <div class="home-hero-copy">
     <div class="home-intro-video">
-    <video id="homeIntroVideo" preload="auto" playsinline aria-label="Vídeo de apresentação do IAlocal">
+    <video id="homeIntroVideo" autoplay preload="auto" playsinline aria-label="Vídeo de apresentação do IAlocal">
       <source src="HeyGen%20Video_original.mp4" type="video/mp4">
     </video>
     <button id="homeIntroVideoRetry" class="home-video-retry" type="button" hidden>Reproduzir apresentação com som</button>
@@ -88,10 +88,8 @@
 
   retry.addEventListener("click", startPlayback);
 
-  const reducedMotion = window.matchMedia &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reducedMotion) showRetry();
-  else startPlayback();
+  // Attempt audible autoplay on every page load; the browser may require a user gesture.
+  startPlayback();
 })();
 </script>
 </body></html>
