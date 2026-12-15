@@ -64,10 +64,11 @@ class CodehubTests(unittest.TestCase):
 
     def test_branch_and_worktree_are_created_without_switching_original_checkout(self):
         original_head = self._git(self.repo, "rev-parse", "HEAD")
+        original_branch = self._git(self.repo, "branch", "--show-current")
         result = self.service.create_worktree(self.project_id, "feature/codehub-test")
         self.assertEqual(result["branch"], "feature/codehub-test")
         self.assertEqual(self._git(self.repo, "rev-parse", "HEAD"), original_head)
-        self.assertEqual(self._git(self.repo, "branch", "--show-current"), "master" if self._git(self.repo, "branch", "--show-current") == "master" else "main")
+        self.assertEqual(self._git(self.repo, "branch", "--show-current"), original_branch)
         self.assertTrue(Path(result["path"]).is_dir())
         self.assertEqual(self._git(Path(result["path"]), "branch", "--show-current"), "feature/codehub-test")
         with self.assertRaisesRegex(codehub.CodehubError, "branch_already_exists"):
