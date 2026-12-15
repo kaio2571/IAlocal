@@ -1020,17 +1020,27 @@ def main() -> int:
             response = page.goto(f"{origin}/pages/store.html", wait_until="domcontentloaded", timeout=30000)
             assert response and response.status == 200, "Store page failed to load"
 
-            unsupported_card = page.locator("#ttsModelList .media-model-card").filter(has_text="XTTS-v2")
-            unsupported_card.wait_for(state="visible", timeout=15000)
-            unsupported_download = unsupported_card.locator("button.media-model-download")
-            assert unsupported_download.count() == 1 and unsupported_download.is_visible()
-            assert unsupported_download.is_disabled(), "TTS without a validated package ID must stay blocked"
-            assert unsupported_download.inner_text().strip() == "Download não habilitado"
-            source_link = unsupported_card.locator("a.media-model-source-link")
-            assert source_link.count() == 1 and source_link.is_visible()
-            source_href = source_link.get_attribute("href") or ""
-            assert source_href.startswith("https://"), f"Store source link must be HTTPS: {source_href}"
-            assert "noopener" in (source_link.get_attribute("rel") or "")
+            tts_cards = page.locator("#ttsModelList .media-model-card")
+            tts_cards.first.wait_for(state="visible", timeout=15000)
+            assert tts_cards.count() == 6, "TTS catalog must show only six packages supported by the local download lifecycle"
+            managed_voices = (
+                "Piper TTS · Cadu pt-BR",
+                "Piper TTS · Edresson pt-BR",
+                "Piper TTS · Faber pt-BR",
+                "Kokoro TTS · pf_dora",
+                "Kokoro TTS · pm_alex",
+                "Kokoro TTS · pm_santa",
+            )
+            for voice_name in managed_voices:
+                voice_card = tts_cards.filter(has_text=voice_name)
+                voice_card.wait_for(state="visible", timeout=10000)
+                voice_download = voice_card.locator("button.media-model-download")
+                assert voice_download.count() == 1 and voice_download.is_visible(), f"{voice_name} must expose one managed download button"
+                assert not voice_download.is_disabled(), f"{voice_name} must be downloadable through the local Agent"
+                assert voice_download.inner_text().strip() == "Baixar modelo", f"{voice_name} must use the shared Baixar modelo action"
+
+            for retired_name in ("eSpeak NG", "XTTS-v2", "F5-TTS", "GPT-SoVITS", "Qwen3-TTS 0.6B", "CosyVoice 3", "Fish Speech S2 Pro"):
+                assert page.locator("#ttsModelList .media-model-card").filter(has_text=retired_name).count() == 0, f"{retired_name} must not appear as an unsupported TTS option"
 
             image_card = page.locator("#imageModelList .media-model-card").filter(has_text="Stable Diffusion 1.5")
             image_card.wait_for(state="visible", timeout=15000)
@@ -1089,24 +1099,22 @@ def main() -> int:
 
             # The model details page still exposes the full reason behind a blocked download.
             response = page.goto(
-                f"{origin}/pages/model.html?kind=media&category=tts&id=XTTS-v2",
+                f"{origin}/pages/model.html?kind=media&category=tts&id=piper-cadu-medium",
                 wait_until="domcontentloaded",
                 timeout=30000,
             )
             assert response and response.status == 200, "Media model detail page failed to load"
             page.wait_for_function(
-                "() => document.querySelector('#modelDetailName')?.textContent.trim() === 'XTTS-v2'",
+                "() => document.querySelector('#modelDetailName')?.textContent.trim() === 'Piper TTS · Cadu pt-BR'",
                 timeout=15000,
             )
             detail_download = page.locator("#modelDetailDownload")
-            assert detail_download.is_visible() and detail_download.is_disabled()
-            assert detail_download.inner_text().strip() == "Download não habilitado"
+            assert detail_download.is_visible() and not detail_download.is_disabled()
+            assert detail_download.inner_text().strip() == "Baixar modelo"
             detail_info = page.locator("#modelDetailDownloadInfo")
-            assert "manifesto de arquivos ainda não validado" in detail_info.inner_text().lower()
-            detail_source = detail_info.locator("a")
-            assert detail_source.count() == 1
-            assert (detail_source.get_attribute("href") or "").startswith("https://")
-            page.screenshot(path=str(ROOT / "artifacts" / "model-detail-download-unavailable.png"), full_page=True, animations="disabled")
+            assert "63,2 MB" in detail_info.inner_text()
+            assert "ONNX" in detail_info.inner_text()
+            page.screenshot(path=str(ROOT / "artifacts" / "model-detail-managed-tts-download.png"), full_page=True, animations="disabled")
 
             response = page.goto(f"{origin}/pages/image-studio.html", wait_until="networkidle", timeout=30000)
             assert response and response.status == 200, "Image Studio page failed to load"
