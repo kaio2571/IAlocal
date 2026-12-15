@@ -25,8 +25,8 @@ assert.match(setup, /saveLocalPreference\("sidebar_pinned_open",pinnedExpanded\)
 
 assert.match(css, /\.brand-mark\{[^}]*width:56px[^}]*height:30px[^}]*overflow:hidden/);
 assert.match(css, /\.brand-mark \.brand-logo\{[^}]*width:174px[^}]*height:174px/);
-assert.match(css, /\.brand-mark \.brand-logo\{[^}]*top:50%;left:50%/, "the geometric logo image must be centered in its crop viewport");
-assert.match(css, /body\.sidebar-collapsed \.sidebar-brand \.brand-mark\{margin-inline:auto\}/, "the logo viewport must be centered in the collapsed sidebar");
+assert.match(css, /\.brand-mark \.brand-logo\{[^}]*top:50%;left:calc\(50% - 3px\)/, "the geometric mark crop must preserve optical centering within the source image");
+assert.match(css, /@media\(min-width:781px\)\{body\.sidebar-collapsed \.sidebar-brand \.brand-mark\{margin-inline:auto;transform:translateX\(7px\)\}\}/, "the collapsed sidebar logo viewport must align with the full sidebar center");
 assert.match(css, /body\.sidebar-collapsed \.app-shell\{grid-template-columns:var\(--sidebar-small\)/);
 assert.match(css, /body\.sidebar-collapsed \.nav-label\{opacity:0;visibility:hidden/);
 assert.match(css, /body\.sidebar-collapsed \.nav-group\{margin-top:22px\}/, "collapsed groups must preserve expanded-state vertical spacing");
