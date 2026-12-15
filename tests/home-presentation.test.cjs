@@ -26,7 +26,7 @@ assert.match(html, /href="pages\/store\.html"/);
 const videoPosition = html.indexOf('id="homeIntroVideo"');
 const titlePosition = html.indexOf('<h1 id="pageHeading">');
 assert(videoPosition >= 0 && videoPosition < titlePosition, "the intro video must appear above the hero title");
-assert.match(html, /<video id="homeIntroVideo"[^>]*playsinline/);
+assert.match(html, /<video id="homeIntroVideo"[^>]*autoplay[^>]*playsinline/, "the intro video must request autoplay on page load");
 assert.match(html, /<source src="HeyGen%20Video_original\.mp4" type="video\/mp4">/);
 assert.match(html, /id="homeIntroVideoRetry"[^>]*hidden/);
 assert.doesNotMatch(html, /<video[^>]*\bloop(?:[=\s>])/i, "the intro video must not loop");
@@ -36,7 +36,7 @@ assert.match(html, /video\.play\(\)/);
 assert.match(html, /addEventListener\("ended"/);
 assert.match(html, /playbackFinished = true/);
 assert.match(html, /Reproduzir apresentação com som/);
-assert.match(html, /prefers-reduced-motion: reduce/);
+assert.match(html, /Attempt audible autoplay on every page load/);
 
 assert.match(css, /Futuristic%20Neural%20Circuit%20Chip\.png/, "the hero must use its original high-resolution repository image");
 assert.match(css, /min-height:100vh/, "desktop hero must fill the visible workspace");
@@ -48,6 +48,7 @@ assert.match(css, /@media\(max-width:780px\)/);
 assert.match(css, /@media\(max-width:420px\)/);
 assert.match(css, /@media\(prefers-reduced-motion:reduce\)/);
 assert.match(css, /\.home-intro-video/);
+assert.match(css, /\.home-intro-video video\{[\\s\\S]*?border:0;/, "the video frame must not display a border");
 assert.match(css, /\.home-video-retry/);
 
 assert.match(app, /home:\["Início","IA local\. Sob seu controle\."/);
