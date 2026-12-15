@@ -94,6 +94,37 @@ class CodehubTests(unittest.TestCase):
         with self.assertRaisesRegex(codehub.CodehubError, "custom_git_filters_not_supported"):
             self.service.project(self.project_id)
 
+    def test_global_git_filter_drivers_are_neutralized_before_staging(self):
+        global_config = self.root / "global-gitconfig"
+        marker = self.root / "global-filter-was-executed"
+        filter_command = self.root / "global-filter.sh"
+        filter_command.write_text(
+            "#!/bin/sh\ncat\ntouch " + str(marker) + "\n",
+            encoding="utf-8",
+        )
+        filter_command.chmod(0o700)
+        subprocess.run(
+            ["git", "config", "--file", str(global_config), "filter.globaltest.clean", str(filter_command)],
+            check=True, capture_output=True, timeout=10, shell=False,
+        )
+        subprocess.run(
+            ["git", "config", "--file", str(global_config), "filter.globaltest.required", "true"],
+            check=True, capture_output=True, timeout=10, shell=False,
+        )
+        (self.repo / ".gitattributes").write_text("payload.txt filter=globaltest\n", encoding="utf-8")
+        (self.repo / "payload.txt").write_text("raw payload\n", encoding="utf-8")
+        previous_global = os.environ.get("GIT_CONFIG_GLOBAL")
+        os.environ["GIT_CONFIG_GLOBAL"] = str(global_config)
+        try:
+            self.service.stage_paths(self.project_id, ["payload.txt"])
+        finally:
+            if previous_global is None:
+                os.environ.pop("GIT_CONFIG_GLOBAL", None)
+            else:
+                os.environ["GIT_CONFIG_GLOBAL"] = previous_global
+        self.assertFalse(marker.exists(), "A host-global Git filter must never execute inside Codehub")
+        self.assertEqual(self._git(self.repo, "diff", "--cached", "--name-only"), "payload.txt")
+
     def test_fsmonitor_command_is_not_executed_by_codehub(self):
         marker = self.root / "fsmonitor-was-executed"
         hook = self.root / "fsmonitor.sh"
