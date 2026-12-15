@@ -1,11 +1,11 @@
 # Contratos da Plataforma de Agentes — IAlocal
 
 **Contrato:** `agent-platform-contracts`  
-**Versão:** `0.1.0`  
-**Schema:** `agent-platform-contracts-v0.1.0.schema.json`  
-**Status:** **PROPOSTA PARA REVISÃO — NÃO ATIVA**  
+**Versão:** `0.2.0`  
+**Schema:** `agent/agent-platform-contracts-v0.2.0.schema.json`  
+**Status:** **PROPOSTA PARA REVISÃO — VALIDADOR EXPERIMENTAL; NÃO ATIVA**  
 **Data:** 2026-12-15  
-**Baseline do IAlocal:** `0b93615321f2e016f50b41fccd7bd6aa73a76cab`  
+**Baseline do IAlocal:** `9f02f0956695f23deda24ee35b868d3a9e4b51a7`  
 **Referência IA Roadmap:** `96d457adad67f63a2bbebf3280108cb58c890520`  
 **Tree IA Roadmap:** `5ccd2a21eca3e83024be5a30eaded4bb4367b0e9`
 
@@ -27,7 +27,7 @@ O contrato é independente de linguagem e runtime. Ele define **o que os compone
 
 ### Fora do escopo desta etapa
 
-- implementar Codehub, RAG/Knowledge Engine ou editor visual de perfis;
+- habilitar escrita de agentes no Codehub, aplicar patches, executar comandos ou ativar Policy Gate/grants; implementar RAG/Knowledge Engine ou editor visual de perfis;
 - liberar shell, execução arbitrária, escrita em repositórios, deploy, publicação ou merge;
 - alterar a equipe interna, rotas públicas, persistência ou permissões atuais;
 - promover documentos experimentais do IA Roadmap a políticas aprovadas;
@@ -498,16 +498,11 @@ Auditoria estática do baseline IAlocal indicado no cabeçalho. “Existe” sig
 | Skills | Catálogo e runtime do IA Roadmap são referência experimental externa; não foi identificado runtime de Skill de produção neste baseline IAlocal. | Não declarar seleção/execução de Skills integrada. |
 | Knowledge/RAG | Biblioteca/UI e anexos existem, mas não foi identificado no baseline um Knowledge Engine com ingestão/versionamento híbrido nos contratos aqui definidos. | Biblioteca documental/RAG governado é evolução, não capacidade afirmada. |
 | Voz | UI de voz global; `/v1/speech` aceita `voice_id` por requisição em lista validada. Perfil por agente não está conectado. | Perfil poderá referenciar voz; configuração individual continua pendente de integração. |
-| Codehub | Não identificado no tree do baseline. | Projeto/Repo/Workspace são contratos prévios à implementação. |
+| Codehub | Fundação Git integrada na `main` pela PR #309: registro, worktrees, stage/commit explícitos e checkpoints; SQLite v2 guarda metadados operacionais. | Os contratos v0.2.0 ainda são uma camada de validação de intercâmbio; não existe persistência de grants nem integração de escrita dos agentes. |
 
-### 13.1 Divergência de versão registrada
+### 13.1 Estado de versão e baseline atual
 
-No mesmo baseline, foram observados três números:
-- `agent/ialocal_agent.py`: `VERSION = "0.31.47"`;
-- `agent/README.md`: descreve a versão `0.31.46`;
-- `docs/agents-runtime-v1.md`: cabeçalho ainda cita Agent `0.31.31`.
-
-Esta especificação não escolhe silenciosamente qual documento histórico corrigir. A próxima revisão documental deve atualizar a fonte de versão de forma coordenada e adicionar um teste para impedir drift.
+No baseline deste ciclo, o Agent declara `0.31.48` e o manifesto de ambiente declara a mesma versão do Agent, com manifesto `1.0.54`. A fundação Codehub já está integrada no commit `9f02f0956695f23deda24ee35b868d3a9e4b51a7`. O validador de contratos desta entrega é um módulo isolado, empacotado como suporte, e não altera rotas ou comportamento do Agent Runtime.
 
 ## 14. Migração e compatibilidade
 
@@ -529,7 +524,7 @@ Mudança incompatível exige plano de migração, cópia/checkpoint, relatório 
 A etapa documental só poderá ser considerada pronta para revisão quando:
 
 - [ ] termos Modelo, Perfil, Papel, Skill, Capability, Tool, Grant, Project, Repository, Workspace, Task e Library não forem usados como sinônimos;
-- [ ] schemas versionados cobrirem os objetos centrais e rejeitarem campos desconhecidos;
+- [x] schema versionado v0.2.0 cobre os objetos centrais, incluindo PatchProposal, PatchApplyReceipt e VerificationReport, e rejeita campos desconhecidos;
 - [ ] perfil, Skill e biblioteca não puderem conceder permissões;
 - [ ] grant estiver limitado por principal, operação, projeto, tarefa, workspace, snapshot, recurso e validade;
 - [ ] Tool Manifest declarar entrada/saída, risco, efeitos e limites;
@@ -546,7 +541,7 @@ A etapa documental só poderá ser considerada pronta para revisão quando:
 | Fase | Entrega | Gate |
 |---|---|---|
 | A — Contrato | Revisão humana do documento, schemas, enums, compatibilidade e decisões abertas. | Aprovação explícita da especificação. |
-| B — Validador | Parsers/schema validators, version adapters, testes negativos e fixtures. | Testes de contrato e migração idempotente. |
+| B — Validador | Schema v0.2.0, validador Python sem dependências e testes negativos/fixtures implementados nesta entrega; adaptadores de versão e migração persistente ainda pendentes. | Revisão do contrato, testes de contrato e plano de migração antes de persistência. |
 | C — Authority Core | Identity, Policy Gate, Tool Registry/Broker e grants auditáveis. | Testes de negação, escopo, expiração, replay e revogação. |
 | D — Task/Project | Task store, checkpoints, worktree manager, event stream e orçamento por tarefa. | Recuperação após falha e isolamento Git. |
 | E — Knowledge | Catalog loader, source registry, ingestion, retrieval híbrido e avaliação. | Proveniência, reindexação e benchmark de recuperação. |
@@ -554,7 +549,21 @@ A etapa documental só poderá ser considerada pronta para revisão quando:
 
 Nenhuma fase posterior é autorizada automaticamente por esta tabela.
 
-## 17. Referências canônicas
+## 17. Estado da etapa 3.1 — validador de contratos
+
+**Estado:** validador experimental implementado; contrato continua PROPOSTA e NÃO ATIVA.
+
+- O schema v0.1.0 permanece preservado como revisão histórica.
+- O schema v0.2.0 é o artefato versionado atual e é empacotado com o Agent.
+- `agent/platform_contracts.py` valida envelopes e registros sem dependências externas, com fail-closed para keywords JSON Schema não suportadas.
+- O validador cobre os contratos existentes e adiciona PatchProposal, PatchApplyReceipt e VerificationReport.
+- Os testes de contrato verificam dados válidos, campos desconhecidos, entidade/registro incompatíveis, hashes, caminhos, precondições de criação/atualização e schemas incompatíveis.
+- Não há persistência destes envelopes em SQLite, migração de dados, rota HTTP, execução de patch, emissão de grant ou capacidade nova para agentes.
+- Validar um registro comprova apenas sua estrutura. Não autentica principal, não valida snapshot Git, não autoriza ação e não comprova que um recibo corresponde a uma execução real.
+
+A revisão humana do documento e a promoção do contrato para estado aprovado/ativo permanecem pendentes. O validador é uma base técnica da etapa 3.1, não ativação da plataforma.
+
+## 18. Referências canônicas
 
 ### IAlocal — baseline auditado
 - `agent/agents_runtime.py`

@@ -2,7 +2,7 @@
 
 **Versão:** 0.1.0  
 **Data:** 2026-12-15  
-**Estado:** implementação inicial em revisão; validação de CI e integração ainda pendentes  
+**Estado:** integrado à `main` em 2026-12-15 pela PR #309; CI 7/7 aprovado no HEAD da PR  
 **Escopo:** registro de projetos Git locais, observação do repositório, branches/worktrees, commits explícitos e recuperação não destrutiva.
 
 ## 1. Objetivo
@@ -32,7 +32,7 @@ Banco e dados operacionais ficam sob IALOCAL_AI_ROOT/Agents/ialocal-agent/state/
 - **Checkpoint:** diretório privado com SHA do commit-base, diff binário do índice, diff binário da árvore de trabalho, arquivo ZIP de arquivos não rastreados elegíveis e manifesto de integridade.
 - **Event:** registro append-only de operações do Codehub.
 
-A persistência inicial é uma projeção operacional mínima desses conceitos. Ela ainda não serializa todos os campos dos contratos Agent Platform nem executa validação pelo JSON Schema consolidado. Essa integração de contratos será feita em uma fase de validação própria, antes de qualquer promoção normativa.
+A persistência inicial é uma projeção operacional mínima desses conceitos. A etapa 3.1 adiciona o schema Agent Platform v0.2.0 e um validador estrutural reutilizável, mas o Codehub ainda não serializa estes envelopes no SQLite nem executa autorização pelo Policy Gate. O banco permanece limitado aos metadados e eventos próprios do Codehub; Git continua sendo a fonte de verdade do repositório.
 
 ## 4. Fluxos implementados nesta fundação
 
@@ -100,5 +100,7 @@ Uma futura integração de agentes exigirá uma etapa específica de proposta de
 5. Integrar eventos e referências aos contratos Agent Platform e validar a compatibilidade real.
 6. Projetar gestão explícita de worktrees obsoletas e retenção de checkpoints, sem excluir conteúdo automaticamente.
 7. Submeter a superfície a revisão de segurança independente antes de qualquer integração com agentes.
+8. Integrar os schemas Agent Platform somente por adaptadores explícitos, sem transformar validação estrutural em autorização.
+9. Não habilitar PatchApply, execução de comandos ou grants até que Policy Gate, sandbox, aprovação e verificador independente tenham gates próprios aprovados.
 
 A presença deste documento e da interface não equivale a produção, conformidade de segurança, validação WCAG ou ativação de permissões autônomas.
