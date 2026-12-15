@@ -6476,9 +6476,12 @@ function setupSetupPage(){
       }
       const rpm=data.fan_rpm===null||data.fan_rpm===undefined?NaN:Number(data.fan_rpm);
       const maxRpm=data.fan_max_rpm===null||data.fan_max_rpm===undefined?NaN:Number(data.fan_max_rpm);
+      const ceilingRpm=data.fan_control_ceiling_rpm===null||data.fan_control_ceiling_rpm===undefined?NaN:Number(data.fan_control_ceiling_rpm);
       const temperature=data.control_temp_c===null||data.control_temp_c===undefined?NaN:Number(data.control_temp_c);
       if(gpuFanRpm)gpuFanRpm.textContent=Number.isFinite(rpm)&&rpm>=0?rpm.toLocaleString("pt-BR")+" RPM":"— RPM";
-      if(gpuFanMaxRpm)gpuFanMaxRpm.textContent=Number.isFinite(maxRpm)&&maxRpm>0?Math.round(maxRpm).toLocaleString("pt-BR")+" RPM":"— RPM";
+      if(gpuFanMaxRpm)gpuFanMaxRpm.textContent=Number.isFinite(maxRpm)&&maxRpm>0
+        ?(Number.isFinite(ceilingRpm)&&ceilingRpm>0?Math.round(ceilingRpm).toLocaleString("pt-BR")+" / ":"")+Math.round(maxRpm).toLocaleString("pt-BR")+" RPM"
+        :"— RPM";
       if(gpuFanControlTemp)gpuFanControlTemp.textContent=Number.isFinite(temperature)?temperature.toFixed(1).replace(".",",")+" °C":"— °C";
       if(gpuFanEdge)gpuFanEdge.textContent=Number.isFinite(Number(sensors.edge))?Number(sensors.edge).toFixed(1).replace(".",",")+" °C":"— °C";
       if(gpuFanJunction)gpuFanJunction.textContent=Number.isFinite(Number(sensors.junction))?Number(sensors.junction).toFixed(1).replace(".",",")+" °C":"— °C";
@@ -6488,7 +6491,7 @@ function setupSetupPage(){
         setGpuFanDetail("O driver não expõe fan1_target, fan1_max ou sensores térmicos válidos. Nenhuma alteração foi feita.");
       }else if(data.service_active){
         gpuFanStatus.textContent="Controle adaptativo ativo";gpuFanStatus.className="status ok";
-        setGpuFanDetail("Perfil "+(data.saved_profile||"balanced")+" ativo por alvo RPM. Limite do driver: "+(Number.isFinite(maxRpm)?Math.round(maxRpm).toLocaleString("pt-BR")+" RPM":"indisponível")+". O serviço continua trabalhando com a página fechada.");
+        setGpuFanDetail("Perfil "+(data.saved_profile||"balanced")+" ativo por alvo RPM. Teto de comando: "+(Number.isFinite(ceilingRpm)?Math.round(ceilingRpm).toLocaleString("pt-BR")+" RPM":"indisponível")+"; máximo do driver: "+(Number.isFinite(maxRpm)?Math.round(maxRpm).toLocaleString("pt-BR")+" RPM":"indisponível")+". O serviço continua trabalhando com a página fechada.");
       }else if(data.restore_pending){
         gpuFanStatus.textContent="Aplicação pendente";gpuFanStatus.className="status warn";
         setGpuFanDetail("O controle está salvo como ativo, mas o serviço não está em execução. Verifique as permissões do grupo ialocal-gpu e o estado de ialocal-gpu-fan.service.");
