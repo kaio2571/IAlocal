@@ -79,6 +79,30 @@ class CodehubTests(unittest.TestCase):
             self.service.stage_paths(self.project_id, ["../outside.txt"])
         self.assertEqual(self._git(self.repo, "diff", "--cached", "--name-only"), "")
 
+    def test_staging_rejects_symlinked_parent_directories(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("do not stage\\n", encoding="utf-8")
+        (self.repo / "linked-dir").symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(codehub.CodehubError, "stage_symlink_parent_rejected"):
+            self.service.stage_paths(self.project_id, ["linked-dir/secret.txt"])
+        self.assertEqual(self._git(self.repo, "diff", "--cached", "--name-only"), "")
+
+    def test_custom_git_filters_are_rejected(self):
+        self._git(self.repo, "config", "filter.external.clean", "cat")
+        self._git(self.repo, "config", "filter.external.smudge", "cat")
+        with self.assertRaisesRegex(codehub.CodehubError, "custom_git_filters_not_supported"):
+            self.service.project(self.project_id)
+
+    def test_fsmonitor_command_is_not_executed_by_codehub(self):
+        marker = self.root / "fsmonitor-was-executed"
+        hook = self.root / "fsmonitor.sh"
+        hook.write_text("#!/bin/sh\\ntouch " + str(marker) + "\\n", encoding="utf-8")
+        hook.chmod(0o700)
+        self._git(self.repo, "config", "core.fsmonitor", str(hook))
+        self.service.project(self.project_id)
+        self.assertFalse(marker.exists())
+
     def test_selected_files_can_be_staged_and_committed_without_running_hooks(self):
         (self.repo / "selected.txt").write_text("selected\n", encoding="utf-8")
         (self.repo / "not-selected.txt").write_text("not staged\n", encoding="utf-8")
@@ -120,6 +144,15 @@ class CodehubTests(unittest.TestCase):
         self.assertIn("MM tracked.txt", self._git(destination, "status", "--short"))
         self.assertIn("?? new-file.txt", self._git(destination, "status", "--short"))
         self.assertEqual(restored["checkpoint_id"], checkpoint["checkpoint_id"])
+
+    def test_checkpoint_preserves_untracked_file_permissions(self):
+        file_path = self.repo / "executable.sh"
+        file_path.write_text("#!/bin/sh\\necho safe\\n", encoding="utf-8")
+        file_path.chmod(0o750)
+        checkpoint = self.service.create_checkpoint(self.project_id)
+        restored = self.service.restore_checkpoint(self.project_id, checkpoint["checkpoint_id"])
+        result = Path(restored["path"]) / "executable.sh"
+        self.assertEqual(stat.S_IMODE(result.stat().st_mode), 0o750)
 
     def test_checkpoint_rejects_untracked_symlinks_and_does_not_follow_them(self):
         outside = self.root / "outside.txt"
