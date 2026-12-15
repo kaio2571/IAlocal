@@ -134,10 +134,10 @@ for (const category of ["tts", "image"]) {
     assert.ok(item.license, item.name + " must retain license metadata");
   }
 }
-assert.equal(catalog.tts.length, 9);
+assert.equal(catalog.tts.length, 6);
 assert.equal(catalog.image.length, 13);
 assert.equal(catalog.tts.find(item => item.downloadId === "kokoro-82m").downloadSizeLabel,
-  "≈ 135 MiB · GGUF Q8 + voz pf_dora");
+  "≈135,3 MiB · GGUF Q8 + voz");
 assert.equal(catalog.image.find(item => item.downloadId === "realistic-vision-v6").downloadSizeLabel,
   "≈ 2,46 GB · fp16 + VAE");
 assert.equal(catalog.image.find(item => item.downloadId === "chroma1-hd-gguf-q4-ks").downloadSizeLabel,
