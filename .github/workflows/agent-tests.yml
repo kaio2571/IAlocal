@@ -54,6 +54,8 @@ jobs:
           python agent/environment_provisioner.py --validate-package --package-dir agent --manifest agent/environment-manifest.json --agent-version "$AGENT_VERSION"
       - name: Validate Agent Platform v0.2 contract fixtures
         run: python -m unittest discover -s agent/tests -p "test_platform_contracts.py" -v
+      - name: Test Codehub Tool Broker and Execution Grants
+        run: python -m unittest discover -s agent/tests -p "test_codehub_broker.py" -v
       - name: Test chat image intent and model selection
         run: node tests/chat-image-generation.test.cjs
       - name: Test sidebar hover and responsive navigation
