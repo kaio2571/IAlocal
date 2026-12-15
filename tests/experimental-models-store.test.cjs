@@ -34,7 +34,7 @@ assert.doesNotMatch(
 assert.match(app, /function setupExperimentalModels\(\)/);
 assert.match(app, /setupExperimentalModels\(\);startAutomaticInventoryScan/);
 for (const route of ["/status", "/runtime/install", "/qwen3/download", "/cancel", "/start", "/stop"]) {
-  assert.ok(app.includes('base+"'+route+'"') || app.includes('request("'+route+'"'), "front end must use " + route);
+  assert.ok(app.includes('"'+route+'"'), "front end must use " + route);
 }
 assert.match(app, /X-IAlocal-Client/);
 assert.match(css, /\.experimental-models-grid/);

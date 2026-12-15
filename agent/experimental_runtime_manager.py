@@ -47,6 +47,8 @@ _READ_CHUNK_BYTES = 1024 * 1024
 def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
+    if path.is_symlink() or temporary.is_symlink():
+        raise RuntimeError("experimental_state_path_unsafe")
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(temporary, path)
 
@@ -320,6 +322,8 @@ class ExperimentalRuntimeManager:
         if destination.is_symlink():
             raise RuntimeError("experimental_destination_is_symlink")
         partial = destination.with_name(destination.name + ".part")
+        if partial.is_symlink() or marker.is_symlink():
+            raise RuntimeError("experimental_partial_path_unsafe")
         offset = partial.stat().st_size if partial.exists() else 0
         if offset > expected_size:
             partial.unlink(missing_ok=True)

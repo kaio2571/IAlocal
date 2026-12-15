@@ -106,6 +106,8 @@ jobs:
         run: node tests/model-inventory-units.test.cjs
       - name: Test model store and generated-file library
         run: node tests/model-store-library.test.cjs
+      - name: Test experimental RustingStrata and Qwen3 MoE store
+        run: node tests/experimental-models-store.test.cjs
       - name: Test unified model card layout across Store catalogs
         run: node tests/store-card-layout.test.cjs
       - name: Test media model hardware compatibility
