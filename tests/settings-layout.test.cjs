@@ -25,7 +25,7 @@ const requiredIds = [
   "chatFontSizeValue", "gpuPowerStatus", "gpuPowerValue",
   "gpuPowerWatts", "gpuPowerRange", "gpuPowerApply",
   "gpuPowerRefresh", "gpuPowerDetail", "gpuPowerPermissionCommand",
-  "gpuPowerCopyPermission", "gpuFanStatus", "gpuFanEnabled", "gpuFanProfile", "gpuFanRpm", "gpuFanPwm", "gpuFanControlTemp", "gpuFanEdge", "gpuFanJunction", "gpuFanMemory", "gpuFanApply", "gpuFanRefresh", "gpuFanDetail", "gpuFanPermissionCommand", "gpuFanCopyPermission", "selfUpdateBadge", "selfUpdateInfo",
+  "gpuPowerCopyPermission", "gpuFanStatus", "gpuFanEnabled", "gpuFanProfile", "gpuFanRpm", "gpuFanMaxRpm", "gpuFanControlTemp", "gpuFanEdge", "gpuFanJunction", "gpuFanMemory", "gpuFanApply", "gpuFanRefresh", "gpuFanDetail", "gpuFanPermissionCommand", "gpuFanCopyPermission", "selfUpdateBadge", "selfUpdateInfo",
   "selfUpdateCheck", "selfUpdateApply", "setupInstallCommand",
   "setupCopyInstall", "voiceActiveStatus", "voiceModelSelect",
   "voiceDiagnosticStatus", "voiceTechnicalOutput", "voiceRefreshButton",
