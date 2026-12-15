@@ -35,7 +35,7 @@ assert.doesNotMatch(tts, /downloadDisabledReason|Download não habilitado/,
   "the visible TTS catalog must not contain disabled download cards");
 
 const adapterStart = voice.indexOf("SUPPORTED_ADAPTERS = {");
-const adapterEnd = voice.indexOf("};", adapterStart);
+const adapterEnd = voice.indexOf("\n}", adapterStart);
 assert.ok(adapterStart >= 0 && adapterEnd > adapterStart, "validated voice runtime adapter allowlist must exist");
 const adapters = voice.slice(adapterStart, adapterEnd);
 
