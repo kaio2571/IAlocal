@@ -6,6 +6,7 @@
   const SESSION_HEADER = "X-IAlocal-Codehub-Session";
   let sessionToken = "";
   let selectedProjectId = "";
+  let selectedWorktreeId = null;
   let busy = false;
   const $ = (id) => document.getElementById(id);
   const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -114,13 +115,15 @@
     ).join("");
   }
   async function loadProjects(preferredId = selectedProjectId) {
+    const previousId = selectedProjectId;
     const result = await request("/v1/codehub/projects");
     const projects = Array.isArray(result.projects) ? result.projects : [];
     if (preferredId && projects.some((item) => item.project_id === preferredId)) selectedProjectId = preferredId;
     else if (projects.length) selectedProjectId = projects[0].project_id;
     else selectedProjectId = "";
+    if (selectedProjectId !== previousId) selectedWorktreeId = null;
     renderProjects(projects);
-    if (selectedProjectId) await loadProject(selectedProjectId);
+    if (selectedProjectId) await loadProject(selectedProjectId, selectedWorktreeId);
     else showEmptyState();
     return projects;
   }
@@ -153,6 +156,21 @@
       ? branches.map((branch) => '<span class="codehub-chip">' + escapeHTML(branch) + '</span>').join("")
       : '<span class="codehub-muted">Nenhuma branch local.</span>';
   }
+  function renderWorkspaceSelector(workspace, managed) {
+    const target = $("codehubActiveWorktree");
+    if (!target) return;
+    const currentId = workspace?.worktree_id || "";
+    const options = ['<option value="">Checkout principal</option>'];
+    for (const item of managed || []) {
+      const label = (item.purpose === "recovery" ? "Recuperação · " : "") +
+        (item.branch_name || "HEAD detached") + " · " + item.path;
+      options.push('<option value="' + escapeHTML(item.worktree_id) + '">' + escapeHTML(label) + '</option>');
+    }
+    target.innerHTML = options.join("");
+    target.value = currentId;
+    selectedWorktreeId = currentId || null;
+  }
+
   function renderWorktrees(worktrees, managed) {
     const target = $("codehubWorktrees");
     if (!target) return;
@@ -228,8 +246,9 @@
     $("codehubEmptyState").hidden = true;
     $("codehubProjectDetail").hidden = false;
     $("codehubProjectName").textContent = project.name || "Projeto";
-    $("codehubProjectPath").textContent = project.root_path || "";
+    $("codehubProjectPath").textContent = data.workspace?.path || project.root_path || "";
     $("codehubCurrentBranch").textContent = git.branch || "(detached)";
+    renderWorkspaceSelector(data.workspace || {}, data.managed_worktrees || []);
     $("codehubHead").textContent = shortHash(git.head);
     $("codehubHead").title = git.head || "";
     $("codehubChangeCount").textContent = String((git.changes || []).length) + (git.changes_truncated ? "+" : "");
@@ -245,8 +264,10 @@
     });
     updateStageButton();
   }
-  async function loadProject(projectId) {
-    const data = await request("/v1/codehub/project?project_id=" + encodeURIComponent(projectId));
+  async function loadProject(projectId, worktreeId = selectedWorktreeId) {
+    let query = "?project_id=" + encodeURIComponent(projectId);
+    if (worktreeId) query += "&worktree_id=" + encodeURIComponent(worktreeId);
+    const data = await request("/v1/codehub/project" + query);
     renderProject(data);
     return data;
   }
@@ -288,7 +309,13 @@
       () => loadProjects(selectedProjectId), "Lista de projetos atualizada."
     ));
     $("codehubRefreshProject")?.addEventListener("click", () => {
-      if (selectedProjectId) runAction(() => loadProject(selectedProjectId), "Estado Git atualizado.");
+      if (selectedProjectId) runAction(() => loadProject(selectedProjectId, selectedWorktreeId), "Estado Git atualizado.");
+    });
+    $("codehubActiveWorktree")?.addEventListener("change", (event) => {
+      const nextId = event.target.value || null;
+      if (nextId === selectedWorktreeId || !selectedProjectId) return;
+      selectedWorktreeId = nextId;
+      runAction(() => loadProject(selectedProjectId, selectedWorktreeId), "Workspace Git selecionado.");
     });
     $("codehubProjectList")?.addEventListener("click", (event) => {
       const button = event.target.closest("[data-codehub-project]");
@@ -302,7 +329,7 @@
       if (!selectedProjectId || !paths.length) return;
       runAction(async () => {
         const result = await request("/v1/codehub/files/stage", {
-          method: "POST", body: { project_id: selectedProjectId, paths }
+          method: "POST", body: { project_id: selectedProjectId, paths, worktree_id: selectedWorktreeId }
         });
         await loadProject(selectedProjectId);
         return result;
@@ -314,7 +341,7 @@
       if (!selectedProjectId || !message) return;
       runAction(async () => {
         const result = await request("/v1/codehub/commits/create", {
-          method: "POST", body: { project_id: selectedProjectId, message }
+          method: "POST", body: { project_id: selectedProjectId, message, worktree_id: selectedWorktreeId }
         });
         $("codehubCommitMessage").value = "";
         await loadProject(selectedProjectId);
@@ -327,10 +354,11 @@
       if (!selectedProjectId || !branchName) return;
       runAction(async () => {
         const result = await request("/v1/codehub/worktrees/create", {
-          method: "POST", body: { project_id: selectedProjectId, branch_name: branchName }
+          method: "POST", body: { project_id: selectedProjectId, branch_name: branchName, base_worktree_id: selectedWorktreeId }
         });
         $("codehubBranchName").value = "";
-        await loadProject(selectedProjectId);
+        selectedWorktreeId = result.worktree_id;
+        await loadProject(selectedProjectId, selectedWorktreeId);
         notice("Worktree criada em " + result.path, "success");
         return result;
       });
@@ -339,7 +367,7 @@
       if (!selectedProjectId) return;
       runAction(async () => {
         const result = await request("/v1/codehub/checkpoints/create", {
-          method: "POST", body: { project_id: selectedProjectId }
+          method: "POST", body: { project_id: selectedProjectId, worktree_id: selectedWorktreeId }
         });
         await loadProject(selectedProjectId);
         return result;
@@ -354,7 +382,8 @@
         const result = await request("/v1/codehub/checkpoints/restore", {
           method: "POST", body: { project_id: selectedProjectId, checkpoint_id: checkpointId }
         });
-        await loadProject(selectedProjectId);
+        selectedWorktreeId = result.worktree_id;
+        await loadProject(selectedProjectId, selectedWorktreeId);
         notice("Checkpoint recuperado em " + result.path, "success");
         return result;
       });
