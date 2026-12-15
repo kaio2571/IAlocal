@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="IAlocal: explore modelos e execute inteligência localmente, sob seu controle.">
-<title>Sob seu controle. — IAlocal</title><link rel="stylesheet" href="assets/app.css?v=sidebar-alignment-motion-0.1.0&llamaRuntime=adaptive-0.7.0"><link rel="stylesheet" href="assets/home.css?v=home-intro-video-0.1.1">
+<title>Sob seu controle. — IAlocal</title><link rel="stylesheet" href="assets/app.css?v=sidebar-alignment-motion-0.1.0&llamaRuntime=adaptive-0.7.0"><link rel="stylesheet" href="assets/home.css?v=home-intro-video-0.1.2">
 </head><body data-page="home">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -18,10 +18,14 @@
 <section class="home-hero" aria-labelledby="pageHeading">
   <div class="home-hero-copy">
     <div class="home-intro-video">
-    <video id="homeIntroVideo" autoplay preload="auto" playsinline aria-label="Vídeo de apresentação do IAlocal">
+    <video id="homeIntroVideo" autoplay muted preload="auto" playsinline aria-label="Vídeo de apresentação do IAlocal">
       <source src="HeyGen%20Video_original.mp4" type="video/mp4">
     </video>
-    <button id="homeIntroVideoRetry" class="home-video-retry" type="button" hidden>Reproduzir apresentação com som</button>
+    <button id="homeIntroVideoStart" class="home-video-start" type="button" hidden>Iniciar vídeo</button>
+    <button id="homeIntroVideoSound" class="home-video-sound" type="button" aria-label="Ativar som" aria-pressed="false" hidden>
+      <span class="home-video-sound-icon" aria-hidden="true">◖</span>
+      <span id="homeIntroVideoSoundLabel">Ativar som</span>
+    </button>
   </div>
     <h1 id="pageHeading"><span class="home-title-line">Sob seu controle.</span></h1>
     <a class="home-button home-button-primary" href="pages/store.html">Explorar modelos</a>
@@ -32,64 +36,101 @@
 <script>
 (() => {
   const video = document.getElementById("homeIntroVideo");
-  const retry = document.getElementById("homeIntroVideoRetry");
-  if (!video || !retry) return;
+  const startButton = document.getElementById("homeIntroVideoStart");
+  const soundButton = document.getElementById("homeIntroVideoSound");
+  const soundLabel = document.getElementById("homeIntroVideoSoundLabel");
+  if (!video || !startButton || !soundButton || !soundLabel) return;
 
   let playbackStarted = false;
-  let playbackRequested = false;
   let playbackFinished = false;
   let loadFailed = false;
 
-  const showRetry = () => {
-    retry.hidden = false;
-    retry.disabled = false;
-    retry.textContent = "Reproduzir apresentação com som";
+  const updateSoundControl = () => {
+    const isMuted = video.muted;
+    soundButton.setAttribute("aria-pressed", String(!isMuted));
+    soundButton.setAttribute("aria-label", isMuted ? "Ativar som" : "Silenciar");
+    soundLabel.textContent = isMuted ? "Ativar som" : "Silenciar";
+    soundButton.querySelector(".home-video-sound-icon").textContent = isMuted ? "◖" : "◗";
   };
 
-  const startPlayback = () => {
-    if (playbackStarted || playbackRequested || playbackFinished || loadFailed) return;
+  const showStartFallback = () => {
+    if (playbackFinished || loadFailed) return;
+    startButton.hidden = false;
+    soundButton.hidden = true;
+  };
 
-    playbackRequested = true;
-    video.muted = false;
+  const markPlaying = () => {
+    playbackStarted = true;
+    startButton.hidden = true;
+    soundButton.hidden = false;
+    updateSoundControl();
+  };
+
+  const startAutomatically = async () => {
+    if (playbackStarted || playbackFinished || loadFailed) return;
+
+    // Muted autoplay is permitted by normal browser autoplay policies.
+    video.muted = true;
+    video.defaultMuted = true;
     video.volume = 1;
 
-    const result = video.play();
-    if (result && typeof result.then === "function") {
-      result.then(() => {
-        playbackStarted = true;
-        retry.hidden = true;
-      }).catch(() => {
-        playbackRequested = false;
-        if (!loadFailed) showRetry();
-      });
-    } else {
-      playbackStarted = true;
-      retry.hidden = true;
+    try {
+      const result = video.play();
+      if (result && typeof result.then === "function") await result;
+      markPlaying();
+    } catch {
+      // Only show a start button if the browser blocks even muted autoplay.
+      showStartFallback();
     }
   };
 
-  video.addEventListener("playing", () => {
-    playbackStarted = true;
-    retry.hidden = true;
+  startButton.addEventListener("click", async () => {
+    if (playbackFinished || loadFailed) return;
+
+    // A real click is allowed to start the video with sound.
+    video.muted = false;
+    video.defaultMuted = false;
+    video.volume = 1;
+
+    try {
+      const result = video.play();
+      if (result && typeof result.then === "function") await result;
+      markPlaying();
+    } catch {
+      video.muted = true;
+      video.defaultMuted = true;
+      try {
+        const result = video.play();
+        if (result && typeof result.then === "function") await result;
+        markPlaying();
+      } catch {
+        showStartFallback();
+      }
+    }
   });
 
+  soundButton.addEventListener("click", () => {
+    if (playbackFinished || loadFailed) return;
+    video.muted = !video.muted;
+    updateSoundControl();
+  });
+
+  video.addEventListener("playing", markPlaying);
   video.addEventListener("ended", () => {
     playbackFinished = true;
     video.pause();
-    retry.hidden = true;
+    startButton.hidden = true;
+    soundButton.hidden = true;
   });
-
   video.addEventListener("error", () => {
     loadFailed = true;
-    retry.textContent = "Vídeo indisponível";
-    retry.disabled = true;
-    retry.hidden = false;
+    startButton.textContent = "Vídeo indisponível";
+    startButton.disabled = true;
+    startButton.hidden = false;
+    soundButton.hidden = true;
   });
 
-  retry.addEventListener("click", startPlayback);
-
-  // Attempt audible autoplay on every page load; the browser may require a user gesture.
-  startPlayback();
+  startAutomatically();
 })();
 </script>
 </body></html>
