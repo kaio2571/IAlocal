@@ -1,0 +1,113 @@
+:root {
+  --codehub-line: rgba(255,255,255,.09);
+  --codehub-muted: #969696;
+  --codehub-panel: rgba(255,255,255,.025);
+  --codehub-panel-strong: rgba(255,255,255,.045);
+}
+.codehub-page { max-width: 1600px; }
+.codehub-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; }
+.codehub-agent-status { display:flex; align-items:center; gap:9px; padding:9px 12px; border:1px solid var(--codehub-line); border-radius:999px; color:#aaa; font-size:12px; white-space:nowrap; background:var(--codehub-panel); }
+.codehub-status-dot { width:7px; height:7px; border-radius:50%; background:#777; box-shadow:0 0 0 3px rgba(255,255,255,.06); }
+.codehub-status-dot.online { background:#78c89c; box-shadow:0 0 0 3px rgba(120,200,156,.12); }
+.codehub-notice { margin:0 0 18px; color:#aaa; font-size:13px; min-height:20px; }
+.codehub-notice[data-kind="success"] { color:#a4d9b7; }
+.codehub-notice[data-kind="error"] { color:#f0a0a0; }
+.codehub-page .panel { border:1px solid var(--codehub-line); background:var(--codehub-panel); border-radius:16px; padding:20px; margin-bottom:16px; }
+.codehub-register { margin-bottom:18px; }
+.codehub-section-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:16px; }
+.codehub-section-heading.compact { margin-bottom:12px; }
+.codehub-section-heading h2, .codehub-project-summary h2, .codehub-empty-state h2 { margin:4px 0 0; font-size:18px; font-weight:600; color:#f4f4f4; letter-spacing:-.02em; }
+.codehub-section-heading p { margin:5px 0 0; color:var(--codehub-muted); font-size:12px; line-height:1.5; }
+.codehub-kicker { font-size:9px; letter-spacing:.14em; color:#888; font-weight:700; }
+.codehub-page label { color:#bdbdbd; font-size:12px; }
+.codehub-register-form > label, .codehub-inline-form > label, .codehub-commit-form > label { display:block; margin:0 0 8px; }
+.codehub-form-row { display:flex; gap:9px; }
+.codehub-page input:not([type="checkbox"]) { min-width:0; width:100%; background:#080808; border:1px solid rgba(255,255,255,.13); color:#f3f3f3; border-radius:9px; padding:11px 12px; font:inherit; font-size:13px; outline:none; }
+.codehub-page input:focus { border-color:rgba(255,255,255,.4); box-shadow:0 0 0 3px rgba(255,255,255,.05); }
+.codehub-page input::placeholder { color:#686868; }
+.codehub-page button { cursor:pointer; }
+.codehub-page button:disabled { opacity:.42; cursor:not-allowed; }
+.codehub-page .primary-button, .codehub-page .secondary-button, .codehub-page .icon-button {
+  border-radius:9px; padding:10px 13px; font-size:12px; font-weight:600; white-space:nowrap;
+}
+.codehub-page .primary-button { color:#0b0b0b; background:#efefef; border:1px solid #efefef; }
+.codehub-page .primary-button:hover:not(:disabled) { background:#fff; }
+.codehub-page .secondary-button, .codehub-page .icon-button { color:#ddd; background:#171717; border:1px solid rgba(255,255,255,.13); }
+.codehub-page .secondary-button:hover:not(:disabled), .codehub-page .icon-button:hover:not(:disabled) { background:#242424; }
+.codehub-page .secondary-button.compact { padding:7px 9px; font-size:10px; }
+.codehub-page .icon-button { width:34px; height:34px; padding:0; font-size:19px; }
+.codehub-layout { display:grid; grid-template-columns:minmax(230px,280px) minmax(0,1fr); align-items:start; gap:16px; }
+.codehub-project-panel { position:sticky; top:16px; }
+.codehub-project-list { display:flex; flex-direction:column; gap:6px; }
+.codehub-project-card { display:flex; align-items:center; gap:10px; width:100%; padding:10px; text-align:left; color:#ddd; border:1px solid transparent; border-radius:10px; background:transparent; }
+.codehub-project-card:hover { background:rgba(255,255,255,.04); }
+.codehub-project-card.active { border-color:rgba(255,255,255,.14); background:rgba(255,255,255,.065); }
+.codehub-project-glyph { width:30px; height:30px; display:grid; place-items:center; flex:0 0 auto; border-radius:8px; color:#ddd; background:#202020; font-size:16px; }
+.codehub-project-copy { min-width:0; flex:1; display:grid; gap:3px; }
+.codehub-project-copy strong { font-size:12px; font-weight:600; }
+.codehub-project-copy small { color:#777; font-size:10px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.codehub-project-arrow { color:#777; font-size:18px; }
+.codehub-detail-panel { min-width:0; }
+.codehub-empty-state { min-height:280px; display:flex; flex-direction:column; align-items:flex-start; justify-content:center; }
+.codehub-empty-icon { width:48px; height:48px; display:grid; place-items:center; border:1px solid var(--codehub-line); border-radius:13px; color:#ddd; font-size:23px; margin-bottom:14px; }
+.codehub-empty-state p { max-width:560px; color:#999; font-size:13px; line-height:1.7; }
+.codehub-empty { padding:14px 8px; color:#747474; font-size:12px; line-height:1.6; }
+.codehub-project-title-row { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+.codehub-project-title-row h2 { font-size:22px; overflow-wrap:anywhere; }
+.codehub-path { margin:5px 0 0; color:#7d7d7d; font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; }
+.codehub-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:19px 0 12px; }
+.codehub-metrics > div { min-width:0; padding:11px 12px; background:var(--codehub-panel-strong); border:1px solid var(--codehub-line); border-radius:10px; }
+.codehub-metrics span { display:block; color:#888; font-size:10px; margin-bottom:5px; }
+.codehub-metrics strong { display:block; color:#eee; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.codehub-git-status { max-height:125px; overflow:auto; padding:10px 12px; margin:0; border-radius:9px; background:#080808; border:1px solid rgba(255,255,255,.07); color:#aaa; white-space:pre-wrap; overflow-wrap:anywhere; font:11px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace; }
+.codehub-change-list { display:grid; gap:2px; margin-bottom:13px; }
+.codehub-change-row { display:flex; align-items:center; gap:10px; padding:8px 9px; min-width:0; border-radius:7px; background:rgba(255,255,255,.02); }
+.codehub-change-row:hover { background:rgba(255,255,255,.05); }
+.codehub-change-row input { accent-color:#eee; flex:0 0 auto; }
+.codehub-change-status { width:28px; color:#bcbcbc; font:10px ui-monospace,SFMono-Regular,Consolas,monospace; }
+.codehub-change-path { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#ddd; font:11px ui-monospace,SFMono-Regular,Consolas,monospace; }
+.codehub-commit-form { border-top:1px solid var(--codehub-line); padding-top:14px; }
+.codehub-commit-form small { display:block; margin-top:8px; color:#767676; font-size:10px; line-height:1.5; }
+.codehub-two-column { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.codehub-two-column .panel { min-width:0; }
+.codehub-inline-form { margin-bottom:14px; }
+.codehub-chip-list { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 14px; }
+.codehub-chip { padding:5px 8px; border-radius:7px; background:#202020; border:1px solid var(--codehub-line); color:#bbb; font:10px ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; }
+.codehub-muted { color:#757575; font-size:10px; }
+.codehub-record-list { display:grid; gap:7px; }
+.codehub-record { display:flex; align-items:center; justify-content:space-between; gap:12px; min-width:0; padding:10px; border:1px solid var(--codehub-line); border-radius:9px; background:rgba(255,255,255,.02); }
+.codehub-record-main { display:grid; gap:4px; min-width:0; }
+.codehub-record-main strong { color:#ddd; font-size:11px; font-weight:600; }
+.codehub-record-main small { color:#777; font-size:10px; overflow-wrap:anywhere; }
+.codehub-record-meta { display:flex; align-items:center; gap:10px; color:#777; font-size:10px; white-space:nowrap; }
+.codehub-record-meta code, .codehub-record > code { color:#999; font:10px ui-monospace,SFMono-Regular,Consolas,monospace; }
+.codehub-commit-list { display:grid; }
+.codehub-commit { display:grid; grid-template-columns:12px minmax(0,1fr) auto; align-items:center; gap:10px; padding:10px 2px; border-bottom:1px solid rgba(255,255,255,.055); }
+.codehub-commit:last-child { border-bottom:0; }
+.codehub-commit-node { width:7px; height:7px; border:1px solid #999; border-radius:50%; }
+.codehub-commit-main { min-width:0; display:grid; gap:4px; }
+.codehub-commit-main strong { color:#ddd; font-size:11px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.codehub-commit-main small { color:#777; font-size:10px; }
+.codehub-commit code { color:#999; font:10px ui-monospace,SFMono-Regular,Consolas,monospace; }
+@media (max-width:1050px) {
+  .codehub-layout { grid-template-columns:220px minmax(0,1fr); }
+  .codehub-two-column { grid-template-columns:1fr; }
+}
+@media (max-width:760px) {
+  .codehub-heading { display:block; }
+  .codehub-agent-status { display:inline-flex; margin-top:13px; }
+  .codehub-layout { grid-template-columns:1fr; }
+  .codehub-project-panel { position:static; }
+  .codehub-project-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .codehub-form-row { flex-direction:column; }
+  .codehub-form-row button { width:100%; }
+  .codehub-metrics { grid-template-columns:1fr; }
+  .codehub-record { align-items:flex-start; flex-direction:column; }
+  .codehub-page .panel { padding:15px; }
+}
+@media (max-width:440px) {
+  .codehub-project-list { grid-template-columns:1fr; }
+  .codehub-section-heading { align-items:flex-start; }
+  .codehub-project-title-row { flex-direction:column; }
+  .codehub-project-title-row button { width:100%; }
+}
