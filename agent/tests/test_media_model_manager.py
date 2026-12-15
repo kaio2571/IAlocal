@@ -14,7 +14,7 @@ import media_model_manager as media
 
 class MediaManifestTests(unittest.TestCase):
     def test_manifest_only_contains_allowlisted_model_repositories(self):
-        self.assertEqual(len(media.MEDIA_MODELS["tts"]), 8)
+        self.assertEqual(len(media.MEDIA_MODELS["tts"]), 12)
         self.assertEqual(len(media.MEDIA_MODELS["image"]), 13)
         for category, items in media.MEDIA_MODELS.items():
             for model_id, definition in items.items():
@@ -31,9 +31,52 @@ class MediaManifestTests(unittest.TestCase):
             "pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx.json",
         ])
         self.assertIn("MIT", piper["license"])
-        self.assertIn("GPL-3.0", piper["license"])
+        self.assertIn("CC0", piper["license"])
+        self.assertIn("GPL-3.0", piper["runtime_license_notice"])
         all_names = {item["name"] for items in media.MEDIA_MODELS.values() for item in items.values()}
         self.assertNotIn("eSpeak NG", all_names)
+
+    def test_downloadable_pt_br_tts_manifests_are_exact_and_runtime_supported(self):
+        expected = {
+            "piper-cadu-medium": "pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx",
+            "piper-edresson-low": "pt/pt_BR/edresson/low/pt_BR-edresson-low.onnx",
+            "piper-faber-medium": "pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx",
+        }
+        for model_id, model_file in expected.items():
+            with self.subTest(model_id=model_id):
+                definition = media.MEDIA_MODELS["tts"][model_id]
+                self.assertEqual(definition["repo_id"], "rhasspy/piper-voices")
+                self.assertEqual(definition["model_file"], model_file)
+                self.assertEqual(
+                    definition["allow_patterns"],
+                    [model_file, model_file + ".json"],
+                )
+                self.assertTrue(definition.get("runtime_license_notice"))
+
+        for model_id, voice_file in {
+            "kokoro-82m": "voices/kokoro-voice-pf_dora.gguf",
+            "kokoro-82m-pm-alex": "voices/kokoro-voice-pm_alex.gguf",
+            "kokoro-82m-pm-santa": "voices/kokoro-voice-pm_santa.gguf",
+        }.items():
+            with self.subTest(model_id=model_id):
+                definition = media.MEDIA_MODELS["tts"][model_id]
+                self.assertEqual(definition["repo_id"], "simonfxr/kokoro.cpp-GGUF")
+                self.assertEqual(definition["model_file"], "kokoro-82m-q8_0.gguf")
+                self.assertEqual(definition["voice_file"], voice_file)
+                self.assertEqual(
+                    definition["allow_patterns"],
+                    ["kokoro-82m-q8_0.gguf", voice_file],
+                )
+                self.assertEqual(definition["license"], "Apache-2.0")
+
+    def test_legacy_unverified_tts_definitions_are_not_download_allowlisted(self):
+        for model_id in (
+            "xtts-v2", "f5-tts", "gpt-sovits-pretrained",
+            "qwen3-tts-0-6b", "cosyvoice3-0-5b", "fish-speech-s2-pro",
+        ):
+            with self.subTest(model_id=model_id):
+                definition = media.MEDIA_MODELS["tts"][model_id]
+                self.assertNotIn("allow_patterns", definition)
 
     def test_recommended_manifests_select_runtime_compatible_artifacts(self):
         kokoro = media.MEDIA_MODELS["tts"]["kokoro-82m"]

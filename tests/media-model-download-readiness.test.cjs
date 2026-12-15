@@ -4,35 +4,66 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const app = fs.readFileSync(path.join(__dirname, "..", "assets", "app.js"), "utf8");
-const unsupported = [
-  ["XTTS-v2", "xtts-v2"],
-  ["F5-TTS", "f5-tts"],
-  ["GPT-SoVITS", "gpt-sovits-pretrained"],
-  ["Qwen3-TTS 0.6B", "qwen3-tts-0-6b"],
-  ["CosyVoice 3", "cosyvoice3-0-5b"],
-  ["Fish Speech S2 Pro", "fish-speech-s2-pro"],
+const root = path.join(__dirname, "..");
+const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const manager = fs.readFileSync(path.join(root, "agent", "media_model_manager.py"), "utf8");
+const voice = fs.readFileSync(path.join(root, "agent", "voice_install_manager.py"), "utf8");
+const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
+
+const catalogStart = app.indexOf("const MEDIA_MODEL_CATALOG={");
+const catalogEnd = app.indexOf("\nfunction setupUniversalCatalog(){", catalogStart);
+assert.ok(catalogStart >= 0 && catalogEnd > catalogStart, "media model catalog must exist");
+const catalog = app.slice(catalogStart, catalogEnd);
+const ttsStart = catalog.indexOf("tts:[");
+const ttsEnd = catalog.indexOf("image:[", ttsStart);
+assert.ok(ttsStart >= 0 && ttsEnd > ttsStart, "TTS catalog must be a distinct category");
+const tts = catalog.slice(ttsStart, catalog.lastIndexOf("]", ttsEnd));
+
+const expected = [
+  ["Piper TTS · Cadu pt-BR", "piper-cadu-medium", "piper"],
+  ["Piper TTS · Edresson pt-BR", "piper-edresson-low", "piper"],
+  ["Piper TTS · Faber pt-BR", "piper-faber-medium", "piper"],
+  ["Kokoro TTS · pf_dora", "kokoro-82m", "kokoro.cpp"],
+  ["Kokoro TTS · pm_alex", "kokoro-82m-pm-alex", "kokoro.cpp"],
+  ["Kokoro TTS · pm_santa", "kokoro-82m-pm-santa", "kokoro.cpp"],
 ];
 
-for (const [name, id] of unsupported) {
-  const line = app.split("\n").find(candidate => candidate.includes('name:"' + name + '"'));
-  assert.ok(line, "catalog entry exists: " + name);
-  assert.ok(!line.includes('downloadId:"' + id + '"'), name + " must not offer an unvalidated runtime download");
-  assert.ok(line.includes("downloadDisabledReason:"), name + " must explain why installation is unavailable");
+const rows = tts.split(/\r?\n/).filter(line => line.trim().startsWith("{name:"));
+assert.equal(rows.length, expected.length, "the visible TTS catalog must contain only six managed voice packages");
+assert.equal(rows.length, 6);
+assert.doesNotMatch(tts, /downloadDisabledReason|Download não habilitado/,
+  "the visible TTS catalog must not contain disabled download cards");
+
+const adapterStart = voice.indexOf("SUPPORTED_ADAPTERS = {");
+const adapterEnd = voice.indexOf("\n}", adapterStart);
+assert.ok(adapterStart >= 0 && adapterEnd > adapterStart, "validated voice runtime adapter allowlist must exist");
+const adapters = voice.slice(adapterStart, adapterEnd);
+
+for (const [name, id, adapter] of expected) {
+  const row = rows.find(line => line.includes('name:"' + name + '"'));
+  assert.ok(row, "visible TTS model exists: " + name);
+  assert.ok(row.includes('downloadId:"' + id + '"'), name + " must use the managed download button");
+  assert.ok(row.includes("downloadSizeLabel:"), name + " must disclose its selected package size");
+  assert.ok(manager.includes('"' + id + '": {'), name + " must have a backend allowlisted manifest");
+  assert.ok(adapters.includes('"' + id + '": "' + adapter + '"'),
+    name + " must have a validated runtime preparation adapter");
 }
 
-assert.ok(app.includes("if(item.downloadId)"), "validated models keep the normal download action");
-assert.ok(app.includes('unavailable.textContent="Download não habilitado"'),
-  "every unsupported media card must still render a visible disabled download button");
-assert.ok(app.includes('sourceLink.textContent="Ver fonte oficial"'),
-  "unsupported packages must keep an actionable link to their official source");
-assert.ok(app.includes('sourceUrl.protocol==="https:"'),
-  "official source links must be HTTPS-only");
-assert.ok(app.includes('button.textContent="Download não habilitado"'),
-  "the model detail page must show the same explicit disabled action");
-assert.ok(app.includes("if(!item.downloadId)"),
-  "model details must not call the managed downloader without a validated package ID");
-assert.ok(app.includes("item.downloadDisabledReason"), "unsupported models display an explicit unavailable reason");
-assert.ok(app.includes("function mediaDownloadProgressModel(data={})"), "download and preparation progress must use the lifecycle progress model");
-assert.ok(app.includes("const stage=number(data.stage_progress)"), "preparation progress must use the stage-specific percentage");
+for (const removed of [
+  "eSpeak NG", "XTTS-v2", "F5-TTS", "GPT-SoVITS",
+  "Qwen3-TTS 0.6B", "CosyVoice 3", "Fish Speech S2 Pro",
+]) {
+  assert.ok(!tts.includes('name:"' + removed + '"'), removed + " must no longer appear as a disabled TTS option");
+}
+
+assert.match(app, /if\(item\.downloadId\)/, "validated TTS models must keep the shared managed download action");
+assert.ok(app.includes('const downloadUrl="http://127.0.0.1:47653/v1/models/media/download"'));
+assert.match(app, /function mediaDownloadProgressModel\(data=\{\}\)/,
+  "downloads and voice preparation must keep the shared lifecycle progress model");
+assert.match(app, /const stage=number\(data\.stage_progress\)/,
+  "voice preparation progress must use the current stage percentage");
+assert.match(store, /6 modelos de voz com download gerenciado/,
+  "the store heading must describe the six directly downloadable and preparable voice packages");
+assert.match(store, /6 opções/, "the visible TTS count must match the managed catalog");
+
 console.log("Media model download readiness: OK");

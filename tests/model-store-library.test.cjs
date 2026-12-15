@@ -142,7 +142,7 @@ assert.equal(groupedArtifacts[0].size_bytes, 300);
 assert.match(app, /MODEL_STORE_CATALOG/);
 assert.match(app, /MEDIA_MODEL_CATALOG/);
 assert.match(app, /setupMediaModelCatalog/);
-assert.equal((app.match(/\{name:"(?:Piper TTS · Cadu pt-BR|eSpeak NG|Kokoro TTS|XTTS-v2|F5-TTS|GPT-SoVITS|Qwen3-TTS 0\.6B|CosyVoice 3|Fish Speech S2 Pro)"/g)||[]).length,9,"all nine TTS entries must exist");
+assert.equal((app.match(/\{name:"(?:Piper TTS · Cadu pt-BR|Piper TTS · Edresson pt-BR|Piper TTS · Faber pt-BR|Kokoro TTS · pf_dora|Kokoro TTS · pm_alex|Kokoro TTS · pm_santa)"/g)||[]).length,6,"the six managed TTS entries must exist");
 assert.equal((app.match(/\{name:"(?:Stable Diffusion 1\.5|DreamShaper 8 LCM|Realistic Vision V6\.0|SDXL Turbo|PixArt-Alpha|Stable Diffusion XL 1\.0|PixArt-Sigma|Playground v2\.5|FLUX\.1 Schnell|FLUX\.1 Dev|Stable Diffusion 3\.5 Medium)"/g)||[]).length,11,"all eleven image entries must exist");
 const mediaRendererStart = app.indexOf("function setupMediaModelCatalog(){");
 const mediaRendererEnd = app.indexOf("\nfunction setupLibrary(){", mediaRendererStart);
