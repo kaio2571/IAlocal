@@ -52,7 +52,7 @@ assert.match(css, /@media\(max-width:780px\)/);
 assert.match(css, /@media\(max-width:420px\)/);
 assert.match(css, /@media\(prefers-reduced-motion:reduce\)/);
 assert.match(css, /\.home-intro-video/);
-const videoCss = css.slice(css.indexOf(".home-intro-video video{"), css.indexOf(".home-video-retry{"));
+const videoCss = css.slice(css.indexOf(".home-intro-video video{"), css.indexOf(".home-video-start{"));
 assert.match(videoCss, /border:0;/, "the video frame must not display a border");
 assert.doesNotMatch(videoCss, /border:\s*1px/, "the video frame must not retain a visible border");
 assert.match(css, /\.home-video-start/);
