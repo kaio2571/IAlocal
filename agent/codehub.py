@@ -189,6 +189,64 @@ class Codehub:
             raise CodehubError("git_not_installed", 503)
         return executable
 
+    def _git_filter_override_args(self, root: Path) -> list[str]:
+        """Disable ambient Git filter drivers without discarding benign user config."""
+        env = os.environ.copy()
+        allowed_git_environment = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_TERMINAL_PROMPT"}
+        for key in tuple(env):
+            if key.startswith("GIT_") and key not in allowed_git_environment:
+                env.pop(key, None)
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        env["LC_ALL"] = "C.UTF-8"
+        try:
+            configured = subprocess.run(
+                [
+                    self._git_path(), "-C", str(root), "config",
+                    "--show-origin", "--null", "--name-only", "--get-regexp", r"^filter\.",
+                ],
+                capture_output=True,
+                timeout=min(GIT_TIMEOUT_SECONDS, 5),
+                check=False,
+                shell=False,
+                env=env,
+            )
+        except subprocess.TimeoutExpired:
+            raise CodehubError("git_filter_config_inspection_timeout", 504) from None
+        except OSError:
+            raise CodehubError("git_filter_config_inspection_failed", 503) from None
+        if len(configured.stdout) > MAX_GIT_OUTPUT_BYTES or len(configured.stderr) > MAX_GIT_OUTPUT_BYTES:
+            raise CodehubError("git_filter_config_output_limit", 413)
+        if configured.returncode not in (0, 1):
+            raise CodehubError("git_filter_config_inspection_failed", 503)
+        records = configured.stdout.split(b"\0")
+        if records and records[-1] == b"":
+            records.pop()
+        if len(records) % 2:
+            raise CodehubError("git_filter_config_parse_failed", 503)
+        drivers: set[str] = set()
+        for key_bytes in records[1::2]:
+            try:
+                key = key_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                raise CodehubError("git_filter_config_parse_failed", 503) from None
+            if not key.casefold().startswith("filter."):
+                continue
+            driver, separator, setting = key[7:].rpartition(".")
+            if not separator or not driver or setting.casefold() not in {"clean", "smudge", "process", "required"}:
+                continue
+            if any(ord(char) < 32 or ord(char) == 127 for char in driver):
+                raise CodehubError("git_filter_config_parse_failed", 503)
+            drivers.add(driver)
+        overrides: list[str] = []
+        for driver in sorted(drivers):
+            overrides.extend([
+                "-c", f"filter.{driver}.clean=",
+                "-c", f"filter.{driver}.smudge=",
+                "-c", f"filter.{driver}.process=",
+                "-c", f"filter.{driver}.required=false",
+            ])
+        return overrides
+
     def _run_git(
         self,
         root: Path,
@@ -213,12 +271,14 @@ class Codehub:
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_OPTIONAL_LOCKS"] = "0"
         env["LC_ALL"] = "C.UTF-8"
+        filter_overrides = self._git_filter_override_args(root)
         try:
             result = subprocess.run(
                 [
                     self._git_path(),
                     "-c", "core.hooksPath=" + os.devnull,
                     "-c", "core.fsmonitor=false",
+                    *filter_overrides,
                     "-C", str(root),
                     *args,
                 ],
