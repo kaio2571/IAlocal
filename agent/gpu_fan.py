@@ -34,7 +34,7 @@ PROFILE_CURVES: dict[str, tuple[tuple[int, int], ...]] = {
 }
 VALID_PROFILES = frozenset(PROFILE_CURVES)
 SAMPLE_INTERVAL_SECONDS = 2.0
-MINIMUM_MANUAL_PWM_PERCENT = 24
+MINIMUM_FAN_CURVE_PERCENT = 24
 WATCHDOG_INTERVAL_SECONDS = 5
 MAX_SAFE_SENSOR_TEMP_C = 125
 STATE_RELATIVE_PATH = Path("Agents/ialocal-agent/state/gpu-fan-controller.json")
@@ -70,11 +70,19 @@ def _candidate() -> dict[str, Path] | None:
             continue
         if _read_text(hwmon / "name").lower() != "amdgpu":
             continue
-        if not (pwm.is_file() and (hwmon / "pwm1_enable").is_file()):
+        target = hwmon / "fan1_target"
+        fan_max = hwmon / "fan1_max"
+        if not (
+            pwm.is_file()
+            and (hwmon / "pwm1_enable").is_file()
+            and target.is_file()
+            and fan_max.is_file()
+        ):
             continue
         return {
             "pwm": pwm,
             "mode": hwmon / "pwm1_enable",
+            "target": target,
             "hwmon": hwmon,
             "device": device,
         }
@@ -124,13 +132,15 @@ def status() -> dict[str, Any]:
     pwm_value = _read_int(candidate["pwm"])
     mode_value = _read_int(candidate["mode"])
     fan_rpm = _read_int(hwmon / "fan1_input")
+    fan_min = _read_int(hwmon / "fan1_min")
     fan_max = _read_int(hwmon / "fan1_max")
     pwm_min = _read_int(hwmon / "pwm1_min")
     pwm_max = _read_int(hwmon / "pwm1_max")
     sensors = _temperature_sensors(hwmon)
     valid_temps = list(sensors.values())
     control_temp = max(valid_temps) if valid_temps else None
-    writable = os.access(candidate["pwm"], os.W_OK) and os.access(candidate["mode"], os.W_OK)
+    target_writable = os.access(candidate["target"], os.W_OK)
+    writable = os.access(candidate["mode"], os.W_OK) and target_writable
     effective_pwm_min = 0 if pwm_min is None else pwm_min
     supported = (
         pwm_value is not None
@@ -138,6 +148,9 @@ def status() -> dict[str, Any]:
         and pwm_max is not None
         and pwm_max > 0
         and 0 <= effective_pwm_min <= pwm_value <= pwm_max
+        and fan_rpm is not None
+        and fan_max is not None
+        and fan_max > 0
         and bool(sensors)
     )
     return {
@@ -152,7 +165,12 @@ def status() -> dict[str, Any]:
         "pwm_max": pwm_max,
         "pwm_percent": round(pwm_value * 100 / pwm_max, 1) if pwm_value is not None else None,
         "fan_rpm": fan_rpm,
+        "fan_min_rpm": fan_min,
         "fan_max_rpm": fan_max,
+        "fan_control_ceiling_rpm": _rpm_ceiling(fan_max) if isinstance(fan_max, int) and fan_max > 0 else None,
+        "fan_target_writable": target_writable,
+        "rpm_limit_enforced": supported and writable,
+        "control_method": "driver_rpm_target",
         "sensors": sensors,
         "control_temp_c": control_temp,
         "control_sensor": max(sensors, key=sensors.get) if sensors else "",
@@ -163,8 +181,8 @@ def status() -> dict[str, Any]:
     }
 
 
-def calculate_pwm(temperature_c: float, profile: str = "balanced") -> int:
-    """Interpolate a monotonic temperature-to-PWM curve and enforce a safe floor."""
+def calculate_curve_level(temperature_c: float, profile: str = "balanced") -> int:
+    """Return a normalized thermal curve level; never write this value to pwm1."""
     if not isinstance(profile, str) or profile not in VALID_PROFILES:
         raise ValueError("invalid_gpu_fan_profile")
     if isinstance(temperature_c, bool) or not isinstance(temperature_c, (int, float)):
@@ -186,47 +204,110 @@ def calculate_pwm(temperature_c: float, profile: str = "balanced") -> int:
                 percent = left_pwm + ratio * (right_pwm - left_pwm)
                 break
 
-    percent = max(MINIMUM_MANUAL_PWM_PERCENT, min(100.0, percent))
+    percent = max(MINIMUM_FAN_CURVE_PERCENT, min(100.0, percent))
     return max(1, min(255, round(255 * percent / 100.0)))
 
 
-def calculate_next_pwm(
-    current_pwm: int,
-    target_pwm: int,
+def _rpm_ceiling(fan_max_rpm: int) -> int:
+    """Keep the commanded RPM target below the driver's physical RPM ceiling."""
+    if isinstance(fan_max_rpm, bool) or not isinstance(fan_max_rpm, int) or fan_max_rpm <= 0:
+        raise ValueError("invalid_gpu_fan_rpm_limit")
+    margin = max(100, (fan_max_rpm * 3 + 99) // 100)
+    return max(1, fan_max_rpm - margin)
+
+
+def calculate_target_rpm(
+    temperature_c: float,
+    profile: str,
+    fan_max_rpm: int,
+    *,
+    calibration_rpm_per_pwm: float | None = None,
+    fan_min_rpm: int = 0,
+) -> int:
+    """Translate the existing thermal curve into a calibrated, bounded RPM target."""
+    if isinstance(temperature_c, bool) or not isinstance(temperature_c, (int, float)):
+        raise ValueError("invalid_gpu_fan_temperature")
+    temperature = float(temperature_c)
+    if not 0.0 <= temperature <= MAX_SAFE_SENSOR_TEMP_C:
+        raise ValueError("invalid_gpu_fan_temperature")
+    if not isinstance(profile, str) or profile not in VALID_PROFILES:
+        raise ValueError("invalid_gpu_fan_profile")
+    ceiling = _rpm_ceiling(fan_max_rpm)
+    if isinstance(fan_min_rpm, bool) or not isinstance(fan_min_rpm, int) or fan_min_rpm < 0:
+        raise ValueError("invalid_gpu_fan_rpm_limit")
+
+    curve_level = calculate_curve_level(temperature, profile)
+    if calibration_rpm_per_pwm is not None:
+        if (
+            isinstance(calibration_rpm_per_pwm, bool)
+            or not isinstance(calibration_rpm_per_pwm, (int, float))
+            or calibration_rpm_per_pwm <= 0
+        ):
+            raise ValueError("invalid_gpu_fan_rpm_calibration")
+        requested_rpm = round(curve_level * float(calibration_rpm_per_pwm))
+    else:
+        requested_rpm = round(fan_max_rpm * curve_level / 255.0)
+
+    # Do not invent a minimum RPM when the driver reports fan1_min=0.
+    # A stopped/unresponsive fan is detected through fan1_input and fails safe.
+    minimum = max(1, fan_min_rpm)
+    minimum = min(minimum, ceiling)
+    return max(minimum, min(ceiling, requested_rpm))
+
+
+def calculate_next_target_rpm(
+    current_target_rpm: int,
+    target_rpm: int,
     temperature_c: float,
     previous_temperature_c: float | None,
+    fan_max_rpm: int,
 ) -> int:
-    """Apply asymmetric ramping and a small thermal deadband to avoid oscillation."""
-    if not 1 <= current_pwm <= 255 or not 1 <= target_pwm <= 255:
-        raise ValueError("invalid_gpu_fan_pwm")
-    if temperature_c >= 90.0:
-        return 255
-    if temperature_c >= 85.0:
-        target_pwm = max(target_pwm, 230)
-    if target_pwm >= current_pwm + 4:
-        step = 255 if temperature_c >= 85.0 else 32
-        return min(target_pwm, current_pwm + step)
-    if target_pwm <= current_pwm - 8:
+    """Ramp RPM setpoints while keeping every command under the live RPM ceiling."""
+    ceiling = _rpm_ceiling(fan_max_rpm)
+    if (
+        isinstance(current_target_rpm, bool)
+        or not isinstance(current_target_rpm, int)
+        or current_target_rpm < 1
+        or isinstance(target_rpm, bool)
+        or not isinstance(target_rpm, int)
+        or target_rpm < 1
+    ):
+        raise ValueError("invalid_gpu_fan_rpm_target")
+    if isinstance(temperature_c, bool) or not isinstance(temperature_c, (int, float)):
+        raise ValueError("invalid_gpu_fan_temperature")
+
+    current = min(ceiling, current_target_rpm)
+    target = min(ceiling, target_rpm)
+    temperature = float(temperature_c)
+    if temperature >= 90.0:
+        return target
+    if target > current:
+        step = max(250, round(fan_max_rpm * (0.08 if temperature >= 85.0 else 0.05)))
+        return min(target, current + step)
+    if target < current:
         cooling_or_stable = (
             previous_temperature_c is None
-            or temperature_c <= previous_temperature_c + 0.5
+            or temperature <= previous_temperature_c + 0.5
         )
         if cooling_or_stable:
-            return max(target_pwm, current_pwm - 8)
-    return current_pwm
+            step = max(100, round(fan_max_rpm * 0.03))
+            return max(target, current - step)
+    return current
 
-def _bounded_pwm(value: int, telemetry: dict[str, Any]) -> int:
-    """Clamp a requested PWM value to the live driver-advertised range."""
+
+def _bounded_rpm(value: int, telemetry: dict[str, Any]) -> int:
+    """Clamp a requested RPM target below the live driver-advertised maximum."""
     try:
-        raw_min = int(telemetry.get("pwm_min") or 0)
-        raw_max = int(telemetry.get("pwm_max") or 255)
+        fan_min = int(telemetry.get("fan_min_rpm") or 0)
+        fan_max = int(telemetry.get("fan_max_rpm") or 0)
+        requested = int(value)
+        ceiling = _rpm_ceiling(fan_max)
     except (TypeError, ValueError):
-        raise GPUFanError("gpu_fan_pwm_range_invalid") from None
-    minimum = max(1, raw_min)
-    maximum = min(255, raw_max)
-    if minimum > maximum:
-        raise GPUFanError("gpu_fan_pwm_range_invalid")
-    return max(minimum, min(maximum, int(value)))
+        raise GPUFanError("gpu_fan_rpm_range_invalid") from None
+    minimum = max(1, fan_min)
+    if minimum > ceiling:
+        raise GPUFanError("gpu_fan_rpm_range_invalid")
+    return max(minimum, min(ceiling, requested))
 
 def _ai_root() -> Path:
     return Path(
@@ -302,6 +383,9 @@ def restore(ai_root: Path | None = None) -> dict[str, Any]:
         original_mode = 2
     restored = False
     if current_mode == 1:
+        # fan1_target readback is the measured RPM on AMDGPU; it is not a
+        # reliable saved setpoint. Returning to automatic mode restores the
+        # firmware's own temperature-to-fan curve without writing a stale RPM.
         candidate["mode"].write_text(str(original_mode), encoding="ascii")
         restored = True
     try:
@@ -326,21 +410,46 @@ def _begin_control(profile: str, ai_root: Path | None = None) -> tuple[dict[str,
     if current_mode != 2:
         raise GPUFanError("gpu_fan_manual_control_conflict")
 
+    fan_max = snapshot.get("fan_max_rpm")
+    fan_min = snapshot.get("fan_min_rpm") or 0
+    current_pwm = snapshot.get("pwm")
+    current_rpm = snapshot.get("fan_rpm")
+    calibration = None
+    if (
+        isinstance(current_pwm, int)
+        and current_pwm > 0
+        and isinstance(current_rpm, int)
+        and current_rpm > 0
+    ):
+        calibration = current_rpm / current_pwm
+
+    initial_target = calculate_target_rpm(
+        float(snapshot["control_temp_c"]),
+        profile,
+        int(fan_max),
+        calibration_rpm_per_pwm=calibration,
+        fan_min_rpm=int(fan_min),
+    )
+    initial_target = _bounded_rpm(initial_target, snapshot)
     original = {
         "schema_version": 1,
         "device": str(candidate["device"].resolve()),
         "original_mode": current_mode,
+        "initial_target_rpm": initial_target,
+        "calibration_rpm_per_pwm": calibration,
+        "fan_max_rpm": int(fan_max),
         "started_at": int(time.time()),
         "profile": profile,
     }
     _write_state(original, ai_root)
     try:
         candidate["mode"].write_text("1", encoding="ascii")
-        initial_pwm = _bounded_pwm(calculate_pwm(float(snapshot["control_temp_c"]), profile), snapshot)
-        candidate["pwm"].write_text(str(initial_pwm), encoding="ascii")
+        # AMDGPU requires manual mode for fan1_target. Do not write pwm1:
+        # the kernel explicitly warns against mixing the two control paths.
+        candidate["target"].write_text(str(initial_target), encoding="ascii")
     except OSError as exc:
         try:
-            candidate["mode"].write_text(str(current_mode), encoding="ascii")
+            restore(ai_root)
         except OSError:
             pass
         raise GPUFanError("gpu_fan_activation_failed") from exc
@@ -370,10 +479,12 @@ def run_controller(
     sample_interval: float = SAMPLE_INTERVAL_SECONDS,
 ) -> None:
     stop = stop_event or threading.Event()
-    candidate, _original = _begin_control(profile, ai_root)
-    current_pwm = _read_int(candidate["pwm"]) or 0
+    candidate, original = _begin_control(profile, ai_root)
+    current_target_rpm = int(original["initial_target_rpm"])
+    calibration = original.get("calibration_rpm_per_pwm")
     previous_temperature: float | None = None
     zero_rpm_samples = 0
+    over_limit_samples = 0
     last_watchdog = 0.0
 
     print(
@@ -397,22 +508,49 @@ def run_controller(
             if not snapshot.get("writable"):
                 raise GPUFanError("gpu_fan_permission_lost")
 
-            target_pwm = _bounded_pwm(calculate_pwm(float(temperature), profile), snapshot)
-            next_pwm = _bounded_pwm(calculate_next_pwm(current_pwm, target_pwm, float(temperature), previous_temperature), snapshot)
-
-            if abs(next_pwm - current_pwm) >= 2:
-                candidate["pwm"].write_text(str(next_pwm), encoding="ascii")
-                current_pwm = next_pwm
+            fan_max = snapshot.get("fan_max_rpm")
+            if not isinstance(fan_max, int) or fan_max <= 0:
+                raise GPUFanError("gpu_fan_rpm_limit_unavailable")
+            fan_min = snapshot.get("fan_min_rpm") or 0
+            target_rpm = calculate_target_rpm(
+                float(temperature),
+                profile,
+                fan_max,
+                calibration_rpm_per_pwm=calibration,
+                fan_min_rpm=int(fan_min),
+            )
+            target_rpm = _bounded_rpm(target_rpm, snapshot)
+            next_target_rpm = calculate_next_target_rpm(
+                current_target_rpm,
+                target_rpm,
+                float(temperature),
+                previous_temperature,
+                fan_max,
+            )
 
             fan_rpm = snapshot.get("fan_rpm")
-            if isinstance(fan_rpm, int) and fan_rpm <= 0 and current_pwm >= 80:
+            rpm_ceiling = _rpm_ceiling(fan_max)
+            if isinstance(fan_rpm, int) and fan_rpm > rpm_ceiling:
+                # Reduce the requested RPM immediately if measured speed enters
+                # the guard band. Never respond to a tachometer fault with PWM 255.
+                over_limit_samples += 1
+                next_target_rpm = min(next_target_rpm, max(1, round(fan_max * 0.80)))
+            else:
+                over_limit_samples = 0
+            next_target_rpm = _bounded_rpm(next_target_rpm, snapshot)
+
+            if abs(next_target_rpm - current_target_rpm) >= 25:
+                candidate["target"].write_text(str(next_target_rpm), encoding="ascii")
+                current_target_rpm = next_target_rpm
+
+            if isinstance(fan_rpm, int) and fan_rpm <= 0 and current_target_rpm >= max(1, int(fan_min)):
                 zero_rpm_samples += 1
             else:
                 zero_rpm_samples = 0
             if zero_rpm_samples >= 5:
-                candidate["pwm"].write_text("255", encoding="ascii")
-                current_pwm = 255
                 raise GPUFanError("gpu_fan_tachometer_unresponsive")
+            if over_limit_samples >= 3:
+                raise GPUFanError("gpu_fan_rpm_limit_exceeded")
 
             previous_temperature = float(temperature)
             now = time.monotonic()

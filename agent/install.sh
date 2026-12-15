@@ -70,7 +70,7 @@ resolve_source_sha() {
 
   [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 }
-EXPECTED_AGENT_VERSION="0.31.48"
+EXPECTED_AGENT_VERSION="0.31.49"
 REQUESTED_AI_ROOT="$(printenv IALOCAL_AI_ROOT 2>/dev/null || true)"
 if [[ -n "$REQUESTED_AI_ROOT" ]]; then
   [[ "$REQUESTED_AI_ROOT" == /* ]] || fail "IALOCAL_AI_ROOT precisa ser um caminho absoluto."
@@ -463,7 +463,7 @@ PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths="$AI_ROOT/Agents/ialocal-agent/state"
-# Keep the ordinary kernel DAC boundary; udev grants this group only pwm1 and pwm1_enable.
+# Keep the ordinary kernel DAC boundary; udev grants this group only fan1_target and pwm1_enable.
 ProtectKernelTunables=no
 ProtectKernelModules=yes
 ProtectControlGroups=yes

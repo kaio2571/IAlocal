@@ -5898,7 +5898,7 @@ function setupSetupPage(){
   const gpuRefresh=$("gpuPowerRefresh"),gpuPermissionCommand=$("gpuPowerPermissionCommand");
   const gpuCopyPermission=$("gpuPowerCopyPermission");
   const gpuFanStatus=$("gpuFanStatus"),gpuFanEnabled=$("gpuFanEnabled"),gpuFanProfile=$("gpuFanProfile");
-  const gpuFanRpm=$("gpuFanRpm"),gpuFanPwm=$("gpuFanPwm"),gpuFanControlTemp=$("gpuFanControlTemp");
+  const gpuFanRpm=$("gpuFanRpm"),gpuFanMaxRpm=$("gpuFanMaxRpm"),gpuFanControlTemp=$("gpuFanControlTemp");
   const gpuFanEdge=$("gpuFanEdge"),gpuFanJunction=$("gpuFanJunction"),gpuFanMemory=$("gpuFanMemory");
   const gpuFanApply=$("gpuFanApply"),gpuFanRefresh=$("gpuFanRefresh"),gpuFanDetail=$("gpuFanDetail");
   const gpuFanPermissionCommand=$("gpuFanPermissionCommand"),gpuFanCopyPermission=$("gpuFanCopyPermission");
@@ -6475,20 +6475,23 @@ function setupSetupPage(){
         if(gpuFanProfile)gpuFanProfile.value=data.saved_profile||"balanced";
       }
       const rpm=data.fan_rpm===null||data.fan_rpm===undefined?NaN:Number(data.fan_rpm);
-      const pwm=data.pwm_percent===null||data.pwm_percent===undefined?NaN:Number(data.pwm_percent);
+      const maxRpm=data.fan_max_rpm===null||data.fan_max_rpm===undefined?NaN:Number(data.fan_max_rpm);
+      const ceilingRpm=data.fan_control_ceiling_rpm===null||data.fan_control_ceiling_rpm===undefined?NaN:Number(data.fan_control_ceiling_rpm);
       const temperature=data.control_temp_c===null||data.control_temp_c===undefined?NaN:Number(data.control_temp_c);
       if(gpuFanRpm)gpuFanRpm.textContent=Number.isFinite(rpm)&&rpm>=0?rpm.toLocaleString("pt-BR")+" RPM":"— RPM";
-      if(gpuFanPwm)gpuFanPwm.textContent=Number.isFinite(pwm)?pwm.toFixed(1).replace(".",",")+"%":"—";
+      if(gpuFanMaxRpm)gpuFanMaxRpm.textContent=Number.isFinite(maxRpm)&&maxRpm>0
+        ?(Number.isFinite(ceilingRpm)&&ceilingRpm>0?Math.round(ceilingRpm).toLocaleString("pt-BR")+" / ":"")+Math.round(maxRpm).toLocaleString("pt-BR")+" RPM"
+        :"— RPM";
       if(gpuFanControlTemp)gpuFanControlTemp.textContent=Number.isFinite(temperature)?temperature.toFixed(1).replace(".",",")+" °C":"— °C";
       if(gpuFanEdge)gpuFanEdge.textContent=Number.isFinite(Number(sensors.edge))?Number(sensors.edge).toFixed(1).replace(".",",")+" °C":"— °C";
       if(gpuFanJunction)gpuFanJunction.textContent=Number.isFinite(Number(sensors.junction))?Number(sensors.junction).toFixed(1).replace(".",",")+" °C":"— °C";
       if(gpuFanMemory)gpuFanMemory.textContent=Number.isFinite(Number(sensors.memory))?Number(sensors.memory).toFixed(1).replace(".",",")+" °C":"— °C";
       if(!data.supported){
         gpuFanStatus.textContent="AMDGPU sem interface compatível";gpuFanStatus.className="status warn";
-        setGpuFanDetail("O driver não expõe os sensores ou os controles PWM necessários. Nenhuma alteração foi feita.");
+        setGpuFanDetail("O driver não expõe fan1_target, fan1_max ou sensores térmicos válidos. Nenhuma alteração foi feita.");
       }else if(data.service_active){
         gpuFanStatus.textContent="Controle adaptativo ativo";gpuFanStatus.className="status ok";
-        setGpuFanDetail("Perfil "+(data.saved_profile||"balanced")+" ativo em segundo plano. Controle térmico: "+(data.control_sensor||"sensor mais quente")+". O serviço continua trabalhando com a página fechada.");
+        setGpuFanDetail("Perfil "+(data.saved_profile||"balanced")+" ativo por alvo RPM. Teto de comando: "+(Number.isFinite(ceilingRpm)?Math.round(ceilingRpm).toLocaleString("pt-BR")+" RPM":"indisponível")+"; máximo do driver: "+(Number.isFinite(maxRpm)?Math.round(maxRpm).toLocaleString("pt-BR")+" RPM":"indisponível")+". O serviço continua trabalhando com a página fechada.");
       }else if(data.restore_pending){
         gpuFanStatus.textContent="Aplicação pendente";gpuFanStatus.className="status warn";
         setGpuFanDetail("O controle está salvo como ativo, mas o serviço não está em execução. Verifique as permissões do grupo ialocal-gpu e o estado de ialocal-gpu-fan.service.");
@@ -6500,13 +6503,13 @@ function setupSetupPage(){
         setGpuFanDetail("O driver informa pwm1_enable=0. O IAlocal não assumirá o controle até que o modo automático do driver esteja disponível.");
       }else if(!data.writable){
         gpuFanStatus.textContent="Permissão necessária";gpuFanStatus.className="status warn";
-        setGpuFanDetail("A ventoinha é detectada, mas o Agent não pode escrever em pwm1/pwm1_enable. Execute o helper abaixo e entre novamente na sessão.");
+        setGpuFanDetail("A ventoinha é detectada, mas o Agent não pode escrever em fan1_target/pwm1_enable. Execute o helper abaixo e entre novamente na sessão.");
       }else if(!data.service_installed){
         gpuFanStatus.textContent="Atualize o Agent";gpuFanStatus.className="status warn";
-        setGpuFanDetail("O hardware é compatível, mas a unidade systemd do controlador não está instalada. Atualize o IAlocal Agent para 0.31.45.");
+        setGpuFanDetail("O hardware é compatível, mas a unidade systemd do controlador não está instalada. Atualize o IAlocal Agent para 0.31.49.");
       }else{
         gpuFanStatus.textContent="Controle automático do driver";gpuFanStatus.className="status";
-        setGpuFanDetail("Sensores detectados. Ative o controlador para substituir temporariamente a curva automática do driver. Ao desativar, o modo automático é restaurado.");
+        setGpuFanDetail("Sensores detectados. Ative o controlador para substituir temporariamente a curva automática do driver usando alvo de RPM limitado pelo sensor. Ao desativar, o modo automático é restaurado.");
       }
       if(gpuFanEnabled)gpuFanEnabled.disabled=!data.supported&&data.saved_enabled!==true;
       if(gpuFanProfile)gpuFanProfile.disabled=false;
@@ -6532,9 +6535,14 @@ function setupSetupPage(){
       const data=await response.json();
       if(!response.ok){
         const messages={
-          gpu_fan_permission_denied:"Permissão PWM ausente. Execute o helper de permissões e entre novamente na sessão.",
-          gpu_fan_service_not_installed:"A unidade do controlador não está instalada. Atualize o Agent para 0.31.47.",
+          gpu_fan_permission_denied:"Permissão de alvo RPM ausente. Execute o helper de permissões e entre novamente na sessão.",
+          gpu_fan_service_not_installed:"A unidade do controlador não está instalada. Atualize o Agent para 0.31.49.",
           gpu_fan_manual_control_conflict:"Outro controlador já está no modo manual. Restaure o automático antes de assumir o controle.",
+          gpu_fan_rpm_limit_unavailable:"O driver não informou um limite máximo de RPM válido. O controlador não será ativado.",
+          gpu_fan_rpm_range_invalid:"A faixa de RPM informada pelo driver é inválida. O controlador não será ativado.",
+          gpu_fan_rpm_limit_exceeded:"A rotação entrou na margem de proteção. O controlador foi interrompido e o modo automático será restaurado.",
+          gpu_fan_tachometer_unresponsive:"O tacômetro não confirmou a rotação. O controlador foi interrompido sem forçar PWM máximo.",
+          gpu_fan_activation_failed:"O driver recusou o alvo de RPM. O modo automático foi restaurado.",
           gpu_fan_driver_control_disabled:"O driver informa pwm1_enable=0. Restaure o controle automático do driver antes de ativar o gerenciador.",
           amd_gpu_fan_unavailable:"O driver AMDGPU não disponibiliza controle de ventoinha compatível.",
           amd_gpu_fan_sensor_read_failed:"Não foi possível ler sensores térmicos válidos da GPU.",

@@ -20,12 +20,12 @@ usermod -aG "$GROUP" "$TARGET_USER"
 
 install -d -m 0755 /etc/udev/rules.d
 cat > "$RULE" <<'EOF'
-SUBSYSTEM=="hwmon", ATTR{name}=="amdgpu", ATTRS{vendor}=="0x1002", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/power1_cap", RUN+="/usr/bin/chmod 0660 /sys%p/power1_cap", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/pwm1", RUN+="/usr/bin/chmod 0660 /sys%p/pwm1", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/pwm1_enable", RUN+="/usr/bin/chmod 0660 /sys%p/pwm1_enable"
+SUBSYSTEM=="hwmon", ATTR{name}=="amdgpu", ATTRS{vendor}=="0x1002", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/power1_cap", RUN+="/usr/bin/chmod 0660 /sys%p/power1_cap", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/pwm1_enable", RUN+="/usr/bin/chmod 0660 /sys%p/pwm1_enable", RUN+="/usr/bin/chgrp ialocal-gpu /sys%p/fan1_target", RUN+="/usr/bin/chmod 0660 /sys%p/fan1_target", RUN+="/usr/bin/chgrp root /sys%p/pwm1", RUN+="/usr/bin/chmod 0644 /sys%p/pwm1"
 EOF
 chmod 0644 "$RULE"
 
 shopt -s nullglob
-for control in /sys/class/drm/card*/device/hwmon/hwmon*/power1_cap /sys/class/drm/card*/device/hwmon/hwmon*/pwm1 /sys/class/drm/card*/device/hwmon/hwmon*/pwm1_enable; do
+for control in /sys/class/drm/card*/device/hwmon/hwmon*/power1_cap /sys/class/drm/card*/device/hwmon/hwmon*/pwm1_enable /sys/class/drm/card*/device/hwmon/hwmon*/fan1_target; do
   [[ -f "$control" ]] || continue
   device="$(dirname "$(dirname "$(dirname "$control")")")"
   if [[ -r "$device/vendor" && "$(cat "$device/vendor")" == "0x1002" ]]; then
@@ -34,6 +34,17 @@ for control in /sys/class/drm/card*/device/hwmon/hwmon*/power1_cap /sys/class/dr
   fi
 done
 
+# Revoke the write access granted by older IAlocal releases. AMDGPU pwm1
+# returns to the kernel's standard root-owned, read-only sysfs permissions.
+for control in /sys/class/drm/card*/device/hwmon/hwmon*/pwm1; do
+  [[ -f "$control" ]] || continue
+  device="$(dirname "$(dirname "$(dirname "$control")")")"
+  if [[ -r "$device/vendor" && "$(cat "$device/vendor")" == "0x1002" ]]; then
+    chgrp root "$control"
+    chmod 0644 "$control"
+  fi
+done
+
 udevadm control --reload-rules
 udevadm trigger --subsystem-match=hwmon
-echo "Permissão configurada para AMDGPU: power cap, PWM e modo de ventoinha. Encerre a sessão e entre novamente para ativar o grupo $GROUP."
+echo "Permissão configurada para AMDGPU: power cap, modo de ventoinha e alvo de rotação em RPM (sem escrita em pwm1). Encerre a sessão e entre novamente para ativar o grupo $GROUP."

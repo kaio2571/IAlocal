@@ -25,7 +25,7 @@ const requiredIds = [
   "chatFontSizeValue", "gpuPowerStatus", "gpuPowerValue",
   "gpuPowerWatts", "gpuPowerRange", "gpuPowerApply",
   "gpuPowerRefresh", "gpuPowerDetail", "gpuPowerPermissionCommand",
-  "gpuPowerCopyPermission", "gpuFanStatus", "gpuFanEnabled", "gpuFanProfile", "gpuFanRpm", "gpuFanPwm", "gpuFanControlTemp", "gpuFanEdge", "gpuFanJunction", "gpuFanMemory", "gpuFanApply", "gpuFanRefresh", "gpuFanDetail", "gpuFanPermissionCommand", "gpuFanCopyPermission", "selfUpdateBadge", "selfUpdateInfo",
+  "gpuPowerCopyPermission", "gpuFanStatus", "gpuFanEnabled", "gpuFanProfile", "gpuFanRpm", "gpuFanMaxRpm", "gpuFanControlTemp", "gpuFanEdge", "gpuFanJunction", "gpuFanMemory", "gpuFanApply", "gpuFanRefresh", "gpuFanDetail", "gpuFanPermissionCommand", "gpuFanCopyPermission", "selfUpdateBadge", "selfUpdateInfo",
   "selfUpdateCheck", "selfUpdateApply", "setupInstallCommand",
   "setupCopyInstall", "voiceActiveStatus", "voiceModelSelect",
   "voiceDiagnosticStatus", "voiceTechnicalOutput", "voiceRefreshButton",
@@ -78,11 +78,11 @@ assert.match(gpuFanApplySource, /await refreshGpuFan\(false\);\s*gpuFanStatus\.t
   "the failure status must be restored after refreshing sensor telemetry");
 assert.match(gpuFanApplySource, /if\(!failureMessage\)await refreshGpuFan\(false\)/,
   "the final refresh must not overwrite a failed GPU fan operation");
-assert.match(gpuFanApplySource, /gpu_fan_service_not_installed:[^\n]+0\.31\.47/,
+assert.match(gpuFanApplySource, /gpu_fan_service_not_installed:[^\n]+0\.31\.49/,
   "the missing-service message must reference the current Agent version");
 assert.match(gpuFanApplySource, /gpu_fan_service_action_failed:/,
   "systemd action failures must have a useful diagnostic message");
-assert.match(html, /gpuFan=adaptive-0\.3\.0/,
+assert.match(html, /gpuFan=adaptive-0\.4\.0/,
   "the setup page must request the updated GPU fan error handling bundle");
 assert.match(app, /async function refreshGpuFan\(/);
 assert.match(app, /async function applyGpuFan\(/);
