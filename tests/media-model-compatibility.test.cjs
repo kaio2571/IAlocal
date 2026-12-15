@@ -301,7 +301,7 @@ const addedOllamaNames = [
   "qwen2.5-coder:1.5b","qwen2.5-coder:7b","starcoder2:7b","granite-code:3b",
   "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b"
 ];
-assert.equal(modelCatalog.length,28,"quick Ollama catalog must contain 20 existing and 8 additional entries");
+assert.equal(modelCatalog.length,36,"quick Ollama catalog must contain 20 existing and 16 additional entries");
 assert.equal(new Set(modelCatalog.map(item=>item.name)).size,modelCatalog.length,
   "Ollama model identifiers must be unique");
 for(const name of addedOllamaNames){
@@ -331,6 +331,29 @@ for(const item of addedModels){
   const fit=compatibility.evaluateModelFit(requirements,zyphonCatalogHost);
   assert.notEqual(fit.fit,"red",item.name+" must not be marked physically incompatible on the Zyphon capacity profile");
   assert.equal(fit.backendUnverified,true,item.name+" must retain unverified AMD backend status");
+}
+
+const specializedCodingModels = [
+  "hf.co/souvik-biswas/qwen-frontend-0.8b-gguf",
+  "hf.co/JetBrains/Mellum-4b-sft-python-gguf:Q8_0",
+  "sqlcoder:7b",
+  "codegemma:2b",
+  "stable-code:3b",
+  "codeqwen:7b",
+  "deepcoder:1.5b",
+  "magicoder:7b"
+];
+for (const name of specializedCodingModels) {
+  const item = modelCatalog.find(candidate=>candidate.name===name);
+  assert.ok(item,name+" must exist in the specialized coding catalog");
+  assert.ok(item.license,name+" must declare its model license");
+  assert.ok(item.source&&item.source.startsWith("https://"),name+" must link to its official model source");
+  assert.ok(item.downloadSizeLabel,name+" must expose its published artifact size");
+  assert.ok(item.requirements&&item.requirements.ramGb>0&&item.requirements.vramGb>0,
+    name+" must publish estimated RAM and VRAM requirements");
+  assert.equal(item.requirements.cpuFallback,true,name+" must permit CPU/offload fallback");
+  assert.ok(item.requirements.contextTokens>0&&item.maxContextTokens>=item.requirements.contextTokens,
+    name+" must separate safe initial context from the published maximum");
 }
 
 const deepseekR1 = modelCatalog.find(item => item.name === "deepseek-r1:8b");
