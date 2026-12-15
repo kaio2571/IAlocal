@@ -46,6 +46,8 @@ assert.match(css, /Futuristic%20Neural%20Circuit%20Chip\.png/, "the hero must us
 assert.match(css, /min-height:100vh/, "desktop hero must fill the visible workspace");
 assert.match(css, /min-height:calc\(100dvh - 56px\)/, "mobile hero must account for the mobile navigation strip");
 assert.match(css, /background-size:cover/, "the generated image must cover the hero");
+assert.match(css, /@media\\(min-width:781px\\)[\\s\\S]*?\.home-hero::before\\{[\\s\\S]*?width:33%;[\\s\\S]*?background:#000;/, "desktop hero must have a solid black left panel occupying the marked third");
+assert.match(css, /\.home-hero-copy\\{position:relative;z-index:1;/, "hero content must render above the black panel");
 assert.doesNotMatch(css, /radial-gradient|box-shadow|backdrop-filter|filter:\s*blur/i, "home hero must avoid decorative glow and glass effects");
 assert.match(css, /\.home-button:focus-visible/);
 assert.match(css, /@media\(max-width:780px\)/);
