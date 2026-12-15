@@ -8,6 +8,7 @@ const app = fs.readFileSync(path.join(root, "assets/app.js"), "utf8");
 const script = fs.readFileSync(path.join(root, "assets/codehub.js"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets/codehub.css"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent/ialocal_agent.py"), "utf8");
+const adapter = fs.readFileSync(path.join(root, "agent/codehub.py"), "utf8");
 
 assert.match(page, /<!doctype html>/i, "Codehub must declare HTML5");
 assert.match(page, /<html lang="pt-BR">/i, "Codehub must declare its document language");
