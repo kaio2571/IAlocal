@@ -103,6 +103,27 @@ class CodehubTests(unittest.TestCase):
         self.service.project(self.project_id)
         self.assertFalse(marker.exists())
 
+    def test_inherited_git_dir_cannot_redirect_registered_repository_commands(self):
+        other = self.root / "other-repository"
+        other.mkdir()
+        self._git(other, "init", "-q")
+        (other / "different.txt").write_text("different repository\n", encoding="utf-8")
+        self._git(other, "add", "--", "different.txt")
+        self._git(other, "config", "user.name", "Other")
+        self._git(other, "config", "user.email", "other@example.invalid")
+        self._git(other, "commit", "-m", "other repository")
+        previous = os.environ.get("GIT_DIR")
+        os.environ["GIT_DIR"] = str(other / ".git")
+        try:
+            current = self.service.project(self.project_id)
+        finally:
+            if previous is None:
+                os.environ.pop("GIT_DIR", None)
+            else:
+                os.environ["GIT_DIR"] = previous
+        self.assertEqual(current["project"]["root_path"], str(self.repo.resolve()))
+        self.assertNotEqual(current["git"]["head"], self._git(other, "rev-parse", "HEAD"))
+
     def test_selected_files_can_be_staged_and_committed_in_isolated_worktree_without_hooks(self):
         worktree = self.service.create_worktree(self.project_id, "feature/codehub-stage")
         workspace = Path(worktree["path"])
