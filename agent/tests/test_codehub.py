@@ -117,7 +117,7 @@ class CodehubTests(unittest.TestCase):
         self.assertEqual((destination / "tracked.txt").read_text(encoding="utf-8"), "working tree version\n")
         self.assertEqual((destination / "new-file.txt").read_text(encoding="utf-8"), "untracked payload\n")
         self.assertEqual(self._git(destination, "show", ":tracked.txt"), "staged version")
-        self.assertIn(" M tracked.txt", self._git(destination, "status", "--short"))
+        self.assertIn("MM tracked.txt", self._git(destination, "status", "--short"))
         self.assertIn("?? new-file.txt", self._git(destination, "status", "--short"))
         self.assertEqual(restored["checkpoint_id"], checkpoint["checkpoint_id"])
 
