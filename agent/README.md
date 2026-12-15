@@ -1,6 +1,6 @@
 # IAlocal Agent (Linux preview)
 
-Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.48 adiciona a fundação Codehub para registro de repositórios Git, branches/worktrees isoladas, histórico, commits de arquivos staged e checkpoints recuperáveis. A versão 0.31.46 adiciona telemetria nativa de recursos para o monitor flutuante compartilhado; a versão 0.31.45 corrige o despacho HTTP DELETE do histórico de conversas: o handler dedicado não pode ser sobrescrito pelo alias de POST. A versão 0.31.45 adiciona geração progressiva de artefatos HTML com checkpoints duráveis no Artifact Workspace, revisão/hash por snapshot e prévia estática isolada. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, limpeza dos workspaces de artefatos pertencentes ao histórico, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
+Agente local do IAlocal, com inventário de leitura e execução de conversas compartilhadas entre agentes especializados. A versão 0.31.49 corrige o controle térmico da ventoinha AMDGPU com alvo RPM limitado pelo driver. A versão 0.31.48 adiciona a fundação Codehub para registro de repositórios Git, branches/worktrees isoladas, histórico, commits de arquivos staged e checkpoints recuperáveis. A versão 0.31.46 adiciona telemetria nativa de recursos para o monitor flutuante compartilhado; a versão 0.31.45 corrige o despacho HTTP DELETE do histórico de conversas: o handler dedicado não pode ser sobrescrito pelo alias de POST. A versão 0.31.45 adiciona geração progressiva de artefatos HTML com checkpoints duráveis no Artifact Workspace, revisão/hash por snapshot e prévia estática isolada. Mantém suporte a Linux com systemd e Python 3.10+, manifesto de ambiente versionado e diagnóstico local de toolchains. Inclui histórico pesquisável no padrão do Chat, exclusão individual de conversas não ativas, limpeza dos workspaces de artefatos pertencentes ao histórico, recuperação de sessões órfãs após reinício e cancelamento cooperativo das equipes.
 
 
 ### Codehub — fundação Git (0.31.48)
@@ -357,7 +357,7 @@ Generated Python files are syntax-compiled without execution. HTML files are par
 The Python runtime keeps its systemd CPU, memory, task, and 120-second wall-clock constraints. Streamed stdout/stderr is capped at 256 KiB; exceeding it stops the transient systemd unit. Missing imports or system libraries are classified as environment/dependency errors and do not trigger a model-based source repair.
 
 
-## Gerenciador adaptativo de ventoinhas AMDGPU — Agent 0.31.46
+## Gerenciador adaptativo de ventoinhas AMDGPU — Agent 0.31.49
 
 O IAlocal inclui um controlador térmico nativo para placas AMD que expõem `fan1_target`, `fan1_max`, `pwm1_enable` e sensores `temp*_input` pelo `hwmon` do kernel. O serviço `ialocal-gpu-fan.service` é opcional, executado como serviço systemd do usuário, sem root ou capabilities. Ele lê as temperaturas disponíveis (Edge, Junction/Hotspot, memória e sensores rotulados), usa a mais alta como entrada conservadora e comanda a rotação pela interface de RPM do driver.
 
