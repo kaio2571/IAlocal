@@ -31,7 +31,8 @@ class MediaManifestTests(unittest.TestCase):
             "pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx.json",
         ])
         self.assertIn("MIT", piper["license"])
-        self.assertIn("GPL-3.0", piper["license"])
+        self.assertIn("CC0", piper["license"])
+        self.assertIn("GPL-3.0", piper["runtime_license_notice"])
         all_names = {item["name"] for items in media.MEDIA_MODELS.values() for item in items.values()}
         self.assertNotIn("eSpeak NG", all_names)
 
