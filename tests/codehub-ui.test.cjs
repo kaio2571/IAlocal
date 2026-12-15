@@ -47,7 +47,7 @@ assert.doesNotMatch(css, /transition\s*:\s*all\b/i, "Global transition: all is n
 assert.match(agent, /_CODEHUB_SESSION_TTL_SECONDS\s*=\s*1800/, "Temporary Codehub sessions need a finite TTL");
 assert.match(agent, /codehub_session_required/, "Codehub reads must require a session");
 assert.match(agent, /\/v1\/codehub\/checkpoints\/restore/, "Checkpoint recovery route is missing");
-assert.match(agent, /subprocess\.run\(/, "Local Git adapter must use structured process invocation");
-assert.match(agent, /shell=False/, "Local Git adapter must not invoke a shell");
+assert.match(adapter, /subprocess\.run\(/, "Local Git adapter must use structured process invocation");
+assert.match(adapter, /shell=False/, "Local Git adapter must not invoke a shell");
 
 console.log("Codehub UI static contract tests passed.");
