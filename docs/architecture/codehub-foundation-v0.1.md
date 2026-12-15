@@ -73,7 +73,7 @@ Symlinks e tipos especiais no conjunto não rastreado bloqueiam o checkpoint. Ar
 - A UI abre uma sessão temporária vinculada ao Origin aceito; o token fica em memória do navegador, não em URL, prompt ou armazenamento persistente.
 - Rotas Codehub são allowlist exata; payloads são pequenos, com campos estritos.
 - O executor usa argumentos estruturados e subprocess.run(..., shell=False) com comandos Git fixos e timeout finito. Não existe endpoint de shell genérico.
-- Cada chamada Git controlada sobrescreve core.hooksPath para /dev/null e core.fsmonitor=false; diffs desativam external diff e textconv. Repositórios com drivers filter.* configurados são recusados nesta versão para impedir clean/smudge filters externos.
+- Cada chamada Git controlada sobrescreve core.hooksPath para /dev/null e core.fsmonitor=false; diffs desativam external diff e textconv. Drivers filter.* configurados no repositório são recusados. Drivers herdados dos escopos global/sistêmico são neutralizados por argumentos Git explícitos em cada operação, incluindo clean, smudge e process, sem descartar outras preferências benignas do usuário.
 - Leitura de arquivos não rastreados e extração de checkpoints percorrem diretórios com descritores e O_NOFOLLOW quando disponível; verificam inode/tamanho/mtime antes/depois da leitura e criam destinos com O_EXCL.
 - Caminhos de stage são relativos, normalizados, rejeitam diretórios-pai via symlink e são confinados à raiz registrada.
 - Worktrees e checkpoints são criados somente sob diretórios privados gerenciados pelo Codehub.
