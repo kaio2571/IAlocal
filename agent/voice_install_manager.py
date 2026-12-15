@@ -27,7 +27,14 @@ ONNXRUNTIME_VERSION = "1.32.0" if sys.version_info >= (3, 11) else "1.23.2"
 PIPER_RUNTIME_ID = f"piper-{PIPER_VERSION}-onnxruntime-{ONNXRUNTIME_VERSION}"
 KOKORO_RUNTIME_ID = "kokoro.cpp-" + KOKORO_COMMIT[:12]
 KOKORO_LICENSE_NOTICE = "GPL-3.0-or-later for the linked binary (kokoro.cpp links espeak-ng); source project MIT"
-SUPPORTED_ADAPTERS = {"piper-cadu-medium": "piper", "kokoro-82m": "kokoro.cpp"}
+SUPPORTED_ADAPTERS = {
+    "piper-cadu-medium": "piper",
+    "piper-edresson-low": "piper",
+    "piper-faber-medium": "piper",
+    "kokoro-82m": "kokoro.cpp",
+    "kokoro-82m-pm-alex": "kokoro.cpp",
+    "kokoro-82m-pm-santa": "kokoro.cpp",
+}
 STAGE_LABELS = {
     "download": "Baixando modelo",
     "runtime": "Preparando o runtime",
@@ -207,6 +214,27 @@ class VoiceInstallManager:
         if target != expected or target.is_symlink() or not _inside(target, self.root):
             raise ValueError("unsafe_voice_model_path")
         return target
+
+    @staticmethod
+    def _resolve_model_artifact(model_dir: Path, relative_path: Any, error_code: str) -> Path:
+        """Resolve a manifest-selected regular file without permitting path traversal or symlinks."""
+        raw = str(relative_path or "")
+        relative = Path(raw)
+        if (
+            not raw or "\\" in raw or relative.is_absolute()
+            or any(part in {"", ".", ".."} for part in relative.parts)
+        ):
+            raise VoicePreparationBlocked(error_code, "O manifesto de arquivos do modelo é inválido.")
+        base = Path(model_dir)
+        candidate = base / relative
+        current = base
+        for part in relative.parts:
+            current = current / part
+            if current.is_symlink():
+                raise VoicePreparationBlocked(error_code, "O caminho do artefato contém um link simbólico.")
+        if not _inside(candidate, base) or not candidate.is_file():
+            raise VoicePreparationBlocked(error_code, "Um artefato obrigatório do modelo está ausente.")
+        return candidate
 
     def start_prepare(self, state_path: Path) -> dict[str, Any]:
         state_path = Path(state_path).resolve()
@@ -437,9 +465,12 @@ class VoiceInstallManager:
         free_bytes = shutil.disk_usage(self.root).free
         if free_bytes < 2 * 1024**3:
             raise VoicePreparationBlocked("voice_disk_guard", "Menos de 2 GiB livres para preparar o runtime Piper com reserva de segurança.")
-        model = model_dir / "pt" / "pt_BR" / "cadu" / "medium" / "pt_BR-cadu-medium.onnx"
+        definition = self.voice_models[model_id]
+        model = self._resolve_model_artifact(
+            model_dir, definition.get("model_file"), "piper_voice_artifacts_missing"
+        )
         config = Path(str(model) + ".json")
-        if not model.is_file() or not config.is_file():
+        if config.is_symlink() or not _inside(config, model_dir) or not config.is_file():
             raise VoicePreparationBlocked("piper_voice_artifacts_missing", "O checkpoint ONNX ou seu JSON de configuração está ausente.")
         if _available_ram_gib() and _available_ram_gib() < 1.5:
             raise VoicePreparationBlocked("voice_memory_guard", "RAM disponível abaixo do limite de segurança para preparar o runtime.")
@@ -553,16 +584,21 @@ class VoiceInstallManager:
             "hardware_fingerprint": fingerprint, "optimization": optimization,
             "benchmark": benchmark, "backend": "CPUExecutionProvider",
             "threads": max(1, min(6, os.cpu_count() or 1)),
-            "license_notice": "Runtime Piper GPL-3.0-or-later; o model card da voz Cadu informa dataset CC0 e registra lineage Lessac; confira a versão atual do model card antes de redistribuir.",
+            "license_notice": definition.get("runtime_license_notice") or (
+                "Runtime Piper GPL-3.0-or-later; consulte o model card da voz selecionada."
+            ),
         }
 
     def _prepare_kokoro(self, model_id: str, model_dir: Path, state_path: Path) -> dict[str, Any]:
         if _available_ram_gib() and _available_ram_gib() < 2.5:
             raise VoicePreparationBlocked("voice_memory_guard", "RAM disponível abaixo do limite de segurança para compilar Kokoro.")
-        model = model_dir / "kokoro-82m-q8_0.gguf"
-        voice = model_dir / "voices" / "kokoro-voice-pf_dora.gguf"
-        if not model.is_file() or not voice.is_file():
-            raise VoicePreparationBlocked("kokoro_voice_artifacts_missing", "O GGUF ou o pacote de voz pf_dora está ausente.")
+        definition = self.voice_models[model_id]
+        model = self._resolve_model_artifact(
+            model_dir, definition.get("model_file"), "kokoro_voice_artifacts_missing"
+        )
+        voice = self._resolve_model_artifact(
+            model_dir, definition.get("voice_file"), "kokoro_voice_artifacts_missing"
+        )
         for tool in ("git", "cmake", "pkg-config"):
             if shutil.which(tool) is None:
                 raise VoicePreparationBlocked("kokoro_build_prerequisite_missing", f"Ferramenta necessária ausente: {tool}.")
