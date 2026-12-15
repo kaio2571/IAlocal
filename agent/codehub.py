@@ -67,8 +67,9 @@ def _safe_relative(value: str) -> PurePosixPath:
         raise CodehubError("invalid_relative_path")
     if "\x00" in value or "\\" in value:
         raise CodehubError("invalid_relative_path")
+    raw_parts = value.split("/")
     path = PurePosixPath(value)
-    if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+    if path.is_absolute() or not path.parts or any(part in {"", ".", ".."} for part in raw_parts):
         raise CodehubError("invalid_relative_path")
     if path.parts and re.match(r"^[A-Za-z]:", path.parts[0]):
         raise CodehubError("invalid_relative_path")
@@ -370,6 +371,12 @@ class Codehub:
                     result.append(current)
                     current = {}
                 continue
+            if line == "detached":
+                current["detached"] = "true"
+                continue
+            if line == "bare":
+                current["bare"] = "true"
+                continue
             key, _, item = line.partition(" ")
             current[key] = item
         return result[:100]
@@ -498,7 +505,10 @@ class Codehub:
         result: list[tuple[str, Path, os.stat_result]] = []
         total = 0
         for raw_path in entries:
-            value = raw_path.decode("utf-8", "strict")
+            try:
+                value = raw_path.decode("utf-8", "strict")
+            except UnicodeDecodeError:
+                raise CodehubError("checkpoint_untracked_filename_encoding_unsupported", 409) from None
             relative = _safe_relative(value)
             candidate = root.joinpath(*relative.parts)
             if candidate.is_symlink():
