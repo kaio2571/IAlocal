@@ -2479,11 +2479,22 @@ body[data-page="agents"] .agents-page-head{align-items:flex-start;gap:20px;margi
   justify-content:flex-end;
   align-items:center;
   gap:8px;
+  min-width:0;
+  max-width:100%;
   padding:8px 0;
 }
 .media-download-clear-history{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  box-sizing:border-box;
+  width:auto;
+  height:auto;
+  min-width:0;
+  max-width:100%;
   min-height:34px;
   padding:6px 12px;
+  white-space:nowrap;
   font-size:12px;
 }
 .media-download-clear-history:disabled{
