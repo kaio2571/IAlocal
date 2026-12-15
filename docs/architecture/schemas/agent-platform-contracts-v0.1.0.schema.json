@@ -203,15 +203,25 @@
             ]
           },
           "then": {
+            "required": [
+              "provider",
+              "model_id",
+              "model_revision"
+            ],
             "properties": {
+              "provider": {
+                "type": "string",
+                "minLength": 1
+              },
               "model_id": {
                 "type": "string",
                 "minLength": 1
+              },
+              "model_revision": {
+                "type": "string",
+                "minLength": 1
               }
-            },
-            "required": [
-              "model_id"
-            ]
+            }
           }
         }
       ],
@@ -2334,7 +2344,19 @@
               "approval_ref",
               "approved_by",
               "approved_at"
-            ]
+            ],
+            "properties": {
+              "approval_ref": {
+                "type": "string",
+                "minLength": 1
+              },
+              "approved_by": {
+                "$ref": "#/$defs/Principal"
+              },
+              "approved_at": {
+                "$ref": "#/$defs/DateTime"
+              }
+            }
           }
         }
       ]
@@ -2509,7 +2531,19 @@
               "approval_ref",
               "approved_by",
               "approved_at"
-            ]
+            ],
+            "properties": {
+              "approval_ref": {
+                "type": "string",
+                "minLength": 1
+              },
+              "approved_by": {
+                "$ref": "#/$defs/Principal"
+              },
+              "approved_at": {
+                "$ref": "#/$defs/DateTime"
+              }
+            }
           }
         }
       ],
@@ -2701,7 +2735,8 @@
         "normalization",
         "distance_metric",
         "pipeline_version",
-        "status"
+        "status",
+        "config_sha256"
       ],
       "properties": {
         "schema_version": {
@@ -3137,5 +3172,330 @@
     "contract_version",
     "entity_type",
     "record"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "agent_profile"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/AgentProfile"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "execution_grant"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/ExecutionGrant"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "tool_manifest"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/ToolManifest"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "project"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/Project"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "repository"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/Repository"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "workspace"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/Workspace"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "task"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/Task"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "work_package"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/WorkPackage"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "checkpoint"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/Checkpoint"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "knowledge_library"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/KnowledgeLibrary"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "embedding_profile"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/EmbeddingProfile"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "document_revision"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/DocumentRevision"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "source_record"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/SourceRecord"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "evidence"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/Evidence"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "action_proposal"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/ActionProposal"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "action_result"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/ActionResult"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "entity_type": {
+            "const": "execution_receipt"
+          }
+        },
+        "required": [
+          "entity_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/ExecutionReceipt"
+          }
+        }
+      }
+    }
   ]
 }
