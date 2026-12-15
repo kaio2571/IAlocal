@@ -250,8 +250,14 @@ def main() -> int:
             page.on("pageerror", lambda error: browser_errors.append(str(error)))
             page.on("dialog", lambda dialog: dialog.accept())
             page.goto(base_url + "/pages/store.html", wait_until="domcontentloaded")
-            page.locator("#storeDownloadToggle").focus()
-            page.locator("#storeDownloadToggle").press("Enter")
+            download_center = page.locator("#storeDownloadCenter")
+            download_center.hover()
+            page.locator("#storeDownloadToggle").wait_for(state="visible", timeout=5000)
+            page.wait_for_function(
+                "() => document.querySelector('#storeDownloadToggle')?.getAttribute('aria-expanded') === 'true'",
+                timeout=5000,
+            )
+            page.locator("#storeDownloadContent").wait_for(state="visible", timeout=5000)
             page.locator("#ollamaDownloadJobs .media-download-job").filter(
                 has_text=MODEL
             ).wait_for(state="visible", timeout=10000)
