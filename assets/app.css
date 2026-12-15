@@ -3217,3 +3217,36 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   .resource-monitor-card-heading strong{font-size:.75rem}
   .resource-monitor-card-heading>b{font-size:.95rem}
 }
+
+/* Discreet experimental model installer */
+.experimental-models-body{display:grid;gap:12px}
+.experimental-models-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.experimental-model-card{min-width:0;padding:13px;border:1px solid var(--line);border-radius:8px;background:#0d0d0d}
+.experimental-model-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.experimental-model-card-head>div{display:grid;gap:4px;min-width:0}
+.experimental-model-card-head strong{font-size:.78rem;line-height:1.35;overflow-wrap:anywhere}
+.experimental-model-card-head span,.experimental-model-card p,.experimental-model-footnote{color:var(--muted);font-size:.64rem;line-height:1.5}
+.experimental-model-card-head>a,.experimental-model-howto a{color:var(--text);font-size:.64rem;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;white-space:nowrap}
+.experimental-model-card>p{margin:9px 0}
+.experimental-model-status{min-height:17px;color:var(--muted);font-size:.65rem}
+.experimental-model-progress-track{height:4px;margin-top:7px;border-radius:8px;background:#282828;overflow:hidden}
+.experimental-model-progress-track span{display:block;width:0;height:100%;background:#d0d0d0;transition:width .2s ease}
+.experimental-model-progress-track span[hidden]{display:none}
+.experimental-model-progress-text{min-height:14px;margin-top:4px;color:var(--muted);font-size:.59rem;font-variant-numeric:tabular-nums}
+.experimental-model-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:10px}
+.experimental-model-actions button,.experimental-model-actions .button{font-size:.65rem;min-height:32px;padding:7px 10px}
+.experimental-model-actions button:disabled{opacity:.48;cursor:not-allowed}
+.experimental-model-footnote{margin:9px 0 0}
+.experimental-model-footnote.is-warning,.experimental-model-warning{color:#c4a46c}
+.experimental-model-launch{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 13px;border:1px solid var(--line);border-radius:8px}
+.experimental-model-launch>div:first-child{min-width:0}
+.experimental-model-launch strong{font-size:.72rem}
+.experimental-model-launch p{margin:4px 0 0;color:var(--muted);font-size:.63rem;line-height:1.45}
+.experimental-model-warning{margin:0;font-size:.63rem;line-height:1.5}
+.experimental-model-howto{padding:10px 12px;border:1px solid var(--line);border-radius:7px}
+.experimental-model-howto>summary{cursor:pointer;color:var(--text);font-size:.68rem}
+.experimental-model-howto ol{margin:9px 0;padding-left:20px;color:var(--muted);font-size:.63rem;line-height:1.7}
+.experimental-model-howto p{margin:7px 0;color:var(--muted);font-size:.62rem;line-height:1.5}
+.experimental-model-log{max-height:180px;overflow:auto;margin:0;padding:9px;border:1px solid var(--line);border-radius:6px;background:#080808;color:#aaa;font-size:.58rem;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:760px){.experimental-models-grid{grid-template-columns:1fr}.experimental-model-launch{align-items:flex-start;flex-direction:column}}
+@media(prefers-reduced-motion:reduce){.experimental-model-progress-track span{transition:none}}

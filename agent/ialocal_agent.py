@@ -67,8 +67,9 @@ import gguf_inspector
 import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
+import experimental_runtime_manager
 
-VERSION = "0.31.48"
+VERSION = "0.31.49"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -165,6 +166,11 @@ _POST_ROUTES = frozenset({
     "/v1/models/gguf/runtime/warmup",
     "/v1/models/gguf/runtime/residency/enable",
     "/v1/models/pull",
+    "/v1/experimental/models/runtime/install",
+    "/v1/experimental/models/qwen3/download",
+    "/v1/experimental/models/cancel",
+    "/v1/experimental/models/start",
+    "/v1/experimental/models/stop",
     "/v1/models/pulls/cancel",
     "/v1/models/downloads/clear-history",
     "/v1/models/media/download",
@@ -3745,7 +3751,15 @@ class AgentHandler(BaseHTTPRequestHandler):
         if route.startswith("/v1/codehub/") and not self._codehub_session_valid():
             self._json(401, {"error": "codehub_session_required"})
             return
-        if route == "/v1/codehub/status":
+        if route == "/v1/experimental/models/status":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, experimental_runtime_manager.get_manager(ai_root).status())
+            except RuntimeError as exc:
+                self._json(409, {"error": str(exc) if str(exc).startswith("experimental_") else "experimental_status_failed"})
+            except Exception as exc:
+                self._json(500, {"error": "experimental_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/codehub/status":
             try:
                 ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
                 self._json(200, {"status": codehub.Codehub(ai_root).status()})
@@ -5006,6 +5020,36 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "ollama_download_not_found"})
             except Exception as exc:
                 self._json(500, {"error": "ollama_download_cancel_failed", "message": type(exc).__name__})
+            return
+
+        if route.startswith("/v1/experimental/models/"):
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            manager = experimental_runtime_manager.get_manager(ai_root)
+            try:
+                if route == "/v1/experimental/models/runtime/install":
+                    self._json(202, manager.install_runtime())
+                elif route == "/v1/experimental/models/qwen3/download":
+                    self._json(202, manager.download_model())
+                elif route == "/v1/experimental/models/cancel":
+                    kind = payload.get("kind")
+                    self._json(202, manager.cancel(kind))
+                elif route == "/v1/experimental/models/start":
+                    self._json(200, manager.start_server())
+                elif route == "/v1/experimental/models/stop":
+                    self._json(200, manager.stop_server())
+                else:
+                    self._json(404, {"error": "experimental_route_not_found"})
+            except ValueError as exc:
+                self._json(400, {"error": str(exc) if str(exc).startswith("experimental_") else "experimental_invalid_request"})
+            except RuntimeError as exc:
+                code = str(exc)
+                self._json(409 if code.startswith("experimental_") else 500, {
+                    "error": code.split(":", 1)[0] if code.startswith("experimental_") else "experimental_operation_failed",
+                    "detail": code[-1800:],
+                })
+            except Exception as exc:
+                logging.getLogger("ialocal.experimental").exception("Experimental model operation failed")
+                self._json(500, {"error": "experimental_operation_failed", "message": type(exc).__name__})
             return
 
         if route == "/v1/models/pull":

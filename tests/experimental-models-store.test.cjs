@@ -1,0 +1,62 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.join(__dirname, "..");
+const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
+const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
+const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
+const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
+const manager = fs.readFileSync(path.join(root, "agent", "experimental_runtime_manager.py"), "utf8");
+const manifest = fs.readFileSync(path.join(root, "agent", "environment-manifest.json"), "utf8");
+
+assert.match(store, /<details id="experimentalModelsAccordion"/);
+assert.match(store, /Qwen3-30B-A3B-Instruct-2507/);
+assert.match(store, /3,3B ativos por token/);
+assert.match(store, /11,8 GB/);
+assert.match(store, /id="experimentalRuntimeInstall"/);
+assert.match(store, /id="experimentalModelDownload"/);
+assert.match(store, /id="experimentalModelStart"/);
+assert.match(store, /id="experimentalModelStop"/);
+assert.match(store, /id="experimentalModelOpen"/);
+assert.match(store, /id="experimentalModelHardwareNote"/);
+assert.match(store, /RX 5700 XT/);
+assert.match(store, /Iniciar teste/);
+assert.match(store, /Abrir chat experimental/);
+assert.doesNotMatch(
+  store.slice(store.indexOf('<details id="experimentalModelsAccordion"'), store.indexOf('<details id="universalCatalogAccordion"')),
+  /<details id="experimentalModelsAccordion"[^>]*\bopen\b/,
+  "experimental panel must start collapsed"
+);
+
+assert.match(app, /function setupExperimentalModels\(\)/);
+assert.match(app, /setupExperimentalModels\(\);startAutomaticInventoryScan/);
+for (const route of ["/status", "/runtime/install", "/qwen3/download", "/cancel", "/start", "/stop"]) {
+  assert.ok(app.includes('"'+route+'"'), "front end must use " + route);
+}
+assert.match(app, /X-IAlocal-Client/);
+assert.match(css, /\.experimental-models-grid/);
+assert.match(css, /@media\(prefers-reduced-motion:reduce\)/);
+
+for (const route of [
+  "/v1/experimental/models/runtime/install",
+  "/v1/experimental/models/qwen3/download",
+  "/v1/experimental/models/cancel",
+  "/v1/experimental/models/start",
+  "/v1/experimental/models/stop",
+  "/v1/experimental/models/status",
+]) assert.ok(agent.includes(route), "Agent route must be registered: " + route);
+
+assert.match(manager, /RUNTIME_VERSION = "1\.8\.5"/);
+assert.match(manager, /MODEL_SIZE_BYTES = 11_787_538_848/);
+assert.match(manager, /MODEL_SHA256 = "762f4cb8/);
+assert.match(manager, /RUNTIME_SHA256 = "e540a200/);
+assert.match(manager, /os\.replace\(partial, destination\)/);
+assert.match(manager, /experimental_download_in_progress/);
+assert.match(manager, /--backend", "vulkan"/);
+assert.match(manifest, /"agent_version": "0\.31\.49"/);
+assert.match(manifest, /"experimental_runtime_manager\.py"/);
+
+console.log("Experimental RustingStrata store integration: OK");

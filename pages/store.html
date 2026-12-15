@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
-<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=store-download-history-responsive-0.1.0&llamaRuntime=adaptive-0.5.0&sidebarBrand=geometric-logo-centered-0.3.0">
+<title>IAlocal — Loja</title><link rel="stylesheet" href="../assets/app.css?v=store-download-history-responsive-0.1.0&experimentalModels=0.1.0&llamaRuntime=adaptive-0.5.0&sidebarBrand=geometric-logo-centered-0.3.0">
 </head><body data-page="store">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -92,6 +92,78 @@
   <div class="media-installed-heading"><h3 id="mediaInstalledHeading">Vozes instaladas</h3><span>Estado local e evidências</span></div>
   <div id="mediaInstalledModels" class="media-installed-list" aria-live="polite"><p class="media-installed-empty">Consultando o Agent local…</p></div>
 </section>
+  </div>
+</details>
+<details id="experimentalModelsAccordion" class="panel universal-catalog-accordion store-compact-accordion experimental-models-accordion" aria-labelledby="experimentalModelsHeading">
+  <summary class="universal-catalog-accordion-summary">
+    <div class="universal-catalog-summary-copy">
+      <div class="universal-catalog-summary-title"><h2 id="experimentalModelsHeading">Modelos experimentais</h2><span class="section-meta">Rust · MoE</span></div>
+      <p>Instalação isolada do RustingStrata e do Qwen3-30B-A3B. Não altera o executor padrão.</p>
+    </div>
+    <div class="universal-catalog-summary-side">
+      <span class="universal-catalog-summary-count">2 componentes</span>
+      <span class="universal-catalog-chevron" aria-hidden="true">⌄</span>
+    </div>
+  </summary>
+  <div class="universal-catalog-accordion-body experimental-models-body">
+    <div class="experimental-models-grid">
+      <article class="experimental-model-card">
+        <div class="experimental-model-card-head">
+          <div><strong>RustingStrata</strong><span>Runtime nativo em Rust · v1.8.5</span></div>
+          <a href="https://github.com/RustingStudio/RustingStrata/releases/tag/v1.8.5" target="_blank" rel="noopener noreferrer">Release oficial</a>
+        </div>
+        <p>Motor de inferência GGUF com suporte a MoE e execução híbrida CPU/GPU.</p>
+        <div class="experimental-model-status" id="experimentalRuntimeStatus" role="status" aria-live="polite">Verificando instalação…</div>
+        <div class="experimental-model-progress-track" role="progressbar" aria-label="Progresso da instalação do RustingStrata" aria-valuemin="0" aria-valuemax="100">
+          <span id="experimentalRuntimeProgress" hidden></span>
+        </div>
+        <div class="experimental-model-progress-text" id="experimentalRuntimeProgressText"></div>
+        <div class="experimental-model-actions">
+          <button id="experimentalRuntimeInstall" class="primary" type="button" disabled>Instalar RustingStrata</button>
+          <button id="experimentalRuntimeCancel" class="chat-refresh" type="button" hidden>Cancelar</button>
+        </div>
+      </article>
+      <article class="experimental-model-card">
+        <div class="experimental-model-card-head">
+          <div><strong>Qwen3-30B-A3B-Instruct-2507</strong><span>30,5B totais · 3,3B ativos por token</span></div>
+          <a href="https://huggingface.co/unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF" target="_blank" rel="noopener noreferrer">Modelo oficial</a>
+        </div>
+        <p>GGUF UD-Q2_K_XL · 11,8 GB · Apache 2.0. Quantização agressiva para reduzir o tamanho dos pesos.</p>
+        <div class="experimental-model-status" id="experimentalModelStatus" role="status" aria-live="polite">Verificando instalação…</div>
+        <div class="experimental-model-progress-track" role="progressbar" aria-label="Progresso do download Qwen3-30B-A3B" aria-valuemin="0" aria-valuemax="100">
+          <span id="experimentalModelProgress" hidden></span>
+        </div>
+        <div class="experimental-model-progress-text" id="experimentalModelProgressText"></div>
+        <div class="experimental-model-actions">
+          <button id="experimentalModelDownload" class="primary" type="button" disabled>Baixar modelo · 11,8 GB</button>
+          <button id="experimentalModelCancel" class="chat-refresh" type="button" hidden>Cancelar</button>
+        </div>
+        <p class="experimental-model-footnote" id="experimentalModelDiskStatus">Consultando espaço livre…</p>
+      </article>
+    </div>
+    <div class="experimental-model-launch">
+      <div><strong>Executar teste local</strong><p>Inicia o servidor em Vulkan com contexto inicial de 4.096 tokens. O modelo não se torna padrão.</p></div>
+      <div class="experimental-model-actions">
+        <button id="experimentalModelStart" class="primary" type="button" disabled>Iniciar teste</button>
+        <button id="experimentalModelStop" class="chat-refresh" type="button" disabled>Parar</button>
+        <a id="experimentalModelOpen" class="button button-secondary" href="http://127.0.0.1:8087" target="_blank" rel="noopener noreferrer" hidden>Abrir chat experimental</a>
+      </div>
+    </div>
+    <p class="experimental-model-warning" id="experimentalModelHardwareNote">RX 5700 XT / RDNA 1 ainda não validada pelo RustingStrata. A inicialização Vulkan será experimental e pode falhar.</p>
+    <details class="experimental-model-howto">
+      <summary>Como usar</summary>
+      <ol>
+        <li>Instale o RustingStrata.</li>
+        <li>Baixe o Qwen3-30B-A3B. O arquivo ficará em <code>AI/Models/Experimental/RustingStrata</code>.</li>
+        <li>Selecione <strong>Iniciar teste</strong> e depois <strong>Abrir chat experimental</strong>.</li>
+        <li>Para encerrar, volte aqui e selecione <strong>Parar</strong>.</li>
+      </ol>
+      <p>O instalador valida tamanho e SHA-256 antes de marcar cada componente como pronto. Transferências interrompidas preservam o parcial para retomada.</p>
+      <p>O primeiro teste usa Vulkan e contexto de 4K. Na RX 5700 XT, a compatibilidade ainda não foi comprovada; 15 GB de RAM e 8 GB de VRAM também exigem atenção à pressão de memória e ao desempenho.</p>
+      <p><a href="https://github.com/RustingStudio/RustingStrata/blob/main/docs/AMD.md" target="_blank" rel="noopener noreferrer">Notas AMD/Vulkan</a> · <a href="https://github.com/RustingStudio/RustingStrata/blob/main/LICENSE.md" target="_blank" rel="noopener noreferrer">Licença do runtime</a></p>
+    </details>
+    <pre id="experimentalModelLog" class="experimental-model-log" aria-label="Log recente do runtime" hidden></pre>
+    <div id="experimentalModelsNotice" class="page-status" role="status" aria-live="polite">Conectando ao IAlocal Agent…</div>
   </div>
 </details>
 <details id="universalCatalogAccordion" class="panel universal-catalog-panel universal-catalog-accordion store-compact-accordion" aria-labelledby="universalCatalogHeading">
@@ -186,6 +258,6 @@
 </section>
 </div>
 <script src="../assets/media-model-compatibility.js?v=compat-engine-0.2.0"></script>
-<script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&llamaRuntime=adaptive-0.5.0&modelDownloads=ollama-queue-1.1.0&gpuFan=adaptive-0.1.0&modelCatalog=ollama-code-text-0.1.0" defer></script>
+<script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&experimentalModels=0.1.0&llamaRuntime=adaptive-0.5.0&modelDownloads=ollama-queue-1.1.0&gpuFan=adaptive-0.1.0&modelCatalog=ollama-code-text-0.1.0" defer></script>
 <script src="../assets/model-brand-icons.js?v=roadmap-icons-1.0.0" defer></script>
 </body></html>
