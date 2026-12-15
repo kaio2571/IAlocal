@@ -245,7 +245,7 @@ class Codehub:
         )
 
     def _inspect_repository(self, root_value: str | Path) -> tuple[Path, str, str]:
-        if not isinstance(root_value, (str, Path)) or len(str(root_value)) > 4096:
+        if not isinstance(root_value, (str, Path)) or len(str(root_value)) > 4096 or "\x00" in str(root_value):
             raise CodehubError("invalid_repository_path")
         requested = Path(root_value).expanduser()
         if not requested.is_absolute():
@@ -437,8 +437,10 @@ class Codehub:
         if path.exists() or path.is_symlink():
             raise CodehubError("worktree_path_collision", 409)
         base_sha = self._text(root, "rev-parse", "HEAD")
+        worktree_created = False
         try:
             self._run_git(root, ["worktree", "add", "-b", branch_name, str(path), "HEAD"], timeout=WRITE_TIMEOUT_SECONDS)
+            worktree_created = True
             created_head = self._text(path, "rev-parse", "HEAD")
             with self._db() as db:
                 db.execute(
@@ -450,9 +452,13 @@ class Codehub:
                     "base_sha": base_sha, "head": created_head,
                 })
         except Exception:
-            if path.exists():
+            if worktree_created:
                 try:
                     self._run_git(root, ["worktree", "remove", "--force", str(path)], timeout=WRITE_TIMEOUT_SECONDS)
+                except CodehubError:
+                    pass
+                try:
+                    self._run_git(root, ["branch", "-D", branch_name], timeout=WRITE_TIMEOUT_SECONDS)
                 except CodehubError:
                     pass
             raise
