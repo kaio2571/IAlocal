@@ -59,6 +59,7 @@ import urllib.parse
 import image_generation
 import image_model_bridge
 import comfyui_runtime
+import codehub
 import stable_diffusion_cpp_runtime
 import environment_provisioner
 import gguf_inspector
@@ -73,6 +74,10 @@ _VOICE_RUNTIME_LOCK = threading.Lock()
 _ATTACHMENT_CONTEXT_SEMAPHORE = threading.BoundedSemaphore(value=1)
 _VOICE_RUNTIME_PROCESS: subprocess.Popen[Any] | None = None
 _VOICE_RUNTIME_MODEL_ID = ""
+
+_CODEHUB_SESSIONS: dict[str, dict[str, Any]] = {}
+_CODEHUB_SESSIONS_LOCK = threading.RLock()
+_CODEHUB_SESSION_TTL_SECONDS = 1800
 
 
 _EMOJI_RANGES = (
@@ -186,6 +191,13 @@ _POST_ROUTES = frozenset({
     "/v1/runtime/execute/stream",
     "/v1/runtime/dependencies/inspect",
     "/v1/runtime/dependencies/install",
+    "/v1/codehub/session",
+    "/v1/codehub/projects/register",
+    "/v1/codehub/worktrees/create",
+    "/v1/codehub/files/stage",
+    "/v1/codehub/commits/create",
+    "/v1/codehub/checkpoints/create",
+    "/v1/codehub/checkpoints/restore",
 })
 
 
@@ -3638,8 +3650,21 @@ class AgentHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type, X-IAlocal-Chunk-SHA256")
+            self.send_header("Access-Control-Allow-Headers", CLIENT_HEADER + ", Content-Type, X-IAlocal-Chunk-SHA256, X-IAlocal-Codehub-Session")
             self.send_header("Access-Control-Max-Age", "600")
+
+    def _codehub_session_valid(self) -> bool:
+        token = self.headers.get("X-IAlocal-Codehub-Session", "")
+        origin = self.headers.get("Origin", "")
+        if not isinstance(token, str) or len(token) < 32:
+            return False
+        now = time.monotonic()
+        with _CODEHUB_SESSIONS_LOCK:
+            expired = [key for key, value in _CODEHUB_SESSIONS.items() if value["expires_at"] <= now]
+            for key in expired:
+                _CODEHUB_SESSIONS.pop(key, None)
+            session = _CODEHUB_SESSIONS.get(token)
+            return bool(session and secrets.compare_digest(session["origin"], origin) and session["expires_at"] > now)
 
     def _binary(self, status: int, body: bytes, content_type: str, cors: bool = True) -> None:
         if not isinstance(body, bytes) or len(body) > image_generation.MAX_RESPONSE_BYTES:
@@ -3686,6 +3711,8 @@ class AgentHandler(BaseHTTPRequestHandler):
             requested_path = urlparse(self.path).path
             if re.fullmatch(r"/v1/chat/uploads/[0-9a-f]{32}/chunks/[0-9]+", requested_path):
                 required_headers.add("x-ialocal-chunk-sha256")
+            elif requested_path.startswith("/v1/codehub/") and requested_path != "/v1/codehub/session":
+                required_headers.add("x-ialocal-codehub-session")
             elif not _post_route_allowed(requested_path):
                 self._json(405, {"error": "method_not_allowed"}, cors=False)
                 return
@@ -3710,7 +3737,38 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
-        if route == "/health":
+        if route.startswith("/v1/codehub/") and not self._codehub_session_valid():
+            self._json(401, {"error": "codehub_session_required"})
+            return
+        if route == "/v1/codehub/status":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, {"status": codehub.Codehub(ai_root).status()})
+            except codehub.CodehubError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except Exception as exc:
+                self._json(500, {"error": "codehub_status_failed", "message": type(exc).__name__})
+        elif route == "/v1/codehub/projects":
+            try:
+                ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+                self._json(200, codehub.Codehub(ai_root).list_projects())
+            except codehub.CodehubError as exc:
+                self._json(exc.status, {"error": exc.code})
+            except Exception as exc:
+                self._json(500, {"error": "codehub_projects_failed", "message": type(exc).__name__})
+        elif route == "/v1/codehub/project":
+            try:
+                params = parse_qs(urlparse(self.path).query)
+                project_id = params.get("project_id", [""])[0]
+                service = codehub.Codehub(Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser())
+                result = service.project(project_id)
+                result["events"] = service.recent_events(project_id, 30)
+                self._json(200, result)
+            except codehub.CodehubError as exc:
+                self._json(exc.status, {"error": exc.code, "detail": exc.detail})
+            except Exception as exc:
+                self._json(500, {"error": "codehub_project_failed", "message": type(exc).__name__})
+        elif route == "/health":
             self._json(200, {"status": "ok", "agent": "IAlocal Agent", "version": VERSION})
         elif route == "/v1/update/check":
             try:
@@ -4083,6 +4141,9 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(403, {"error": "client_header_required"})
             return
         route = urlparse(self.path).path
+        if route.startswith("/v1/codehub/") and route != "/v1/codehub/session" and not self._codehub_session_valid():
+            self._json(401, {"error": "codehub_session_required"})
+            return
         upload_chunk_match = re.fullmatch(r"/v1/chat/uploads/([0-9a-f]{32})/chunks/([0-9]+)", route)
         upload_action_match = re.fullmatch(r"/v1/chat/uploads/([0-9a-f]{32})/(complete|cancel)", route)
         upload_json_route = route == "/v1/chat/uploads/init" or upload_action_match is not None
@@ -4138,7 +4199,51 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid_request"})
             return
 
-
+        if route.startswith("/v1/codehub/"):
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            if route == "/v1/codehub/session":
+                if payload:
+                    self._json(400, {"error": "codehub_session_payload_must_be_empty"})
+                    return
+                token = secrets.token_urlsafe(48)
+                now = time.monotonic()
+                with _CODEHUB_SESSIONS_LOCK:
+                    expired = [key for key, value in _CODEHUB_SESSIONS.items() if value["expires_at"] <= now]
+                    for key in expired:
+                        _CODEHUB_SESSIONS.pop(key, None)
+                    if len(_CODEHUB_SESSIONS) >= 128:
+                        oldest = min(_CODEHUB_SESSIONS, key=lambda key: _CODEHUB_SESSIONS[key]["expires_at"])
+                        _CODEHUB_SESSIONS.pop(oldest, None)
+                    expires_at = now + _CODEHUB_SESSION_TTL_SECONDS
+                    _CODEHUB_SESSIONS[token] = {"origin": self.headers.get("Origin", ""), "expires_at": expires_at}
+                self._json(200, {"token": token, "expires_in_seconds": _CODEHUB_SESSION_TTL_SECONDS})
+                return
+            try:
+                service = codehub.Codehub(ai_root)
+                if route == "/v1/codehub/projects/register" and set(payload) == {"root_path"}:
+                    result = service.register_project(payload["root_path"])
+                elif route == "/v1/codehub/worktrees/create" and set(payload) == {"project_id", "branch_name"}:
+                    result = service.create_worktree(payload["project_id"], payload["branch_name"])
+                elif route == "/v1/codehub/files/stage" and set(payload) == {"project_id", "paths"}:
+                    result = service.stage_paths(payload["project_id"], payload["paths"])
+                elif route == "/v1/codehub/commits/create" and set(payload) == {"project_id", "message"}:
+                    result = service.create_commit(payload["project_id"], payload["message"])
+                elif route == "/v1/codehub/checkpoints/create" and set(payload) == {"project_id"}:
+                    result = service.create_checkpoint(payload["project_id"])
+                elif route == "/v1/codehub/checkpoints/restore" and set(payload) == {"project_id", "checkpoint_id"}:
+                    result = service.restore_checkpoint(payload["project_id"], payload["checkpoint_id"])
+                else:
+                    self._json(400, {"error": "invalid_codehub_request"})
+                    return
+                self._json(200, result)
+            except codehub.CodehubError as exc:
+                self._json(exc.status, {"error": exc.code, "detail": exc.detail})
+            except OSError as exc:
+                self._json(507, {"error": "codehub_storage_error", "filesystem_error": type(exc).__name__})
+            except Exception as exc:
+                logging.getLogger("ialocal.codehub").exception("Codehub operation failed")
+                self._json(500, {"error": "codehub_operation_failed", "message": type(exc).__name__})
+            return
 
         if route == "/v1/agents/team/bootstrap":
             try:
