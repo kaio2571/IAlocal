@@ -96,25 +96,25 @@ Arquivos estruturados produzidos no Chat ficam reunidos na **Biblioteca**, onde 
 
 ## Como funciona
 
-\`\`\`mermaid
+```mermaid
 flowchart LR
-    UI[Interface web no navegador] <-->|HTTP local / loopback| AGENT[IAlocal Agent\nLinux + systemd]
-    AGENT <--> OLLAMA[Ollama\nmodelos de chat]
-    AGENT <--> LLAMA[llama.cpp\nmodelos GGUF]
-    AGENT <--> IMAGE[Executores de imagem\nComfyUI / Vulkan]
-    AGENT <--> VOICE[Executores de voz\nPiper / Kokoro]
-    AGENT --> HOST[Inventário do computador\nhardware / discos / modelos]
-\`\`\`
+    UI[Interface web no navegador] <-->|HTTP local / loopback| AGENT[IAlocal Agent<br/>Linux + systemd]
+    AGENT <--> OLLAMA[Ollama<br/>modelos de chat]
+    AGENT <--> LLAMA[llama.cpp<br/>modelos GGUF]
+    AGENT <--> IMAGE[Executores de imagem<br/>ComfyUI / Vulkan]
+    AGENT <--> VOICE[Executores de voz<br/>Piper / Kokoro]
+    AGENT --> HOST[Inventário do computador<br/>hardware / discos / modelos]
+```
 
-A interface publicada no GitHub Pages é a camada visual. O Agent é instalado no computador onde os modelos e executores serão utilizados e escuta somente em \`127.0.0.1:47653\`, não como um servidor aberto para a rede local.
+A interface publicada no GitHub Pages é a camada visual. O Agent é instalado no computador onde os modelos e executores serão utilizados e escuta somente em `127.0.0.1:47653`, não como um servidor aberto para a rede local.
 
 ## Como instalar
 
 ### Requisitos
 
-- **Linux** com \`systemd\` e gerenciador \`systemd --user\` funcional.
-- **Python 3.10 ou superior**, com \`venv\` e \`ensurepip\` disponíveis.
-- \`bash\`, \`curl\`, \`systemctl\` e \`systemd-run\`.
+- **Linux** com `systemd` e gerenciador `systemd --user` funcional.
+- **Python 3.10 ou superior**, com `venv` e `ensurepip` disponíveis.
+- `bash`, `curl`, `systemctl` e `systemd-run`.
 - Conexão com a internet durante a instalação inicial e ao baixar atualizações, catálogos ou modelos.
 - Navegador moderno. Chrome/Chromium é recomendado; dependendo do navegador, pode aparecer uma solicitação de permissão para acessar serviços locais.
 
@@ -126,19 +126,19 @@ Acesse [IAlocal](https://kaio2571.github.io/IAlocal/) no computador Linux em que
 
 ### 2. Revise e instale o Agent
 
-O instalador oficial está em [\`agent/install.sh\`](agent/install.sh). Uma forma recomendada de executá-lo é baixar o arquivo, revisá-lo e só então iniciar:
+O instalador oficial está em [`agent/install.sh`](agent/install.sh). Uma forma recomendada de executá-lo é baixar o arquivo, revisá-lo e só então iniciar:
 
-\`\`\`bash
+```bash
 curl -fsSLo ialocal-install.sh https://raw.githubusercontent.com/kaio2571/IAlocal/main/agent/install.sh
 less ialocal-install.sh
 bash ialocal-install.sh
-\`\`\`
+```
 
 O instalador:
 
 - valida os requisitos básicos do Linux e do systemd do usuário;
 - fixa a revisão do repositório usada para instalar o pacote do Agent;
-- prepara o workspace e a unidade \`ialocal-agent.service\`;
+- prepara o workspace e a unidade `ialocal-agent.service`;
 - detecta instalações existentes do Ollama e procura preservá-las;
 - instala o Ollama a partir do instalador oficial quando o binário não existe.
 
@@ -150,12 +150,12 @@ Abra [Configuração do IAlocal](https://kaio2571.github.io/IAlocal/pages/setup.
 
 Para verificar o serviço pelo terminal:
 
-\`\`\`bash
+```bash
 systemctl --user status ialocal-agent.service --no-pager
 journalctl --user -u ialocal-agent.service -n 50 --no-pager
-\`\`\`
+```
 
-Por padrão, os dados do IAlocal ficam em \`/mnt/AILocal/AI\` quando esse volume está disponível e gravável; caso contrário, o instalador usa normalmente \`~/.local/share/ialocal/AI\`. O caminho pode ser personalizado com \`IALOCAL_AI_ROOT\` antes da instalação.
+Por padrão, os dados do IAlocal ficam em `/mnt/AILocal/AI` quando esse volume está disponível e gravável; caso contrário, o instalador usa normalmente `~/.local/share/ialocal/AI`. O caminho pode ser personalizado com `IALOCAL_AI_ROOT` antes da instalação.
 
 ## Compatibilidade e limites da versão atual
 
@@ -174,7 +174,7 @@ O IAlocal está em desenvolvimento ativo. Para que as capacidades fiquem claras,
 
 ## Privacidade e conectividade
 
-O Agent atende somente em loopback (\`127.0.0.1\`). As mensagens do Chat são encaminhadas para o runtime local selecionado; os anexos ficam na área privada do Agent e são processados localmente pelos extratores disponíveis.
+O Agent atende somente em loopback (`127.0.0.1`). As mensagens do Chat são encaminhadas para o runtime local selecionado; os anexos ficam na área privada do Agent e são processados localmente pelos extratores disponíveis.
 
 Isso **não significa que toda a aplicação seja air-gapped**: a interface é servida pelo GitHub Pages, algumas bibliotecas de navegador são carregadas de CDNs versionadas, e a instalação, a consulta de catálogos, as atualizações e os downloads de modelos utilizam seus respectivos serviços de origem. O envio de prompts para inferência, por sua vez, segue o backend local configurado no IAlocal.
 
@@ -184,7 +184,7 @@ O serviço local não foi projetado para ser exposto diretamente à LAN ou à in
 
 O repositório contém testes para o Agent, os runtimes, a interface, os anexos, os agentes colaborativos e a integração de avatar. Com Python e Node.js instalados, os testes principais podem ser executados assim:
 
-\`\`\`bash
+```bash
 # Testes Python do Agent
 python3 -m unittest discover -s agent/tests -v
 
@@ -193,7 +193,7 @@ PYTHONPATH=. python3 -m unittest discover -s tests -p 'test_adaptive_token_manag
 
 # Testes da interface e dos contratos JavaScript
 for file in tests/*.test.cjs; do node "$file" || exit 1; done
-\`\`\`
+```
 
 Os workflows do GitHub Actions também verificam sintaxe de Python, JavaScript e Bash, manifests JSON, o pacote do Agent e toolchains C11/C++17. Os testes de navegador usam Playwright/Chromium e os benchmarks do runtime são executados em jobs separados. Testes automatizados não substituem validação em uma máquina real com a GPU, os drivers e os modelos que serão utilizados.
 
@@ -223,7 +223,7 @@ Remova tokens, caminhos privados e outros dados sensíveis antes de publicar log
 
 ## Licença
 
-O repositório inclui a licença **GNU GPL v2** em [\`LICENSE\`](LICENSE). Componentes de terceiros e modelos podem ter termos próprios; consulte [\`THIRD_PARTY_NOTICES.md\`](THIRD_PARTY_NOTICES.md) e a licença de cada modelo antes de utilizá-los ou redistribuí-los.
+O repositório inclui a licença **GNU GPL v2** em [`LICENSE`](LICENSE). Componentes de terceiros e modelos podem ter termos próprios; consulte [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) e a licença de cada modelo antes de utilizá-los ou redistribuí-los.
 
 ---
 
