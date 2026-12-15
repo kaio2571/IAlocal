@@ -56,7 +56,7 @@ assert.ok(workspace.includes('session["status"] = "cancelled"'));
 assert.ok(workspace.includes("agent_team_cancelled"));
 
 assert.equal(manifest.agent_version, "0.31.48");
-assert.equal(manifest.manifest_version, "1.0.55");
+assert.equal(manifest.manifest_version, "1.0.56");
 assert.ok(styles.includes('grid-template-areas: ". chat progress"'));
 assert.ok(styles.includes('grid-template-areas: ". chat ."'));
 assert.ok(styles.includes("--agents-chat-workbench-gap"));

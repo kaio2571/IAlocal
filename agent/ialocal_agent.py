@@ -60,6 +60,7 @@ import image_generation
 import image_model_bridge
 import comfyui_runtime
 import codehub
+import codehub_broker
 import stable_diffusion_cpp_runtime
 import environment_provisioner
 import gguf_inspector

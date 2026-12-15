@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.55",
+  "manifest_version": "1.0.56",
   "agent_version": "0.31.48",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
@@ -21,6 +21,7 @@
     "attachment_uploads.py",
     "agents_runtime.py",
     "codehub.py",
+    "codehub_broker.py",
     "platform_contracts.py",
     "comfyui_runtime.py",
     "dependency_manager.py",
