@@ -57,7 +57,7 @@
 .codehub-path { margin:5px 0 0; color:#7d7d7d; font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; }
 .codehub-workspace-switch { display:grid; gap:7px; margin:17px 0 0; max-width:720px; }
 .codehub-workspace-switch label { color:#bdbdbd; font-size:11px; }
-.codehub-workspace-switch select { width:100%; padding:10px 11px; border-radius:9px; color:#eee; background:#090909; border:1px solid rgba(255,255,255,.14); font:12px inherit; }
+.codehub-workspace-switch select { width:100%; padding:10px 11px; border-radius:9px; color:#eee; background:#090909; border:1px solid rgba(255,255,255,.14); font-size:12px; font-family:inherit; }
 .codehub-workspace-switch select:focus { outline:2px solid rgba(255,255,255,.45); outline-offset:2px; }
 .codehub-workspace-switch small { color:#777; font-size:10px; line-height:1.5; }
 .codehub-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:19px 0 12px; }
