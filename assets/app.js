@@ -7183,6 +7183,12 @@ function setupModelStore(){
       const searchRequirements={...(item.requirements||{}),amdBackendUnverified:Number(item.requirements&&item.requirements.vramGb)>0};
       const result=compatibility&&hardwareProfile?compatibility.evaluateModelFit(searchRequirements,hardwareProfile):{fit:"unknown",label:"Não verificado",memory:"—",reason:"Motor de compatibilidade indisponível."};
       return (item.name+" "+item.familyLabel+" "+item.task+" "+item.description+" "+result.label+" "+result.memory).toLocaleLowerCase("pt-BR").includes(query);
+    }).sort((a,b)=>{
+      const aVram=Number(a.requirements?.vramGb);
+      const bVram=Number(b.requirements?.vramGb);
+      if(!Number.isFinite(aVram))return Number.isFinite(bVram)?1:0;
+      if(!Number.isFinite(bVram))return -1;
+      return aVram-bVram;
     });
     list.replaceChildren();
     if(!filtered.length){const empty=document.createElement("div");empty.className="empty-state";empty.textContent="Nenhum modelo corresponde à busca.";list.appendChild(empty);return;}
