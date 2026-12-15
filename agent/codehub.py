@@ -201,6 +201,15 @@ class Codehub:
         if not isinstance(args, list) or not args or any(not isinstance(arg, str) or "\x00" in arg for arg in args):
             raise CodehubError("invalid_git_operation")
         env = os.environ.copy()
+        # Inherited repository/index/object overrides could redirect a fixed
+        # Git command away from the explicitly registered checkout.
+        allowed_git_environment = {
+            "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
+            "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS",
+        }
+        for key in tuple(env):
+            if key.startswith("GIT_") and key not in allowed_git_environment:
+                env.pop(key, None)
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_OPTIONAL_LOCKS"] = "0"
         env["LC_ALL"] = "C.UTF-8"
@@ -574,6 +583,8 @@ class Codehub:
         if not isinstance(message, str) or not message.strip() or len(message) > 2000:
             raise CodehubError("invalid_commit_message")
         branch = self._text(root, "branch", "--show-current")
+        if not branch:
+            raise CodehubError("detached_head_requires_development_branch", 409)
         if branch in {"main", "master"}:
             raise CodehubError("protected_branch_requires_new_worktree", 409)
         staged = self._run_git(root, ["diff", "--cached", "--name-only", "-z"]).stdout
