@@ -1,0 +1,364 @@
+(() => {
+  "use strict";
+  const API = "http://127.0.0.1:47653";
+  const CLIENT_HEADER = "X-IAlocal-Client";
+  const CLIENT_VALUE = "web-v1";
+  const SESSION_HEADER = "X-IAlocal-Codehub-Session";
+  let sessionToken = "";
+  let selectedProjectId = "";
+  let busy = false;
+  const $ = (id) => document.getElementById(id);
+  const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+  const shortHash = (value) => String(value || "").slice(0, 12) || "—";
+  const formatDate = (value) => {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+  };
+
+  function notice(message, kind = "info") {
+    const target = $("codehubNotice");
+    if (!target) return;
+    target.textContent = message;
+    target.dataset.kind = kind;
+  }
+  function setConnection(online, label) {
+    const status = $("codehubConnectionStatus");
+    const dot = $("codehubStatusDot");
+    if (status) status.textContent = label;
+    if (dot) dot.classList.toggle("online", Boolean(online));
+  }
+  async function decodeResponse(response) {
+    let body = {};
+    try { body = await response.json(); } catch { body = {}; }
+    if (!response.ok) {
+      const error = new Error(body.detail || body.error || ("HTTP " + response.status));
+      error.status = response.status;
+      error.code = body.error || "request_failed";
+      throw error;
+    }
+    return body;
+  }
+  async function openSession() {
+    const response = await fetch(API + "/v1/codehub/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", [CLIENT_HEADER]: CLIENT_VALUE },
+      body: "{}",
+      cache: "no-store"
+    });
+    const body = await decodeResponse(response);
+    if (typeof body.token !== "string" || body.token.length < 32) {
+      throw new Error("O agente não forneceu uma sessão Codehub válida.");
+    }
+    sessionToken = body.token;
+  }
+  async function request(path, options = {}, retry = true) {
+    if (!sessionToken) await openSession();
+    const method = options.method || "GET";
+    const headers = {
+      [CLIENT_HEADER]: CLIENT_VALUE,
+      [SESSION_HEADER]: sessionToken,
+      ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(options.headers || {})
+    };
+    const response = await fetch(API + path, {
+      method, headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      cache: "no-store"
+    });
+    if (response.status === 401 && retry) {
+      sessionToken = "";
+      await openSession();
+      return request(path, options, false);
+    }
+    return decodeResponse(response);
+  }
+  function setBusy(value) {
+    busy = Boolean(value);
+    document.querySelectorAll(".codehub-page button").forEach((button) => {
+      if (button.dataset.keepEnabled === "true") return;
+      button.disabled = busy || button.dataset.originalDisabled === "true";
+    });
+  }
+  async function runAction(action, successMessage) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await action();
+      if (successMessage) notice(successMessage, "success");
+      return result;
+    } catch (error) {
+      notice(error.message || "Não foi possível concluir a operação.", "error");
+      if (error.code === "git_not_installed") setConnection(false, "Git não encontrado");
+      return null;
+    } finally {
+      setBusy(false);
+      updateStageButton();
+    }
+  }
+  function renderProjects(projects) {
+    const target = $("codehubProjectList");
+    if (!target) return;
+    if (!projects.length) {
+      target.innerHTML = '<div class="codehub-empty">Nenhum projeto registrado. Adicione um checkout Git acima.</div>';
+      return;
+    }
+    target.innerHTML = projects.map((project) =>
+      '<button type="button" class="codehub-project-card' +
+      (project.project_id === selectedProjectId ? " active" : "") +
+      '" data-codehub-project="' + escapeHTML(project.project_id) + '">' +
+      '<span class="codehub-project-glyph">⌘</span><span class="codehub-project-copy">' +
+      '<strong>' + escapeHTML(project.name) + '</strong><small>' + escapeHTML(project.root_path) +
+      '</small></span><span class="codehub-project-arrow">›</span></button>'
+    ).join("");
+  }
+  async function loadProjects(preferredId = selectedProjectId) {
+    const result = await request("/v1/codehub/projects");
+    const projects = Array.isArray(result.projects) ? result.projects : [];
+    if (preferredId && projects.some((item) => item.project_id === preferredId)) selectedProjectId = preferredId;
+    else if (projects.length) selectedProjectId = projects[0].project_id;
+    else selectedProjectId = "";
+    renderProjects(projects);
+    if (selectedProjectId) await loadProject(selectedProjectId);
+    else showEmptyState();
+    return projects;
+  }
+  function showEmptyState() {
+    const empty = $("codehubEmptyState");
+    const detail = $("codehubProjectDetail");
+    if (empty) empty.hidden = false;
+    if (detail) detail.hidden = true;
+  }
+  function renderChanges(changes, truncated) {
+    const target = $("codehubChanges");
+    if (!target) return;
+    if (!changes.length) {
+      target.innerHTML = '<div class="codehub-empty">Working tree limpo. Nenhuma alteração pendente.</div>';
+      if (truncated) target.insertAdjacentHTML("beforeend", '<small class="codehub-muted">A listagem de alterações foi limitada.</small>');
+      return;
+    }
+    target.innerHTML = changes.map((change) =>
+      '<label class="codehub-change-row"><input type="checkbox" class="codehub-change-check" value="' +
+      escapeHTML(change.path) + '" aria-label="Selecionar ' + escapeHTML(change.path) + '">' +
+      '<span class="codehub-change-status">' + escapeHTML(change.status.trim() || "??") +
+      '</span><span class="codehub-change-path">' + escapeHTML(change.path) + '</span></label>'
+    ).join("");
+    if (truncated) target.insertAdjacentHTML("beforeend", '<small class="codehub-muted">Exibindo as primeiras 200 alterações. Para árvores maiores, use Git diretamente.</small>');
+  }
+  function renderBranches(branches) {
+    const target = $("codehubBranches");
+    if (!target) return;
+    target.innerHTML = branches.length
+      ? branches.map((branch) => '<span class="codehub-chip">' + escapeHTML(branch) + '</span>').join("")
+      : '<span class="codehub-muted">Nenhuma branch local.</span>';
+  }
+  function renderWorktrees(worktrees, managed) {
+    const target = $("codehubWorktrees");
+    if (!target) return;
+    const known = new Map((managed || []).map((item) => [item.path, item]));
+    if (!worktrees.length) {
+      target.innerHTML = '<div class="codehub-empty">Nenhuma worktree encontrada.</div>';
+      return;
+    }
+    target.innerHTML = worktrees.map((item) => {
+      const record = known.get(item.worktree || "");
+      const branch = item.branch || (item.detached ? "HEAD detached" : "worktree");
+      const purpose = record?.purpose === "recovery" ? "Recuperação" : record ? "Gerenciada" : "Existente";
+      return '<div class="codehub-record"><div class="codehub-record-main"><strong>' +
+        escapeHTML(branch) + '</strong><small>' + escapeHTML(item.worktree || "") +
+        '</small></div><div class="codehub-record-meta"><span>' + purpose +
+        '</span><code>' + escapeHTML(shortHash(item.HEAD)) + '</code></div></div>';
+    }).join("");
+  }
+  function renderCheckpoints(checkpoints) {
+    const target = $("codehubCheckpoints");
+    if (!target) return;
+    if (!checkpoints.length) {
+      target.innerHTML = '<div class="codehub-empty">Ainda não há checkpoints para este projeto.</div>';
+      return;
+    }
+    target.innerHTML = checkpoints.map((item) =>
+      '<div class="codehub-record"><div class="codehub-record-main"><strong>' +
+      escapeHTML(formatDate(item.created_at)) + '</strong><small>' +
+      escapeHTML(item.branch_name || "HEAD") + " · " + escapeHTML(shortHash(item.base_sha)) +
+      '</small></div><button class="secondary-button compact" type="button" data-restore-checkpoint="' +
+      escapeHTML(item.checkpoint_id) + '">Recuperar em nova worktree</button></div>'
+    ).join("");
+  }
+  function renderCommits(commits) {
+    const target = $("codehubCommits");
+    if (!target) return;
+    if (!commits.length) {
+      target.innerHTML = '<div class="codehub-empty">Nenhum commit encontrado.</div>';
+      return;
+    }
+    target.innerHTML = commits.map((item) =>
+      '<div class="codehub-commit"><span class="codehub-commit-node"></span>' +
+      '<div class="codehub-commit-main"><strong>' + escapeHTML(item.subject) +
+      '</strong><small>' + escapeHTML(item.author) + " · " + escapeHTML(formatDate(item.date)) +
+      '</small></div><code title="' + escapeHTML(item.sha) + '">' +
+      escapeHTML(item.short_sha) + '</code></div>'
+    ).join("");
+  }
+  function renderEvents(events) {
+    const target = $("codehubEvents");
+    if (!target) return;
+    if (!events.length) {
+      target.innerHTML = '<div class="codehub-empty">Nenhuma operação registrada.</div>';
+      return;
+    }
+    target.innerHTML = events.map((item) =>
+      '<div class="codehub-record"><div class="codehub-record-main"><strong>' +
+      escapeHTML(item.event_type.replaceAll("_", " ")) + '</strong><small>' +
+      escapeHTML(formatDate(item.created_at)) + '</small></div><code>#' +
+      escapeHTML(item.event_id) + '</code></div>'
+    ).join("");
+  }
+  function updateStageButton() {
+    const button = $("codehubStageSelected");
+    if (!button) return;
+    const count = document.querySelectorAll(".codehub-change-check:checked").length;
+    button.disabled = busy || count === 0;
+    button.textContent = count ? ("Adicionar " + count + " ao stage") : "Adicionar ao stage";
+  }
+  function renderProject(data) {
+    const project = data.project || {};
+    const git = data.git || {};
+    $("codehubEmptyState").hidden = true;
+    $("codehubProjectDetail").hidden = false;
+    $("codehubProjectName").textContent = project.name || "Projeto";
+    $("codehubProjectPath").textContent = project.root_path || "";
+    $("codehubCurrentBranch").textContent = git.branch || "(detached)";
+    $("codehubHead").textContent = shortHash(git.head);
+    $("codehubHead").title = git.head || "";
+    $("codehubChangeCount").textContent = String((git.changes || []).length) + (git.changes_truncated ? "+" : "");
+    $("codehubGitStatus").textContent = git.status || "Working tree limpo.";
+    renderChanges(git.changes || [], Boolean(git.changes_truncated));
+    renderBranches(git.branches || []);
+    renderWorktrees(git.worktrees || [], data.managed_worktrees || []);
+    renderCheckpoints(data.checkpoints || []);
+    renderCommits(git.commits || []);
+    renderEvents(data.events || []);
+    document.querySelectorAll(".codehub-project-card").forEach((node) => {
+      node.classList.toggle("active", node.dataset.codehubProject === selectedProjectId);
+    });
+    updateStageButton();
+  }
+  async function loadProject(projectId) {
+    const data = await request("/v1/codehub/project?project_id=" + encodeURIComponent(projectId));
+    renderProject(data);
+    return data;
+  }
+  async function refreshAll() {
+    const status = await request("/v1/codehub/status");
+    const git = status.status || {};
+    if (!git.available) {
+      setConnection(false, "Git não instalado");
+      notice("O Git não foi encontrado neste computador. Instale o Git para utilizar o Codehub.", "error");
+      return;
+    }
+    setConnection(true, "Agente local · " + (git.version || "Git disponível"));
+    await loadProjects(selectedProjectId);
+  }
+
+  async function setupCodehubPage() {
+    if (document.body.dataset.page !== "codehub") return;
+    try {
+      await refreshAll();
+    } catch {
+      setConnection(false, "Agente local indisponível");
+      notice("Não foi possível conectar ao IAlocal Agent. Verifique se o serviço está ativo e se o navegador está autorizado.", "error");
+    }
+    $("codehubRegisterForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const rootPath = $("codehubRootPath").value.trim();
+      if (!rootPath) return;
+      runAction(async () => {
+        const result = await request("/v1/codehub/projects/register", { method: "POST", body: { root_path: rootPath } });
+        if (result?.project?.project_id) {
+          $("codehubRootPath").value = "";
+          selectedProjectId = result.project.project_id;
+          await loadProjects(selectedProjectId);
+        }
+        return result;
+      }, "Repositório adicionado ao Codehub.");
+    });
+    $("codehubRefreshProjects")?.addEventListener("click", () => runAction(
+      () => loadProjects(selectedProjectId), "Lista de projetos atualizada."
+    ));
+    $("codehubRefreshProject")?.addEventListener("click", () => {
+      if (selectedProjectId) runAction(() => loadProject(selectedProjectId), "Estado Git atualizado.");
+    });
+    $("codehubProjectList")?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-codehub-project]");
+      if (!button || button.dataset.codehubProject === selectedProjectId) return;
+      selectedProjectId = button.dataset.codehubProject;
+      runAction(() => loadProjects(selectedProjectId), "Projeto selecionado.");
+    });
+    $("codehubChanges")?.addEventListener("change", updateStageButton);
+    $("codehubStageSelected")?.addEventListener("click", () => {
+      const paths = [...document.querySelectorAll(".codehub-change-check:checked")].map((node) => node.value);
+      if (!selectedProjectId || !paths.length) return;
+      runAction(async () => {
+        const result = await request("/v1/codehub/files/stage", {
+          method: "POST", body: { project_id: selectedProjectId, paths }
+        });
+        await loadProject(selectedProjectId);
+        return result;
+      }, "Arquivos selecionados adicionados ao stage.");
+    });
+    $("codehubCommitForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const message = $("codehubCommitMessage").value.trim();
+      if (!selectedProjectId || !message) return;
+      runAction(async () => {
+        const result = await request("/v1/codehub/commits/create", {
+          method: "POST", body: { project_id: selectedProjectId, message }
+        });
+        $("codehubCommitMessage").value = "";
+        await loadProject(selectedProjectId);
+        return result;
+      }, "Commit criado. Hooks do repositório não foram executados.");
+    });
+    $("codehubWorktreeForm")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const branchName = $("codehubBranchName").value.trim();
+      if (!selectedProjectId || !branchName) return;
+      runAction(async () => {
+        const result = await request("/v1/codehub/worktrees/create", {
+          method: "POST", body: { project_id: selectedProjectId, branch_name: branchName }
+        });
+        $("codehubBranchName").value = "";
+        await loadProject(selectedProjectId);
+        notice("Worktree criada em " + result.path, "success");
+        return result;
+      });
+    });
+    $("codehubCreateCheckpoint")?.addEventListener("click", () => {
+      if (!selectedProjectId) return;
+      runAction(async () => {
+        const result = await request("/v1/codehub/checkpoints/create", {
+          method: "POST", body: { project_id: selectedProjectId }
+        });
+        await loadProject(selectedProjectId);
+        return result;
+      }, "Checkpoint salvo e verificado.");
+    });
+    $("codehubCheckpoints")?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-restore-checkpoint]");
+      if (!button || !selectedProjectId) return;
+      const checkpointId = button.dataset.restoreCheckpoint;
+      if (!window.confirm("Recuperar este checkpoint em uma nova worktree? O checkout original não será alterado.")) return;
+      runAction(async () => {
+        const result = await request("/v1/codehub/checkpoints/restore", {
+          method: "POST", body: { project_id: selectedProjectId, checkpoint_id: checkpointId }
+        });
+        await loadProject(selectedProjectId);
+        notice("Checkpoint recuperado em " + result.path, "success");
+        return result;
+      });
+    });
+  }
+  window.setupCodehubPage = setupCodehubPage;
+})();
