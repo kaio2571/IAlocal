@@ -103,9 +103,11 @@ class CodehubTests(unittest.TestCase):
         self.service.project(self.project_id)
         self.assertFalse(marker.exists())
 
-    def test_selected_files_can_be_staged_and_committed_without_running_hooks(self):
-        (self.repo / "selected.txt").write_text("selected\n", encoding="utf-8")
-        (self.repo / "not-selected.txt").write_text("not staged\n", encoding="utf-8")
+    def test_selected_files_can_be_staged_and_committed_in_isolated_worktree_without_hooks(self):
+        worktree = self.service.create_worktree(self.project_id, "feature/codehub-stage")
+        workspace = Path(worktree["path"])
+        (workspace / "selected.txt").write_text("selected\n", encoding="utf-8")
+        (workspace / "not-selected.txt").write_text("not staged\n", encoding="utf-8")
         hooks = self.repo / ".git" / "hooks"
         hooks.mkdir(exist_ok=True)
         marker = self.root / "hook-ran"
@@ -113,15 +115,25 @@ class CodehubTests(unittest.TestCase):
         hook.write_text("#!/bin/sh\ntouch " + str(marker) + "\n", encoding="utf-8")
         hook.chmod(0o700)
 
-        staged = self.service.stage_paths(self.project_id, ["selected.txt"])
+        staged = self.service.stage_paths(self.project_id, ["selected.txt"], worktree["worktree_id"])
         self.assertIn("selected.txt", staged["git"]["status"])
-        self.assertNotIn("not-selected.txt", self._git(self.repo, "diff", "--cached", "--name-only"))
+        self.assertNotIn("not-selected.txt", self._git(workspace, "diff", "--cached", "--name-only"))
 
-        result = self.service.create_commit(self.project_id, "Add selected file")
+        result = self.service.create_commit(
+            self.project_id, "Add selected file", worktree["worktree_id"]
+        )
         self.assertFalse(result["hooks_executed"])
-        self.assertEqual(self._git(self.repo, "show", "HEAD:selected.txt"), "selected")
-        self.assertEqual(self._git(self.repo, "status", "--short"), "?? not-selected.txt")
+        self.assertEqual(self._git(workspace, "show", "HEAD:selected.txt"), "selected")
+        self.assertEqual(self._git(workspace, "status", "--short"), "?? not-selected.txt")
         self.assertFalse(marker.exists())
+        self.assertFalse((self.repo / "selected.txt").exists())
+
+    def test_commit_on_main_or_master_requires_a_development_worktree(self):
+        (self.repo / "blocked.txt").write_text("do not commit on main\n", encoding="utf-8")
+        self.service.stage_paths(self.project_id, ["blocked.txt"])
+        with self.assertRaisesRegex(codehub.CodehubError, "protected_branch_requires_new_worktree"):
+            self.service.create_commit(self.project_id, "Blocked direct main commit")
+        self.assertEqual(self._git(self.repo, "rev-parse", "HEAD"), self.service.project(self.project_id)["git"]["head"])
 
     def test_checkpoint_restores_staged_unstaged_and_untracked_state_in_new_worktree(self):
         tracked = self.repo / "tracked.txt"
@@ -144,6 +156,20 @@ class CodehubTests(unittest.TestCase):
         self.assertIn("MM tracked.txt", self._git(destination, "status", "--short"))
         self.assertIn("?? new-file.txt", self._git(destination, "status", "--short"))
         self.assertEqual(restored["checkpoint_id"], checkpoint["checkpoint_id"])
+
+    def test_checkpoint_is_scoped_to_selected_worktree(self):
+        worktree = self.service.create_worktree(self.project_id, "feature/checkpoint-scope")
+        workspace = Path(worktree["path"])
+        (workspace / "workspace-only.txt").write_text("isolated state\n", encoding="utf-8")
+        checkpoint = self.service.create_checkpoint(self.project_id, worktree["worktree_id"])
+        self.assertEqual(len(self.service.project(self.project_id)["checkpoints"]), 0)
+        self.assertEqual(
+            self.service.project(self.project_id, worktree["worktree_id"])["checkpoints"][0]["checkpoint_id"],
+            checkpoint["checkpoint_id"],
+        )
+        restored = self.service.restore_checkpoint(self.project_id, checkpoint["checkpoint_id"])
+        self.assertEqual((Path(restored["path"]) / "workspace-only.txt").read_text(encoding="utf-8"), "isolated state\n")
+        self.assertFalse((self.repo / "workspace-only.txt").exists())
 
     def test_checkpoint_preserves_untracked_file_permissions(self):
         file_path = self.repo / "executable.sh"
