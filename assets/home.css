@@ -20,8 +20,8 @@ body[data-page="home"] .home-hero{
     content:"";
     position:absolute;
     inset:0 auto 0 0;
-    width:33%;
-    background:#000;
+    width:38%;
+    background:linear-gradient(90deg,#000 0%,#000 86.8421%,transparent 100%);
     z-index:0;
     pointer-events:none;
   }
