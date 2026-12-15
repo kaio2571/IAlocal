@@ -114,7 +114,6 @@ class GPUFanHwmonTests(unittest.TestCase):
         self.assertEqual(result["fan_rpm"], 2081)
         self.assertEqual(result["fan_min_rpm"], 0)
         self.assertEqual(result["fan_max_rpm"], 3500)
-        self.assertEqual(result["fan_target_rpm"], 2081)
         self.assertTrue(result["fan_target_writable"])
         self.assertTrue(result["rpm_limit_enforced"])
         self.assertEqual(result["control_method"], "driver_rpm_target")
@@ -153,7 +152,6 @@ class GPUFanHwmonTests(unittest.TestCase):
     def test_begin_control_switches_only_after_saving_original_driver_mode(self):
         candidate, original = gpu_fan._begin_control("balanced", self.ai_root)
         self.assertEqual(original["original_mode"], 2)
-        self.assertEqual(original["original_target_rpm"], 2081)
         self.assertEqual(self.mode.read_text(encoding="ascii"), "1")
         self.assertEqual(self.target.read_text(encoding="ascii"), str(original["initial_target_rpm"]))
         self.assertLessEqual(int(self.target.read_text(encoding="ascii")), 3395)
@@ -162,17 +160,16 @@ class GPUFanHwmonTests(unittest.TestCase):
         self.assertTrue(state_path.is_file())
         saved = json.loads(state_path.read_text(encoding="utf-8"))
         self.assertEqual(saved["original_mode"], 2)
-        self.assertEqual(saved["original_target_rpm"], 2081)
         self.assertEqual(candidate["device"].resolve(), self.device.resolve())
 
-    def test_restore_returns_driver_to_automatic_mode_and_removes_lease(self):
+    def test_restore_returns_driver_to_automatic_mode_without_replaying_rpm_readback(self):
         gpu_fan._begin_control("balanced", self.ai_root)
+        controlled_target = self.target.read_text(encoding="ascii")
         result = gpu_fan.restore(self.ai_root)
         self.assertTrue(result["restored"])
-        self.assertTrue(result["target_restored"])
         self.assertEqual(result["mode"], 2)
         self.assertEqual(self.mode.read_text(encoding="ascii"), "2")
-        self.assertEqual(self.target.read_text(encoding="ascii"), "2081")
+        self.assertEqual(self.target.read_text(encoding="ascii"), controlled_target)
         self.assertFalse(gpu_fan._state_path(self.ai_root).exists())
 
     def test_restore_does_not_override_external_mode_change(self):
@@ -205,7 +202,8 @@ class GPUFanHwmonTests(unittest.TestCase):
             gpu_fan.run_controller("balanced", ai_root=self.ai_root, stop_event=stop, sample_interval=0)
         self.assertEqual(self.mode.read_text(encoding="ascii"), "2")
         self.assertEqual(self.pwm.read_text(encoding="ascii"), "87")
-        self.assertEqual(self.target.read_text(encoding="ascii"), "2081")
+        self.assertGreater(int(self.target.read_text(encoding="ascii")), 0)
+        self.assertLessEqual(int(self.target.read_text(encoding="ascii")), 3395)
         self.assertFalse(gpu_fan._state_path(self.ai_root).exists())
 
     def test_tachometer_failure_never_forces_full_pwm(self):
