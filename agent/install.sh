@@ -463,7 +463,7 @@ PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths="$AI_ROOT/Agents/ialocal-agent/state"
-# Keep the ordinary kernel DAC boundary; udev grants this group only pwm1 and pwm1_enable.
+# Keep the ordinary kernel DAC boundary; udev grants this group only fan1_target and pwm1_enable.
 ProtectKernelTunables=no
 ProtectKernelModules=yes
 ProtectControlGroups=yes
