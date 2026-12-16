@@ -21,7 +21,7 @@ O onboarding acompanha os estados observáveis, sem executar operações de gere
 | Estado systemd desconhecido | Verificar se a sessão `systemd --user` está acessível |
 | Health HTTP rejeitado por versão antiga | Atualizar o Agent para 0.31.58 ou superior |
 | Agent pronto, Bridge indisponível | Verificar socket e versão do Agent |
-| Agent e Bridge prontos | Abrir a interface web |
+| Agent e Bridge conectados | Executar **Diagnosticar ambiente**, revisar requisitos obrigatórios/opcionais e a raiz de armazenamento; depois abrir a interface web |
 
 O botão de instalação abre esta documentação. Enquanto a implementação ainda está nesta branch e `main` continua distribuindo Agent 0.31.56, instale a revisão compatível (Agent 0.31.58) após revisar o script:
 
@@ -92,7 +92,7 @@ LauncherCore
   └── Browser adapter ──► navegador padrão via GIO
 ```
 
-A UI não executa comandos arbitrários, não acessa arquivos internos do Agent e não administra runtimes. `LauncherCore` combina três observações independentes e expõe um snapshot à interface.
+A UI não executa comandos arbitrários, não acessa arquivos internos do Agent e não administra runtimes. `LauncherCore` combina as observações de systemd, health HTTP e Bridge; o diagnóstico ambiental é uma operação separada, solicitada pelo usuário e executada fora da thread GTK.
 
 ## Bridge local
 
@@ -112,8 +112,9 @@ A conexão é autenticada por `SO_PEERCRED`: PID/UID/GID são lidos pelo kernel 
 | `runtimes.snapshot` | estados resumidos de ComfyUI, stable-diffusion.cpp e llama.cpp |
 | `logs.recent` | últimas linhas do journal apenas do serviço Agent, com limite e redação |
 | `dashboard.snapshot` | agregação das seções, preservando resultados parciais |
+| `environment.snapshot` | diagnóstico somente leitura do Environment Provisioner: grupos, dependências, versão, distribuição e raiz `IALOCAL_AI_ROOT` |
 
-A Bridge não registra handlers de shell, execução de código, start/stop/restart, instalação, download, alteração de configurações ou mutação de modelos. Os status dos runtimes são consultas; os ciclos de vida permanecem nos gerenciadores existentes.
+A Bridge não registra handlers de shell, execução de código, start/stop/restart, instalação, download, alteração de configurações ou mutação de modelos. O diagnóstico ambiental é acionado sob demanda, desativa a varredura redundante de executores, não devolve comandos de instalação e informa recomendações de pacotes apenas para revisão manual. Os status dos runtimes são consultas; os ciclos de vida permanecem nos gerenciadores existentes.
 
 ## Licenciamento
 
