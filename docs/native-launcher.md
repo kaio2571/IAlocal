@@ -117,7 +117,7 @@ A Bridge não registra handlers de shell, execução de código, start/stop/rest
 
 ## Licenciamento
 
-Há uma diferença de escopo que deve permanecer explícita: `launcher/Cargo.toml` identifica o componente Launcher como GPL-3.0-only, por isso o pacote leva `launcher/LICENSE`. A licença raiz do projeto permanece GPL-2.0. Uma auditoria jurídica/técnica do licenciamento do repositório completo ainda é necessária antes de afirmar uma licença uniforme para todos os componentes.
+Há duas fronteiras de distribuição distintas. O binário desktop Rust/GTK4 (`launcher/`) é um aplicativo separado, declara GPL-3.0-only em `launcher/Cargo.toml` e leva sua própria `launcher/LICENSE`. A Bridge Python (`agent/launcher_bridge.py`) é importada pelo Agent no mesmo processo; por isso, ela e seus testes seguem a licença GNU GPL v2 do repositório (`GPL-2.0-only`), não a licença do executável GTK. A comunicação entre os dois componentes ocorre pelo protocolo JSON versionado em socket Unix. Não se deve presumir que todo o repositório tenha sido relicenciado para GPL-3.0-only.
 
 ## Próximos passos
 
