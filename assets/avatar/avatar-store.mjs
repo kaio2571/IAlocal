@@ -267,7 +267,7 @@ export const AvatarStore = Object.freeze({
   async migrateLegacySource(extractFace, onProgress = () => {}) {
     if (typeof extractFace !== 'function') throw new Error('avatar_migration_extractor_required');
     const existingModel = await read(KEYS.model);
-    if (await isValidGlbContainer(existingModel)) {
+    if (await inspectAvatarContainer(existingModel)) {
       await remove([LEGACY_KEY]);
       return { migrated: false, existingModel: true };
     }
