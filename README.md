@@ -199,7 +199,7 @@ Os workflows do GitHub Actions também verificam sintaxe de Python, JavaScript e
 
 ## Documentação
 
-- [Auditoria de RAM dinâmica, KV cache e contexto adaptativo — política de 40%](${auditLink})
+- [Auditoria de RAM dinâmica, KV cache e contexto adaptativo — política de 40%](docs/architecture/live-ram-kv-context-budget-40-percent-audit-2026-12-16.md)
 - [Runtime de agentes](docs/agents-runtime-v1.md)
 - [Artifact Workspace](docs/architecture/artifact-workspace.md)
 - [Inteligência de anexos e arquivos do Chat](docs/architecture/chat-file-intelligence.md)
