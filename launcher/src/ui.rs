@@ -102,26 +102,19 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     let (snapshot_tx, snapshot_rx) = mpsc::channel::<LauncherSnapshot>();
     let refresh_button_for_results = refresh_button.clone();
-    let service_value_for_results = service_value.clone();
-    let service_detail_for_results = service_detail.clone();
-    let health_value_for_results = health_value.clone();
-    let health_detail_for_results = health_detail.clone();
-    let bridge_value_for_results = bridge_value.clone();
-    let bridge_detail_for_results = bridge_detail.clone();
-    let last_updated_for_results = last_updated.clone();
+    let widgets_for_results = SnapshotWidgets {
+        service_value: service_value.clone(),
+        service_detail: service_detail.clone(),
+        health_value: health_value.clone(),
+        health_detail: health_detail.clone(),
+        bridge_value: bridge_value.clone(),
+        bridge_detail: bridge_detail.clone(),
+        last_updated: last_updated.clone(),
+    };
 
     glib::timeout_add_local(Duration::from_millis(100), move || {
         while let Ok(snapshot) = snapshot_rx.try_recv() {
-            apply_snapshot(
-                &snapshot,
-                &service_value_for_results,
-                &service_detail_for_results,
-                &health_value_for_results,
-                &health_detail_for_results,
-                &bridge_value_for_results,
-                &bridge_detail_for_results,
-                &last_updated_for_results,
-            );
+            apply_snapshot(&snapshot, &widgets_for_results);
             refresh_button_for_results.set_sensitive(true);
         }
         glib::ControlFlow::Continue
@@ -394,17 +387,18 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
     lines.join("\n")
 }
 
-fn apply_snapshot(
-    snapshot: &LauncherSnapshot,
-    service_value: &Label,
-    service_detail: &Label,
-    health_value: &Label,
-    health_detail: &Label,
-    bridge_value: &Label,
-    bridge_detail: &Label,
-    last_updated: &Label,
-) {
-    service_value.set_label(snapshot.service.state.label());
+struct SnapshotWidgets {
+    service_value: Label,
+    service_detail: Label,
+    health_value: Label,
+    health_detail: Label,
+    bridge_value: Label,
+    bridge_detail: Label,
+    last_updated: Label,
+}
+
+fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
+    widgets.service_value.set_label(snapshot.service.state.label());
     let mut details = vec![format!("Subestado: {}", snapshot.service.sub_state)];
     if let Some(pid) = snapshot.service.main_pid {
         details.push(format!("PID principal: {pid}"));
@@ -412,30 +406,30 @@ fn apply_snapshot(
     if let Some(detail) = &snapshot.service.detail {
         details.push(detail.clone());
     }
-    service_detail.set_label(&details.join(" · "));
+    widgets.service_detail.set_label(&details.join(" · "));
 
     match &snapshot.health {
         AgentHealth::Ready { version } => {
-            health_value.set_label("Pronto");
-            health_detail.set_label(&format!("IAlocal Agent · versão {version}"));
+            widgets.health_value.set_label("Pronto");
+            widgets.health_detail.set_label(&format!("IAlocal Agent · versão {version}"));
         }
         AgentHealth::Unavailable => {
-            health_value.set_label("Sem resposta");
-            health_detail.set_label("O endpoint local não respondeu dentro do prazo.");
+            widgets.health_value.set_label("Sem resposta");
+            widgets.health_detail.set_label("O endpoint local não respondeu dentro do prazo.");
         }
         AgentHealth::Rejected { status_code: 403 } => {
-            health_value.set_label("Agent precisa de atualização");
-            health_detail.set_label(
+            widgets.health_value.set_label("Agent precisa de atualização");
+            widgets.health_detail.set_label(
                 "O Agent não reconhece o canal nativo de saúde. Atualize o Agent pelo mecanismo oficial do IAlocal.",
             );
         }
         AgentHealth::Rejected { status_code } => {
-            health_value.set_label("Resposta rejeitada");
-            health_detail.set_label(&format!("O endpoint retornou HTTP {status_code}."));
+            widgets.health_value.set_label("Resposta rejeitada");
+            widgets.health_detail.set_label(&format!("O endpoint retornou HTTP {status_code}."));
         }
         AgentHealth::InvalidResponse => {
-            health_value.set_label("Resposta inválida");
-            health_detail.set_label(
+            widgets.health_value.set_label("Resposta inválida");
+            widgets.health_detail.set_label(
                 "A porta local respondeu, mas não apresentou o contrato de saúde do IAlocal.",
             );
         }
@@ -443,12 +437,12 @@ fn apply_snapshot(
 
     match &snapshot.bridge {
         BridgeObservation::Ready(dashboard) => {
-            bridge_value.set_label("Bridge conectada · leitura somente");
-            bridge_detail.set_label(&format_bridge_dashboard(dashboard));
+            widgets.bridge_value.set_label("Bridge conectada · leitura somente");
+            widgets.bridge_detail.set_label(&format_bridge_dashboard(dashboard));
         }
         BridgeObservation::Unavailable(reason) => {
-            bridge_value.set_label("Bridge local indisponível");
-            bridge_detail.set_label(reason);
+            widgets.bridge_value.set_label("Bridge local indisponível");
+            widgets.bridge_detail.set_label(reason);
         }
     }
 
@@ -457,5 +451,5 @@ fn apply_snapshot(
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .unwrap_or_default();
-    last_updated.set_label(&format!("Coleta concluída · Unix UTC: {timestamp}"));
+    widgets.last_updated.set_label(&format!("Coleta concluída · Unix UTC: {timestamp}"));
 }
