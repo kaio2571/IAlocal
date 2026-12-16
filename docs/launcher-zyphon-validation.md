@@ -52,7 +52,19 @@ Critérios visuais:
 - Abrir IAlocal abre o navegador padrão somente quando a aplicação considera o ambiente pronto;
 - fechar a janela não interrompe Agent, inferências ou runtimes.
 
-## 5. Verificar logs e ciclo de vida após fechar
+## 5. Diagnosticar o ambiente pelo Launcher
+
+Na janela GTK, clique em **Diagnosticar ambiente**.
+
+Critérios:
+- o relatório identifica a distribuição e os requisitos obrigatórios/opcionais;
+- `IALOCAL_AI_ROOT` corresponde ao caminho configurado pelo Agent;
+- o estado da raiz distingue ausente, diretório, somente leitura e acessível para leitura/escrita;
+- espaço livre é exibido quando a raiz existe;
+- recomendações não executam comandos nem iniciam instalação;
+- a interface permanece responsiva durante a coleta.
+
+## 6. Verificar logs e ciclo de vida após fechar
 
 ```bash
 journalctl --user -u ialocal-agent.service -n 50 --no-pager
