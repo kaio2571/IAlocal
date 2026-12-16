@@ -2202,7 +2202,7 @@ class HttpSecurityTests(unittest.TestCase):
         with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener), \
              mock.patch.object(
                  agent.adaptive_memory_controller, "read_memory_snapshot",
-                 return_value={"available_bytes": 2 * 1024**3},
+                 return_value={"available_bytes": int(2.1 * 1024**3)},
              ):
             self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 8192)
 
