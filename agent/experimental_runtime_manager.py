@@ -542,19 +542,30 @@ class ExperimentalRuntimeManager:
             raise RuntimeError("experimental_model_not_installed_or_unverified")
         current = self._server_info()
         if current["running"]:
+            if (
+                context_tokens is not None
+                and current.get("context_tokens") != context_tokens
+            ):
+                raise RuntimeError("experimental_server_context_mismatch")
             return current
         if self._process is not None and self._process.poll() is None:
-            return {"running": True, "pid": self._process.pid, "url": SERVER_URL, "log_tail": _tail(self.log_path)}
+            return {
+                "running": True, "pid": self._process.pid, "url": SERVER_URL,
+                "context_tokens": None, "capacity_plan": {}, "log_tail": _tail(self.log_path),
+            }
         try:
             with socket.create_connection((SERVER_HOST, SERVER_PORT), timeout=0.25):
                 raise RuntimeError("experimental_server_port_in_use")
         except OSError:
             pass
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        log_handle = self.log_path.open("ab", buffering=0)
-        max_context_tokens = adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS if context_tokens is None else context_tokens
+        max_context_tokens = (
+            adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS
+            if context_tokens is None else context_tokens
+        )
         capacity_plan = self._adaptive_context_plan(max_context_tokens=max_context_tokens)
         selected_context = int(capacity_plan["selected_context_tokens"])
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_handle = self.log_path.open("ab", buffering=0)
         environment = os.environ.copy()
         environment["STRATA_NO_UPDATE_CHECK"] = "1"
         command = [
