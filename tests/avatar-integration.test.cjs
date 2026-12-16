@@ -50,6 +50,12 @@ assert.match(renderer, /center\.z \+ this\.forwardSign/);
 assert.match(renderer, /registerVrmSemanticChannels/);
 assert.match(renderer, /applyVrmPose/);
 assert.match(renderer, /this\.vrm\.update\(delta\)/);
+assert.match(renderer, /VRMAnimationLoaderPlugin/);
+assert.match(renderer, /createVRMAnimationClip/);
+assert.match(renderer, /new THREE\.AnimationMixer/);
+assert.match(renderer, /this\.animationMixer\.update\(Math\.max\(0, Number\(delta\) \|\| 0\)\)/);
+assert.match(renderer, /crossFadeFrom\(previous, fadeSeconds, false\)/);
+assert.match(chat, /@pixiv\/three-vrm-animation/);
 assert.match(store, /VRMC_vrm/);
 assert.match(store, /extensions\.VRM/);
 assert.match(store, /inspectAvatarContainer/);
@@ -97,8 +103,16 @@ assert.ok(settingsModule.includes("AvatarStore.getModel()"));
 assert.ok(chatModule.includes("AvatarStore.getModel()"));
 assert.ok(settingsModule.includes("avatar-state.mjs?v=0.4.0"));
 assert.ok(chatModule.includes("avatar-state.mjs?v=0.4.0"));
-assert.ok(settingsModule.includes("avatar-renderer.mjs?v=0.5.1"));
-assert.ok(chatModule.includes("avatar-renderer.mjs?v=0.5.1"));
+assert.ok(settingsModule.includes("avatar-renderer.mjs?v=0.5.2"));
+assert.ok(chatModule.includes("avatar-renderer.mjs?v=0.5.2"));
+assert.match(settingsModule, /const AVATAR_ANIMATIONS = Object\.freeze\(\[/);
+assert.match(settingsModule, /VRMA_01\.vrma/);
+assert.match(settingsModule, /VRMA_07\.vrma/);
+assert.match(settingsModule, /renderer\.loadAnimation\(blob\)/);
+assert.match(settingsModule, /renderer\.playAnimation\(result\.clip/);
+assert.match(settingsModule, /avatarAnimationLoop/);
+assert.match(settingsModule, /avatarAnimationStopButton/);
+assert.doesNotMatch(settingsModule, /AVATAR_PREVIEW_STAGES|PREVIEW_AUDIO_LEVELS|avatarFaceStageButtons|avatarSpeechStageButtons|avatarSpeechPreviewToggle|renderPreviewStage/);
 assert.match(settingsModule, /AVATAR_PREVIEW_STAGES/);
 assert.match(settingsModule, /composeAvatarFacePose/);
 assert.match(settingsModule, /inspectAvatarFacePose/);
@@ -177,8 +191,8 @@ assert.match(agent, /sanitize_avatar_expression/);
 assert.doesNotMatch(agent, /ollama_avatar_pose|avatar_pose|avatar_channels|Morph Target pose/);
 assert.match(agent, /if avatar_control and isinstance\(result, dict\)/);
 assert.match(agent, /options=\{"temperature": 0, "num_predict": 24\}/);
-assert.ok(chat.includes("avatar-chat.mjs?v=0.10.2"));
-assert.match(setup, /avatar-settings\.mjs\?v=0\.7\.1/);
+assert.ok(chat.includes("avatar-chat.mjs?v=0.10.3"));
+assert.match(setup, /avatar-settings\.mjs\?v=0\.7\.3/);
 assert.match(chat, /assets\/avatar\/avatar-chat\.mjs/);
 for (const icon of ["user-round", "scan-face", "file-up", "trash-2", "sliders-horizontal", "activity", "gauge", "wrench"]) {
   assert.ok(app.includes('"'+icon+'":') || app.includes('  '+icon+':'), "local icon map must render setup icon "+icon);
@@ -197,11 +211,13 @@ assert.equal(fs.existsSync(path.join(root, "assets/avatar/avatar-integration.js"
 assert.match(setup, /avatarPreviewCanvas/);
 assert.match(setup, /avatar-settings\.mjs/);
 assert.match(setup, /avatarFollowCursor/);
-assert.match(setup, /avatarFaceStageButtons/);
-assert.match(setup, /avatarSpeechStageButtons/);
-assert.match(setup, /avatarSpeechPreviewToggle/);
-assert.match(setup, /09 ESTADOS/);
-assert.match(setup, /11 COMBINAÇÕES/);
+assert.match(setup, /avatarAnimationButtons/);
+assert.match(setup, /avatarAnimationLoop/);
+assert.match(setup, /avatarAnimationStopButton/);
+assert.match(setup, /avatarAnimationDescription/);
+assert.match(setup, /07 CLIPES/);
+assert.match(setup, /@pixiv\/three-vrm-animation/);
+assert.doesNotMatch(setup, /avatarFaceStageButtons|avatarSpeechStageButtons|avatarSpeechPreviewToggle|09 ESTADOS|11 COMBINAÇÕES|data-avatar-expression/);
 assert.match(setup, /avatarAiControl/);
 assert.match(stylesheet, /#ialocalAvatarCanvas/);
 assert.ok(chatStylesheet.includes(".avatar-conversation-stage"));
@@ -213,12 +229,13 @@ assert.doesNotMatch(chatModule, /ialocalAvatarDock|chatAvatarToggle|resolveAvata
 assert.match(setup, /Acompanhar o cursor/);
 assert.match(setup, /durante análise e fala, mantém o olhar frontal/);
 assert.match(stylesheet, /#avatarPreviewCanvas/);
-assert.match(setup, /assets\/avatar\/avatar\.css\?v=0\.6\.1/,
+assert.match(setup, /assets\/avatar\/avatar\.css\?v=0\.6\.2/,
   "setup must request the refreshed facial settings stylesheet");
 assert.match(stylesheet, /--avatar-accent:#f4f4f4/, "avatar accent must be neutral white");
 assert.match(stylesheet, /background:#111/, "fallback panels must remain neutral and legible");
-assert.match(setup, /<details class="avatar-preview-group avatar-preview-disclosure">/);
-assert.match(setup, /<details class="avatar-expression-tests">/);
+assert.match(setup, /class="avatar-animation-library"/);
+assert.match(setup, /class="avatar-animation-grid"/);
+assert.match(stylesheet, /\.avatar-animation-button:focus-visible/);
 assert.match(setup, /avatar-range-grid/);
 assert.doesNotMatch(stylesheet, /#(?:8dbaff|74a9f0|7899ca|c8e0ff)/i, "blue accents must not remain in the avatar settings");
 for (const selector of [
@@ -227,8 +244,8 @@ for (const selector of [
   /\.avatar-preview-stage\{/,
   /\.avatar-setting-check:focus-within/,
   /\.avatar-setting-range input\[type="range"\]::-webkit-slider-thumb/,
-  /\.avatar-preview-stage-button:focus-visible/,
-  /\.avatar-preview-disclosure/,
+  /\.avatar-animation-button:focus-visible/,
+  /\.avatar-animation-grid/,
   /\.avatar-range-grid/,
   /@media\(prefers-reduced-transparency:reduce\)/,
   /@media\(prefers-reduced-motion:reduce\)/,
