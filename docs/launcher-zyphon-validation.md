@@ -23,7 +23,7 @@ curl --fail --silent --show-error \
   http://127.0.0.1:47653/health
 ```
 
-Critério: a unidade é identificável e o endpoint responde com Agent 0.31.57 ou superior. Não usar `systemctl start/stop/restart` como parte deste teste.
+Critério: a unidade é identificável e o endpoint responde com Agent 0.31.58 ou superior. Não usar `systemctl start/stop/restart` como parte deste teste.
 
 ## 3. Verificar permissões da Bridge
 
