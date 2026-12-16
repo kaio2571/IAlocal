@@ -6569,12 +6569,13 @@ function setupSetupPage(){
     gpuFanBusy=true;gpuFanApply.disabled=true;
     let failureMessage="";
     const enabled=gpuFanEnabled.checked,profile=gpuFanProfile.value;
-    const maxRpm=gpuFanMaxRpm&&!gpuFanMaxRpm.disabled?Number(gpuFanMaxRpm.value):null;
+    const fanPayload={enabled,profile};
+    if(gpuFanMaxRpm&&!gpuFanMaxRpm.disabled)fanPayload.max_rpm=Number(gpuFanMaxRpm.value);
     gpuFanStatus.textContent=enabled?"Ativando controle térmico…":"Restaurando controle automático…";
     try{
       const response=await fetch(GPU_FAN_URL,{method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},targetAddressSpace:"loopback",
-        body:JSON.stringify({enabled,profile,max_rpm:maxRpm})});
+        body:JSON.stringify(fanPayload)});
       const data=await response.json();
       if(!response.ok){
         const messages={
