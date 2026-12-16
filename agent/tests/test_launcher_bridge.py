@@ -141,7 +141,7 @@ class LauncherBridgeProtocolTests(unittest.TestCase):
             ai_root.mkdir()
             fake_report = {
                 "schema_version": 1,
-                "manifest_version": "1.0.65",
+                "manifest_version": "1.0.66",
                 "agent_version": "0.31.58",
                 "generated_at": "2026-12-16T12:00:00+00:00",
                 "status": "incomplete",
