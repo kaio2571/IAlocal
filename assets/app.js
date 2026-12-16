@@ -7561,7 +7561,7 @@ function setupExperimentalModels(){
     const rateFresh=hasRate&&(Date.now()/1000-rateTimestamp)<=3.5;
     const rateBytes=rateFresh?Math.max(0,Number(job?.speed_bytes_per_second)||0):0;
     const rateLabel=hasRate
-      ?(rateBytes/(1024*1024)).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1})+" MB/s"
+      ?(rateBytes/1_000_000).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1})+" MB/s"
       :"— MB/s";
     if(progressNode){
       progressNode.hidden=!active;
