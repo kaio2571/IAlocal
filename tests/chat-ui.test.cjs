@@ -86,8 +86,8 @@ assert.match(html, /app\.css\?v=chat-image-reference-edit-0\.1\.0/);
 assert.match(html, /avatar-conversation\.css\?v=0\.2\.0/);
 assert.match(html, /chat-artifact-surgical-edit-0\.1\.0/);
 assert.match(html, /chatBackendRouting=0\.1\.0/, "the browser must load the backend-aware chat bundle");
-assert.match(html, /rustingStrataChat=0\.1\.1/, "the Chat page must load the current RustingStrata-aware bundle");
-assert.match(agentsHtml, /rustingStrataChat=0\.1\.1/, "the shared application bundle must stay cache-coherent on Agents");
+assert.match(html, /rustingStrataChat=0\.1\.2/, "the Chat page must load the current RustingStrata-aware bundle");
+assert.match(agentsHtml, /rustingStrataChat=0\.1\.2/, "the shared application bundle must stay cache-coherent on Agents");
 assert.match(app, /rustingstrata_unavailable:/, "the Chat must explain when the managed Strata endpoint is offline");
 assert.match(app, /rustingstrata_model_not_ready:/, "the Chat must explain when Strata does not expose the managed model");
 assert.ok(app.includes("Nenhum modelo local encontrado"), "empty model state must account for every local runtime");
@@ -95,6 +95,14 @@ assert.match(app, /item\?\.backend==="rustingstrata"\?"RustingStrata"/, "the mod
 assert.match(app, /rustingstrataSelected&&hasAttachments/, "the Chat must prevent unsupported attachments on RustingStrata");
 assert.match(app, /rustingstrataSelected/, "the Chat must recognize RustingStrata as an independent local backend");
 assert.match(app, /selected\.backend!=="rustingstrata"/, "Ollama-only requirements must not block a ready RustingStrata model");
+assert.match(app, /EXPERIMENTAL_MODELS_STATUS_URL/, "Chat must recognize an installed Strata package before its server is started");
+assert.match(app, /availability_status:serverRunning\?"Verificando API":"Inicie na Loja"/, "an installed but stopped Strata model must remain visible but unavailable");
+assert.match(app, /CHAT_MODEL_REFRESH_INTERVAL_MS = 8000/, "Chat must periodically refresh local runtime availability");
+assert.match(app, /loadModels\(\{background:true\}\)/, "Chat must discover runtimes started after the page is opened");
+assert.match(css, /grid-template-rows:auto auto minmax\(0,1fr\) auto/, "the model picker must reserve a bounded track for its scrollable list");
+assert.match(css, /max-height:min\(330px,calc\(65vh - 140px\)\)/, "the model list must shrink with the viewport while remaining independently scrollable");
+assert.match(css, /overflow-y:auto;overscroll-behavior:contain/, "model options must scroll inside the panel without escaping it");
+assert.match(html, /chatModelPicker=0\.1\.1/, "Chat must refresh the corrected model picker styles");
 
 
 assert.match(css, /\.chat-composer-primary-tools/);
