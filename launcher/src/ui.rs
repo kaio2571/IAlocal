@@ -203,10 +203,19 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
     let mut lines = Vec::new();
 
     if let Some(hardware) = section_data(dashboard, "hardware") {
-        let cpu = hardware.pointer("/hardware/cpu/name").and_then(Value::as_str).unwrap_or("CPU não identificada");
-        let threads = hardware.pointer("/hardware/cpu/logical_threads").and_then(Value::as_u64);
-        let memory_total = hardware.pointer("/hardware/memory/total_bytes").and_then(Value::as_u64);
-        let memory_available = hardware.pointer("/hardware/memory/available_bytes").and_then(Value::as_u64);
+        let cpu = hardware
+            .pointer("/hardware/cpu/name")
+            .and_then(Value::as_str)
+            .unwrap_or("CPU não identificada");
+        let threads = hardware
+            .pointer("/hardware/cpu/logical_threads")
+            .and_then(Value::as_u64);
+        let memory_total = hardware
+            .pointer("/hardware/memory/total_bytes")
+            .and_then(Value::as_u64);
+        let memory_available = hardware
+            .pointer("/hardware/memory/available_bytes")
+            .and_then(Value::as_u64);
         let gpus = hardware.pointer("/hardware/gpus").and_then(Value::as_array);
         let gpu_count = gpus.map(Vec::len).unwrap_or(0);
         let gpu_summary = gpus
@@ -225,7 +234,9 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
             .unwrap_or_default();
         lines.push(format!(
             "Hardware: {cpu} · {} threads · RAM {} total / {} disponível · {gpu_count} GPU(s)",
-            threads.map(|value| value.to_string()).unwrap_or_else(|| "?".to_string()),
+            threads
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "?".to_string()),
             format_gib(memory_total),
             format_gib(memory_available),
         ));
@@ -237,18 +248,29 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
     }
 
     if let Some(resources) = section_data(dashboard, "resources") {
-        let cpu = resources.pointer("/cpu/usage_percent").and_then(Value::as_f64);
-        let ram = resources.pointer("/memory/usage_percent").and_then(Value::as_f64);
-        let gpu = resources.pointer("/gpu/utilization_percent").and_then(Value::as_f64);
-        let temp = resources.pointer("/gpu/temperature_celsius").and_then(Value::as_f64);
+        let cpu = resources
+            .pointer("/cpu/usage_percent")
+            .and_then(Value::as_f64);
+        let ram = resources
+            .pointer("/memory/usage_percent")
+            .and_then(Value::as_f64);
+        let gpu = resources
+            .pointer("/gpu/utilization_percent")
+            .and_then(Value::as_f64);
+        let temp = resources
+            .pointer("/gpu/temperature_celsius")
+            .and_then(Value::as_f64);
         let fan_rpm = resources.pointer("/fan/rpm").and_then(Value::as_u64);
         lines.push(format!(
             "Recursos: CPU {} · RAM {} · GPU {} · temperatura {} · ventoinha {}",
             format_percent(cpu),
             format_percent(ram),
             format_percent(gpu),
-            temp.map(|value| format!("{value:.1} °C")).unwrap_or_else(|| "indisponível".to_string()),
-            fan_rpm.map(|value| format!("{value} RPM")).unwrap_or_else(|| "indisponível".to_string()),
+            temp.map(|value| format!("{value:.1} °C"))
+                .unwrap_or_else(|| "indisponível".to_string()),
+            fan_rpm
+                .map(|value| format!("{value} RPM"))
+                .unwrap_or_else(|| "indisponível".to_string()),
         ));
     } else {
         lines.push("Recursos: telemetria indisponível".to_string());
@@ -263,9 +285,18 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
                     .take(6)
                     .filter_map(|item| {
                         let name = item.get("name")?.as_str()?;
-                        let running = item.get("running").and_then(Value::as_bool).unwrap_or(false);
-                        let count = item.get("models_count").and_then(Value::as_u64).unwrap_or(0);
-                        Some(format!("{name} {} · {count} modelo(s)", if running { "online" } else { "detectado" }))
+                        let running = item
+                            .get("running")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let count = item
+                            .get("models_count")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0);
+                        Some(format!(
+                            "{name} {} · {count} modelo(s)",
+                            if running { "online" } else { "detectado" }
+                        ))
                     })
                     .collect::<Vec<_>>()
                     .join(" | ")
@@ -315,7 +346,10 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
                     .iter()
                     .filter_map(|item| {
                         let id = item.get("id")?.as_str()?;
-                        let state = item.get("state").and_then(Value::as_str).unwrap_or("unknown");
+                        let state = item
+                            .get("state")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unknown");
                         Some(format!("{id}: {state}"))
                     })
                     .collect::<Vec<_>>()

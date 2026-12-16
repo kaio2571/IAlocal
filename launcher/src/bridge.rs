@@ -25,10 +25,14 @@ impl BridgeDashboardSource for UnixBridgeClient {
 }
 
 fn bridge_socket_path() -> Result<PathBuf, String> {
-    let runtime_dir = env::var_os("XDG_RUNTIME_DIR")
-        .ok_or_else(|| "XDG_RUNTIME_DIR indisponível".to_string())?;
+    let runtime_dir =
+        env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| "XDG_RUNTIME_DIR indisponível".to_string())?;
     let root = PathBuf::from(runtime_dir);
-    if !root.is_absolute() || root.components().any(|part| part == std::path::Component::ParentDir) {
+    if !root.is_absolute()
+        || root
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+    {
         return Err("Diretório de runtime inválido".to_string());
     }
 
