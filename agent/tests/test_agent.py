@@ -426,7 +426,14 @@ class StorageInspectionTests(unittest.TestCase):
 
 class OllamaModelPullValidationTests(unittest.TestCase):
     def test_accepts_common_ollama_model_references(self):
-        for name in ("qwen3:4b", "gemma3:1b", "org/model:latest", "nomic-embed-text", "hf.co/bartowski/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF:Q4_K_M"):
+        for name in (
+            "qwen3:4b", "gemma3:1b", "org/model:latest", "nomic-embed-text",
+            "hf.co/bartowski/Meta-Llama-3.1-8B-Instruct-abliterated-GGUF:Q4_K_M",
+            "hf.co/bartowski/Qwen_Qwen3-VL-4B-Instruct-GGUF:Q4_K_M",
+            "hf.co/bartowski/Qwen_Qwen3-VL-4B-Instruct-GGUF:Q5_K_M",
+            "hf.co/bartowski/Qwen_Qwen3-VL-4B-Instruct-GGUF:Q8_0",
+            "hf.co/bartowski/Qwen_Qwen3-VL-4B-Instruct-GGUF:BF16",
+        ):
             self.assertEqual(agent.validate_ollama_model_name(name), name)
 
     def test_rejects_urls_paths_and_shell_input(self):
