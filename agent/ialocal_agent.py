@@ -53,6 +53,7 @@ import attachment_processor
 import attachment_uploads
 import attachment_intelligence
 import adaptive_token_manager
+import adaptive_memory_controller
 import chat_context_budget
 import chat_streaming
 import urllib.parse
@@ -1396,12 +1397,13 @@ def switch_chat_model_resources(model: Any) -> dict[str, Any]:
 
 
 def ollama_attachment_context_window(model: str) -> int:
-    """Choose a bounded attachment context using model metadata and available RAM."""
+    """Select Ollama's largest safe context using the shared AMCS policy."""
     fallback = attachment_processor.DEFAULT_CONTEXT_WINDOW_TOKENS
     try:
         model = validate_ollama_model_name(model)
     except ValueError:
         return fallback
+
     request = urllib.request.Request(
         "http://127.0.0.1:11434/api/show",
         data=json.dumps({"model": model}, separators=(",", ":")).encode("utf-8"),
@@ -1415,50 +1417,62 @@ def ollama_attachment_context_window(model: str) -> int:
         if len(raw) > 1_000_000:
             return fallback
         profile = json.loads(raw.decode("utf-8"))
-        if not isinstance(profile, dict):
-            return fallback
-        model_info = profile.get("model_info")
-        if not isinstance(model_info, dict):
-            return fallback
-        architecture = model_info.get("general.architecture")
-        if not isinstance(architecture, str) or not architecture:
-            return fallback
-
-        def positive_int(key: str) -> int:
-            value = model_info.get(architecture + "." + key)
-            if isinstance(value, bool):
-                return 0
-            try:
-                number = int(value)
-                return number if number > 0 else 0
-            except (TypeError, ValueError, OverflowError):
-                return 0
-
-        model_context = positive_int("context_length")
-        if model_context < 2048:
-            return fallback
-        selected = min(model_context, attachment_processor.MAX_CONTEXT_WINDOW_TOKENS)
-
-        # Estimate FP16 K+V cache bytes per token from the architecture metadata.
-        # A 25% overhead factor keeps this a planning bound, not a claim of exact use.
-        layers = positive_int("block_count")
-        kv_heads = positive_int("attention.head_count_kv")
-        query_heads = positive_int("attention.head_count")
-        embedding = positive_int("embedding_length")
-        if layers and kv_heads and query_heads and embedding and embedding % query_heads == 0:
-            head_dim = embedding // query_heads
-            kv_bytes_per_token = int(layers * kv_heads * head_dim * 4 * 1.25)
-            available = int((_memory_info() or {}).get("available_bytes") or 0)
-            if kv_bytes_per_token > 0 and available > 0:
-                kv_budget = int(available * 0.20)
-                memory_limited = (kv_budget // kv_bytes_per_token // 1024) * 1024
-                selected = min(selected, max(2048, memory_limited))
-        else:
-            # If the KV layout is unknown, expand only to a moderate conservative tier.
-            selected = min(selected, 8192)
-        return max(2048, selected)
-    except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError, ValueError, TypeError):
+    except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeDecodeError):
         return fallback
+    if not isinstance(profile, dict):
+        return fallback
+    model_info = profile.get("model_info")
+    if not isinstance(model_info, dict):
+        return fallback
+    architecture = model_info.get("general.architecture")
+    if not isinstance(architecture, str) or not architecture:
+        return fallback
+
+    def positive_int(key: str) -> int:
+        value = model_info.get(architecture + "." + key)
+        if isinstance(value, bool):
+            return 0
+        try:
+            number = int(value)
+            return number if number > 0 else 0
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+    native_context = positive_int("context_length")
+    if native_context < adaptive_token_manager.MIN_CONTEXT_TOKENS:
+        raise RuntimeError("ollama_model_context_below_minimum")
+
+    metadata = {
+        "block_count": positive_int("block_count"),
+        "attention_head_count_kv": positive_int("attention.head_count_kv"),
+        "attention_head_count": positive_int("attention.head_count"),
+        "embedding_length": positive_int("embedding_length"),
+    }
+    server_settings = _ollama_server_memory_settings()
+    precision = str(server_settings.get("kv_cache_type") or "f16").lower()
+    kv_estimate = adaptive_memory_controller.estimate_kv_bytes_per_token(
+        metadata,
+        cache_precision=precision,
+        overhead_ratio=1.25,
+    )
+    memory = adaptive_memory_controller.read_memory_snapshot()
+    if int(memory.get("available_bytes") or 0) <= 0:
+        return fallback
+
+    plan = adaptive_memory_controller.plan_context(
+        memory_available_bytes=int(memory["available_bytes"]),
+        kv_bytes_per_token=int(kv_estimate["bytes_per_token"]),
+        native_context_tokens=native_context,
+        backend_max_context_tokens=adaptive_token_manager.MAX_CONTEXT_TOKENS,
+        application_max_context_tokens=chat_context_budget.MAX_CONTEXT_TOKENS,
+        minimum_context_tokens=adaptive_token_manager.MIN_CONTEXT_TOKENS,
+        context_tiers=(2048, 4096, 8192, 16384),
+        reserve_bytes=adaptive_memory_controller.DEFAULT_SYSTEM_RESERVE_BYTES,
+        target_share=adaptive_memory_controller.TARGET_KV_RAM_SHARE,
+    )
+    if plan["status"] != "approved":
+        raise RuntimeError("ollama_memory_context_budget_exceeded")
+    return int(plan["selected_context_tokens"])
 
 def validate_ollama_model_name(value: Any) -> str:
     """Accept an Ollama model reference, never a URL, path, or shell expression."""
