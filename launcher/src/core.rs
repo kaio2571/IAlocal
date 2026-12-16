@@ -176,7 +176,7 @@ mod tests {
         let core = LauncherCore::new(
             Arc::new(FixedUnit(service())),
             Arc::new(FixedHealth(AgentHealth::Ready {
-                version: "0.31.57".to_string(),
+                version: "0.31.58".to_string(),
             })),
             Arc::new(FixedBridge {
                 dashboard: Ok(serde_json::json!({"schema_version": 1})),
@@ -217,7 +217,7 @@ mod tests {
         let core = LauncherCore::new(
             Arc::new(FixedUnit(service())),
             Arc::new(FixedHealth(AgentHealth::Ready {
-                version: "0.31.57".to_string(),
+                version: "0.31.58".to_string(),
             })),
             Arc::new(FixedBridge {
                 dashboard: Ok(dashboard.clone()),
@@ -230,7 +230,7 @@ mod tests {
         assert_eq!(
             snapshot.health,
             AgentHealth::Ready {
-                version: "0.31.57".to_string()
+                version: "0.31.58".to_string()
             }
         );
     }
