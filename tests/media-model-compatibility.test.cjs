@@ -301,7 +301,7 @@ const addedOllamaNames = [
   "qwen2.5-coder:1.5b","qwen2.5-coder:7b","starcoder2:7b","granite-code:3b",
   "yi-coder:1.5b","phi4-mini:3.8b","llama3.2:3b","qwen3:8b"
 ];
-assert.equal(modelCatalog.length,36,"quick Ollama catalog must contain 20 existing and 16 additional entries");
+assert.equal(modelCatalog.length,40,"quick Ollama catalog must contain 20 existing and 20 additional entries, including four Qwen3-VL quantizations");
 assert.equal(new Set(modelCatalog.map(item=>item.name)).size,modelCatalog.length,
   "Ollama model identifiers must be unique");
 for(const name of addedOllamaNames){

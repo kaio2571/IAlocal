@@ -9,6 +9,7 @@ const app = fs.readFileSync(path.join(root, "assets", "app.js"), "utf8");
 const agent = fs.readFileSync(path.join(root, "agent", "ialocal_agent.py"), "utf8");
 const store = fs.readFileSync(path.join(root, "pages", "store.html"), "utf8");
 const library = fs.readFileSync(path.join(root, "pages", "library.html"), "utf8");
+const modelPage = fs.readFileSync(path.join(root, "pages", "model.html"), "utf8");
 const css = fs.readFileSync(path.join(root, "assets", "app.css"), "utf8");
 
 assert.match(app, /MODEL_PULL_URL\s*=\s*"http:\/\/127\.0\.0\.1:47653\/v1\/models\/pull"/);
@@ -393,5 +394,29 @@ assert.ok(app.includes("existing.content===record.content"),
   "IndexedDB writes must remain idempotent when the same history item is recovered repeatedly");
 assert.ok(app.includes("if(preserveDeleted&&tombstoneRequest.result)return"),
   "history recovery must preserve user deletion decisions");
+
+
+const qwen3VlVariants = [
+  ["Q4_K_M", "Xylolabs", "2,50 GB", "0,45 GB", "Q8_0", "2,95 GB", "4.5"],
+  ["Q5_K_M", "Xylolabs", "2,89 GB", "0,45 GB", "Q8_0", "3,34 GB", "4.8"],
+  ["Q8_0", "Xylolabs", "4,28 GB", "0,45 GB", "Q8_0", "4,73 GB", "6.1"],
+  ["BF16", "Qwen", "8,05 GB", "0,84 GB", "BF16", "8,89 GB", "9.6"],
+];
+for (const [quant, namespace, weights, projectorSize, projectorQuant, total, vram] of qwen3VlVariants) {
+  const modelName = "hf.co/" + namespace + "/Qwen3-VL-4B-Instruct-GGUF:" + quant;
+  const entry = app.split(/\r?\n/).find(line => line.includes('name:"' + modelName + '"'));
+  assert.ok(entry, modelName + " must be installable from the Ollama catalog");
+  assert.ok(entry.includes('category:"Visão e linguagem"'), modelName + " must be grouped as a vision-language model");
+  assert.ok(entry.includes('downloadSizeLabel:"' + weights + ' pesos + ' + projectorSize + ' mmproj ' + projectorQuant + ' · ~' + total + ' total"'),
+    modelName + " must distinguish model weights from its available projector and combined download size");
+  assert.ok(entry.includes('source:"https://huggingface.co/' + namespace + '/Qwen3-VL-4B-Instruct-GGUF"'),
+    modelName + " must use a repository containing its matching projector");
+  assert.ok(entry.includes("maxContextTokens:262144") && entry.includes("contextTokens:8192"),
+    modelName + " must show the published maximum while keeping a conservative initial context");
+  assert.ok(entry.includes("vramGb:" + vram), modelName + " must expose its estimated VRAM tier");
+  assert.ok(entry.includes('variants_count:4'), modelName + " must identify the shared four-variant family");
+}
+assert.ok(store.includes("qwen3vlQuantizations=0.1.0"), "Store must load the new shared catalog revision");
+assert.ok(modelPage.includes("qwen3vlQuantizations=0.1.0"), "model detail must load the same catalog revision");
 
 console.log("Model store and generated-file library tests passed.");
