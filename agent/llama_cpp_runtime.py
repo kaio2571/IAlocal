@@ -1658,6 +1658,7 @@ class LlamaCppRuntimeManager:
     def recommend_profile(
         self, first_shard_path: str | Path, roots: list[Path], *,
         context_size: int = 2048,
+        max_context_size: int | None = None,
     ) -> dict[str, Any]:
         """Choose a conservative local profile from current capacity evidence.
 
@@ -1669,9 +1670,20 @@ class LlamaCppRuntimeManager:
                 or not 512 <= context_size <= 8192):
             raise ValueError("llama_invalid_context_size")
 
-        context_candidates = [context_size]
-        context_candidates.extend(value for value in (2048, 1024, 512) if value < context_size)
-        context_candidates = list(dict.fromkeys(context_candidates))
+        context_ceiling = context_size if max_context_size is None else max_context_size
+        if (
+            isinstance(context_ceiling, bool)
+            or not isinstance(context_ceiling, int)
+            or not 512 <= context_ceiling <= 8192
+        ):
+            raise ValueError("llama_invalid_context_size")
+        context_candidates = adaptive_memory_controller.context_candidates(
+            context_ceiling,
+            minimum_context_tokens=512,
+            tiers=(512, 1024, 2048, 4096, 8192),
+        )
+        if not context_candidates:
+            raise ValueError("llama_invalid_context_size")
         baseline: dict[str, Any] | None = None
         last_error: RuntimeError | ValueError | None = None
         recoverable_capacity_errors = {
