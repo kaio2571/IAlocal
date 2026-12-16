@@ -65,5 +65,23 @@ assert.match(app, /const stage=number\(data\.stage_progress\)/,
 assert.match(store, /6 modelos de voz com download gerenciado/,
   "the store heading must describe the six directly downloadable and preparable voice packages");
 assert.match(store, /6 opções/, "the visible TTS count must match the managed catalog");
+const visionStart = catalog.indexOf("vision:[");
+assert.ok(visionStart >= 0, "Qwen3-VL vision models must have a dedicated catalog category");
+const visionEnd = catalog.indexOf("\n};", visionStart);
+assert.ok(visionEnd > visionStart, "the vision catalog must be closed independently");
+const vision = catalog.slice(visionStart, visionEnd);
+for (const [id, quant, size] of [
+  ["qwen3-vl-4b-q4-k-m", "Q4_K_M", "2,50 GB"],
+  ["qwen3-vl-4b-q5-k-m", "Q5_K_M", "2,89 GB"],
+  ["qwen3-vl-4b-q8-0", "Q8_0", "4,28 GB"],
+  ["qwen3-vl-4b-bf16", "BF16", "8,05 GB"],
+]) {
+  assert.ok(vision.includes('downloadId:"' + id + '"'), "vision store variant exists: " + id);
+  assert.ok(vision.includes(quant) && vision.includes(size), id + " must disclose its quantization and weight size");
+  assert.ok(manager.includes('"' + id + '": {'), id + " must have an allowlisted Agent manifest");
+}
+assert.match(vision, /mmproj-BF16\.gguf/, "all vision packages must include the BF16 visual projector");
+assert.match(store, /id="visionModelList"/, "the Store must render a dedicated multimodal catalog section");
+assert.match(store, /qwen3VlVision=0\.1\.0/, "the Store must bust cache for the shared vision catalog bundle");
 
 console.log("Media model download readiness: OK");

@@ -48,7 +48,11 @@
 <div class="panel-heading"><div><h2>Catálogo de imagens</h2><p class="panel-description">13 modelos para geração visual, de opções leves a modelos experimentais de alta exigência.</p></div><span class="section-meta">13 opções</span></div>
 <div id="imageModelList" class="model-store-grid media-model-grid"></div>
 </section>
-<div class="model-fit-guide media-catalog-notice"><div class="model-fit-guide-head"><strong>Instalação e compatibilidade</strong><span>Catálogo de referência</span></div><p class="model-fit-profile">Os botões Baixar modelo transferem snapshots dos repositórios Hugging Face autorizados para Models/Downloads/{TTS,Image}; o registro de download é gravado em Models/Registry. Isso não instala executores, bibliotecas de inferência ou ativa os pesos. Piper exige seleção de uma voz específica e eSpeak NG é distribuído como software, por isso não recebem botão de download de pesos. Revise as licenças e o tamanho antes de cada download. Os estados verde, amarelo e vermelho são estimativas calculadas com o snapshot de hardware atual e requisitos de referência de cada modelo. Não comprovam carregamento nem inferência; backend, driver, quantização, resolução e contexto precisam ser confirmados pelo executor.</p></div>
+<section class="panel media-catalog-panel">
+<div class="panel-heading"><div><h2>Catálogo multimodal · Qwen3-VL 4B</h2><p class="panel-description">Quatro variantes GGUF para visão e linguagem. Cada pacote inclui o projetor visual mmproj-BF16, necessário para entrada de imagens.</p></div><span class="section-meta">4 opções</span></div>
+<div id="visionModelList" class="model-store-grid media-model-grid"></div>
+</section>
+<div class="model-fit-guide media-catalog-notice"><div class="model-fit-guide-head"><strong>Instalação e compatibilidade</strong><span>Catálogo de referência</span></div><p class="model-fit-profile">Os botões Baixar modelo transferem snapshots dos repositórios Hugging Face autorizados para Models/Downloads/{TTS,Image,Vision}; o registro de download é gravado em Models/Registry. Isso não instala executores, bibliotecas de inferência ou ativa os pesos. Piper exige seleção de uma voz específica e eSpeak NG é distribuído como software, por isso não recebem botão de download de pesos. Os pacotes Vision incluem GGUF + mmproj; baixar não integra nem ativa o executor multimodal. Revise as licenças e o tamanho total antes de cada download. Os estados verde, amarelo e vermelho são estimativas calculadas com o snapshot de hardware atual e requisitos de referência de cada modelo. Não comprovam carregamento nem inferência; backend, driver, quantização, resolução e contexto precisam ser confirmados pelo executor.</p></div>
 
 
 
@@ -258,6 +262,6 @@
 </section>
 </div>
 <script src="../assets/media-model-compatibility.js?v=compat-engine-0.2.0"></script>
-<script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&experimentalModels=0.2.0&llamaRuntime=adaptive-0.5.0&modelDownloads=ollama-queue-1.1.0&gpuFan=adaptive-0.1.0&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6" defer></script>
+<script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&experimentalModels=0.2.0&llamaRuntime=adaptive-0.5.0&modelDownloads=ollama-queue-1.1.0&gpuFan=adaptive-0.1.0&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&qwen3VlVision=0.1.0" defer></script>
 <script src="../assets/model-brand-icons.js?v=roadmap-icons-1.0.0" defer></script>
 </body></html>

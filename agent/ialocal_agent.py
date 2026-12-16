@@ -71,7 +71,7 @@ import experimental_runtime_manager
 import rustingstrata_runtime
 import model_runtime_lifecycle
 
-VERSION = "0.31.54"
+VERSION = "0.31.55"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()

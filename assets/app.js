@@ -7829,6 +7829,10 @@ function getModelRuntimeGuidance(kind,item,state={},environment={}){
   if(status==="failed")return "A última tentativa falhou. Os arquivos parciais permanecem separados e ainda não estão prontos para uso.";
   if(status==="uninstalled")return "Modelo desinstalado; nenhuma cópia ativa foi confirmada.";
   if(status==="ready"||state&&state.ready)return "Runtime preparado, validado e ativo neste computador.";
+  if(kind==="vision"){
+    if(["completed","downloaded","downloaded_unprepared"].includes(status))return "Pesos GGUF e projetor mmproj baixados e verificados. Ainda estão em staging; o executor multimodal não foi ativado.";
+    return "Pacote multimodal com os pesos da quantização escolhida e mmproj-BF16 para entrada de imagens. O download não instala nem ativa o executor.";
+  }
   if(status==="downloaded_unprepared"||status==="downloaded"||status==="completed"){
     return kind==="tts"
       ? "Pesos baixados, mas ainda não ativados. A preparação do runtime é uma etapa separada."
@@ -8294,7 +8298,14 @@ image:[
 {name:"Stable Diffusion 3.5 Medium",brand:"stability",requirements:{"vramGb":12,"ramGb":18,"cpuFallback":false,"amdBackendUnverified":true},downloadId:"sd-3-5-medium",family:"Stable Diffusion 3.5",level:"Avançado",task:"Composição moderna",description:"Modelo de 2,5B parâmetros com maior exigência de memória e dependências.",source:"https://huggingface.co/stabilityai/stable-diffusion-3.5-medium",license:"Conferir Stability AI Community License"},
 {name:"Chroma1-HD · FP8 Mixed",brand:"comfyui",requirements:{vramGb:12,ramGb:16,cpuFallback:false,amdBackendUnverified:true},downloadId:"chroma1-hd",downloadSizeLabel:"≈ 14,3 GB · Chroma FP8 + T5 FP8 + VAE",family:"Chroma1-HD · ComfyUI",level:"Avançado",task:"Text-to-image · Diffusion Transformer",description:"Bundle de difusão para ComfyUI com o modelo Chroma1-HD FP8 Mixed, encoder T5 XXL FP8 e VAE ae.safetensors. Inclui os três componentes necessários ao workflow oficial.",source:"https://huggingface.co/Comfy-Org/Chroma1-HD",license:"Apache-2.0 para Chroma1-HD; verificar licenças dos componentes auxiliares",installationNote:"O download reúne os pesos principais e os componentes T5/VAE. Os arquivos ficam em Models/Downloads/Image/chroma1-hd; a integração/ativação no ComfyUI é uma etapa separada. Requer cerca de 14,3 GB livres adicionais, ComfyUI compatível e hardware adequado; 12 GB de VRAM são uma referência conservadora."},
 {name:"Chroma1-HD · GGUF Q4_K_S",brand:"comfyui",requirements:{vramGb:8,ramGb:12,cpuFallback:true,amdBackendUnverified:true,quantization:"GGUF Q4_K_S · 5,43 GB"},downloadId:"chroma1-hd-gguf-q4-ks",downloadSizeLabel:"5,43 GB · GGUF Q4_K_S (somente o transformer)",family:"Chroma1-HD · FLUX modificada",level:"Avançado",task:"Text-to-Image",parameters:"8,9 bilhões",resolution:"Até 1024 × 1024 e além · depende do workflow e da memória",architecture:"FLUX.1 Schnell modificada",description:"Modelo text-to-image de 8,9 bilhões de parâmetros, derivado da arquitetura FLUX.1 Schnell com modificações estruturais. Variante GGUF Q4_K_S de 5,43 GB, licenciada sob Apache 2.0.",source:"https://huggingface.co/silveroxides/Chroma1-HD-GGUF",license:"Apache-2.0",installationNote:"O download contém somente Chroma1-HD-Q4_K_S.gguf. Para inferência no ComfyUI também são necessários T5 XXL, VAE FLUX e o custom node ComfyUI-GGUF com o nó Unet Loader (GGUF); dependências e workflow não são instalados/ativados por este download. A referência de hardware é estimada: 8 GB de VRAM e 12 GB de RAM, com possível offload; backend AMD/Vulkan e inferência na RX 5700 XT não foram validados."}
-]};
+],
+vision:[
+{name:"Qwen3-VL-4B-Instruct · Q4_K_M",brand:"qwen",requirements:{vramGb:5,ramGb:8,cpuFallback:true,amdBackendUnverified:true,backendUnverified:true,quantization:"Q4_K_M · contexto inicial 4K",contextTokens:4096},downloadId:"qwen3-vl-4b-q4-k-m",downloadSizeLabel:"2,50 GB + 0,84 GB mmproj · 3,34 GB total",family:"Qwen3-VL · 4B · GGUF",level:"Multimodal · recomendado para começar",task:"Q4_K_M · 2,50 GB + projetor BF16 · 0,84 GB",description:"Variante equilibrada para compreensão de imagens e texto. O pacote inclui o peso GGUF e o projetor visual mmproj-BF16 necessário para entrada de imagens.",source:"https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",license:"Apache-2.0",parameters:"4 bilhões",architecture:"Qwen3-VL",installationNote:"Baixa Qwen3-VL-4B-Instruct-Q4_K_M.gguf e mmproj-BF16.gguf. Pacote total aproximado: 3,34 GB. O executor multimodal llama.cpp e o carregamento de imagens precisam ser integrados/validados separadamente."},
+{name:"Qwen3-VL-4B-Instruct · Q5_K_M",brand:"qwen",requirements:{vramGb:6,ramGb:10,cpuFallback:true,amdBackendUnverified:true,backendUnverified:true,quantization:"Q5_K_M · contexto inicial 4K",contextTokens:4096},downloadId:"qwen3-vl-4b-q5-k-m",downloadSizeLabel:"2,89 GB + 0,84 GB mmproj · 3,73 GB total",family:"Qwen3-VL · 4B · GGUF",level:"Multimodal · qualidade superior",task:"Q5_K_M · 2,89 GB + projetor BF16 · 0,84 GB",description:"Mais precisão nos pesos em relação ao Q4_K_M, com maior consumo de memória. Inclui o projetor visual BF16 no mesmo pacote.",source:"https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",license:"Apache-2.0",parameters:"4 bilhões",architecture:"Qwen3-VL",installationNote:"Baixa Qwen3-VL-4B-Instruct-Q5_K_M.gguf e mmproj-BF16.gguf. Pacote total aproximado: 3,73 GB. O executor multimodal e a inferência visual precisam ser integrados/validados separadamente."},
+{name:"Qwen3-VL-4B-Instruct · Q8_0",brand:"qwen",requirements:{vramGb:7.5,ramGb:12,cpuFallback:true,amdBackendUnverified:true,backendUnverified:true,quantization:"Q8_0 · contexto inicial 4K",contextTokens:4096},downloadId:"qwen3-vl-4b-q8-0",downloadSizeLabel:"4,28 GB + 0,84 GB mmproj · 5,12 GB total",family:"Qwen3-VL · 4B · GGUF",level:"Multimodal · alta precisão quantizada",task:"Q8_0 · 4,28 GB + projetor BF16 · 0,84 GB",description:"Quantização de 8 bits com consumo de memória significativamente maior. Inclui o projetor visual BF16 no mesmo pacote para manter a variante completa.",source:"https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",license:"Apache-2.0",parameters:"4 bilhões",architecture:"Qwen3-VL",installationNote:"Baixa Qwen3-VL-4B-Instruct-Q8_0.gguf e mmproj-BF16.gguf. Pacote total aproximado: 5,12 GB. A execução pode exigir offload CPU/GPU e contexto reduzido; não foi validada na RX 5700 XT."},
+{name:"Qwen3-VL-4B-Instruct · BF16",brand:"qwen",requirements:{vramGb:10,ramGb:16,cpuFallback:true,amdBackendUnverified:true,backendUnverified:true,quantization:"BF16 · contexto inicial 4K",contextTokens:4096},downloadId:"qwen3-vl-4b-bf16",downloadSizeLabel:"8,05 GB + 0,84 GB mmproj · 8,89 GB total",family:"Qwen3-VL · 4B · GGUF",level:"Multimodal · precisão BF16",task:"BF16 · 8,05 GB + projetor BF16 · 0,84 GB",description:"Pesos em BF16, sem quantização de baixa precisão. É a variante de maior consumo e exige margem adicional para contexto, KV cache e runtime.",source:"https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",license:"Apache-2.0",parameters:"4 bilhões",architecture:"Qwen3-VL",installationNote:"Baixa Qwen3-VL-4B-Instruct-BF16.gguf e mmproj-BF16.gguf. Pacote total aproximado: 8,89 GB. Requisitos de RAM/VRAM são estimativas conservadoras; a RX 5700 XT de 8 GB não comporta os pesos e o projetor integralmente na VRAM."}
+]
+};
 
 function setupExperimentalModels(){
   const root=$("experimentalModelsAccordion");
@@ -8742,10 +8753,10 @@ function getMediaCatalogInstallPresentation(category,modelId,state,inventoryLoad
 }
 
 function setupMediaModelCatalog(){
-const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList")};
+const search=$("mediaModelSearch"),targets={tts:$("ttsModelList"),image:$("imageModelList"),vision:$("visionModelList")};
 const tokenInput=$("mediaDownloadToken"),notice=$("mediaDownloadNotice"),jobsRoot=$("mediaDownloadJobs"),historyRoot=$("mediaDownloadHistory"),historyDetails=$("mediaDownloadHistoryDetails"),historySummary=$("mediaDownloadHistorySummary"),installedRoot=$("mediaInstalledModels"),hardwareSummary=$("mediaHardwareProfile"),downloadsAccordion=$("mediaDownloadsAccordion"),downloadsSummaryCount=$("mediaDownloadSummaryCount");
 const compatibility=window.IAlocalMediaCompatibility;
-if(!targets.tts||!targets.image||!compatibility)return;
+if(!targets.tts||!targets.image||!targets.vision||!compatibility)return;
 const liveJobs=new Map();
 const latestJobStates=new Map();
 const installedMediaModels=new Map();
@@ -9173,7 +9184,7 @@ async function startDownload(item,category,button){
    if(category==="tts")applyCatalogInstallState(item.downloadId,{...data,category,status:"downloaded"});
    button.textContent="Baixado";button.disabled=true;
    setDownloadNotice("Este modelo já está baixado em "+(data.target||"Models/Downloads/"+category.toUpperCase())+". Consulte o estado de preparação abaixo.","success");
-   await loadInstalledModels();
+   if(category==="tts")await loadInstalledModels();else await refreshDownloadCenter();
    return;
   }
   if(category==="tts")applyCatalogInstallState(item.downloadId,{...data,category,status:data.status||"running"});
@@ -9182,7 +9193,7 @@ async function startDownload(item,category,button){
   updateJobView(view,data);
   setDownloadNotice(data.already_running?"Já existe uma tarefa para este modelo. Acompanhando o mesmo job.":"Download iniciado. O progresso será atualizado pelos bytes confirmados pelo downloader.","");
   await pollJob(data,view);
-  await loadInstalledModels();
+  if(category==="tts")await loadInstalledModels();
  }catch(error){
   button.disabled=false;button.textContent="Tentar novamente";
   setDownloadNotice(error.message||"Não foi possível iniciar o download.","warn");
@@ -9199,7 +9210,7 @@ function render(){
    target.replaceChildren();
    for(const {item,result} of models){
     const req=item.requirements||{},ram=Number(req.ramGb)||0,vram=Number(req.vramGb)||0;
-    const modelState=kind==="tts"?installedMediaModels.get(item.downloadId):latestJobStates.get("image::"+item.downloadId);
+    const modelState=kind==="tts"?installedMediaModels.get(item.downloadId):latestJobStates.get(kind+"::"+item.downloadId);
     const guidance=getModelCompatibilityGuidance(result,req,"catalog_reference");
     const runtimeMessage=getModelRuntimeGuidance(kind,item,modelState||{});
     const layout=createStoreModelCard({

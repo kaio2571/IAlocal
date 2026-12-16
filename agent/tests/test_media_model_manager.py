@@ -16,12 +16,28 @@ class MediaManifestTests(unittest.TestCase):
     def test_manifest_only_contains_allowlisted_model_repositories(self):
         self.assertEqual(len(media.MEDIA_MODELS["tts"]), 12)
         self.assertEqual(len(media.MEDIA_MODELS["image"]), 13)
+        self.assertEqual(len(media.MEDIA_MODELS["vision"]), 4)
         for category, items in media.MEDIA_MODELS.items():
             for model_id, definition in items.items():
                 with self.subTest(category=category, model_id=model_id):
                     self.assertRegex(model_id, r"^[a-z0-9-]+$")
                     self.assertRegex(definition["repo_id"], r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
                     self.assertTrue(definition["source"].startswith("https://huggingface.co/"))
+
+    def test_qwen3_vl_vision_manifest_contains_all_four_quantizations_and_projector(self):
+        expected = {
+            "qwen3-vl-4b-q4-k-m": "Qwen3-VL-4B-Instruct-Q4_K_M.gguf",
+            "qwen3-vl-4b-q5-k-m": "Qwen3-VL-4B-Instruct-Q5_K_M.gguf",
+            "qwen3-vl-4b-q8-0": "Qwen3-VL-4B-Instruct-Q8_0.gguf",
+            "qwen3-vl-4b-bf16": "Qwen3-VL-4B-Instruct-BF16.gguf",
+        }
+        for model_id, model_file in expected.items():
+            with self.subTest(model_id=model_id):
+                definition = media.MEDIA_MODELS["vision"][model_id]
+                self.assertEqual(definition["repo_id"], "unsloth/Qwen3-VL-4B-Instruct-GGUF")
+                self.assertEqual(definition["allow_patterns"], [model_file, "mmproj-BF16.gguf"])
+                self.assertTrue(definition["source"].startswith("https://huggingface.co/"))
+                self.assertIn("mmproj-BF16.gguf", definition["note"])
 
     def test_piper_download_is_limited_to_the_selected_brazilian_voice_files(self):
         piper = media.MEDIA_MODELS["tts"]["piper-cadu-medium"]
@@ -708,6 +724,44 @@ class MediaDownloadWorkflowTests(unittest.TestCase):
                     manager.start("image", "flux-1-schnell")
             self.assertEqual(len(list(manager.jobs_dir.glob("*.json"))), 1)
 
+
+    def test_start_places_vision_bundle_in_vision_folder_and_records_both_artifacts(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "AI"
+            agent_dir = Path(__file__).resolve().parents[1]
+            env_python = root / "Environments" / "MediaDownloader" / "bin" / "python"
+            env_python.parent.mkdir(parents=True)
+            env_python.write_text("#!/bin/sh\\n", encoding="utf-8")
+            env_python.chmod(0o700)
+            manager = media.MediaDownloadManager(root, agent_dir)
+            process = SimpleNamespace(pid=23456)
+            inspected = {
+                "ok": True,
+                "revision": "abcdef0123456789",
+                "total_bytes": 3_340_000_000,
+                "file_count": 2,
+                "files": [
+                    {"path": "Qwen3-VL-4B-Instruct-Q4_K_M.gguf", "size_bytes": 2_500_000_000},
+                    {"path": "mmproj-BF16.gguf", "size_bytes": 840_000_000},
+                ],
+            }
+            with mock.patch.object(manager, "_inspect", return_value=inspected) as inspect, mock.patch.object(
+                media.shutil, "disk_usage", return_value=SimpleNamespace(free=10 * 1024**3)
+            ), mock.patch.object(media.subprocess, "Popen", return_value=process):
+                result = manager.start("vision", "qwen3-vl-4b-q4-k-m")
+            expected = root / "Models" / "Downloads" / "Vision" / "qwen3-vl-4b-q4-k-m"
+            self.assertEqual(Path(result["target"]), expected)
+            self.assertEqual(result["status"], "running")
+            self.assertTrue(expected.is_dir())
+            self.assertEqual(inspect.call_args.args[0], "unsloth/Qwen3-VL-4B-Instruct-GGUF")
+            self.assertEqual(
+                inspect.call_args.args[2],
+                ["Qwen3-VL-4B-Instruct-Q4_K_M.gguf", "mmproj-BF16.gguf"],
+            )
+            state = json.loads((manager.jobs_dir / (result["job_id"] + ".json")).read_text(encoding="utf-8"))
+            self.assertEqual(state["category"], "vision")
+            self.assertEqual(state["total_files"], 2)
+            self.assertEqual(state["total_bytes"], 3_340_000_000)
 
 class VerifiedVoiceAdapterGateTests(unittest.TestCase):
     def test_unverified_tts_adapter_is_rejected_before_downloader_or_hub_access(self):
