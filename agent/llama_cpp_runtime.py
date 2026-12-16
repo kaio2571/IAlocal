@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import gguf_inspector
+import model_runtime_lifecycle
 import chat_context_budget
 
 UPSTREAM_REPOSITORY = "https://github.com/ggml-org/llama.cpp.git"
@@ -596,6 +597,26 @@ class LlamaCppRuntimeManager:
                     build_log_tail = handle.read(8192).decode("utf-8", errors="replace")
         except OSError:
             build_log_tail = ""
+        capacity_preflight = state.get("capacity_preflight") if isinstance(state.get("capacity_preflight"), dict) else {}
+        kv_cache_ram = {
+            "location": str(capacity_preflight.get("kv_cache_ram_placement") or "system_ram"),
+            "gpu_offload": False,
+            "budget_share": float(capacity_preflight.get("kv_cache_ram_share") or KV_CACHE_RAM_SHARE),
+            "target_bytes": int(capacity_preflight.get("kv_cache_ram_target_bytes") or 0),
+            "budget_bytes": int(capacity_preflight.get("kv_cache_ram_budget_bytes") or 0),
+            "estimated_bytes": int(capacity_preflight.get("system_ram_kv_estimate_bytes") or 0),
+            "pressure": bool(capacity_preflight.get("kv_cache_ram_pressure")),
+            "preallocated": bool(capacity_preflight.get("kv_cache_ram_preallocated")),
+        } if capacity_preflight else {
+            "location": "system_ram",
+            "gpu_offload": False,
+            "budget_share": KV_CACHE_RAM_SHARE,
+            "target_bytes": 0,
+            "budget_bytes": 0,
+            "estimated_bytes": 0,
+            "pressure": None,
+            "preallocated": False,
+        }
         capability_report = {
             "schema_version": 1,
             "platform_id": sys.platform,
@@ -618,7 +639,7 @@ class LlamaCppRuntimeManager:
                 "moe_gpu_cache_mib": state.get("moe_cache_mib", 0),
                 "moe_cache_cpu_share": state.get("moe_cache_cpu_share", 0.0),
                 "model_loading": "explicit_user_action",
-                "automatic_unload": "not_implemented",
+                "automatic_unload": "on_chat_model_switch",
             },
             "limitations": [
                 "tool calling and structured output are not advertised as available",
@@ -658,6 +679,7 @@ class LlamaCppRuntimeManager:
             "vulkan_devices": prerequisites["vulkan_devices"],
             "vulkan_ready": bool(prerequisites.get("vulkan_ready")),
             "memory": self._memory_snapshot(),
+            "kv_cache_ram": kv_cache_ram,
             "can_build": prerequisites["ready"] and systemd and not build_active and not service_active and not server_healthy and not build_unit_conflict,
             "can_start": binaries_ready and systemd and not build_active and not service_active and not server_healthy and not unit_conflict,
             "can_switch_model": binaries_ready and systemd and not build_active and managed_available and not unit_conflict,
@@ -2326,6 +2348,7 @@ class LlamaCppRuntimeManager:
         }
         return response_state
 
+    @model_runtime_lifecycle.generation_leased
     def chat_completion(
         self, model_id: str, messages: list[dict[str, str]], *,
         think: bool = False, on_chunk: Any = None, on_wait: Any = None,
