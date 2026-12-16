@@ -546,11 +546,8 @@ fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
         }
     }
 
-    let (onboarding_title, onboarding_text) = onboarding_copy(
-        &snapshot.service.state,
-        &snapshot.health,
-        &snapshot.bridge,
-    );
+    let (onboarding_title, onboarding_text) =
+        onboarding_copy(&snapshot.service.state, &snapshot.health, &snapshot.bridge);
     widgets.onboarding_value.set_label(onboarding_title);
     widgets.onboarding_detail.set_label(onboarding_text);
 
@@ -563,7 +560,6 @@ fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
         .last_updated
         .set_label(&format!("Coleta concluída · Unix UTC: {timestamp}"));
 }
-
 
 #[cfg(test)]
 mod onboarding_tests {
