@@ -566,6 +566,7 @@ fn onboarding_copy(
                 "Agent sem resposta",
                 "O serviço aparece ativo, mas o endpoint local não respondeu. Consulte os logs com: journalctl --user -u ialocal-agent.service -n 50 --no-pager.",
             ),
+            AgentHealth::Incompatible { .. } => unreachable!("compatibilidade tratada acima"),
             AgentHealth::Rejected { status_code: 403 } => (
                 "Agent precisa de atualização",
                 "Atualize o Agent pelo instalador oficial. A Bridge nativa requer a versão 0.31.57 ou superior.",
