@@ -397,18 +397,20 @@ assert.ok(app.includes("if(preserveDeleted&&tombstoneRequest.result)return"),
 
 
 const qwen3VlVariants = [
-  ["Q4_K_M", "2,50 GB", "3,34 GB", "4.5"],
-  ["Q5_K_M", "2,89 GB", "3,73 GB", "4.8"],
-  ["Q8_0", "4,28 GB", "5,12 GB", "6.1"],
-  ["BF16", "8,05 GB", "8,89 GB", "9.6"],
+  ["Q4_K_M", "Xylolabs", "2,50 GB", "0,45 GB", "Q8_0", "2,95 GB", "4.5"],
+  ["Q5_K_M", "Xylolabs", "2,89 GB", "0,45 GB", "Q8_0", "3,34 GB", "4.8"],
+  ["Q8_0", "Xylolabs", "4,28 GB", "0,45 GB", "Q8_0", "4,73 GB", "6.1"],
+  ["BF16", "Qwen", "8,05 GB", "0,84 GB", "BF16", "8,89 GB", "9.6"],
 ];
-for (const [quant, weights, total, vram] of qwen3VlVariants) {
-  const modelName = "hf.co/bartowski/Qwen_Qwen3-VL-4B-Instruct-GGUF:" + quant;
+for (const [quant, namespace, weights, projectorSize, projectorQuant, total, vram] of qwen3VlVariants) {
+  const modelName = "hf.co/" + namespace + "/Qwen3-VL-4B-Instruct-GGUF:" + quant;
   const entry = app.split(/\r?\n/).find(line => line.includes('name:"' + modelName + '"'));
   assert.ok(entry, modelName + " must be installable from the Ollama catalog");
   assert.ok(entry.includes('category:"Visão e linguagem"'), modelName + " must be grouped as a vision-language model");
-  assert.ok(entry.includes('downloadSizeLabel:"' + weights + ' pesos + 0,84 GB mmproj F16 · ~' + total + ' total"'),
-    modelName + " must distinguish weight size from the complete multimodal download");
+  assert.ok(entry.includes('downloadSizeLabel:"' + weights + ' pesos + ' + projectorSize + ' mmproj ' + projectorQuant + ' · ~' + total + ' total"'),
+    modelName + " must distinguish model weights from its available projector and combined download size");
+  assert.ok(entry.includes('source:"https://huggingface.co/' + namespace + '/Qwen3-VL-4B-Instruct-GGUF"'),
+    modelName + " must use a repository containing its matching projector");
   assert.ok(entry.includes("maxContextTokens:262144") && entry.includes("contextTokens:8192"),
     modelName + " must show the published maximum while keeping a conservative initial context");
   assert.ok(entry.includes("vramGb:" + vram), modelName + " must expose its estimated VRAM tier");
@@ -416,6 +418,5 @@ for (const [quant, weights, total, vram] of qwen3VlVariants) {
 }
 assert.ok(store.includes("qwen3vlQuantizations=0.1.0"), "Store must load the new shared catalog revision");
 assert.ok(modelPage.includes("qwen3vlQuantizations=0.1.0"), "model detail must load the same catalog revision");
-assert.ok(app.includes('if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}'), "the quick-store pull validator must accept HF repository underscores");
 
 console.log("Model store and generated-file library tests passed.");
