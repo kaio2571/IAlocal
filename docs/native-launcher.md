@@ -19,11 +19,11 @@ O onboarding acompanha os estados observáveis, sem executar operações de gere
 | Serviço falhou | Consultar o diagnóstico e os logs do Agent |
 | Serviço ativo, sem resposta HTTP | Consultar `journalctl --user -u ialocal-agent.service -n 50 --no-pager` |
 | Estado systemd desconhecido | Verificar se a sessão `systemd --user` está acessível |
-| Health HTTP rejeitado por versão antiga | Atualizar o Agent para 0.31.57 ou superior |
+| Health HTTP rejeitado por versão antiga | Atualizar o Agent para 0.31.58 ou superior |
 | Agent pronto, Bridge indisponível | Verificar socket e versão do Agent |
 | Agent e Bridge prontos | Abrir a interface web |
 
-O botão de instalação abre esta documentação. Enquanto a implementação ainda está nesta branch e `main` continua distribuindo Agent 0.31.56, instale a revisão compatível (Agent 0.31.57) após revisar o script:
+O botão de instalação abre esta documentação. Enquanto a implementação ainda está nesta branch e `main` continua distribuindo Agent 0.31.56, instale a revisão compatível (Agent 0.31.58) após revisar o script:
 
 ```bash
 curl -fsSLo ialocal-install.sh https://raw.githubusercontent.com/kaio2571/IAlocal/feat/native-gtk4-launcher/agent/install.sh
@@ -96,7 +96,7 @@ A UI não executa comandos arbitrários, não acessa arquivos internos do Agent 
 
 ## Bridge local
 
-O Agent `0.31.57` publica `$XDG_RUNTIME_DIR/ialocal-agent/launcher.sock` na mesma unidade `systemd --user`. O runtime directory já é criado pelo systemd com modo `0700`; o socket recebe modo `0600`.
+O Agent `0.31.58` publica `$XDG_RUNTIME_DIR/ialocal-agent/launcher.sock` na mesma unidade `systemd --user`. O runtime directory já é criado pelo systemd com modo `0700`; o socket recebe modo `0600`.
 
 A conexão é autenticada por `SO_PEERCRED`: PID/UID/GID são lidos pelo kernel e somente o UID efetivo do Agent é autorizado. Plataformas sem `SO_PEERCRED` falham fechadas. O protocolo é JSON em uma linha, versão 1, request ID obrigatório, limite de 8 KiB para requisições e 512 KiB para respostas.
 
