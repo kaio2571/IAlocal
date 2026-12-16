@@ -367,4 +367,31 @@ assert.match(css,/@media\(max-width:1024px\)\{\s*\.library-file-list\{grid-templ
 assert.doesNotMatch(css.slice(css.indexOf("/* Generated files library — aligned"),css.indexOf("/* Shared autonomous agent conversation */")),/radial-gradient|linear-gradient/,"library must not add decorative gradients");
 assert.match(css,/@media\(prefers-reduced-motion:reduce\)/,"library interactions must respect reduced-motion preference");
 
+assert.match(app,/function extractChatCodeArtifacts\(markdown\)/,
+  "Markdown-generated files must use the shared artifact extractor");
+assert.match(app,/const markdownArtifacts=codeBlockRequested\?extractChatCodeArtifacts\(result\.content\):\[\]/,
+  "only explicit code-generation requests may be extracted from normal Chat responses");
+assert.ok(app.includes("assistantMessage.artifactIntent=true"),
+  "normal Chat file generations must be marked for recovery and editing");
+assert.ok(app.includes("assistantMessage.files=markdownArtifacts"),
+  "normal Chat file generations must enter the same files[] contract as structured generations");
+assert.ok(app.includes("saveGeneratedFilesToLibrary(markdownArtifacts,activeConversation,assistantMessage.generatedAt)"),
+  "normal Chat artifacts must be persisted to the local IndexedDB Library");
+assert.ok(app.includes("message.artifactIntent===true"),
+  "history migration must recover legacy Markdown generations from the original generation marker");
+assert.ok(app.includes("isChatFileCreationRequest(previousUser.content,messages.slice(0,index))"),
+  "legacy recovery must infer artifact intent from the original user request");
+assert.ok(app.includes("function notifyGeneratedLibraryChanged(reason="),
+  "library writes must notify other open tabs without sharing file content");
+assert.ok(app.includes("new BroadcastChannel(GENERATED_LIBRARY_SYNC_CHANNEL_NAME)"),
+  "cross-tab synchronization must use BroadcastChannel when available");
+assert.ok(app.includes("function subscribeGeneratedLibraryChanges(listener)"),
+  "the Library page must subscribe to cross-tab changes");
+assert.ok(app.includes("const unsubscribeLibraryChanges=subscribeGeneratedLibraryChanges"),
+  "the Library view must refresh automatically after another tab saves or deletes files");
+assert.ok(app.includes("existing.content===record.content"),
+  "IndexedDB writes must remain idempotent when the same history item is recovered repeatedly");
+assert.ok(app.includes("if(preserveDeleted&&tombstoneRequest.result)return"),
+  "history recovery must preserve user deletion decisions");
+
 console.log("Model store and generated-file library tests passed.");
