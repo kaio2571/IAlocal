@@ -25,7 +25,9 @@ const LUCIDE_PATHS = {
   "shopping-bag": '<path d="M6 7h12l1 14H5L6 7Z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
   library: '<path d="m16 6 4 14"/><path d="m12 6 4 14"/><path d="M4 6h3l4 14H4z"/>',
   menu: '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
-  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  // Lucide 1.85.0 — pinned IARoadMap icon catalog (ISC).
+  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
   "user-round": '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
   "scan-face": '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/>',
   "file-up": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 2v7h7"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/>',
@@ -2905,8 +2907,15 @@ function renderGeneratedFiles(target,files,summary){
     const open=document.createElement("button");
     open.className="chat-generated-file-select";
     open.type="button";
-    open.textContent="Abrir à direita";
+    const openIcon=document.createElement("span");
+    openIcon.className="chat-code-action-icon";
+    openIcon.setAttribute("aria-hidden","true");
+    openIcon.innerHTML=lucideSvg("eye","chat-code-action-icon-svg");
+    const openText=document.createElement("span");
+    openText.textContent="Abrir à direita";
+    open.append(openIcon,openText);
     open.title="Abrir este arquivo no ambiente de execução";
+    open.setAttribute("aria-label","Abrir "+filename+" no ambiente de execução");
     open.addEventListener("click",()=>{
       window.dispatchEvent(new CustomEvent("ialocal:select-artifact",{detail:{file,files}}));
       card.scrollIntoView({block:"nearest",behavior:"smooth"});
@@ -2914,13 +2923,20 @@ function renderGeneratedFiles(target,files,summary){
     const download=document.createElement("button");
     download.className="chat-code-download";
     download.type="button";
-    download.textContent="Baixar arquivo";
+    const downloadIcon=document.createElement("span");
+    downloadIcon.className="chat-code-action-icon";
+    downloadIcon.setAttribute("aria-hidden","true");
+    downloadIcon.innerHTML=lucideSvg("download","chat-code-action-icon-svg");
+    const downloadText=document.createElement("span");
+    downloadText.textContent="Baixar arquivo";
+    download.append(downloadIcon,downloadText);
     download.title="Baixar "+filename;
+    download.setAttribute("aria-label","Baixar "+filename);
     download.addEventListener("click",()=>{
       downloadChatCodeFile(file.content,filename,details.mimeType);
-      download.textContent="Arquivo baixado";
+      downloadText.textContent="Arquivo baixado";
       download.disabled=true;
-      setTimeout(()=>{download.textContent="Baixar arquivo";download.disabled=false;},1500);
+      setTimeout(()=>{downloadText.textContent="Baixar arquivo";download.disabled=false;},1500);
     });
     actions.append(open,download);
     head.append(meta,actions);
@@ -3046,7 +3062,7 @@ function attachChatCodeDownloads(target){
       const previewIcon=document.createElement("span");
       previewIcon.className="chat-code-action-icon";
       previewIcon.setAttribute("aria-hidden","true");
-      previewIcon.textContent="↗";
+      previewIcon.innerHTML=lucideSvg("eye","chat-code-action-icon-svg");
       const previewText=document.createElement("span");
       previewText.textContent="Visualizar";
       previewButton.append(previewIcon,previewText);
@@ -3069,7 +3085,7 @@ function attachChatCodeDownloads(target){
     const downloadIcon=document.createElement("span");
     downloadIcon.className="chat-code-action-icon";
     downloadIcon.setAttribute("aria-hidden","true");
-    downloadIcon.textContent="↓";
+    downloadIcon.innerHTML=lucideSvg("download","chat-code-action-icon-svg");
     const downloadText=document.createElement("span");
     downloadText.textContent="Baixar arquivo";
     button.append(downloadIcon,downloadText);
