@@ -7556,12 +7556,19 @@ function setupExperimentalModels(){
     const amount=Number(job?.downloaded_bytes)||0;
     const total=Number(job?.total_bytes)||0;
     const pct=total?Math.min(100,amount/total*100):0;
+    const rateTimestamp=Number(job?.speed_updated_at)||0;
+    const hasRate=rateTimestamp>0;
+    const rateFresh=hasRate&&(Date.now()/1000-rateTimestamp)<=3.5;
+    const rateBytes=rateFresh?Math.max(0,Number(job?.speed_bytes_per_second)||0):0;
+    const rateLabel=hasRate
+      ?(rateBytes/(1024*1024)).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1})+" MB/s"
+      :"— MB/s";
     if(progressNode){
       progressNode.hidden=!active;
       progressNode.style.width=pct.toFixed(2)+"%";
       progressNode.parentElement?.setAttribute("aria-valuenow",String(Math.round(pct)));
     }
-    if(progressText)progressText.textContent=active?(bytes(amount)+" / "+bytes(total)+" · "+pct.toFixed(1)+"%"):"";
+    if(progressText)progressText.textContent=active?(bytes(amount)+" / "+bytes(total)+" · "+pct.toFixed(1)+"% · "+rateLabel):"";
     if(statusNode){
       if(done)statusNode.textContent="Instalado e verificado";
       else if(active)statusNode.textContent=job.message||"Transferindo…";
