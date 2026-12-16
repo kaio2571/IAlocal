@@ -3286,18 +3286,43 @@ class HardwareSnapshotTests(unittest.TestCase):
     def test_resource_telemetry_calculates_ram_percent_without_scanning_inventory(self):
         memory = {"total_bytes": 1000, "available_bytes": 250, "swap_total_bytes": 100, "swap_free_bytes": 50}
         gpu = {"vendor": "AMD", "utilization_percent": 68, "temperature_celsius": 68.0}
+        fan = {"rpm": 1800, "max_rpm": 2400}
         with mock.patch.object(agent, "_cpu_info", return_value={"name": "CPU test", "logical_threads": 12}):
             with mock.patch.object(agent, "_memory_info", return_value=memory):
                 with mock.patch.object(agent, "_cpu_usage_percent", return_value=42.5):
                     with mock.patch.object(agent, "_gpu_telemetry_info", return_value=gpu):
-                        with mock.patch.object(agent, "_disk_info", side_effect=AssertionError("disk inventory must not run")):
-                            with mock.patch.object(agent, "collect_inventory", side_effect=AssertionError("model inventory must not run")):
-                                result = agent.collect_resource_telemetry()
+                        with mock.patch.object(agent, "_fan_telemetry_info", return_value=fan):
+                            with mock.patch.object(agent, "_disk_info", side_effect=AssertionError("disk inventory must not run")):
+                                with mock.patch.object(agent, "collect_inventory", side_effect=AssertionError("model inventory must not run")):
+                                    result = agent.collect_resource_telemetry()
         self.assertEqual(result["cpu"]["usage_percent"], 42.5)
         self.assertEqual(result["memory"]["usage_percent"], 75.0)
         self.assertEqual(result["memory"]["used_bytes"], 750)
         self.assertEqual(result["gpu"], gpu)
+        self.assertEqual(result["fan"], fan)
         self.assertEqual(result["scope"], "local-read-only")
+
+    def test_fan_telemetry_uses_the_saved_user_ceiling(self):
+        telemetry = {"fan_rpm": 1800, "fan_max_rpm": 3600}
+        preferences = {"settings": {"gpu_fan": {"max_rpm": 2400}}}
+        with mock.patch.object(agent.gpu_fan, "status", return_value=telemetry):
+            with mock.patch.object(agent.settings_store.IAlocalSettingsStore, "read", return_value=preferences):
+                result = agent._fan_telemetry_info()
+        self.assertEqual(result, {"rpm": 1800, "max_rpm": 2400})
+
+    def test_fan_telemetry_defaults_to_driver_maximum_when_no_user_ceiling_is_saved(self):
+        telemetry = {"fan_rpm": 1800, "fan_max_rpm": 3600}
+        preferences = {"settings": {"gpu_fan": {"max_rpm": None}}}
+        with mock.patch.object(agent.gpu_fan, "status", return_value=telemetry):
+            with mock.patch.object(agent.settings_store.IAlocalSettingsStore, "read", return_value=preferences):
+                result = agent._fan_telemetry_info()
+        self.assertEqual(result, {"rpm": 1800, "max_rpm": 3600})
+
+    def test_fan_telemetry_does_not_fabricate_a_value_when_tachometer_is_missing(self):
+        telemetry = {"fan_rpm": None, "fan_max_rpm": 3600}
+        with mock.patch.object(agent.gpu_fan, "status", return_value=telemetry):
+            result = agent._fan_telemetry_info()
+        self.assertEqual(result, {"rpm": None, "max_rpm": None})
 
 
 class ModelProvenanceTests(unittest.TestCase):
