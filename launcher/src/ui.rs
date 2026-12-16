@@ -89,6 +89,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let guide_button = Button::with_label("Guia de instalação");
     let open_button = Button::with_label("Abrir IAlocal");
     let about_button = Button::with_label("Sobre e licença");
+    open_button.set_sensitive(false);
     open_button.add_css_class("suggested-action");
 
     let action_row = GtkBox::new(Orientation::Horizontal, 10);
@@ -127,6 +128,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         onboarding_value: onboarding_value.clone(),
         onboarding_detail: onboarding_detail.clone(),
         last_updated: last_updated.clone(),
+        open_button: open_button.clone(),
     };
 
     glib::timeout_add_local(Duration::from_millis(100), move || {
@@ -508,6 +510,7 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
 }
 
 struct SnapshotWidgets {
+    open_button: Button,
     service_value: Label,
     service_detail: Label,
     health_value: Label,
@@ -517,6 +520,11 @@ struct SnapshotWidgets {
     onboarding_value: Label,
     onboarding_detail: Label,
     last_updated: Label,
+}
+
+fn can_open_web(health: &AgentHealth, bridge: &BridgeObservation) -> bool {
+    matches!(health, AgentHealth::Ready { .. })
+        && matches!(bridge, BridgeObservation::Ready(_))
 }
 
 fn onboarding_copy(
@@ -589,6 +597,9 @@ fn onboarding_copy(
 }
 
 fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
+    widgets
+        .open_button
+        .set_sensitive(can_open_web(&snapshot.health, &snapshot.bridge));
     widgets
         .service_value
         .set_label(snapshot.service.state.label());
@@ -675,6 +686,32 @@ fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
 #[cfg(test)]
 mod onboarding_tests {
     use super::*;
+
+    #[test]
+    fn WebUI_is_enabled_only_when_agent_and_bridge_are_ready() {
+        assert!(can_open_web(
+            &AgentHealth::Ready {
+                version: "0.31.57".to_string(),
+            },
+            &BridgeObservation::Ready(serde_json::json!({}))
+        ));
+        assert!(!can_open_web(
+            &AgentHealth::Incompatible {
+                version: "0.31.56".to_string(),
+            },
+            &BridgeObservation::Ready(serde_json::json!({}))
+        ));
+        assert!(!can_open_web(
+            &AgentHealth::Ready {
+                version: "0.31.57".to_string(),
+            },
+            &BridgeObservation::Unavailable("socket ausente".to_string())
+        ));
+        assert!(!can_open_web(
+            &AgentHealth::Unavailable,
+            &BridgeObservation::Unavailable("socket ausente".to_string())
+        ));
+    }
 
     #[test]
     fn guides_a_new_user_when_agent_is_missing() {
