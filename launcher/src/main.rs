@@ -6,6 +6,7 @@ mod systemd;
 mod ui;
 
 use gtk4::gio::prelude::*;
+use gtk4::prelude::*;
 use std::sync::Arc;
 
 use crate::agent::AgentHealthClient;
