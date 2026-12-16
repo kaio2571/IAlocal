@@ -3250,3 +3250,20 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 .experimental-model-log{max-height:180px;overflow:auto;margin:0;padding:9px;border:1px solid var(--line);border-radius:6px;background:#080808;color:#aaa;font-size:.58rem;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:760px){.experimental-models-grid{grid-template-columns:1fr}.experimental-model-launch{align-items:flex-start;flex-direction:column}}
 @media(prefers-reduced-motion:reduce){.experimental-model-progress-track span{transition:none}}
+
+/* Live GPU fan RPM gauge in the expanded shared resource monitor. */
+.resource-monitor-fan-panel{display:grid;justify-items:center;gap:8px;width:100%;padding:3px 0 7px}
+.resource-monitor-fan-label{color:#888;font-size:.55rem;font-weight:700;letter-spacing:.12em}
+.resource-monitor-fan-gauge{position:relative;display:grid;place-items:center;width:50%;min-width:120px;max-width:100%;aspect-ratio:1}
+.resource-monitor-fan-gauge>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;transform:rotate(-90deg)}
+.resource-monitor-fan-track,.resource-monitor-fan-progress{fill:none;stroke-width:2.35}
+.resource-monitor-fan-track{stroke:#303030}
+.resource-monitor-fan-progress{stroke:#e0e0e0;stroke-linecap:round;transition:stroke-dashoffset .35s ease,stroke .2s ease}
+.resource-monitor-fan-panel[data-over-limit="true"] .resource-monitor-fan-progress{stroke:#ffad66}
+.resource-monitor-fan-center{position:absolute;inset:12%;display:grid;align-content:center;justify-items:center;gap:5px;min-width:0;text-align:center}
+.resource-monitor-fan-icon{display:block;width:clamp(23px,4vw,31px);height:clamp(23px,4vw,31px);color:#e1e1e1}
+.resource-monitor-fan-center strong{max-width:100%;color:#f2f2f2;font-size:clamp(.72rem,1.8vw,.9rem);font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
+.resource-monitor-fan-center small{max-width:100%;color:#888;font-size:.57rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.resource-monitor-fan-panel[data-available="false"] .resource-monitor-fan-progress{stroke:#686868}
+.resource-monitor-fan-panel[data-available="false"] .resource-monitor-fan-center strong{color:#aaa}
+@media(prefers-reduced-motion:reduce){.resource-monitor-fan-progress{transition:none}}
