@@ -124,6 +124,8 @@ assert.match(agentsHtml, /rustingStrataChat=0\.1\.5/, "the shared application bu
 assert.match(html, /chatMarkdownPreview=0\.1\.2/, "the Chat page must load the Markdown preview behavior");
 assert.match(agentsHtml, /chatMarkdownPreview=0\.1\.2/, "the shared app bundle preview behavior must remain cache-coherent on Agents");
 assert.match(html, /chatGeneratedLibrary=0\.1\.0/, "Chat must load unified generated-artifact persistence");
+assert.ok(html.includes("chat-file-cards.css?v=0.2.1"), "Chat must load the corrected Lucide file-card icons after cache invalidation");
+assert.ok(html.includes("chatLucideFileActions=0.1.0") && agentsHtml.includes("chatLucideFileActions=0.1.0"), "Chat and Agents must refresh the app bundle containing the corrected file action icons");
 assert.match(agentsHtml, /chatGeneratedLibrary=0\.1\.0/, "Agents must share the unified generated-artifact persistence bundle");
 assert.match(app, /rustingstrata_unavailable:/, "the Chat must explain when the managed Strata endpoint is offline");
 assert.match(app, /rustingstrata_model_not_ready:/, "the Chat must explain when Strata does not expose the managed model");
