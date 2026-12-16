@@ -318,7 +318,10 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
             .pointer("/hardware/memory/available_bytes")
             .and_then(Value::as_u64);
         let gpus = hardware.pointer("/hardware/gpus").and_then(Value::as_array);
-        let gpu_count = gpus.map(Vec::len).unwrap_or(0);
+        let gpu_count = match gpus {
+            Some(items) => format!("{} GPU(s)", items.len()),
+            None => "contagem de GPUs indisponível".to_string(),
+        };
         let gpu_summary = gpus
             .map(|items| {
                 items
@@ -334,7 +337,7 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
             })
             .unwrap_or_default();
         lines.push(format!(
-            "Hardware: {cpu} · {} threads · RAM {} total / {} disponível · {gpu_count} GPU(s)",
+            "Hardware: {cpu} · {} threads · RAM {} total / {} disponível · {gpu_count}",
             threads
                 .map(|value| value.to_string())
                 .unwrap_or_else(|| "?".to_string()),
@@ -378,46 +381,50 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
     }
 
     if let Some(executors) = section_data(dashboard, "executors") {
-        let items = executors.get("executors").and_then(Value::as_array);
-        let summary = items
-            .map(|values| {
-                values
+        match executors.get("executors").and_then(Value::as_array) {
+            None => lines.push("Executores: estado desconhecido".to_string()),
+            Some(items) if items.is_empty() => {
+                lines.push("Executores: nenhum detectado".to_string())
+            }
+            Some(items) => {
+                let summary = items
                     .iter()
                     .take(6)
                     .filter_map(|item| {
                         let name = item.get("name")?.as_str()?;
-                        let running = item
-                            .get("running")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false);
+                        let running = match item.get("running").and_then(Value::as_bool) {
+                            Some(true) => "online",
+                            Some(false) => "inativo",
+                            None => "estado desconhecido",
+                        };
                         let count = item
                             .get("models_count")
                             .and_then(Value::as_u64)
-                            .unwrap_or(0);
-                        Some(format!(
-                            "{name} {} · {count} modelo(s)",
-                            if running { "online" } else { "detectado" }
-                        ))
+                            .map(|value| format!("{value} modelo(s)"))
+                            .unwrap_or_else(|| "quantidade de modelos indisponível".to_string());
+                        Some(format!("{name} {running} · {count}"))
                     })
                     .collect::<Vec<_>>()
-                    .join(" | ")
-            })
-            .unwrap_or_default();
-        lines.push(if summary.is_empty() {
-            "Executores: nenhum detectado".to_string()
-        } else {
-            format!("Executores: {summary}")
-        });
+                    .join(" | ");
+                lines.push(if summary.is_empty() {
+                    "Executores: dados incompletos".to_string()
+                } else {
+                    format!("Executores: {summary}")
+                });
+            }
+        }
     } else {
         lines.push("Executores: leitura indisponível".to_string());
     }
 
     if let Some(storage) = section_data(dashboard, "storage") {
-        let summary = storage
-            .get("volumes")
-            .and_then(Value::as_array)
-            .map(|volumes| {
-                volumes
+        match storage.get("volumes").and_then(Value::as_array) {
+            None => lines.push("Armazenamento: estado desconhecido".to_string()),
+            Some(volumes) if volumes.is_empty() => {
+                lines.push("Armazenamento: nenhum volume montado identificado".to_string())
+            }
+            Some(volumes) => {
+                let summary = volumes
                     .iter()
                     .take(3)
                     .filter_map(|volume| {
@@ -426,24 +433,26 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
                         Some(format!("{mount} · livre {}", format_gib(available)))
                     })
                     .collect::<Vec<_>>()
-                    .join(" | ")
-            })
-            .unwrap_or_default();
-        lines.push(if summary.is_empty() {
-            "Armazenamento: nenhum volume montado identificado".to_string()
-        } else {
-            format!("Armazenamento: {summary}")
-        });
+                    .join(" | ");
+                lines.push(if summary.is_empty() {
+                    "Armazenamento: dados incompletos".to_string()
+                } else {
+                    format!("Armazenamento: {summary}")
+                });
+            }
+        }
     } else {
         lines.push("Armazenamento: leitura indisponível".to_string());
     }
 
     if let Some(runtimes) = section_data(dashboard, "runtimes") {
-        let summary = runtimes
-            .get("runtimes")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
+        match runtimes.get("runtimes").and_then(Value::as_array) {
+            None => lines.push("Runtimes: estado desconhecido".to_string()),
+            Some(items) if items.is_empty() => {
+                lines.push("Runtimes: nenhum runtime registrado".to_string())
+            }
+            Some(items) => {
+                let summary = items
                     .iter()
                     .filter_map(|item| {
                         let id = item.get("id")?.as_str()?;
@@ -454,23 +463,26 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
                         Some(format!("{id}: {state}"))
                     })
                     .collect::<Vec<_>>()
-                    .join(" | ")
-            })
-            .unwrap_or_default();
-        if summary.is_empty() {
-            lines.push("Runtimes: sem dados".to_string());
-        } else {
-            lines.push(format!("Runtimes: {summary}"));
+                    .join(" | ");
+                lines.push(if summary.is_empty() {
+                    "Runtimes: dados incompletos".to_string()
+                } else {
+                    format!("Runtimes: {summary}")
+                });
+            }
         }
     } else {
         lines.push("Runtimes: leitura indisponível".to_string());
     }
 
     if let Some(logs) = section_data(dashboard, "logs") {
-        let entries = logs.get("entries").and_then(Value::as_array);
-        let summary = entries
-            .map(|values| {
-                values
+        match logs.get("entries").and_then(Value::as_array) {
+            None => lines.push("Logs: estado desconhecido".to_string()),
+            Some(entries) if entries.is_empty() => {
+                lines.push("Logs: sem mensagens recentes".to_string())
+            }
+            Some(entries) => {
+                let summary = entries
                     .iter()
                     .rev()
                     .take(2)
@@ -480,14 +492,14 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
                         Some(compact.chars().take(100).collect::<String>())
                     })
                     .collect::<Vec<_>>()
-                    .join(" | ")
-            })
-            .unwrap_or_default();
-        lines.push(if summary.is_empty() {
-            "Logs: sem mensagens recentes".to_string()
-        } else {
-            format!("Logs: {summary}")
-        });
+                    .join(" | ");
+                lines.push(if summary.is_empty() {
+                    "Logs: registros indisponíveis".to_string()
+                } else {
+                    format!("Logs: {summary}")
+                });
+            }
+        }
     } else {
         lines.push("Logs: journald indisponível".to_string());
     }
@@ -690,6 +702,51 @@ mod onboarding_tests {
         );
         assert_eq!(ready, "Ambiente pronto");
         assert_eq!(partial, "Agent conectado; Bridge indisponível");
+    }
+
+    #[test]
+    fn missing_hardware_and_inventory_fields_are_not_reported_as_zero() {
+        let dashboard = serde_json::json!({
+            "sections": {
+                "hardware": {
+                    "available": true,
+                    "data": {"hardware": {"cpu": {"name": "Test CPU"}}}
+                },
+                "executors": {"available": true, "data": {}},
+                "storage": {"available": true, "data": {}},
+                "runtimes": {"available": true, "data": {}},
+                "logs": {"available": true, "data": {}}
+            }
+        });
+
+        let summary = format_bridge_dashboard(&dashboard);
+        assert!(summary.contains("contagem de GPUs indisponível"));
+        assert!(summary.contains("Executores: estado desconhecido"));
+        assert!(summary.contains("Armazenamento: estado desconhecido"));
+        assert!(summary.contains("Runtimes: estado desconhecido"));
+        assert!(summary.contains("Logs: estado desconhecido"));
+        assert!(!summary.contains("0 GPU(s)"));
+        assert!(!summary.contains("nenhum detectado"));
+    }
+
+    #[test]
+    fn explicitly_empty_inventories_are_reported_as_empty() {
+        let dashboard = serde_json::json!({
+            "sections": {
+                "hardware": {"available": true, "data": {"hardware": {"gpus": []}}},
+                "executors": {"available": true, "data": {"executors": []}},
+                "storage": {"available": true, "data": {"volumes": []}},
+                "runtimes": {"available": true, "data": {"runtimes": []}},
+                "logs": {"available": true, "data": {"entries": []}}
+            }
+        });
+
+        let summary = format_bridge_dashboard(&dashboard);
+        assert!(summary.contains("0 GPU(s)"));
+        assert!(summary.contains("Executores: nenhum detectado"));
+        assert!(summary.contains("Armazenamento: nenhum volume montado identificado"));
+        assert!(summary.contains("Runtimes: nenhum runtime registrado"));
+        assert!(summary.contains("Logs: sem mensagens recentes"));
     }
 
     #[test]
