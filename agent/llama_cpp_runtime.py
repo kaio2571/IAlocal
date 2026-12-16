@@ -27,6 +27,7 @@ from typing import Any
 import gguf_inspector
 import model_runtime_lifecycle
 import chat_context_budget
+import adaptive_memory_controller
 
 UPSTREAM_REPOSITORY = "https://github.com/ggml-org/llama.cpp.git"
 UPSTREAM_TAG = "b13024"
@@ -341,6 +342,9 @@ class LlamaCppRuntimeManager:
             "total_bytes": total,
             "swap_available_bytes": swap_available,
             "swap_total_bytes": swap_total,
+            # This is the Agent cgroup; runtime limits are supplied separately
+            # when an executor runs in another systemd unit.
+            "agent_cgroup": adaptive_memory_controller.read_cgroup_snapshot(),
         }
 
     @staticmethod
