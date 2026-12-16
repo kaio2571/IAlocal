@@ -684,6 +684,8 @@ def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
         minimum_rpm = gpu_fan.minimum_configurable_rpm(hardware)
         if driver_max_rpm is None or minimum_rpm is None:
             raise RuntimeError("gpu_fan_rpm_limit_unavailable")
+        if hardware.get("fan_rpm") is None or hardware.get("fan_rpm") <= 0:
+            raise RuntimeError("gpu_fan_rpm_sensor_unavailable")
         if not minimum_rpm <= max_rpm <= driver_max_rpm:
             raise ValueError("invalid_gpu_fan_max_rpm")
     service_state = _gpu_fan_service_state()

@@ -6532,8 +6532,9 @@ function setupSetupPage(){
         gpuFanStatus.textContent="AMDGPU sem interface compatível";gpuFanStatus.className="status warn";
         setGpuFanDetail("O driver não expõe os sensores ou os controles PWM necessários. Nenhuma alteração foi feita.");
       }else if(data.service_active){
-        gpuFanStatus.textContent="Controle adaptativo ativo";gpuFanStatus.className="status ok";
-        setGpuFanDetail("Perfil "+(data.saved_profile||"balanced")+" ativo em segundo plano. Controle térmico: "+(data.control_sensor||"sensor mais quente")+". O serviço continua trabalhando com a página fechada.");
+        const atLimit=Number.isFinite(temperature)&&temperature>=90;
+        gpuFanStatus.textContent=atLimit?"Teto de RPM ativo · temperatura crítica":"Controle adaptativo ativo";gpuFanStatus.className=atLimit?"status warn":"status ok";
+        setGpuFanDetail(atLimit?"Temperatura crítica detectada. O teto de "+(Number(data.saved_max_rpm)||"configurado")+" RPM continua sendo respeitado; o controlador não o ultrapassa.":"Perfil "+(data.saved_profile||"balanced")+" ativo em segundo plano. Teto configurado: "+(Number(data.saved_max_rpm)||"máximo do driver")+" RPM. Controle térmico: "+(data.control_sensor||"sensor mais quente")+". O serviço continua trabalhando com a página fechada.");
       }else if(data.restore_pending){
         gpuFanStatus.textContent="Aplicação pendente";gpuFanStatus.className="status warn";
         setGpuFanDetail("O controle está salvo como ativo, mas o serviço não está em execução. Verifique as permissões do grupo ialocal-gpu e o estado de ialocal-gpu-fan.service.");
@@ -6591,7 +6592,8 @@ function setupSetupPage(){
           gpu_fan_systemd_unavailable:"O systemd do usuário não está disponível nesta sessão.",
           invalid_gpu_fan_profile:"Selecione um perfil térmico válido.",
           invalid_gpu_fan_max_rpm:"Escolha um teto de RPM dentro da faixa informada pelo driver.",
-          gpu_fan_rpm_limit_unavailable:"O driver não forneceu os limites de rotação necessários."
+          gpu_fan_rpm_limit_unavailable:"O driver não forneceu os limites de rotação necessários.",
+          gpu_fan_rpm_sensor_unavailable:"Não foi possível confirmar a rotação pelo tacômetro. O controle manual será encerrado para não violar o teto configurado."
         };
         throw new Error(messages[data.error]||data.error||("HTTP "+response.status));
       }

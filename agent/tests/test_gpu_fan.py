@@ -40,18 +40,29 @@ class GPUFanCurveTests(unittest.TestCase):
 
 class GPUFanRampTests(unittest.TestCase):
     def test_rpm_ceiling_uses_tachometer_feedback_without_assuming_linear_pwm(self):
-        reduced = gpu_fan.calculate_rpm_limited_pwm(180, 220, 2200, 2000, 75.0, pwm_min=61)
+        reduced = gpu_fan.calculate_rpm_limited_pwm(180, 220, 2200, 2000, pwm_min=61)
         self.assertLess(reduced, 180)
         self.assertGreaterEqual(reduced, 61)
-        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(180, 220, 1950, 2000, 75.0), 180)
-        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(180, 220, 1800, 2000, 75.0), 220)
+        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(180, 220, 1950, 2000), 180)
+        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(180, 220, 1800, 2000), 180)
+        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(180, 150, 1800, 2000), 150)
 
-    def test_critical_temperature_overrides_user_rpm_ceiling(self):
-        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(180, 220, 2600, 2000, 90.0), 255)
+    def test_high_temperature_never_overrides_user_rpm_ceiling(self):
+        self.assertLess(
+            gpu_fan.calculate_rpm_limited_pwm(180, 255, 2600, 2000),
+            180,
+        )
+        self.assertEqual(
+            gpu_fan.calculate_rpm_limited_pwm(180, 255, 1800, 2000),
+            180,
+        )
 
-    def test_rpm_ceiling_is_ignored_when_not_configured_or_tachometer_is_zero(self):
-        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(100, 150, 1200, None, 70.0), 150)
-        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(100, 150, 0, 1200, 70.0), 150)
+    def test_rpm_ceiling_requires_live_tachometer_feedback(self):
+        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(100, 150, 1200, None), 150)
+        for rpm in (None, 0, -1):
+            with self.subTest(rpm=rpm):
+                with self.assertRaises(gpu_fan.GPUFanError):
+                    gpu_fan.calculate_rpm_limited_pwm(100, 150, rpm, 1200)
 
     def test_rpm_limit_defaults_to_driver_maximum_and_never_exceeds_it(self):
         telemetry = {"fan_min_rpm": 1100, "fan_max_rpm": 3500}
@@ -61,13 +72,9 @@ class GPUFanRampTests(unittest.TestCase):
         self.assertEqual(gpu_fan.minimum_configurable_rpm({"fan_max_rpm": 3500}), 1750)
         self.assertIsNone(gpu_fan.resolve_max_rpm(2500, {"fan_max_rpm": None}))
 
-
-    def test_pwm_ramps_up_quickly_when_target_increases(self):
-        self.assertEqual(gpu_fan.calculate_next_pwm(80, 160, 70.0, 69.0), 112)
-
-    def test_pwm_ramps_up_to_critical_floor_immediately(self):
-        self.assertEqual(gpu_fan.calculate_next_pwm(80, 180, 85.0, 84.0), 230)
-        self.assertEqual(gpu_fan.calculate_next_pwm(180, 200, 90.0, 89.0), 255)
+    def test_pwm_ramps_up_at_high_temperature_without_forcing_full_pwm(self):
+        self.assertEqual(gpu_fan.calculate_next_pwm(80, 180, 85.0, 84.0), 112)
+        self.assertEqual(gpu_fan.calculate_next_pwm(180, 200, 90.0, 89.0), 212)
 
     def test_pwm_ramps_down_gradually_after_cooling_or_stable_temperature(self):
         self.assertEqual(gpu_fan.calculate_next_pwm(180, 100, 65.0, 65.0), 172)

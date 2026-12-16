@@ -369,7 +369,7 @@
       <p id="gpuFanDetail" class="setup-note">O controle começa desativado. Ative-o somente depois de configurar a permissão específica para PWM.</p>
       <code id="gpuFanPermissionCommand" class="setup-command" hidden></code>
       <button id="gpuFanCopyPermission" class="settings-secondary-action" type="button" hidden>Copiar comando de permissão</button>
-      <p class="settings-footnote">O serviço do sistema monitora sensores reais, usa histerese e restaura o controle automático do driver quando é encerrado. Em temperatura crítica (90 °C), a proteção térmica pode ultrapassar o teto configurado e usar 100% da ventoinha. Não altera clocks, tensão ou limite de potência.</p>
+      <p class="settings-footnote">O teto de RPM escolhido permanece prioritário em qualquer temperatura. Se o tacômetro deixar de fornecer leituras válidas, o controle manual é encerrado e o modo automático do driver é restaurado. O controlador não ultrapassa o teto para compensar temperaturas elevadas.</p>
     </section>
   </div>
 </section>
