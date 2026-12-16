@@ -1,9 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.4.1';
-import {
-  AVATAR_PREVIEW_STAGES, FACE_STATE_POSES, composeAvatarFacePose,
-  inspectAvatarFacePose, resolveAvatarFaceState, resolveAvatarGazeTarget
-} from './avatar-state.mjs?v=0.4.0';
+import { resolveAvatarGazeTarget } from './avatar-state.mjs?v=0.4.0';
 
 const $ = id => document.getElementById(id);
 const canvas = $('avatarPreviewCanvas');
@@ -25,22 +22,30 @@ let AvatarRendererClass = null;
 let extractFaceFromHtmlFn = null;
 let modulesPromise = null;
 let saveQueue = Promise.resolve();
-let activePreviewStageId = 'idle';
-let previewSpeechActive = false;
-let previewAnimationFrame = 0;
-let previewStartedAt = 0;
+let activeAnimationId = null;
+let animationLoading = false;
+let animationRequestId = 0;
+const animationClipCache = new Map();
 let previewPointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
 let previewPointerMoved = false;
 let previewPointerOverControls = false;
-const PREVIEW_AUDIO_FRAME_DURATION_MS = 20;
 const PREVIEW_PROTECTED_POINTER_SELECTOR =
   'input, textarea, select, button, a, [contenteditable="true"], .topbar, .page-head';
-const PREVIEW_AUDIO_LEVELS = Object.freeze([0.02, 0.12, 0.44, 0.72, 0.3, 0.08, 0.58, 0.9, 0.36, 0.04, 0.22, 0.66, 0.14, 0.02]);
+
+const AVATAR_ANIMATIONS = Object.freeze([
+  { id: 'vrma-01', label: 'VRMA_01', file: 'VRMA_01.vrma', sizeBytes: 1348388, duration: 11.80, url: new URL('./animations/VRMA_01.vrma', import.meta.url) },
+  { id: 'vrma-02', label: 'VRMA_02', file: 'VRMA_02.vrma', sizeBytes: 854284, duration: 7.27, url: new URL('./animations/VRMA_02.vrma', import.meta.url) },
+  { id: 'vrma-03', label: 'VRMA_03', file: 'VRMA_03.vrma', sizeBytes: 1335704, duration: 11.68, url: new URL('./animations/VRMA_03.vrma', import.meta.url) },
+  { id: 'vrma-04', label: 'VRMA_04', file: 'VRMA_04.vrma', sizeBytes: 1108548, duration: 9.60, url: new URL('./animations/VRMA_04.vrma', import.meta.url) },
+  { id: 'vrma-05', label: 'VRMA_05', file: 'VRMA_05.vrma', sizeBytes: 632316, duration: 9.32, url: new URL('./animations/VRMA_05.vrma', import.meta.url) },
+  { id: 'vrma-06', label: 'VRMA_06', file: 'VRMA_06.vrma', sizeBytes: 518364, duration: 7.52, url: new URL('./animations/VRMA_06.vrma', import.meta.url) },
+  { id: 'vrma-07', label: 'VRMA_07', file: 'VRMA_07.vrma', sizeBytes: 771944, duration: 11.52, url: new URL('./animations/VRMA_07.vrma', import.meta.url) }
+]);
 
 async function ensureAvatarModules() {
   if (!modulesPromise) {
     modulesPromise = Promise.all([
-      import('./avatar-renderer.mjs?v=0.5.1'),
+      import('./avatar-renderer.mjs?v=0.5.2'),
       import('./avatar-extractor.mjs?v=0.3.2')
     ]).then(([rendererModule, extractorModule]) => {
       AvatarRendererClass = rendererModule.AvatarRenderer;
@@ -79,39 +84,12 @@ function formatBytes(value) {
   return (bytes / (1024 * 1024)).toFixed(2).replace('.', ',') + ' MB';
 }
 
-function getPreviewStage() {
-  return AVATAR_PREVIEW_STAGES.find(stage => stage.id === activePreviewStageId) || AVATAR_PREVIEW_STAGES[0];
-}
-function setPreviewControlsEnabled(enabled) {
-  const active = Boolean(enabled && renderer && renderer.loaded);
-  document.querySelectorAll('[data-avatar-preview-stage]').forEach(button => { button.disabled = !active; });
-  const speechButton = $('avatarSpeechPreviewToggle');
-  if (speechButton) speechButton.disabled = !active;
-  if (!active && $('avatarPreviewStageStatus')) $('avatarPreviewStageStatus').textContent = 'Importe um rosto facial para habilitar os previews.';
-}
-function updatePreviewStageReadout(stage) {
-  const faceState = resolveAvatarFaceState(stage.generationState, stage.speechState);
-  const status = $('avatarPreviewStageStatus');
-  const description = $('avatarPreviewStageDescription');
-  if (status) status.textContent = stage.label + ' · estado composto: ' + faceState.replaceAll('_', ' ');
-  if (description) {
-    description.textContent = stage.speechState === 'speaking'
-      ? 'Expressão facial e movimento oral coexistem. A mandíbula e o funil vêm do envelope PCM, não da pose do Agent.'
-      : stage.speechState === 'preparing'
-        ? 'A fala está sendo preparada; a mandíbula permanece em repouso até existir áudio agendado.'
-        : stage.generationState === 'thinking'
-          ? 'Estado de análise com olhar frontal e expressão de atenção.'
-          : stage.generationState === 'generating'
-            ? 'Estado de geração; expressão, mandíbula e olhar são camadas independentes.'
-            : 'Prévia do estado facial com os Morph Targets do GLB realmente carregado.';
-  }
-}
-function applyPreviewGaze(stage = getPreviewStage(), speechState = previewSpeechActive ? 'speaking' : stage.speechState) {
+function applyPreviewGaze() {
   if (!renderer || !renderer.loaded) return;
   const rect = canvas.getBoundingClientRect();
   const gaze = resolveAvatarGazeTarget({
-    generationState: stage.generationState,
-    speechState,
+    generationState: 'idle',
+    speechState: 'idle',
     pointer: previewPointer,
     avatarRect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
     followCursor: settings.followCursor,
@@ -121,87 +99,111 @@ function applyPreviewGaze(stage = getPreviewStage(), speechState = previewSpeech
   renderer.setGaze(gaze.x, gaze.y, 1);
 }
 
-function renderPreviewStage(audioLevelOverride = null, fromSpeechAnimation = false) {
-  if (!renderer || !renderer.loaded) return;
-  const stage = getPreviewStage();
-  const speechState = previewSpeechActive ? 'speaking' : stage.speechState;
-  const audioLevel = previewSpeechActive ? Math.max(0, Math.min(1, Number(audioLevelOverride) || 0)) : stage.audioLevel;
-  const agentPose = stage.expression ? (FACE_STATE_POSES[stage.expression] || {}) : {};
-  const pose = composeAvatarFacePose({
-    generationState: stage.generationState, speechState, agentPose, audioLevel,
-    voiceSync: settings.voiceSync, mouthGain: settings.mouthGain,
-    availableChannels: renderer.availableMorphChannels
+function setAnimationControlsEnabled(enabled = true) {
+  const ready = Boolean(enabled && renderer && renderer.loaded && renderer.vrm);
+  document.querySelectorAll('[data-avatar-animation]').forEach(button => {
+    button.disabled = !ready || animationLoading;
+    button.setAttribute('aria-pressed', String(button.dataset.avatarAnimation === activeAnimationId));
   });
-  const check = inspectAvatarFacePose(pose, renderer.availableMorphChannels);
-  if (!check.valid) {
-    const status = $('avatarPreviewStageStatus');
-    if (status) status.textContent = 'Prévia bloqueada: Morph Targets inválidos (' + check.unknownChannels.concat(check.invalidValues).join(', ') + ').';
+  const loop = $('avatarAnimationLoop');
+  const stop = $('avatarAnimationStopButton');
+  if (loop) loop.disabled = !ready || animationLoading;
+  if (stop) stop.disabled = !ready || (!activeAnimationId && !animationLoading);
+  if (!ready && $('avatarAnimationDescription')) {
+    $('avatarAnimationDescription').textContent = renderer && renderer.loaded
+      ? 'Os clipes VRMA exigem um avatar humanoide VRM. Importe o AvatarSample_C ou outro VRM.'
+      : 'Carregue um avatar VRM para habilitar os sete clipes corporais.';
+  }
+}
+
+async function loadAnimationClip(item) {
+  if (animationClipCache.has(item.id)) return animationClipCache.get(item.id);
+  const task = (async () => {
+    const response = await fetch(item.url, { cache: 'force-cache' });
+    if (!response || !response.ok) throw new Error('avatar_vrma_download_failed:' + item.file);
+    const blob = await response.blob();
+    if (blob.size !== item.sizeBytes) throw new Error('avatar_vrma_size_mismatch:' + item.file);
+    return renderer.loadAnimation(blob);
+  })().catch(error => {
+    animationClipCache.delete(item.id);
+    throw error;
+  });
+  animationClipCache.set(item.id, task);
+  return task;
+}
+
+async function previewAnimation(item) {
+  if (!renderer || !renderer.loaded || !renderer.vrm) {
+    setStatus('As animações VRMA exigem um avatar humanoide VRM.', 'VRM necessário');
     return;
   }
-  renderer.setPose(pose);
-  applyPreviewGaze(stage, speechState);
-  if (!fromSpeechAnimation) updatePreviewStageReadout(stage);
-  const speechButton = $('avatarSpeechPreviewToggle');
-  if (speechButton) {
-    speechButton.setAttribute('aria-pressed', String(previewSpeechActive));
-    speechButton.textContent = previewSpeechActive ? 'Parar simulação de fala' : 'Simular envelope de fala';
-  }
-  if (previewSpeechActive && !settings.voiceSync && $('avatarPreviewStageDescription')) {
-    $('avatarPreviewStageDescription').textContent = 'Sincronização oral desativada: o envelope é executado, mas a mandíbula permanece neutra.';
+  const requestId = ++animationRequestId;
+  animationLoading = true;
+  setAnimationControlsEnabled(true);
+  setStatus('Carregando ' + item.file + '…', 'Carregando animação');
+  try {
+    const result = await loadAnimationClip(item);
+    if (requestId !== animationRequestId) return;
+    const playback = renderer.playAnimation(result.clip, {
+      loop: Boolean($('avatarAnimationLoop') && $('avatarAnimationLoop').checked),
+      fadeSeconds: 0.22
+    });
+    activeAnimationId = item.id;
+    document.querySelectorAll('[data-avatar-animation]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.avatarAnimation === item.id));
+    });
+    if ($('avatarAnimationDescription')) {
+      $('avatarAnimationDescription').textContent =
+        item.file + ' · ' + playback.duration.toFixed(2).replace('.', ',') +
+        ' s · ' + playback.trackCount + ' tracks humanoides' +
+        (playback.loop ? ' · repetição ativada' : ' · execução única');
+    }
+    setStatus('Reproduzindo ' + item.label + ' no avatar atual.', 'Animação ativa');
+    renderer.onAnimationFinished = () => {
+      if (activeAnimationId === item.id) setStatus(item.label + ' concluída.', 'Concluída');
+    };
+  } catch (error) {
+    setStatus('Falha ao carregar ' + item.file + ': ' + String(error && error.message || error), 'Falha');
+  } finally {
+    if (requestId === animationRequestId) {
+      animationLoading = false;
+      setAnimationControlsEnabled(Boolean(renderer && renderer.loaded && renderer.vrm));
+    }
   }
 }
-function stopSpeechPreview(restoreStage = true) {
-  previewSpeechActive = false;
-  if (previewAnimationFrame) cancelAnimationFrame(previewAnimationFrame);
-  previewAnimationFrame = 0;
-  const button = $('avatarSpeechPreviewToggle');
-  if (button) {
+
+function stopAnimationPreview(silent = false) {
+  animationRequestId += 1;
+  animationLoading = false;
+  if (renderer && renderer.loaded) renderer.stopAnimation();
+  activeAnimationId = null;
+  document.querySelectorAll('[data-avatar-animation]').forEach(button => {
     button.setAttribute('aria-pressed', 'false');
-    button.textContent = 'Simular envelope de fala';
-  }
-  if (restoreStage && renderer && renderer.loaded) renderPreviewStage();
-}
-function speechPreviewFrame(timestamp) {
-  if (!previewSpeechActive || !renderer || !renderer.loaded) { previewAnimationFrame = 0; return; }
-  const elapsed = Math.max(0, timestamp - previewStartedAt);
-  const index = Math.floor(elapsed / PREVIEW_AUDIO_FRAME_DURATION_MS) % PREVIEW_AUDIO_LEVELS.length;
-  renderPreviewStage(PREVIEW_AUDIO_LEVELS[index], true);
-  previewAnimationFrame = requestAnimationFrame(speechPreviewFrame);
-}
-function selectPreviewStage(stageId) {
-  const stage = AVATAR_PREVIEW_STAGES.find(item => item.id === stageId);
-  if (!stage || !renderer || !renderer.loaded) return;
-  activePreviewStageId = stage.id;
-  document.querySelectorAll('[data-avatar-preview-stage]').forEach(button => {
-    button.setAttribute('aria-pressed', String(button.dataset.avatarPreviewStage === stage.id));
   });
-  if (!previewSpeechActive) renderPreviewStage();
-  else updatePreviewStageReadout(stage);
+  setAnimationControlsEnabled(Boolean(renderer && renderer.loaded && renderer.vrm));
+  if (!silent) setStatus('Animação interrompida.', 'Parada');
 }
-function toggleSpeechPreview() {
-  if (!renderer || !renderer.loaded) return;
-  if (previewSpeechActive) { stopSpeechPreview(); return; }
-  previewSpeechActive = true;
-  previewStartedAt = performance.now();
-  updatePreviewStageReadout(getPreviewStage());
-  previewAnimationFrame = requestAnimationFrame(speechPreviewFrame);
-  renderPreviewStage(0, true);
-}
-function buildPreviewButtons() {
-  const faceRoot = $('avatarFaceStageButtons');
-  const speechRoot = $('avatarSpeechStageButtons');
-  for (const stage of AVATAR_PREVIEW_STAGES) {
+
+function buildAnimationButtons() {
+  const root = $('avatarAnimationButtons');
+  for (const item of AVATAR_ANIMATIONS) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'avatar-preview-stage-button';
-    button.textContent = stage.label;
-    button.dataset.avatarPreviewStage = stage.id;
+    button.className = 'avatar-animation-button';
+    button.textContent = item.label;
+    button.dataset.avatarAnimation = item.id;
+    button.title = item.file + ' · ' + item.duration.toFixed(2).replace('.', ',') + ' s';
     button.disabled = true;
     button.setAttribute('aria-pressed', 'false');
-    button.addEventListener('click', () => selectPreviewStage(stage.id));
-    (stage.group === 'face' ? faceRoot : speechRoot).appendChild(button);
+    button.addEventListener('click', () => { void previewAnimation(item); });
+    root.appendChild(button);
   }
-  $('avatarSpeechPreviewToggle').addEventListener('click', toggleSpeechPreview);
+  $('avatarAnimationStopButton').addEventListener('click', () => stopAnimationPreview());
+  $('avatarAnimationLoop').addEventListener('change', () => {
+    setStatus($('avatarAnimationLoop').checked
+      ? 'A repetição será aplicada ao próximo clipe iniciado.'
+      : 'Os próximos clipes serão executados uma vez.');
+  });
 }
 
 function updateControlOutputs() {
@@ -225,7 +227,7 @@ function applyControls() {
   $('avatarMouthGain').value = String(settings.mouthGain);
   $('avatarFrameRate').value = String(settings.frameRate);
   updateControlOutputs();
-  if (renderer && renderer.loaded) renderPreviewStage();
+  if (renderer && renderer.loaded) applyPreviewGaze();
 }
 
 function persistSettings() {
@@ -240,8 +242,9 @@ async function loadStoredModel() {
   const isBundledDefault = source === 'bundled-default';
   const backupButton = $('avatarBackupButton');
   if (!blob) {
-    stopSpeechPreview(false);
-    setPreviewControlsEnabled(false);
+    stopAnimationPreview(true);
+    animationClipCache.clear();
+    setAnimationControlsEnabled(false);
     if (renderer) renderer.clearModel();
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarRemoveButton').disabled = true;
@@ -258,7 +261,10 @@ async function loadStoredModel() {
   if (backupButton) backupButton.disabled = false;
   setStatus(isBundledDefault ? 'Carregando avatar padrão do IAlocal…' : 'Carregando avatar salvo localmente…', 'Carregando');
   try {
+    stopAnimationPreview(true);
     const result = await (await ensureRenderer()).load(blob);
+    animationClipCache.clear();
+    activeAnimationId = null;
     const meshCount = Number(result && result.morphMeshCount);
     const count = Number(result && result.morphChannelCount);
     const expressionCount = Number(result && result.expressionCount);
@@ -280,11 +286,10 @@ async function loadStoredModel() {
       ' · ' + (expressionCount || count) + ' canais faciais disponíveis.');
     $('avatarRemoveButton').disabled = isBundledDefault;
     if (backupButton) backupButton.disabled = false;
-    setPreviewControlsEnabled(true);
-    selectPreviewStage('idle');
+    setAnimationControlsEnabled(Boolean(result.vrm));
   } catch (error) {
-    stopSpeechPreview(false);
-    setPreviewControlsEnabled(false);
+    stopAnimationPreview(true);
+    setAnimationControlsEnabled(false);
     if (renderer) renderer.clearModel();
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarRemoveButton').disabled = isBundledDefault;
@@ -313,6 +318,8 @@ async function importFace(file) {
     let blob;
     let metadata;
     let result;
+    stopAnimationPreview(true);
+    animationClipCache.clear();
     if (isVrm || isGlb) {
       blob = file.slice(0, file.size, 'model/gltf-binary');
       setStatus(isVrm ? 'Validando o VRM humanoide e suas expressões…' : 'Validando o GLB facial…', 'Validando');
@@ -321,6 +328,8 @@ async function importFace(file) {
         throw new Error('avatar_model_rig_or_expression_validation_failed');
       }
       result = await (await ensureRenderer()).load(blob);
+      animationClipCache.clear();
+      activeAnimationId = null;
       if (isVrm && !result.vrm) throw new Error('vrm_runtime_plugin_not_initialized');
       if (!isVrm && !result.morphChannelCount) throw new Error('avatar_glb_has_no_morph_targets');
       metadata = {
@@ -341,6 +350,8 @@ async function importFace(file) {
       );
       blob = extracted.blob;
       result = await (await ensureRenderer()).load(blob);
+      animationClipCache.clear();
+      activeAnimationId = null;
       metadata = {
         ...extracted.metadata,
         version: 1,
@@ -370,8 +381,7 @@ async function importFace(file) {
     if ($('avatarBackupButton')) $('avatarBackupButton').disabled = false;
     setStatus((result.vrm ? 'VRM importado' : isHtml ? 'Extração concluída' : 'GLB facial importado') +
       ' · avatar pronto para o Chat.');
-    setPreviewControlsEnabled(true);
-    selectPreviewStage('idle');
+    setAnimationControlsEnabled(Boolean(result.vrm));
   } catch (error) {
     try { await loadStoredModel(); } catch {}
     $('avatarPreviewPlaceholder').hidden = Boolean(renderer && renderer.loaded);
@@ -424,7 +434,7 @@ $('avatarRemoveButton').addEventListener('click', async () => {
   $('avatarRemoveButton').disabled = true;
   try {
     await AvatarStore.removeModel();
-    stopSpeechPreview(false);
+    stopAnimationPreview(true);
     await loadStoredModel();
     setStatus('Avatar personalizado removido · avatar padrão do IAlocal restaurado.');
   } catch (error) {
@@ -439,7 +449,7 @@ for (const id of ['avatarEnabled', 'avatarFollowCursor', 'avatarVoiceSync', 'ava
     settings.followCursor = $('avatarFollowCursor').checked;
     settings.voiceSync = $('avatarVoiceSync').checked;
     settings.aiControl = $('avatarAiControl').checked;
-    if (renderer && renderer.loaded) renderPreviewStage();
+    if (renderer && renderer.loaded) applyPreviewGaze();
     void persistSettings();
   });
 }
@@ -457,7 +467,7 @@ for (const [id, key] of rangeBindings) {
   });
 }
 
-buildPreviewButtons();
+buildAnimationButtons();
 
 window.addEventListener('pointermove', event => {
   previewPointer = { x: event.clientX, y: event.clientY };
