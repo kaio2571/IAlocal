@@ -539,7 +539,7 @@ fn onboarding_copy(
             ),
             BridgeObservation::Unavailable(_) => (
                 "Agent conectado; Bridge indisponível",
-                "O Agent responde, mas o painel nativo não conectou. Atualize o Agent para a versão 0.31.57 ou superior e consulte os logs do serviço.",
+                "O Agent responde e atende à versão mínima, mas o socket nativo não conectou. Verifique as permissões em XDG_RUNTIME_DIR e consulte os logs do serviço.",
             ),
         };
     }
