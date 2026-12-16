@@ -80,7 +80,7 @@ jobs:
       - name: Install package build dependencies
         run: |
           pacman -Syu --noconfirm --needed
-          pacman -S --noconfirm --needed cargo git gtk4 pkgconf desktop-file-utils
+          pacman -S --noconfirm --needed cargo git gtk4 pkgconf desktop-file-utils hicolor-icon-theme
 
       - name: Build package as an unprivileged user
         run: |
