@@ -55,12 +55,12 @@ Instale primeiro o conjunto de ferramentas de empacotamento e o Git:
 sudo pacman -S --needed base-devel git
 ```
 
-Obtenha exatamente a revisão fixada pelo `PKGBUILD` (não execute `makepkg` como root):
+O clone abaixo fornece a receita de empacotamento. O `PKGBUILD` fixa o código-fonte compilado por commit imutável no campo `source`; execute `makepkg` como usuário normal, nunca como root:
 
 ```bash
 git clone --branch feat/native-gtk4-launcher --single-branch \
   https://github.com/kaio2571/IAlocal.git
-cd packaging/arch
+cd IAlocal/packaging/arch
 makepkg -si
 ```
 
@@ -74,7 +74,8 @@ A criação do pacote usa uma revisão de origem fixada por commit no PKGBUILD, 
 | `/usr/share/applications/io.github.kaio2571.IAlocalLauncher.desktop` | Entrada do menu |
 | `/usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg` | Ícone |
 | `/usr/share/licenses/ialocal-launcher/LICENSE` | GPL-3.0-only do Launcher |
-| `/usr/share/doc/ialocal-launcher/` | README e documentação |
+| `/usr/share/doc/ialocal-launcher/native-launcher.md` | Guia de primeiro acesso e arquitetura |
+| `/usr/share/doc/ialocal-launcher/launcher-zyphon-validation.md` | Checklist de validação no Zyphon |
 
 Desinstalar o pacote com pacman remove somente esses arquivos. Os dados e serviços do Agent não pertencem ao pacote.
 
