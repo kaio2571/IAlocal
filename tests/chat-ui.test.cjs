@@ -111,6 +111,7 @@ const fileCardsCss = fs.readFileSync(path.join(root, "assets", "chat-file-cards.
 assert.ok(fileCardsCss.includes(".chat-code-artifact") && fileCardsCss.includes("border-radius:12px"), "Markdown file cards must use the refreshed container treatment");
 assert.ok(fileCardsCss.includes('.chat-code-file-details::before') && fileCardsCss.includes('content:"ARQUIVO DE CÓDIGO"'), "Markdown file cards must identify the content as a source artifact");
 assert.ok(fileCardsCss.includes(".chat-code-action-preview") && fileCardsCss.includes("background:#202020"), "Preview must remain a neutral secondary action");
+assert.ok(fileCardsCss.includes("align-self:flex-start"), "Desktop file actions must align with the metadata row");
 assert.ok(fileCardsCss.includes(".chat-code-action-download") && fileCardsCss.includes("background:#ededed"), "Download must remain the high-contrast primary action");
 assert.ok(fileCardsCss.includes("@container chat-main"), "File cards must adapt to the actual Chat column width");
 assert.ok(fileCardsCss.includes("@media(prefers-reduced-motion:reduce)"), "Card transitions must respect reduced-motion preferences");
