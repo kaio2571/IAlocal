@@ -48,8 +48,15 @@ class ExperimentalRuntimeManagerTests(unittest.TestCase):
                     return None
 
             process = Process()
+            capacity_plan = {
+                "status": "approved",
+                "selected_context_tokens": 4096,
+                "kv_safe_budget_bytes": 512 * 1024 * 1024,
+                "estimate_only": True,
+            }
             with mock.patch.object(instance, "_runtime_installed", return_value=True), \
                  mock.patch.object(instance, "_model_installed", return_value=True), \
+                 mock.patch.object(instance, "_adaptive_context_plan", return_value=capacity_plan), \
                  mock.patch.object(manager.socket, "create_connection", side_effect=OSError("not listening")), \
                  mock.patch.object(manager.subprocess, "Popen", return_value=process) as popen, \
                  mock.patch.object(manager.time, "sleep"):
@@ -60,6 +67,8 @@ class ExperimentalRuntimeManagerTests(unittest.TestCase):
             self.assertEqual(command[command.index("--kv") + 1], "q8")
             self.assertEqual(command[command.index("--ctx") + 1], "4096")
             self.assertEqual(result["url"], manager.SERVER_URL)
+            self.assertEqual(result["context_tokens"], 4096)
+            self.assertEqual(result["capacity_plan"]["status"], "approved")
             if instance._log_handle is not None:
                 instance._log_handle.close()
 

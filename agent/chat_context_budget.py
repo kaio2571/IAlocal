@@ -8,10 +8,12 @@ from __future__ import annotations
 
 from typing import Any
 
+import adaptive_memory_controller
+
 TOKEN_ESTIMATOR_ID = "utf8_bytes_x_2_over_3_plus_message_framing_v1"
 DEFAULT_INSTRUCTION_MARGIN_TOKENS = 256
 MIN_INSTRUCTION_MARGIN_TOKENS = 64
-MAX_CONTEXT_TOKENS = 16_384
+MAX_CONTEXT_TOKENS = adaptive_memory_controller.APPLICATION_MAX_CONTEXT_TOKENS
 MAX_OUTPUT_TOKENS = 4_096
 MAX_MESSAGES = 40
 MAX_MESSAGE_BYTES = 131_072
