@@ -49,6 +49,9 @@ RUNTIME_MEMORY_HIGH_BYTES = 5 * 1024 * 1024 * 1024
 SMOKE_TEST_DEFAULT_TIMEOUT_SECONDS = 90.0
 QWEN3NEXT_SMOKE_TEST_TIMEOUT_SECONDS = 360.0
 SYSTEM_MEMORY_RESERVE_BYTES = 1536 * 1024 * 1024
+KV_CACHE_RAM_SHARE = 0.40
+KV_CACHE_RAM_BUDGET_UNIT_BYTES = 1024 * 1024
+RUNTIME_HOST_OVERHEAD_BYTES = 512 * 1024 * 1024
 MOE_CACHE_MIN_MIB = 64
 MOE_CACHE_MAX_MIB = 4096
 MOE_CACHE_VRAM_GUARD_BYTES = 256 * 1024 * 1024
@@ -369,6 +372,24 @@ class LlamaCppRuntimeManager:
         mib = max(128, (byte_count // (128 * 1024 * 1024)) * 128)
         return f"{mib}M"
 
+    @staticmethod
+    def _kv_cache_ram_budget(
+        memory_available_bytes: int,
+        reserve_bytes: int,
+        non_kv_working_set_bytes: int,
+        runtime_memory_max_bytes: int,
+    ) -> tuple[int, int]:
+        """Return the 40% MemAvailable target and its safe host/cgroup-constrained budget."""
+        values = (memory_available_bytes, reserve_bytes, non_kv_working_set_bytes, runtime_memory_max_bytes)
+        if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in values):
+            raise ValueError("llama_invalid_kv_cache_ram_budget_input")
+        target = int(memory_available_bytes * KV_CACHE_RAM_SHARE)
+        host_headroom = max(0, memory_available_bytes - reserve_bytes - non_kv_working_set_bytes)
+        cgroup_headroom = max(0, runtime_memory_max_bytes - non_kv_working_set_bytes)
+        budget = min(target, host_headroom, cgroup_headroom)
+        budget = (budget // KV_CACHE_RAM_BUDGET_UNIT_BYTES) * KV_CACHE_RAM_BUDGET_UNIT_BYTES
+        return target, budget
+
     def _adaptive_memory_limits(self, available_bytes: int, *, ceiling_bytes: int) -> tuple[str, str, int]:
         budget = min(ceiling_bytes, max(0, available_bytes - SYSTEM_MEMORY_RESERVE_BYTES))
         budget = (budget // (128 * 1024 * 1024)) * (128 * 1024 * 1024)
@@ -591,7 +612,7 @@ class LlamaCppRuntimeManager:
             "context_window_source": "gguf_header_and_runtime_configuration" if state.get("context_size") else "unknown",
             "usage_telemetry": "reported_when_server_supplies_usage",
             "local_engine_controls": {
-                "kv_cache": "backend_default",
+                "kv_cache": "host_ram_dynamic_budget_40_percent",
                 "batching": "one_active_request_two_waiting_slots",
                 "gpu_offload_layers": state.get("gpu_layers", 0),
                 "moe_gpu_cache_mib": state.get("moe_cache_mib", 0),
@@ -1290,15 +1311,13 @@ class LlamaCppRuntimeManager:
             max(0, int(memory.get("swap_available_bytes") or 0)),
         )
 
-        # Explicit cache target: a bounded policy target, not a model-size-derived
-        # RAM requirement. The kernel remains free to reclaim file-backed pages.
+        # File-backed expert pages and KV tensors are distinct memory consumers.
         page_cache_budget_target = min(
             1536 * 1024 * 1024,
             max(256 * 1024 * 1024, available_headroom * 50 // 100),
         )
-        resident_working_set = (
+        non_kv_working_set = (
             int(active_weights_per_layer_estimate * 1.20)
-            + kv_total_bytes
             + recurrent_state_estimate
             + runtime_overhead_estimate
             + page_cache_budget_target
@@ -1321,6 +1340,15 @@ class LlamaCppRuntimeManager:
         if runtime_memory_max < 1536 * 1024 * 1024 or runtime_memory_high <= 0:
             raise RuntimeError("llama_memory_budget_below_safe_minimum")
 
+        kv_cache_ram_target_bytes, kv_cache_ram_budget_bytes = self._kv_cache_ram_budget(
+            int(memory.get("available_bytes") or 0),
+            reserve,
+            non_kv_working_set,
+            runtime_memory_max,
+        )
+        resident_working_set = non_kv_working_set + kv_total_bytes
+        kv_cache_ram_pressure = kv_total_bytes > kv_cache_ram_budget_bytes
+
         estimated_gpu_weight_bytes = 0
         moe_cache_gpu_bytes = moe_cache_mib * 1024 * 1024
         moe_cache_vram_guard_bytes = MOE_CACHE_VRAM_GUARD_BYTES if moe_cache_mib else 0
@@ -1341,7 +1369,7 @@ class LlamaCppRuntimeManager:
             if estimated_gpu_bytes > int(vram.get("available_bytes") or 0):
                 raise RuntimeError("llama_insufficient_vram")
 
-        pressure = resident_working_set > available_headroom
+        pressure = resident_working_set > available_headroom or kv_cache_ram_pressure
         return {
             "status": "pressure" if pressure else "pass",
             "execution_profile": "qwen3next_mmap_cpu_moe_demand_paged",
@@ -1360,7 +1388,16 @@ class LlamaCppRuntimeManager:
             "system_ram_available_bytes": int(memory.get("available_bytes") or 0),
             "system_ram_required_estimate_bytes": resident_working_set + reserve,
             "system_ram_weight_estimate_bytes": int(active_weights_per_layer_estimate * 1.20),
-            "system_ram_kv_estimate_bytes": kv_total_bytes + recurrent_state_estimate,
+            "system_ram_kv_estimate_bytes": kv_total_bytes,
+            "system_ram_recurrent_state_estimate_bytes": recurrent_state_estimate,
+            "kv_cache_ram_share": KV_CACHE_RAM_SHARE,
+            "kv_cache_ram_target_bytes": kv_cache_ram_target_bytes,
+            "kv_cache_ram_budget_bytes": kv_cache_ram_budget_bytes,
+            "kv_cache_ram_available_at_start_bytes": int(memory.get("available_bytes") or 0),
+            "kv_cache_ram_placement": "system_ram",
+            "kv_cache_ram_pressure": kv_cache_ram_pressure,
+            "kv_cache_ram_preallocated": False,
+            "kv_cache_ram_budget_basis": "40_percent_memavailable_after_working_set_and_reserve",
             "page_cache_budget_target_bytes": page_cache_budget_target,
             "resident_working_set_estimate_bytes": resident_working_set,
             "resident_working_set_basis": "average_active_layer_window_plus_bounded_page_cache_policy",
@@ -1454,15 +1491,24 @@ class LlamaCppRuntimeManager:
             # Unknown KV topology is not treated as zero: use a conservative planning floor.
             kv_estimate_confidence = "conservative_fallback"
             kv_total_bytes = max(128 * 1024 * 1024, context_size * 131072)
-        kv_host_bytes = int(kv_total_bytes * (1.0 - offload_fraction))
-        kv_gpu_bytes = int(kv_total_bytes * offload_fraction)
-        host_required = host_weight_bytes + kv_host_bytes + reserve
-        estimated_gpu_bytes = gpu_weight_bytes + kv_gpu_bytes + (768 * 1024 * 1024 if gpu_layers else 0)
+        runtime_budget = min(RUNTIME_MEMORY_MAX_BYTES, memory["available_bytes"] - reserve)
+        if runtime_budget < 1536 * 1024 * 1024:
+            raise RuntimeError("llama_memory_budget_below_safe_minimum")
+        runtime_overhead_bytes = RUNTIME_HOST_OVERHEAD_BYTES
+        non_kv_host_bytes = host_weight_bytes + runtime_overhead_bytes
+        kv_cache_ram_target_bytes, kv_cache_ram_budget_bytes = self._kv_cache_ram_budget(
+            memory["available_bytes"], reserve, non_kv_host_bytes, runtime_budget
+        )
+        # K and V remain in system RAM even when model layers are offloaded to Vulkan.
+        kv_host_bytes = kv_total_bytes
+        kv_gpu_bytes = 0
+        host_required = non_kv_host_bytes + kv_host_bytes + reserve
+        estimated_gpu_bytes = gpu_weight_bytes + (768 * 1024 * 1024 if gpu_layers else 0)
         if host_required > memory["available_bytes"]:
             raise RuntimeError("llama_insufficient_system_memory")
-        runtime_budget = min(RUNTIME_MEMORY_MAX_BYTES, memory["available_bytes"] - reserve)
-        if runtime_budget < 1536 * 1024 * 1024 or host_weight_bytes + kv_host_bytes > runtime_budget:
+        if non_kv_host_bytes + kv_host_bytes > runtime_budget:
             raise RuntimeError("llama_memory_budget_below_safe_minimum")
+        kv_cache_ram_pressure = kv_host_bytes > kv_cache_ram_budget_bytes
         if gpu_layers:
             if not prerequisites.get("vulkan_ready") or not block_count:
                 raise RuntimeError("llama_vulkan_gpu_unavailable")
@@ -1471,7 +1517,7 @@ class LlamaCppRuntimeManager:
             if estimated_gpu_bytes > int(vram.get("available_bytes") or 0):
                 raise RuntimeError("llama_insufficient_vram")
         return {
-            "status": "pass",
+            "status": "pressure" if kv_cache_ram_pressure else "pass",
             "execution_profile": "generic_gguf_resident",
             "moe_cache_enabled": False,
             "moe_cache_mib": 0,
@@ -1480,12 +1526,22 @@ class LlamaCppRuntimeManager:
             "system_ram_available_bytes": memory["available_bytes"],
             "system_ram_required_estimate_bytes": host_required,
             "system_ram_weight_estimate_bytes": host_weight_bytes,
+            "system_ram_runtime_overhead_estimate_bytes": runtime_overhead_bytes,
             "system_ram_kv_estimate_bytes": kv_host_bytes,
-            "resident_working_set_estimate_bytes": host_weight_bytes + kv_host_bytes,
+            "kv_cache_ram_share": KV_CACHE_RAM_SHARE,
+            "kv_cache_ram_target_bytes": kv_cache_ram_target_bytes,
+            "kv_cache_ram_budget_bytes": kv_cache_ram_budget_bytes,
+            "kv_cache_ram_available_at_start_bytes": memory["available_bytes"],
+            "kv_cache_ram_placement": "system_ram",
+            "kv_cache_ram_pressure": kv_cache_ram_pressure,
+            "kv_cache_ram_preallocated": False,
+            "kv_cache_ram_budget_basis": "40_percent_memavailable_after_working_set_and_reserve",
+            "resident_working_set_estimate_bytes": host_weight_bytes + runtime_overhead_bytes + kv_host_bytes,
             "vram_available_bytes": int(vram.get("available_bytes") or 0),
             "gpu_memory_required_estimate_bytes": estimated_gpu_bytes,
             "gpu_weight_estimate_bytes": gpu_weight_bytes,
             "gpu_kv_estimate_bytes": kv_gpu_bytes,
+            "kv_cache_offload_enabled": False,
             "gpu_layers": gpu_layers,
             "context_size": context_size,
             "memory_reserve_bytes": reserve,
@@ -1665,6 +1721,9 @@ class LlamaCppRuntimeManager:
             "gpu_layers": int(selected_capacity.get("gpu_layers") or 0),
             "moe_cache_mib": int(selected_capacity.get("moe_cache_mib") or 0),
             "moe_cache_cpu_share": float(selected_capacity.get("moe_cache_cpu_share") or 0.0),
+            "kv_cache_ram_share": float(selected_capacity.get("kv_cache_ram_share") or KV_CACHE_RAM_SHARE),
+            "kv_cache_ram_budget_bytes": int(selected_capacity.get("kv_cache_ram_budget_bytes") or 0),
+            "system_ram_kv_estimate_bytes": int(selected_capacity.get("system_ram_kv_estimate_bytes") or 0),
             "capacity_status": str(selected_capacity.get("status") or "unknown"),
             "reason": reason,
             "optimization": optimization,
@@ -1723,6 +1782,7 @@ class LlamaCppRuntimeManager:
             "--batch-size", str(batch_size),
             "--ubatch-size", str(ubatch_size),
             "--n-gpu-layers", str(gpu_layers),
+            "--no-kv-offload",
         ]
         if qwen3next_profile:
             arguments.extend([
@@ -1786,12 +1846,9 @@ class LlamaCppRuntimeManager:
                 ))
             ),
             "MemoryMax=" + self._systemd_memory_value(memory_max_bytes),
-            *(
-                ["MemorySwapMax=" + (
-                    self._systemd_memory_value(int(profile.get("runtime_memory_swap_max_bytes") or 0))
-                    if int(profile.get("runtime_memory_swap_max_bytes") or 0) >= 128 * 1024 * 1024 else "0"
-                )]
-                if qwen3next_profile else []
+            "MemorySwapMax=" + (
+                self._systemd_memory_value(int(profile.get("runtime_memory_swap_max_bytes") or 0))
+                if int(profile.get("runtime_memory_swap_max_bytes") or 0) >= 128 * 1024 * 1024 else "0"
             ),
             "TasksMax=128",
             "LimitNOFILE=65536",
@@ -1891,6 +1948,8 @@ class LlamaCppRuntimeManager:
             inspection, context_size, gpu_layers, prerequisites,
             moe_cache_mib=moe_cache_mib, moe_cache_cpu_share=moe_cache_cpu_share,
         )
+        if preflight.get("status") == "pressure":
+            raise RuntimeError("llama_adaptive_capacity_pressure")
         if preflight.get("execution_profile") == "qwen3next_mmap_cpu_moe_demand_paged":
             if state.get("build_patch_version") != QWEN3NEXT_PATCH_VERSION:
                 raise RuntimeError("llama_qwen3next_patch_rebuild_required")
