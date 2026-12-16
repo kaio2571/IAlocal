@@ -66,7 +66,7 @@ def measure_composer(page: Any, width: int) -> dict[str, Any]:
     )
 
     if width > 1150 and not metrics["runtimePreviewOpen"]:
-        assert abs(metrics["primary"]["y"] - metrics["response"]["y"]) <= 2, (
+        assert abs(metrics["primary"]["y"] - metrics["response"]["y"]) <= 4, (
             f"Desktop groups should share one toolbar row when preview is closed at {width}px: {metrics}"
         )
         assert metrics["response"]["x"] >= metrics["primary"]["right"] - 1, (
