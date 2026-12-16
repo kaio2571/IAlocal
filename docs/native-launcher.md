@@ -49,6 +49,14 @@ O PKGBUILD está em `packaging/arch/PKGBUILD`. O pacote `ialocal-launcher`:
 
 ### Build e instalação local
 
+Instale primeiro o conjunto de ferramentas de empacotamento e o Git:
+
+```bash
+sudo pacman -S --needed base-devel git
+```
+
+Depois clone e compile como usuário normal (não execute `makepkg` como root):
+
 ```bash
 git clone --branch feat/native-gtk4-launcher --single-branch \
   https://github.com/kaio2571/IAlocal.git

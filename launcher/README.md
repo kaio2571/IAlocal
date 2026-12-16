@@ -32,7 +32,13 @@ cd IAlocal/packaging/arch
 makepkg -si
 ```
 
-O `makepkg` compila o binário e instala o executável, o arquivo `.desktop`, o ícone e a licença do Launcher. As dependências de compilação são declaradas no PKGBUILD. O pacote inicial é destinado a **x86_64**.
+O `makepkg` compila o binário e instala o executável, o arquivo `.desktop`, o ícone e a licença do Launcher. As dependências de compilação são declaradas no PKGBUILD. O pacote inicial é destinado a **x86_64**. Antes de compilar, instale as ferramentas básicas do Arch:
+
+```bash
+sudo pacman -S --needed base-devel git
+```
+
+O `makepkg -si` resolve as dependências de build e de execução declaradas no PKGBUILD. Execute `makepkg` como usuário normal, nunca como root.
 
 Depois da instalação, procure **IAlocal Launcher** no menu de aplicativos do ambiente gráfico. A instalação do pacote não instala nem habilita o Agent.
 

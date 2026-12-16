@@ -88,12 +88,14 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let refresh_button = Button::with_label("Atualizar status");
     let guide_button = Button::with_label("Guia de instalação");
     let open_button = Button::with_label("Abrir IAlocal");
+    let about_button = Button::with_label("Sobre e licença");
     open_button.add_css_class("suggested-action");
 
     let action_row = GtkBox::new(Orientation::Horizontal, 10);
     action_row.append(&refresh_button);
     action_row.append(&guide_button);
     action_row.append(&open_button);
+    action_row.append(&about_button);
 
     let policy_note = Label::new(Some(
         "O Launcher observa o ambiente por uma Bridge local somente leitura. Fechar esta janela não para o Agent, \
@@ -155,6 +157,12 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         }
     });
 
+    let app_for_about = application.clone();
+    let parent_for_about = window.clone();
+    about_button.connect_clicked(move |_| {
+        show_about_dialog(&app_for_about, &parent_for_about);
+    });
+
     let health_value_for_open = health_value.clone();
     open_button.connect_clicked(move |_| {
         if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
@@ -171,6 +179,79 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     refresh_button.set_sensitive(false);
     spawn_refresh(core, snapshot_tx);
+}
+
+fn show_about_dialog(application: &Application, parent: &ApplicationWindow) {
+    let dialog = ApplicationWindow::builder()
+        .application(application)
+        .title("Sobre o IAlocal Launcher")
+        .default_width(460)
+        .default_height(340)
+        .build();
+    dialog.set_transient_for(Some(parent));
+    dialog.set_modal(true);
+
+    let content = GtkBox::new(Orientation::Vertical, 14);
+    content.set_margin_top(22);
+    content.set_margin_bottom(22);
+    content.set_margin_start(22);
+    content.set_margin_end(22);
+
+    let title = Label::new(Some("IAlocal Launcher"));
+    title.set_xalign(0.0);
+    title.add_css_class("title-1");
+
+    let legal_notice = Label::new(Some(
+        "Copyright © 2026 IAlocal contributors.\n\n         Este programa é software livre: você pode redistribuí-lo e/ou modificá-lo sob os termos da GNU General Public License, versão 3.0.\n\n         Este programa é distribuído SEM QUALQUER GARANTIA, na extensão permitida pela lei aplicável. Consulte a licença para conhecer seus direitos e as condições completas.",
+    ));
+    legal_notice.set_xalign(0.0);
+    legal_notice.set_wrap(true);
+    legal_notice.set_selectable(true);
+
+    let license_button = Button::with_label("Consultar GNU GPL 3.0");
+    let source_button = Button::with_label("Código-fonte");
+    let close_button = Button::with_label("Fechar");
+    let status = Label::new(Some(
+        "A cópia da licença também é instalada em /usr/share/licenses/ialocal-launcher/LICENSE.",
+    ));
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    status.add_css_class("dim-label");
+
+    let status_for_license = status.clone();
+    license_button.connect_clicked(move |_| {
+        if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
+            "https://www.gnu.org/licenses/gpl-3.0.html",
+            None::<&gtk4::gio::AppLaunchContext>,
+        ) {
+            status_for_license.set_label(&format!("Não foi possível abrir a licença: {error}"));
+        }
+    });
+
+    let status_for_source = status.clone();
+    source_button.connect_clicked(move |_| {
+        if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
+            "https://github.com/kaio2571/IAlocal",
+            None::<&gtk4::gio::AppLaunchContext>,
+        ) {
+            status_for_source.set_label(&format!("Não foi possível abrir o código-fonte: {error}"));
+        }
+    });
+
+    let dialog_for_close = dialog.clone();
+    close_button.connect_clicked(move |_| dialog_for_close.close());
+
+    let links = GtkBox::new(Orientation::Horizontal, 8);
+    links.append(&license_button);
+    links.append(&source_button);
+    links.append(&close_button);
+
+    content.append(&title);
+    content.append(&legal_notice);
+    content.append(&status);
+    content.append(&links);
+    dialog.set_child(Some(&content));
+    dialog.present();
 }
 
 fn status_card(title: &str, value: &Label, detail: &Label) -> Frame {

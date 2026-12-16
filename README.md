@@ -161,7 +161,13 @@ Por padrão, os dados do IAlocal ficam em `/mnt/AILocal/AI` quando esse volume e
 
 O Launcher oferece uma entrada desktop nativa para consultar o Agent, exibir o diagnóstico do hardware e abrir a interface web no navegador padrão. Ele é independente do Agent: instalar ou remover o Launcher não instala, inicia, interrompe ou remove serviços, modelos ou runtimes.
 
-A versão de empacotamento Arch está disponível na branch de desenvolvimento do Launcher:
+A versão de empacotamento Arch está disponível na branch de desenvolvimento do Launcher. Instale antes as ferramentas de empacotamento e Git:
+
+```bash
+sudo pacman -S --needed base-devel git
+```
+
+Depois clone e compile como usuário normal:
 
 ```bash
 git clone --branch feat/native-gtk4-launcher --single-branch \
