@@ -125,12 +125,15 @@
 }
 .chat-code-action-preview:hover:not(:disabled),
 .chat-generated-file-select:hover:not(:disabled){border-color:#777;background:#2b2b2b}
-.chat-code-action-preview .chat-code-action-icon{font-size:0}
-.chat-code-action-preview .chat-code-action-icon::before{
-  content:"◉";
-  color:#f0f0f0;
-  font-size:.88rem;
-  line-height:1
+.chat-code-action-icon-svg{
+  display:block;
+  flex:0 0 15px;
+  width:15px;
+  height:15px;
+  stroke:currentColor;
+  stroke-width:1.8;
+  stroke-linecap:round;
+  stroke-linejoin:round
 }
 .chat-code-action-download,
 .chat-generated-file .chat-code-download{
