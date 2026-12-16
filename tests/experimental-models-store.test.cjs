@@ -62,7 +62,7 @@ assert.match(manager, /RUNTIME_SHA256 = "e540a200/);
 assert.match(manager, /os\.replace\(partial, destination\)/);
 assert.match(manager, /experimental_download_in_progress/);
 assert.match(manager, /--backend", "vulkan"/);
-assert.match(manifest, /"agent_version": "0\.31\.56"/);
+assert.match(manifest, /"agent_version": "0\\.31\\.57"/);
 assert.match(manifest, /"experimental_runtime_manager\.py"/);
 
 console.log("Experimental RustingStrata store integration: OK");
