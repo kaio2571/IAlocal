@@ -1088,6 +1088,47 @@ def _ollama_running_models() -> list[str] | None:
     return names
 
 
+def _ollama_server_memory_settings() -> dict[str, Any]:
+    """Read only Ollama's KV-related environment values from its local server process."""
+    try:
+        process_entries = Path("/proc").iterdir()
+    except OSError:
+        return {"readable": False}
+    for entry in process_entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            arguments = entry.joinpath("cmdline").read_bytes().decode("utf-8", errors="replace").split("\\x00")
+            if not arguments or Path(arguments[0]).name != "ollama" or len(arguments) < 2 or arguments[1] != "serve":
+                continue
+            raw_environment = entry.joinpath("environ").read_bytes().decode("utf-8", errors="replace")
+        except (OSError, ValueError):
+            continue
+        selected: dict[str, str] = {}
+        for item in raw_environment.split("\\x00"):
+            key, separator, value = item.partition("=")
+            if separator and key in {"OLLAMA_KV_CACHE_TYPE", "OLLAMA_FLASH_ATTENTION"}:
+                selected[key] = value
+        return {
+            "readable": True,
+            "kv_cache_type": selected.get("OLLAMA_KV_CACHE_TYPE") or "f16",
+            "flash_attention": selected.get("OLLAMA_FLASH_ATTENTION") or "automatic",
+        }
+    return {"readable": False}
+
+
+def _chat_memory_snapshot() -> dict[str, Any]:
+    """Capture free host RAM and VRAM before/after a model switch."""
+    memory = _memory_info() or {}
+    vram = llama_cpp_runtime.LlamaCppRuntimeManager._vram_snapshot()
+    return {
+        "ram_available_bytes": int(memory.get("available_bytes") or 0),
+        "ram_total_bytes": int(memory.get("total_bytes") or 0),
+        "vram_available_bytes": int(vram.get("available_bytes") or 0),
+        "vram_devices": vram.get("devices") or [],
+    }
+
+
 def _unload_ollama_model(model: str) -> None:
     """Ask Ollama to unload one runner, then verify its absence through /api/ps."""
     model = validate_ollama_model_name(model)
@@ -1193,10 +1234,12 @@ def _chat_kv_cache_policy(backend: str, ai_root: Path) -> dict[str, Any]:
             "preallocated": False,
         }
     if backend == "ollama":
+        settings = _ollama_server_memory_settings()
         return {
             "placement": "backend_managed",
-            "quantization": os.environ.get("OLLAMA_KV_CACHE_TYPE") or "f16",
-            "flash_attention": os.environ.get("OLLAMA_FLASH_ATTENTION") or "automatic",
+            "quantization": settings.get("kv_cache_type", "unknown"),
+            "flash_attention": settings.get("flash_attention", "unknown"),
+            "server_environment_readable": bool(settings.get("readable")),
             "host_ram_placement_control": "not_exposed_by_ollama_chat_api",
         }
     return {
@@ -1213,11 +1256,15 @@ def switch_chat_model_resources(model: Any) -> dict[str, Any]:
         str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
     )).expanduser()
     with model_runtime_lifecycle.model_switch(timeout=90.0):
+        memory_before = _chat_memory_snapshot()
         selected_model, backend = _validate_chat_switch_target(model)
         stopped_runtimes = _stop_nonselected_managed_runtimes(backend, ai_root)
 
         resident = _ollama_running_models()
         if resident is None:
+            _installed, ollama_online = _ollama_api()
+            if ollama_online:
+                raise RuntimeError("chat_ollama_unload_verification_unavailable")
             if backend == "ollama":
                 raise ConnectionError("ollama_unavailable")
             resident = []
@@ -1235,6 +1282,10 @@ def switch_chat_model_resources(model: Any) -> dict[str, Any]:
             "unloaded_ollama_models": unloaded_models,
             "stopped_runtimes": stopped_runtimes,
             "kv_cache": _chat_kv_cache_policy(backend, ai_root),
+            "memory": {
+                "before": memory_before,
+                "after": _chat_memory_snapshot(),
+            },
         }
 
 
