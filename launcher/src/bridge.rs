@@ -55,7 +55,7 @@ fn fetch_operation(operation: &str, read_timeout: Duration) -> Result<Value, Str
             .to_string()
     })?;
     stream
-         .set_read_timeout(Some(read_timeout))
+        .set_read_timeout(Some(read_timeout))
         .map_err(|_| "Não foi possível configurar o timeout da Bridge".to_string())?;
     stream
         .set_write_timeout(Some(CONNECT_TIMEOUT))
