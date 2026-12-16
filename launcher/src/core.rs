@@ -51,6 +51,7 @@ impl ServiceStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentHealth {
     Ready { version: String },
+    Incompatible { version: String },
     Unavailable,
     Rejected { status_code: u16 },
     InvalidResponse,
