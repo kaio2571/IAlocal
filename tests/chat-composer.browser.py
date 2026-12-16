@@ -46,6 +46,7 @@ def measure_composer(page: Any, width: int) -> dict[str, Any]:
             composer: rect(".chat-composer"),
             composerClientWidth: composer.clientWidth,
             composerScrollWidth: composer.scrollWidth,
+            runtimePreviewOpen: document.querySelector("#chatRuntimeDock")?.hidden === false,
             primary: rect(".chat-composer-primary-tools"),
             response: rect(".chat-composer-response-tools"),
             model: rect("#chatModelPickerButton"),
@@ -64,9 +65,9 @@ def measure_composer(page: Any, width: int) -> dict[str, Any]:
         f"Page has horizontal overflow at {width}px: {metrics}"
     )
 
-    if width > 1150:
+    if width > 1150 and not metrics["runtimePreviewOpen"]:
         assert abs(metrics["primary"]["y"] - metrics["response"]["y"]) <= 2, (
-            f"Desktop groups should share one toolbar row at {width}px: {metrics}"
+            f"Desktop groups should share one toolbar row when preview is closed at {width}px: {metrics}"
         )
         assert metrics["response"]["x"] >= metrics["primary"]["right"] - 1, (
             f"Desktop toolbar groups overlap at {width}px: {metrics}"
@@ -447,6 +448,12 @@ def main() -> int:
             assert code_artifact.locator("details.chat-code-preview > pre > code").count() == 1, (
                 "the <pre> element must remain a descendant of its own preview, not an ancestor of the wrapper"
             )
+
+            baseline_composer = measure_composer(page, 1440)
+            assert not baseline_composer["runtimePreviewOpen"], (
+                f"The default composer layout must be measured with the preview closed: {baseline_composer}"
+            )
+            results.append({**baseline_composer, "layout": "preview-closed"})
 
             # Markdown HTML artifacts must open the existing isolated runtime preview,
             # including sibling CSS and JavaScript fences from the same response.
