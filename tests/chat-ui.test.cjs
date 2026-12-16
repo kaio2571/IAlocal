@@ -363,4 +363,9 @@ assert.ok(app.includes("getChatConversationAttachmentReferences(activeConversati
 assert.ok(app.includes("getChatConversationAttachmentReferences(conversation)"),
   "deleting a conversation must also delete files attached to its messages");
 
+
+assert.ok(fileCardsCss.includes("@container chat-main (max-width:760px)") &&
+  fileCardsCss.includes(".chat-composer-actions{display:grid"),
+  "Chat toolbar groups must stack when the runtime preview narrows the workbench column");
+
 console.log("Chat UI regression checks passed.");
