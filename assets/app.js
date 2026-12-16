@@ -5109,12 +5109,14 @@ function setupChat(){
     }
     if(!imageRequested)state.model=selected.name;
     const intentMessages=[...state.messages,{role:"user",content:effectiveContent}];
-    const artifactEditRequested=!imageRequested&&isChatArtifactEditRequest(effectiveContent,intentMessages);
-    const fileRequested=!imageRequested&&(artifactEditRequested||isChatFileCreationRequest(effectiveContent,intentMessages));
-    if((localModelSelected||rustingstrataSelected)&&fileRequested){
-      setNotice("Geração e edição estruturada de arquivos ainda não estão habilitadas nesses adaptadores. Use um modelo Ollama para essa tarefa.");
-      return;
-    }
+    const artifactEditIntent=!imageRequested&&isChatArtifactEditRequest(effectiveContent,intentMessages);
+    const structuredFileIntent=!imageRequested&&(artifactEditIntent||isChatFileCreationRequest(effectiveContent,intentMessages));
+    // Ollama owns structured artifact assembly and validation. Backends without
+    // that contract still receive programming requests through normal chat and
+    // return complete source code in Markdown code blocks.
+    const fileRequested=structuredFileIntent&&!localModelSelected&&!rustingstrataSelected;
+    const artifactEditRequested=fileRequested&&artifactEditIntent;
+    const codeBlockRequested=structuredFileIntent&&!fileRequested;
     const artifactEditContext=artifactEditRequested
       ?buildChatArtifactEditContext(effectiveContent,state.messages,selectedRuntimeArtifact,
         runtimeEditor&&!runtimeEditor.hidden?runtimeEditor.value:null,selectedRuntimeFiles)
@@ -5143,7 +5145,8 @@ function setupChat(){
     setThinking(true,imageRequested
       ?(imageEditSource?"Preparando a edição da imagem anterior…":"Preparando a geração visual local…")
       :artifactEditRequested?"Preparando edição cirúrgica do artefato…"
-      :fileRequested?"Preparando a geração dos arquivos…":"Analisando sua mensagem…");
+      :fileRequested?"Preparando a geração dos arquivos…"
+      :codeBlockRequested?"Preparando o código para resposta direta do modelo…":"Analisando sua mensagem…");
     setNotice(imageRequested
       ?(imageEditSource
         ?"Reconheci um pedido de edição visual. Vou usar a última imagem da conversa como referência."
@@ -5152,7 +5155,9 @@ function setupChat(){
         ?"Vou editar somente os trechos necessários da versão-base, verificando âncoras e integridade antes de aceitar as mudanças."
         :fileRequested
           ?"Preparando uma geração estruturada de arquivos no Ollama local…"
-          :"Preparando sua solicitação para o modelo local…");
+          :codeBlockRequested
+            ?"O pedido de programação seguirá pelo Chat normal; o modelo devolverá o código em blocos."
+            :"Preparando sua solicitação para o modelo local…");
     const generationStartedAt=Date.now();
     let streamedChars=0;
     let modelActivityLabel="";
@@ -5169,6 +5174,9 @@ function setupChat(){
       }else if(fileRequested){
         setThinking(true,"Preparando os arquivos · "+clock);
         setNotice("Estou preparando a geração dos arquivos. Modelos maiores podem levar mais tempo na primeira resposta.");
+      }else if(codeBlockRequested){
+        setThinking(true,"O modelo está preparando o código · "+clock);
+        setNotice("O pedido de programação continua sendo processado pelo modelo local. Tempo decorrido: "+clock+".");
       }else{
         setThinking(true,"Preparando sua resposta · "+clock);
         setNotice("O modelo local está organizando o pedido antes de responder. A solicitação continua ativa.");
@@ -5747,7 +5755,11 @@ function setupChat(){
         setThinking(true,"Preparando sua resposta…");
         setCognitiveStatus("Preparando sua resposta","Seu pedido foi enviado ao modelo local.","active");
         setNotice("Pedido enviado. Estou preparando sua resposta…");
-        const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...state.messages.slice(-39).map(item=>({role:item.role,content:item.content}))];
+        const conversationMessages=state.messages.slice(-39).map(item=>({
+          role:item.role,
+          content:String(item.content||"")
+        }));
+        const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...conversationMessages];
         const attachmentReferences=normalizeChatAttachmentReferences(activeConversation.attachments);
         const requestPayload={model:selected.name,messages:conversation,think:thinkEnabled};
         if(attachmentReferences.length){
