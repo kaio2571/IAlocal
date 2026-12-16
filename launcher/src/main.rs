@@ -21,6 +21,13 @@ fn main() {
         .build();
 
     application.connect_activate(|application| {
+        // A second activation is routed to this process by GApplication.
+        // Re-present the existing window instead of building another one.
+        if let Some(window) = application.active_window() {
+            window.present();
+            return;
+        }
+
         let core = Arc::new(LauncherCore::new(
             Arc::new(SystemdClient),
             Arc::new(AgentHealthClient),
