@@ -2156,6 +2156,35 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(result["repair"]["reason"], "validation_failed")
         self.assertIn("código original foi preservado", result["output"])
 
+    def test_native_health_probe_is_read_only_and_does_not_require_browser_origin(self):
+        status, headers, body = self.request("GET", "/health", {
+            "Host": f"{agent.HOST}:{self.port}",
+            agent.CLIENT_HEADER: agent.NATIVE_CLIENT_VALUE,
+        })
+        self.assertEqual(status, 200, body.decode("utf-8", errors="replace"))
+        self.assertNotIn("Access-Control-Allow-Origin", headers)
+        payload = json.loads(body)
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["agent"], "IAlocal Agent")
+        self.assertEqual(payload["version"], agent.VERSION)
+
+    def test_native_health_marker_cannot_read_agent_inventory(self):
+        status, _, body = self.request("GET", "/v1/hardware", {
+            "Host": f"{agent.HOST}:{self.port}",
+            agent.CLIENT_HEADER: agent.NATIVE_CLIENT_VALUE,
+        })
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body)["error"], "origin_or_host_not_allowed")
+
+    def test_native_health_marker_does_not_bypass_an_untrusted_browser_origin(self):
+        status, _, body = self.request("GET", "/health", {
+            "Host": f"{agent.HOST}:{self.port}",
+            "Origin": "https://attacker.invalid",
+            agent.CLIENT_HEADER: agent.NATIVE_CLIENT_VALUE,
+        })
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body)["error"], "origin_or_host_not_allowed")
+
     def test_health_requires_allowed_origin_and_client_header(self):
         status, headers, body = self.request("GET", "/health", {
             "Origin": agent.PUBLIC_ORIGIN,

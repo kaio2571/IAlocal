@@ -141,6 +141,7 @@ def normalize_speech_text(value: str) -> str:
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
 CLIENT_HEADER = "X-IAlocal-Client"
 CLIENT_VALUE = "web-v1"
+NATIVE_CLIENT_VALUE = "native-v1"  # Read-only native health probe; not a general API credential.
 
 # Exact POST routes accepted by the local Agent. Keep executor lifecycle
 # operations explicit: prefix-based authorization would expose unintended APIs.
@@ -4131,13 +4132,20 @@ class AgentHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:
-        if not self._host_allowed() or not self._origin_allowed():
+        route = urlparse(self.path).path
+        # Native clients may inspect only the non-sensitive health document.
+        # A native marker never grants access to the inventory or management API.
+        native_health_probe = (
+            route == "/health"
+            and not self.headers.get("Origin", "").strip()
+            and self.headers.get(CLIENT_HEADER) == NATIVE_CLIENT_VALUE
+        )
+        if not self._host_allowed() or (not native_health_probe and not self._origin_allowed()):
             self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
             return
-        if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE:
+        if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE and not native_health_probe:
             self._json(403, {"error": "client_header_required"})
             return
-        route = urlparse(self.path).path
         if route.startswith("/v1/codehub/") and not self._codehub_session_valid():
             self._json(401, {"error": "codehub_session_required"})
             return

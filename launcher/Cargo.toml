@@ -1,0 +1,11 @@
+[package]
+name = "ialocal-launcher"
+version = "0.1.0"
+edition = "2021"
+description = "Native GTK4 desktop launcher for IAlocal"
+license = "GPL-3.0-only"
+
+[dependencies]
+gtk4 = "0.10"
+glib = "0.21"
+serde_json = "1.0"

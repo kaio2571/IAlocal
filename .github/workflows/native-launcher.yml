@@ -1,0 +1,49 @@
+name: Native GTK4 Launcher
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "launcher/**"
+      - "agent/ialocal_agent.py"
+      - "agent/tests/test_agent.py"
+      - "docs/native-launcher.md"
+      - ".github/workflows/native-launcher.yml"
+  pull_request:
+    paths:
+      - "launcher/**"
+      - "agent/ialocal_agent.py"
+      - "agent/tests/test_agent.py"
+      - "docs/native-launcher.md"
+      - ".github/workflows/native-launcher.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  rust-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK4 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes pkg-config libgtk-4-dev
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path launcher/Cargo.toml --all -- --check
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path launcher/Cargo.toml
+
+      - name: Run Clippy
+        run: cargo clippy --manifest-path launcher/Cargo.toml --all-targets -- -D warnings
+
+      - name: Build release binary
+        run: cargo build --manifest-path launcher/Cargo.toml --release

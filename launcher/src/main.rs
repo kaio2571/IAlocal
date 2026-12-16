@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-only
+mod agent;
+mod core;
+mod systemd;
+mod ui;
+
+use std::sync::Arc;
+
+use crate::agent::AgentHealthClient;
+use crate::core::LauncherCore;
+use crate::systemd::SystemdClient;
+
+const APPLICATION_ID: &str = "io.github.kaio2571.IAlocalLauncher";
+
+fn main() {
+    let application = gtk4::Application::builder()
+        .application_id(APPLICATION_ID)
+        .build();
+
+    application.connect_activate(|application| {
+        let core = Arc::new(LauncherCore::new(
+            Arc::new(SystemdClient),
+            Arc::new(AgentHealthClient),
+        ));
+        ui::build(application, core);
+    });
+
+    // GApplication's application ID provides the single-instance session lock.
+    // Quitting this process never stops the Agent or any inference runtime.
+    let _ = application.run();
+}
