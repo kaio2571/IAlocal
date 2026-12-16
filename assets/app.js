@@ -7829,14 +7829,14 @@ function getModelRuntimeGuidance(kind,item,state={},environment={}){
   if(status==="failed")return "A última tentativa falhou. Os arquivos parciais permanecem separados e ainda não estão prontos para uso.";
   if(status==="uninstalled")return "Modelo desinstalado; nenhuma cópia ativa foi confirmada.";
   if(status==="ready"||state&&state.ready)return "Runtime preparado, validado e ativo neste computador.";
+  if(kind==="vision"){
+    if(["completed","downloaded","downloaded_unprepared"].includes(status))return "Pesos GGUF e projetor mmproj baixados e verificados. Ainda estão em staging; o executor multimodal não foi ativado.";
+    return "Pacote multimodal com os pesos da quantização escolhida e mmproj-BF16 para entrada de imagens. O download não instala nem ativa o executor.";
+  }
   if(status==="downloaded_unprepared"||status==="downloaded"||status==="completed"){
     return kind==="tts"
       ? "Pesos baixados, mas ainda não ativados. A preparação do runtime é uma etapa separada."
       : "Arquivos baixados para staging; o executor de imagem ainda não foi integrado e validado. Download não significa geração disponível.";
-  }
-  if(kind==="vision"){
-    if(["completed","downloaded","downloaded_unprepared"].includes(status))return "Pesos GGUF e projetor mmproj baixados e verificados. Ainda estão em staging; o executor multimodal não foi ativado.";
-    return "Pacote multimodal com os pesos da quantização escolhida e mmproj-BF16 para entrada de imagens. O download não instala nem ativa o executor.";
   }
   if(kind==="tts"){
     return "O pacote baixa os pesos. O runtime só será considerado pronto após preparação, benchmark e ativação.";
