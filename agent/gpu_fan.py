@@ -200,16 +200,13 @@ def calculate_next_pwm(
     temperature_c: float,
     previous_temperature_c: float | None,
 ) -> int:
-    """Apply asymmetric ramping and a small thermal deadband to avoid oscillation."""
+    """Ramp PWM smoothly; the RPM feedback stage enforces the user's ceiling."""
     if not 1 <= current_pwm <= 255 or not 1 <= target_pwm <= 255:
         raise ValueError("invalid_gpu_fan_pwm")
-    if temperature_c >= 90.0:
-        return 255
     if temperature_c >= 85.0:
         target_pwm = max(target_pwm, 230)
     if target_pwm >= current_pwm + 4:
-        step = 255 if temperature_c >= 85.0 else 32
-        return min(target_pwm, current_pwm + step)
+        return min(target_pwm, current_pwm + 32)
     if target_pwm <= current_pwm - 8:
         cooling_or_stable = (
             previous_temperature_c is None
@@ -257,28 +254,30 @@ def calculate_rpm_limited_pwm(
     *,
     pwm_min: int = 1,
 ) -> int:
-    """Apply a tachometer-feedback ceiling without assuming a linear RPM/PWM curve.
+    """Enforce the user's RPM ceiling using live tachometer feedback.
 
-    At critical temperature, thermal protection takes priority over a user ceiling.
+    PWM is reduced whenever measured RPM exceeds the ceiling, and increases are
+    held back as the fan approaches the ceiling. No temperature condition may
+    override this limit.
     """
     if not 1 <= current_pwm <= 255 or not 1 <= target_pwm <= 255:
         raise ValueError("invalid_gpu_fan_pwm")
     if type(pwm_min) is not int or not 1 <= pwm_min <= 255:
         raise ValueError("invalid_gpu_fan_pwm")
-    if max_rpm is None or fan_rpm is None or fan_rpm <= 0:
+    if max_rpm is None:
         return target_pwm
-    if type(max_rpm) is not int or max_rpm <= 0 or type(fan_rpm) is not int:
+    if type(max_rpm) is not int or max_rpm <= 0:
         raise ValueError("invalid_gpu_fan_rpm_limit")
-    if isinstance(temperature_c, bool) or not isinstance(temperature_c, (int, float)) or not 0 <= temperature_c <= MAX_SAFE_SENSOR_TEMP_C:
-        raise ValueError("invalid_gpu_fan_temperature")
-    if temperature_c >= 90.0:
-        return 255
+    if type(fan_rpm) is not int or fan_rpm <= 0:
+        raise GPUFanError("gpu_fan_rpm_sensor_unavailable")
     if fan_rpm > max_rpm:
         overspeed = (fan_rpm - max_rpm) / max_rpm
-        reduction = max(4, min(32, round(4 + overspeed * 80)))
+        reduction = max(8, min(64, round(8 + overspeed * 120)))
         return max(pwm_min, min(target_pwm, current_pwm - reduction))
-    if fan_rpm >= max_rpm * 0.96:
+    if fan_rpm >= max_rpm * 0.95:
         return min(current_pwm, target_pwm)
+    if fan_rpm >= max_rpm * 0.90 and target_pwm > current_pwm:
+        return current_pwm
     return target_pwm
 
 
@@ -495,8 +494,6 @@ def run_controller(
             else:
                 zero_rpm_samples = 0
             if zero_rpm_samples >= 5:
-                candidate["pwm"].write_text("255", encoding="ascii")
-                current_pwm = 255
                 raise GPUFanError("gpu_fan_tachometer_unresponsive")
 
             previous_temperature = float(temperature)
@@ -504,7 +501,8 @@ def run_controller(
             if now - last_watchdog >= WATCHDOG_INTERVAL_SECONDS:
                 _systemd_notify("WATCHDOG=1")
                 last_watchdog = now
-            stop.wait(sample_interval)
+            # Tachometer feedback needs a shorter cadence to regulate the ceiling.
+            stop.wait(min(sample_interval, 0.5) if max_rpm is not None else sample_interval)
     finally:
         result = restore(ai_root)
         _systemd_notify("STOPPING=1")
