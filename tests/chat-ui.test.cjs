@@ -105,7 +105,7 @@ assert.match(favicon, /<svg[^>]+viewBox="0 0 64 64"/);
 assert.match(html, /app\.css\?v=chat-image-reference-edit-0\.1\.0/);
 assert.match(html, /chatRuntimePreview=0\.1\.1/, "Chat must cache-bust the responsive preview layout stylesheet");
 assert.match(agentsHtml, /chatRuntimePreview=0\.1\.1/, "Agents must stay cache-coherent with the shared stylesheet");
-assert.match(html, /chatCodeCards=0\.2\.0/, "Chat must load the new file-card layout stylesheet");
+assert.match(html, /chatCodeCards=0\.2\.1/, "Chat must refresh shared app.css after removing the legacy generated-file arrow");
 assert.ok(html.indexOf("chat-file-cards.css?v=0.2.1") > html.indexOf("../assets/app.css?"), "Chat must load the redesigned file-card stylesheet after the base styles");
 const fileCardsCss = fs.readFileSync(path.join(root, "assets", "chat-file-cards.css"), "utf8");
 assert.ok(fileCardsCss.includes(".chat-code-artifact") && fileCardsCss.includes("border-radius:12px"), "Markdown file cards must use the refreshed container treatment");
@@ -115,7 +115,7 @@ assert.ok(fileCardsCss.includes("align-self:flex-start"), "Desktop file actions 
 assert.ok(fileCardsCss.includes(".chat-code-action-download") && fileCardsCss.includes("background:#ededed"), "Download must remain the high-contrast primary action");
 assert.ok(fileCardsCss.includes("@container chat-main"), "File cards must adapt to the actual Chat column width");
 assert.ok(fileCardsCss.includes("@media(prefers-reduced-motion:reduce)"), "Card transitions must respect reduced-motion preferences");
-assert.match(agentsHtml, /chatCodeCards=0\.1\.0/, "Agents must remain cache-coherent with the shared file-card stylesheet");
+assert.match(agentsHtml, /chatCodeCards=0\.1\.1/, "Agents must refresh shared app.css after removing the legacy generated-file arrow");
 assert.match(html, /avatar-conversation\.css\?v=0\.2\.0/);
 assert.match(html, /chat-artifact-surgical-edit-0\.1\.0/);
 assert.match(html, /chatBackendRouting=0\.1\.0/, "the browser must load the backend-aware chat bundle");
