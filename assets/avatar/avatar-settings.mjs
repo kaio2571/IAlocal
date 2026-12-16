@@ -33,13 +33,13 @@ const PREVIEW_PROTECTED_POINTER_SELECTOR =
   'input, textarea, select, button, a, [contenteditable="true"], .topbar, .page-head';
 
 const AVATAR_ANIMATIONS = Object.freeze([
-  { id: 'vrma-01', label: 'VRMA_01', file: 'VRMA_01.vrma', sizeBytes: 1348388, duration: 11.80, url: new URL('./animations/VRMA_01.vrma', import.meta.url) },
-  { id: 'vrma-02', label: 'VRMA_02', file: 'VRMA_02.vrma', sizeBytes: 854284, duration: 7.27, url: new URL('./animations/VRMA_02.vrma', import.meta.url) },
-  { id: 'vrma-03', label: 'VRMA_03', file: 'VRMA_03.vrma', sizeBytes: 1335704, duration: 11.68, url: new URL('./animations/VRMA_03.vrma', import.meta.url) },
-  { id: 'vrma-04', label: 'VRMA_04', file: 'VRMA_04.vrma', sizeBytes: 1108548, duration: 9.60, url: new URL('./animations/VRMA_04.vrma', import.meta.url) },
-  { id: 'vrma-05', label: 'VRMA_05', file: 'VRMA_05.vrma', sizeBytes: 632316, duration: 9.32, url: new URL('./animations/VRMA_05.vrma', import.meta.url) },
-  { id: 'vrma-06', label: 'VRMA_06', file: 'VRMA_06.vrma', sizeBytes: 518364, duration: 7.52, url: new URL('./animations/VRMA_06.vrma', import.meta.url) },
-  { id: 'vrma-07', label: 'VRMA_07', file: 'VRMA_07.vrma', sizeBytes: 771944, duration: 11.52, url: new URL('./animations/VRMA_07.vrma', import.meta.url) }
+  { id: 'vrma-01', label: 'Rodar', file: 'VRMA_01.vrma', sizeBytes: 1348388, duration: 11.80, url: new URL('./animations/VRMA_01.vrma', import.meta.url) },
+  { id: 'vrma-02', label: 'Sentar e dar um pulo surpreso', file: 'VRMA_02.vrma', sizeBytes: 854284, duration: 7.27, url: new URL('./animations/VRMA_02.vrma', import.meta.url) },
+  { id: 'vrma-03', label: 'Apresentação com V', file: 'VRMA_03.vrma', sizeBytes: 1335704, duration: 11.68, url: new URL('./animations/VRMA_03.vrma', import.meta.url) },
+  { id: 'vrma-04', label: 'Shot', file: 'VRMA_04.vrma', sizeBytes: 1108548, duration: 9.60, url: new URL('./animations/VRMA_04.vrma', import.meta.url) },
+  { id: 'vrma-05', label: 'Rodar e abrir os braços', file: 'VRMA_05.vrma', sizeBytes: 632316, duration: 9.32, url: new URL('./animations/VRMA_05.vrma', import.meta.url) },
+  { id: 'vrma-06', label: 'Espera', file: 'VRMA_06.vrma', sizeBytes: 518364, duration: 7.52, url: new URL('./animations/VRMA_06.vrma', import.meta.url) },
+  { id: 'vrma-07', label: 'Espera ansioso', file: 'VRMA_07.vrma', sizeBytes: 771944, duration: 11.52, url: new URL('./animations/VRMA_07.vrma', import.meta.url) }
 ]);
 
 async function ensureAvatarModules() {
@@ -154,7 +154,7 @@ async function previewAnimation(item) {
     });
     if ($('avatarAnimationDescription')) {
       $('avatarAnimationDescription').textContent =
-        item.file + ' · ' + playback.duration.toFixed(2).replace('.', ',') +
+        item.label + ' (' + item.file + ') · ' + playback.duration.toFixed(2).replace('.', ',') +
         ' s · ' + playback.trackCount + ' tracks humanoides' +
         (playback.loop ? ' · repetição ativada' : ' · execução única');
     }
@@ -192,7 +192,8 @@ function buildAnimationButtons() {
     button.className = 'avatar-animation-button';
     button.textContent = item.label;
     button.dataset.avatarAnimation = item.id;
-    button.title = item.file + ' · ' + item.duration.toFixed(2).replace('.', ',') + ' s';
+    button.title = item.file + ' · ' + item.label + ' · ' + item.duration.toFixed(2).replace('.', ',') + ' s';
+    button.setAttribute('aria-label', item.file + ': ' + item.label);
     button.disabled = true;
     button.setAttribute('aria-pressed', 'false');
     button.addEventListener('click', () => { void previewAnimation(item); });
