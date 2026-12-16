@@ -354,11 +354,11 @@ def main() -> int:
             )
             page.locator("#resourceMonitorToggle").click()
             fan_gauge_layout = page.locator("[data-resource-fan-gauge]").evaluate("""gauge => {
-              const content=gauge.closest(".resource-monitor-content");
+              const panel=gauge.closest(".resource-monitor-fan-panel");
               const ring=gauge.querySelector("[data-resource-fan-ring]");
               return {
                 gaugeWidth:gauge.getBoundingClientRect().width,
-                contentWidth:content.clientWidth,
+                contentWidth:panel.clientWidth,
                 rpm:gauge.querySelector("[data-resource-fan-rpm]").textContent.trim(),
                 percentage:gauge.querySelector("[data-resource-fan-percent]").textContent.trim(),
                 dashoffset:Number(ring.getAttribute("stroke-dashoffset")),
