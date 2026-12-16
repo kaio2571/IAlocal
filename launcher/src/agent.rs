@@ -13,6 +13,38 @@ const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 const IO_TIMEOUT: Duration = Duration::from_millis(700);
 const MAX_RESPONSE_BYTES: usize = 8192;
 const MAX_BODY_BYTES: usize = 4096;
+const MINIMUM_BRIDGE_AGENT_VERSION: (u64, u64, u64) = (0, 31, 57);
+
+fn supports_native_bridge(version: &str) -> bool {
+    let core = version.split(['-', '+']).next().unwrap_or_default();
+    let mut parts = core.split('.');
+    let Some(major) = parts.next().and_then(parse_version_component) else {
+        return false;
+    };
+    let Some(minor) = parts.next().and_then(parse_version_component) else {
+        return false;
+    };
+    let Some(patch) = parts.next().and_then(parse_version_component) else {
+        return false;
+    };
+    if parts.next().is_some() {
+        return false;
+    }
+
+    let parsed = (major, minor, patch);
+    parsed > MINIMUM_BRIDGE_AGENT_VERSION
+        || (parsed == MINIMUM_BRIDGE_AGENT_VERSION && !version.contains('-'))
+}
+
+fn parse_version_component(value: &str) -> Option<u64> {
+    if value.is_empty()
+        || (value.len() > 1 && value.starts_with('0'))
+        || !value.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    value.parse().ok()
+}
 
 pub struct AgentHealthClient;
 
@@ -67,7 +99,10 @@ fn probe_health() -> Result<AgentHealth, ()> {
         .map(str::to_string);
 
     match (valid_agent, healthy, version) {
-        (true, true, Some(version)) => Ok(AgentHealth::Ready { version }),
+        (true, true, Some(version)) if supports_native_bridge(&version) => {
+            Ok(AgentHealth::Ready { version })
+        }
+        (true, true, Some(version)) => Ok(AgentHealth::Incompatible { version }),
         _ => Ok(AgentHealth::InvalidResponse),
     }
 }
@@ -107,8 +142,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_only_a_well_formed_ialocal_health_document() {
-        let body = br#"{"status":"ok","agent":"IAlocal Agent","version":"0.31.55"}"#;
+    fn parses_a_well_formed_ialocal_health_document() {
+        let body = br#"{"status":"ok","agent":"IAlocal Agent","version":"0.31.57"}"#;
         let response = [
             b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: ".as_slice(),
             body.len().to_string().as_bytes(),
@@ -121,6 +156,21 @@ mod tests {
         let payload: Value = serde_json::from_slice(parsed_body).expect("valid JSON");
         assert_eq!(status, 200);
         assert_eq!(payload["agent"], "IAlocal Agent");
+        assert!(supports_native_bridge(
+            payload["version"].as_str().expect("version")
+        ));
+    }
+
+    #[test]
+    fn enforces_the_minimum_bridge_agent_version() {
+        assert!(!supports_native_bridge("0.31.56"));
+        assert!(!supports_native_bridge("0.31.57-rc.1"));
+        assert!(supports_native_bridge("0.31.57"));
+        assert!(supports_native_bridge("0.31.58"));
+        assert!(supports_native_bridge("0.32.0"));
+        assert!(supports_native_bridge("1.0.0"));
+        assert!(!supports_native_bridge("0.31"));
+        assert!(!supports_native_bridge("v0.31.57"));
     }
 
     #[test]
