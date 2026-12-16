@@ -6,6 +6,11 @@ on:
     paths:
       - "launcher/**"
       - "agent/ialocal_agent.py"
+      - "agent/launcher_bridge.py"
+      - "agent/environment-manifest.json"
+      - "agent/install.sh"
+      - "agent/tests/test_launcher_bridge.py"
+      - "agent/tests/test_environment_provisioner.py"
       - "agent/tests/test_agent.py"
       - "docs/native-launcher.md"
       - ".github/workflows/native-launcher.yml"
@@ -13,6 +18,11 @@ on:
     paths:
       - "launcher/**"
       - "agent/ialocal_agent.py"
+      - "agent/launcher_bridge.py"
+      - "agent/environment-manifest.json"
+      - "agent/install.sh"
+      - "agent/tests/test_launcher_bridge.py"
+      - "agent/tests/test_environment_provisioner.py"
       - "agent/tests/test_agent.py"
       - "docs/native-launcher.md"
       - ".github/workflows/native-launcher.yml"

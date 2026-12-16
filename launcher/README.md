@@ -45,10 +45,25 @@ install -Dm644 launcher/data/io.github.kaio2571.IAlocalLauncher.svg \
 
 Verifique se `$HOME/.local/bin` está no `PATH` do ambiente gráfico. O pacote Arch/PKGBUILD será definido em uma etapa de empacotamento própria.
 
-## Contrato de saúde nativo
+## Bridge nativa
 
-O Agent mantém o contrato web atual (`Origin` permitido + `X-IAlocal-Client: web-v1`). Para evitar que o Launcher falsifique um Origin de navegador, o Agent passa a aceitar `X-IAlocal-Client: native-v1` sem `Origin` **somente** em `GET /health`. Esse marcador não concede acesso a hardware, armazenamento, modelos, configurações ou operações de gerenciamento.
+O Agent publica um socket Unix em `$XDG_RUNTIME_DIR/ialocal-agent/launcher.sock`. O diretório é privado (`0700`) e o socket é restrito ao usuário (`0600`). O servidor valida o peer com Linux `SO_PEERCRED` e aceita somente conexões do mesmo UID.
 
-O Launcher conecta diretamente a `127.0.0.1`, usa timeouts e limita a resposta a 8 KiB. Se o Agent instalado ainda não reconhecer o marcador nativo, a interface informa que ele precisa ser atualizado.
+O protocolo usa uma linha JSON versionada (`protocol_version: 1`), identificador de requisição e nomes de operação allowlisted. A Bridge atual oferece apenas:
 
-A Bridge autenticada por socket Unix para inventário detalhado e operações allowlisted continua fora do escopo desta primeira versão.
+- `health.snapshot`
+- `hardware.snapshot`
+- `resources.snapshot`
+- `storage.overview`
+- `executors.snapshot`
+- `runtimes.snapshot`
+- `logs.recent`
+- `dashboard.snapshot` (agregação parcial das seções anteriores)
+
+Não existem operações para shell, iniciar/parar serviços, alterar configurações, instalar modelos ou executar código. Uma seção pode falhar sem invalidar as demais. Logs são limitados ao serviço `ialocal-agent.service`, limitados em quantidade e têm padrões comuns de segredos redigidos.
+
+A consulta HTTP nativa `X-IAlocal-Client: native-v1` continua restrita a `GET /health`; inventário e telemetria detalhada passam pelo socket privado. O Agent usa `RuntimeDirectory=ialocal-agent` já declarado na unidade systemd.
+
+## Atualizar o Agent
+
+A Bridge exige Agent `0.31.57` ou superior. A atualização deve ocorrer pelo instalador oficial do IAlocal; o Launcher não instala nem reinicia o Agent automaticamente.

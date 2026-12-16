@@ -49,7 +49,12 @@ def measure_composer(page: Any, width: int) -> dict[str, Any]:
             runtimePreviewOpen: document.querySelector("#chatRuntimeDock")?.hidden === false,
             primary: rect(".chat-composer-primary-tools"),
             response: rect(".chat-composer-response-tools"),
+            selection: rect(".chat-model-selection-tools"),
             model: rect("#chatModelPickerButton"),
+            imageTools: rect(".chat-image-model-tools"),
+            imageModel: rect(".chat-image-model-picker"),
+            imageStrength: rect(".chat-image-edit-strength-picker"),
+            imageStudio: rect(".chat-image-studio-link"),
             attachment: rect("#chatAttachmentButton"),
             think: rect("#chatThinkToggle"),
             voice: rect("#chatAutoSpeakToggle"),
@@ -78,7 +83,10 @@ def measure_composer(page: Any, width: int) -> dict[str, Any]:
         )
 
     inner_right = metrics["composer"]["right"]
-    for name in ("model", "attachment", "think", "voice", "send"):
+    for name in (
+        "model", "imageTools", "imageModel", "imageStrength", "imageStudio",
+        "attachment", "think", "voice", "send",
+    ):
         assert metrics[name]["x"] >= metrics["composer"]["x"] - 1, (
             f"{name} escapes composer left edge at {width}px: {metrics}"
         )
@@ -86,7 +94,28 @@ def measure_composer(page: Any, width: int) -> dict[str, Any]:
             f"{name} escapes composer right edge at {width}px: {metrics}"
         )
 
-    boxes = [metrics[name] for name in ("think", "voice", "send")]
+    assert metrics["imageTools"]["x"] >= metrics["selection"]["x"] - 1
+    assert metrics["imageTools"]["right"] <= metrics["selection"]["right"] + 1
+    for name in ("imageModel", "imageStrength", "imageStudio"):
+        assert metrics[name]["x"] >= metrics["imageTools"]["x"] - 1, (
+            f"{name} escapes image controls left edge at {width}px: {metrics}"
+        )
+        assert metrics[name]["right"] <= metrics["imageTools"]["right"] + 1, (
+            f"{name} escapes image controls right edge at {width}px: {metrics}"
+        )
+
+    if metrics["runtimePreviewOpen"]:
+        assert metrics["imageTools"]["y"] >= metrics["model"]["bottom"] - 1, (
+            f"Image settings must move below the conversation model selector in the narrow preview column at {width}px: {metrics}"
+        )
+        assert metrics["attachment"]["y"] >= metrics["selection"]["bottom"] - 1, (
+            f"Attachment control must sit below the model and image settings rather than competing for the same row at {width}px: {metrics}"
+        )
+
+    boxes = [metrics[name] for name in (
+        "model", "imageModel", "imageStrength", "imageStudio", "attachment",
+        "think", "voice", "send",
+    )]
     for index, current in enumerate(boxes):
         for other in boxes[index + 1 :]:
             overlaps = (

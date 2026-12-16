@@ -48,28 +48,50 @@ Nenhum outro endpoint aceita o marcador nativo. O retorno contém apenas estado,
 7. A UI não aceita shell command, PID, caminho ou nome de unidade.
 8. Uma instância do Launcher é permitida por sessão de aplicação.
 
+## Bridge local — implementada nesta etapa
+
+O Agent `0.31.57` publica `$XDG_RUNTIME_DIR/ialocal-agent/launcher.sock` na mesma unidade `systemd --user`. O runtime directory já é criado pelo systemd com modo `0700`; o socket recebe modo `0600`.
+
+A conexão é autenticada por `SO_PEERCRED`: PID/UID/GID são lidos pelo kernel e somente o UID efetivo do Agent é autorizado. Plataformas sem `SO_PEERCRED` falham fechadas. O protocolo é JSON em uma linha, versão 1, request ID obrigatório, limite de 8 KiB para requisições e 512 KiB para respostas.
+
+### Operações permitidas
+
+| Operação | Fonte |
+|---|---|
+| `health.snapshot` | versão e saúde do Agent |
+| `hardware.snapshot` | CPU, RAM e GPUs |
+| `resources.snapshot` | utilização de CPU/RAM/GPU e sensores |
+| `storage.overview` | discos, partições e volumes montados |
+| `executors.snapshot` | executores detectados sem varredura dos arquivos de modelos |
+| `runtimes.snapshot` | estados resumidos de ComfyUI, stable-diffusion.cpp e llama.cpp |
+| `logs.recent` | últimas linhas do journal apenas do serviço Agent, com limite e redação |
+| `dashboard.snapshot` | agregação das seções, preservando resultados parciais |
+
+A Bridge não registra handlers de shell, execução de código, start/stop/restart, instalação, download, alteração de configurações ou mutação de modelos. Os status dos runtimes são consultas; os ciclos de vida permanecem nos gerenciadores existentes.
+
+A UI consulta a Bridge em thread de trabalho e mostra as seções disponíveis sem bloquear o loop principal do GTK. Se o socket não existir ou uma seção falhar, os outros indicadores continuam operacionais. O Agent HTTP segue disponível mesmo que a Bridge não consiga iniciar.
+
+### Validação adicionada
+
+- UID igual ao usuário esperado e recusa de credenciais ausentes/divergentes;
+- permissões do socket e diretório;
+- protocolo/versionamento, campos extras e requisições malformadas;
+- rejeição de operações desconhecidas ou mutáveis;
+- dashboard parcial quando um sensor ou serviço falha;
+- ausência de parâmetros arbitrários nos handlers read-only.
+
 ## Próximas fases
 
-### Fase 1 — continuidade
+### Onboarding e integração
 
-- acrescentar os snapshots de hardware, recursos, executores e armazenamento por contrato local seguro;
-- logs com limite e redação;
+- empacotamento Arch (PKGBUILD) e instalação gráfica;
 - exportação de diagnóstico sanitizado;
-- integração do single-instance e .desktop no pacote Arch.
+- tray opcional e cache de telemetria com idade explícita.
 
-### Fase 2 — Bridge e onboarding
-
-- socket Unix sob `$XDG_RUNTIME_DIR/ialocal-agent/`;
-- modo privado e autenticação do peer por UID/credenciais;
-- operações allowlisted com contratos tipados;
-- jobs com ID, progresso, logs sanitizados e resultados;
-- descoberta preservadora de volumes e modelos existentes.
-
-### Fase 3 — atualização e recuperação
+### Atualização e recuperação
 
 - atualização do Launcher separada do Agent e executores;
 - checksum/assinatura e rollback;
-- diagnóstico causal e ações explícitas/reversíveis;
-- tray opcional e cache de telemetria.
+- diagnóstico causal e ações explícitas/reversíveis.
 
 Não duplicar o ciclo de vida de modelos, o controlador de recursos, o instalador de releases do Agent ou os runtime managers.

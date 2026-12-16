@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.64",
-  "agent_version": "0.31.56",
+  "manifest_version": "1.0.65",
+  "agent_version": "0.31.57",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -48,6 +48,7 @@
     "gguf_integrity.py",
     "model_runtime_lifecycle.py",
     "llama_cpp_runtime.py",
+    "launcher_bridge.py",
     "artifact_workspace.py",
     "artifact_workspace_base.py",
     "artifact_workspace_objects.py",

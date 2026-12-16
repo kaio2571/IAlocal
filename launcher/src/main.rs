@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 mod agent;
+mod bridge;
 mod core;
 mod systemd;
 mod ui;
@@ -8,6 +9,7 @@ use gtk4::gio::prelude::*;
 use std::sync::Arc;
 
 use crate::agent::AgentHealthClient;
+use crate::bridge::UnixBridgeClient;
 use crate::core::LauncherCore;
 use crate::systemd::SystemdClient;
 
@@ -22,6 +24,7 @@ fn main() {
         let core = Arc::new(LauncherCore::new(
             Arc::new(SystemdClient),
             Arc::new(AgentHealthClient),
+            Arc::new(UnixBridgeClient),
         ));
         ui::build(application, core);
     });
