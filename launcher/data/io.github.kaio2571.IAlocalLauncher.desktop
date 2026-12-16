@@ -7,4 +7,4 @@ Exec=ialocal-launcher
 Icon=io.github.kaio2571.IAlocalLauncher
 Terminal=false
 StartupNotify=true
-Categories=Development;Utility;
+Categories=Development;

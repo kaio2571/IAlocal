@@ -85,7 +85,7 @@ jobs:
 
       - name: Verify package metadata and installed payload
         run: |
-          package="$(find "$GITHUB_WORKSPACE/packaging/arch" -maxdepth 1 -name '*.pkg.tar.zst' -print -quit)"
+          package="$(find "$GITHUB_WORKSPACE/packaging/arch" -maxdepth 1 -name 'ialocal-launcher-[0-9]*.pkg.tar.zst' -print -quit)"
           test -n "$package"
           pacman -Qip "$package"
           pacman -Qlp "$package" | grep -F "usr/bin/ialocal-launcher"
