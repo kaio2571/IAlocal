@@ -121,140 +121,95 @@
   font-size:11px;
   line-height:1.45;
 }
-#avatarSettings .avatar-preview-tools{
-  display:flex;
-  align-items:center;
-  gap:9px;
-  flex-wrap:wrap;
-  margin-top:9px;
-}
-#avatarSettings .avatar-preview-stage-status{
-  color:#e5e5e5;
-  font-size:.67rem;
-  font-weight:620;
-}
-#avatarSettings .avatar-preview-stage-description{
-  margin:5px 0 0;
-  color:#929292;
-  font-size:.61rem;
-  line-height:1.4;
-}
-#avatarSettings #avatarSpeechPreviewToggle{
-  min-height:30px;
-  padding:6px 10px;
-  border:1px solid rgba(255,255,255,.22);
-  border-radius:7px;
-  background:rgba(255,255,255,.085);
-  color:#f4f4f4;
-  font-size:.65rem;
-  font-weight:650;
-  white-space:normal;
-}
-#avatarSettings #avatarSpeechPreviewToggle:hover:not(:disabled){
-  border-color:rgba(255,255,255,.55);
-  background:rgba(255,255,255,.15);
-}
-#avatarSettings #avatarSpeechPreviewToggle:disabled{opacity:.42;cursor:not-allowed}
-#avatarSettings .avatar-preview-gallery{
+#avatarSettings .avatar-animation-library{
   display:grid;
-  gap:6px;
-  padding-top:9px;
+  gap:8px;
   margin-top:9px;
+  padding-top:10px;
   border-top:1px solid var(--avatar-glass-line);
 }
-#avatarSettings .avatar-preview-group,
-#avatarSettings .avatar-preview-disclosure,
-#avatarSettings .avatar-expression-tests{
-  min-width:0;
-  margin:0;
-  padding:0;
-  border:1px solid rgba(255,255,255,.085);
-  border-radius:9px;
-  background:rgba(255,255,255,.025);
-}
-#avatarSettings .avatar-preview-group[open],
-#avatarSettings .avatar-expression-tests[open]{background:rgba(255,255,255,.045)}
-#avatarSettings .avatar-preview-group-heading,
-#avatarSettings .avatar-expression-summary{
+#avatarSettings .avatar-animation-heading{
   display:flex;
-  min-height:34px;
   align-items:center;
-  justify-content:space-between;
-  gap:9px;
-  padding:7px 9px;
-  cursor:pointer;
-  list-style:none;
+  gap:8px;
 }
-#avatarSettings .avatar-preview-group-heading::-webkit-details-marker,
-#avatarSettings .avatar-expression-summary::-webkit-details-marker{display:none}
-#avatarSettings .avatar-preview-group-heading::marker,
-#avatarSettings .avatar-expression-summary::marker{content:""}
-#avatarSettings .avatar-preview-count{
+#avatarSettings .avatar-animation-count{
   margin-left:auto;
   color:#a5a5a5;
   font-size:.57rem;
   font-variant-numeric:tabular-nums;
   letter-spacing:.07em;
 }
-#avatarSettings .avatar-disclosure-indicator{
-  position:relative;
-  width:16px;
-  height:16px;
-  flex:0 0 16px;
-  border:1px solid rgba(255,255,255,.18);
-  border-radius:50%;
-  background:rgba(255,255,255,.045);
-}
-#avatarSettings .avatar-disclosure-indicator::before,
-#avatarSettings .avatar-disclosure-indicator::after{
-  content:"";
-  position:absolute;
-  top:7px;
-  left:4px;
-  width:6px;
-  height:1px;
-  background:#eee;
-}
-#avatarSettings .avatar-disclosure-indicator::after{transform:rotate(90deg)}
-#avatarSettings details[open]>.avatar-preview-group-heading .avatar-disclosure-indicator::after,
-#avatarSettings details[open]>.avatar-expression-summary .avatar-disclosure-indicator::after{transform:rotate(0)}
-#avatarSettings .avatar-preview-stage-buttons,
-#avatarSettings .avatar-expression-buttons{
+#avatarSettings .avatar-animation-controls{
   display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
   flex-wrap:wrap;
-  gap:5px;
-  min-width:0;
-  padding:0 9px 9px;
 }
-#avatarSettings .avatar-preview-stage-button,
-#avatarSettings .avatar-expression-buttons button{
+#avatarSettings .avatar-animation-loop{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  color:#c9c9c9;
+  font-size:.64rem;
+}
+#avatarSettings .avatar-animation-loop input{accent-color:#fff}
+#avatarSettings #avatarAnimationStopButton{
+  min-height:29px;
+  padding:5px 9px;
+  border:1px solid rgba(255,255,255,.18);
+  border-radius:7px;
+  background:rgba(255,255,255,.055);
+  color:#eee;
+  font-size:.63rem;
+  font-weight:650;
+}
+#avatarSettings #avatarAnimationStopButton:hover:not(:disabled){
+  border-color:#fff;
+  background:rgba(255,255,255,.14);
+}
+#avatarSettings #avatarAnimationStopButton:disabled{cursor:not-allowed;opacity:.4}
+#avatarSettings .avatar-animation-grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:6px;
   min-width:0;
-  min-height:27px;
-  padding:5px 8px;
+}
+#avatarSettings .avatar-animation-button{
+  min-width:0;
+  min-height:34px;
+  padding:6px 8px;
   border:1px solid rgba(255,255,255,.15);
-  border-radius:6px;
+  border-radius:7px;
   background:rgba(255,255,255,.045);
   color:#dedede;
-  font-size:.63rem;
+  font-size:.64rem;
+  font-weight:650;
   line-height:1.2;
   transition:background-color .14s ease,border-color .14s ease,color .14s ease;
 }
-#avatarSettings .avatar-preview-stage-button:hover:not(:disabled),
-#avatarSettings .avatar-expression-buttons button:hover{
+#avatarSettings .avatar-animation-button:hover:not(:disabled){
   border-color:rgba(255,255,255,.48);
   background:rgba(255,255,255,.11);
   color:#fff;
 }
-#avatarSettings .avatar-preview-stage-button[aria-pressed="true"]{
+#avatarSettings .avatar-animation-button[aria-pressed="true"]{
   border-color:#fff;
   background:#eee;
   color:#090909;
 }
-#avatarSettings .avatar-preview-stage-button:disabled{cursor:not-allowed;opacity:.4}
-#avatarSettings .avatar-preview-group-heading:focus-visible,
-#avatarSettings .avatar-expression-summary:focus-visible{
+#avatarSettings .avatar-animation-button:disabled{cursor:not-allowed;opacity:.4}
+#avatarSettings .avatar-animation-button:focus-visible,
+#avatarSettings #avatarAnimationStopButton:focus-visible{
   outline:2px solid #fff;
-  outline-offset:2px;
+  outline-offset:3px;
+}
+#avatarSettings .avatar-animation-description{
+  margin:0;
+  color:#929292;
+  font-size:.61rem;
+  line-height:1.4;
 }
 #avatarSettings .avatar-setting-check{
   display:flex;
@@ -380,8 +335,6 @@
   background:#777;
   box-shadow:0 1px 5px rgba(0,0,0,.5);
 }
-#avatarSettings .avatar-expression-tests{margin-top:7px}
-#avatarSettings .avatar-expression-summary{min-height:32px}
 #avatarSettings .avatar-import-actions{
   display:flex;
   flex-wrap:wrap;
@@ -433,9 +386,7 @@
   font-size:.61rem;
   line-height:1.4;
 }
-#avatarSettings .avatar-preview-stage-button:focus-visible,
-#avatarSettings .avatar-expression-buttons button:focus-visible,
-#avatarSettings #avatarSpeechPreviewToggle:focus-visible,
+#avatarSettings .avatar-animation-button:focus-visible,
 #avatarSettings .avatar-import-actions button:focus-visible{
   outline:2px solid #fff;
   outline-offset:3px;
@@ -481,7 +432,7 @@
   #avatarSettings .avatar-setting-check{align-items:flex-start}
   #avatarSettings .avatar-setting-check span{display:grid;gap:2px}
   #avatarSettings .avatar-setting-check small{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1}
-  #avatarSettings .avatar-preview-stage-button{flex:1 1 calc(50% - 5px)}
+  #avatarSettings .avatar-animation-button{flex:1 1 calc(50% - 5px)}
   #avatarSettings .avatar-import-actions button{flex:1 1 auto}
   #ialocalAvatarDock{width:138px;height:160px}
 }
@@ -500,7 +451,7 @@
   }
 }
 @media(prefers-reduced-motion:reduce){
-  #avatarSettings .avatar-preview-stage-button,
+  #avatarSettings .avatar-animation-button,
   #avatarSettings .avatar-setting-check,
   #avatarSettings .avatar-import-actions button,
   #ialocalAvatarDock{transition:none}
