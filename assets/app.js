@@ -1113,6 +1113,12 @@ function llamaRuntimeRecommendationText(result){
     "Estimativa, não medição: "+(plan.estimate_only===true?"sim":"não confirmado"),
     "Medição física exigida: "+(plan.requires_host_measurement===true?"sim":"não informada")
   ];
+  if(capacity.kv_cache_ram_budget_bytes>0){
+    const share=Number(capacity.kv_cache_ram_share)||0.40;
+    lines.push("KV Cache na RAM: "+bytes(capacity.system_ram_kv_estimate_bytes||0)+" estimados · teto de "+bytes(capacity.kv_cache_ram_budget_bytes));
+    lines.push("Orçamento dinâmico: "+(share*100).toFixed(0)+"% de MemAvailable no início, limitado após pesos, buffers e reserva do sistema.");
+  }
+  if(capacity.kv_cache_ram_pressure===true)lines.push("Bloqueio: o KV Cache estimado excede o orçamento seguro de RAM.");
   if(capacity.resource_state)lines.push("Estado de recursos: "+String(capacity.resource_state));
   if(capacity.note)lines.push(String(capacity.note));
   return lines.join("\n");
@@ -1170,6 +1176,7 @@ function renderLlamaRuntimeStatus(status){
     (status.available?" · API local saudável":"");
   stateNode.className="llama-runtime-state"+(status.available?" is-ready":status.state==="failed"?" is-error":"");
   const memory=status.memory||{};
+  const capacity=status.capacity_preflight||{};
   const checks=Array.isArray(status.prerequisite_checks)?status.prerequisite_checks:[];
   const failed=checks.filter(item=>!item.ok);
   const lastSmoke=status.last_smoke_test||{};
@@ -1189,6 +1196,13 @@ function renderLlamaRuntimeStatus(status){
     (activeManaged?"Modelo ativo: ":"Último modelo configurado: ")+String(status.last_model||"nenhum"),
     "Motivo/bloqueio: "+(status.reason?llamaRuntimeErrorLabel(status.reason):"nenhum informado")
   ];
+  if(Number(capacity.kv_cache_ram_budget_bytes)>0){
+    const share=Number(capacity.kv_cache_ram_share)||0.40;
+    lines.push("KV Cache na RAM: "+bytes(capacity.system_ram_kv_estimate_bytes||0)+" estimados · limite "+bytes(capacity.kv_cache_ram_budget_bytes));
+    lines.push("Orçamento no carregamento: "+(share*100).toFixed(0)+"% de MemAvailable, descontando pesos e reserva de segurança.");
+    lines.push("Posicionamento do KV Cache: "+(capacity.kv_cache_ram_placement==="system_ram"?"RAM do sistema":"não confirmado"));
+  }
+  if(capacity.kv_cache_ram_pressure===true)lines.push("Pressão de KV Cache: contexto bloqueado pelo limite adaptativo.");
   if(lastSmoke.status==="passed")lines.push("Smoke test: PASS");
   if(lastWarmup.status==="passed")lines.push("Warm-up: PASS · "+String(lastWarmup.duration_ms||0)+" ms total");
   if(lastWarmup.status==="failed"&&lastWarmup.error)lines.push("Falha no warm-up: "+llamaRuntimeErrorLabel(lastWarmup.error));
@@ -1577,8 +1591,8 @@ function setupLlamaRuntimePanel(){
     if(primary)primary.textContent=manual.checked?"Carregar com parâmetros manuais":"Preparar e carregar modelo";
     const summary=$("llamaRuntimeProfileSummary");
     if(summary)summary.textContent=manual.checked
-      ?"Modo manual: contexto, GPU layers e cache MoE serão usados exatamente como configurados, após pré-flight."
-      :"Perfil automático: contexto inicial de 2.048 tokens; CPU demand-paged como baseline. Vulkan e cache MoE só serão usados após pré-flight aprovado.";
+      ?"Modo manual: contexto, GPU layers e cache MoE serão usados exatamente como configurados; KV Cache na RAM com teto adaptativo de 40%, após pré-flight."
+      :"Perfil automático: contexto inicial de 2.048 tokens; KV Cache na RAM com teto dinâmico de 40% de MemAvailable. Vulkan e cache MoE só serão usados após pré-flight aprovado.";
   });
   refreshLlamaRuntimeStatus();
 }

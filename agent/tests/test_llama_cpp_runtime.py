@@ -455,6 +455,9 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             )
 
         self.assertEqual(result["status"], "pressure")
+        self.assertEqual(result["kv_cache_ram_share"], 0.40)
+        self.assertEqual(result["kv_cache_ram_placement"], "system_ram")
+        self.assertLessEqual(result["kv_cache_ram_budget_bytes"], result["kv_cache_ram_target_bytes"])
         self.assertEqual(result["execution_profile"], "qwen3next_mmap_cpu_moe_demand_paged")
         self.assertEqual(result["active_parameter_estimate"], 3_000_000_000)
         self.assertEqual(result["active_parameter_scope"], "whole_forward_pass_compute_volume_not_resident_memory")
@@ -506,6 +509,7 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             '"--lazy-mode" "on"',
             '"--cpu-moe"',
             '"--fit" "on"',
+            '"--no-kv-offload"',
             '"--batch-size" "128"',
             '"--ubatch-size" "32"',
         ):
@@ -673,6 +677,57 @@ class LlamaCppRuntimeTests(unittest.TestCase):
             result = self.manager._capacity_preflight(inspection, 2048, 0, {"vulkan_ready": False})
         self.assertEqual(result["status"], "pass")
         self.assertEqual(result["gpu_layers"], 0)
+
+    def test_capacity_preflight_budgets_kv_cache_at_40_percent_of_available_ram(self):
+        gib = 1024 ** 3
+        inspection = {
+            "total_size_bytes": 400 * 1024 ** 2,
+            "header": {
+                "block_count": 24,
+                "embedding_length": 1024,
+                "attention_head_count": 16,
+                "attention_head_count_kv": 4,
+            },
+        }
+        with mock.patch.object(self.manager, "_memory_snapshot", return_value={
+            "available_bytes": 8 * gib, "total_bytes": 15 * gib
+        }), mock.patch.object(self.manager, "_vram_snapshot", return_value={
+            "available": False, "available_bytes": 0
+        }):
+            result = self.manager._capacity_preflight(inspection, 2048, 0, {"vulkan_ready": False})
+
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["kv_cache_ram_share"], 0.40)
+        self.assertEqual(result["kv_cache_ram_target_bytes"], 8 * gib * 40 // 100)
+        self.assertLessEqual(result["kv_cache_ram_budget_bytes"], result["kv_cache_ram_target_bytes"])
+        self.assertEqual(result["kv_cache_ram_placement"], "system_ram")
+        self.assertFalse(result["kv_cache_ram_preallocated"])
+        self.assertFalse(result["kv_cache_offload_enabled"])
+        self.assertGreater(result["system_ram_kv_estimate_bytes"], 0)
+        self.assertEqual(result["gpu_kv_estimate_bytes"], 0)
+
+    def test_capacity_preflight_reports_pressure_when_kv_exceeds_40_percent_budget(self):
+        gib = 1024 ** 3
+        inspection = {
+            "total_size_bytes": 100 * 1024 ** 2,
+            "header": {
+                "block_count": 32,
+                "embedding_length": 2048,
+                "attention_head_count": 32,
+                "attention_head_count_kv": 40,
+            },
+        }
+        with mock.patch.object(self.manager, "_memory_snapshot", return_value={
+            "available_bytes": 6 * gib, "total_bytes": 15 * gib
+        }), mock.patch.object(self.manager, "_vram_snapshot", return_value={
+            "available": False, "available_bytes": 0
+        }):
+            result = self.manager._capacity_preflight(inspection, 8192, 0, {"vulkan_ready": False})
+
+        self.assertEqual(result["status"], "pressure")
+        self.assertTrue(result["kv_cache_ram_pressure"])
+        self.assertGreater(result["system_ram_kv_estimate_bytes"], result["kv_cache_ram_budget_bytes"])
+        self.assertLessEqual(result["kv_cache_ram_budget_bytes"], 6 * gib * 40 // 100)
 
     def test_capacity_preflight_requires_measured_vram_for_gpu_offload(self):
         inspection = {"total_size_bytes": 500 * 1024 ** 2, "header": {"block_count": 24}}
