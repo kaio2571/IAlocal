@@ -4967,10 +4967,10 @@ function setupChat(){
           if(apiStrata?.ready!==true&&strataIndex>=0)nextModels.splice(strataIndex,1);
         }
       }else{
-        // The status endpoint responded and confirmed that the managed package
-        // is no longer verified; do not keep a stale model selectable.
+        // The status endpoint responded and did not verify the managed runtime
+        // or model. A previously ready entry must not override this hard state.
         lastRustingStrataReady=null;
-        if(apiStrata?.ready!==true&&strataIndex>=0)nextModels.splice(strataIndex,1);
+        if(strataIndex>=0)nextModels.splice(strataIndex,1);
       }
       const modelListChanged=JSON.stringify(nextModels)!==JSON.stringify(availableModels);
       if(modelListChanged)shouldRenderPicker=true;
