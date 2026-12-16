@@ -318,7 +318,7 @@ class LlamaCppRuntimeManager:
         }
 
     @staticmethod
-    def _memory_snapshot() -> dict[str, int]:
+    def _memory_snapshot() -> dict[str, Any]:
         available = total = swap_available = swap_total = 0
         try:
             for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
@@ -1666,8 +1666,12 @@ class LlamaCppRuntimeManager:
         only when the CPU demand-paged baseline passes and Vulkan/VRAM are
         measurable. Otherwise it retains the CPU demand-paged baseline.
         """
-        if (isinstance(context_size, bool) or not isinstance(context_size, int)
-                or not 512 <= context_size <= 8192):
+        if (
+            isinstance(context_size, bool)
+            or not isinstance(context_size, int)
+            or not adaptive_memory_controller.LLAMA_CPP_MIN_CONTEXT_TOKENS
+            <= context_size <= adaptive_memory_controller.LLAMA_CPP_MAX_CONTEXT_TOKENS
+        ):
             raise ValueError("llama_invalid_context_size")
 
         context_ceiling = context_size if max_context_size is None else max_context_size
