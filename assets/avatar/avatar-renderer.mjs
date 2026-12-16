@@ -21,6 +21,7 @@ export class AvatarRenderer {
     this.availableMorphChannels = new Set();
     this.root = null;
     this.vrm = null;
+    this.forwardSign = 1;
     this.vrmExpressionNames = new Map();
     this.vrmGaze = { x: 0, y: 0 };
     this.nextBlinkAt = 0;
@@ -82,6 +83,8 @@ export class AvatarRenderer {
     if (this.root) this.scene.remove(this.root);
     this.root = nextRoot;
     this.vrm = nextVrm;
+    // VRM 0.0 characters face -Z; VRM 1.0 and facial GLBs use +Z.
+    this.forwardSign = nextVrm && nextVrm.meta && String(nextVrm.meta.metaVersion) === '0' ? -1 : 1;
     this.vrmExpressionNames.clear();
     this.scene.add(this.root);
     this.morphMeshes = [];
@@ -236,7 +239,7 @@ export class AvatarRenderer {
     this.camera.position.set(
       this.center.x,
       this.center.y + this.baseDistance * 0.015,
-      this.center.z + this.baseDistance / this.zoom
+      this.center.z + this.forwardSign * this.baseDistance / this.zoom
     );
     this.camera.lookAt(this.center);
     this.camera.updateProjectionMatrix();
@@ -381,6 +384,7 @@ export class AvatarRenderer {
     if (this.root) this.scene.remove(this.root);
     this.root = null;
     this.vrm = null;
+    this.forwardSign = 1;
     this.vrmExpressionNames.clear();
     this.morphMeshes = [];
     this.availableMorphChannels.clear();
@@ -418,6 +422,7 @@ export class AvatarRenderer {
     if (this.root) this.scene.remove(this.root);
     this.root = null;
     this.vrm = null;
+    this.forwardSign = 1;
     this.vrmExpressionNames.clear();
     this.morphMeshes = [];
     this.availableMorphChannels.clear();
