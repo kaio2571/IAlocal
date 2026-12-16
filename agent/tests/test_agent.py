@@ -568,6 +568,31 @@ class OllamaModelPullTests(unittest.TestCase):
 
 
 class OllamaChatTests(unittest.TestCase):
+    def test_chat_dispatches_rustingstrata_without_contacting_ollama(self):
+        expected = {"model": "rustingstrata:test", "content": "Resposta Strata.", "thinking": ""}
+        callback = lambda *_args: None
+        with mock.patch.object(agent.rustingstrata_runtime, "chat_completion", return_value=expected) as adapter, \
+             mock.patch.object(agent, "_ollama_api", side_effect=AssertionError("Ollama must not be queried")):
+            result = agent.ollama_chat(
+                "rustingstrata:test",
+                [{"role": "user", "content": "Olá"}],
+                think=True,
+                on_chunk=callback,
+            )
+        self.assertEqual(result, expected)
+        adapter.assert_called_once_with(
+            "rustingstrata:test", [{"role": "user", "content": "Olá"}],
+            think=True, on_chunk=callback, timeout=180.0,
+        )
+
+    def test_chat_rejects_strata_file_generation_through_ollama_adapter(self):
+        with self.assertRaisesRegex(RuntimeError, "rustingstrata_file_generation_unsupported"):
+            agent.ollama_chat(
+                "rustingstrata:test",
+                [{"role": "user", "content": "Crie um arquivo."}],
+                format_schema={"type": "object"},
+            )
+
     def test_chat_rejects_uninstalled_model(self):
         with mock.patch.object(agent, "_ollama_api", return_value=([{"name": "qwen3.5:9b"}], True)):
             with self.assertRaises(FileNotFoundError):
@@ -2191,17 +2216,26 @@ class HttpSecurityTests(unittest.TestCase):
         ]}
         runtime = ([{"name": "qwen3.5:9b", "size_bytes": 7000000000}], True)
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        strata_model = {
+            "name": "rustingstrata:Qwen3-30B-A3B-Instruct-2507-UD-Q2_K_XL",
+            "label": "Qwen3-30B-A3B-Instruct-2507 · RustingStrata",
+            "backend": "rustingstrata", "ready": True,
+        }
         with mock.patch.object(agent, "collect_inventory", return_value=inventory), \
-             mock.patch.object(agent, "_ollama_api", return_value=runtime):
+             mock.patch.object(agent, "_ollama_api", return_value=runtime), \
+             mock.patch.object(agent, "llama_cpp_chat_models", return_value=[]), \
+             mock.patch.object(agent.rustingstrata_runtime, "chat_models", return_value=[strata_model]):
             status, _, response_body = self.request("GET", "/v1/chat/models", headers)
         self.assertEqual(status, 200)
         result = json.loads(response_body)
         self.assertTrue(result["online"])
-        self.assertTrue(result["models"][0]["ready"])
-        self.assertEqual(result["models"][0]["name"], "qwen3.5:9b")
+        self.assertTrue(any(item["ready"] and item["name"] == "qwen3.5:9b" for item in result["models"]))
+        self.assertTrue(any(item["ready"] and item["backend"] == "rustingstrata" for item in result["models"]))
+        self.assertTrue(result["rustingstrata_online"])
         self.assertTrue(result["capabilities"]["chat_stream"])
         self.assertTrue(result["capabilities"]["chat_attachments"])
         self.assertTrue(result["capabilities"]["chat_binary_uploads"])
+        self.assertTrue(result["capabilities"]["rustingstrata_chat"])
 
     def test_chat_attachment_routes_ingest_metadata_and_delete(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
