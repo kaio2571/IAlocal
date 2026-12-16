@@ -455,6 +455,9 @@ def main() -> int:
             assert code_artifact.locator(".chat-code-file-language").count() == 1, (
                 "each Markdown file card must show language and line-count metadata"
             )
+            assert code_artifact.locator(".chat-code-actions .chat-code-action-download svg.chat-code-action-icon-svg").count() == 1, (
+                "the download action must contain exactly one official Lucide SVG icon"
+            )
             assert code_artifact.locator(".chat-code-actions .chat-code-action").count() == 1, (
                 "a non-HTML code card must group its download action in the aligned action area"
             )
@@ -526,12 +529,18 @@ def main() -> int:
               attachChatCodeDownloads(host);
               const previewButton=host.querySelector(".chat-generated-file-select");
               if(!previewButton)throw new Error("HTML code block did not receive a preview action");
+              const previewIconCount=previewButton.querySelectorAll("svg.chat-code-action-icon-svg").length;
+              const previewLabel=previewButton.textContent.trim();
+              const downloadIconCounts=[...host.querySelectorAll(".chat-code-action-download")].map(button=>button.querySelectorAll("svg.chat-code-action-icon-svg").length);
               previewButton.click();
               const dock=document.getElementById("chatRuntimeDock");
               const frame=document.getElementById("runtimeFrame");
               const source=frame?.getAttribute("srcdoc")||"";
               return {
                 previewActionCount:host.querySelectorAll(".chat-generated-file-select").length,
+                previewIconCount,
+                previewLabel,
+                downloadIconCounts,
                 dockVisible:Boolean(dock&&!dock.hidden),
                 selectedFilename:document.getElementById("runtimeFileName")?.textContent||"",
                 frameVisible:Boolean(frame&&!frame.hidden),
@@ -541,6 +550,12 @@ def main() -> int:
                 javascriptInlined:source.includes("window.__previewLoaded=true;")
               };
             }""")
+            assert markdown_html_preview["previewIconCount"] == 1 and markdown_html_preview["previewLabel"] == "Visualizar", (
+                f"The Visualizar button must contain exactly one Lucide eye icon and no duplicate glyph: {markdown_html_preview}"
+            )
+            assert markdown_html_preview["downloadIconCounts"] == [1, 1, 1], (
+                f"Each file download action must contain exactly one Lucide download icon: {markdown_html_preview}"
+            )
             assert markdown_html_preview["previewActionCount"] == 1, (
                 f"Only the HTML fence should expose a visual preview action: {markdown_html_preview}"
             )
