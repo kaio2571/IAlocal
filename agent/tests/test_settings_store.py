@@ -170,13 +170,14 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
     def test_gpu_fan_preferences_are_validated_and_preserved_by_partial_updates(self):
         with tempfile.TemporaryDirectory() as temporary:
             store = settings_store.IAlocalSettingsStore(temporary)
-            self.assertEqual(store.read()["settings"]["gpu_fan"], {"enabled": False, "profile": "balanced"})
-            store.update({"gpu_fan": {"enabled": True, "profile": "cooling"}})
+            self.assertEqual(store.read()["settings"]["gpu_fan"], {"enabled": False, "profile": "balanced", "max_rpm": None})
+            store.update({"gpu_fan": {"enabled": True, "profile": "cooling", "max_rpm": 2350}})
             store.update({"chat_font_size": 18})
             loaded = settings_store.IAlocalSettingsStore(temporary).read()["settings"]["gpu_fan"]
-            self.assertEqual(loaded, {"enabled": True, "profile": "cooling"})
+            self.assertEqual(loaded, {"enabled": True, "profile": "cooling", "max_rpm": 2350})
             for value in (
                 {"enabled": 1}, {"enabled": "true"}, {"profile": "turbo"}, {"profile": []},
+                {"max_rpm": True}, {"max_rpm": "2500"}, {"max_rpm": 499}, {"max_rpm": 50001},
                 {"unknown": True}, {}, [],
             ):
                 with self.subTest(value=value):
@@ -193,13 +194,13 @@ class IAlocalSettingsStoreTests(unittest.TestCase):
             loaded = store.read()["settings"]
             self.assertEqual(loaded["chat_font_size"], 18)
             self.assertEqual(loaded["gpu_power_percent"], 75)
-            self.assertEqual(loaded["gpu_fan"], {"enabled": False, "profile": "balanced"})
+            self.assertEqual(loaded["gpu_fan"], {"enabled": False, "profile": "balanced", "max_rpm": None})
             store.update({"gpu_fan": {"profile": "quiet"}})
             persisted = json.loads(store.settings_file.read_text(encoding="utf-8"))
             self.assertEqual(persisted["schema_version"], 3)
             self.assertEqual(persisted["settings"]["chat_font_size"], 18)
             self.assertEqual(persisted["settings"]["gpu_power_percent"], 75)
-            self.assertEqual(persisted["settings"]["gpu_fan"], {"enabled": False, "profile": "quiet"})
+            self.assertEqual(persisted["settings"]["gpu_fan"], {"enabled": False, "profile": "quiet", "max_rpm": None})
     def test_image_generation_preferences_reject_invalid_values(self):
         with tempfile.TemporaryDirectory() as temporary:
             store = settings_store.IAlocalSettingsStore(temporary)

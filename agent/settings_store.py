@@ -20,7 +20,7 @@ DEFAULT_IMAGE_GENERATION_SETTINGS: dict[str, Any] = {
     "studio_model": "auto", "studio_prompt": "", "studio_negative_prompt": "",
     "studio_width": 512, "studio_height": 512, "studio_steps": 20, "studio_cfg": 7.0, "studio_seed": 0,
 }
-DEFAULT_GPU_FAN_SETTINGS: dict[str, Any] = {"enabled": False, "profile": "balanced"}
+DEFAULT_GPU_FAN_SETTINGS: dict[str, Any] = {"enabled": False, "profile": "balanced", "max_rpm": None}
 DEFAULT_SETTINGS: dict[str, Any] = {
     "chat_font_size": 13, "chat_think_enabled": False, "chat_auto_speak": False,
     "sidebar_pinned_open": False, "gpu_power_percent": None,
@@ -58,6 +58,9 @@ def _validate_gpu_fan_patch(value: Any) -> dict[str, Any]:
         elif key == "profile":
             if not isinstance(item, str) or item not in {"quiet", "balanced", "cooling"}:
                 raise ValueError("invalid_gpu_fan_profile")
+        elif key == "max_rpm":
+            if item is not None and (type(item) is not int or not 500 <= item <= 50000):
+                raise ValueError("invalid_gpu_fan_max_rpm")
         normalized[key] = item
     return normalized
 

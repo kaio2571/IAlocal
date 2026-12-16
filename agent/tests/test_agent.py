@@ -1409,7 +1409,7 @@ class HttpSecurityTests(unittest.TestCase):
             service_file.write_text("[Service]\\n", encoding="utf-8")
             status_snapshot = {
                 "supported": True, "writable": True, "mode": 2, "pwm": 87,
-                "pwm_percent": 34.1, "fan_rpm": 2081, "fan_max_rpm": 3500,
+                "pwm_percent": 34.1, "fan_rpm": 2081, "fan_min_rpm": 1100, "fan_max_rpm": 3500,
                 "sensors": {"edge": 58.0, "junction": 61.0, "memory": 68.0},
                 "control_temp_c": 68.0, "control_sensor": "memory",
             }
@@ -1428,7 +1428,7 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertEqual(result["saved_profile"], "balanced")
             action.assert_called_once_with("enable")
             stored = settings_store.IAlocalSettingsStore(temporary).read()["settings"]["gpu_fan"]
-            self.assertEqual(stored, {"enabled": True, "profile": "balanced"})
+            self.assertEqual(stored, {"enabled": True, "profile": "balanced", "max_rpm": None})
 
     def test_gpu_fan_endpoint_restarts_active_service_when_profile_changes(self):
         headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
