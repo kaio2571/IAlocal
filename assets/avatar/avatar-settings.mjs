@@ -366,6 +366,7 @@ async function importFace(file) {
       'Arquivo original preservado no IndexedDB'
     ].filter(Boolean).join(' · ');
     $('avatarRemoveButton').disabled = false;
+    $('avatarRemoveButton').title = 'Remover o avatar personalizado e restaurar o avatar padrão do IAlocal.';
     if ($('avatarBackupButton')) $('avatarBackupButton').disabled = false;
     setStatus((result.vrm ? 'VRM importado' : isHtml ? 'Extração concluída' : 'GLB facial importado') +
       ' · avatar pronto para o Chat.');
