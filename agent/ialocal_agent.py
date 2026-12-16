@@ -6440,6 +6440,152 @@ def _launcher_logs_snapshot(params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _launcher_environment_snapshot(params: dict[str, Any]) -> dict[str, Any]:
+    """Return a bounded, read-only projection of the Environment Provisioner report."""
+    _launcher_require_empty_params(params)
+    environ = dict(os.environ)
+    configured_root = environ.get("IALOCAL_AI_ROOT")
+    ai_root = Path(
+        configured_root
+        or (Path(environ.get("HOME") or str(Path.home())) / ".local" / "share" / "ialocal" / "AI")
+    ).expanduser()
+
+    report = environment_provisioner.inspect_environment(
+        ai_root=ai_root,
+        include_executors=False,
+    )
+
+    allowed_states = {
+        "ready", "missing", "timeout", "error", "unsupported_version",
+        "unknown", "not_in_project", "validated_by_ci", "provided_by_browser",
+    }
+
+    def bounded_text(value: Any, limit: int = 240) -> str:
+        return value[:limit] if isinstance(value, str) else ""
+
+    groups = []
+    for group in report.get("groups", []):
+        if not isinstance(group, dict):
+            continue
+        checks = []
+        for check in group.get("checks", []):
+            if not isinstance(check, dict):
+                continue
+            state = check.get("state")
+            checks.append({
+                "id": bounded_text(check.get("id"), 64),
+                "label": bounded_text(check.get("label"), 120),
+                "required": bool(check.get("required")),
+                "state": state if state in allowed_states else "unknown",
+                "version": bounded_text(check.get("version"), 48),
+                "detail": bounded_text(check.get("detail"), 240),
+                "reason": bounded_text(check.get("reason"), 240),
+            })
+        state = group.get("state")
+        groups.append({
+            "id": bounded_text(group.get("id"), 64),
+            "label": bounded_text(group.get("label"), 120),
+            "description": bounded_text(group.get("description"), 240),
+            "required": bool(group.get("required")),
+            "state": state if state in {"ready", "partial", "blocked"} else "unknown",
+            "checks": checks[:64],
+        })
+
+    summary = report.get("summary", {})
+    if not isinstance(summary, dict):
+        summary = {}
+    platform_info = report.get("platform", {})
+    if not isinstance(platform_info, dict):
+        platform_info = {}
+
+    recommendations = []
+    for item in report.get("install_recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        packages = item.get("packages", [])
+        if not isinstance(packages, list):
+            packages = []
+        recommendations.append({
+            "group": bounded_text(item.get("group"), 64),
+            "label": bounded_text(item.get("label"), 120),
+            "package_manager": bounded_text(item.get("package_manager"), 32),
+            "packages": [bounded_text(name, 100) for name in packages[:32] if isinstance(name, str)],
+            "execution": "manual_user_approval_required",
+        })
+
+    root_info: dict[str, Any] = {
+        "path": str(ai_root)[:512],
+        "source": "IALOCAL_AI_ROOT" if configured_root else "home_default",
+        "absolute": ai_root.is_absolute(),
+        "exists": False,
+        "is_directory": False,
+        "is_symlink": False,
+        "readable": False,
+        "writable": False,
+        "state": "missing",
+    }
+    if not ai_root.is_absolute():
+        root_info["state"] = "invalid_path"
+    else:
+        try:
+            root_info["is_symlink"] = ai_root.is_symlink()
+            root_stat = ai_root.stat()
+            root_info["exists"] = True
+            root_info["is_directory"] = stat.S_ISDIR(root_stat.st_mode)
+            if not root_info["is_directory"]:
+                root_info["state"] = "not_directory"
+            else:
+                root_info["readable"] = os.access(ai_root, os.R_OK)
+                root_info["writable"] = os.access(ai_root, os.W_OK)
+                usage = shutil.disk_usage(ai_root)
+                root_info["total_bytes"] = int(usage.total)
+                root_info["available_bytes"] = int(usage.free)
+                root_info["state"] = (
+                    "ready" if root_info["readable"] and root_info["writable"]
+                    else "read_only" if root_info["readable"]
+                    else "inaccessible"
+                )
+        except FileNotFoundError:
+            root_info["state"] = "missing"
+        except OSError as exc:
+            root_info["state"] = "inaccessible"
+            root_info["error"] = type(exc).__name__
+
+    status = report.get("status")
+    if status not in {"ready", "incomplete"}:
+        status = "unknown"
+
+    return {
+        "schema_version": 1,
+        "manifest_version": bounded_text(report.get("manifest_version"), 48),
+        "agent_version": bounded_text(report.get("agent_version"), 48),
+        "generated_at": bounded_text(report.get("generated_at"), 48),
+        "status": status,
+        "summary": {
+            "required_checks": max(0, int(summary.get("required_checks", 0) or 0)),
+            "required_ready": max(0, int(summary.get("required_ready", 0) or 0)),
+            "optional_checks": max(0, int(summary.get("optional_checks", 0) or 0)),
+            "optional_ready": max(0, int(summary.get("optional_ready", 0) or 0)),
+            "group_count": max(0, int(summary.get("group_count", len(groups)) or 0)),
+        },
+        "platform": {
+            "system": bounded_text(platform_info.get("system"), 32),
+            "machine": bounded_text(platform_info.get("machine"), 64),
+            "distribution": bounded_text(platform_info.get("distribution"), 120),
+            "package_manager": bounded_text(platform_info.get("package_manager"), 32),
+        },
+        "storage_root": root_info,
+        "groups": groups,
+        "install_recommendations": recommendations,
+        "scope": "local-read-only",
+        "limitations": [
+            "Diagnóstico somente leitura: nenhum pacote é instalado e nenhum modelo ou runtime é baixado.",
+            "Presença de ferramenta não comprova compatibilidade funcional de executor ou aceleração GPU.",
+            "As recomendações de pacotes exigem revisão e aprovação manual do usuário.",
+        ],
+    }
+
+
 def _launcher_bridge_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
     return {
         "health.snapshot": lambda params: (
@@ -6458,6 +6604,7 @@ def _launcher_bridge_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "executors.snapshot": _launcher_executors_snapshot,
         "runtimes.snapshot": _launcher_runtime_snapshot,
         "logs.recent": _launcher_logs_snapshot,
+        "environment.snapshot": _launcher_environment_snapshot,
     }
 
 
