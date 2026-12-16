@@ -620,6 +620,16 @@ def main() -> int:
             assert "VRAM" not in final_text
             assert page.locator("#agentTeamProgressList .agents-team-progress-item").count() == 5
             assert_agents_chat_layout(expected_progress=True)
+            page.wait_for_function(
+                """() => {
+                    const status = document.querySelector("#agentTeamStatus")?.textContent || "";
+                    const notice = document.querySelector("#agentsNoticeText")?.textContent || "";
+                    return status.includes("Síntese do Coordenador indisponível") &&
+                        notice.toLocaleLowerCase("pt-BR").includes("relatórios") &&
+                        notice.toLocaleLowerCase("pt-BR").includes("preservados");
+                }""",
+                timeout=5000,
+            )
             assert "Síntese do Coordenador indisponível" in page.locator("#agentTeamStatus").inner_text()
             fallback_notice = page.locator("#agentsNoticeText").inner_text()
             assert "relatórios" in fallback_notice.casefold() and "preservados" in fallback_notice.casefold(), (
