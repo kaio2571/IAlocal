@@ -30,6 +30,15 @@ from typing import Any
 
 MAX_DOWNLOAD_BYTES = 100 * 1024**3
 MAX_CONCURRENT_DOWNLOADS = 2
+MEDIA_CATEGORY_FOLDERS = {"tts": "TTS", "image": "Image", "vision": "Vision"}
+
+
+def _category_folder(category: str) -> str:
+    try:
+        return MEDIA_CATEGORY_FOLDERS[category]
+    except (KeyError, TypeError):
+        raise ValueError("media_model_category_invalid") from None
+
 HF_DOWNLOAD_WORKERS = 4
 _START_LOCK = threading.Lock()
 DISK_RESERVE_BYTES = 512 * 1024**2
@@ -245,6 +254,40 @@ MEDIA_MODELS: dict[str, dict[str, dict[str, Any]]] = {
             "license": "Apache-2.0",
             "source": "https://huggingface.co/silveroxides/Chroma1-HD-GGUF",
             "note": "Transformer Chroma1-HD de 8,9B parâmetros, arquitetura FLUX.1 Schnell modificada, quantização GGUF Q4_K_S (~5,43 GB). Este item baixa somente Chroma1-HD-Q4_K_S.gguf. Para o workflow ComfyUI também são necessários T5 XXL, VAE FLUX e o custom node ComfyUI-GGUF (Unet Loader GGUF); eles não são incluídos nem ativados por este download. Resolução de referência: até 1024 × 1024 e além, condicionada ao workflow e à memória disponível. Requisitos de execução são estimativas; backend AMD/Vulkan não validado.",
+        },
+    },
+    "vision": {
+        "qwen3-vl-4b-q4-k-m": {
+            "name": "Qwen3-VL-4B-Instruct · Q4_K_M",
+            "repo_id": "unsloth/Qwen3-VL-4B-Instruct-GGUF",
+            "allow_patterns": ["Qwen3-VL-4B-Instruct-Q4_K_M.gguf", "mmproj-BF16.gguf"],
+            "license": "Apache-2.0",
+            "source": "https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",
+            "note": "Bundle multimodal: pesos Q4_K_M (~2,50 GB) + projetor visual mmproj-BF16 (~0,84 GB), total aproximado de 3,34 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
+        },
+        "qwen3-vl-4b-q5-k-m": {
+            "name": "Qwen3-VL-4B-Instruct · Q5_K_M",
+            "repo_id": "unsloth/Qwen3-VL-4B-Instruct-GGUF",
+            "allow_patterns": ["Qwen3-VL-4B-Instruct-Q5_K_M.gguf", "mmproj-BF16.gguf"],
+            "license": "Apache-2.0",
+            "source": "https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",
+            "note": "Bundle multimodal: pesos Q5_K_M (~2,89 GB) + projetor visual mmproj-BF16 (~0,84 GB), total aproximado de 3,73 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
+        },
+        "qwen3-vl-4b-q8-0": {
+            "name": "Qwen3-VL-4B-Instruct · Q8_0",
+            "repo_id": "unsloth/Qwen3-VL-4B-Instruct-GGUF",
+            "allow_patterns": ["Qwen3-VL-4B-Instruct-Q8_0.gguf", "mmproj-BF16.gguf"],
+            "license": "Apache-2.0",
+            "source": "https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",
+            "note": "Bundle multimodal: pesos Q8_0 (~4,28 GB) + projetor visual mmproj-BF16 (~0,84 GB), total aproximado de 5,12 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
+        },
+        "qwen3-vl-4b-bf16": {
+            "name": "Qwen3-VL-4B-Instruct · BF16",
+            "repo_id": "unsloth/Qwen3-VL-4B-Instruct-GGUF",
+            "allow_patterns": ["Qwen3-VL-4B-Instruct-BF16.gguf", "mmproj-BF16.gguf"],
+            "license": "Apache-2.0",
+            "source": "https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",
+            "note": "Bundle multimodal: pesos BF16 (~8,05 GB) + projetor visual mmproj-BF16 (~0,84 GB), total aproximado de 8,89 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
         },
     },
 }
@@ -623,7 +666,7 @@ class MediaDownloadManager:
         if running_count >= MAX_CONCURRENT_DOWNLOADS:
             raise RuntimeError("media_download_concurrency_limit")
 
-        category_folder = "TTS" if category == "tts" else "Image"
+        category_folder = _category_folder(category)
         registry = self.root / "Models" / "Registry" / category_folder / (model_id + ".json")
         target = self.root / "Models" / "Downloads" / category_folder / model_id
         _assert_confined_path(self.root, registry.parent, directory=True)
@@ -797,7 +840,7 @@ class MediaDownloadManager:
         except (OSError, ValueError):
             raise RuntimeError("media_download_state_corrupt") from None
         if state.get("status") in {"completed", "ready", "downloaded_unprepared", "downloaded"}:
-            category_folder = "TTS" if state.get("category") == "tts" else "Image"
+            category_folder = _category_folder(str(state.get("category") or ""))
             model_id = str(state.get("model_id") or "")
             target = Path(str(state.get("target") or self.root / "Models" / "Downloads" / category_folder / model_id))
             registry = self.root / "Models" / "Registry" / category_folder / (model_id + ".json")
@@ -892,7 +935,7 @@ class MediaDownloadManager:
                 })
                 _write_json(path, state)
         if state.get("status") == "completed":
-            category_folder = "TTS" if state["category"] == "tts" else "Image"
+            category_folder = _category_folder(str(state.get("category") or ""))
             registry = self.root / "Models" / "Registry" / category_folder / (state["model_id"] + ".json")
             if not registry.is_file():
                 receipt = {
