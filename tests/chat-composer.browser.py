@@ -290,6 +290,33 @@ def main() -> int:
                 "document.querySelector('#ialocalResourceMonitor')?.dataset.state === 'online'",
                 timeout=5000,
             )
+            compact_fan_layout = page.locator("[data-resource-fan-compact]").evaluate("""host => {
+              const gauge=host.querySelector("[data-resource-fan-gauge]");
+              const ring=gauge.querySelector("[data-resource-fan-ring]");
+              const hostBox=host.getBoundingClientRect();
+              const gaugeBox=gauge.getBoundingClientRect();
+              const dockBox=host.closest("#ialocalResourceMonitor").getBoundingClientRect();
+              return {
+                visible:getComputedStyle(host).visibility === "visible" && Number(getComputedStyle(host).opacity) > 0.9,
+                centerDelta:Math.abs((gaugeBox.left+gaugeBox.right)/2-(dockBox.left+dockBox.right)/2),
+                gapAboveDock:dockBox.top-gaugeBox.bottom,
+                rpm:gauge.querySelector("[data-resource-fan-rpm]").textContent.trim(),
+                percentage:gauge.querySelector("[data-resource-fan-percent]").textContent.trim(),
+                dashoffset:Number(ring.getAttribute("stroke-dashoffset")),
+                circumference:Number(ring.getAttribute("stroke-dasharray")),
+                gaugeWidth:gaugeBox.width,
+              };
+            }""")
+            assert compact_fan_layout["visible"], f"Collapsed fan gauge must remain visible: {compact_fan_layout}"
+            assert compact_fan_layout["centerDelta"] <= 1, f"Collapsed fan gauge must be centered over the dock: {compact_fan_layout}"
+            assert compact_fan_layout["gaugeWidth"] >= 160, f"Collapsed fan gauge must retain the same visual scale as the expanded gauge: {compact_fan_layout}"
+            assert 8 <= compact_fan_layout["gapAboveDock"] <= 14, f"Collapsed fan gauge must sit above the dock on the Y axis: {compact_fan_layout}"
+            assert compact_fan_layout["rpm"] == "1.800 RPM" and compact_fan_layout["percentage"] == "75% do teto", (
+                f"Collapsed fan gauge must mirror the live RPM and ceiling percentage: {compact_fan_layout}"
+            )
+            assert abs(compact_fan_layout["dashoffset"]-compact_fan_layout["circumference"]*0.25) <= 0.1, (
+                f"Collapsed fan gauge ring must mirror the expanded 75% value: {compact_fan_layout}"
+            )
             resource_cards = page.locator(".resource-monitor-card").evaluate_all("""cards => cards.map(card => {
               const icon=card.querySelector(".resource-monitor-card-icon");
               const name=card.querySelector(".resource-monitor-card-heading strong");
@@ -353,7 +380,11 @@ def main() -> int:
                 timeout=5000,
             )
             page.locator("#resourceMonitorToggle").click()
-            fan_gauge_layout = page.locator("[data-resource-fan-gauge]").evaluate("""gauge => {
+            page.wait_for_function(
+                "getComputedStyle(document.querySelector('[data-resource-fan-compact]')).visibility === 'hidden'",
+                timeout=3000,
+            )
+            fan_gauge_layout = page.locator(".resource-monitor-content [data-resource-fan-gauge]").evaluate("""gauge => {
               const panel=gauge.closest(".resource-monitor-fan-panel");
               const ring=gauge.querySelector("[data-resource-fan-ring]");
               return {
@@ -397,6 +428,10 @@ def main() -> int:
                 f"Chat monitor must be anchored to the bottom-right corner: {close_glyph_layout}"
             )
             page.locator("#resourceMonitorToggle").click()
+            page.wait_for_function(
+                "getComputedStyle(document.querySelector('[data-resource-fan-compact]')).visibility === 'visible'",
+                timeout=3000,
+            )
 
             # A real fenced code block must be wrapped without moving an ancestor into itself.
             code_artifact = page.locator(".chat-code-artifact")

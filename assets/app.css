@@ -3076,7 +3076,7 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 /* Shared Chat + Agents floating resource monitor. */
 .resource-monitor-dock{
   position:fixed;inset-inline-start:50%;inset-block-end:calc(18px + env(safe-area-inset-bottom,0px));
-  z-index:90;width:min(500px,calc(100vw - 28px));height:58px;max-height:58px;overflow:hidden;
+  z-index:90;width:min(500px,calc(100vw - 28px));height:58px;max-height:58px;overflow:visible;
   margin:0;padding:0;border:1px solid #333;border-radius:999px;color:#f2f2f2;
   background:#0b0b0b;opacity:0;
   transform:translateX(-50%);
@@ -3267,3 +3267,37 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 .resource-monitor-fan-panel[data-available="false"] .resource-monitor-fan-progress{stroke:#686868}
 .resource-monitor-fan-panel[data-available="false"] .resource-monitor-fan-center strong{color:#aaa}
 @media(prefers-reduced-motion:reduce){.resource-monitor-fan-progress{transition:none}}
+
+/* Compact fan gauge remains visible above the collapsed resource dock. */
+.resource-monitor-fan-compact{
+  position:absolute;inset-inline-start:50%;inset-block-end:calc(100% + 12px);z-index:4;
+  display:grid;place-items:center;width:min(176px,44%);aspect-ratio:1;
+  opacity:1;visibility:visible;transform:translateX(-50%) translateY(0);
+  transition:opacity .2s ease,transform .24s ease,visibility 0s;
+  pointer-events:none;
+}
+.resource-monitor-fan-compact .resource-monitor-fan-gauge{
+  width:100%;min-width:0;max-width:none;
+}
+.resource-monitor-fan-compact .resource-monitor-fan-center{
+  inset:15%;gap:2px;
+}
+.resource-monitor-fan-compact .resource-monitor-fan-icon{
+  width:17px;height:17px;
+}
+.resource-monitor-fan-compact .resource-monitor-fan-center strong{
+  font-size:.53rem;line-height:1.1;
+}
+.resource-monitor-fan-compact .resource-monitor-fan-center small{
+  font-size:.46rem;line-height:1.1;
+}
+.resource-monitor-dock.is-expanded .resource-monitor-fan-compact{
+  opacity:0;visibility:hidden;transform:translateX(-50%) translateY(5px);
+  transition:opacity .16s ease,transform .2s ease,visibility 0s linear .2s;
+}
+@media(max-width:560px){
+  .resource-monitor-fan-compact{width:min(176px,44%);inset-block-end:calc(100% + 10px)}
+}
+@media(prefers-reduced-motion:reduce){
+  .resource-monitor-fan-compact{transition:none}
+}
