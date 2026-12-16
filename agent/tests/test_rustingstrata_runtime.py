@@ -86,10 +86,10 @@ class RustingStrataRuntimeTests(unittest.TestCase):
 
     def test_streaming_chat_uses_openai_sse_and_forwards_thinking_and_text(self):
         lines = [
-            b'data: {"choices":[{"delta":{"reasoning_content":"Vou analisar."}}]}\\n',
-            b'data: {"choices":[{"delta":{"content":"Ol\\u00e1 do Strata."}}]}\\n',
-            b'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":5},"timings":{"predicted_per_second":20.0}}\\n',
-            b'data: [DONE]\\n',
+            b'data: {"choices":[{"delta":{"reasoning_content":"Vou analisar."}}]}\n',
+            b'data: {"choices":[{"delta":{"content":"Ol\u00e1 do Strata."}}]}\n',
+            b'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":5},"timings":{"predicted_per_second":20.0}}\n',
+            b'data: [DONE]\n',
         ]
         captured = {}
 
