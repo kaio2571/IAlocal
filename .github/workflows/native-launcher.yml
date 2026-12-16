@@ -106,6 +106,7 @@ jobs:
           pacman -Qlp "$package" | grep -F "usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
           pacman -Qlp "$package" | grep -F "usr/share/licenses/ialocal-launcher/LICENSE"
           pacman -Qlp "$package" | grep -F "usr/share/doc/ialocal-launcher/native-launcher.md"
+          pacman -Qlp "$package" | grep -F "usr/share/doc/ialocal-launcher/launcher-zyphon-validation.md"
           (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
 
       - name: Upload installable Arch package
