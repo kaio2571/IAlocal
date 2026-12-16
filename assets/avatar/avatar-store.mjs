@@ -2,7 +2,15 @@
 const DB_NAME = 'ialocal-avatar-v1';
 const STORE_NAME = 'assets';
 const LEGACY_KEY = 'metahuman-v9';
-const KEYS = Object.freeze({ model: 'face-glb-v1', meta: 'face-meta-v1', settings: 'avatar-settings-v1' });
+const KEYS = Object.freeze({
+  model: 'face-glb-v1',
+  meta: 'face-meta-v1',
+  defaultModel: 'bundled-avatar-v1',
+  defaultMeta: 'bundled-avatar-meta-v1',
+  settings: 'avatar-settings-v1'
+});
+const DEFAULT_AVATAR_URL = new URL('./avatars/AvatarSample_C.vrm', import.meta.url);
+let bundledDefaultPromise = null;
 const MAX_GLB_BYTES = 80 * 1024 * 1024;
 
 export async function isValidGlbContainer(blob) {
@@ -250,18 +258,74 @@ function remove(keys) {
     transaction.onerror = () => reject(transaction.error || new Error('avatar_database_remove_failed'));
   }));
 }
+async function loadBundledDefault() {
+  if (!bundledDefaultPromise) {
+    bundledDefaultPromise = (async () => {
+      const cachedBlob = await read(KEYS.defaultModel);
+      const cachedMetadata = await read(KEYS.defaultMeta);
+      const cachedInspection = cachedBlob ? await inspectAvatarContainer(cachedBlob) : null;
+      if (cachedInspection && cachedInspection.kind === 'vrm') {
+        const metadata = cachedMetadata || {
+          ...cachedInspection,
+          importedFile: 'AvatarSample_C.vrm',
+          source: 'bundled-default'
+        };
+        if (!cachedMetadata) await write(KEYS.defaultMeta, metadata);
+        return { blob: cachedBlob, metadata };
+      }
+      if (cachedBlob || cachedMetadata) await remove([KEYS.defaultModel, KEYS.defaultMeta]);
+
+      const response = await fetch(DEFAULT_AVATAR_URL, { cache: 'force-cache' });
+      if (!response || !response.ok) throw new Error('avatar_default_asset_fetch_failed');
+      const blob = await response.blob();
+      const inspection = await inspectAvatarContainer(blob);
+      if (!inspection || inspection.kind !== 'vrm') {
+        throw new Error('avatar_default_asset_validation_failed');
+      }
+      const metadata = {
+        ...inspection,
+        importedFile: 'AvatarSample_C.vrm',
+        source: 'bundled-default'
+      };
+      await writeMany([
+        [KEYS.defaultModel, blob],
+        [KEYS.defaultMeta, metadata]
+      ]);
+      return { blob, metadata };
+    })().catch(error => {
+      bundledDefaultPromise = null;
+      throw error;
+    });
+  }
+  return bundledDefaultPromise;
+}
+
 async function saveModel(blob, metadata) {
   const inspection = await inspectAvatarContainer(blob);
   if (!inspection) throw new Error('avatar_model_format_invalid');
-  await writeMany([[KEYS.model, blob], [KEYS.meta, { ...inspection, ...(metadata || {}) }]]);
+  await writeMany([[KEYS.model, blob], [KEYS.meta, { ...inspection, ...(metadata || {}), source: 'imported' }]]);
 }
 
 export const AvatarStore = Object.freeze({
   isValidModel(blob) { return inspectAvatarContainer(blob).then(Boolean); },
   inspectModel(blob) { return inspectAvatarContainer(blob); },
   saveModel,
-  getModel() { return read(KEYS.model); },
-  getMetadata() { return read(KEYS.meta); },
+  async getModel() {
+    const importedModel = await read(KEYS.model);
+    if (importedModel) return importedModel;
+    return (await loadBundledDefault()).blob;
+  },
+  async getMetadata() {
+    const importedModel = await read(KEYS.model);
+    if (importedModel) {
+      const metadata = await read(KEYS.meta);
+      return metadata || await inspectAvatarContainer(importedModel);
+    }
+    return (await loadBundledDefault()).metadata;
+  },
+  async getModelSource() {
+    return (await read(KEYS.model)) ? 'imported' : 'bundled-default';
+  },
   async getSettings() { return (await read(KEYS.settings)) || {}; },
   saveSettings(settings) { return write(KEYS.settings, settings); },
   async migrateLegacySource(extractFace, onProgress = () => {}) {

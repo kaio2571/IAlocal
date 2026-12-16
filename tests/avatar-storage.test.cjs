@@ -2,6 +2,8 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 function makeGlb(document) {
   const json = Buffer.from(JSON.stringify(document), "utf8");
@@ -160,7 +162,86 @@ async function main() {
   invalidMagic.writeUInt32LE(0, 0);
   assert.equal(await isValidGlbContainer(new Blob([invalidMagic])), false, "invalid GLB signature should be rejected");
 
-  console.log("Persistent facial GLB validation tests passed.");
+  // A user-selected avatar overrides the bundled model; removing it restores the default.
+  const records = new Map();
+  const database = {
+    objectStoreNames: { contains: () => true },
+    transaction() {
+      const transaction = { oncomplete: null, onerror: null };
+      const complete = () => queueMicrotask(() => {
+        if (typeof transaction.oncomplete === "function") transaction.oncomplete();
+      });
+      transaction.objectStore = () => ({
+        get(key) {
+          const request = {};
+          queueMicrotask(() => {
+            request.result = records.has(key) ? records.get(key) : undefined;
+            if (typeof request.onsuccess === "function") request.onsuccess();
+          });
+          return request;
+        },
+        put(value, key) {
+          records.set(key, value);
+          complete();
+        },
+        delete(key) {
+          records.delete(key);
+          complete();
+        }
+      });
+      return transaction;
+    }
+  };
+  globalThis.indexedDB = {
+    open() {
+      const request = {};
+      queueMicrotask(() => {
+        request.result = database;
+        if (typeof request.onsuccess === "function") request.onsuccess();
+      });
+      return request;
+    }
+  };
+
+  const bundledBytes = fs.readFileSync(path.join(__dirname, "../assets/avatar/avatars/AvatarSample_C.vrm"));
+  const bundledVrm = new Blob([bundledBytes], { type: "model/gltf-binary" });
+  const bundledInspection = await inspectAvatarContainer(bundledVrm);
+  assert.equal(bundledVrm.size, 20015220, "the bundled VRM should retain its expected original size");
+  assert.equal(bundledInspection && bundledInspection.kind, "vrm", "the real bundled VRM should pass the production validator");
+  assert.equal(bundledInspection && bundledInspection.format, "VRM 0.0", "the bundled avatar should remain VRM 0.0");
+  assert.equal(bundledInspection && bundledInspection.title, "AvatarSample_C", "the bundled title should match the original model metadata");
+
+  let bundledFetchCount = 0;
+  globalThis.fetch = async url => {
+    assert.match(String(url), /assets\/avatar\/avatars\/AvatarSample_C\.vrm$/,
+      "the default fetch must resolve relative to avatar-store.mjs");
+    bundledFetchCount += 1;
+    return { ok: true, blob: async () => bundledVrm };
+  };
+
+  const firstModel = await AvatarStore.getModel();
+  assert.equal(firstModel.size, bundledVrm.size, "the bundled VRM should be the active model when no custom model exists");
+  assert.equal((await AvatarStore.getMetadata()).source, "bundled-default", "bundled metadata should identify its origin");
+  assert.equal(await AvatarStore.getModelSource(), "bundled-default", "the store should report the bundled default source");
+  assert.equal(bundledFetchCount, 1, "the default VRM should be fetched only once per browser cache");
+
+  const customModel = makeGlb(vrm1Document());
+  await AvatarStore.saveModel(customModel, { title: "User-selected avatar" });
+  assert.equal(await AvatarStore.getModelSource(), "imported", "a user avatar should become the active model");
+  assert.equal((await AvatarStore.getMetadata()).title, "User-selected avatar", "custom metadata should take precedence");
+  assert.equal((await AvatarStore.getModel()).size, customModel.size, "the custom model should override the bundled default");
+
+  await AvatarStore.removeModel();
+  assert.equal(await AvatarStore.getModelSource(), "bundled-default", "removing a custom model should restore the bundled default");
+  const restoredDefault = await AvatarStore.getModel();
+  assert.deepEqual(
+    Buffer.from(await restoredDefault.arrayBuffer()),
+    Buffer.from(await bundledVrm.arrayBuffer()),
+    "restoring the default should preserve the bundled model bytes"
+  );
+  assert.equal(bundledFetchCount, 1, "the cached default should not be fetched again after removing a custom model");
+
+  console.log("Persistent facial GLB validation and bundled-default tests passed.");
 }
 
 main().catch(error => {

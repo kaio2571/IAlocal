@@ -99,11 +99,18 @@ Código de integração distribuído sob GPL-2.0-only, conforme a licença raiz 
 - O renderizador mantém a interface semântica existente do IAlocal. Estados `joy`, `anger`, `sadness`, `surprise` e fala são traduzidos para expressões VRM disponíveis (`happy`, `angry`, `sad`, `surprised`, `relaxed`, `aa`, `ou`). Expressões que o avatar não possui são ignoradas; nenhum canal facial arbitrário do Agent é executado.
 - O olhar usa o recurso VRM `lookAt` quando presente. A piscada automática é executada apenas quando há expressão `blink`. O áudio usa envelope RMS para abertura oral; não equivale a sincronização fonética/visemas.
 - O arquivo fornecido `AvatarSample_C.vrm` foi inspecionado como VRM 0.0: 20.015.220 bytes, 3 malhas, 3 skins, 54 ossos humanoides mapeados, 14 grupos de blend shape, 228 alvos morph, 13 texturas e nenhuma animação glTF incorporada. O modelo declara dados VRM 0.0 de `secondaryAnimation` (incluindo grupos de cabelo) e metadados de primeira pessoa/olhar. A movimentação de cabelo depende da importação bem-sucedida desses dados pelo Spring Bone runtime; não existem clipes de locomoção incluídos no arquivo.
-- O arquivo declara autor `VRoid Project` e uma licença `Other`, com URL específica do VRoid Hub. Os metadados indicam uso comercial corporativo e redistribuição permitidos e crédito desnecessário. A implementação não redistribui esse ativo: ele é importado pelo usuário. A URL e as condições do modelo devem ser preservadas e verificadas antes de qualquer distribuição do arquivo com o produto.
+- O arquivo declara autor `VRoid Project` e uma licença `Other`. Os metadados incorporados autorizam redistribuição e uso comercial corporativo, indicam crédito desnecessário e apontam para as condições específicas do VRoid Hub: `https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=unnecessary&modification=allow&personal_commercial_use=profit&redistribution=allow&sexual_expression=allow&version=1&violent_expression=allow`. O original é mantido sem conversão em `assets/avatar/avatars/AvatarSample_C.vrm` e utilizado como avatar predefinido. Preserve o arquivo e seus metadados ao redistribuí-lo.
 - A tela de Configuração permite exportar o ativo armazenado como backup original `.vrm`/`.glb`. A restauração é feita pelo mesmo fluxo de importação. Isso evita depender exclusivamente do IndexedDB associado ao perfil do navegador.
 - O runtime VRM é carregado de um CDN estático com versões fixas; o arquivo de avatar e os dados de conversa permanecem no dispositivo. A primeira carga do módulo VRM requer conectividade com esse CDN.
 
-### Requisitos de integração VRM
+### Avatar padrão e precedência do armazenamento
+
+- `assets/avatar/avatars/AvatarSample_C.vrm` é o avatar predefinido distribuído com o IAlocal. Seu SHA-256 original é `6ad4acb74c2ea91b46a2c6755243efd9da4e0857635b659acd55d0de5832330a`.
+- `AvatarStore.getModel()` prioriza um avatar importado pelo usuário. Quando não há uma escolha personalizada, carrega o VRM empacotado, valida o contêiner e o salva em uma chave própria do IndexedDB. Essa cópia local evita baixar novamente os 20 MB a cada inicialização e permite uso após a primeira carga.
+- Importar outro avatar substitui somente a escolha personalizada. A ação de remover o avatar personalizado restaura o predefinido; o arquivo distribuído no repositório nunca é apagado pelo armazenamento local.
+- A prévia de Configurações e o modo facial do Chat usam o mesmo `AvatarStore`, portanto recebem a mesma seleção e a mesma precedência.
+
+## Requisitos de integração VRM
 
 - Import map: `@pixiv/three-vrm` 3.5.0, Three.js 0.180.0 e addons da mesma versão.
 - `VRMLoaderPlugin` registrado no `GLTFLoader`; `gltf.userData.vrm` é a instância usada para renderização.
