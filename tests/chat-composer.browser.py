@@ -309,6 +309,7 @@ def main() -> int:
             }""")
             assert compact_fan_layout["visible"], f"Collapsed fan gauge must remain visible: {compact_fan_layout}"
             assert compact_fan_layout["centerDelta"] <= 1, f"Collapsed fan gauge must be centered over the dock: {compact_fan_layout}"
+            assert compact_fan_layout["gaugeWidth"] >= 160, f"Collapsed fan gauge must retain the same visual scale as the expanded gauge: {compact_fan_layout}"
             assert 8 <= compact_fan_layout["gapAboveDock"] <= 14, f"Collapsed fan gauge must sit above the dock on the Y axis: {compact_fan_layout}"
             assert compact_fan_layout["rpm"] == "1.800 RPM" and compact_fan_layout["percentage"] == "75% do teto", (
                 f"Collapsed fan gauge must mirror the live RPM and ceiling percentage: {compact_fan_layout}"
