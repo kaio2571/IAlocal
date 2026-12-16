@@ -404,7 +404,7 @@ const qwen3VlVariants = [
 ];
 for (const [quant, weights, total, vram] of qwen3VlVariants) {
   const modelName = "hf.co/bartowski/Qwen_Qwen3-VL-4B-Instruct-GGUF:" + quant;
-  const entry = app.split("\\n").find(line => line.includes('name:"' + modelName + '"'));
+  const entry = app.split(/\r?\n/).find(line => line.includes('name:"' + modelName + '"'));
   assert.ok(entry, modelName + " must be installable from the Ollama catalog");
   assert.ok(entry.includes('category:"Visão e linguagem"'), modelName + " must be grouped as a vision-language model");
   assert.ok(entry.includes('downloadSizeLabel:"' + weights + ' pesos + 0,84 GB mmproj F16 · ~' + total + ' total"'),
