@@ -523,8 +523,7 @@ struct SnapshotWidgets {
 }
 
 fn can_open_web(health: &AgentHealth, bridge: &BridgeObservation) -> bool {
-    matches!(health, AgentHealth::Ready { .. })
-        && matches!(bridge, BridgeObservation::Ready(_))
+    matches!(health, AgentHealth::Ready { .. }) && matches!(bridge, BridgeObservation::Ready(_))
 }
 
 fn onboarding_copy(
