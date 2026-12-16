@@ -73,6 +73,26 @@ assert.ok(codeDownloadStart >= 0 && codeDownloadEnd > codeDownloadStart,
   "the chat code-download decorator must remain discoverable");
 assert.ok(wrapperInsert >= 0 && wrapperInsert < previewMove && previewMove < wrapperAppend,
   "the wrapper must be inserted beside <pre> before <pre> moves under its preview; otherwise a DOM ancestor cycle occurs");
+assert.match(codeDownloadSource, /\["html","htm"\]\.includes\(extension\)/,
+  "HTML and HTM Markdown files must expose a preview action");
+assert.match(codeDownloadSource, /previewButton\.textContent="Visualizar"/,
+  "the HTML code card must label its preview action clearly");
+assert.match(codeDownloadSource, /new CustomEvent\("ialocal:select-artifact"/,
+  "the preview action must reuse the existing isolated runtime artifact handoff");
+assert.match(codeDownloadSource, /detail:\{file,files:responseFiles\}/,
+  "HTML preview must receive sibling code files so local CSS and JavaScript can be resolved");
+assert.match(app, /if\(runtimeDock\)runtimeDock\.hidden=false;/,
+  "selecting a Markdown code artifact must reveal the runtime dock");
+assert.match(app, /setRuntimeArtifact\(detail\.file,detail\.files\)/,
+  "the runtime dock must load the selected Markdown artifact");
+assert.match(css, /\.chat-generated-file-actions\{display:flex;align-items:center;gap:6px;flex:0 0 auto\}/,
+  "Markdown preview and download controls must share the existing responsive file-action layout");
+assert.match(css, /\.chat-generated-file-select\{/,
+  "the Markdown preview action must reuse the established file-selection button styling");
+assert.match(css, /\.chat-main-column\{min-width:0;container-type:inline-size;container-name:chat-main\}/,
+  "the Chat column must expose its available width so the composer can adapt when preview is open");
+assert.match(css, /@container chat-main \(max-width: 700px\)/,
+  "the composer must stack its tool groups when the side-by-side preview narrows the Chat column");
 assert.match(app, /function applyReducedTransparencyPreference\(\)/,
   "the optional transparency preference must be applied without an unsupported CSS media query");
 assert.match(app, /matchMedia\("\(prefers-reduced-transparency: reduce\)"\)/);
@@ -83,11 +103,15 @@ assert.doesNotMatch(avatarCss, /@media\s*\(\s*prefers-reduced-transparency/i);
 assert.match(html, /rel="icon" type="image\/svg\+xml" href="\.\.\/favicon\.svg"/);
 assert.match(favicon, /<svg[^>]+viewBox="0 0 64 64"/);
 assert.match(html, /app\.css\?v=chat-image-reference-edit-0\.1\.0/);
+assert.match(html, /chatRuntimePreview=0\.1\.0/, "Chat must cache-bust the responsive preview layout stylesheet");
+assert.match(agentsHtml, /chatRuntimePreview=0\.1\.0/, "Agents must stay cache-coherent with the shared stylesheet");
 assert.match(html, /avatar-conversation\.css\?v=0\.2\.0/);
 assert.match(html, /chat-artifact-surgical-edit-0\.1\.0/);
 assert.match(html, /chatBackendRouting=0\.1\.0/, "the browser must load the backend-aware chat bundle");
-assert.match(html, /rustingStrataChat=0\.1\.4/, "the Chat page must load the current RustingStrata-aware bundle");
-assert.match(agentsHtml, /rustingStrataChat=0\.1\.4/, "the shared application bundle must stay cache-coherent on Agents");
+assert.match(html, /rustingStrataChat=0\.1\.5/, "the Chat page must load the current RustingStrata-aware bundle");
+assert.match(agentsHtml, /rustingStrataChat=0\.1\.5/, "the shared application bundle must stay cache-coherent on Agents");
+assert.match(html, /chatMarkdownPreview=0\.1\.0/, "the Chat page must load the Markdown preview behavior");
+assert.match(agentsHtml, /chatMarkdownPreview=0\.1\.0/, "the shared app bundle preview behavior must remain cache-coherent on Agents");
 assert.match(app, /rustingstrata_unavailable:/, "the Chat must explain when the managed Strata endpoint is offline");
 assert.match(app, /rustingstrata_model_not_ready:/, "the Chat must explain when Strata does not expose the managed model");
 assert.ok(app.includes("Nenhum modelo local encontrado"), "empty model state must account for every local runtime");

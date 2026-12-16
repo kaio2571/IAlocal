@@ -46,6 +46,7 @@ def measure_composer(page: Any, width: int) -> dict[str, Any]:
             composer: rect(".chat-composer"),
             composerClientWidth: composer.clientWidth,
             composerScrollWidth: composer.scrollWidth,
+            runtimePreviewOpen: document.querySelector("#chatRuntimeDock")?.hidden === false,
             primary: rect(".chat-composer-primary-tools"),
             response: rect(".chat-composer-response-tools"),
             model: rect("#chatModelPickerButton"),
@@ -64,9 +65,9 @@ def measure_composer(page: Any, width: int) -> dict[str, Any]:
         f"Page has horizontal overflow at {width}px: {metrics}"
     )
 
-    if width > 1150:
+    if width > 1150 and not metrics["runtimePreviewOpen"]:
         assert abs(metrics["primary"]["y"] - metrics["response"]["y"]) <= 2, (
-            f"Desktop groups should share one toolbar row at {width}px: {metrics}"
+            f"Desktop groups should share one toolbar row when preview is closed at {width}px: {metrics}"
         )
         assert metrics["response"]["x"] >= metrics["primary"]["right"] - 1, (
             f"Desktop toolbar groups overlap at {width}px: {metrics}"
@@ -448,6 +449,69 @@ def main() -> int:
                 "the <pre> element must remain a descendant of its own preview, not an ancestor of the wrapper"
             )
 
+            baseline_composer = measure_composer(page, 1440)
+            assert not baseline_composer["runtimePreviewOpen"], (
+                f"The default composer layout must be measured with the preview closed: {baseline_composer}"
+            )
+            results.append({**baseline_composer, "layout": "preview-closed"})
+
+            # Markdown HTML artifacts must open the existing isolated runtime preview,
+            # including sibling CSS and JavaScript fences from the same response.
+            markdown_html_preview = page.evaluate("""() => {
+              const host=document.createElement("div");
+              host.id="markdown-html-preview-fixture";
+              document.querySelector("#chatMessages").appendChild(host);
+              const sources=[
+                {
+                  info:'html filename="calculadora.html"',
+                  content:'<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Preview calculadora</title><link rel="stylesheet" href="styles.css"></head><body><main id="app">Calculadora local</main><script src="app.js"></script></body></html>'
+                },
+                {info:'css filename="styles.css"',content:'body{background:rgb(1,2,3)}'},
+                {info:'javascript filename="app.js"',content:'window.__previewLoaded=true;'}
+              ];
+              for(const item of sources){
+                const pre=document.createElement("pre");
+                const code=document.createElement("code");
+                code.className="language-"+item.info.split(/\s+/)[0];
+                code.setAttribute("data-chat-code-info",item.info);
+                code.textContent=item.content;
+                pre.appendChild(code);
+                host.appendChild(pre);
+              }
+              attachChatCodeDownloads(host);
+              const previewButton=host.querySelector(".chat-generated-file-select");
+              if(!previewButton)throw new Error("HTML code block did not receive a preview action");
+              previewButton.click();
+              const dock=document.getElementById("chatRuntimeDock");
+              const frame=document.getElementById("runtimeFrame");
+              const source=frame?.getAttribute("srcdoc")||"";
+              return {
+                previewActionCount:host.querySelectorAll(".chat-generated-file-select").length,
+                dockVisible:Boolean(dock&&!dock.hidden),
+                selectedFilename:document.getElementById("runtimeFileName")?.textContent||"",
+                frameVisible:Boolean(frame&&!frame.hidden),
+                sandbox:frame?.getAttribute("sandbox")||"",
+                htmlLoaded:source.includes("Preview calculadora")&&source.includes("Calculadora local"),
+                cssInlined:source.includes("body{background:rgb(1,2,3)}"),
+                javascriptInlined:source.includes("window.__previewLoaded=true;")
+              };
+            }""")
+            assert markdown_html_preview["previewActionCount"] == 1, (
+                f"Only the HTML fence should expose a visual preview action: {markdown_html_preview}"
+            )
+            assert markdown_html_preview["dockVisible"] and markdown_html_preview["frameVisible"], (
+                f"Clicking Visualizar must open the runtime dock and iframe: {markdown_html_preview}"
+            )
+            assert markdown_html_preview["selectedFilename"] == "calculadora.html", (
+                f"The selected HTML filename must appear in the runtime dock: {markdown_html_preview}"
+            )
+            assert markdown_html_preview["sandbox"] == "allow-scripts", (
+                f"The HTML preview must retain the isolated iframe sandbox: {markdown_html_preview}"
+            )
+            assert markdown_html_preview["htmlLoaded"] and markdown_html_preview["cssInlined"] and markdown_html_preview["javascriptInlined"], (
+                f"The preview must assemble HTML and sibling CSS/JS locally: {markdown_html_preview}"
+            )
+
             for width in VIEWPORTS:
                 metrics = measure_composer(page, width)
                 results.append(metrics)
@@ -672,6 +736,7 @@ def main() -> int:
                         "model_picker_escape_and_focus_restore": "PASS",
                         "local_assets": local_asset_status,
                         "code_artifact_dom": "PASS",
+                        "markdown_html_preview": markdown_html_preview,
                         "console_warnings": console_warnings,
                         "page_errors": page_errors,
                     },

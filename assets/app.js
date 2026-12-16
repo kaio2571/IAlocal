@@ -2839,14 +2839,31 @@ function chatCodeLanguage(code){
   return (info.split(/\s+/)[0]||languageClass.replace(/^language-/,"")).toLowerCase();
 }
 function attachChatCodeDownloads(target){
-  // Match Markdown code blocks directly; rendering does not depend on a custom data attribute.
-  const blocks=target.querySelectorAll("pre > code");
-  blocks.forEach((code,index)=>{
-    const pre=code.parentElement;
-    const parent=pre?.parentNode;
-    if(!pre||!parent||pre.closest(".chat-code-artifact"))return;
-    if(CHAT_NON_FILE_CODE_LANGUAGES.has(chatCodeLanguage(code)))return;
-    const details=inferChatCodeDetails(code,pre,index);
+  // Treat each supported fenced block as a file so HTML can be previewed
+  // with sibling CSS/JS blocks from the same assistant response.
+  const artifacts=Array.from(target.querySelectorAll("pre > code"))
+    .filter(code=>{
+      const pre=code.parentElement;
+      return pre?.parentNode&&!pre.closest(".chat-code-artifact")
+        &&!CHAT_NON_FILE_CODE_LANGUAGES.has(chatCodeLanguage(code));
+    })
+    .map((code,index)=>{
+      const pre=code.parentElement;
+      const details=inferChatCodeDetails(code,pre,index);
+      const extension=details.filename.split(".").pop().toLowerCase();
+      return {
+        code,pre,details,extension,
+        file:{
+          filename:details.filename,
+          language:details.language||extension,
+          content:code.textContent
+        }
+      };
+    });
+  const responseFiles=artifacts.map(item=>item.file);
+  artifacts.forEach(({code,pre,details,extension,file})=>{
+    const parent=pre.parentNode;
+    if(!parent)return;
     const wrapper=document.createElement("div");
     wrapper.className="chat-code-artifact";
     const toolbar=document.createElement("div");
@@ -2854,6 +2871,25 @@ function attachChatCodeDownloads(target){
     const fileLabel=document.createElement("span");
     fileLabel.className="chat-code-filename";
     fileLabel.textContent=details.filename;
+    const actions=document.createElement("div");
+    actions.className="chat-generated-file-actions";
+    if(["html","htm"].includes(extension)){
+      const previewButton=document.createElement("button");
+      previewButton.className="chat-generated-file-select";
+      previewButton.type="button";
+      previewButton.textContent="Visualizar";
+      previewButton.setAttribute("aria-label","Visualizar "+details.filename+" no ambiente local");
+      previewButton.addEventListener("click",()=>{
+        window.dispatchEvent(new CustomEvent("ialocal:select-artifact",{
+          detail:{file,files:responseFiles}
+        }));
+        const runtimeDock=document.getElementById("chatRuntimeDock");
+        if(runtimeDock&&window.matchMedia("(max-width: 850px)").matches){
+          runtimeDock.scrollIntoView({block:"nearest",behavior:"smooth"});
+        }
+      });
+      actions.appendChild(previewButton);
+    }
     const button=document.createElement("button");
     button.className="chat-code-download";
     button.type="button";
@@ -2865,12 +2901,12 @@ function attachChatCodeDownloads(target){
       button.disabled=true;
       setTimeout(()=>{button.textContent="Baixar arquivo";button.disabled=false;},1400);
     });
+    actions.appendChild(button);
+    toolbar.append(fileLabel,actions);
     const preview=document.createElement("details");
     preview.className="chat-code-preview";
     const previewLabel=document.createElement("summary");
     previewLabel.textContent="Mostrar código";
-    toolbar.append(fileLabel,button);
-
     // Insert the wrapper beside <pre> before moving <pre> inside the preview.
     // Moving it first would make preview the parent and create an ancestor cycle.
     parent.insertBefore(wrapper,pre);
