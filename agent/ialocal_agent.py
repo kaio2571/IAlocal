@@ -1098,14 +1098,14 @@ def _ollama_server_memory_settings() -> dict[str, Any]:
         if not entry.name.isdigit():
             continue
         try:
-            arguments = entry.joinpath("cmdline").read_bytes().decode("utf-8", errors="replace").split("\\x00")
+            arguments = entry.joinpath("cmdline").read_bytes().decode("utf-8", errors="replace").split("\x00")
             if not arguments or Path(arguments[0]).name != "ollama" or len(arguments) < 2 or arguments[1] != "serve":
                 continue
             raw_environment = entry.joinpath("environ").read_bytes().decode("utf-8", errors="replace")
         except (OSError, ValueError):
             continue
         selected: dict[str, str] = {}
-        for item in raw_environment.split("\\x00"):
+        for item in raw_environment.split("\x00"):
             key, separator, value = item.partition("=")
             if separator and key in {"OLLAMA_KV_CACHE_TYPE", "OLLAMA_FLASH_ATTENTION"}:
                 selected[key] = value
