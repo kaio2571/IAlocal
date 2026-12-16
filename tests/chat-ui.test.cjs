@@ -90,7 +90,8 @@ assert.match(html, /rustingStrataChat=0\.1\.0/, "the Chat page must load the Rus
 assert.match(agentsHtml, /rustingStrataChat=0\.1\.0/, "the shared application bundle must stay cache-coherent on Agents");
 assert.match(app, /item\?\.backend==="rustingstrata"\?"RustingStrata"/, "the model picker must label the RustingStrata executor");
 assert.match(app, /rustingstrataSelected&&hasAttachments/, "the Chat must prevent unsupported attachments on RustingStrata");
-assert.match(app, /rustingstrata_runtime/ , "the Agent must route RustingStrata through its local adapter");
+assert.match(app, /rustingstrataSelected/, "the Chat must recognize RustingStrata as an independent local backend");
+assert.match(app, /selected\.backend!=="rustingstrata"/, "Ollama-only requirements must not block a ready RustingStrata model");
 
 
 assert.match(css, /\.chat-composer-primary-tools/);
