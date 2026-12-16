@@ -531,6 +531,7 @@ def main() -> int:
               if(!previewButton)throw new Error("HTML code block did not receive a preview action");
               const previewIconCount=previewButton.querySelectorAll("svg.chat-code-action-icon-svg").length;
               const previewLabel=previewButton.textContent.trim();
+              const previewBeforeContent=getComputedStyle(previewButton,"::before").content;
               const downloadIconCounts=[...host.querySelectorAll(".chat-code-action-download")].map(button=>button.querySelectorAll("svg.chat-code-action-icon-svg").length);
               previewButton.click();
               const dock=document.getElementById("chatRuntimeDock");
@@ -540,6 +541,7 @@ def main() -> int:
                 previewActionCount:host.querySelectorAll(".chat-generated-file-select").length,
                 previewIconCount,
                 previewLabel,
+                previewBeforeContent,
                 downloadIconCounts,
                 dockVisible:Boolean(dock&&!dock.hidden),
                 selectedFilename:document.getElementById("runtimeFileName")?.textContent||"",
@@ -552,6 +554,9 @@ def main() -> int:
             }""")
             assert markdown_html_preview["previewIconCount"] == 1 and markdown_html_preview["previewLabel"] == "Visualizar", (
                 f"The Visualizar button must contain exactly one Lucide eye icon and no duplicate glyph: {markdown_html_preview}"
+            )
+            assert markdown_html_preview["previewBeforeContent"] == "none", (
+                f"The Visualizar button must not inherit a pseudo-element arrow: {markdown_html_preview}"
             )
             assert markdown_html_preview["downloadIconCounts"] == [1, 1, 1], (
                 f"Each file download action must contain exactly one Lucide download icon: {markdown_html_preview}"
