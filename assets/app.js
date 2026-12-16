@@ -3647,7 +3647,7 @@ function setupChat(){
       info.append(name,detail);
       const status=document.createElement("span");
       status.className="chat-model-option-status";
-      status.textContent=selected?"Selecionado":item.ready?"Disponível":(item.availability_status||"Indisponível");
+      status.textContent=selected&&item.ready?"Selecionado":item.ready?"Disponível":(item.availability_status||"Indisponível");
       option.append(info,status);
       option.addEventListener("click",()=>{
         if(!item.ready||busy)return;
