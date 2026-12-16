@@ -142,7 +142,7 @@ assert.match(app, /EXPERIMENTAL_MODELS_STATUS_URL/, "Chat must recognize an inst
 assert.match(app, /availability_status:serverRunning\?"Verificando API":"Inicie na Loja"/, "an installed but stopped Strata model must remain visible but unavailable");
 assert.match(app, /const canStartRustingStrata=item\.backend==="rustingstrata"&&item\.ready!==true&&\s*item\.server_running!==true&&item\.availability_status==="Inicie na Loja"/,
   "a verified stopped Strata package must be actionable directly from the Chat model picker");
-assert.match(app, /if\(!item\.ready\)\{\s*if\(canStartRustingStrata\)void applyChatModelSelection\(item\.name\);return;/,
+assert.match(app, /if\(!item\.ready\)\{\s*if\(canStartRustingStrata\)void applyChatModelSelection\(item\.name\);\s*return;/,
   "clicking the stopped Strata row must invoke the managed activation flow");
 assert.match(app, /started_runtimes/,
   "the Chat must report managed runtimes started during model selection");
