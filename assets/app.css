@@ -3254,7 +3254,7 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 /* Live GPU fan RPM gauge in the expanded shared resource monitor. */
 .resource-monitor-fan-panel{display:grid;justify-items:center;gap:8px;width:100%;padding:3px 0 7px}
 .resource-monitor-fan-label{color:#888;font-size:.55rem;font-weight:700;letter-spacing:.12em}
-.resource-monitor-fan-gauge{position:relative;display:grid;place-items:center;width:50%;min-width:120px;max-width:100%;aspect-ratio:1}
+.resource-monitor-fan-gauge{position:relative;display:grid;place-items:center;width:50%;min-width:0;max-width:100%;aspect-ratio:1}
 .resource-monitor-fan-gauge>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;transform:rotate(-90deg)}
 .resource-monitor-fan-track,.resource-monitor-fan-progress{fill:none;stroke-width:2.35}
 .resource-monitor-fan-track{stroke:#303030}
