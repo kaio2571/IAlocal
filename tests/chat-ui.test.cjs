@@ -368,4 +368,11 @@ assert.ok(fileCardsCss.includes("@container chat-main (max-width:760px)") &&
   fileCardsCss.includes(".chat-composer-actions{display:grid"),
   "Chat toolbar groups must stack when the runtime preview narrows the workbench column");
 
+assert.match(app, /CHAT_MODEL_SWITCH_URL/, "model selection must use the Agent lifecycle switch endpoint");
+assert.match(app, /applyChatModelSelection/, "the new model must become selected only after release confirmation");
+assert.match(app, /modelSwitching/, "the composer must be locked while the previous model is being unloaded");
+assert.match(app, /chat_runtime_generation_busy/, "a failed safe switch must preserve the previous selection");
+assert.match(app, /kv\.placement==="system_ram"/, "llama.cpp must show its RAM-resident KV budget");
+assert.match(app, /OLLAMA|KV gerenciado pelo Ollama/, "Ollama KV placement must not be misrepresented as user-pinned RAM");
+
 console.log("Chat UI regression checks passed.");

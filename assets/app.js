@@ -103,6 +103,7 @@ let inventoryScanPromise = null;
 const CHAT_STATE_KEY = "ialocal.chat.v1";
 const CHAT_BACKEND_PREFERENCE_KEY = "ialocal.chat.backend.v1";
 const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
+const CHAT_MODEL_SWITCH_URL = "http://127.0.0.1:47653/v1/chat/model/switch";
 const EXPERIMENTAL_MODELS_STATUS_URL = "http://127.0.0.1:47653/v1/experimental/models/status";
 const CHAT_MODEL_REFRESH_INTERVAL_MS = 8000;
 const CHAT_MODEL_READINESS_GRACE_MS = 24000;
@@ -3897,7 +3898,7 @@ function setupChat(){
   let runtimeSessionId=null;
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
-  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,attachmentSupportReady=false,binaryUploadReady=false,artifactEditSupportReady=false,busy=false,thinkingNode=null,chatModelsLoading=false,lastRustingStrataReady=null;
+  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,attachmentSupportReady=false,binaryUploadReady=false,artifactEditSupportReady=false,busy=false,modelSwitching=false,thinkingNode=null,chatModelsLoading=false,lastRustingStrataReady=null;
   const modelPicker=$("chatModelPicker"),modelPickerButton=$("chatModelPickerButton"),modelPickerPanel=$("chatModelPickerPanel");
   const modelPickerCurrent=$("chatModelPickerCurrent"),modelPickerList=$("chatModelPickerList");
   const modelPickerSearch=$("chatModelSearch"),modelPickerCount=$("chatModelPickerCount"),modelPickerEmpty=$("chatModelPickerEmpty");
@@ -3925,7 +3926,7 @@ function setupChat(){
       option.className="chat-model-option"+(selected?" is-selected":"")+(item.ready?"":" is-unavailable");
       option.setAttribute("role","option");
       option.setAttribute("aria-selected",String(selected));
-      option.disabled=!item.ready||busy;
+      option.disabled=!item.ready||busy||modelSwitching;
       const info=document.createElement("span");
       info.className="chat-model-option-info";
       const name=document.createElement("strong");
@@ -3955,7 +3956,7 @@ function setupChat(){
       modelPickerEmpty.textContent=availableModels.length?"Nenhum modelo corresponde à busca.":"Nenhum modelo local encontrado. Atualize a lista ou instale um modelo pela Loja.";
       modelPickerEmpty.hidden=filtered.length>0&&availableModels.length>0;
     }
-    if(modelPickerButton)modelPickerButton.disabled=busy;
+    if(modelPickerButton)modelPickerButton.disabled=busy||modelSwitching;
     const currentModel=availableModels.find(item=>item.name===select.value);
     const currentIsSpecialized=currentModel?.backend==="llama.cpp"||currentModel?.backend==="rustingstrata";
     if(attachmentButton)attachmentButton.disabled=busy||!ollamaOnline||!agentStreamingReady||currentIsSpecialized;
@@ -4711,18 +4712,18 @@ function setupChat(){
     ));
     const contentReady=Boolean(input.value.trim()||hasAttachments);
     const imageAttachmentBlocked=imageRequested&&hasAttachments;
-    send.disabled=busy||attachmentGateBlocked||!contentReady||
+    send.disabled=busy||modelSwitching||attachmentGateBlocked||!contentReady||
       (imageRequested?(!(imageGenerationReady||imageRuntimeCanStart||imageCppRuntimeCanStart)||imageAttachmentBlocked):(!chatModelReady||localRuntimeRestriction));
-    input.disabled=busy||(!chatModelReady&&!imageGenerationReady&&!imageRuntimeCanStart&&!imageCppRuntimeCanStart);
+    input.disabled=busy||modelSwitching||(!chatModelReady&&!imageGenerationReady&&!imageRuntimeCanStart&&!imageCppRuntimeCanStart);
     if(attachmentGateBlocked)setNotice("Este IAlocal Agent não anunciou suporte a anexos. Atualize o Agent pela página Configuração antes de enviar arquivos.");
     else if(localRuntimeRestriction)setNotice(selected?.backend==="rustingstrata"
       ?"RustingStrata ainda não recebe anexos pelo adaptador do Chat. Remova os anexos ou selecione Ollama."
       :"O adaptador llama.cpp não oferece anexos nem modo de raciocínio nesta versão. Remova os anexos e desative o modo de raciocínio para continuar.");
     else if(imageAttachmentBlocked)setNotice("A geração de imagens pelo Chat é texto-para-imagem. Remova os anexos ou use o Estúdio para outro fluxo.");
-    select.disabled=busy||availableModels.length===0;
+    select.disabled=busy||modelSwitching||availableModels.length===0;
     if(imageModelSelect)imageModelSelect.disabled=busy||!imageGenerationReady;
     if(imageEditStrengthSelect)imageEditStrengthSelect.disabled=busy||!imageReferenceAvailable();
-    if(modelPickerButton)modelPickerButton.disabled=busy;
+    if(modelPickerButton)modelPickerButton.disabled=busy||modelSwitching;
     if(modelPickerPanel&&!modelPickerPanel.hidden)renderModelPicker();
     else if(modelPickerCurrent){const current=availableModels.find(item=>item.name===select.value);modelPickerCurrent.textContent=current?.label||current?.name||(availableModels.length?"Selecione um modelo":"Nenhum modelo disponível");}
   }
@@ -6500,7 +6501,75 @@ function setupChat(){
   input.addEventListener("input",updateSendState);
   renderChatAttachments();
   input.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();if(!send.disabled)sendMessage();}});
-  select.addEventListener("change",()=>{state.model=select.value;const selectedModel=availableModels.find(item=>item.name===select.value);if(selectedModel)safeSet(CHAT_BACKEND_PREFERENCE_KEY,selectedModel.backend==="llama.cpp"?"llama.cpp":selectedModel.backend==="rustingstrata"?"rustingstrata":"ollama");saveChatState(state);updateSendState();renderModelPicker();});
+  async function applyChatModelSelection(nextModel){
+    const previousModel=String(state.model||"");
+    const requested=String(nextModel||"");
+    if(!requested||requested===previousModel){select.value=previousModel||requested;return;}
+    if(busy||modelSwitching){select.value=previousModel;return;}
+    const selected=availableModels.find(item=>item.name===requested);
+    if(!selected||selected.ready!==true){select.value=previousModel;return;}
+
+    modelSwitching=true;
+    updateSendState();
+    renderModelPicker();
+    setNotice("Liberando o modelo anterior e verificando a memória…");
+    try{
+      const response=await fetch(CHAT_MODEL_SWITCH_URL,{
+        method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
+        headers:{"X-IAlocal-Client":"web-v1","Content-Type":"application/json"},
+        targetAddressSpace:"loopback",
+        body:JSON.stringify({model:requested})
+      });
+      let result={};
+      try{result=await response.json();}catch{}
+      if(!response.ok||result.success!==true){
+        const error=new Error(result.error||("HTTP "+response.status));
+        error.code=result.error||"chat_model_switch_failed";
+        throw error;
+      }
+      state.model=requested;
+      saveChatState(state);
+      safeSet(CHAT_BACKEND_PREFERENCE_KEY,selected.backend==="llama.cpp"?"llama.cpp":selected.backend==="rustingstrata"?"rustingstrata":"ollama");
+      const released=Array.isArray(result.unloaded_ollama_models)?result.unloaded_ollama_models.length:0;
+      const stopped=Array.isArray(result.stopped_runtimes)?result.stopped_runtimes:[];
+      const kv=result.kv_cache||{};
+      let memoryNote="";
+      if(selected.backend==="llama.cpp"&&kv.placement==="system_ram"&&Number(kv.budget_bytes)>0){
+        memoryNote=" KV em RAM: orçamento "+bytes(Number(kv.budget_bytes))+
+          (Number(kv.estimated_bytes)>0?", estimativa "+bytes(Number(kv.estimated_bytes)):"")+".";
+      }else if(selected.backend==="ollama"){
+        memoryNote=" KV gerenciado pelo Ollama ("+String(kv.quantization||"configuração não lida")+
+          "); a API não permite fixar sua posição em RAM.";
+      }
+      const afterMemory=result.memory?.after||{};
+      const memoryReadout=[];
+      if(Number(afterMemory.ram_available_bytes)>0)memoryReadout.push("RAM livre "+bytes(Number(afterMemory.ram_available_bytes)));
+      if(Number(afterMemory.vram_available_bytes)>0)memoryReadout.push("VRAM livre "+bytes(Number(afterMemory.vram_available_bytes)));
+      if(memoryReadout.length)memoryNote+=" Memória livre após a troca: "+memoryReadout.join(" · ")+".";
+      setNotice("Modelo selecionado. "+released+" runner(s) Ollama liberado(s)"+
+        (stopped.length?" · "+stopped.join(" e ")+" encerrado(s)":"")+". Recursos anteriores verificados."+memoryNote);
+    }catch(error){
+      state.model=previousModel;
+      select.value=previousModel;
+      saveChatState(state);
+      const reasons={
+        chat_runtime_generation_busy:"Existe uma geração local em andamento. O modelo anterior foi preservado.",
+        chat_llama_external_runtime_active:"Há um servidor llama.cpp externo que o IAlocal não controla. Ele não foi encerrado.",
+        chat_model_unload_not_confirmed:"O Ollama não confirmou a liberação do modelo anterior.",
+        chat_rustingstrata_unload_not_confirmed:"RustingStrata não confirmou o encerramento do processo anterior.",
+        chat_rustingstrata_external_runtime_active:"Há um servidor RustingStrata fora do controle do IAlocal. Ele não foi encerrado.",
+        chat_llama_unload_not_confirmed:"llama.cpp não confirmou o encerramento do servidor anterior.",
+        chat_ollama_unload_verification_unavailable:"O Ollama está respondendo, mas a lista de runners não pôde ser verificada.",
+        chat_model_unload_failed:"O Ollama recusou ou não concluiu o descarregamento do runner anterior."
+      };
+      setNotice("A troca foi cancelada com segurança. "+(reasons[error.code]||error.message||"Não foi possível confirmar a liberação dos recursos.")+" O modelo anterior continua selecionado.");
+    }finally{
+      modelSwitching=false;
+      updateSendState();
+      renderModelPicker();
+    }
+  }
+  select.addEventListener("change",()=>{void applyChatModelSelection(select.value);});
   refresh.addEventListener("click",()=>{void loadModels();void refreshImageModels();});
   if(imageModelSelect){
     imageModelSelect.addEventListener("change",()=>{
