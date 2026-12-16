@@ -1235,16 +1235,50 @@ def main() -> int:
                 f"Setup must query the local environment provisioner endpoint: {calls}"
             )
             page.wait_for_function(
-                "() => document.querySelector('#avatarPreviewStatus')?.textContent.includes('Aguardando um arquivo VRM, GLB facial ou HTML MetaHuman V9.')",
+                "() => document.querySelectorAll('#avatarAnimationButtons button').length === 7",
                 timeout=15000,
             )
-            assert page.locator("#avatarRemoveButton").is_disabled(), "Remove must stay disabled without a stored face"
-            assert page.locator("#avatarPreviewPlaceholder").is_visible(), "Empty avatar preview placeholder must be visible"
+            assert page.locator("#avatarRemoveButton").is_disabled(), "The bundled default avatar must be protected from removal"
+            assert page.locator("#avatarAnimationButtons button").all_text_contents() == [
+                "VRMA_01", "VRMA_02", "VRMA_03", "VRMA_04", "VRMA_05", "VRMA_06", "VRMA_07"
+            ], "Settings must expose only the seven current VRMA uploads"
+            assert page.locator("#avatarAnimationLoop").count() == 1
+            assert page.locator("#avatarAnimationStopButton").is_disabled()
+            assert page.locator("#avatarFaceStageButtons").count() == 0
+            assert page.locator("#avatarSpeechStageButtons").count() == 0
+            assert page.locator("#avatarSpeechPreviewToggle").count() == 0
+            assert page.locator("[data-avatar-expression]").count() == 0
 
-            assert page.locator("#avatarFaceStageButtons button").count() == 9, "All nine facial stages must be available"
-            assert page.locator("#avatarSpeechStageButtons button").count() == 11, "All eleven speech combinations must be available"
-            assert page.locator("#avatarSpeechPreviewToggle").is_disabled(), "Speech preview must stay disabled until a valid face GLB is loaded"
-            assert page.locator("[data-avatar-preview-stage]:not([disabled])").count() == 0, "Preview buttons must not apply Morph Targets without a loaded model"
+            default_asset = page.evaluate("""async () => {
+              const response = await fetch('../assets/avatar/avatars/AvatarSample_C.vrm', { cache: 'no-store' });
+              const blob = await response.blob();
+              return { status: response.status, size: blob.size, type: blob.type };
+            }""")
+            assert default_asset["status"] == 200 and default_asset["size"] == 20015220, (
+                f"The bundled default VRM must be served intact: {default_asset}"
+            )
+            default_cache = page.wait_for_function(
+                """async () => {
+                  try {
+                    const db = await new Promise((resolve, reject) => {
+                      const request = indexedDB.open('ialocal-avatar-v1', 1);
+                      request.onsuccess = () => resolve(request.result);
+                      request.onerror = () => reject(request.error);
+                    });
+                    return await new Promise(resolve => {
+                      const request = db.transaction('assets', 'readonly')
+                        .objectStore('assets').get('bundled-avatar-v1');
+                      request.onsuccess = () => {
+                        const blob = request.result;
+                        db.close();
+                        resolve(blob instanceof Blob && blob.size === 20015220);
+                      };
+                      request.onerror = () => { db.close(); resolve(false); };
+                    });
+                  } catch (_) { return false; }
+                }""",
+                timeout=15000,
+            )
             assert page.locator("#ialocalAvatarFrame").count() == 0, "Legacy iframe must not return"
 
             icon_result = page.evaluate("""() => {
@@ -1301,8 +1335,11 @@ def main() -> int:
             assert settings_layout["avatarColumns"] == 2 and settings_layout["controls"]["width"] >= 390, (
                 f"Desktop avatar preview and controls must remain side by side with sufficient width: {settings_layout}"
             )
-            assert len(settings_layout["groups"]) == 4 and all(group["icon"] for group in settings_layout["groups"]), (
-                f"Avatar controls must be divided into four icon-led groups: {settings_layout}"
+            assert len(settings_layout["groups"]) == 3 and all(group["icon"] for group in settings_layout["groups"]), (
+                f"Persistent avatar controls must be divided into three icon-led groups: {settings_layout}"
+            )
+            assert page.locator("#avatarAnimationButtons button").count() == 7, (
+                "The seven current VRMA clips must be visible beside the avatar preview"
             )
             assert all(item["whiteSpace"] == "normal" and item["lineClamp"] in ("none", "initial", "unset") for item in settings_layout["descriptions"]), (
                 f"Control explanations must wrap instead of being ellipsized: {settings_layout}"
@@ -1361,23 +1398,16 @@ def main() -> int:
                 f"Desktop avatar layout must keep preview and controls side by side: {avatar_visual['columns']}"
             )
 
-            disclosures = page.locator("#avatarSettings details.avatar-preview-disclosure")
-            assert disclosures.count() == 2
-            assert disclosures.evaluate_all("nodes => nodes.every(node => !node.open)"), (
-                "Facial and speech preview groups must start collapsed to keep the panel compact"
-            )
-            assert page.locator("#avatarFaceStageButtons button").count() == 9
-            assert page.locator("#avatarSpeechStageButtons button").count() == 11
-            disclosures.nth(0).locator("summary").click()
-            assert disclosures.nth(0).evaluate("(node) => node.open")
-            disclosures.nth(0).locator("summary").click()
-            disclosures.nth(1).locator("summary").click()
-            assert disclosures.nth(1).evaluate("(node) => node.open")
-            disclosures.nth(1).locator("summary").click()
-            expression_details = page.locator("#avatarSettings details.avatar-expression-tests")
-            assert expression_details.count() == 1 and not expression_details.evaluate("(node) => node.open"), (
-                "Expression test controls must also start collapsed"
-            )
+            animation_buttons = page.locator("#avatarAnimationButtons button")
+            assert animation_buttons.count() == 7
+            assert animation_buttons.all_text_contents() == [
+                "VRMA_01", "VRMA_02", "VRMA_03", "VRMA_04", "VRMA_05", "VRMA_06", "VRMA_07"
+            ]
+            assert page.locator("#avatarSettings details.avatar-preview-disclosure").count() == 0
+            assert page.locator("#avatarSettings details.avatar-expression-tests").count() == 0
+            assert page.locator("#avatarSettings .avatar-animation-grid").is_visible()
+            assert page.locator("#avatarAnimationLoop").is_visible()
+            assert page.locator("#avatarAnimationStopButton").is_disabled()
 
             page.locator("#avatarEnabled").focus()
             assert page.locator("#avatarEnabled").evaluate("(node) => node.closest('.avatar-setting-check').matches(':focus-within')"), (
@@ -1450,7 +1480,8 @@ def main() -> int:
                 "() => document.querySelector('#avatarFollowCursor')?.checked === false",
                 timeout=15000,
             )
-            assert page.locator("#avatarPreviewPlaceholder").is_visible(), "Empty preview must survive settings reload"
+            assert page.locator("#avatarAnimationButtons button").count() == 7, "The VRMA library must survive settings reload"
+            assert page.locator("#avatarRemoveButton").is_disabled(), "The bundled default avatar must remain protected after reload"
             page.set_viewport_size({"width": 390, "height": 844})
             page.screenshot(path=str(ROOT / "artifacts" / "avatar-settings-mobile.png"), full_page=True, animations="disabled")
 
