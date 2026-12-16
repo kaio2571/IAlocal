@@ -3,7 +3,7 @@
 
 pkgname=ialocal-launcher
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Native GTK4 desktop launcher for IAlocal"
 arch=('x86_64')
 url="https://github.com/kaio2571/IAlocal"
@@ -11,7 +11,7 @@ license=('GPL-3.0-only')
 depends=('gtk4' 'glib2' 'hicolor-icon-theme')
 makedepends=('cargo' 'git' 'pkgconf')
 checkdepends=('desktop-file-utils')
-source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=ddadc3a4a61d169e8abd7e6f736e1ed4834d8371")
+source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=d8670a498e7b2b3bffcd0b0932404f6477a7b292")
 sha256sums=('SKIP')
 
 build() {
@@ -40,4 +40,6 @@ package() {
     "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$srcdir/IAlocal/docs/native-launcher.md" \
     "$pkgdir/usr/share/doc/$pkgname/native-launcher.md"
+  install -Dm644 "$srcdir/IAlocal/docs/launcher-zyphon-validation.md" \
+    "$pkgdir/usr/share/doc/$pkgname/launcher-zyphon-validation.md"
 }
