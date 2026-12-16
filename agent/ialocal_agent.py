@@ -639,11 +639,16 @@ def local_gpu_fan_configuration() -> dict[str, Any]:
         stored = {}
     enabled = stored.get("enabled") is True
     profile = stored.get("profile") if stored.get("profile") in gpu_fan.VALID_PROFILES else "balanced"
+    configured_max_rpm = stored.get("max_rpm")
     result = gpu_fan.status()
+    minimum_rpm = gpu_fan.minimum_configurable_rpm(result)
+    saved_max_rpm = gpu_fan.resolve_max_rpm(configured_max_rpm, result)
     service = _gpu_fan_service_state()
     result.update({
         "saved_enabled": enabled,
         "saved_profile": profile,
+        "saved_max_rpm": saved_max_rpm,
+        "minimum_configurable_rpm": minimum_rpm,
         "service_installed": service["installed"],
         "service_active": service["active"],
         "service_enabled": service["enabled"],
@@ -658,7 +663,7 @@ def local_gpu_fan_configuration() -> dict[str, Any]:
 
 
 def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
-    if not isinstance(payload, dict) or set(payload) - {"enabled", "profile"}:
+    if not isinstance(payload, dict) or set(payload) - {"enabled", "profile", "max_rpm"}:
         raise ValueError("invalid_gpu_fan_settings")
     enabled = payload.get("enabled")
     if type(enabled) is not bool:
@@ -670,6 +675,17 @@ def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
     profile = payload.get("profile", previous.get("profile", "balanced"))
     if not isinstance(profile, str) or profile not in gpu_fan.VALID_PROFILES:
         raise ValueError("invalid_gpu_fan_profile")
+    max_rpm = payload.get("max_rpm", previous.get("max_rpm"))
+    if max_rpm is not None:
+        if type(max_rpm) is not int:
+            raise ValueError("invalid_gpu_fan_max_rpm")
+        hardware = gpu_fan.status()
+        driver_max_rpm = hardware.get("fan_max_rpm")
+        minimum_rpm = gpu_fan.minimum_configurable_rpm(hardware)
+        if driver_max_rpm is None or minimum_rpm is None:
+            raise RuntimeError("gpu_fan_rpm_limit_unavailable")
+        if not minimum_rpm <= max_rpm <= driver_max_rpm:
+            raise ValueError("invalid_gpu_fan_max_rpm")
     service_state = _gpu_fan_service_state()
     if enabled:
         hardware = gpu_fan.status()
@@ -685,10 +701,11 @@ def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
             raise RuntimeError("gpu_fan_service_not_installed")
     previous_enabled = previous.get("enabled") is True
     previous_profile = previous.get("profile", "balanced")
-    store.update({"gpu_fan": {"enabled": enabled, "profile": profile}})
+    previous_max_rpm = previous.get("max_rpm")
+    store.update({"gpu_fan": {"enabled": enabled, "profile": profile, "max_rpm": max_rpm}})
     try:
         if enabled:
-            if service_state["active"] and (not previous_enabled or profile != previous_profile):
+            if service_state["active"] and (not previous_enabled or profile != previous_profile or max_rpm != previous_max_rpm):
                 _gpu_fan_service_action("restart")
             elif not service_state["active"]:
                 _gpu_fan_service_action("enable")
@@ -698,7 +715,7 @@ def update_local_gpu_fan_configuration(payload: Any) -> dict[str, Any]:
             gpu_fan.restore(ai_root)
     except Exception:
         if enabled:
-            store.update({"gpu_fan": {"enabled": False, "profile": profile}})
+            store.update({"gpu_fan": {"enabled": False, "profile": profile, "max_rpm": max_rpm}})
         try:
             gpu_fan.restore(ai_root)
         except OSError:

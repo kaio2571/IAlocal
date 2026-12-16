@@ -344,6 +344,15 @@
           <option value="balanced" selected>Equilibrado · uso diário</option>
           <option value="cooling">Resfriamento · prioriza temperaturas menores</option>
         </select>
+        <div class="gpu-fan-rpm-limit">
+          <div class="gpu-fan-rpm-heading">
+            <label for="gpuFanMaxRpm">Teto máximo de rotação</label>
+            <strong id="gpuFanMaxRpmValue">— RPM</strong>
+          </div>
+          <input id="gpuFanMaxRpm" type="range" min="0" max="100" step="25" value="100" disabled>
+          <div class="gpu-fan-rpm-scale"><span id="gpuFanRpmScaleMin">— RPM</span><span id="gpuFanRpmScaleMax">Limite do driver: — RPM</span></div>
+          <p class="setup-note">O máximo vem de <code>fan1_max</code>. O mínimo usa <code>fan1_min</code> quando disponível; sem esse dado, o IAlocal adota 50% do máximo como faixa conservadora. O teto é regulado pela leitura real de RPM, sem presumir uma relação linear com PWM.</p>
+        </div>
       </div>
       <div class="gpu-fan-telemetry" aria-live="polite">
         <div><span>Ventoinha</span><strong id="gpuFanRpm">— RPM</strong></div>
@@ -360,7 +369,7 @@
       <p id="gpuFanDetail" class="setup-note">O controle começa desativado. Ative-o somente depois de configurar a permissão específica para PWM.</p>
       <code id="gpuFanPermissionCommand" class="setup-command" hidden></code>
       <button id="gpuFanCopyPermission" class="settings-secondary-action" type="button" hidden>Copiar comando de permissão</button>
-      <p class="settings-footnote">O serviço do sistema monitora sensores reais, usa histerese para evitar oscilações e restaura o controle automático do driver quando é encerrado. Não altera clocks, tensão ou limite de potência.</p>
+      <p class="settings-footnote">O serviço do sistema monitora sensores reais, usa histerese e restaura o controle automático do driver quando é encerrado. Em temperatura crítica (90 °C), a proteção térmica pode ultrapassar o teto configurado e usar 100% da ventoinha. Não altera clocks, tensão ou limite de potência.</p>
     </section>
   </div>
 </section>

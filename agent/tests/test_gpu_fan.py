@@ -39,6 +39,28 @@ class GPUFanCurveTests(unittest.TestCase):
 
 
 class GPUFanRampTests(unittest.TestCase):
+    def test_rpm_ceiling_uses_tachometer_feedback_without_assuming_linear_pwm(self):
+        reduced = gpu_fan.calculate_rpm_limited_pwm(180, 220, 2200, 2000, 75.0, pwm_min=61)
+        self.assertLess(reduced, 180)
+        self.assertGreaterEqual(reduced, 61)
+        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(180, 220, 1950, 2000, 75.0), 180)
+        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(180, 220, 1800, 2000, 75.0), 220)
+
+    def test_critical_temperature_overrides_user_rpm_ceiling(self):
+        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(180, 220, 2600, 2000, 90.0), 255)
+
+    def test_rpm_ceiling_is_ignored_when_not_configured_or_tachometer_is_zero(self):
+        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(100, 150, 1200, None, 70.0), 150)
+        self.assertEqual(gpu_fan.calculate_rpm_limited_pwm(100, 150, 0, 1200, 70.0), 150)
+
+    def test_rpm_limit_defaults_to_driver_maximum_and_never_exceeds_it(self):
+        telemetry = {"fan_min_rpm": 1100, "fan_max_rpm": 3500}
+        self.assertEqual(gpu_fan.resolve_max_rpm(None, telemetry), 3500)
+        self.assertEqual(gpu_fan.resolve_max_rpm(4000, telemetry), 3500)
+        self.assertEqual(gpu_fan.resolve_max_rpm(700, telemetry), 1100)
+        self.assertEqual(gpu_fan.minimum_configurable_rpm({"fan_max_rpm": 3500}), 1750)
+
+
     def test_pwm_ramps_up_quickly_when_target_increases(self):
         self.assertEqual(gpu_fan.calculate_next_pwm(80, 160, 70.0, 69.0), 112)
 
@@ -71,6 +93,7 @@ class GPUFanHwmonTests(unittest.TestCase):
         (self.hwmon / "pwm1_min").write_text("0", encoding="ascii")
         (self.hwmon / "pwm1_max").write_text("255", encoding="ascii")
         (self.hwmon / "fan1_input").write_text("2081", encoding="ascii")
+        (self.hwmon / "fan1_min").write_text("1100", encoding="ascii")
         (self.hwmon / "fan1_max").write_text("3500", encoding="ascii")
         for index, label, value in (
             (1, "edge", 58000),
@@ -95,6 +118,9 @@ class GPUFanHwmonTests(unittest.TestCase):
         self.assertEqual(result["control_temp_c"], 68.0)
         self.assertEqual(result["control_sensor"], "memory")
         self.assertEqual(result["fan_rpm"], 2081)
+        self.assertEqual(result["fan_min_rpm"], 1100)
+        self.assertEqual(result["fan_max_rpm"], 3500)
+        self.assertEqual(gpu_fan.minimum_configurable_rpm(result), 1100)
         self.assertEqual(result["mode"], 2)
 
     def test_initial_pwm_is_clamped_to_the_driver_advertised_minimum(self):

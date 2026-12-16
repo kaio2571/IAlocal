@@ -496,3 +496,15 @@ body[data-page="setup"] #gpuFanPanel .gpu-fan-telemetry strong{
     grid-template-columns:repeat(2,minmax(0,1fr));
   }
 }
+
+
+/* User-configurable AMDGPU fan RPM ceiling */
+body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-limit{display:grid;gap:8px;margin-top:5px;padding:12px;border:1px solid rgba(255,255,255,.07);border-radius:9px;background:rgba(255,255,255,.025)}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-heading label{color:#d8d8d8;font-size:.76rem;font-weight:620}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-heading strong{color:#fff;font-size:.88rem;font-variant-numeric:tabular-nums}
+body[data-page="setup"] #gpuFanPanel #gpuFanMaxRpm{width:100%;min-width:0;accent-color:#dedede;cursor:pointer}
+body[data-page="setup"] #gpuFanPanel #gpuFanMaxRpm:disabled{cursor:not-allowed;opacity:.45}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-scale{display:flex;justify-content:space-between;gap:12px;color:#8f8f8f;font-size:.64rem;font-variant-numeric:tabular-nums}
+body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-limit .setup-note{margin:0;font-size:.68rem;line-height:1.5}
+@media(max-width:420px){body[data-page="setup"] #gpuFanPanel .gpu-fan-rpm-scale{font-size:.58rem}}
