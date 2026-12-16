@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 import chat_context_budget
 import experimental_runtime_manager
+import model_runtime_lifecycle
 
 MODEL_PREFIX = "rustingstrata:"
 SERVER_URL = experimental_runtime_manager.SERVER_URL
@@ -152,6 +153,7 @@ def _validate_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
     return normalized
 
 
+@model_runtime_lifecycle.generation_leased
 def chat_completion(
     model: str,
     messages: list[dict[str, str]],
