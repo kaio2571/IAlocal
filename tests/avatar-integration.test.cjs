@@ -54,6 +54,7 @@ assert.match(store, /inspectAvatarContainer/);
 assert.match(settingsModule, /exportAvatarBackup/);
 assert.match(settingsModule, /avatarBackupButton/);
 assert.match(settingsModule, /const isVrm = \/\\.vrm\$\/i\.test\(file\.name\)/);
+assert.match(setup, /accept="\.vrm,\.glb,\.html/);
 assert.match(setup, /avatarBackupButton/);
 assert.match(chat, /@pixiv\/three-vrm/);
 assert.match(renderer, /morphTargetInfluences/);
@@ -175,7 +176,7 @@ assert.doesNotMatch(agent, /ollama_avatar_pose|avatar_pose|avatar_channels|Morph
 assert.match(agent, /if avatar_control and isinstance\(result, dict\)/);
 assert.match(agent, /options=\{"temperature": 0, "num_predict": 24\}/);
 assert.ok(chat.includes("avatar-chat.mjs?v=0.10.0"));
-assert.match(setup, /avatar-settings\.mjs\?v=0\.6\.0/);
+assert.match(setup, /avatar-settings\.mjs\?v=0\.7\.0/);
 assert.match(chat, /assets\/avatar\/avatar-chat\.mjs/);
 for (const icon of ["user-round", "scan-face", "file-up", "trash-2", "sliders-horizontal", "activity", "gauge", "wrench"]) {
   assert.ok(app.includes('"'+icon+'":') || app.includes('  '+icon+':'), "local icon map must render setup icon "+icon);
@@ -236,4 +237,4 @@ for (const selector of [
 assert.doesNotMatch(stylesheet, /transition:\s*all\b/,
   "avatar visual transitions must target specific properties");
 
-console.log("Compact MetaHuman facial avatar contract tests passed.");
+console.log("VRM and facial avatar contract tests passed.");
