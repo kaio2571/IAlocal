@@ -3271,7 +3271,7 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 /* Compact fan gauge remains visible above the collapsed resource dock. */
 .resource-monitor-fan-compact{
   position:absolute;inset-inline-start:50%;inset-block-end:calc(100% + 12px);z-index:4;
-  display:grid;place-items:center;width:88px;height:88px;
+  display:grid;place-items:center;width:min(176px,44%);aspect-ratio:1;
   opacity:1;visibility:visible;transform:translateX(-50%) translateY(0);
   transition:opacity .2s ease,transform .24s ease,visibility 0s;
   pointer-events:none;
@@ -3296,11 +3296,7 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
   transition:opacity .16s ease,transform .2s ease,visibility 0s linear .2s;
 }
 @media(max-width:560px){
-  .resource-monitor-fan-compact{width:82px;height:82px;inset-block-end:calc(100% + 10px)}
-  .resource-monitor-fan-compact .resource-monitor-fan-center{inset:14%;gap:2px}
-  .resource-monitor-fan-compact .resource-monitor-fan-icon{width:16px;height:16px}
-  .resource-monitor-fan-compact .resource-monitor-fan-center strong{font-size:.5rem}
-  .resource-monitor-fan-compact .resource-monitor-fan-center small{font-size:.43rem}
+  .resource-monitor-fan-compact{width:min(176px,44%);inset-block-end:calc(100% + 10px)}
 }
 @media(prefers-reduced-motion:reduce){
   .resource-monitor-fan-compact{transition:none}
