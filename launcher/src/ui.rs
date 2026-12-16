@@ -620,8 +620,8 @@ fn onboarding_copy(
     if matches!(health, AgentHealth::Ready { .. }) {
         return match bridge {
             BridgeObservation::Ready(_) => (
-                "Ambiente pronto",
-                "Agent conectado e Bridge local disponível. Abra o IAlocal para conversar e utilizar os recursos instalados.",
+                "Agent e Bridge conectados",
+                "A conectividade local está pronta. Execute “Diagnosticar ambiente” para verificar dependências, toolchains e a raiz de armazenamento antes de concluir o onboarding.",
             ),
             BridgeObservation::Unavailable(_) => (
                 "Agent conectado; Bridge indisponível",
@@ -947,7 +947,7 @@ mod onboarding_tests {
             &health,
             &BridgeObservation::Unavailable("socket indisponível".to_string()),
         );
-        assert_eq!(ready, "Ambiente pronto");
+        assert_eq!(ready, "Agent e Bridge conectados");
         assert_eq!(partial, "Agent conectado; Bridge indisponível");
     }
 
@@ -994,6 +994,58 @@ mod onboarding_tests {
         assert!(summary.contains("Armazenamento: nenhum volume montado identificado"));
         assert!(summary.contains("Runtimes: nenhum runtime registrado"));
         assert!(summary.contains("Logs: sem mensagens recentes"));
+    }
+
+    #[test]
+    fn environment_diagnostics_show_required_gaps_and_storage_root() {
+        let report = serde_json::json!({
+            "status": "incomplete",
+            "summary": {
+                "required_checks": 3,
+                "required_ready": 2,
+                "optional_checks": 5,
+                "optional_ready": 1
+            },
+            "platform": {"distribution": "Arch Linux"},
+            "storage_root": {
+                "path": "/mnt/AILocal/AI",
+                "state": "read_only",
+                "available_bytes": 1073741824
+            },
+            "groups": [{
+                "label": "Base do Agent",
+                "state": "blocked",
+                "checks": [
+                    {"label": "Python 3", "required": true, "state": "ready"},
+                    {"label": "systemd do usuário", "required": true, "state": "missing"},
+                    {"label": "Node.js", "required": false, "state": "missing"}
+                ]
+            }],
+            "install_recommendations": [{"packages": ["python"]}],
+            "generated_at": "2026-12-16T12:00:00+00:00"
+        });
+
+        let (title, detail) = format_environment_diagnostics(&report);
+        assert!(title.contains("2/3"));
+        assert!(detail.contains("Arch Linux"));
+        assert!(detail.contains("/mnt/AILocal/AI"));
+        assert!(detail.contains("systemd do usuário"));
+        assert!(detail.contains("read_only"));
+        assert!(detail.contains("execução manual após revisão"));
+        assert!(!detail.contains("sudo pacman"));
+    }
+
+    #[test]
+    fn environment_diagnostics_do_not_invent_zero_when_summary_is_missing() {
+        let report = serde_json::json!({
+            "status": "unknown",
+            "groups": null
+        });
+        let (title, detail) = format_environment_diagnostics(&report);
+        assert_eq!(title, "Estado do ambiente desconhecido");
+        assert!(detail.contains("raiz não identificada"));
+        assert!(detail.contains("Grupos de requisitos: indisponíveis"));
+        assert!(!title.contains("0/0"));
     }
 
     #[test]
