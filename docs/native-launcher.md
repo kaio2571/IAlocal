@@ -55,12 +55,12 @@ Instale primeiro o conjunto de ferramentas de empacotamento e o Git:
 sudo pacman -S --needed base-devel git
 ```
 
-Depois clone e compile como usuário normal (não execute `makepkg` como root):
+Obtenha exatamente a revisão fixada pelo `PKGBUILD` (não execute `makepkg` como root):
 
 ```bash
 git clone --branch feat/native-gtk4-launcher --single-branch \
   https://github.com/kaio2571/IAlocal.git
-cd IAlocal/packaging/arch
+cd packaging/arch
 makepkg -si
 ```
 
@@ -120,7 +120,7 @@ Há uma diferença de escopo que deve permanecer explícita: `launcher/Cargo.tom
 
 ## Próximos passos
 
-1. Executar o primeiro build e a instalação reais em Arch Linux/GTK4.
+1. Executar o primeiro build e a instalação reais em Arch Linux/GTK4 (checklist: `docs/launcher-zyphon-validation.md`).
 2. Validar desktop entry, resolução de ícone e onboarding em sessão gráfica.
 3. Adicionar exportação de diagnóstico sanitizado.
 4. Avaliar tray opcional e atualizador separado com checksum/rollback.
