@@ -73,6 +73,10 @@ pub trait AgentHealthSource: Send + Sync {
 
 pub trait BridgeDashboardSource: Send + Sync {
     fn fetch_dashboard(&self) -> Result<Value, String>;
+
+    fn fetch_environment(&self) -> Result<Value, String> {
+        Err("environment_diagnostic_not_supported".to_string())
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -100,6 +104,10 @@ impl LauncherCore {
             health_source,
             bridge_source,
         }
+    }
+
+    pub fn diagnose_environment(&self) -> Result<Value, String> {
+        self.bridge_source.fetch_environment()
     }
 
     pub fn refresh(&self) -> LauncherSnapshot {
@@ -139,10 +147,17 @@ mod tests {
         }
     }
 
-    struct FixedBridge(Result<Value, String>);
+    struct FixedBridge {
+        dashboard: Result<Value, String>,
+        environment: Result<Value, String>,
+    }
     impl BridgeDashboardSource for FixedBridge {
         fn fetch_dashboard(&self) -> Result<Value, String> {
-            self.0.clone()
+            self.dashboard.clone()
+        }
+
+        fn fetch_environment(&self) -> Result<Value, String> {
+            self.environment.clone()
         }
     }
 
@@ -156,11 +171,31 @@ mod tests {
     }
 
     #[test]
+    fn environment_diagnostics_use_a_separate_read_only_bridge_operation() {
+        let report = serde_json::json!({"status": "incomplete", "scope": "local-read-only"});
+        let core = LauncherCore::new(
+            Arc::new(FixedUnit(service())),
+            Arc::new(FixedHealth(AgentHealth::Ready {
+                version: "0.31.57".to_string(),
+            })),
+            Arc::new(FixedBridge {
+                dashboard: Ok(serde_json::json!({"schema_version": 1})),
+                environment: Ok(report.clone()),
+            }),
+        );
+
+        assert_eq!(core.diagnose_environment().unwrap(), report);
+    }
+
+    #[test]
     fn snapshot_keeps_systemd_http_and_bridge_observations_independent() {
         let core = LauncherCore::new(
             Arc::new(FixedUnit(service())),
             Arc::new(FixedHealth(AgentHealth::Unavailable)),
-            Arc::new(FixedBridge(Err("bridge unavailable".to_string()))),
+            Arc::new(FixedBridge {
+                dashboard: Err("bridge unavailable".to_string()),
+                environment: Err("environment unavailable".to_string()),
+            }),
         );
 
         let snapshot = core.refresh();
@@ -184,7 +219,10 @@ mod tests {
             Arc::new(FixedHealth(AgentHealth::Ready {
                 version: "0.31.57".to_string(),
             })),
-            Arc::new(FixedBridge(Ok(dashboard.clone()))),
+            Arc::new(FixedBridge {
+                dashboard: Ok(dashboard.clone()),
+                environment: Ok(serde_json::json!({"status": "ready"})),
+            }),
         );
 
         let snapshot = core.refresh();
