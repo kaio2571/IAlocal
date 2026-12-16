@@ -113,24 +113,24 @@
 <section class="settings-section" id="avatarSettings" aria-labelledby="avatarSettingsTitle">
   <div class="settings-section-heading">
     <span class="settings-section-icon" data-lucide="user-round" aria-hidden="true"></span>
-    <div><span class="settings-section-kicker">02 / ROSTO 3D E CONTROLE LOCAL</span><h2 id="avatarSettingsTitle">Avatar facial</h2><p>Extraia somente a cabeça, os olhos, a boca e os Morph Targets do MetaHuman V9. O laboratório original não é carregado no Chat.</p></div>
+    <div><span class="settings-section-kicker">02 / ROSTO 3D E CONTROLE LOCAL</span><h2 id="avatarSettingsTitle">Avatar 3D</h2><p>Importe personagens VRM 0.0/1.0 ou rostos GLB MetaHuman. Esqueleto, expressões, olhar e física secundária são executados localmente no IAlocal.</p></div>
   </div>
   <div class="avatar-settings-layout">
     <section class="panel settings-card avatar-preview-card">
       <div class="settings-card-heading">
         <div class="settings-card-heading-main">
           <span class="settings-card-symbol" data-lucide="scan-face" aria-hidden="true"></span>
-          <div><span class="settings-card-index">PRÉVIA FACIAL</span><h3>Visualização 3D</h3></div>
+          <div><span class="settings-card-index">AVATAR LOCAL</span><h3>Visualização 3D</h3></div>
         </div>
         <span class="status" id="avatarPreviewBadge">Modelo não importado</span>
       </div>
       <div class="avatar-preview-stage">
-        <canvas id="avatarPreviewCanvas" aria-label="Prévia 3D do rosto MetaHuman"></canvas>
-        <div id="avatarPreviewPlaceholder" class="avatar-preview-placeholder"><span data-lucide="scan-face"></span><strong>Seu avatar aparecerá aqui</strong><span>Importe o HTML V9 ou um GLB facial já convertido.</span></div>
+        <canvas id="avatarPreviewCanvas" aria-label="Prévia 3D do avatar humanoide"></canvas>
+        <div id="avatarPreviewPlaceholder" class="avatar-preview-placeholder"><span data-lucide="scan-face"></span><strong>Seu avatar aparecerá aqui</strong><span>Importe um arquivo VRM ou GLB facial.</span></div>
       </div>
       <div class="avatar-preview-tools">
         <button id="avatarSpeechPreviewToggle" type="button" disabled aria-pressed="false">Simular fala</button>
-        <span id="avatarPreviewStageStatus" class="avatar-preview-stage-status" role="status" aria-live="polite">Importe um rosto facial para habilitar os previews.</span>
+        <span id="avatarPreviewStageStatus" class="avatar-preview-stage-status" role="status" aria-live="polite">Importe um avatar para habilitar os previews.</span>
       </div>
       <p id="avatarPreviewStageDescription" class="avatar-preview-stage-description">A simulação movimenta a mandíbula usando um envelope visual sintético; não reproduz áudio e não ativa o microfone.</p>
       <div class="avatar-preview-gallery" aria-label="Estados faciais e combinações de fala">
@@ -151,13 +151,14 @@
           <div id="avatarSpeechStageButtons" class="avatar-preview-stage-buttons" role="group" aria-label="Previews das expressões com fala"></div>
         </details>
       </div>
-      <p id="avatarPreviewStatus" class="settings-voice-status" role="status" aria-live="polite">Aguardando arquivo MetaHuman V9.</p>
+      <p id="avatarPreviewStatus" class="settings-voice-status" role="status" aria-live="polite">Aguardando um avatar VRM ou GLB.</p>
       <div class="setup-actions avatar-import-actions">
-        <input id="avatarSourceInput" type="file" accept=".html,.htm,.glb,text/html,model/gltf-binary" aria-label="HTML MetaHuman V9 ou GLB facial" hidden>
-        <button id="avatarImportButton" class="primary" type="button"><span data-lucide="file-up"></span> Importar HTML / GLB facial</button>
+        <input id="avatarSourceInput" type="file" accept=".vrm,.glb,.html,.htm,model/gltf-binary,text/html" aria-label="Avatar VRM, GLB facial ou HTML MetaHuman V9" hidden>
+        <button id="avatarImportButton" class="primary" type="button"><span data-lucide="file-up"></span> Importar VRM / GLB / HTML</button>
+        <button id="avatarBackupButton" class="settings-secondary-action" type="button" disabled><span data-lucide="download"></span> Exportar backup</button>
         <button id="avatarRemoveButton" type="button" disabled><span data-lucide="trash-2"></span> Remover ativo</button>
       </div>
-      <p id="avatarAssetDetails" class="settings-footnote">Importe o HTML original para extração local ou um GLB facial já convertido. O laboratório completo não é enviado; somente o GLB facial e seus Morph Targets ficam no IndexedDB deste navegador.</p>
+      <p id="avatarAssetDetails" class="settings-footnote">O avatar original fica no IndexedDB deste navegador. Use Exportar backup para manter uma cópia independente em seus arquivos locais.</p>
     </section>
     <section class="panel settings-card avatar-controls-card">
       <div class="settings-card-heading">
@@ -419,5 +420,5 @@
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&rev=environment-provisioner-compact-ui-0.1.0&gpuFan=adaptive-0.3.0&modelCatalog=ollama-code-text-0.1.0" defer></script>
-<script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.6.0"></script>
+<script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.7.0"></script>
 </body></html>
