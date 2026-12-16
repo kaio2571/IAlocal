@@ -2797,7 +2797,8 @@ function extractChatArtifactSummary(markdown){
   const source=String(markdown||"");
   const fencePattern=/^ {0,3}(\x60{3,}|~{3,})([^\r\n]*)\r?\n([\s\S]*?)^ {0,3}\1[ \t]*$/gm;
   return source.replace(fencePattern," ")
-    .replace(/^\s{0,3}#{1,6}\s+/gm,"")
+    .replace(/[\*_]/g,"")
+    .replace(/\x60/g,"")
     .replace(/^\s*[-*+]\s+/gm,"")
     .replace(/[\*_\\x60]/g,"")
     .replace(/\s+/g," ")
