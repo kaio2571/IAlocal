@@ -89,6 +89,10 @@ assert.match(css, /\.chat-generated-file-actions\{display:flex;align-items:cente
   "Markdown preview and download controls must share the existing responsive file-action layout");
 assert.match(css, /\.chat-generated-file-select\{/,
   "the Markdown preview action must reuse the established file-selection button styling");
+assert.match(css, /\.chat-main-column\{min-width:0;container-type:inline-size;container-name:chat-main\}/,
+  "the Chat column must expose its available width so the composer can adapt when preview is open");
+assert.match(css, /@container chat-main \(max-width: 700px\)/,
+  "the composer must stack its tool groups when the side-by-side preview narrows the Chat column");
 assert.match(app, /function applyReducedTransparencyPreference\(\)/,
   "the optional transparency preference must be applied without an unsupported CSS media query");
 assert.match(app, /matchMedia\("\(prefers-reduced-transparency: reduce\)"\)/);
