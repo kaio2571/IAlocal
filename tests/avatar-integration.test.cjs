@@ -164,7 +164,7 @@ assert.doesNotMatch(agent, /ollama_avatar_pose|avatar_pose|avatar_channels|Morph
 assert.match(agent, /if avatar_control and isinstance\(result, dict\)/);
 assert.match(agent, /options=\{"temperature": 0, "num_predict": 24\}/);
 assert.ok(chat.includes("avatar-chat.mjs?v=0.9.0"));
-assert.match(setup, /avatar-settings\.mjs\?v=0\.6\.0/);
+assert.match(setup, /avatar-settings\.mjs\?v=0\.7\.2/);
 assert.match(chat, /assets\/avatar\/avatar-chat\.mjs/);
 for (const icon of ["user-round", "scan-face", "file-up", "trash-2", "sliders-horizontal", "activity", "gauge", "wrench"]) {
   assert.ok(app.includes('"'+icon+'":') || app.includes('  '+icon+':'), "local icon map must render setup icon "+icon);
