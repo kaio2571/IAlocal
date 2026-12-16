@@ -5967,10 +5967,14 @@ function setupChat(){
         setThinking(true,"Preparando sua resposta…");
         setCognitiveStatus("Preparando sua resposta","Seu pedido foi enviado ao modelo local.","active");
         setNotice("Pedido enviado. Estou preparando sua resposta…");
-        const conversationMessages=state.messages.slice(-39).map(item=>({
-          role:item.role,
-          content:String(item.content||"")
-        }));
+        const conversationMessages=state.messages.slice(-39).map(item=>{
+          if(item.role==="assistant"&&Array.isArray(item.files)&&item.files.length){
+            const fence="\x60\x60\x60";
+            const fileContext=item.files.map(file=>"\n\nArquivo anterior: "+file.filename+" ("+file.language+")\n"+fence+(file.language||"")+"\n"+file.content+"\n"+fence).join("");
+            return {role:"assistant",content:String(item.content||item.summary||"Arquivos gerados anteriormente.")+fileContext};
+          }
+          return {role:item.role,content:String(item.content||"")};
+        });
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...conversationMessages];
         const attachmentReferences=normalizeChatAttachmentReferences(activeConversation.attachments);
         const requestPayload={model:selected.name,messages:conversation,think:thinkEnabled};
@@ -6174,7 +6178,12 @@ function setupChat(){
         streamTextBuffer.flush();
         finishLiveSpeechQueue();
         if(typeof result.content!=="string"||!result.content.trim())throw new Error("O modelo retornou uma resposta vazia.");
-        state.messages.push({role:"assistant",content:result.content,thinking:result.thinking||"",model:selected.name,
+        const markdownArtifacts=codeBlockRequested?extractChatCodeArtifacts(result.content):[];
+        const assistantMessage={
+          role:"assistant",
+          content:result.content,
+          thinking:result.thinking||"",
+          model:selected.name,
           eval_count:result.eval_count||streamedMetrics.eval_count||0,
           prompt_eval_count:streamedMetrics.prompt_eval_count||0,
           context_plan:result.context_plan||null,
@@ -6185,10 +6194,29 @@ function setupChat(){
           observed_output_tokens_per_second:Number.isFinite(streamedMetrics.observed_output_tokens_per_second)?streamedMetrics.observed_output_tokens_per_second:null,
           queue_wait_ms:Number.isFinite(streamedMetrics.queue_wait_ms)?streamedMetrics.queue_wait_ms:null,
           first_fragment_ms:Number.isFinite(streamedMetrics.first_fragment_ms)?streamedMetrics.first_fragment_ms:null,
-          generation_duration_ms:Number.isFinite(streamedMetrics.generation_duration_ms)?streamedMetrics.generation_duration_ms:null,
-          observed_output_tokens_per_second:Number.isFinite(streamedMetrics.observed_output_tokens_per_second)?streamedMetrics.observed_output_tokens_per_second:null,
-          activity:[...cognitiveEvents,{label:"Resposta concluída",detail:(result.eval_count||streamedMetrics.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)});
+          activity:[...cognitiveEvents,{label:"Resposta concluída",detail:(result.eval_count||streamedMetrics.eval_count||0)+" tokens gerados.",kind:"done"}].slice(-12)
+        };
+        if(markdownArtifacts.length){
+          assistantMessage.artifactIntent=true;
+          assistantMessage.files=markdownArtifacts;
+          assistantMessage.generatedAt=Date.now();
+          assistantMessage.summary=extractChatArtifactSummary(result.content)||markdownArtifacts.length+" arquivo(s) gerado(s).";
+          assistantMessage.content=assistantMessage.summary;
+        }
+        state.messages.push(assistantMessage);
         state.messages=state.messages.slice(-40);saveChatState(state);renderMessages();
+        let librarySaveNotice="";
+        if(markdownArtifacts.length){
+          try{
+            const archived=await saveGeneratedFilesToLibrary(markdownArtifacts,activeConversation,assistantMessage.generatedAt);
+            librarySaveNotice=archived
+              ?archived+" arquivo(s) adicionado(s) à Biblioteca local"
+              :"Arquivos sincronizados com a Biblioteca local";
+          }catch(error){
+            console.warn("IAlocal: não foi possível persistir os arquivos gerados.",error);
+            librarySaveNotice="A resposta foi salva, mas a Biblioteca não foi atualizada: "+(error.message||"falha no armazenamento local");
+          }
+        }
         completedMessage=state.messages[state.messages.length-1];
         textGenerationCompleted=true;
         if((!liveSpeechQueued||liveSpeechFailedBeforeAudio)&&!fallbackSpeechStarted){
@@ -6200,6 +6228,7 @@ function setupChat(){
         if(result.eval_count||streamedMetrics.eval_count)completionSummary.push(Number(result.eval_count||streamedMetrics.eval_count).toLocaleString("pt-BR")+" tokens gerados");
         if(Number.isFinite(streamedMetrics.first_fragment_ms))completionSummary.push("primeiro fragmento "+Math.round(streamedMetrics.first_fragment_ms)+" ms");
         if(Number.isFinite(streamedMetrics.observed_output_tokens_per_second))completionSummary.push("≈"+streamedMetrics.observed_output_tokens_per_second.toLocaleString("pt-BR")+" tok/s observados");
+        if(librarySaveNotice)completionSummary.push(librarySaveNotice);
         setNotice("Resposta concluída"+(completionSummary.length?" · "+completionSummary.join(" · "):"")+".");
       }
     }catch(error){
@@ -9525,6 +9554,26 @@ function setupLibrary(){
       list.appendChild(row);
     });
   }
+  let libraryRefreshTimer=null;
+  async function refreshLibraryView(){
+    try{
+      files=await listGeneratedLibraryFiles();
+      render();
+    }catch(error){
+      setNotice(error.message||"Não foi possível atualizar a Biblioteca local.","error");
+    }
+  }
+  const unsubscribeLibraryChanges=subscribeGeneratedLibraryChanges(()=>{
+    if(libraryRefreshTimer!==null)window.clearTimeout(libraryRefreshTimer);
+    libraryRefreshTimer=window.setTimeout(()=>{
+      libraryRefreshTimer=null;
+      void refreshLibraryView();
+    },90);
+  });
+  window.addEventListener("pagehide",()=>{
+    unsubscribeLibraryChanges();
+    if(libraryRefreshTimer!==null)window.clearTimeout(libraryRefreshTimer);
+  },{once:true});
   async function load(){
     setNotice("Carregando arquivos da biblioteca…");
     try{
