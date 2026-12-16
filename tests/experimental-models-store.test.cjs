@@ -38,6 +38,7 @@ assert.match(app, /MB\/s/);
 assert.match(manager, /def _record_download_progress\(/);
 assert.match(manager, /time\.monotonic\(\)/);
 assert.match(store, /experimentalModels=0\.2\.0/);
+assert.match(store, /rustingStrataChat=0\.1\.6/, "the Store must load the shared app.js revision that includes the current Chat runtime selector");
 for (const route of ["/status", "/runtime/install", "/qwen3/download", "/cancel", "/start", "/stop"]) {
   assert.ok(app.includes('"'+route+'"'), "front end must use " + route);
 }
@@ -61,7 +62,7 @@ assert.match(manager, /RUNTIME_SHA256 = "e540a200/);
 assert.match(manager, /os\.replace\(partial, destination\)/);
 assert.match(manager, /experimental_download_in_progress/);
 assert.match(manager, /--backend", "vulkan"/);
-assert.match(manifest, /"agent_version": "0\.31\.53"/);
+assert.match(manifest, /"agent_version": "0\.31\.54"/);
 assert.match(manifest, /"experimental_runtime_manager\.py"/);
 
 console.log("Experimental RustingStrata store integration: OK");

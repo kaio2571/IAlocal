@@ -3898,7 +3898,7 @@ function setupChat(){
   let runtimeSessionId=null;
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
-  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,attachmentSupportReady=false,binaryUploadReady=false,artifactEditSupportReady=false,busy=false,modelSwitching=false,thinkingNode=null,chatModelsLoading=false,lastRustingStrataReady=null;
+  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,attachmentSupportReady=false,binaryUploadReady=false,artifactEditSupportReady=false,busy=false,modelSwitching=false,thinkingNode=null,chatModelsLoading=false,lastRustingStrataReady=null,switchingModelName="";
   const modelPicker=$("chatModelPicker"),modelPickerButton=$("chatModelPickerButton"),modelPickerPanel=$("chatModelPickerPanel");
   const modelPickerCurrent=$("chatModelPickerCurrent"),modelPickerList=$("chatModelPickerList");
   const modelPickerSearch=$("chatModelSearch"),modelPickerCount=$("chatModelPickerCount"),modelPickerEmpty=$("chatModelPickerEmpty");
@@ -3921,12 +3921,15 @@ function setupChat(){
     modelPickerList.replaceChildren();
     filtered.forEach(item=>{
       const selected=item.name===select.value;
+      const canStartRustingStrata=item.backend==="rustingstrata"&&item.ready!==true&&
+        item.server_running!==true&&item.availability_status==="Inicie na Loja";
       const option=document.createElement("button");
       option.type="button";
-      option.className="chat-model-option"+(selected?" is-selected":"")+(item.ready?"":" is-unavailable");
+      option.className="chat-model-option"+(selected?" is-selected":"")+
+        (item.ready?"":canStartRustingStrata?" is-startable":" is-unavailable");
       option.setAttribute("role","option");
       option.setAttribute("aria-selected",String(selected));
-      option.disabled=!item.ready||busy||modelSwitching;
+      option.disabled=(!item.ready&&!canStartRustingStrata)||busy||modelSwitching;
       const info=document.createElement("span");
       info.className="chat-model-option-info";
       const name=document.createElement("strong");
@@ -3941,10 +3944,17 @@ function setupChat(){
       info.append(name,detail);
       const status=document.createElement("span");
       status.className="chat-model-option-status";
-      status.textContent=selected&&item.ready?"Selecionado":item.ready?"Disponível":(item.availability_status||"Indisponível");
+      status.textContent=switchingModelName===item.name?"Iniciando…"
+        :selected&&item.ready?"Selecionado"
+          :item.ready?"Disponível"
+            :canStartRustingStrata?"Iniciar":(item.availability_status||"Indisponível");
       option.append(info,status);
       option.addEventListener("click",()=>{
-        if(!item.ready||busy)return;
+        if(busy||modelSwitching)return;
+        if(!item.ready){
+          if(canStartRustingStrata)void applyChatModelSelection(item.name);
+          return;
+        }
         select.value=item.name;
         select.dispatchEvent(new Event("change",{bubbles:true}));
         closeModelPicker({restoreFocus:true});
@@ -6504,15 +6514,20 @@ function setupChat(){
   async function applyChatModelSelection(nextModel){
     const previousModel=String(state.model||"");
     const requested=String(nextModel||"");
-    if(!requested||requested===previousModel){select.value=previousModel||requested;return;}
-    if(busy||modelSwitching){select.value=previousModel;return;}
     const selected=availableModels.find(item=>item.name===requested);
-    if(!selected||selected.ready!==true){select.value=previousModel;return;}
+    const canStartRustingStrata=selected?.backend==="rustingstrata"&&selected.ready!==true&&
+      selected.server_running!==true&&selected.availability_status==="Inicie na Loja";
+    if(!requested||(requested===previousModel&&selected?.ready===true)){select.value=previousModel||requested;return;}
+    if(busy||modelSwitching){select.value=previousModel;return;}
+    if(!selected||!(selected.ready===true||canStartRustingStrata)){select.value=previousModel;return;}
 
     modelSwitching=true;
+    switchingModelName=requested;
     updateSendState();
     renderModelPicker();
-    setNotice("Liberando o modelo anterior e verificando a memória…");
+    setNotice(canStartRustingStrata
+      ?"Validando o pacote e liberando os recursos anteriores antes de iniciar o RustingStrata…"
+      :"Liberando o modelo anterior e verificando a memória…");
     try{
       const response=await fetch(CHAT_MODEL_SWITCH_URL,{
         method:"POST",mode:"cors",credentials:"omit",cache:"no-store",
@@ -6527,11 +6542,32 @@ function setupChat(){
         error.code=result.error||"chat_model_switch_failed";
         throw error;
       }
-      state.model=requested;
+      const activeModelName=typeof result.model==="string"&&result.model?result.model:requested;
+      state.model=activeModelName;
+      if(selected.backend==="rustingstrata"){
+        const readyModel={
+          ...selected,
+          name:activeModelName,
+          ready:true,
+          server_running:true,
+          availability_status:"Disponível",
+          availability_detail:"Servidor iniciado e API do modelo confirmada.",
+          readiness_cached:false
+        };
+        availableModels=availableModels.map(item=>item.name===requested?readyModel:item);
+        const nativeOption=Array.from(select.options).find(item=>item.value===requested);
+        if(nativeOption){
+          nativeOption.value=activeModelName;
+          nativeOption.disabled=false;
+          nativeOption.textContent=(readyModel.label||readyModel.name)+" · RustingStrata";
+        }
+      }
+      select.value=activeModelName;
       saveChatState(state);
       safeSet(CHAT_BACKEND_PREFERENCE_KEY,selected.backend==="llama.cpp"?"llama.cpp":selected.backend==="rustingstrata"?"rustingstrata":"ollama");
       const released=Array.isArray(result.unloaded_ollama_models)?result.unloaded_ollama_models.length:0;
       const stopped=Array.isArray(result.stopped_runtimes)?result.stopped_runtimes:[];
+      const started=Array.isArray(result.started_runtimes)?result.started_runtimes:[];
       const kv=result.kv_cache||{};
       let memoryNote="";
       if(selected.backend==="llama.cpp"&&kv.placement==="system_ram"&&Number(kv.budget_bytes)>0){
@@ -6547,7 +6583,10 @@ function setupChat(){
       if(Number(afterMemory.vram_available_bytes)>0)memoryReadout.push("VRAM livre "+bytes(Number(afterMemory.vram_available_bytes)));
       if(memoryReadout.length)memoryNote+=" Memória livre após a troca: "+memoryReadout.join(" · ")+".";
       setNotice("Modelo selecionado. "+released+" runner(s) Ollama liberado(s)"+
-        (stopped.length?" · "+stopped.join(" e ")+" encerrado(s)":"")+". Recursos anteriores verificados."+memoryNote);
+        (stopped.length?" · "+stopped.join(" e ")+" encerrado(s)":"")+
+        (started.length?" · "+started.join(" e ")+" iniciado(s) e API confirmada":"")+
+        ". Recursos anteriores verificados."+memoryNote);
+      if(canStartRustingStrata)closeModelPicker({restoreFocus:true});
     }catch(error){
       state.model=previousModel;
       select.value=previousModel;
@@ -6560,11 +6599,19 @@ function setupChat(){
         chat_rustingstrata_external_runtime_active:"Há um servidor RustingStrata fora do controle do IAlocal. Ele não foi encerrado.",
         chat_llama_unload_not_confirmed:"llama.cpp não confirmou o encerramento do servidor anterior.",
         chat_ollama_unload_verification_unavailable:"O Ollama está respondendo, mas a lista de runners não pôde ser verificada.",
-        chat_model_unload_failed:"O Ollama recusou ou não concluiu o descarregamento do runner anterior."
+        chat_model_unload_failed:"O Ollama recusou ou não concluiu o descarregamento do runner anterior.",
+        chat_rustingstrata_start_failed:"O servidor RustingStrata encerrou durante a inicialização.",
+        chat_rustingstrata_readiness_timeout:"O servidor iniciou, mas a API não confirmou o modelo dentro do prazo.",
+        experimental_runtime_not_installed_or_unverified:"O runtime RustingStrata não está instalado ou verificado.",
+        experimental_model_not_installed_or_unverified:"O modelo RustingStrata não está instalado ou verificado.",
+        experimental_server_port_in_use:"A porta do RustingStrata já está ocupada por outro processo."
       };
-      setNotice("A troca foi cancelada com segurança. "+(reasons[error.code]||error.message||"Não foi possível confirmar a liberação dos recursos.")+" O modelo anterior continua selecionado.");
+      const reason=reasons[error.code]||error.message||"Não foi possível confirmar a liberação e inicialização dos recursos.";
+      setNotice("A troca não foi concluída. "+reason+
+        " A seleção anterior foi preservada; confirme o estado do runtime antes de continuar.");
     }finally{
       modelSwitching=false;
+      switchingModelName="";
       updateSendState();
       renderModelPicker();
     }

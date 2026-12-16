@@ -62,6 +62,6 @@ assert.match(styles, /max-width: 1100px;/);
 assert.match(styles, /@media \(max-width: 1100px\)[\s\S]*?width: 100% !important;/);
 assert.match(runtime, /agent_storage_fallback_unavailable/);
 assert.match(runtime, /MINIMUM_AGENT_VERSION = "0\.31\.45"/);
-assert.match(agent, /VERSION = "0\.31\.53"/);
+assert.match(agent, /VERSION = "0\.31\.54"/);
 
 console.log("Shared-agent conversation continuity and deletion tests passed.");
