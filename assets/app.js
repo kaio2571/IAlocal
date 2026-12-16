@@ -2868,17 +2868,40 @@ function attachChatCodeDownloads(target){
     wrapper.className="chat-code-artifact";
     const toolbar=document.createElement("div");
     toolbar.className="chat-code-toolbar";
-    const fileLabel=document.createElement("span");
+    const fileMeta=document.createElement("div");
+    fileMeta.className="chat-code-file-meta";
+    const fileKind=document.createElement("span");
+    fileKind.className="chat-code-file-kind";
+    fileKind.textContent=extension.slice(0,4).toUpperCase()||"FILE";
+    fileKind.setAttribute("aria-hidden","true");
+    const fileDetails=document.createElement("div");
+    fileDetails.className="chat-code-file-details";
+    const fileLabel=document.createElement("strong");
     fileLabel.className="chat-code-filename";
     fileLabel.textContent=details.filename;
+    fileLabel.title=details.filename;
+    const lineCount=String(code.textContent||"").split(/\\r\\n|\\r|\\n/).length;
+    const languageLabel=String(details.language||extension||"text").toUpperCase();
+    const fileLanguage=document.createElement("span");
+    fileLanguage.className="chat-code-file-language";
+    fileLanguage.textContent=languageLabel+" · "+lineCount.toLocaleString("pt-BR")+" linhas";
+    fileDetails.append(fileLabel,fileLanguage);
+    fileMeta.append(fileKind,fileDetails);
     const actions=document.createElement("div");
-    actions.className="chat-generated-file-actions";
+    actions.className="chat-code-actions";
     if(["html","htm"].includes(extension)){
       const previewButton=document.createElement("button");
-      previewButton.className="chat-generated-file-select";
+      previewButton.className="chat-generated-file-select chat-code-action chat-code-action-preview";
       previewButton.type="button";
-      previewButton.textContent="Visualizar";
+      previewButton.title="Abrir "+details.filename+" no preview local";
       previewButton.setAttribute("aria-label","Visualizar "+details.filename+" no ambiente local");
+      const previewIcon=document.createElement("span");
+      previewIcon.className="chat-code-action-icon";
+      previewIcon.setAttribute("aria-hidden","true");
+      previewIcon.textContent="↗";
+      const previewText=document.createElement("span");
+      previewText.textContent="Visualizar";
+      previewButton.append(previewIcon,previewText);
       previewButton.addEventListener("click",()=>{
         window.dispatchEvent(new CustomEvent("ialocal:select-artifact",{
           detail:{file,files:responseFiles}
@@ -2891,18 +2914,25 @@ function attachChatCodeDownloads(target){
       actions.appendChild(previewButton);
     }
     const button=document.createElement("button");
-    button.className="chat-code-download";
+    button.className="chat-code-download chat-code-action chat-code-action-download";
     button.type="button";
-    button.textContent="Baixar arquivo";
+    button.title="Baixar "+details.filename;
     button.setAttribute("aria-label","Baixar "+details.filename);
+    const downloadIcon=document.createElement("span");
+    downloadIcon.className="chat-code-action-icon";
+    downloadIcon.setAttribute("aria-hidden","true");
+    downloadIcon.textContent="↓";
+    const downloadText=document.createElement("span");
+    downloadText.textContent="Baixar arquivo";
+    button.append(downloadIcon,downloadText);
     button.addEventListener("click",()=>{
       downloadChatCodeFile(code.textContent,details.filename,details.mimeType);
-      button.textContent="Download iniciado";
+      downloadText.textContent="Download iniciado";
       button.disabled=true;
-      setTimeout(()=>{button.textContent="Baixar arquivo";button.disabled=false;},1400);
+      setTimeout(()=>{downloadText.textContent="Baixar arquivo";button.disabled=false;},1400);
     });
     actions.appendChild(button);
-    toolbar.append(fileLabel,actions);
+    toolbar.append(fileMeta,actions);
     const preview=document.createElement("details");
     preview.className="chat-code-preview";
     const previewLabel=document.createElement("summary");
