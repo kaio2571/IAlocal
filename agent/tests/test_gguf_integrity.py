@@ -3,6 +3,7 @@ import os
 import struct
 import sys
 import tempfile
+from unittest import mock
 import time
 import unittest
 from pathlib import Path
@@ -42,6 +43,16 @@ class GGUFIntegrityTests(unittest.TestCase):
 
     def tearDown(self):
         self.temporary.cleanup()
+
+    def test_atomic_state_publication_keeps_private_mode_without_post_replace_chmod(self):
+        path = self.ai_root / "state.json"
+        with mock.patch.object(
+            gguf_integrity.os,
+            "chmod",
+            side_effect=AssertionError("state publication must not chmod after atomic replace"),
+        ):
+            gguf_integrity._atomic_json(path, {"status": "completed"})
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_hash_creates_local_baseline_without_claiming_origin(self):
         result = gguf_integrity.compute_gguf_integrity(self.model, [self.root])
