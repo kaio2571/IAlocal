@@ -259,6 +259,7 @@ def main() -> int:
                 "cpu": {"usage_percent": 10.0, "logical_threads": 12, "name": "Test CPU"},
                 "memory": {"usage_percent": 43.0, "total_bytes": 16 * 1024**3, "used_bytes": 7 * 1024**3},
                 "gpu": {"vendor": "AMD", "utilization_percent": 5.0, "temperature_celsius": 51.0},
+                "fan": {"rpm": 1800, "max_rpm": 2400},
                 "scope": "local-read-only",
             }
             def serve_resource_telemetry(route: Any) -> None:
@@ -352,6 +353,26 @@ def main() -> int:
                 timeout=5000,
             )
             page.locator("#resourceMonitorToggle").click()
+            fan_gauge_layout = page.locator("[data-resource-fan-gauge]").evaluate("""gauge => {
+              const panel=gauge.closest(".resource-monitor-fan-panel");
+              const ring=gauge.querySelector("[data-resource-fan-ring]");
+              return {
+                gaugeWidth:gauge.getBoundingClientRect().width,
+                contentWidth:panel.clientWidth,
+                rpm:gauge.querySelector("[data-resource-fan-rpm]").textContent.trim(),
+                percentage:gauge.querySelector("[data-resource-fan-percent]").textContent.trim(),
+                dashoffset:Number(ring.getAttribute("stroke-dashoffset")),
+                circumference:Number(ring.getAttribute("stroke-dasharray")),
+              };
+            }""")
+            assert abs(fan_gauge_layout["gaugeWidth"]/fan_gauge_layout["contentWidth"]-0.5) <= 0.01, (
+                f"GPU fan gauge must use 50% of the resource popup's content width: {fan_gauge_layout}"
+            )
+            assert fan_gauge_layout["rpm"] == "1.800 RPM", f"Fan gauge must show live RPM: {fan_gauge_layout}"
+            assert fan_gauge_layout["percentage"] == "75% do teto", f"Fan gauge must compare RPM with the saved ceiling: {fan_gauge_layout}"
+            assert abs(fan_gauge_layout["dashoffset"]-fan_gauge_layout["circumference"]*0.25) <= 0.1, (
+                f"Fan progress ring must represent 75% of the selected RPM ceiling: {fan_gauge_layout}"
+            )
             close_glyph_layout = page.locator(".resource-monitor-close-mark").evaluate("""glyph => {
               const glyphBox=glyph.getBoundingClientRect();
               const toggle=glyph.closest("#resourceMonitorToggle");

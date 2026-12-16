@@ -30,13 +30,18 @@ assert.doesNotMatch(resourceMonitorSource, /PROCESSADOR|PROCESSAMENTO GRÁFICO|M
 assert.ok(resourceMonitorSource.includes('<strong>CPU</strong>') && resourceMonitorSource.includes('<strong>GPU</strong>') && resourceMonitorSource.includes('<strong>RAM</strong>') && resourceMonitorSource.includes('<strong>TEMP. GPU</strong>'), "each resource card must show only its short name");
 assert.ok(css.includes("--resource-cpu:#72aaff") && css.includes("--resource-gpu:#b699ff") && css.includes("--resource-memory:#62d5a2") && css.includes("--resource-temperature:#ffad66"), "CPU, GPU, RAM and GPU temperature must each have a distinct accent color");
 assert.ok(resourceMonitorSource.includes('data-resource-tone="cpu"') && resourceMonitorSource.includes('data-resource-tone="gpu"') && resourceMonitorSource.includes('data-resource-tone="memory"') && resourceMonitorSource.includes('data-resource-tone="temperature"'), "the compact monitor strip must use the same four resource accents");
+assert.ok(resourceMonitorSource.includes("function renderFanSnapshot(fan)"), "the shared monitor must render live GPU fan RPM telemetry");
+assert.ok(resourceMonitorSource.includes('(rpm/maxRpm)*100'), "the fan ring must be normalized against the selected RPM ceiling");
+assert.ok(resourceMonitorSource.includes('data-resource-fan-rpm') && resourceMonitorSource.includes('data-resource-fan-percent'), "the fan gauge must show the icon's RPM and ceiling percentage");
+assert.ok(resourceMonitorCss.includes(".resource-monitor-fan-gauge{") && resourceMonitorCss.includes("width:50%;min-width:0;"), "the fan gauge must occupy exactly half of the available popup width");
+
 assert.ok(css.includes('.resource-monitor-dock[data-placement="side"]'), "Chat and Agents must support the bottom-right resource-monitor placement");
 assert.ok(app.includes('const sidePlacement=desktopDock&&(page==="chat"||(page==="agents"&&workbench&&workbench.classList.contains("has-team-progress")));'), "Chat must use the side dock on desktop, while Agents follows its progress rail");
 assert.ok(app.includes('root.dataset.placement=sidePlacement?"side":"center";'), "side placement must track the page layout");
 assert.ok(css.includes('.resource-monitor-dock.is-expanded .resource-monitor-close-mark{inset:0;width:100%;height:100%;'), "the expanded close glyph must stay inside its own toggle");
 assert.ok(app.includes("const RESOURCE_MONITOR_REFRESH_INTERVAL_MS = 1250;"), "resource telemetry must use a 1.25-second refresh interval");
 assert.ok(app.includes("window.setInterval(()=>void refresh(),RESOURCE_MONITOR_REFRESH_INTERVAL_MS)"), "resource telemetry polling must use the configured refresh interval");
-assert.ok(html.includes("resourceMonitor=0.5.0") && agentsHtml.includes("resourceMonitor=0.5.0"), "both pages must cache-bust the updated shared monitor assets");
+assert.ok(html.includes("resourceMonitor=0.6.0") && agentsHtml.includes("resourceMonitor=0.6.0"), "both pages must cache-bust the updated shared monitor assets");
 assert.match(html, /data-lucide="mic"/, "the automatic speech control must show a microphone icon");
 assert.match(html, /data-auto-speak-label>Voz desligada/);
 assert.match(html, /class="chat-composer-primary-tools" role="group" aria-label="Modelo e anexos"/,

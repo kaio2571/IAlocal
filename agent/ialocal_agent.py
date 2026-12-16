@@ -405,8 +405,36 @@ def _gpu_telemetry_info() -> dict[str, Any] | None:
     return selected
 
 
+def _fan_telemetry_info() -> dict[str, Any]:
+    """Read the GPU tachometer and the user's effective RPM ceiling for the resource monitor."""
+    unavailable = {"rpm": None, "max_rpm": None}
+    try:
+        telemetry = gpu_fan.status()
+        rpm = telemetry.get("fan_rpm")
+        if type(rpm) is not int or rpm < 0:
+            return unavailable
+        ai_root = Path(os.environ.get(
+            "IALOCAL_AI_ROOT",
+            str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
+        )).expanduser()
+        preferences = settings_store.IAlocalSettingsStore(ai_root).read()
+        stored = preferences.get("settings", {}).get("gpu_fan", {})
+        if not isinstance(stored, dict):
+            stored = {}
+        configured_max_rpm = stored.get("max_rpm")
+        if configured_max_rpm is not None and type(configured_max_rpm) is not int:
+            configured_max_rpm = None
+        max_rpm = gpu_fan.resolve_max_rpm(configured_max_rpm, telemetry)
+        return {"rpm": rpm, "max_rpm": max_rpm}
+    except Exception:
+        logging.getLogger("ialocal.telemetry").debug(
+            "GPU fan RPM telemetry is unavailable", exc_info=True
+        )
+        return unavailable
+
+
 def collect_resource_telemetry() -> dict[str, Any]:
-    """Collect lightweight CPU, RAM and primary GPU metrics for the shared floating monitor."""
+    """Collect lightweight CPU, RAM, GPU, and fan metrics for the shared floating monitor."""
     cpu = _cpu_info()
     memory = _memory_info()
     total = int(memory.get("total_bytes") or 0)
@@ -429,6 +457,7 @@ def collect_resource_telemetry() -> dict[str, Any]:
             "usage_percent": memory_percent,
         },
         "gpu": _gpu_telemetry_info(),
+        "fan": _fan_telemetry_info(),
         "scope": "local-read-only",
     }
 
