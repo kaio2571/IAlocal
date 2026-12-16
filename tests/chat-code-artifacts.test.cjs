@@ -105,7 +105,7 @@ const lucideStart = appSource.indexOf("const LUCIDE_PATHS");
 const lucideEnd = appSource.indexOf("const NAV_ICONS", lucideStart);
 assert.ok(lucideStart >= 0 && lucideEnd > lucideStart, "the local Lucide icon source must be present");
 const lucideContext = {};
-vm.runInNewContext(appSource.slice(lucideStart, lucideEnd) + "\\n;globalThis.renderLucideSvg = lucideSvg; globalThis.iconPaths = LUCIDE_PATHS;", lucideContext);
+vm.runInNewContext(appSource.slice(lucideStart, lucideEnd) + "\n;globalThis.renderLucideSvg = lucideSvg; globalThis.iconPaths = LUCIDE_PATHS;", lucideContext);
 const eyeIcon = lucideContext.renderLucideSvg("eye", "chat-code-action-icon-svg");
 const downloadIcon = lucideContext.renderLucideSvg("download", "chat-code-action-icon-svg");
 assert.equal((eyeIcon.match(/<svg/g) || []).length, 1, "Visualizar must render exactly one Lucide SVG");
