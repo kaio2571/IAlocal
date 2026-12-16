@@ -542,7 +542,7 @@ if (document.body.dataset.page === 'chat') {
         publishAvailability('A estrutura do modo de conversa facial não está disponível nesta página.');
         return;
       }
-      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.1');
+      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.2');
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.setVisible(false);
       renderer.onStatus = message => setStatus(message);

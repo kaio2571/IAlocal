@@ -110,6 +110,15 @@ Código de integração distribuído sob GPL-2.0-only, conforme a licença raiz 
 - Importar outro avatar substitui somente a escolha personalizada. A ação de remover o avatar personalizado restaura o predefinido; o arquivo distribuído no repositório nunca é apagado pelo armazenamento local.
 - A prévia de Configurações e o modo facial do Chat usam o mesmo `AvatarStore`, portanto recebem a mesma seleção e a mesma precedência.
 
+## Biblioteca de animações corporais VRMA
+
+- Os sete clipes enviados foram organizados em `assets/avatar/animations/VRMA_01.vrma` a `VRMA_07.vrma`. Cada arquivo permanece byte-a-byte idêntico ao upload original; a movimentação no GitHub é apenas de caminho.
+- Todos os arquivos foram validados como GLB 2.0 com extensão `VRMC_vrm_animation` versão `1.0`, um clipe por arquivo e 52 ossos humanoides mapeados. Os clipes contêm 53 canais corporais e não possuem tracks de expressão facial nem de olhar. Os nomes internos genéricos não identificam o gesto, por isso a interface conserva os nomes `VRMA_01`–`VRMA_07`.
+- O catálogo na Configuração oferece somente os sete clipes atuais, com reprodução sob demanda, repetição opcional, parada e crossfade entre movimentos. Os clipes não são baixados antes de serem selecionados.
+- O runtime usa `@pixiv/three-vrm-animation@3.5.0` (MIT), `VRMAnimationLoaderPlugin`, `createVRMAnimationClip` e `THREE.AnimationMixer`. O retargeting oficial usa os nós humanoides normalizados do VRM ativo; canais auxiliares da cena de origem que não correspondam ao rig humanoide são ignorados.
+- O mixer avança no mesmo loop de quadros do renderer. O mixer anima o corpo; composição do Agent, mandíbula/funil do envelope PCM, piscada e olhar permanecem em camadas independentes. Selecionar outra animação executa crossfade; remover ou substituir o VRM limpa o mixer e invalida clips retargeted em cache.
+- O carregamento VRMA é sob demanda. Chat e Configurações usam o mesmo import map pinned para Three.js 0.180.0 e `@pixiv/three-vrm-animation@3.5.0`, mas o Chat não baixa clipes nem inicia animação por padrão.
+
 ## Requisitos de integração VRM
 
 - Import map: `@pixiv/three-vrm` 3.5.0, Three.js 0.180.0 e addons da mesma versão.

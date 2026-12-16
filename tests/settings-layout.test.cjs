@@ -110,12 +110,15 @@ assert.match(settingsCss, /@media\(hover:hover\) and \(pointer:fine\)/,
 assert.match(html, /assets\/settings\.css\?v=settings-visual-hierarchy-0\.2\.1&gpuFan=adaptive-0\.1\.0/);
 assert.match(html, /settings-jump-index">01[\s\S]*?settings-jump-index">05/,
   "the five settings destinations must have sequential section numbers");
-assert.equal((html.match(/class="avatar-control-group(?: |")/g)||[]).length, 4,
-  "avatar settings must group interaction, voice, tuning and preview controls");
+assert.equal((html.match(/class="avatar-control-group(?: |")/g)||[]).length, 3,
+  "avatar settings must group interaction, voice and tuning controls");
 assert.match(html, /id="avatarInteractionTitle"/);
 assert.match(html, /id="avatarVoiceTitle"/);
 assert.match(html, /id="avatarTuningTitle"/);
-assert.match(html, /id="avatarExpressionTitle"/);
+assert.match(html, /class="avatar-animation-library"/);
+assert.match(html, /id="avatarAnimationButtons"/);
+assert.match(html, /07 CLIPES/);
+assert.doesNotMatch(html, /avatarExpressionTitle|avatarSpeechPreviewToggle|avatarFaceStageButtons|avatarSpeechStageButtons/);
 assert.match(settingsCss, /grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/,
   "desktop settings navigation must have five destinations");
 assert.match(settingsCss, /avatar-setting-check small\{[\s\S]*?white-space:normal/,
