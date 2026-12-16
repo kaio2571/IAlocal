@@ -2347,6 +2347,7 @@ function normalizeChatMessages(items){
         const total=files.reduce((sum,file)=>sum+file.content.length,0);
         if(files.length&&total<=1200000)normalized.files=files;
       }
+      if(item.artifactIntent===true)normalized.artifactIntent=true;
       if(typeof item.summary==="string")normalized.summary=item.summary;
       if(item.fileEditMode==="surgical")normalized.fileEditMode="surgical";
       if(typeof item.snapshotId==="string"&&/^[a-f0-9]{64}$/.test(item.snapshotId))normalized.snapshotId=item.snapshotId;
@@ -2515,30 +2516,88 @@ function openGeneratedLibrary(){
     request.onblocked=()=>reject(new Error("A biblioteca está sendo atualizada em outra aba. Feche abas antigas do IAlocal e tente novamente."));
   });
 }
+const GENERATED_LIBRARY_SYNC_CHANNEL_NAME="ialocal.generated-library.sync.v1";
+const GENERATED_LIBRARY_SYNC_STORAGE_KEY="ialocal.generated-library.sync.v1";
+let generatedLibrarySyncChannel=null;
+function getGeneratedLibrarySyncChannel(){
+  if(typeof BroadcastChannel!=="function")return null;
+  if(!generatedLibrarySyncChannel){
+    try{generatedLibrarySyncChannel=new BroadcastChannel(GENERATED_LIBRARY_SYNC_CHANNEL_NAME);}
+    catch{generatedLibrarySyncChannel=null;}
+  }
+  return generatedLibrarySyncChannel;
+}
+function notifyGeneratedLibraryChanged(reason="updated"){
+  const message={type:"changed",reason:String(reason||"updated").slice(0,32),at:Date.now()};
+  const channel=getGeneratedLibrarySyncChannel();
+  if(channel){
+    try{channel.postMessage(message);return true;}catch{}
+  }
+  try{window.localStorage.setItem(GENERATED_LIBRARY_SYNC_STORAGE_KEY,JSON.stringify(message));return true;}
+  catch{return false;}
+}
+function subscribeGeneratedLibraryChanges(listener){
+  if(typeof listener!=="function")return ()=>{};
+  const channel=getGeneratedLibrarySyncChannel();
+  const onMessage=event=>{if(event?.data?.type==="changed")listener(event.data);};
+  const onStorage=event=>{
+    if(event.key!==GENERATED_LIBRARY_SYNC_STORAGE_KEY||!event.newValue)return;
+    try{const message=JSON.parse(event.newValue);if(message?.type==="changed")listener(message);}catch{}
+  };
+  if(channel)channel.addEventListener("message",onMessage);
+  else window.addEventListener("storage",onStorage);
+  return ()=>{
+    if(channel)channel.removeEventListener("message",onMessage);
+    else window.removeEventListener("storage",onStorage);
+  };
+}
 async function saveGeneratedFilesToLibrary(files,conversation,createdAt=Date.now(),revisionMetadata={},options={}){
   if(!Array.isArray(files)||!files.length)return 0;
   const preserveDeleted=options?.preserveDeleted===true;
+  const generationTime=Number(createdAt)>0?Number(createdAt):Date.now();
   const db=await openGeneratedLibrary();
+  let savedCount=0;
   try{
     const tx=db.transaction(GENERATED_LIBRARY_STORE,"readwrite"),store=tx.objectStore(GENERATED_LIBRARY_STORE);
-    let savedCount=0;
-    files.forEach((file,index)=>{
-      const filename=sanitizeChatFilename(file.filename,"txt",index),content=String(file.content??"");
-      const id=[conversation?.id||"conversation",createdAt,index,generatedFileHash(filename+"|"+content)].join(":");
+    files.slice(0,12).forEach((file,index)=>{
+      if(!file||typeof file.filename!=="string"||typeof file.content!=="string"||!file.content.trim())return;
+      const filename=sanitizeChatFilename(file.filename,"txt",index),content=String(file.content);
+      const id=[conversation?.id||"conversation",generationTime,index,generatedFileHash(filename+"|"+content)].join(":");
       const tombstoneId=generatedLibraryTombstoneId(id);
+      const record={
+        id,filename,language:String(file.language||filename.split(".").pop()||"text"),content,
+        conversationId:conversation?.id||"",conversationTitle:conversation?.title||"Conversa sem título",
+        model:conversation?.model||"",createdAt:generationTime,
+        ...(file.edit?.mode==="surgical"?{edit:{...file.edit}}:{}),
+        ...(typeof revisionMetadata.snapshotId==="string"?{snapshotId:revisionMetadata.snapshotId}:{})
+      };
       const tombstoneRequest=store.get(tombstoneId);
       tombstoneRequest.onsuccess=()=>{
         if(preserveDeleted&&tombstoneRequest.result)return;
-        store.put({id,filename,language:String(file.language||filename.split(".").pop()||"text"),content,
-          conversationId:conversation?.id||"",conversationTitle:conversation?.title||"Conversa sem título",
-          model:conversation?.model||"",createdAt:Number(createdAt)||Date.now(),
-          ...(file.edit?.mode==="surgical"?{edit:{...file.edit}}:{}),
-          ...(typeof revisionMetadata.snapshotId==="string"?{snapshotId:revisionMetadata.snapshotId}:{})});
-        if(!preserveDeleted)store.delete(tombstoneId);
-        savedCount++;
+        const existingRequest=store.get(id);
+        existingRequest.onsuccess=()=>{
+          const existing=existingRequest.result;
+          const unchanged=existing
+            &&existing.filename===record.filename
+            &&existing.language===record.language
+            &&existing.content===record.content
+            &&existing.conversationId===record.conversationId
+            &&existing.conversationTitle===record.conversationTitle
+            &&existing.model===record.model
+            &&existing.createdAt===record.createdAt
+            &&existing.snapshotId===record.snapshotId
+            &&JSON.stringify(existing.edit||null)===JSON.stringify(record.edit||null);
+          if(!unchanged){store.put(record);savedCount++;}
+          if(!preserveDeleted)store.delete(tombstoneId);
+        };
       };
     });
-    await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("Falha ao salvar os arquivos."));});
+    await new Promise((resolve,reject)=>{
+      tx.oncomplete=resolve;
+      tx.onerror=()=>reject(tx.error||new Error("Falha ao salvar os arquivos na Biblioteca."));
+      tx.onabort=()=>reject(tx.error||new Error("A gravação dos arquivos foi cancelada."));
+    });
+    if(savedCount)notifyGeneratedLibraryChanged("saved");
     return savedCount;
   }finally{db.close();}
 }
@@ -2560,10 +2619,12 @@ async function deleteGeneratedLibraryFile(id){
     store.put({id:generatedLibraryTombstoneId(id),libraryTombstone:true,fileId:String(id),deletedAt:Date.now()});
     store.delete(id);
     await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
+    notifyGeneratedLibraryChanged("deleted");
   }finally{db.close();}
 }
 async function clearGeneratedLibrary(){
   const db=await openGeneratedLibrary();
+  let deletedCount=0;
   try{
     const tx=db.transaction(GENERATED_LIBRARY_STORE,"readwrite"),store=tx.objectStore(GENERATED_LIBRARY_STORE);
     const request=store.getAll();
@@ -2572,18 +2633,40 @@ async function clearGeneratedLibrary(){
         if(!file||file.libraryTombstone)continue;
         store.put({id:generatedLibraryTombstoneId(file.id),libraryTombstone:true,fileId:String(file.id),deletedAt:Date.now()});
         store.delete(file.id);
+        deletedCount++;
       }
     };
     await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
+    if(deletedCount)notifyGeneratedLibraryChanged("cleared");
   }finally{db.close();}
 }
 async function migrateChatFilesToLibrary(){
   const history=loadChatHistory();let imported=0,historyChanged=false;
   for(const conversation of history.conversations){
-    for(let index=0;index<conversation.messages.length;index++){
-      const message=conversation.messages[index];
-      if(message.role==="assistant"&&Array.isArray(message.files)&&message.files.length){
-        if(!Number(message.generatedAt)){message.generatedAt=(Number(conversation.createdAt)||1)+index+1;historyChanged=true;}
+    const messages=conversation.messages;
+    for(let index=0;index<messages.length;index++){
+      const message=messages[index];
+      if(message.role!=="assistant")continue;
+      if(!Array.isArray(message.files)||!message.files.length){
+        const previousUser=messages.slice(0,index).reverse().find(item=>item.role==="user");
+        const generatedIntent=message.artifactIntent===true
+          ||!!(previousUser&&isChatFileCreationRequest(previousUser.content,messages.slice(0,index)));
+        if(generatedIntent&&typeof message.content==="string"){
+          const recoveredFiles=extractChatCodeArtifacts(message.content);
+          if(recoveredFiles.length){
+            message.artifactIntent=true;
+            message.files=recoveredFiles;
+            message.summary=extractChatArtifactSummary(message.content)||recoveredFiles.length+" arquivo(s) recuperado(s) desta conversa.";
+            message.content=message.summary;
+            historyChanged=true;
+          }
+        }
+      }
+      if(Array.isArray(message.files)&&message.files.length){
+        if(!Number(message.generatedAt)){
+          message.generatedAt=(Number(conversation.createdAt)||1)+index+1;
+          historyChanged=true;
+        }
         imported+=await saveGeneratedFilesToLibrary(message.files,conversation,message.generatedAt,{}, {preserveDeleted:true});
       }
     }
@@ -2591,6 +2674,7 @@ async function migrateChatFilesToLibrary(){
   if(historyChanged)saveChatHistory(history,history.activeId);
   return imported;
 }
+
 
 const CHAT_CODE_FORMATS = Object.freeze({
   html:{extension:"html",mimeType:"text/html;charset=utf-8"},
