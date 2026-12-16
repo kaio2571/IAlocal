@@ -37,6 +37,35 @@ class ExperimentalRuntimeManagerTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "experimental_runtime_not_installed"):
                 instance.start_server()
 
+    def test_download_speed_is_sampled_and_smoothed_in_bytes_per_second(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            instance = manager.ExperimentalRuntimeManager(Path(temporary) / "AI")
+            instance._jobs["model"] = {
+                "job_id": "test",
+                "kind": "model",
+                "status": "running",
+                "downloaded_bytes": 0,
+                "total_bytes": 20 * 1024 * 1024,
+                "progress": 0.0,
+                "speed_bytes_per_second": 0.0,
+            }
+            instance._reset_download_speed("model", 0, now=10.0)
+
+            first_sample = 4 * 1024 * 1024
+            self.assertTrue(instance._record_download_progress("model", first_sample, now=11.0))
+            first_rate = instance._jobs["model"]["speed_bytes_per_second"]
+            self.assertAlmostEqual(first_rate, 4 * 1024 * 1024)
+
+            self.assertFalse(instance._record_download_progress("model", 5 * 1024 * 1024, now=11.4))
+            second_sample = 6 * 1024 * 1024
+            self.assertTrue(instance._record_download_progress("model", second_sample, now=12.0))
+            expected = first_rate * 0.65 + 2 * 1024 * 1024 * 0.35
+            self.assertAlmostEqual(instance._jobs["model"]["speed_bytes_per_second"], expected)
+
+            state = instance.status()
+            self.assertEqual(state["jobs"]["model"]["downloaded_bytes"], second_sample)
+            self.assertGreater(state["jobs"]["model"]["speed_updated_at"], 0)
+
     def test_download_kind_is_allowlisted(self):
         with tempfile.TemporaryDirectory() as temporary:
             instance = manager.ExperimentalRuntimeManager(Path(temporary) / "AI")

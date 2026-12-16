@@ -69,7 +69,7 @@ import llama_cpp_runtime
 import ollama_download_manager
 import experimental_runtime_manager
 
-VERSION = "0.31.49"
+VERSION = "0.31.50"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
