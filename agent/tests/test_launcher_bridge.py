@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
+import io
 import json
 import os
 import socket
@@ -115,6 +116,22 @@ class LauncherBridgeProtocolTests(unittest.TestCase):
         payload = self.server.dispatch(self.valid_request("resources.snapshot"))
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"]["code"], "operation_result_invalid")
+
+    def test_invalid_response_fallback_is_valid_json_line(self):
+        handler = object.__new__(launcher_bridge._BridgeRequestHandler)
+        handler.wfile = io.BytesIO()
+        handler._write({
+            "protocol_version": launcher_bridge.PROTOCOL_VERSION,
+            "request_id": "test-1",
+            "ok": True,
+            "data": {"temperature": float("nan")},
+        })
+
+        encoded = handler.wfile.getvalue()
+        self.assertTrue(encoded.endswith(b"\n"))
+        payload = json.loads(encoded.decode("utf-8"))
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"]["code"], "response_invalid")
 
     def test_failed_bind_does_not_unlink_an_existing_agent_socket(self):
         competing = launcher_bridge.LauncherBridgeServer(
