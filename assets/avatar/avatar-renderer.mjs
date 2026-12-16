@@ -417,6 +417,8 @@ export class AvatarRenderer {
     this.disposeObject(this.root);
     if (this.root) this.scene.remove(this.root);
     this.root = null;
+    this.vrm = null;
+    this.vrmExpressionNames.clear();
     this.morphMeshes = [];
     this.availableMorphChannels.clear();
     this.pose.clear();
