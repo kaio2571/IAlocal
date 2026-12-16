@@ -338,4 +338,21 @@ assert.match(telemetryNodes.get(".chat-generation-token-rate").textContent,/^12,
 assert.equal(telemetryPanel.dataset.state,"confirmed");
 assert.match(telemetryNodes.get(".chat-generation-metrics-note").textContent,/medidas pelo executor local/);
 
+
+assert.ok(app.includes("function renderChatMessageAttachments(target,message)"),
+  "user messages must have a dedicated attachment-card renderer");
+assert.ok(app.includes('if(item.role==="user")renderChatMessageAttachments(article,item)'),
+  "sent attachments must render inside the user message");
+assert.ok(app.includes("pendingUserMessage.attachments=messageAttachmentReferences"),
+  "uploaded references must move onto the message that was sent");
+assert.ok(app.includes("normalizeChatAttachmentContext(context)"),
+  "verified attachment provenance must be normalized and stored");
+assert.ok(app.includes("normalizeChatAttachmentReferences(pendingUserMessage?.attachments)"),
+  "the request must consume only attachments belonging to the current message");
+assert.ok(app.includes("if(attachmentsMovedToMessage)"),
+  "failed generations must restore unconsumed references to the composer");
+assert.ok(fileCardsCss.includes(".chat-message-attachment-card") &&
+  fileCardsCss.includes(".chat-message-attachment-provenance"),
+  "sent attachments must use the file-card design and expose provenance");
+
 console.log("Chat UI regression checks passed.");
