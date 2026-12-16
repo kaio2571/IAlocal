@@ -46,7 +46,7 @@ fn bridge_socket_path() -> Result<PathBuf, String> {
 fn fetch_dashboard() -> Result<Value, String> {
     let path = bridge_socket_path()?;
     let mut stream = UnixStream::connect(&path)
-        .map_err(|_| "Bridge local indisponível; atualize ou reinicie o Agent".to_string())?;
+        .map_err(|_| "Bridge local indisponível; verifique a inicialização do socket e os logs do Agent".to_string())?;
     stream
         .set_read_timeout(Some(IO_TIMEOUT))
         .map_err(|_| "Não foi possível configurar o timeout da Bridge".to_string())?;
