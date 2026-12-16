@@ -103,6 +103,7 @@ const CHAT_BACKEND_PREFERENCE_KEY = "ialocal.chat.backend.v1";
 const CHAT_MODELS_URL = "http://127.0.0.1:47653/v1/chat/models";
 const EXPERIMENTAL_MODELS_STATUS_URL = "http://127.0.0.1:47653/v1/experimental/models/status";
 const CHAT_MODEL_REFRESH_INTERVAL_MS = 8000;
+const CHAT_MODEL_READINESS_GRACE_MS = 24000;
 const CHAT_URL = "http://127.0.0.1:47653/v1/chat";
 const CHAT_FILES_URL = "http://127.0.0.1:47653/v1/chat/files";
 const CHAT_STREAM_URL = "http://127.0.0.1:47653/v1/chat/stream";
@@ -3606,7 +3607,7 @@ function setupChat(){
   let runtimeSessionId=null;
   const runtimePlaceholder=$("runtimePlaceholder"),runtimeFooterText=$("runtimeFooterText");
   let selectedRuntimeArtifact=null,selectedRuntimeFiles=[];
-  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,attachmentSupportReady=false,binaryUploadReady=false,artifactEditSupportReady=false,busy=false,thinkingNode=null,chatModelsLoading=false;
+  let availableModels=[],ollamaOnline=false,agentStreamingReady=false,attachmentSupportReady=false,binaryUploadReady=false,artifactEditSupportReady=false,busy=false,thinkingNode=null,chatModelsLoading=false,lastRustingStrataReady=null;
   const modelPicker=$("chatModelPicker"),modelPickerButton=$("chatModelPickerButton"),modelPickerPanel=$("chatModelPickerPanel");
   const modelPickerCurrent=$("chatModelPickerCurrent"),modelPickerList=$("chatModelPickerList");
   const modelPickerSearch=$("chatModelSearch"),modelPickerCount=$("chatModelPickerCount"),modelPickerEmpty=$("chatModelPickerEmpty");
@@ -3641,9 +3642,11 @@ function setupChat(){
       name.textContent=item.label||item.name||"Modelo sem nome";
       const detail=document.createElement("small");
       const metadata=[chatBackendLabel(item),item.family,Number(item.size_bytes)>0?bytes(item.size_bytes):""].filter(Boolean);
-      detail.textContent=item.backend==="rustingstrata"&&!item.ready
-        ?(item.availability_detail||metadata.join(" · ")||"Instalado, mas indisponível")
-        :(metadata.length?metadata.join(" · "):(item.ready?"Disponível localmente":"Instalado, mas indisponível"));
+      detail.textContent=item.backend==="rustingstrata"&&item.readiness_cached
+        ?"Última confirmação preservada · processo ativo"
+        :item.backend==="rustingstrata"&&!item.ready
+          ?(item.availability_detail||metadata.join(" · ")||"Instalado, mas indisponível")
+          :(metadata.length?metadata.join(" · "):(item.ready?"Disponível localmente":"Instalado, mas indisponível"));
       info.append(name,detail);
       const status=document.createElement("span");
       status.className="chat-model-option-status";
@@ -4844,30 +4847,40 @@ function setupChat(){
         method:"GET",mode:"cors",credentials:"omit",cache:"no-store",
         headers:{"X-IAlocal-Client":"web-v1"},targetAddressSpace:"loopback"
       });
-      if(!response.ok)return null;
+      if(!response.ok)return {reachable:false,candidate:null};
       const status=await response.json();
-      if(status?.runtime?.installed!==true||status?.model?.verified!==true)return null;
+      if(status?.runtime?.installed!==true||status?.model?.verified!==true){
+        return {reachable:true,candidate:null};
+      }
       const filename=String(status.model.filename||"").split(/[\\/]/).pop();
       const modelId=filename.replace(/\.gguf$/i,"");
-      if(!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(modelId))return null;
+      if(!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(modelId)){
+        return {reachable:true,candidate:null};
+      }
       const serverRunning=status.server?.running===true;
+      const serverPid=Number(status.server?.pid);
       return {
-        name:"rustingstrata:"+modelId,
-        label:"Qwen3-30B-A3B-Instruct-2507 · RustingStrata",
-        size_bytes:Math.max(0,Number(status.model.size_bytes)||0),
-        family:"qwen3moe",
-        ready:false,
-        backend:"rustingstrata",
-        runtime:"RustingStrata "+String(status.runtime.version||""),
-        source:"experimental-model",
-        runtime_model_id:modelId,
-        availability_status:serverRunning?"Verificando API":"Inicie na Loja",
-        availability_detail:serverRunning
-          ?"Servidor ativo · aguardando a API local confirmar o modelo."
-          :"Runtime e modelo instalados · servidor parado. Inicie o teste na Loja para conversar."
+        reachable:true,
+        candidate:{
+          name:"rustingstrata:"+modelId,
+          label:"Qwen3-30B-A3B-Instruct-2507 · RustingStrata",
+          size_bytes:Math.max(0,Number(status.model.size_bytes)||0),
+          family:"qwen3moe",
+          ready:false,
+          backend:"rustingstrata",
+          runtime:"RustingStrata "+String(status.runtime.version||""),
+          source:"experimental-model",
+          runtime_model_id:modelId,
+          server_running:serverRunning,
+          server_pid:serverRunning&&Number.isInteger(serverPid)&&serverPid>1?serverPid:null,
+          availability_status:serverRunning?"Verificando API":"Inicie na Loja",
+          availability_detail:serverRunning
+            ?"Servidor ativo · aguardando a API local confirmar o modelo."
+            :"Runtime e modelo instalados · servidor parado. Inicie o teste na Loja para conversar."
+        }
       };
     }catch{
-      return null;
+      return {reachable:false,candidate:null};
     }
   }
   async function loadModels({background=false}={}){
@@ -4888,10 +4901,76 @@ function setupChat(){
       });
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
-      const installedStrataCandidate=await fetchInstalledRustingStrataCandidate();
+      const strataStatus=await fetchInstalledRustingStrataCandidate();
+      const installedStrataCandidate=strataStatus.candidate;
       const nextModels=Array.isArray(data.models)?data.models.slice():[];
-      if(installedStrataCandidate&&!nextModels.some(item=>item?.backend==="rustingstrata")){
-        nextModels.push(installedStrataCandidate);
+      let strataIndex=nextModels.findIndex(item=>item?.backend==="rustingstrata");
+      let apiStrata=strataIndex>=0?nextModels[strataIndex]:null;
+      const previousReadyStrata=availableModels.find(item=>item?.backend==="rustingstrata"&&item.ready===true);
+      const preserveLastStrataReadiness=(expectedPid=null)=>{
+        const cached=lastRustingStrataReady;
+        if(!cached||Date.now()-cached.confirmedAt>CHAT_MODEL_READINESS_GRACE_MS)return false;
+        if(expectedPid&&cached.serverPid!==expectedPid)return false;
+        const retained={
+          ...cached.model,
+          ready:true,
+          readiness_cached:true,
+          availability_status:"Conexão em verificação",
+          availability_detail:"A última confirmação do modelo foi preservada temporariamente; o processo RustingStrata continua com o mesmo PID."
+        };
+        if(strataIndex>=0)nextModels[strataIndex]=retained;
+        else{
+          nextModels.push(retained);
+          strataIndex=nextModels.length-1;
+        }
+        apiStrata=retained;
+        return true;
+      };
+
+      if(installedStrataCandidate){
+        if(apiStrata?.ready===true&&installedStrataCandidate.server_running){
+          const pid=installedStrataCandidate.server_pid;
+          if(pid){
+            apiStrata.server_pid=pid;
+            apiStrata.readiness_cached=false;
+            lastRustingStrataReady={
+              name:apiStrata.name,
+              serverPid:pid,
+              confirmedAt:Date.now(),
+              model:{...apiStrata}
+            };
+          }
+        }else if(installedStrataCandidate.server_running&&installedStrataCandidate.server_pid){
+          const sameServer=Boolean(
+            lastRustingStrataReady&&
+            lastRustingStrataReady.name===installedStrataCandidate.name&&
+            lastRustingStrataReady.serverPid===installedStrataCandidate.server_pid
+          );
+          if(!(sameServer&&preserveLastStrataReadiness(installedStrataCandidate.server_pid))){
+            lastRustingStrataReady=null;
+            if(apiStrata)nextModels[strataIndex]=installedStrataCandidate;
+            else nextModels.push(installedStrataCandidate);
+          }
+        }else{
+          lastRustingStrataReady=null;
+          if(apiStrata)nextModels[strataIndex]=installedStrataCandidate;
+          else nextModels.push(installedStrataCandidate);
+        }
+      }else if(!strataStatus.reachable){
+        const sameModel=Boolean(
+          previousReadyStrata&&
+          lastRustingStrataReady&&
+          lastRustingStrataReady.name===previousReadyStrata.name
+        );
+        if(!(sameModel&&preserveLastStrataReadiness())){
+          lastRustingStrataReady=null;
+          if(apiStrata?.ready!==true&&strataIndex>=0)nextModels.splice(strataIndex,1);
+        }
+      }else{
+        // The status endpoint responded and confirmed that the managed package
+        // is no longer verified; do not keep a stale model selectable.
+        lastRustingStrataReady=null;
+        if(apiStrata?.ready!==true&&strataIndex>=0)nextModels.splice(strataIndex,1);
       }
       const modelListChanged=JSON.stringify(nextModels)!==JSON.stringify(availableModels);
       if(modelListChanged)shouldRenderPicker=true;
