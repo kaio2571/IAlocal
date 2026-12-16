@@ -11,12 +11,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 import chat_context_budget
+import adaptive_memory_controller
 import experimental_runtime_manager
 import model_runtime_lifecycle
 
 MODEL_PREFIX = "rustingstrata:"
 SERVER_URL = experimental_runtime_manager.SERVER_URL
-DEFAULT_CONTEXT_TOKENS = 4096
+DEFAULT_CONTEXT_TOKENS = adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS
 DEFAULT_OUTPUT_TOKENS = 1024
 _MAX_RESPONSE_BYTES = 8_000_000
 _MAX_STREAM_LINE_BYTES = 1_000_000
@@ -37,7 +38,7 @@ def _effective_context_tokens(ai_root: Path | str | None = None) -> int:
         value = server.get("context_tokens") if isinstance(server, dict) else None
         if (
             isinstance(value, int) and not isinstance(value, bool)
-            and 2048 <= value <= 16384
+            and adaptive_memory_controller.OLLAMA_MIN_CONTEXT_TOKENS <= value <= adaptive_memory_controller.APPLICATION_MAX_CONTEXT_TOKENS
         ):
             return value
     except (OSError, RuntimeError, ValueError, TypeError):
