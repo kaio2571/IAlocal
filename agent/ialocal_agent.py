@@ -1191,27 +1191,16 @@ def _validate_chat_switch_target(model: Any) -> tuple[str, str]:
     return normalized, "ollama"
 
 
-def _stop_nonselected_managed_runtimes(target_backend: str, ai_root: Path) -> list[str]:
-    """Stop only IAlocal-owned runtimes that are not the newly selected backend."""
-    stopped: list[str] = []
+def _preflight_nonselected_managed_runtimes(
+    target_backend: str, ai_root: Path
+) -> list[tuple[str, Any]]:
+    """Identify all old runtimes and reject unmanaged listeners before any unload."""
+    plan: list[tuple[str, Any]] = []
     if target_backend != "rustingstrata":
         strata = experimental_runtime_manager.get_manager(ai_root)
         state = strata.status()
         if state.get("server", {}).get("running") is True:
-            result = strata.stop_server()
-            latest = strata.status()
-            if latest.get("server", {}).get("running") is True:
-                raise RuntimeError("chat_rustingstrata_unload_not_confirmed")
-            try:
-                with socket.create_connection(
-                    (experimental_runtime_manager.SERVER_HOST, experimental_runtime_manager.SERVER_PORT),
-                    timeout=0.25,
-                ):
-                    raise RuntimeError("chat_rustingstrata_unload_not_confirmed")
-            except OSError:
-                pass
-            if result.get("stopped") is True:
-                stopped.append("RustingStrata")
+            plan.append(("RustingStrata", strata))
         else:
             try:
                 with socket.create_connection(
@@ -1228,11 +1217,39 @@ def _stop_nonselected_managed_runtimes(target_backend: str, ai_root: Path) -> li
         if state.get("server_healthy") or state.get("service_active"):
             if not state.get("managed") or not state.get("can_stop"):
                 raise RuntimeError("chat_llama_external_runtime_active")
-            llama.stop()
-            latest = llama.status()
+            plan.append(("llama.cpp", llama))
+    return plan
+
+
+def _stop_nonselected_managed_runtimes(
+    plan: list[tuple[str, Any]]
+) -> list[str]:
+    """Stop a previously validated set of IAlocal-owned runtimes and verify release."""
+    stopped: list[str] = []
+    for name, manager in plan:
+        if name == "RustingStrata":
+            result = manager.stop_server()
+            latest = manager.status()
+            if latest.get("server", {}).get("running") is True:
+                raise RuntimeError("chat_rustingstrata_unload_not_confirmed")
+            try:
+                with socket.create_connection(
+                    (experimental_runtime_manager.SERVER_HOST, experimental_runtime_manager.SERVER_PORT),
+                    timeout=0.25,
+                ):
+                    raise RuntimeError("chat_rustingstrata_unload_not_confirmed")
+            except OSError:
+                pass
+            if result.get("stopped") is True:
+                stopped.append("RustingStrata")
+        elif name == "llama.cpp":
+            manager.stop()
+            latest = manager.status()
             if latest.get("server_healthy") or latest.get("service_active"):
                 raise RuntimeError("chat_llama_unload_not_confirmed")
             stopped.append("llama.cpp")
+        else:
+            raise RuntimeError("chat_runtime_plan_invalid")
     return stopped
 
 
@@ -1275,7 +1292,7 @@ def switch_chat_model_resources(model: Any) -> dict[str, Any]:
     with model_runtime_lifecycle.model_switch(timeout=90.0):
         memory_before = _chat_memory_snapshot()
         selected_model, backend = _validate_chat_switch_target(model)
-        stopped_runtimes = _stop_nonselected_managed_runtimes(backend, ai_root)
+        runtime_plan = _preflight_nonselected_managed_runtimes(backend, ai_root)
 
         resident = _ollama_running_models()
         if resident is None:
@@ -1292,6 +1309,7 @@ def switch_chat_model_resources(model: Any) -> dict[str, Any]:
             _unload_ollama_model(loaded_model)
             unloaded_models.append(loaded_model)
 
+        stopped_runtimes = _stop_nonselected_managed_runtimes(runtime_plan)
         return {
             "success": True,
             "model": selected_model,
