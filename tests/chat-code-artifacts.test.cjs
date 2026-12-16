@@ -6,6 +6,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const appSource = fs.readFileSync(path.join(__dirname, "..", "assets", "app.js"), "utf8");
+const fileCardsCss = fs.readFileSync(path.join(__dirname, "..", "assets", "chat-file-cards.css"), "utf8");
 const start = appSource.indexOf("const CHAT_CODE_FORMATS");
 const end = appSource.indexOf("// Chat response renderer", start);
 assert.ok(start >= 0 && end > start, "chat code artifact helpers must exist");
@@ -100,6 +101,22 @@ assert.ok(appSource.includes('fileLanguage.className="chat-code-file-language"')
 assert.ok(appSource.includes('actions.className="chat-code-actions"'), "Markdown code card actions must use their own aligned action group");
 assert.ok(appSource.includes("chat-code-action-preview"), "HTML Markdown cards must expose a consistently sized preview action");
 assert.ok(appSource.includes("chat-code-action-download"), "Markdown cards must expose a consistently sized download action");
+const lucideStart = appSource.indexOf("const LUCIDE_PATHS");
+const lucideEnd = appSource.indexOf("const NAV_ICONS", lucideStart);
+assert.ok(lucideStart >= 0 && lucideEnd > lucideStart, "the local Lucide icon source must be present");
+const lucideContext = {};
+vm.runInNewContext(appSource.slice(lucideStart, lucideEnd) + "\\n;globalThis.renderLucideSvg = lucideSvg; globalThis.iconPaths = LUCIDE_PATHS;", lucideContext);
+const eyeIcon = lucideContext.renderLucideSvg("eye", "chat-code-action-icon-svg");
+const downloadIcon = lucideContext.renderLucideSvg("download", "chat-code-action-icon-svg");
+assert.equal((eyeIcon.match(/<svg/g) || []).length, 1, "Visualizar must render exactly one Lucide SVG");
+assert.equal((downloadIcon.match(/<svg/g) || []).length, 1, "Download must render exactly one Lucide SVG");
+assert.ok(eyeIcon.includes('d="M2.062 12.348') && eyeIcon.includes('<circle cx="12" cy="12" r="3"/>'), "the eye icon must match the pinned Lucide 1.85.0 source");
+assert.ok(appSource.includes('previewIcon.innerHTML=lucideSvg("eye","chat-code-action-icon-svg")'), "Markdown preview must use the local Lucide eye icon");
+assert.ok(appSource.includes('downloadIcon.innerHTML=lucideSvg("download","chat-code-action-icon-svg")'), "Markdown download must use the local Lucide download icon");
+assert.ok(appSource.includes('openIcon.innerHTML=lucideSvg("eye","chat-code-action-icon-svg")'), "Structured file actions must use the same local Lucide eye icon");
+assert.ok(!appSource.includes('previewIcon.textContent="↗"') && !appSource.includes('downloadIcon.textContent="↓"'), "file action buttons must not use improvised Unicode icon glyphs");
+assert.ok(!fileCardsCss.includes('content:"◉"'), "the preview button must not synthesize a second icon with a CSS pseudo-element");
+assert.ok(fileCardsCss.includes(".chat-code-action-icon-svg{"), "Lucide SVGs must have one consistent icon sizing rule");
 
 const extract = context.extractChatCodeArtifacts;
 const extractSummary = context.extractChatArtifactSummary;
