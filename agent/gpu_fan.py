@@ -236,12 +236,14 @@ def minimum_configurable_rpm(telemetry: dict[str, Any]) -> int | None:
 def resolve_max_rpm(configured: int | None, telemetry: dict[str, Any]) -> int | None:
     """Clamp saved limits to this device and default to its driver-reported maximum."""
     driver_max = telemetry.get("fan_max_rpm")
+    if type(driver_max) is not int or driver_max <= 0:
+        # The rest of fan telemetry can remain usable even when this driver
+        # does not publish a tachometer ceiling. In that case no RPM cap applies.
+        return None
     if configured is None:
-        return driver_max if type(driver_max) is int and driver_max > 0 else None
+        return driver_max
     if type(configured) is not int or configured <= 0:
         raise GPUFanError("gpu_fan_rpm_limit_invalid")
-    if type(driver_max) is not int or driver_max <= 0:
-        raise GPUFanError("gpu_fan_rpm_limit_unavailable")
     minimum = minimum_configurable_rpm(telemetry)
     effective = min(configured, driver_max)
     return max(minimum, effective) if minimum is not None else effective

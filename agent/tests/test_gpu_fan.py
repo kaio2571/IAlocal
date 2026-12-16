@@ -59,6 +59,7 @@ class GPUFanRampTests(unittest.TestCase):
         self.assertEqual(gpu_fan.resolve_max_rpm(4000, telemetry), 3500)
         self.assertEqual(gpu_fan.resolve_max_rpm(700, telemetry), 1100)
         self.assertEqual(gpu_fan.minimum_configurable_rpm({"fan_max_rpm": 3500}), 1750)
+        self.assertIsNone(gpu_fan.resolve_max_rpm(2500, {"fan_max_rpm": None}))
 
 
     def test_pwm_ramps_up_quickly_when_target_increases(self):
