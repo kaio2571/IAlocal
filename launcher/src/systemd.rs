@@ -113,7 +113,9 @@ fn parse_systemd_properties(output: &str) -> ServiceStatus {
     };
 
     let detail = if state == ServiceState::Unknown {
-        Some("O systemd não informou um estado reconhecível para ialocal-agent.service.".to_string())
+        Some(
+            "O systemd não informou um estado reconhecível para ialocal-agent.service.".to_string(),
+        )
     } else {
         None
     };

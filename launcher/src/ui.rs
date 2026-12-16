@@ -43,7 +43,12 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let service_detail = Label::new(Some("ialocal-agent.service"));
     let health_value = Label::new(Some("Verificando Agent…"));
     let health_detail = Label::new(Some("127.0.0.1:47653/health"));
-    for label in [&service_value, &service_detail, &health_value, &health_detail] {
+    for label in [
+        &service_value,
+        &service_detail,
+        &health_value,
+        &health_detail,
+    ] {
         label.set_xalign(0.0);
         label.set_wrap(true);
     }
@@ -192,7 +197,9 @@ fn apply_snapshot(
         }
         AgentHealth::InvalidResponse => {
             health_value.set_label("Resposta inválida");
-            health_detail.set_label("A porta local respondeu, mas não apresentou o contrato de saúde do IAlocal.");
+            health_detail.set_label(
+                "A porta local respondeu, mas não apresentou o contrato de saúde do IAlocal.",
+            );
         }
     }
 

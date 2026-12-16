@@ -7,10 +7,8 @@ use serde_json::Value;
 
 use crate::core::{AgentHealth, AgentHealthSource};
 
-const AGENT_ADDRESS: SocketAddr = SocketAddr::new(
-    std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
-    47653,
-);
+const AGENT_ADDRESS: SocketAddr =
+    SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 47653);
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 const IO_TIMEOUT: Duration = Duration::from_millis(700);
 const MAX_RESPONSE_BYTES: usize = 8192;
