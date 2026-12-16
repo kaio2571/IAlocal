@@ -2742,6 +2742,68 @@ function parseChatCodeInfo(info,index){
     mimeType:format.mimeType
   };
 }
+function extractChatCodeArtifacts(markdown){
+  const source=String(markdown||"");
+  const files=[];
+  let precedingText="",lastFenceEnd=0,totalCharacters=0;
+  const fencePattern=/^ {0,3}(\x60{3,}|~{3,})([^\r\n]*)\r?\n([\s\S]*?)^ {0,3}\1[ \t]*$/gm;
+  for(const match of source.matchAll(fencePattern)){
+    precedingText+=source.slice(lastFenceEnd,match.index);
+    lastFenceEnd=match.index+match[0].length;
+    const info=String(match[2]||"").trim();
+    const languageToken=info.match(/^([^\s{]+)/);
+    const language=languageToken?languageToken[1].toLowerCase():"";
+    if(!language||["math","latex","tex","formula"].includes(language)
+      ||!Object.prototype.hasOwnProperty.call(CHAT_CODE_FORMATS,language))continue;
+    if((language==="txt"||language==="text")&&!/(?:filename|file|title)\s*=/i.test(info))continue;
+    const details=parseChatCodeInfo(info,files.length);
+    const explicitFilename=/(?:filename|file|title)\s*=/i.test(info);
+    if(!explicitFilename){
+      const candidates=Array.from(precedingText.matchAll(/\b([a-zA-Z0-9][a-zA-Z0-9._-]*\.([a-z0-9]{1,12}))\b/gi));
+      const extension=details.filename.split(".").pop().toLowerCase();
+      const exact=candidates.slice().reverse().find(candidate=>candidate[2].toLowerCase()===extension);
+      if(exact)details.filename=sanitizeChatFilename(exact[1],extension,files.length);
+      else if(candidates.length){
+        const base=candidates[candidates.length-1][1].replace(/\.[^.]+$/,"");
+        details.filename=sanitizeChatFilename(base+"."+extension,extension,files.length);
+      }else if(/\bcalculadora\b/i.test(precedingText)){
+        details.filename="calculadora."+extension;
+      }else if(language==="html"||language==="htm"){
+        details.filename=files.length?"index-"+(files.length+1)+".html":"index.html";
+      }else if(language==="python"||language==="py"){
+        details.filename=files.length?"main-"+(files.length+1)+".py":"main.py";
+      }else if(language==="javascript"||language==="js"){
+        details.filename=files.length?"script-"+(files.length+1)+".js":"script.js";
+      }
+    }
+    const content=String(match[3]||"").replace(/\r\n?/g,"\n");
+    if(!content.trim())continue;
+    if(files.some(file=>file.filename.toLowerCase()===details.filename.toLowerCase()&&file.content===content))continue;
+    if(files.some(file=>file.filename.toLowerCase()===details.filename.toLowerCase())){
+      const dot=details.filename.lastIndexOf(".");
+      const base=dot>0?details.filename.slice(0,dot):details.filename;
+      const extension=dot>0?details.filename.slice(dot):"";
+      let suffix=2,candidate="";
+      do{candidate=base+"-"+suffix+extension;suffix++;}while(files.some(file=>file.filename.toLowerCase()===candidate.toLowerCase()));
+      details.filename=sanitizeChatFilename(candidate,extension.replace(/^\./,"")||"txt",files.length);
+    }
+    if(files.length>=12||totalCharacters+content.length>1200000)continue;
+    files.push({filename:details.filename,language:details.language||details.filename.split(".").pop()||"text",content});
+    totalCharacters+=content.length;
+  }
+  return files;
+}
+function extractChatArtifactSummary(markdown){
+  const source=String(markdown||"");
+  const fencePattern=/^ {0,3}(\x60{3,}|~{3,})([^\r\n]*)\r?\n([\s\S]*?)^ {0,3}\1[ \t]*$/gm;
+  return source.replace(fencePattern," ")
+    .replace(/^\s{0,3}#{1,6}\s+/gm,"")
+    .replace(/^\s*[-*+]\s+/gm,"")
+    .replace(/[\*_\\x60]/g,"")
+    .replace(/\s+/g," ")
+    .trim()
+    .slice(0,900);
+}
 function downloadChatCodeFile(content,filename,mimeType){
   const blob=new Blob([String(content??"")],{type:mimeType||"text/plain;charset=utf-8"});
   const url=URL.createObjectURL(blob);
