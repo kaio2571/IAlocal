@@ -1228,6 +1228,40 @@ class LlamaCppRuntimeTests(unittest.TestCase):
         self.assertTrue(runtime._CHAT_SLOT.acquire(blocking=False))
         runtime._CHAT_SLOT.release()
 
+    def test_recommend_profile_searches_larger_contexts_before_falling_back(self):
+        calls = []
+
+        def preflight(_path, _roots, **kwargs):
+            context = kwargs["context_size"]
+            calls.append(context)
+            if context == 8192:
+                raise RuntimeError("llama_insufficient_system_memory")
+            return {
+                "capacity": {
+                    "status": "pass",
+                    "execution_profile": "generic_gguf_resident",
+                    "context_size": context,
+                    "gpu_layers": 0,
+                    "moe_cache_mib": 0,
+                    "moe_cache_cpu_share": 0.0,
+                    "kv_cache_ram_share": 0.40,
+                    "kv_cache_ram_budget_bytes": 512 * 1024 * 1024,
+                    "system_ram_kv_estimate_bytes": 128 * 1024 * 1024,
+                },
+                "prerequisites": {"vulkan_ready": False},
+            }
+
+        with mock.patch.object(self.manager, "preflight", side_effect=preflight):
+            result = self.manager.recommend_profile(
+                "tiny.gguf", [self.ai_root / "Models"],
+                context_size=2048, max_context_size=8192,
+            )
+
+        self.assertEqual(calls, [8192, 4096])
+        self.assertEqual(result["recommendation"]["context_size"], 4096)
+        self.assertEqual(result["recommendation"]["capacity_status"], "pass")
+        self.assertTrue(result["recommendation"]["requires_host_measurement"])
+
     def test_recommend_profile_uses_gpu_moe_only_after_cpu_baseline_and_vulkan_preflight_pass(self):
         baseline = {
             "capacity": {
