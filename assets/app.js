@@ -6542,10 +6542,12 @@ function setupChat(){
         error.code=result.error||"chat_model_switch_failed";
         throw error;
       }
-      state.model=requested;
+      const activeModelName=typeof result.model==="string"&&result.model?result.model:requested;
+      state.model=activeModelName;
       if(selected.backend==="rustingstrata"){
         const readyModel={
           ...selected,
+          name:activeModelName,
           ready:true,
           server_running:true,
           availability_status:"Disponível",
@@ -6555,10 +6557,12 @@ function setupChat(){
         availableModels=availableModels.map(item=>item.name===requested?readyModel:item);
         const nativeOption=Array.from(select.options).find(item=>item.value===requested);
         if(nativeOption){
+          nativeOption.value=activeModelName;
           nativeOption.disabled=false;
           nativeOption.textContent=(readyModel.label||readyModel.name)+" · RustingStrata";
         }
       }
+      select.value=activeModelName;
       saveChatState(state);
       safeSet(CHAT_BACKEND_PREFERENCE_KEY,selected.backend==="llama.cpp"?"llama.cpp":selected.backend==="rustingstrata"?"rustingstrata":"ollama");
       const released=Array.isArray(result.unloaded_ollama_models)?result.unloaded_ollama_models.length:0;
