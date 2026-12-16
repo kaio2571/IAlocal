@@ -38,7 +38,7 @@ class AdaptiveMemoryControllerTests(unittest.TestCase):
                 "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
                 encoding="ascii",
             )
-            proc = Path(temporary) / "cgroup"
+            proc = Path(temporary) / "proc-cgroup"
             proc.write_text("0::/user.slice/ialocal\n", encoding="ascii")
             result = amcs.read_cgroup_snapshot(proc, root)
         self.assertTrue(result["available"])
