@@ -388,12 +388,14 @@ class LlamaCppRuntimeManager:
         values = (memory_available_bytes, reserve_bytes, non_kv_working_set_bytes, runtime_memory_max_bytes)
         if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in values):
             raise ValueError("llama_invalid_kv_cache_ram_budget_input")
-        target = int(memory_available_bytes * KV_CACHE_RAM_SHARE)
-        host_headroom = max(0, memory_available_bytes - reserve_bytes - non_kv_working_set_bytes)
-        cgroup_headroom = max(0, runtime_memory_max_bytes - non_kv_working_set_bytes)
-        budget = min(target, host_headroom, cgroup_headroom)
-        budget = (budget // KV_CACHE_RAM_BUDGET_UNIT_BYTES) * KV_CACHE_RAM_BUDGET_UNIT_BYTES
-        return target, budget
+        budget = adaptive_memory_controller.calculate_kv_budget(
+            memory_available_bytes=memory_available_bytes,
+            reserve_bytes=reserve_bytes,
+            non_kv_working_set_bytes=non_kv_working_set_bytes,
+            target_share=KV_CACHE_RAM_SHARE,
+            runtime_memory_max_bytes=runtime_memory_max_bytes,
+        )
+        return int(budget["target_bytes"]), int(budget["safe_budget_bytes"])
 
     def _adaptive_memory_limits(self, available_bytes: int, *, ceiling_bytes: int) -> tuple[str, str, int]:
         budget = min(ceiling_bytes, max(0, available_bytes - SYSTEM_MEMORY_RESERVE_BYTES))
