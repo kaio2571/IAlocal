@@ -97,7 +97,7 @@ function parseVrma(file) {
 
 function main() {
   const actualLabels = Array.from(
-    SETTINGS_SOURCE.matchAll(/id: 'vrma-\\d{2}', label: '([^']+)', file: 'VRMA_\\d{2}\\.vrma'/g),
+    SETTINGS_SOURCE.matchAll(/id: 'vrma-\d{2}', label: '([^']+)', file: 'VRMA_\d{2}\.vrma'/g),
     match => match[1]
   );
   assert.deepEqual(actualLabels, EXPECTED_LABELS,
