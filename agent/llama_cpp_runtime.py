@@ -1327,8 +1327,19 @@ class LlamaCppRuntimeManager:
         kv_heads = int(header.get("attention_head_count_kv") or 2)
         head_dimension = 256  # Qwen3-Next gated-attention head dimension.
         full_attention_layers = max(1, block_count // 4)
-        kv_bytes_per_token = full_attention_layers * kv_heads * head_dimension * 4
-        kv_total_bytes = int(kv_bytes_per_token * context_size * 1.15)
+        kv_estimate = adaptive_memory_controller.estimate_kv_bytes_per_token(
+            {
+                "block_count": full_attention_layers,
+                "attention_head_count_kv": kv_heads,
+                "attention_head_count": 1,
+                "embedding_length": head_dimension,
+            },
+            cache_precision="f16",
+            head_dimension_override=head_dimension,
+            overhead_ratio=1.15,
+        )
+        kv_bytes_per_token = int(kv_estimate["bytes_per_token"])
+        kv_total_bytes = kv_bytes_per_token * context_size
         recurrent_state_estimate = 128 * 1024 * 1024
         runtime_overhead_estimate = 512 * 1024 * 1024
 
@@ -1417,6 +1428,7 @@ class LlamaCppRuntimeManager:
             "system_ram_required_estimate_bytes": resident_working_set + reserve,
             "system_ram_weight_estimate_bytes": int(active_weights_per_layer_estimate * 1.20),
             "system_ram_kv_estimate_bytes": kv_total_bytes,
+            "kv_estimated_bytes_per_token": kv_bytes_per_token,
             "system_ram_recurrent_state_estimate_bytes": recurrent_state_estimate,
             "kv_cache_ram_share": KV_CACHE_RAM_SHARE,
             "kv_cache_ram_target_bytes": kv_cache_ram_target_bytes,
@@ -1511,14 +1523,17 @@ class LlamaCppRuntimeManager:
         query_heads = int(header.get("attention_head_count") or 0)
         kv_heads = int(header.get("attention_head_count_kv") or 0)
         kv_estimate_confidence = "metadata"
-        if block_count > 0 and embedding > 0 and query_heads > 0 and kv_heads > 0 and embedding % query_heads == 0:
-            head_dimension = embedding // query_heads
-            kv_bytes_per_token = block_count * kv_heads * head_dimension * 4
-            kv_total_bytes = int(kv_bytes_per_token * context_size * 1.15)
-        else:
-            # Unknown KV topology is not treated as zero: use a conservative planning floor.
-            kv_estimate_confidence = "conservative_fallback"
-            kv_total_bytes = max(128 * 1024 * 1024, context_size * 131072)
+        kv_estimate = adaptive_memory_controller.estimate_kv_bytes_per_token(
+            header,
+            cache_precision="f16",
+            overhead_ratio=1.15,
+            fallback_bytes_per_token=131072,
+        )
+        kv_bytes_per_token = int(kv_estimate["bytes_per_token"])
+        kv_estimate_confidence = str(kv_estimate["confidence"])
+        kv_total_bytes = kv_bytes_per_token * context_size
+        if kv_estimate_confidence == "conservative_fallback":
+            kv_total_bytes = max(128 * 1024 * 1024, kv_total_bytes)
         runtime_budget = min(RUNTIME_MEMORY_MAX_BYTES, memory["available_bytes"] - reserve)
         runtime_overhead_bytes = RUNTIME_HOST_OVERHEAD_BYTES
         non_kv_host_bytes = host_weight_bytes + runtime_overhead_bytes
@@ -1555,6 +1570,7 @@ class LlamaCppRuntimeManager:
             "system_ram_weight_estimate_bytes": host_weight_bytes,
             "system_ram_runtime_overhead_estimate_bytes": runtime_overhead_bytes,
             "system_ram_kv_estimate_bytes": kv_host_bytes,
+            "kv_estimated_bytes_per_token": kv_bytes_per_token,
             "kv_cache_ram_share": KV_CACHE_RAM_SHARE,
             "kv_cache_ram_target_bytes": kv_cache_ram_target_bytes,
             "kv_cache_ram_budget_bytes": kv_cache_ram_budget_bytes,
