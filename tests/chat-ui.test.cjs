@@ -35,6 +35,8 @@ assert.ok(resourceMonitorSource.includes('data-resource-fan-compact'), "the coll
 assert.ok(resourceMonitorSource.includes("compactFanGauge=expandedFanGauge.cloneNode(true)"), "the collapsed gauge must reuse the expanded fan gauge markup");
 assert.ok(resourceMonitorSource.includes("fanRpmNodes.forEach") && resourceMonitorSource.includes("fanRings.forEach"), "both fan gauges must receive the same live RPM, percentage and ring progress");
 assert.ok(resourceMonitorCss.includes(".resource-monitor-fan-compact{") && resourceMonitorCss.includes("inset-block-end:calc(100% + 12px)"), "the compact fan gauge must be anchored above the collapsed dock");
+assert.ok(resourceMonitorCss.includes("width:26px;height:26px") && resourceMonitorCss.includes("font-size:.78rem;line-height:1.1;font-weight:800"), "the compact fan icon and RPM value must use enlarged typography");
+assert.ok(resourceMonitorCss.includes("font-size:.60rem;line-height:1.1;font-weight:650"), "the compact fan ceiling percentage must use enlarged typography");
 assert.ok(resourceMonitorCss.includes(".resource-monitor-dock.is-expanded .resource-monitor-fan-compact"), "the compact gauge must hide when the full monitor is expanded");
 
 assert.ok(resourceMonitorSource.includes('(rpm/maxRpm)*100'), "the fan ring must be normalized against the selected RPM ceiling");
