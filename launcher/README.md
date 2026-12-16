@@ -15,11 +15,11 @@ Aplicativo desktop nativo para Linux, escrito em Rust + GTK4. O Launcher é a po
 
 ## Primeiro acesso
 
-1. **Instale o Agent:** siga o [guia de primeiro acesso](https://github.com/kaio2571/IAlocal/blob/feat/native-gtk4-launcher/docs/native-launcher.md#primeiro-acesso). Enquanto esta branch não estiver integrada em `main`, use o instalador da própria branch para obter Agent 0.31.57+.
+1. **Instale o Agent:** siga o [guia de primeiro acesso](https://github.com/kaio2571/IAlocal/blob/feat/native-gtk4-launcher/docs/native-launcher.md#primeiro-acesso). Enquanto esta branch não estiver integrada em `main`, use o instalador da própria branch para obter Agent 0.31.58+.
 2. **Verifique a conexão:** volte ao Launcher e clique em **Atualizar status**. A aplicação diferencia serviço ausente/inativo, Agent sem resposta, versão incompatível e Bridge conectada.
 3. **Abra o IAlocal:** quando o Agent e a Bridge estiverem prontos, clique em **Abrir IAlocal** para usar a interface no navegador.
 
-O Launcher não substitui o instalador oficial do Agent. A Bridge requer Agent **0.31.57 ou superior**. Se a Bridge estiver indisponível, o status e o guia indicam a próxima verificação; não há tentativa automática de corrigir o sistema.
+O Launcher não substitui o instalador oficial do Agent. A Bridge requer Agent **0.31.58 ou superior**. Se a Bridge estiver indisponível, o status e o guia indicam a próxima verificação; não há tentativa automática de corrigir o sistema.
 
 ## Instalação no Arch Linux
 
