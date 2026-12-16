@@ -254,7 +254,6 @@ def calculate_rpm_limited_pwm(
     target_pwm: int,
     fan_rpm: int | None,
     max_rpm: int | None,
-    temperature_c: float,
     *,
     pwm_min: int = 1,
 ) -> int:
@@ -482,7 +481,6 @@ def run_controller(
                 next_pwm,
                 snapshot.get("fan_rpm"),
                 effective_max_rpm,
-                float(temperature),
                 pwm_min=safe_pwm_floor,
             )
             next_pwm = _bounded_pwm(next_pwm, snapshot)
