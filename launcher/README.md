@@ -8,6 +8,7 @@ Aplicativo desktop nativo para Linux, escrito em Rust + GTK4. O Launcher é a po
 - verifica separadamente a saúde HTTP do Agent;
 - conecta à Bridge local autenticada por socket Unix para ler hardware, recursos, executores, armazenamento, runtimes e logs;
 - orienta o primeiro acesso de acordo com o estado real do Agent;
+- consulta o Environment Provisioner por uma operação read-only sob demanda, mostrando requisitos, toolchains e estado da raiz de armazenamento;
 - abre a interface web externa no navegador padrão;
 - executa probes fora da thread principal do GTK.
 
@@ -17,7 +18,8 @@ Aplicativo desktop nativo para Linux, escrito em Rust + GTK4. O Launcher é a po
 
 1. **Instale o Agent:** siga o [guia de primeiro acesso](https://github.com/kaio2571/IAlocal/blob/feat/native-gtk4-launcher/docs/native-launcher.md#primeiro-acesso). Enquanto esta branch não estiver integrada em `main`, use o instalador da própria branch para obter Agent 0.31.58+.
 2. **Verifique a conexão:** volte ao Launcher e clique em **Atualizar status**. A aplicação diferencia serviço ausente/inativo, Agent sem resposta, versão incompatível e Bridge conectada.
-3. **Abra o IAlocal:** quando o Agent e a Bridge estiverem prontos, clique em **Abrir IAlocal** para usar a interface no navegador.
+3. **Diagnostique o ambiente:** clique em **Diagnosticar ambiente**. O Launcher consulta os grupos de requisitos, a distribuição Linux, o espaço disponível em `IALOCAL_AI_ROOT` e recomendações de pacotes. A consulta não instala nem altera nada.
+4. **Abra o IAlocal:** quando Agent e Bridge estiverem conectados, clique em **Abrir IAlocal** para usar a interface no navegador. Requisitos opcionais ausentes não são tratados como falha do Agent.
 
 O Launcher não substitui o instalador oficial do Agent. A Bridge requer Agent **0.31.58 ou superior**. Se a Bridge estiver indisponível, o status e o guia indicam a próxima verificação; não há tentativa automática de corrigir o sistema.
 
@@ -90,8 +92,9 @@ O protocolo usa uma linha JSON versionada (`protocol_version: 1`), identificador
 - `runtimes.snapshot`
 - `logs.recent`
 - `dashboard.snapshot` (agregação parcial das seções anteriores)
+- `environment.snapshot` (relatório read-only do Environment Provisioner, executado somente quando solicitado)
 
-Não existem operações para shell, iniciar/parar serviços, alterar configurações, instalar modelos ou executar código. Uma seção pode falhar sem invalidar as demais. Logs são limitados ao serviço `ialocal-agent.service`, limitados em quantidade e têm padrões comuns de segredos redigidos.
+Não existem operações para shell, iniciar/parar serviços, alterar configurações, instalar modelos ou executar código. Uma seção pode falhar sem invalidar as demais. O relatório ambiental não inclui strings de comando e as sugestões de pacotes exigem ação manual fora do Launcher. Logs são limitados ao serviço `ialocal-agent.service`, limitados em quantidade e têm padrões comuns de segredos redigidos.
 
 A consulta HTTP nativa `X-IAlocal-Client: native-v1` continua restrita a `GET /health`; inventário e telemetria detalhada passam pelo socket privado. O Agent usa `RuntimeDirectory=ialocal-agent` já declarado na unidade systemd.
 
