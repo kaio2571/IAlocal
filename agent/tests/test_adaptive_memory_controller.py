@@ -161,7 +161,7 @@ class AdaptiveMemoryControllerTests(unittest.TestCase):
             amcs.calculate_kv_budget(memory_available_bytes=True)
         with self.assertRaisesRegex(ValueError, "amcs_invalid_target_share"):
             amcs.calculate_kv_budget(memory_available_bytes=1024, target_share=1.5)
-        with self.assertRaisesRegex(ValueError, "amcs_invalid_kv_precision") if False else self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "amcs_unsupported_kv_precision"):
             amcs.estimate_kv_bytes_per_token(
                 {"block_count": 1, "attention_head_count_kv": 1,
                  "attention_head_count": 1, "embedding_length": 1},
