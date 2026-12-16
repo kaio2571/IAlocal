@@ -34,6 +34,7 @@
       Perfil automático: CPU como baseline conservador (CPU demand-paged no Qwen3-Next), contexto inicial de 2.048 tokens. Vulkan/cache MoE só serão avaliados após pré-flight aprovado.
     </div>
   </div>
+  <p class="note">O KV Cache será mantido na RAM do sistema. O IAlocal limita seu orçamento a até 40% da memória <code>MemAvailable</code> no início do carregamento, descontando pesos, buffers e a reserva de segurança. O orçamento não é pré-alocado; ele é recalculado ao carregar o modelo novamente e não persiste após descarregar.</p>
   <div class="llama-runtime-actions llama-runtime-primary-actions">
     <button id="llamaRuntimeAutoLoadButton" class="primary" type="button">Preparar e carregar modelo</button>
     <button id="llamaRuntimeStopButton" class="uninstall-button" type="button" data-llama-runtime-action>Descarregar modelo</button>
@@ -72,5 +73,5 @@
 </div>
 <footer><span>Inventário executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
-<script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&llamaRuntime=adaptive-0.7.0&gpuFan=adaptive-0.1.0&modelCatalog=ollama-code-text-0.1.0" defer></script>
+<script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&llamaRuntime=adaptive-0.8.0&gpuFan=adaptive-0.1.0&modelCatalog=ollama-code-text-0.1.0" defer></script>
 </body></html>
