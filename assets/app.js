@@ -2880,7 +2880,7 @@ function attachChatCodeDownloads(target){
     fileLabel.className="chat-code-filename";
     fileLabel.textContent=details.filename;
     fileLabel.title=details.filename;
-    const lineCount=String(code.textContent||"").split(/\\r\\n|\\r|\\n/).length;
+    const lineCount=String(code.textContent||"").split(/\r\n|\r|\n/).length;
     const languageLabel=String(details.language||extension||"text").toUpperCase();
     const fileLanguage=document.createElement("span");
     fileLanguage.className="chat-code-file-language";
