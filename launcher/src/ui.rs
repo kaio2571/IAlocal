@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
@@ -81,19 +83,37 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let bridge_card = status_card("Painel do ambiente local", &bridge_value, &bridge_detail);
     status_grid.attach(&bridge_card, 0, 1, 2, 1);
 
+    let environment_value = Label::new(Some("Diagnóstico ainda não executado."));
+    let environment_detail = Label::new(Some(
+        "Analisa dependências obrigatórias e opcionais, distribuição Linux e a raiz de armazenamento do IAlocal. A análise é somente leitura.",
+    ));
+    environment_value.set_xalign(0.0);
+    environment_detail.set_xalign(0.0);
+    environment_detail.set_wrap(true);
+    environment_detail.set_selectable(true);
+    let environment_card = status_card(
+        "Preparação do ambiente",
+        &environment_value,
+        &environment_detail,
+    );
+    status_grid.attach(&environment_card, 0, 2, 2, 1);
+
     let last_updated = Label::new(Some("Aguardando primeira coleta."));
     last_updated.set_xalign(0.0);
     last_updated.add_css_class("dim-label");
 
     let refresh_button = Button::with_label("Atualizar status");
+    let diagnose_environment_button = Button::with_label("Diagnosticar ambiente");
     let guide_button = Button::with_label("Guia de instalação");
     let open_button = Button::with_label("Abrir IAlocal");
     let about_button = Button::with_label("Sobre e licença");
     open_button.set_sensitive(false);
+    diagnose_environment_button.set_sensitive(false);
     open_button.add_css_class("suggested-action");
 
     let action_row = GtkBox::new(Orientation::Horizontal, 10);
     action_row.append(&refresh_button);
+    action_row.append(&diagnose_environment_button);
     action_row.append(&guide_button);
     action_row.append(&open_button);
     action_row.append(&about_button);
@@ -117,7 +137,17 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     window.set_child(Some(&root));
 
     let (snapshot_tx, snapshot_rx) = mpsc::channel::<LauncherSnapshot>();
+    let (environment_tx, environment_rx) = mpsc::channel::<Result<Value, String>>();
+    let environment_available = Rc::new(Cell::new(false));
+    let environment_running = Rc::new(Cell::new(false));
     let refresh_button_for_results = refresh_button.clone();
+    let environment_widgets = EnvironmentWidgets {
+        value: environment_value.clone(),
+        detail: environment_detail.clone(),
+        button: diagnose_environment_button.clone(),
+        available: environment_available.clone(),
+        running: environment_running.clone(),
+    };
     let widgets_for_results = SnapshotWidgets {
         service_value: service_value.clone(),
         service_detail: service_detail.clone(),
@@ -129,12 +159,18 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         onboarding_detail: onboarding_detail.clone(),
         last_updated: last_updated.clone(),
         open_button: open_button.clone(),
+        environment_button: diagnose_environment_button.clone(),
+        environment_available: environment_available.clone(),
+        environment_running: environment_running.clone(),
     };
 
     glib::timeout_add_local(Duration::from_millis(100), move || {
         while let Ok(snapshot) = snapshot_rx.try_recv() {
             apply_snapshot(&snapshot, &widgets_for_results);
             refresh_button_for_results.set_sensitive(true);
+        }
+        while let Ok(result) = environment_rx.try_recv() {
+            apply_environment_result(&result, &environment_widgets);
         }
         glib::ControlFlow::Continue
     });
@@ -145,6 +181,28 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     refresh_button.connect_clicked(move |_| {
         button_for_refresh.set_sensitive(false);
         spawn_refresh(core_for_refresh.clone(), sender_for_refresh.clone());
+    });
+
+    let core_for_environment = core.clone();
+    let sender_for_environment = environment_tx.clone();
+    let environment_button_for_click = diagnose_environment_button.clone();
+    let environment_value_for_click = environment_value.clone();
+    let environment_detail_for_click = environment_detail.clone();
+    let environment_available_for_click = environment_available.clone();
+    let environment_running_for_click = environment_running.clone();
+    diagnose_environment_button.connect_clicked(move |_| {
+        if !environment_available_for_click.get() || environment_running_for_click.replace(true) {
+            return;
+        }
+        environment_button_for_click.set_sensitive(false);
+        environment_value_for_click.set_label("Analisando o ambiente local…");
+        environment_detail_for_click.set_label(
+            "Verificando requisitos, toolchains opcionais e a raiz de armazenamento. A janela continua responsiva.",
+        );
+        spawn_environment_diagnostic(
+            core_for_environment.clone(),
+            sender_for_environment.clone(),
+        );
     });
 
     let onboarding_detail_for_guide = onboarding_detail.clone();
@@ -268,6 +326,16 @@ fn status_card(title: &str, value: &Label, detail: &Label) -> Frame {
     content.append(detail);
     frame.set_child(Some(&content));
     frame
+}
+
+fn spawn_environment_diagnostic(
+    core: Arc<LauncherCore>,
+    sender: mpsc::Sender<Result<Value, String>>,
+) {
+    thread::spawn(move || {
+        let result = core.diagnose_environment();
+        let _ = sender.send(result);
+    });
 }
 
 fn spawn_refresh(core: Arc<LauncherCore>, sender: mpsc::Sender<LauncherSnapshot>) {
@@ -511,6 +579,9 @@ fn format_bridge_dashboard(dashboard: &Value) -> String {
 
 struct SnapshotWidgets {
     open_button: Button,
+    environment_button: Button,
+    environment_available: Rc<Cell<bool>>,
+    environment_running: Rc<Cell<bool>>,
     service_value: Label,
     service_detail: Label,
     health_value: Label,
@@ -520,6 +591,14 @@ struct SnapshotWidgets {
     onboarding_value: Label,
     onboarding_detail: Label,
     last_updated: Label,
+}
+
+struct EnvironmentWidgets {
+    value: Label,
+    detail: Label,
+    button: Button,
+    available: Rc<Cell<bool>>,
+    running: Rc<Cell<bool>>,
 }
 
 fn can_open_web(health: &AgentHealth, bridge: &BridgeObservation) -> bool {
@@ -595,10 +674,141 @@ fn onboarding_copy(
     }
 }
 
+fn apply_environment_result(
+    result: &Result<Value, String>,
+    widgets: &EnvironmentWidgets,
+) {
+    match result {
+        Ok(report) if report.is_object() => {
+            let (title, detail) = format_environment_diagnostics(report);
+            widgets.value.set_label(&title);
+            widgets.detail.set_label(&detail);
+        }
+        Ok(_) => {
+            widgets.value.set_label("Relatório de ambiente inválido");
+            widgets.detail.set_label("O Agent retornou um formato que o Launcher não reconhece.");
+        }
+        Err(reason) => {
+            widgets.value.set_label("Diagnóstico indisponível");
+            widgets.detail.set_label(reason);
+        }
+    }
+    widgets.running.set(false);
+    widgets.button.set_sensitive(widgets.available.get());
+}
+
+fn format_environment_diagnostics(report: &Value) -> (String, String) {
+    let status = report.get("status").and_then(Value::as_str).unwrap_or("unknown");
+    let summary = report.get("summary");
+    let required_total = summary
+        .and_then(|value| value.get("required_checks"))
+        .and_then(Value::as_u64);
+    let required_ready = summary
+        .and_then(|value| value.get("required_ready"))
+        .and_then(Value::as_u64);
+    let optional_total = summary
+        .and_then(|value| value.get("optional_checks"))
+        .and_then(Value::as_u64);
+    let optional_ready = summary
+        .and_then(|value| value.get("optional_ready"))
+        .and_then(Value::as_u64);
+
+    let title = match (status, required_ready, required_total) {
+        ("ready", Some(ready), Some(total)) => {
+            format!("Ambiente básico pronto · {ready}/{total} requisitos")
+        }
+        ("incomplete", Some(ready), Some(total)) => {
+            format!("Ambiente incompleto · {ready}/{total} requisitos obrigatórios")
+        }
+        ("ready", _, _) => "Ambiente básico pronto".to_string(),
+        ("incomplete", _, _) => "Ambiente incompleto".to_string(),
+        _ => "Estado do ambiente desconhecido".to_string(),
+    };
+
+    let platform = report
+        .pointer("/platform/distribution")
+        .and_then(Value::as_str)
+        .unwrap_or("Distribuição não identificada");
+    let root = report.get("storage_root");
+    let root_path = root
+        .and_then(|value| value.get("path"))
+        .and_then(Value::as_str)
+        .unwrap_or("raiz não identificada");
+    let root_state = root
+        .and_then(|value| value.get("state"))
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let root_free = root
+        .and_then(|value| value.get("available_bytes"))
+        .and_then(Value::as_u64);
+    let mut lines = vec![
+        format!("Sistema: {platform}"),
+        format!(
+            "IALOCAL_AI_ROOT: {root_path} · {root_state} · livre {}",
+            format_gib(root_free)
+        ),
+    ];
+
+    if let (Some(ready), Some(total)) = (optional_ready, optional_total) {
+        lines.push(format!("Opcionais disponíveis: {ready}/{total}"));
+    }
+
+    let groups = report.get("groups").and_then(Value::as_array);
+    if let Some(groups) = groups {
+        for group in groups.iter().take(8) {
+            let label = group.get("label").and_then(Value::as_str).unwrap_or("Grupo");
+            let state = group.get("state").and_then(Value::as_str).unwrap_or("unknown");
+            let missing = group
+                .get("checks")
+                .and_then(Value::as_array)
+                .map(|checks| {
+                    checks
+                        .iter()
+                        .filter(|check| {
+                            check.get("required").and_then(Value::as_bool) == Some(true)
+                                && check.get("state").and_then(Value::as_str) != Some("ready")
+                        })
+                        .filter_map(|check| check.get("label").and_then(Value::as_str))
+                        .take(3)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let suffix = if missing.is_empty() {
+                String::new()
+            } else {
+                format!(" · pendências: {}", missing.join(", "))
+            };
+            lines.push(format!("{label}: {state}{suffix}"));
+        }
+    } else {
+        lines.push("Grupos de requisitos: indisponíveis".to_string());
+    }
+
+    let recommendations = report
+        .get("install_recommendations")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
+    if recommendations > 0 {
+        lines.push(format!(
+            "{recommendations} recomendação(ões) de pacotes disponível(is); execução manual após revisão."
+        ));
+    }
+
+    if let Some(generated_at) = report.get("generated_at").and_then(Value::as_str) {
+        lines.push(format!("Coletado em: {generated_at}"));
+    }
+    let detail = lines.join("\n");
+    (title, detail.chars().take(2800).collect())
+}
+
 fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
+    let ready = can_open_web(&snapshot.health, &snapshot.bridge);
+    widgets.open_button.set_sensitive(ready);
+    widgets.environment_available.set(ready);
     widgets
-        .open_button
-        .set_sensitive(can_open_web(&snapshot.health, &snapshot.bridge));
+        .environment_button
+        .set_sensitive(ready && !widgets.environment_running.get());
     widgets
         .service_value
         .set_label(snapshot.service.state.label());
