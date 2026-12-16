@@ -23,6 +23,6 @@ Os arquivos mantêm seus nomes originais porque os dados internos usam o nome ge
 - `@pixiv/three-vrm-animation@3.5.0` (MIT), compatível com `@pixiv/three-vrm@3.5.0` e Three.js 0.180.0.
 - Reprodução via `VRMAnimationLoaderPlugin`, `createVRMAnimationClip` e `THREE.AnimationMixer`.
 - Tracks de corpo são independentes da composição facial do Chat: mandíbula/voz, expressões do Agent e olhar continuam sob os controles existentes.
-- Os clipes são carregados sob demanda pelas Configurações; nenhum deles é carregado automaticamente no Chat.
+- Nas Configurações, cada clipe continua disponível para reprodução manual. No modo de conversa do Chat, os clipes são carregados sob demanda conforme o estado: `VRMA_06` para espera/preparação, `VRMA_07` durante geração, `VRMA_05` durante fala, `VRMA_02` para surpresa e `VRMA_03` para alegria. `VRMA_01` (Rodar) e `VRMA_04` (Shot) permanecem selecionáveis manualmente, sem gatilho automático presumido.
 
 Os arquivos binários são mantidos sem conversão. Consulte o histórico Git para a procedência de cada upload.

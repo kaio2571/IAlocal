@@ -117,7 +117,7 @@ Código de integração distribuído sob GPL-2.0-only, conforme a licença raiz 
 - O catálogo na Configuração oferece somente os sete clipes atuais, com reprodução sob demanda, repetição opcional, parada e crossfade entre movimentos. Os clipes não são baixados antes de serem selecionados.
 - O runtime usa `@pixiv/three-vrm-animation@3.5.0` (MIT), `VRMAnimationLoaderPlugin`, `createVRMAnimationClip` e `THREE.AnimationMixer`. O retargeting oficial usa os nós humanoides normalizados do VRM ativo; canais auxiliares da cena de origem que não correspondam ao rig humanoide são ignorados.
 - O mixer avança no mesmo loop de quadros do renderer. O mixer anima o corpo; composição do Agent, mandíbula/funil do envelope PCM, piscada e olhar permanecem em camadas independentes. Selecionar outra animação executa crossfade; remover ou substituir o VRM limpa o mixer e invalida clips retargeted em cache.
-- O carregamento VRMA é sob demanda. Chat e Configurações usam o mesmo import map pinned para Three.js 0.180.0 e `@pixiv/three-vrm-animation@3.5.0`, mas o Chat não baixa clipes nem inicia animação por padrão.
+- O carregamento VRMA é sob demanda tanto nas Configurações quanto no modo imersivo do Chat. O Chat seleciona `VRMA_06` para espera/preparação, `VRMA_07` durante geração, `VRMA_05` durante fala, `VRMA_02` para surpresa e `VRMA_03` para alegria; `VRMA_01` e `VRMA_04` permanecem disponíveis para seleção manual até haver gatilhos semânticos explícitos. A troca usa crossfade do `AnimationMixer`, e a parada/fechamento invalida carregamentos em andamento sem interferir na geração textual ou no stream de voz.
 
 ## Requisitos de integração VRM
 
