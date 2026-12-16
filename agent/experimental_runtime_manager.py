@@ -592,7 +592,7 @@ class ExperimentalRuntimeManager:
             "capacity_plan": capacity_plan,
             "started_at": time.time(),
         })
-        return {"running": True, "pid": process.pid, "url": SERVER_URL, "log_tail": _tail(self.log_path)}
+        return self._server_info()
 
     def stop_server(self) -> dict[str, Any]:
         state = _read_json(self.pid_path)
