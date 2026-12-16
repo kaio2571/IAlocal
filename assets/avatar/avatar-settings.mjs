@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-import { AvatarStore } from './avatar-store.mjs?v=0.3.1';
+import { AvatarStore } from './avatar-store.mjs?v=0.4.0';
 import {
   AVATAR_PREVIEW_STAGES, FACE_STATE_POSES, composeAvatarFacePose,
   inspectAvatarFacePose, resolveAvatarFaceState, resolveAvatarGazeTarget
@@ -40,7 +40,7 @@ const PREVIEW_AUDIO_LEVELS = Object.freeze([0.02, 0.12, 0.44, 0.72, 0.3, 0.08, 0
 async function ensureAvatarModules() {
   if (!modulesPromise) {
     modulesPromise = Promise.all([
-      import('./avatar-renderer.mjs?v=0.4.0'),
+      import('./avatar-renderer.mjs?v=0.5.0'),
       import('./avatar-extractor.mjs?v=0.3.2')
     ]).then(([rendererModule, extractorModule]) => {
       AvatarRendererClass = rendererModule.AvatarRenderer;
@@ -235,32 +235,46 @@ function persistSettings() {
 
 async function loadStoredModel() {
   const blob = await AvatarStore.getModel();
+  const metadata = await AvatarStore.getMetadata();
+  const backupButton = $('avatarBackupButton');
   if (!blob) {
     stopSpeechPreview(false);
     setPreviewControlsEnabled(false);
     if (renderer) renderer.clearModel();
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarRemoveButton').disabled = true;
-    $('avatarAssetDetails').textContent = 'Nenhum ativo facial armazenado neste navegador.';
-    setStatus('Aguardando arquivo MetaHuman V9.');
+    if (backupButton) backupButton.disabled = true;
+    $('avatarAssetDetails').textContent = 'Nenhum avatar armazenado neste navegador.';
+    setStatus('Aguardando um arquivo VRM, GLB facial ou HTML MetaHuman V9.');
     return;
   }
   $('avatarPreviewPlaceholder').hidden = true;
   $('avatarRemoveButton').disabled = false;
-  setStatus('Carregando o rosto facial compacto…', 'Carregando');
+  if (backupButton) backupButton.disabled = false;
+  setStatus('Carregando avatar salvo localmente…', 'Carregando');
   try {
     const result = await (await ensureRenderer()).load(blob);
     const meshCount = Number(result && result.morphMeshCount);
     const count = Number(result && result.morphChannelCount);
-    if (!Number.isInteger(meshCount) || meshCount < 1 || !Number.isInteger(count) || count < 1) {
+    const expressionCount = Number(result && result.expressionCount);
+    if (!Number.isInteger(meshCount) || meshCount < 1 ||
+        !Number.isInteger(count) || count < 0 ||
+        !(result && result.vrm) && count < 1) {
       throw new Error('avatar_preview_morph_metadata_invalid');
     }
-    $('avatarAssetDetails').textContent =
-      'Ativo facial independente · ' + formatBytes(blob.size) + ' · ' +
-      meshCount + ' malhas com Morph Targets · ' + count + ' canais faciais. ' +
-      'Contagem obtida do GLB carregado; o HTML completo não fica armazenado.';
-    setStatus('Rosto pronto · ' + count + ' Morph Targets disponíveis.');
+    const format = String(metadata && metadata.format || (result.vrm ? 'VRM' : 'GLB facial'));
+    const title = String(metadata && metadata.title || metadata && metadata.importedFile || 'Avatar local');
+    const bones = Number(metadata && metadata.humanoidBoneCount) || 0;
+    $('avatarAssetDetails').textContent = [
+      title, format, formatBytes(blob.size),
+      bones ? bones + ' ossos humanoides' : '',
+      expressionCount ? expressionCount + ' expressões VRM' : count + ' canais Morph Target',
+      'Ativo salvo no IndexedDB local · backup disponível'
+    ].filter(Boolean).join(' · ');
+    setStatus((result.vrm ? 'Avatar VRM pronto' : 'Rosto pronto') +
+      ' · ' + (expressionCount || count) + ' canais faciais disponíveis.');
     $('avatarRemoveButton').disabled = false;
+    if (backupButton) backupButton.disabled = false;
     setPreviewControlsEnabled(true);
     selectPreviewStage('idle');
   } catch (error) {
@@ -270,44 +284,48 @@ async function loadStoredModel() {
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarRemoveButton').disabled = false;
     $('avatarAssetDetails').textContent =
-      'O ativo facial permanece no armazenamento local, mas não pôde ser renderizado. ' +
-      'Importe novamente o HTML V9 ou um GLB facial válido; o ativo anterior permanece preservado.';
-    setStatus('Não foi possível reabrir a prévia: ' +
+      'O arquivo permanece no armazenamento local, mas não pôde ser renderizado. ' +
+      'O ativo não foi removido; importe novamente ou restaure seu backup.';
+    setStatus('Não foi possível reabrir o avatar: ' +
       String(error && error.message || error), 'Falha');
   }
 }
 
 async function importFace(file) {
   if (!file) return;
+  const isVrm = /\.vrm$/i.test(file.name);
   const isGlb = /\.glb$/i.test(file.name);
   const isHtml = /\.html?$/i.test(file.name);
-  if ((!isGlb && !isHtml) || file.size > 100 * 1024 * 1024) {
-    setStatus('Selecione o HTML MetaHuman V9 ou um GLB facial de até 100 MB.', 'Arquivo inválido');
+  if ((!isVrm && !isGlb && !isHtml) || file.size > 100 * 1024 * 1024) {
+    setStatus('Selecione um VRM, GLB facial ou HTML MetaHuman V9 de até 100 MB.', 'Arquivo inválido');
     return;
   }
   $('avatarImportButton').disabled = true;
   $('avatarRemoveButton').disabled = true;
+  if ($('avatarBackupButton')) $('avatarBackupButton').disabled = true;
   $('avatarPreviewPlaceholder').hidden = true;
   try {
     let blob;
     let metadata;
     let result;
-    if (isGlb) {
-      setStatus('Validando o GLB facial preconvertido…', 'Validando');
+    if (isVrm || isGlb) {
       blob = file.slice(0, file.size, 'model/gltf-binary');
-      if (!(await AvatarStore.isValidModel(blob))) {
-        throw new Error('avatar_model_glb_invalid');
+      setStatus(isVrm ? 'Validando o VRM humanoide e suas expressões…' : 'Validando o GLB facial…', 'Validando');
+      const inspection = await AvatarStore.inspectModel(blob);
+      if (!inspection || !(await AvatarStore.isValidModel(blob))) {
+        throw new Error('avatar_model_rig_or_expression_validation_failed');
       }
       result = await (await ensureRenderer()).load(blob);
+      if (isVrm && !result.vrm) throw new Error('vrm_runtime_plugin_not_initialized');
+      if (!isVrm && !result.morphChannelCount) throw new Error('avatar_glb_has_no_morph_targets');
       metadata = {
-        version: 1,
-        source: 'MetaHuman Facial Lab V9 · GLB facial preconvertido',
-        meshes: ['head_lod0_ORIGINAL', 'eyeLeft_ORIGINAL', 'eyeRight_ORIGINAL', 'teeth_ORIGINAL'],
-        morphChannelCount: result.morphChannelCount,
-        morphMeshCount: result.morphMeshCount,
-        importedFile: String(file.name || 'MetaHuman_Face.glb').slice(0, 180),
+        ...inspection,
+        version: 2,
+        source: isVrm ? 'VRM local importado pelo usuário' : 'GLB facial preconvertido',
+        importedFile: String(file.name || (isVrm ? 'avatar.vrm' : 'avatar.glb')).slice(0, 180),
         sizeBytes: blob.size,
-        importedAt: new Date().toISOString()
+        importedAt: new Date().toISOString(),
+        runtime: result.vrm ? '@pixiv/three-vrm 3.5.0' : 'Three.js GLTFLoader'
       };
     } else {
       const source = await file.text();
@@ -320,6 +338,8 @@ async function importFace(file) {
       result = await (await ensureRenderer()).load(blob);
       metadata = {
         ...extracted.metadata,
+        version: 1,
+        format: 'GLB facial',
         morphChannelCount: result.morphChannelCount,
         uniqueMorphChannelCount: extracted.metadata.morphChannelCount,
         morphMeshCount: result.morphMeshCount,
@@ -330,34 +350,65 @@ async function importFace(file) {
         importedFile: String(file.name || 'MetaHuman_V9.html').slice(0, 180)
       };
     }
-    setStatus('Gravando o ativo facial no armazenamento local…', 'Salvando');
+    setStatus('Gravando o avatar no armazenamento local…', 'Salvando');
     await AvatarStore.saveModel(blob, metadata);
-    $('avatarAssetDetails').textContent =
-      'Ativo facial independente · ' + formatBytes(blob.size) + ' · ' +
-      result.morphMeshCount + ' malhas com Morph Targets · ' +
-      result.morphChannelCount + ' atribuições faciais. ' +
-      (isGlb ? 'GLB original importado diretamente; ' : 'FBX original extraído e topologia compactada localmente; ') +
-      'cabeça, olhos e dentes preservados.' +
-      (!isGlb && Number.isFinite(metadata.vertexReductionPercent)
-        ? ' Redução de vértices: ' + metadata.vertexReductionPercent + '%.'
-        : '');
+    $('avatarAssetDetails').textContent = [
+      String(metadata.title || metadata.importedFile || 'Avatar local'),
+      String(metadata.format || (result.vrm ? 'VRM' : 'GLB facial')),
+      formatBytes(blob.size),
+      metadata.humanoidBoneCount ? metadata.humanoidBoneCount + ' ossos humanoides' : '',
+      result.expressionCount ? result.expressionCount + ' expressões VRM' : result.morphChannelCount + ' Morph Targets',
+      'Arquivo original preservado no IndexedDB'
+    ].filter(Boolean).join(' · ');
     $('avatarRemoveButton').disabled = false;
-    setStatus((isGlb ? 'GLB facial importado' : 'Extração concluída') +
-      ' · rosto independente pronto para o Chat.');
+    if ($('avatarBackupButton')) $('avatarBackupButton').disabled = false;
+    setStatus((result.vrm ? 'VRM importado' : isHtml ? 'Extração concluída' : 'GLB facial importado') +
+      ' · avatar pronto para o Chat.');
     setPreviewControlsEnabled(true);
     selectPreviewStage('idle');
   } catch (error) {
     try { await loadStoredModel(); } catch {}
     $('avatarPreviewPlaceholder').hidden = Boolean(renderer && renderer.loaded);
     $('avatarRemoveButton').disabled = !(renderer && renderer.loaded);
-    setStatus('Falha na importação facial: ' + String(error && error.message || error), 'Falha');
+    setStatus('Falha na importação do avatar: ' + String(error && error.message || error), 'Falha');
   } finally {
     $('avatarImportButton').disabled = false;
     $('avatarSourceInput').value = '';
   }
 }
 
+async function exportAvatarBackup() {
+  const button = $('avatarBackupButton');
+  if (button) button.disabled = true;
+  try {
+    const blob = await AvatarStore.getModel();
+    const metadata = await AvatarStore.getMetadata();
+    if (!blob) throw new Error('avatar_backup_model_missing');
+    const candidate = String(metadata && metadata.importedFile || '');
+    const safeName = candidate.replace(/^.*[\\/]/, '').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const extension = metadata && metadata.kind === 'vrm' ? '.vrm' : '.glb';
+    const filename = safeName && /\.(vrm|glb)$/i.test(safeName)
+      ? safeName
+      : 'ialocal-avatar-backup' + extension;
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    anchor.hidden = true;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+    setStatus('Backup do avatar exportado para seus arquivos locais.');
+  } catch (error) {
+    setStatus('Não foi possível exportar o backup: ' + String(error && error.message || error), 'Falha');
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 $('avatarImportButton').addEventListener('click', () => $('avatarSourceInput').click());
+$('avatarBackupButton')?.addEventListener('click', () => { void exportAvatarBackup(); });
 $('avatarSourceInput').addEventListener('change', event => {
   const file = event.target.files && event.target.files[0];
   void importFace(file);
@@ -371,7 +422,7 @@ $('avatarRemoveButton').addEventListener('click', async () => {
     setPreviewControlsEnabled(false);
     if (renderer) renderer.clearModel();
     $('avatarPreviewPlaceholder').hidden = false;
-    $('avatarAssetDetails').textContent = 'Nenhum ativo facial armazenado.';
+    $('avatarAssetDetails').textContent = 'Nenhum avatar armazenado neste navegador.';
     setStatus('Ativo facial removido deste navegador.');
   } catch (error) {
     setStatus('Não foi possível remover o ativo: ' + String(error && error.message || error), 'Falha');
