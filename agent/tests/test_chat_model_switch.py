@@ -117,11 +117,26 @@ class ChatModelSwitchTests(unittest.TestCase):
         with mock.patch.object(agent.rustingstrata_runtime, "chat_models", side_effect=[
             [], [{"name": selected, "ready": True}],
         ]), mock.patch.object(agent.time, "sleep"):
-            started = agent._ensure_rustingstrata_chat_model_ready(
+            started, resolved = agent._ensure_rustingstrata_chat_model_ready(
                 selected, Path("/tmp/ialocal-strata-start"), manager, timeout=2.0
             )
         self.assertTrue(started)
+        self.assertEqual(resolved, selected)
         manager.start_server.assert_called_once_with()
+
+    def test_strata_activation_accepts_single_api_alias_different_from_gguf_stem(self):
+        manager = mock.Mock()
+        manager.status.return_value = {"server": {"running": True}}
+        selected = "rustingstrata:Qwen3-30B-A3B-Instruct-2507-Q4_K_M"
+        canonical = "rustingstrata:runtime-qwen3-30b"
+        with mock.patch.object(agent.rustingstrata_runtime, "chat_models", return_value=[
+            {"name": canonical, "ready": True},
+        ]):
+            started, resolved = agent._ensure_rustingstrata_chat_model_ready(
+                selected, Path("/tmp/ialocal-strata-alias"), manager, timeout=2.0
+            )
+        self.assertFalse(started)
+        self.assertEqual(resolved, canonical)
 
     def test_switch_starts_strata_only_after_old_resources_are_released(self):
         events = []
@@ -132,7 +147,7 @@ class ChatModelSwitchTests(unittest.TestCase):
              mock.patch.object(agent, "_ollama_running_models", return_value=["qwen3:4b"]), \
              mock.patch.object(agent, "_unload_ollama_model", side_effect=lambda model: events.append("unload:"+model)), \
              mock.patch.object(agent, "_stop_nonselected_managed_runtimes", side_effect=lambda plan: events.append("stop") or []), \
-             mock.patch.object(agent, "_ensure_rustingstrata_chat_model_ready", side_effect=lambda *args: events.append("start") or True), \
+             mock.patch.object(agent, "_ensure_rustingstrata_chat_model_ready", side_effect=lambda *args: events.append("start") or (True, selected)), \
              mock.patch.object(agent, "_chat_kv_cache_policy", return_value={"placement": "executor_managed"}):
             result = agent.switch_chat_model_resources(selected)
         self.assertEqual(events, ["unload:qwen3:4b", "stop", "start"])
