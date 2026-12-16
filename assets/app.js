@@ -2528,7 +2528,7 @@ function getGeneratedLibrarySyncChannel(){
   return generatedLibrarySyncChannel;
 }
 function notifyGeneratedLibraryChanged(reason="updated"){
-  const message={type:"changed",reason:String(reason||"updated").slice(0,32),at:Date.now()};
+  const message={type:"changed",reason:String(reason||"updated").slice(0,32),at:Date.now(),nonce:Math.random().toString(36).slice(2)};
   const channel=getGeneratedLibrarySyncChannel();
   if(channel){
     try{channel.postMessage(message);return true;}catch{}
