@@ -1492,22 +1492,21 @@ class LlamaCppRuntimeManager:
             kv_estimate_confidence = "conservative_fallback"
             kv_total_bytes = max(128 * 1024 * 1024, context_size * 131072)
         runtime_budget = min(RUNTIME_MEMORY_MAX_BYTES, memory["available_bytes"] - reserve)
-        if runtime_budget < 1536 * 1024 * 1024:
-            raise RuntimeError("llama_memory_budget_below_safe_minimum")
         runtime_overhead_bytes = RUNTIME_HOST_OVERHEAD_BYTES
         non_kv_host_bytes = host_weight_bytes + runtime_overhead_bytes
-        kv_cache_ram_target_bytes, kv_cache_ram_budget_bytes = self._kv_cache_ram_budget(
-            memory["available_bytes"], reserve, non_kv_host_bytes, runtime_budget
-        )
         # K and V remain in system RAM even when model layers are offloaded to Vulkan.
         kv_host_bytes = kv_total_bytes
         kv_gpu_bytes = 0
         host_required = non_kv_host_bytes + kv_host_bytes + reserve
         estimated_gpu_bytes = gpu_weight_bytes + (768 * 1024 * 1024 if gpu_layers else 0)
+        # Report physical-host insufficiency before the narrower managed-service limit.
         if host_required > memory["available_bytes"]:
             raise RuntimeError("llama_insufficient_system_memory")
-        if non_kv_host_bytes + kv_host_bytes > runtime_budget:
+        if runtime_budget < 1536 * 1024 * 1024 or non_kv_host_bytes + kv_host_bytes > runtime_budget:
             raise RuntimeError("llama_memory_budget_below_safe_minimum")
+        kv_cache_ram_target_bytes, kv_cache_ram_budget_bytes = self._kv_cache_ram_budget(
+            memory["available_bytes"], reserve, non_kv_host_bytes, runtime_budget
+        )
         kv_cache_ram_pressure = kv_host_bytes > kv_cache_ram_budget_bytes
         if gpu_layers:
             if not prerequisites.get("vulkan_ready") or not block_count:
