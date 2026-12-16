@@ -102,6 +102,7 @@ assert.match(app, /const CHAT_MODEL_READINESS_GRACE_MS = 24000/, "a transient st
 assert.match(app, /lastRustingStrataReady/, "Chat must retain the last successful Strata readiness check");
 assert.match(app, /lastRustingStrataReady\.serverPid===installedStrataCandidate\.server_pid/, "cached readiness must only survive for the same RustingStrata PID");
 assert.match(app, /!strataStatus\.reachable/, "a failed status probe must be distinguished from a verified stopped or uninstalled runtime");
+assert.match(app, /if\(strataIndex>=0\)nextModels\.splice\(strataIndex,1\)/, "a reachable status endpoint that cannot verify the managed runtime must invalidate stale readiness");
 assert.match(app, /readiness_cached:true/, "the UI must mark a temporarily retained readiness result");
 assert.match(app, /busy=false;sendLabel\.textContent="Enviar";renderChatAttachments\(\);updateSendState\(\)/, "every completed or failed send must release the Chat composer");
 assert.match(app, /CHAT_MODEL_REFRESH_INTERVAL_MS = 8000/, "Chat must periodically refresh local runtime availability");
