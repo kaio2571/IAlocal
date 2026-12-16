@@ -416,5 +416,6 @@ for (const [quant, weights, total, vram] of qwen3VlVariants) {
 }
 assert.ok(store.includes("qwen3vlQuantizations=0.1.0"), "Store must load the new shared catalog revision");
 assert.ok(modelPage.includes("qwen3vlQuantizations=0.1.0"), "model detail must load the same catalog revision");
+assert.ok(app.includes('if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}'), "the quick-store pull validator must accept HF repository underscores");
 
 console.log("Model store and generated-file library tests passed.");
