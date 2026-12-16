@@ -72,7 +72,10 @@ assert.match(settingsModule, /extractFaceFromHtml/);
 assert.match(settingsModule, /const isGlb = \/\\.glb\$\/i.test\(file.name\)/);
 assert.match(settingsModule, /AvatarStore\.isValidModel\(blob\)/);
 assert.match(settingsModule, /uniqueMorphChannelCount/);
-assert.match(setup, /id="avatarSourceInput"[^>]*accept="[^"]*\.vrm[^"]*\.glb[^"]*\.html[^"]*\.htm[^"]*model\/gltf-binary[^"]*text\/html"/, "the avatar importer must accept VRM, facial GLB and HTML sources");
+const avatarSourceInput = setup.match(/<input id="avatarSourceInput"[^>]*>/)?.[0] || "";
+for (const acceptedType of [".vrm", ".glb", ".html", ".htm", "model/gltf-binary", "text/html"]) {
+  assert.ok(avatarSourceInput.includes(acceptedType), "the avatar importer must accept " + acceptedType);
+}
 assert.match(settingsModule, /import\(['"]\.\/avatar-renderer\.mjs\?v=[^'"]+['"]\)/);
 assert.match(settingsModule, /import\(['"]\.\/avatar-extractor\.mjs\?v=0\.3\.2['"]\)/);
 assert.match(chatModule, /avatar-extractor\.mjs\?v=0\.3\.2/);
