@@ -6556,7 +6556,11 @@ function setupChat(){
         chat_runtime_generation_busy:"Existe uma geração local em andamento. O modelo anterior foi preservado.",
         chat_llama_external_runtime_active:"Há um servidor llama.cpp externo que o IAlocal não controla. Ele não foi encerrado.",
         chat_model_unload_not_confirmed:"O Ollama não confirmou a liberação do modelo anterior.",
-        chat_rustingstrata_unload_not_confirmed:"RustingStrata não confirmou o encerramento do processo anterior."
+        chat_rustingstrata_unload_not_confirmed:"RustingStrata não confirmou o encerramento do processo anterior.",
+        chat_rustingstrata_external_runtime_active:"Há um servidor RustingStrata fora do controle do IAlocal. Ele não foi encerrado.",
+        chat_llama_unload_not_confirmed:"llama.cpp não confirmou o encerramento do servidor anterior.",
+        chat_ollama_unload_verification_unavailable:"O Ollama está respondendo, mas a lista de runners não pôde ser verificada.",
+        chat_model_unload_failed:"O Ollama recusou ou não concluiu o descarregamento do runner anterior."
       };
       setNotice("A troca foi cancelada com segurança. "+(reasons[error.code]||error.message||"Não foi possível confirmar a liberação dos recursos.")+" O modelo anterior continua selecionado.");
     }finally{
