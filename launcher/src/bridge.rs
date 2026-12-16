@@ -14,13 +14,18 @@ const PROTOCOL_VERSION: u64 = 1;
 const MAX_RESPONSE_BYTES: usize = 512 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const IO_TIMEOUT: Duration = Duration::from_secs(25);
+const ENVIRONMENT_IO_TIMEOUT: Duration = Duration::from_secs(90);
 static REQUEST_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 pub struct UnixBridgeClient;
 
 impl BridgeDashboardSource for UnixBridgeClient {
     fn fetch_dashboard(&self) -> Result<Value, String> {
-        fetch_dashboard()
+        fetch_operation("dashboard.snapshot", IO_TIMEOUT)
+    }
+
+    fn fetch_environment(&self) -> Result<Value, String> {
+        fetch_operation("environment.snapshot", ENVIRONMENT_IO_TIMEOUT)
     }
 }
 
@@ -43,14 +48,14 @@ fn bridge_socket_path() -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn fetch_dashboard() -> Result<Value, String> {
+fn fetch_operation(operation: &str, read_timeout: Duration) -> Result<Value, String> {
     let path = bridge_socket_path()?;
     let mut stream = UnixStream::connect(&path).map_err(|_| {
         "Bridge local indisponível; verifique a inicialização do socket e os logs do Agent"
             .to_string()
     })?;
     stream
-        .set_read_timeout(Some(IO_TIMEOUT))
+         .set_read_timeout(Some(read_timeout))
         .map_err(|_| "Não foi possível configurar o timeout da Bridge".to_string())?;
     stream
         .set_write_timeout(Some(CONNECT_TIMEOUT))
@@ -61,7 +66,7 @@ fn fetch_dashboard() -> Result<Value, String> {
     let request = json!({
         "protocol_version": PROTOCOL_VERSION,
         "request_id": request_id,
-        "operation": "dashboard.snapshot",
+        "operation": operation,
         "params": {}
     });
     let mut encoded = serde_json::to_vec(&request)
