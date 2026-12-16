@@ -2333,6 +2333,12 @@ function normalizeChatMessages(items){
       const normalized={role:item.role,content:item.content,model:item.model||"",eval_count:Number(item.eval_count)||0};
       if(Number.isFinite(Number(item.generatedAt))&&Number(item.generatedAt)>0)normalized.generatedAt=Number(item.generatedAt);
       if(Array.isArray(item.activity))normalized.activity=item.activity.filter(step=>step&&typeof step.label==="string").slice(-12).map(step=>({label:step.label,detail:String(step.detail||""),kind:step.kind==="done"?"done":step.kind==="error"?"error":"active"}));
+      if(item.role==="user"){
+        const attachments=normalizeChatAttachmentReferences(item.attachments);
+        if(attachments.length)normalized.attachments=attachments;
+        const attachmentContext=normalizeChatAttachmentContext(item.attachmentContext);
+        if(attachmentContext)normalized.attachmentContext=attachmentContext;
+      }
       if(item.role==="assistant"&&Array.isArray(item.files)){
         const files=item.files.filter(file=>file&&typeof file.filename==="string"&&typeof file.language==="string"&&typeof file.content==="string").slice(0,12)
           .map(file=>{
@@ -2366,6 +2372,44 @@ function normalizeChatMessages(items){
       return normalized;
     });
 }
+
+function normalizeChatAttachmentContext(value){
+  if(!value||typeof value!=="object"||Array.isArray(value))return null;
+  const count=value=>Number.isFinite(Number(value))?Math.max(0,Math.floor(Number(value))):0;
+  const boundedText=(value,max=160)=>typeof value==="string"?value.slice(0,max):"";
+  const normalizeLocator=locator=>{
+    if(!locator||typeof locator!=="object"||Array.isArray(locator))return null;
+    const result={kind:boundedText(locator.kind,64)};
+    if(Number.isFinite(Number(locator.start_byte)))result.startByte=count(locator.start_byte);
+    if(Number.isFinite(Number(locator.end_byte)))result.endByte=count(locator.end_byte);
+    return result.kind||result.startByte!==undefined||result.endByte!==undefined?result:null;
+  };
+  const sources=(Array.isArray(value.sources)?value.sources:[]).slice(0,10).map(source=>{
+    if(!source||typeof source!=="object"||Array.isArray(source))return null;
+    const filename=boundedText(source.filename,255);
+    if(!filename)return null;
+    const digest=typeof source.sha256==="string"&&/^[a-f0-9]{64}$/i.test(source.sha256)?source.sha256.toLowerCase():"";
+    const attachmentId=typeof source.attachment_id==="string"&&/^[a-f0-9]{32}$/i.test(source.attachment_id)?source.attachment_id.toLowerCase():"";
+    return {
+      attachmentId,filename,processor:boundedText(source.processor,100),sha256:digest,
+      coverage:boundedText(source.coverage,40)||"full",
+      indexCoverage:boundedText(source.index_coverage,64),indexedBytes:count(source.indexed_bytes),
+      locator:normalizeLocator(source.locator),
+      segments:(Array.isArray(source.segments)?source.segments:[]).slice(0,40)
+        .map(segment=>{const locator=normalizeLocator(segment?.locator);return locator?{locator}:null;}).filter(Boolean)
+    };
+  }).filter(Boolean);
+  if(!sources.length)return null;
+  return {
+    mode:value.mode==="deep_inspection"?"deep_inspection":"full_context",
+    coverage:boundedText(value.coverage,40)||"unknown",
+    sourceBytes:count(value.source_bytes),indexedBytes:count(value.indexed_bytes),
+    retrievedBytes:count(value.retrieved_bytes),retrievedSegments:count(value.retrieved_segments),
+    estimatedTotalWithReserve:count(value.estimated_total_with_reserve),
+    contextWindowTokens:count(value.context_window_tokens),sources
+  };
+}
+
 function loadChatState(){
   try{
     const raw=safeGet(CHAT_STATE_KEY);
@@ -2445,6 +2489,22 @@ function normalizeChatAttachmentReferences(items){
     .map(item=>({id:item.id,filename:item.filename.slice(0,255),sizeBytes:Number(item.sizeBytes)||0,
       sha256:item.sha256,expiresAt:typeof item.expiresAt==="string"?item.expiresAt:""}));
 }
+
+function getChatConversationAttachmentReferences(conversation){
+  const candidates=[
+    ...(Array.isArray(conversation?.attachments)?conversation.attachments:[]),
+    ...(Array.isArray(conversation?.messages)
+      ?conversation.messages.flatMap(message=>message?.role==="user"&&Array.isArray(message.attachments)?message.attachments:[])
+      :[])
+  ];
+  const seen=new Set(),unique=[];
+  for(const item of candidates){
+    if(!item||typeof item.id!=="string"||seen.has(item.id))continue;
+    seen.add(item.id);unique.push(item);
+  }
+  return normalizeChatAttachmentReferences(unique);
+}
+
 function normalizeChatConversation(item){
   if(!item||typeof item!=="object")return null;
   const messages=normalizeChatMessages(item.messages);
@@ -3639,7 +3699,7 @@ function setupChat(){
     }
   }
   async function deleteConversationAttachments(conversation){
-    const references=normalizeChatAttachmentReferences(conversation?.attachments);
+    const references=getChatConversationAttachmentReferences(conversation);
     if(!references.length)return true;
     try{
       const response=await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
@@ -4943,6 +5003,102 @@ function setupChat(){
   window.addEventListener("ialocal-avatar-availability",event=>{
     updateAvatarConversationActions(event.detail?.available===true);
   });
+
+  function formatChatAttachmentSize(bytes){
+    const size=Math.max(0,Number(bytes)||0);
+    if(size<1024)return size.toLocaleString("pt-BR")+" bytes";
+    if(size<1024*1024)return (size/1024).toLocaleString("pt-BR",{maximumFractionDigits:1})+" KiB";
+    return (size/(1024*1024)).toLocaleString("pt-BR",{maximumFractionDigits:2})+" MiB";
+  }
+  function renderChatMessageAttachments(target,message){
+    if(!target||!message)return;
+    target.querySelector(".chat-message-attachments")?.remove();
+    const attachments=normalizeChatAttachmentReferences(message.attachments);
+    if(!attachments.length)return;
+    const context=normalizeChatAttachmentContext(message.attachmentContext);
+    const section=document.createElement("section");
+    section.className="chat-message-attachments";
+    section.setAttribute("aria-label","Arquivos anexados à mensagem");
+    const heading=document.createElement("div");
+    heading.className="chat-message-attachments-heading";
+    heading.textContent=attachments.length===1?"Arquivo anexado":"Arquivos anexados";
+    section.appendChild(heading);
+    for(const item of attachments){
+      const extension=item.filename.split(".").pop().toLowerCase();
+      const codeFile=new Set(["html","htm","css","scss","js","mjs","cjs","ts","tsx","jsx","py","rs","sh","bash","sql","json","xml","yaml","yml","toml","c","h","cc","cpp","hpp","java","go","rb","php","swift","kt","kts"]).has(extension);
+      const source=context?.sources.find(candidate=>
+        (candidate.attachmentId&&candidate.attachmentId===item.id)||
+        candidate.filename.toLowerCase()===item.filename.toLowerCase()
+      )||null;
+      const card=document.createElement("article");
+      card.className="chat-message-attachment-card";
+      const top=document.createElement("div");
+      top.className="chat-message-attachment-top";
+      const icon=document.createElement("span");
+      icon.className="chat-message-attachment-icon";
+      icon.innerHTML=lucideSvg(codeFile?"file-code":"file");
+      const meta=document.createElement("div");
+      meta.className="chat-message-attachment-meta";
+      const name=document.createElement("strong");
+      name.className="chat-message-attachment-name";
+      name.textContent=item.filename;
+      const fileInfo=document.createElement("span");
+      fileInfo.className="chat-message-attachment-size";
+      fileInfo.textContent=formatChatAttachmentSize(item.sizeBytes);
+      meta.append(name,fileInfo);
+      const state=document.createElement("span");
+      state.className="chat-message-attachment-state";
+      state.textContent="Anexado";
+      top.append(icon,meta,state);
+      card.appendChild(top);
+      const integrity=document.createElement("div");
+      integrity.className="chat-message-attachment-integrity";
+      integrity.textContent="SHA-256 · "+item.sha256.slice(0,16)+"…";
+      card.appendChild(integrity);
+      const details=document.createElement("details");
+      details.className="chat-message-attachment-provenance";
+      const summary=document.createElement("summary");
+      summary.textContent=source?"Ver proveniência":"Ver integridade do arquivo";
+      const body=document.createElement("div");
+      body.className="chat-message-attachment-provenance-body";
+      const addRow=(label,value,code=false)=>{
+        if(value===null||value===undefined||value==="")return;
+        const row=document.createElement("div");
+        row.className="chat-message-attachment-provenance-row";
+        const key=document.createElement("span");key.textContent=label;
+        const val=code?document.createElement("code"):document.createElement("strong");
+        val.textContent=String(value);
+        row.append(key,val);body.appendChild(row);
+      };
+      if(source){
+        addRow("Cobertura",source.coverage==="selected_segments"?"Segmentos selecionados":"Arquivo integral");
+        addRow("Processador",source.processor);
+        addRow("Modo",context.mode==="deep_inspection"?"Deep Inspection":"Full Context");
+        if(source.locator){
+          const locator=source.locator;
+          const range=Number.isFinite(locator.startByte)&&Number.isFinite(locator.endByte)
+            ?" · bytes "+locator.startByte.toLocaleString("pt-BR")+"–"+locator.endByte.toLocaleString("pt-BR"):"";
+          addRow("Localizador",(locator.kind||"origem integral")+range);
+        }else if(source.segments.length){
+          addRow("Localizadores",source.segments.length+" segmentos recuperados");
+        }
+        if(source.indexCoverage)addRow("Índice",source.indexCoverage==="full_source_indexed"?"Original indexado integralmente":source.indexCoverage);
+        if(context.mode==="deep_inspection"){
+          addRow("Bytes indexados",formatChatAttachmentSize(source.indexedBytes||context.indexedBytes));
+          addRow("Bytes recuperados",formatChatAttachmentSize(context.retrievedBytes));
+          addRow("Segmentos recuperados",context.retrievedSegments);
+        }
+        if(context.contextWindowTokens){
+          addRow("Orçamento de contexto",context.estimatedTotalWithReserve.toLocaleString("pt-BR")+
+            " / "+context.contextWindowTokens.toLocaleString("pt-BR")+" tokens");
+        }
+      }else addRow("Proveniência","O Agent não retornou detalhes de processamento.");
+      addRow("SHA-256",item.sha256,true);
+      details.append(summary,body);card.appendChild(details);section.appendChild(card);
+    }
+    target.appendChild(section);
+  }
+
   function renderMessages(){
     messagesNode.replaceChildren();
     if(!state.messages.length){
@@ -4983,6 +5139,7 @@ function setupChat(){
         if(item.role==="assistant"&&item.image)renderGeneratedChatImage(bubble,item.image,item.model||"");
       }
       article.appendChild(bubble);
+      if(item.role==="user")renderChatMessageAttachments(article,item);
 
       const context=document.createElement("div");
       context.className="chat-message-context";
@@ -5362,7 +5519,7 @@ function setupChat(){
     if(fileRequested&&(pendingFiles.length||existingAttachments.length)){setNotice("A geração e a edição estruturada de arquivos ainda não aceitam anexos como entrada. Faça primeiro a análise em uma mensagem comum.");return;}
     // Unlock the persistent browser audio context during the Send gesture.
     const speechContextPromise=!imageRequested&&autoSpeakEnabled?unlockAutoSpeechContext().catch(()=>null):null;
-    let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false,pendingUserMessage=null;
+    let liveSpeech=null,liveSpeechQueued=false,liveSpeechFailedBeforeAudio=false,completedMessage=null,textGenerationCompleted=false,fallbackSpeechStarted=false,pendingUserMessage=null,messageAttachmentReferences=[],attachmentsMovedToMessage=false;
     messagesNode.querySelectorAll(".chat-message-error").forEach(node=>node.remove());
     pendingUserMessage={role:"user",content:effectiveContent};
     state.messages.push(pendingUserMessage);
@@ -5874,12 +6031,25 @@ function setupChat(){
           ?"Arquivo atualizado · "+(result.operation_count||0)+" alteração(ões) conferidas · "+validationText+performanceNote+"."
           :"Arquivos prontos · "+files.length+" arquivo(s) · "+validationText+performanceNote+".");
       }else{
+        let uploaded=[];
         if(pendingFiles.length){
           setThinking(true,"Enviando anexos ao armazenamento local…");
           setNotice("Enviando "+pendingFiles.length+" anexo(s) ao agente local…");
-          const uploaded=await uploadStagedAttachments(pendingFiles.map(item=>item.file));
-          activeConversation.attachments=normalizeChatAttachmentReferences([...activeConversation.attachments,...uploaded]);
-          stagedAttachments=[];renderChatAttachments();saveChatState(state);
+          uploaded=await uploadStagedAttachments(pendingFiles.map(item=>item.file));
+          if(uploaded.length!==pendingFiles.length)throw new Error("O Agent não confirmou todos os anexos enviados.");
+        }
+        messageAttachmentReferences=normalizeChatAttachmentReferences([...existingAttachments,...uploaded]);
+        if(messageAttachmentReferences.length){
+          pendingUserMessage.attachments=messageAttachmentReferences;
+          activeConversation.attachments=[];
+          const sentFileKeys=new Set(pendingFiles.map(item=>item.key));
+          stagedAttachments=stagedAttachments.filter(item=>!sentFileKeys.has(item.key));
+          attachmentsMovedToMessage=true;
+          renderChatAttachments();
+          saveChatState(state);
+          const messageIndex=state.messages.indexOf(pendingUserMessage);
+          const messageNode=messagesNode.querySelectorAll(".chat-message")[messageIndex];
+          if(messageNode)renderChatMessageAttachments(messageNode,pendingUserMessage);
         }
         if(autoSpeakEnabled&&speechContextPromise&&window.IAlocalLiveSpeech){
           try{
@@ -5994,7 +6164,7 @@ function setupChat(){
           return {role:item.role,content:String(item.content||"")};
         });
         const conversation=[{role:"system",content:CHAT_SYSTEM_PROMPT},...conversationMessages];
-        const attachmentReferences=normalizeChatAttachmentReferences(activeConversation.attachments);
+        const attachmentReferences=normalizeChatAttachmentReferences(pendingUserMessage?.attachments);
         const requestPayload={model:selected.name,messages:conversation,think:thinkEnabled};
         if(attachmentReferences.length){
           requestPayload.conversation_id=activeConversation.id;
@@ -6062,6 +6232,14 @@ function setupChat(){
         const result=await readEventStream(response,event=>{
           if(event.type==="attachment_context"){
             const context=event.context||{};
+            const normalizedContext=normalizeChatAttachmentContext(context);
+            if(normalizedContext&&pendingUserMessage){
+              pendingUserMessage.attachmentContext=normalizedContext;
+              saveChatState(state);
+              const messageIndex=state.messages.indexOf(pendingUserMessage);
+              const messageNode=messagesNode.querySelectorAll(".chat-message")[messageIndex];
+              if(messageNode)renderChatMessageAttachments(messageNode,pendingUserMessage);
+            }
             const sources=Array.isArray(context.sources)?context.sources:[];
             const preview=sources.map(source=>{
               const filename=String(source.filename||"arquivo");
@@ -6256,6 +6434,13 @@ function setupChat(){
       setThinking(false);
       const failedMessageIndex=state.messages.lastIndexOf(pendingUserMessage);
       if(failedMessageIndex>=0)state.messages.splice(failedMessageIndex,1);
+      if(attachmentsMovedToMessage){
+        activeConversation.attachments=normalizeChatAttachmentReferences([
+          ...activeConversation.attachments,...messageAttachmentReferences
+        ]);
+        attachmentsMovedToMessage=false;
+        renderChatAttachments();
+      }
       saveChatState(state);renderMessages();
       input.value=content||effectiveContent;
       const failureArticle=document.createElement("article");
@@ -6289,7 +6474,7 @@ function setupChat(){
       attachmentInput.value="";
       if(!selectedFiles.length)return;
       const allowed=new Set([".txt",".md",".csv",".json",".docx",".xlsx",".pptx",".pdf",".png",".jpg",".jpeg",".tif",".tiff",".bmp",".py",".js",".mjs",".cjs",".ts",".tsx",".jsx",".html",".htm",".css",".scss",".sh",".bash",".rs",".toml",".yaml",".yml",".xml",".sql",".c",".h",".cc",".cpp",".hpp",".java",".go",".rb",".php",".swift",".kt",".kts"]);
-      const currentCount=activeConversation.attachments.length+stagedAttachments.length;
+      const currentCount=getChatConversationAttachmentReferences(activeConversation).length+stagedAttachments.length;
       if(currentCount+selectedFiles.length>10){setNotice("Cada conversa pode conter até 10 anexos.");return;}
       const accepted=[];
       for(const file of selectedFiles){
@@ -6299,7 +6484,7 @@ function setupChat(){
         if(file.size<1||file.size>maximumFileBytes){setNotice("O arquivo deve ter entre 1 byte e "+(binaryUploadReady?"100 MiB":"8 MiB")+" neste Agent: "+file.name);continue;}
         accepted.push({key:createChatId(),name:file.name,size:file.size,file});
       }
-      const storedBytes=normalizeChatAttachmentReferences(activeConversation.attachments).reduce((sum,item)=>sum+Math.max(0,Number(item.sizeBytes)||0),0);
+      const storedBytes=getChatConversationAttachmentReferences(activeConversation).reduce((sum,item)=>sum+Math.max(0,Number(item.sizeBytes)||0),0);
       const stagedBytes=stagedAttachments.reduce((sum,item)=>sum+item.size,0);
       const acceptedBytes=accepted.reduce((sum,item)=>sum+item.size,0);
       if(storedBytes+stagedBytes+acceptedBytes>250*1024*1024){setNotice("A conversa pode reservar até 250 MiB em anexos.");return;}

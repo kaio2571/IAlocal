@@ -61,8 +61,46 @@ const safeGetLegacy = key => key === "ialocal.chat.v1" ? JSON.stringify({
 const historyApi = new Function("window", "localStorage", "safeGet",
   'const CHAT_STATE_KEY = "ialocal.chat.v1";' +
   appSource.slice(helperStart, helperEnd) +
-  ";return {loadChatHistory,saveChatHistory,createChatConversation};"
+  ";return {loadChatHistory,saveChatHistory,createChatConversation,normalizeChatMessages,getChatConversationAttachmentReferences};"
 )({ crypto: { randomUUID: () => "migrated-" + (++generatedId) } }, localStorageMock, safeGetLegacy);
+
+const sentAttachment = {
+  id: "0123456789abcdef0123456789abcdef",
+  filename: "jogo.html",
+  sizeBytes: 3357,
+  sha256: "d".repeat(64),
+  expiresAt: "2026-12-17T00:00:00Z"
+};
+const sentMessage = historyApi.normalizeChatMessages([{
+  role: "user",
+  content: "complete por favor",
+  attachments: [sentAttachment],
+  attachmentContext: {
+    mode: "full_context", coverage: "full", source_bytes: 3357,
+    estimated_total_with_reserve: 6236, context_window_tokens: 14336,
+    sources: [{
+      attachment_id: sentAttachment.id, filename: sentAttachment.filename,
+      processor: "stdlib-utf8", sha256: sentAttachment.sha256, coverage: "full",
+      locator: {kind: "whole_file", start_byte: 0, end_byte: 3357}
+    }]
+  }
+}])[0];
+assert.equal(sentMessage.attachments.length, 1, "sent file references must survive message normalization");
+assert.equal(sentMessage.attachments[0].filename, "jogo.html");
+assert.equal(sentMessage.attachmentContext.sources[0].processor, "stdlib-utf8",
+  "per-message provenance must survive history persistence");
+assert.equal(sentMessage.attachmentContext.sources[0].locator.kind, "whole_file");
+assert.equal(historyApi.normalizeChatMessages([{role:"user",content:"legacy"}])[0].attachments, undefined,
+  "legacy messages without attachments must remain valid");
+
+
+const collectedReferences = historyApi.getChatConversationAttachmentReferences({
+  attachments: [sentAttachment],
+  messages: [sentMessage,{role:"user",content:"second",attachments:[sentAttachment]}]
+});
+assert.equal(collectedReferences.length, 1,
+  "conversation attachment cleanup and quotas must include message-owned files without duplicating references");
+
 const migratedHistory = historyApi.loadChatHistory();
 assert.equal(migratedHistory.conversations.length, 1);
 assert.equal(migratedHistory.conversations[0].title, "Criar plano cartesiano");

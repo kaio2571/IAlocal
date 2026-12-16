@@ -106,7 +106,7 @@ assert.match(html, /app\.css\?v=chat-image-reference-edit-0\.1\.0/);
 assert.match(html, /chatRuntimePreview=0\.1\.1/, "Chat must cache-bust the responsive preview layout stylesheet");
 assert.match(agentsHtml, /chatRuntimePreview=0\.1\.1/, "Agents must stay cache-coherent with the shared stylesheet");
 assert.match(html, /chatCodeCards=0\.2\.1/, "Chat must refresh shared app.css after removing the legacy generated-file arrow");
-assert.ok(html.indexOf("chat-file-cards.css?v=0.2.1") > html.indexOf("../assets/app.css?"), "Chat must load the redesigned file-card stylesheet after the base styles");
+assert.ok(html.indexOf("chat-file-cards.css?v=0.3.0") > html.indexOf("../assets/app.css?"), "Chat must load the redesigned attachment and file-card stylesheet after the base styles");
 const fileCardsCss = fs.readFileSync(path.join(root, "assets", "chat-file-cards.css"), "utf8");
 assert.ok(fileCardsCss.includes(".chat-code-artifact") && fileCardsCss.includes("border-radius:12px"), "Markdown file cards must use the refreshed container treatment");
 assert.ok(fileCardsCss.includes('.chat-code-file-details::before') && fileCardsCss.includes('content:"ARQUIVO DE CÓDIGO"'), "Markdown file cards must identify the content as a source artifact");
@@ -124,7 +124,7 @@ assert.match(agentsHtml, /rustingStrataChat=0\.1\.5/, "the shared application bu
 assert.match(html, /chatMarkdownPreview=0\.1\.2/, "the Chat page must load the Markdown preview behavior");
 assert.match(agentsHtml, /chatMarkdownPreview=0\.1\.2/, "the shared app bundle preview behavior must remain cache-coherent on Agents");
 assert.match(html, /chatGeneratedLibrary=0\.1\.0/, "Chat must load unified generated-artifact persistence");
-assert.ok(html.includes("chat-file-cards.css?v=0.2.1"), "Chat must load the corrected Lucide file-card icons after cache invalidation");
+assert.ok(html.includes("chat-file-cards.css?v=0.3.0"), "Chat must load the refreshed attachment and Lucide file-card styles after cache invalidation");
 assert.ok(html.includes("chatLucideFileActions=0.1.0") && agentsHtml.includes("chatLucideFileActions=0.1.0"), "Chat and Agents must refresh the app bundle containing the corrected file action icons");
 assert.match(agentsHtml, /chatGeneratedLibrary=0\.1\.0/, "Agents must share the unified generated-artifact persistence bundle");
 assert.match(app, /rustingstrata_unavailable:/, "the Chat must explain when the managed Strata endpoint is offline");
@@ -337,5 +337,35 @@ assert.equal(telemetryNodes.get(".chat-generation-token-count").textContent,"42"
 assert.match(telemetryNodes.get(".chat-generation-token-rate").textContent,/^12,8 tokens\/s$/);
 assert.equal(telemetryPanel.dataset.state,"confirmed");
 assert.match(telemetryNodes.get(".chat-generation-metrics-note").textContent,/medidas pelo executor local/);
+
+
+assert.ok(app.includes("function renderChatMessageAttachments(target,message)"),
+  "user messages must have a dedicated attachment-card renderer");
+assert.ok(app.includes('if(item.role==="user")renderChatMessageAttachments(article,item)'),
+  "sent attachments must render inside the user message");
+assert.ok(app.includes("pendingUserMessage.attachments=messageAttachmentReferences"),
+  "uploaded references must move onto the message that was sent");
+assert.ok(app.includes("normalizeChatAttachmentContext(context)"),
+  "verified attachment provenance must be normalized and stored");
+assert.ok(app.includes("normalizeChatAttachmentReferences(pendingUserMessage?.attachments)"),
+  "the request must consume only attachments belonging to the current message");
+assert.ok(app.includes("if(attachmentsMovedToMessage)"),
+  "failed generations must restore unconsumed references to the composer");
+assert.ok(fileCardsCss.includes(".chat-message-attachment-card") &&
+  fileCardsCss.includes(".chat-message-attachment-provenance"),
+  "sent attachments must use the file-card design and expose provenance");
+
+
+assert.ok(app.includes("function getChatConversationAttachmentReferences(conversation)"),
+  "conversation cleanup and limits must aggregate composer and sent-message attachments");
+assert.ok(app.includes("getChatConversationAttachmentReferences(activeConversation).length+stagedAttachments.length"),
+  "the ten-file conversation limit must include files already sent in earlier messages");
+assert.ok(app.includes("getChatConversationAttachmentReferences(conversation)"),
+  "deleting a conversation must also delete files attached to its messages");
+
+
+assert.ok(fileCardsCss.includes("@container chat-main (max-width:760px)") &&
+  fileCardsCss.includes(".chat-composer-actions{display:grid"),
+  "Chat toolbar groups must stack when the runtime preview narrows the workbench column");
 
 console.log("Chat UI regression checks passed.");
