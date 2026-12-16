@@ -302,6 +302,9 @@ def main() -> int:
                 gapAboveDock:dockBox.top-gaugeBox.bottom,
                 rpm:gauge.querySelector("[data-resource-fan-rpm]").textContent.trim(),
                 percentage:gauge.querySelector("[data-resource-fan-percent]").textContent.trim(),
+                iconSize:parseFloat(getComputedStyle(gauge.querySelector(".resource-monitor-fan-icon")).width),
+                rpmFontSize:parseFloat(getComputedStyle(gauge.querySelector("[data-resource-fan-rpm]")).fontSize),
+                percentageFontSize:parseFloat(getComputedStyle(gauge.querySelector("[data-resource-fan-percent]")).fontSize),
                 dashoffset:Number(ring.getAttribute("stroke-dashoffset")),
                 circumference:Number(ring.getAttribute("stroke-dasharray")),
                 gaugeWidth:gaugeBox.width,
@@ -310,6 +313,9 @@ def main() -> int:
             assert compact_fan_layout["visible"], f"Collapsed fan gauge must remain visible: {compact_fan_layout}"
             assert compact_fan_layout["centerDelta"] <= 1, f"Collapsed fan gauge must be centered over the dock: {compact_fan_layout}"
             assert compact_fan_layout["gaugeWidth"] >= 160, f"Collapsed fan gauge must retain the same visual scale as the expanded gauge: {compact_fan_layout}"
+            assert compact_fan_layout["iconSize"] >= 25, f"Collapsed fan icon must be visibly enlarged: {compact_fan_layout}"
+            assert compact_fan_layout["rpmFontSize"] >= 12, f"Collapsed fan RPM font must be legible: {compact_fan_layout}"
+            assert compact_fan_layout["percentageFontSize"] >= 9.5, f"Collapsed fan percentage font must be legible: {compact_fan_layout}"
             assert 8 <= compact_fan_layout["gapAboveDock"] <= 14, f"Collapsed fan gauge must sit above the dock on the Y axis: {compact_fan_layout}"
             assert compact_fan_layout["rpm"] == "1.800 RPM" and compact_fan_layout["percentage"] == "75% do teto", (
                 f"Collapsed fan gauge must mirror the live RPM and ceiling percentage: {compact_fan_layout}"
@@ -450,6 +456,22 @@ def main() -> int:
                     full_page=True,
                     animations="disabled",
                 )
+
+            for width in (390, 320):
+                page.set_viewport_size({"width": width, "height": 900})
+                compact_type = page.locator("[data-resource-fan-compact]").evaluate("""host => {
+                  const gauge=host.querySelector("[data-resource-fan-gauge]");
+                  return {
+                    visible:getComputedStyle(host).visibility === "visible",
+                    iconSize:parseFloat(getComputedStyle(gauge.querySelector(".resource-monitor-fan-icon")).width),
+                    rpmFontSize:parseFloat(getComputedStyle(gauge.querySelector("[data-resource-fan-rpm]")).fontSize),
+                    percentageFontSize:parseFloat(getComputedStyle(gauge.querySelector("[data-resource-fan-percent]")).fontSize),
+                  };
+                }""")
+                assert compact_type["visible"], f"Compact fan gauge must stay visible at {width}px: {compact_type}"
+                assert compact_type["iconSize"] >= 22, f"Compact fan icon must remain enlarged at {width}px: {compact_type}"
+                assert compact_type["rpmFontSize"] >= 11, f"Compact fan RPM must remain legible at {width}px: {compact_type}"
+                assert compact_type["percentageFontSize"] >= 8.5, f"Compact fan percentage must remain legible at {width}px: {compact_type}"
 
             # Pin an older generated image as the visual base for the next edit.
             page.set_viewport_size({"width": 1440, "height": 900})
