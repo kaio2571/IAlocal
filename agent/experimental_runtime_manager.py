@@ -480,12 +480,14 @@ class ExperimentalRuntimeManager:
                 message="Transferência recebida; verificando arquivo",
             )
 
-    def _adaptive_context_plan(self, *, max_context_tokens: int = 4096) -> dict[str, Any]:
+    def _adaptive_context_plan(
+        self, *, max_context_tokens: int = adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS
+    ) -> dict[str, Any]:
         """Plan the managed Strata window from its GGUF metadata and live capacity."""
         if (
             isinstance(max_context_tokens, bool)
             or not isinstance(max_context_tokens, int)
-            or not 2048 <= max_context_tokens <= 4096
+            or not adaptive_memory_controller.OLLAMA_MIN_CONTEXT_TOKENS <= max_context_tokens <= adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS
         ):
             raise ValueError("experimental_invalid_context_limit")
 
@@ -518,9 +520,9 @@ class ExperimentalRuntimeManager:
             kv_bytes_per_token=int(kv["bytes_per_token"]),
             native_context_tokens=native_context,
             backend_max_context_tokens=max_context_tokens,
-            application_max_context_tokens=16384,
-            minimum_context_tokens=2048,
-            context_tiers=(2048, 4096),
+            application_max_context_tokens=adaptive_memory_controller.APPLICATION_MAX_CONTEXT_TOKENS,
+            minimum_context_tokens=adaptive_memory_controller.OLLAMA_MIN_CONTEXT_TOKENS,
+            context_tiers=(adaptive_memory_controller.OLLAMA_MIN_CONTEXT_TOKENS, adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS),
             reserve_bytes=adaptive_memory_controller.DEFAULT_SYSTEM_RESERVE_BYTES,
             non_kv_working_set_bytes=256 * 1024 * 1024,
             target_share=adaptive_memory_controller.TARGET_KV_RAM_SHARE,
@@ -550,7 +552,7 @@ class ExperimentalRuntimeManager:
             pass
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         log_handle = self.log_path.open("ab", buffering=0)
-        max_context_tokens = 4096 if context_tokens is None else context_tokens
+        max_context_tokens = adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS if context_tokens is None else context_tokens
         capacity_plan = self._adaptive_context_plan(max_context_tokens=max_context_tokens)
         selected_context = int(capacity_plan["selected_context_tokens"])
         environment = os.environ.copy()
