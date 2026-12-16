@@ -73,7 +73,7 @@ import rustingstrata_runtime
 import model_runtime_lifecycle
 import launcher_bridge
 
-VERSION = "0.31.57"
+VERSION = "0.31.58"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
