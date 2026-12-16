@@ -86,6 +86,12 @@ assert.match(html, /app\.css\?v=chat-image-reference-edit-0\.1\.0/);
 assert.match(html, /avatar-conversation\.css\?v=0\.2\.0/);
 assert.match(html, /chat-artifact-surgical-edit-0\.1\.0/);
 assert.match(html, /chatBackendRouting=0\.1\.0/, "the browser must load the backend-aware chat bundle");
+assert.match(html, /rustingStrataChat=0\.1\.0/, "the Chat page must load the RustingStrata-aware bundle");
+assert.match(agentsHtml, /rustingStrataChat=0\.1\.0/, "the shared application bundle must stay cache-coherent on Agents");
+assert.match(app, /item\?\.backend==="rustingstrata"\?"RustingStrata"/, "the model picker must label the RustingStrata executor");
+assert.match(app, /rustingstrataSelected&&hasAttachments/, "the Chat must prevent unsupported attachments on RustingStrata");
+assert.match(app, /rustingstrata_runtime/ , "the Agent must route RustingStrata through its local adapter");
+
 
 assert.match(css, /\.chat-composer-primary-tools/);
 assert.match(css, /\.chat-composer-response-tools/);
