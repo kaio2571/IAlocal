@@ -1302,7 +1302,13 @@ def ollama_chat_models() -> dict[str, Any]:
     models = _annotate_model_provenance(list(by_name.values()))
     local_gguf_models = llama_cpp_chat_models()
     models.extend(local_gguf_models)
-    rustingstrata_models = rustingstrata_runtime.chat_models()
+    try:
+        rustingstrata_models = rustingstrata_runtime.chat_models()
+    except Exception as exc:
+        logging.getLogger("ialocal.chat").debug(
+            "RustingStrata discovery is unavailable: %s", type(exc).__name__
+        )
+        rustingstrata_models = []
     models.extend(rustingstrata_models)
     models = sorted(models, key=lambda item: item["name"].lower())
     return {
@@ -1411,7 +1417,8 @@ def ollama_chat(
         if format_schema is not None or options is not None:
             raise RuntimeError("rustingstrata_file_generation_unsupported")
         return rustingstrata_runtime.chat_completion(
-            model, messages, think=bool(think), on_chunk=on_chunk, timeout=timeout or 180.0
+            model, messages, think=False if think is None else think,
+            on_chunk=on_chunk, timeout=timeout or 180.0
         )
     if not isinstance(messages, list) or not 1 <= len(messages) <= 40:
         raise ValueError("invalid_messages")
