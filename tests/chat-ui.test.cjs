@@ -106,7 +106,7 @@ assert.match(html, /app\.css\?v=chat-image-reference-edit-0\.1\.0/);
 assert.match(html, /chatRuntimePreview=0\.1\.1/, "Chat must cache-bust the responsive preview layout stylesheet");
 assert.match(agentsHtml, /chatRuntimePreview=0\.1\.1/, "Agents must stay cache-coherent with the shared stylesheet");
 assert.match(html, /chatCodeCards=0\.2\.0/, "Chat must load the new file-card layout stylesheet");
-assert.ok(html.indexOf("chat-file-cards.css?v=0.2.0") > html.indexOf("../assets/app.css?"), "Chat must load the redesigned file-card stylesheet after the base styles");
+assert.ok(html.indexOf("chat-file-cards.css?v=0.2.1") > html.indexOf("../assets/app.css?"), "Chat must load the redesigned file-card stylesheet after the base styles");
 const fileCardsCss = fs.readFileSync(path.join(root, "assets", "chat-file-cards.css"), "utf8");
 assert.ok(fileCardsCss.includes(".chat-code-artifact") && fileCardsCss.includes("border-radius:12px"), "Markdown file cards must use the refreshed container treatment");
 assert.ok(fileCardsCss.includes('.chat-code-file-details::before') && fileCardsCss.includes('content:"ARQUIVO DE CÓDIGO"'), "Markdown file cards must identify the content as a source artifact");
