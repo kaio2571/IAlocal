@@ -301,6 +301,8 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
 .chat-model-option-info strong{overflow:hidden;color:#eee;font-size:.7rem;font-weight:650;text-overflow:ellipsis;white-space:nowrap}
 .chat-model-option-info small{overflow:hidden;color:#858585;font-size:.61rem;text-overflow:ellipsis;white-space:nowrap}
 .chat-model-option-status{flex:0 0 auto;color:#9d9d9d;font-size:.6rem}
+.chat-model-option.is-startable{border-color:#383838;background:#1d1d1d}
+.chat-model-option.is-startable .chat-model-option-status{color:#e0e0e0;font-weight:750}
 .chat-model-option.is-selected .chat-model-option-status{color:#e1e1e1}
 .chat-model-picker-empty{margin:0;padding:14px 8px;color:#8a8a8a;font-size:.68rem;text-align:center}
 .chat-model-picker-empty[hidden]{display:none}
