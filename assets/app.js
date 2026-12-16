@@ -4881,7 +4881,7 @@ function setupChat(){
         select.value=state.model;
       }else{
         const option=document.createElement("option");
-        option.value="";option.textContent="Nenhum modelo Ollama encontrado";
+        option.value="";option.textContent="Nenhum modelo local encontrado";
         select.appendChild(option);state.model="";
       }
       const llamaAvailable=availableModels.some(item=>item.backend==="llama.cpp"&&item.ready);
@@ -5049,6 +5049,16 @@ function setupChat(){
         try{event=JSON.parse(line);}catch{throw new Error("O agente enviou um evento de geração inválido.");}
         if(event.type==="error"){
           const errors={
+            rustingstrata_model_not_ready:"O modelo RustingStrata não está carregado ou não foi confirmado pelo servidor. Abra Modelos → Modelos experimentais e inicie o teste local.",
+            rustingstrata_unavailable:"O servidor RustingStrata em 127.0.0.1:8087 não está respondendo. Reinicie o runtime no painel experimental.",
+            rustingstrata_inference_failed:"RustingStrata recusou a inferência. Consulte os logs do runtime experimental.",
+            rustingstrata_http_error:"RustingStrata retornou um erro HTTP. Consulte os logs do runtime experimental.",
+            rustingstrata_empty_response:"RustingStrata encerrou a geração sem conteúdo.",
+            rustingstrata_invalid_stream:"RustingStrata retornou um fluxo de eventos inválido.",
+            rustingstrata_stream_incomplete:"A conexão com RustingStrata terminou antes da conclusão da resposta.",
+            rustingstrata_response_too_large:"A resposta do RustingStrata ultrapassou o limite de segurança do Chat.",
+            rustingstrata_file_generation_unsupported:"Geração estruturada de arquivos ainda não está habilitada no adaptador RustingStrata. Use Ollama para essa tarefa.",
+            rustingstrata_attachments_unsupported:"RustingStrata ainda não oferece anexos nesta integração. Selecione Ollama para analisar arquivos.",
             llama_model_not_ready:"O modelo GGUF selecionado não está mais validado como ativo no llama.cpp. Abra Modelos, atualize o estado e valide a inferência novamente.",
             llama_model_not_validated:"O llama.cpp ainda não passou no smoke test para este GGUF. A conversa foi bloqueada.",
             llama_runtime_unavailable:"O servidor llama.cpp local não está saudável ou o serviço gerenciado deixou de responder.",
@@ -5170,6 +5180,13 @@ function setupChat(){
       try{result=await response.json();}catch{}
       if(!response.ok){
         const errors={
+          rustingstrata_model_not_ready:"O modelo RustingStrata não está carregado ou não foi confirmado pelo servidor. Abra Modelos → Modelos experimentais e inicie o teste local.",
+          rustingstrata_unavailable:"O servidor RustingStrata em 127.0.0.1:8087 não está respondendo. Reinicie o runtime no painel experimental.",
+          rustingstrata_inference_failed:"RustingStrata recusou a inferência. Consulte os logs do runtime experimental.",
+          rustingstrata_http_error:"RustingStrata retornou um erro HTTP. Consulte os logs do runtime experimental.",
+          rustingstrata_empty_response:"RustingStrata encerrou a geração sem conteúdo.",
+          rustingstrata_file_generation_unsupported:"Geração estruturada de arquivos ainda não está habilitada no adaptador RustingStrata. Use Ollama para essa tarefa.",
+          rustingstrata_attachments_unsupported:"RustingStrata ainda não oferece anexos nesta integração. Selecione Ollama para analisar arquivos.",
           ollama_unavailable:"O Ollama parou de responder. Inicie o runtime e tente novamente.",
           ollama_model_not_available:"O modelo não está mais disponível no Ollama. Atualize a lista de modelos.",
           invalid_chat_request:"A conversa excedeu os limites permitidos. Comece uma nova conversa.",
