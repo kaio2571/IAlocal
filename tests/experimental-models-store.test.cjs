@@ -34,7 +34,7 @@ assert.doesNotMatch(
 assert.match(app, /function setupExperimentalModels\(\)/);
 assert.match(app, /setupExperimentalModels\(\);startAutomaticInventoryScan/);
 assert.match(app, /speed_bytes_per_second/);
-assert.match(app, /MB\\/s/);
+assert.match(app, /MB\/s/);
 assert.match(manager, /def _record_download_progress\(/);
 assert.match(manager, /time\.monotonic\(\)/);
 assert.match(store, /experimentalModels=0\.2\.0/);
