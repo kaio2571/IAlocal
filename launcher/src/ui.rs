@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::core::{AgentHealth, BridgeObservation, LauncherCore, LauncherSnapshot, ServiceState};
 
 const WEB_INTERFACE_URL: &str = "https://kaio2571.github.io/IAlocal/";
-const INSTALL_GUIDE_URL: &str = "https://github.com/kaio2571/IAlocal#como-instalar";
+const INSTALL_GUIDE_URL: &str = "https://github.com/kaio2571/IAlocal/blob/feat/native-gtk4-launcher/docs/native-launcher.md#primeiro-acesso";
 
 pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let window = ApplicationWindow::builder()
@@ -451,20 +451,20 @@ fn onboarding_copy(
         ),
         ServiceState::Failed => (
             "O serviço do Agent falhou",
-            "Consulte o diagnóstico no guia e os logs de ialocal-agent.service. O Launcher não reinicia o serviço nem altera sua configuração.",
+            "Consulte os logs com: journalctl --user -u ialocal-agent.service -n 50 --no-pager. O Launcher não reinicia o serviço nem altera sua configuração.",
         ),
         ServiceState::Inactive => (
             "Agent instalado, mas inativo",
-            "Conclua ou repare a instalação pelo procedimento oficial do IAlocal. Depois atualize o status nesta janela.",
+            "Se a instalação já foi concluída, inicie manualmente com: systemctl --user start ialocal-agent.service. Depois atualize o status nesta janela.",
         ),
         ServiceState::Activating | ServiceState::Deactivating => (
             "Serviço em transição",
             "Aguarde a operação iniciada fora do Launcher terminar e atualize o status.",
         ),
-        ServiceState::Active | ServiceState::Unknown => match health {
+        ServiceState::Active => match health {
             AgentHealth::Unavailable => (
                 "Agent sem resposta",
-                "O serviço aparece ativo, mas o endpoint local não respondeu. Verifique o serviço e consulte os logs antes de tentar novamente.",
+                "O serviço aparece ativo, mas o endpoint local não respondeu. Consulte os logs com: journalctl --user -u ialocal-agent.service -n 50 --no-pager.",
             ),
             AgentHealth::Rejected { status_code: 403 } => (
                 "Agent precisa de atualização",
@@ -480,6 +480,10 @@ fn onboarding_copy(
             ),
             AgentHealth::Ready { .. } => unreachable!("estado Ready tratado acima"),
         },
+        ServiceState::Unknown => (
+            "Não foi possível determinar o serviço",
+            "O Launcher não conseguiu ler o estado do systemd do usuário. Verifique a sessão systemd --user e tente atualizar o status novamente.",
+        ),
     }
 }
 

@@ -157,6 +157,23 @@ journalctl --user -u ialocal-agent.service -n 50 --no-pager
 
 Por padrão, os dados do IAlocal ficam em `/mnt/AILocal/AI` quando esse volume está disponível e gravável; caso contrário, o instalador usa normalmente `~/.local/share/ialocal/AI`. O caminho pode ser personalizado com `IALOCAL_AI_ROOT` antes da instalação.
 
+### Launcher nativo GTK4 (Arch Linux)
+
+O Launcher oferece uma entrada desktop nativa para consultar o Agent, exibir o diagnóstico do hardware e abrir a interface web no navegador padrão. Ele é independente do Agent: instalar ou remover o Launcher não instala, inicia, interrompe ou remove serviços, modelos ou runtimes.
+
+A versão de empacotamento Arch está disponível na branch de desenvolvimento do Launcher:
+
+```bash
+git clone --branch feat/native-gtk4-launcher --single-branch \
+  https://github.com/kaio2571/IAlocal.git
+cd IAlocal/packaging/arch
+makepkg -si
+```
+
+O pacote instala somente o binário GTK4, a entrada do menu, o ícone e a documentação. O Agent continua sendo instalado pelo procedimento oficial acima. A Bridge nativa incluída nesta branch exige Agent **0.31.57 ou superior**. Enquanto `main` ainda distribuir 0.31.56, revise e instale a versão compatível usando o guia de [primeiro acesso do Launcher](docs/native-launcher.md#primeiro-acesso). O pacote não instala automaticamente o Agent nem o Ollama.
+
+Consulte também o [guia do Launcher](launcher/README.md) para compilar, instalar e remover somente o aplicativo desktop.
+
 ## Compatibilidade e limites da versão atual
 
 Não existe um requisito único de GPU para todo o IAlocal. Modelos de texto podem ser executados em CPU ou GPU conforme o backend e o tamanho do modelo. Geração de imagem e síntese de voz têm requisitos próprios. Consulte as informações de cada modelo e o diagnóstico do ambiente antes de baixar arquivos grandes ou compilar um executor.

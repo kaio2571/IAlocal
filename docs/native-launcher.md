@@ -17,12 +17,23 @@ O onboarding acompanha os estados observáveis, sem executar operações de gere
 | Agent não instalado | Abrir o guia oficial e instalar o Agent pelo procedimento do IAlocal |
 | Serviço inativo | Concluir ou reparar a instalação oficial e atualizar o status |
 | Serviço falhou | Consultar o diagnóstico e os logs do Agent |
-| Serviço ativo, sem resposta HTTP | Verificar o serviço e consultar logs |
+| Serviço ativo, sem resposta HTTP | Consultar `journalctl --user -u ialocal-agent.service -n 50 --no-pager` |
+| Estado systemd desconhecido | Verificar se a sessão `systemd --user` está acessível |
 | Health HTTP rejeitado por versão antiga | Atualizar o Agent para 0.31.57 ou superior |
 | Agent pronto, Bridge indisponível | Verificar socket e versão do Agent |
 | Agent e Bridge prontos | Abrir a interface web |
 
-O botão de instalação abre a documentação pública. O Launcher **não** executa scripts, não invoca `sudo`, não habilita ou inicia unidades systemd e não altera runtimes ou modelos.
+O botão de instalação abre esta documentação. Enquanto a implementação ainda está nesta branch e `main` continua distribuindo Agent 0.31.56, instale a revisão compatível (Agent 0.31.57) após revisar o script:
+
+```bash
+curl -fsSLo ialocal-install.sh https://raw.githubusercontent.com/kaio2571/IAlocal/feat/native-gtk4-launcher/agent/install.sh
+less ialocal-install.sh
+IALOCAL_AGENT_SOURCE_REF=feat/native-gtk4-launcher bash ialocal-install.sh
+```
+
+O instalador valida o Agent contra a versão esperada e fixa a revisão do repositório. Leia também as mensagens sobre pré-requisitos e a instalação oficial do Ollama, que pode solicitar autorização administrativa quando esse runtime não estiver instalado.
+
+O Launcher **não** executa scripts, não invoca `sudo`, não habilita ou inicia unidades systemd e não altera runtimes ou modelos. Se o serviço estiver apenas inativo e a instalação já estiver completa, o usuário pode iniciá-lo manualmente com `systemctl --user start ialocal-agent.service`; o Launcher permanece somente observador.
 
 ## Empacotamento Arch Linux
 
