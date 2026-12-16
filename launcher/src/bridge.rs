@@ -75,7 +75,7 @@ fn fetch_dashboard() -> Result<Value, String> {
     limited
         .read_until(b'\n', &mut response)
         .map_err(|_| "Falha ao ler resposta da Bridge".to_string())?;
-    if response.len() > MAX_RESPONSE_BYTES || !response.ends_with(b'\n') {
+    if response.len() > MAX_RESPONSE_BYTES || !response.ends_with(b"\n") {
         return Err("Resposta da Bridge excedeu o limite ou está truncada".to_string());
     }
 
