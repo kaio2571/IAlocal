@@ -75,7 +75,7 @@ assert.ok(wrapperInsert >= 0 && wrapperInsert < previewMove && previewMove < wra
   "the wrapper must be inserted beside <pre> before <pre> moves under its preview; otherwise a DOM ancestor cycle occurs");
 assert.match(codeDownloadSource, /\["html","htm"\]\.includes\(extension\)/,
   "HTML and HTM Markdown files must expose a preview action");
-assert.match(codeDownloadSource, /previewButton\.textContent="Visualizar"/,
+assert.match(codeDownloadSource, /previewText\.textContent="Visualizar"/,
   "the HTML code card must label its preview action clearly");
 assert.match(codeDownloadSource, /new CustomEvent\("ialocal:select-artifact"/,
   "the preview action must reuse the existing isolated runtime artifact handoff");
