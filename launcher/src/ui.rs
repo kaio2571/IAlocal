@@ -613,7 +613,7 @@ fn onboarding_copy(
     if matches!(health, AgentHealth::Incompatible { .. }) {
         return (
             "Agent precisa de atualização",
-            "A versão do Agent não atende ao contrato da Bridge. Atualize para 0.31.57 ou superior pelo mecanismo oficial do IAlocal.",
+            "A versão do Agent não atende ao contrato da Bridge. Atualize para 0.31.58 ou superior pelo mecanismo oficial do IAlocal.",
         );
     }
 
@@ -655,7 +655,7 @@ fn onboarding_copy(
             AgentHealth::Incompatible { .. } => unreachable!("compatibilidade tratada acima"),
             AgentHealth::Rejected { status_code: 403 } => (
                 "Agent precisa de atualização",
-                "Atualize o Agent pelo instalador oficial. A Bridge nativa requer a versão 0.31.57 ou superior.",
+                "Atualize o Agent pelo instalador oficial. A Bridge nativa requer a versão 0.31.58 ou superior.",
             ),
             AgentHealth::Rejected { .. } => (
                 "Resposta do Agent rejeitada",
@@ -832,7 +832,7 @@ fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
             widgets.health_value.set_label("Versão incompatível");
             widgets
                 .health_detail
-                .set_label(&format!("Agent {version} · mínimo exigido: 0.31.57"));
+                .set_label(&format!("Agent {version} · mínimo exigido: 0.31.58"));
         }
         AgentHealth::Unavailable => {
             widgets.health_value.set_label("Sem resposta");
@@ -900,7 +900,7 @@ mod onboarding_tests {
     fn web_ui_is_enabled_only_when_agent_and_bridge_are_ready() {
         assert!(can_open_web(
             &AgentHealth::Ready {
-                version: "0.31.57".to_string(),
+                version: "0.31.58".to_string(),
             },
             &BridgeObservation::Ready(serde_json::json!({}))
         ));
@@ -912,7 +912,7 @@ mod onboarding_tests {
         ));
         assert!(!can_open_web(
             &AgentHealth::Ready {
-                version: "0.31.57".to_string(),
+                version: "0.31.58".to_string(),
             },
             &BridgeObservation::Unavailable("socket ausente".to_string())
         ));
@@ -935,7 +935,7 @@ mod onboarding_tests {
     #[test]
     fn distinguishes_agent_ready_from_bridge_ready() {
         let health = AgentHealth::Ready {
-            version: "0.31.57".to_string(),
+            version: "0.31.58".to_string(),
         };
         let (ready, _) = onboarding_copy(
             &ServiceState::Active,
