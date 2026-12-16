@@ -2489,6 +2489,22 @@ function normalizeChatAttachmentReferences(items){
     .map(item=>({id:item.id,filename:item.filename.slice(0,255),sizeBytes:Number(item.sizeBytes)||0,
       sha256:item.sha256,expiresAt:typeof item.expiresAt==="string"?item.expiresAt:""}));
 }
+
+function getChatConversationAttachmentReferences(conversation){
+  const candidates=[
+    ...(Array.isArray(conversation?.attachments)?conversation.attachments:[]),
+    ...(Array.isArray(conversation?.messages)
+      ?conversation.messages.flatMap(message=>message?.role==="user"&&Array.isArray(message.attachments)?message.attachments:[])
+      :[])
+  ];
+  const seen=new Set(),unique=[];
+  for(const item of candidates){
+    if(!item||typeof item.id!=="string"||seen.has(item.id))continue;
+    seen.add(item.id);unique.push(item);
+  }
+  return normalizeChatAttachmentReferences(unique);
+}
+
 function normalizeChatConversation(item){
   if(!item||typeof item!=="object")return null;
   const messages=normalizeChatMessages(item.messages);
@@ -3683,7 +3699,7 @@ function setupChat(){
     }
   }
   async function deleteConversationAttachments(conversation){
-    const references=normalizeChatAttachmentReferences(conversation?.attachments);
+    const references=getChatConversationAttachmentReferences(conversation);
     if(!references.length)return true;
     try{
       const response=await fetch(CHAT_ATTACHMENTS_DELETE_URL,{
@@ -6458,7 +6474,7 @@ function setupChat(){
       attachmentInput.value="";
       if(!selectedFiles.length)return;
       const allowed=new Set([".txt",".md",".csv",".json",".docx",".xlsx",".pptx",".pdf",".png",".jpg",".jpeg",".tif",".tiff",".bmp",".py",".js",".mjs",".cjs",".ts",".tsx",".jsx",".html",".htm",".css",".scss",".sh",".bash",".rs",".toml",".yaml",".yml",".xml",".sql",".c",".h",".cc",".cpp",".hpp",".java",".go",".rb",".php",".swift",".kt",".kts"]);
-      const currentCount=activeConversation.attachments.length+stagedAttachments.length;
+      const currentCount=getChatConversationAttachmentReferences(activeConversation).length+stagedAttachments.length;
       if(currentCount+selectedFiles.length>10){setNotice("Cada conversa pode conter até 10 anexos.");return;}
       const accepted=[];
       for(const file of selectedFiles){
@@ -6468,7 +6484,7 @@ function setupChat(){
         if(file.size<1||file.size>maximumFileBytes){setNotice("O arquivo deve ter entre 1 byte e "+(binaryUploadReady?"100 MiB":"8 MiB")+" neste Agent: "+file.name);continue;}
         accepted.push({key:createChatId(),name:file.name,size:file.size,file});
       }
-      const storedBytes=normalizeChatAttachmentReferences(activeConversation.attachments).reduce((sum,item)=>sum+Math.max(0,Number(item.sizeBytes)||0),0);
+      const storedBytes=getChatConversationAttachmentReferences(activeConversation).reduce((sum,item)=>sum+Math.max(0,Number(item.sizeBytes)||0),0);
       const stagedBytes=stagedAttachments.reduce((sum,item)=>sum+item.size,0);
       const acceptedBytes=accepted.reduce((sum,item)=>sum+item.size,0);
       if(storedBytes+stagedBytes+acceptedBytes>250*1024*1024){setNotice("A conversa pode reservar até 250 MiB em anexos.");return;}

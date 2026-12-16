@@ -61,7 +61,7 @@ const safeGetLegacy = key => key === "ialocal.chat.v1" ? JSON.stringify({
 const historyApi = new Function("window", "localStorage", "safeGet",
   'const CHAT_STATE_KEY = "ialocal.chat.v1";' +
   appSource.slice(helperStart, helperEnd) +
-  ";return {loadChatHistory,saveChatHistory,createChatConversation,normalizeChatMessages};"
+  ";return {loadChatHistory,saveChatHistory,createChatConversation,normalizeChatMessages,getChatConversationAttachmentReferences};"
 )({ crypto: { randomUUID: () => "migrated-" + (++generatedId) } }, localStorageMock, safeGetLegacy);
 
 const sentAttachment = {
@@ -92,6 +92,14 @@ assert.equal(sentMessage.attachmentContext.sources[0].processor, "stdlib-utf8",
 assert.equal(sentMessage.attachmentContext.sources[0].locator.kind, "whole_file");
 assert.equal(historyApi.normalizeChatMessages([{role:"user",content:"legacy"}])[0].attachments, undefined,
   "legacy messages without attachments must remain valid");
+
+
+const collectedReferences = historyApi.getChatConversationAttachmentReferences({
+  attachments: [sentAttachment],
+  messages: [sentMessage,{role:"user",content:"second",attachments:[sentAttachment]}]
+});
+assert.equal(collectedReferences.length, 1,
+  "conversation attachment cleanup and quotas must include message-owned files without duplicating references");
 
 const migratedHistory = historyApi.loadChatHistory();
 assert.equal(migratedHistory.conversations.length, 1);

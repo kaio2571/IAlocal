@@ -355,4 +355,12 @@ assert.ok(fileCardsCss.includes(".chat-message-attachment-card") &&
   fileCardsCss.includes(".chat-message-attachment-provenance"),
   "sent attachments must use the file-card design and expose provenance");
 
+
+assert.ok(app.includes("function getChatConversationAttachmentReferences(conversation)"),
+  "conversation cleanup and limits must aggregate composer and sent-message attachments");
+assert.ok(app.includes("getChatConversationAttachmentReferences(activeConversation).length+stagedAttachments.length"),
+  "the ten-file conversation limit must include files already sent in earlier messages");
+assert.ok(app.includes("getChatConversationAttachmentReferences(conversation)"),
+  "deleting a conversation must also delete files attached to its messages");
+
 console.log("Chat UI regression checks passed.");
