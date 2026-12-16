@@ -105,7 +105,7 @@ async function main() {
   assert.equal(await AvatarStore.isValidModel(modernVrm), true, "VRM 1.0 should pass the import contract");
 
   const malformedVrm = vrm0Document();
-  malformedVrm.extensions.VRM.blendShapeMaster.blendShapeGroups[0].binds[0].index = 9;
+  malformedVrm.extensions.VRM.blendShapeMaster.blendShapeGroups.forEach(group => { group.binds[0].index = 9; });
   assert.equal(await inspectAvatarContainer(makeGlb(malformedVrm)), null, "VRM with an out-of-range expression bind should be rejected");
 
   const missingHumanoid = vrm1Document();
