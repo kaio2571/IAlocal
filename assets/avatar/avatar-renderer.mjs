@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin } from '@pixiv/three-vrm';
 
 const MORPH_NAME = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -19,6 +20,11 @@ export class AvatarRenderer {
     this.morphMeshes = [];
     this.availableMorphChannels = new Set();
     this.root = null;
+    this.vrm = null;
+    this.vrmExpressionNames = new Map();
+    this.vrmGaze = { x: 0, y: 0 };
+    this.nextBlinkAt = 0;
+    this.blinkStartedAt = 0;
     this.zoom = 1;
     this.scene = new THREE.Scene();
     this.scene.background = null;
@@ -46,6 +52,7 @@ export class AvatarRenderer {
     rim.position.set(0, 2, -4);
     this.scene.add(rim);
     this.loader = new GLTFLoader();
+    this.loader.register(parser => new VRMLoaderPlugin(parser));
     this.resizeObserver = typeof ResizeObserver === 'function'
       ? new ResizeObserver(() => this.resize()) : null;
     if (this.resizeObserver) this.resizeObserver.observe(canvas);
@@ -68,11 +75,14 @@ export class AvatarRenderer {
     if (!(blob instanceof Blob) || blob.size < 1024) throw new Error('avatar_model_missing');
     const buffer = await blob.arrayBuffer();
     const gltf = await new Promise((resolve, reject) => this.loader.parse(buffer, '', resolve, reject));
-    const nextRoot = gltf.scene;
+    const nextVrm = gltf.userData && gltf.userData.vrm ? gltf.userData.vrm : null;
+    const nextRoot = nextVrm ? nextVrm.scene : gltf.scene;
     if (!nextRoot) throw new Error('avatar_glb_scene_missing');
     this.disposeObject(this.root);
     if (this.root) this.scene.remove(this.root);
     this.root = nextRoot;
+    this.vrm = nextVrm;
+    this.vrmExpressionNames.clear();
     this.scene.add(this.root);
     this.morphMeshes = [];
     this.availableMorphChannels.clear();
@@ -91,7 +101,14 @@ export class AvatarRenderer {
         for (const channel of channels) this.availableMorphChannels.add(channel.name);
       }
     });
-    if (!this.morphMeshes.length) throw new Error('avatar_glb_has_no_morph_targets');
+    if (this.vrm && this.vrm.expressionManager) {
+      const expressionMap = this.vrm.expressionManager.expressionMap || {};
+      for (const name of Object.keys(expressionMap)) this.vrmExpressionNames.set(MORPH_NAME(name), name);
+      this.registerVrmSemanticChannels();
+    }
+    if (!this.morphMeshes.length && !this.vrmExpressionNames.size) {
+      throw new Error('avatar_glb_has_no_morph_targets_or_vrm_expressions');
+    }
     const bounds = new THREE.Box3().setFromObject(this.root);
     const center = bounds.getCenter(new THREE.Vector3());
     const size = bounds.getSize(new THREE.Vector3());
@@ -101,13 +118,78 @@ export class AvatarRenderer {
     this.camera.far = this.baseDistance * 100;
     this.updateCameraDistance();
     this.loaded = true;
+    this.nextBlinkAt = (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 3300;
     this.resize();
     this.start();
     this.renderOnce();
     return {
       morphChannelCount: this.morphMeshes.reduce((sum, item) => sum + item.channels.length, 0),
-      morphMeshCount: this.morphMeshes.length
+      morphMeshCount: this.morphMeshes.length,
+      vrm: Boolean(this.vrm),
+      expressionCount: this.vrmExpressionNames.size,
+      format: this.vrm ? 'VRM' : 'GLB facial'
     };
+  }
+
+  registerVrmSemanticChannels() {
+    const has = name => this.vrmExpressionNames.has(MORPH_NAME(name));
+    const add = (...names) => names.forEach(name => this.availableMorphChannels.add(MORPH_NAME(name)));
+
+    if (has('happy')) add('mouthSmileLeft', 'mouthSmileRight', 'cheekSquintLeft', 'cheekSquintRight');
+    if (has('angry')) add('browDownLeft', 'browDownRight', 'noseSneerLeft', 'noseSneerRight', 'mouthPressLeft', 'mouthPressRight');
+    if (has('sad')) add('mouthFrownLeft', 'mouthFrownRight');
+    if (has('surprised')) add('browInnerUp', 'eyeWideLeft', 'eyeWideRight');
+    if (has('relaxed')) add('browOuterUpLeft', 'browOuterUpRight');
+    if (has('aa')) add('jawOpen');
+    if (has('ou')) add('mouthFunnel');
+  }
+
+  setVrmExpression(name, value) {
+    if (!this.vrm || !this.vrm.expressionManager) return;
+    const actualName = this.vrmExpressionNames.get(MORPH_NAME(name));
+    if (actualName) this.vrm.expressionManager.setValue(actualName, this.clamp(value, 0, 1));
+  }
+
+  applyVrmPose(timestamp) {
+    if (!this.vrm || !this.vrm.expressionManager) return;
+    const value = (...names) => Math.max(0, ...names.map(name => Number(this.pose.get(MORPH_NAME(name))) || 0));
+    const smile = value('mouthSmileLeft', 'mouthSmileRight', 'cheekSquintLeft', 'cheekSquintRight');
+    const anger = value('browDownLeft', 'browDownRight', 'noseSneerLeft', 'noseSneerRight', 'mouthPressLeft', 'mouthPressRight');
+    const sadness = value('mouthFrownLeft', 'mouthFrownRight');
+    const surprise = value('browInnerUp', 'eyeWideLeft', 'eyeWideRight');
+    const relaxed = value('browOuterUpLeft', 'browOuterUpRight');
+    const jaw = value('jawOpen');
+    const funnel = value('mouthFunnel');
+
+    this.setVrmExpression('happy', smile);
+    this.setVrmExpression('angry', anger);
+    this.setVrmExpression('sad', sadness);
+    this.setVrmExpression('surprised', surprise);
+    this.setVrmExpression('relaxed', relaxed);
+    this.setVrmExpression('aa', jaw);
+    this.setVrmExpression('ou', funnel);
+
+    if (this.vrmExpressionNames.has('blink')) {
+      if (timestamp >= this.nextBlinkAt) {
+        this.blinkStartedAt = timestamp;
+        this.nextBlinkAt = timestamp + 2850 + (Math.sin(timestamp / 1370) + 1) * 1050;
+      }
+      const elapsed = timestamp - this.blinkStartedAt;
+      const blink = this.blinkStartedAt > 0 && elapsed >= 0 && elapsed < 180
+        ? Math.sin(Math.PI * elapsed / 180)
+        : 0;
+      this.setVrmExpression('blink', blink);
+    }
+  }
+
+  applyVrmGaze() {
+    if (!this.vrm || !this.vrm.lookAt || typeof this.vrm.lookAt.lookAt !== 'function') return;
+    const target = new THREE.Vector3(
+      this.camera.position.x + this.vrmGaze.x * this.baseDistance * 0.48,
+      this.camera.position.y + this.vrmGaze.y * this.baseDistance * 0.38,
+      this.camera.position.z
+    );
+    this.vrm.lookAt.lookAt(target);
   }
 
   disposeObject(object) {
@@ -161,6 +243,13 @@ export class AvatarRenderer {
   }
 
   setGaze(x, y, sensitivity = 1) {
+    if (this.vrm) {
+      this.vrmGaze = {
+        x: this.clamp(Number(x) * sensitivity, -1, 1),
+        y: this.clamp(Number(y) * sensitivity, -1, 1)
+      };
+      return;
+    }
     for (const key of this.gazeKeys) this.pose.delete(key);
     const horizontal = this.clamp(Number(x) * sensitivity, -1, 1);
     const vertical = this.clamp(Number(y) * sensitivity, -1, 1);
@@ -200,6 +289,27 @@ export class AvatarRenderer {
   }
 
   getPoseDiagnostics() {
+    if (this.vrm) {
+      let activeInfluenceCount = 0;
+      for (const [name] of this.vrmExpressionNames) {
+        const actualName = this.vrmExpressionNames.get(name);
+        const weight = this.vrm.expressionManager.getValue(actualName);
+        if (Number.isFinite(weight) && weight > 0.01) activeInfluenceCount += 1;
+      }
+      return {
+        loaded: this.loaded,
+        morphMeshCount: this.morphMeshes.length,
+        morphChannelCount: this.morphMeshes.reduce((sum, item) => sum + item.channels.length, 0),
+        requestedPoseChannelCount: this.pose.size,
+        invalidPoseTargetCount: [...this.pose.keys()].filter(name => !this.availableMorphChannels.has(name)).length,
+        nonFiniteInfluenceCount: 0,
+        outOfRangeInfluenceCount: 0,
+        poseLagCount: 0,
+        activeInfluenceCount,
+        vrm: true,
+        expressionCount: this.vrmExpressionNames.size
+      };
+    }
     let nonFiniteInfluenceCount = 0;
     let outOfRangeInfluenceCount = 0;
     let poseLagCount = 0;
@@ -239,6 +349,13 @@ export class AvatarRenderer {
 
   applyPose(delta) {
     if (!this.loaded) return;
+    if (this.vrm) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      this.applyVrmPose(now);
+      this.applyVrmGaze();
+      this.vrm.update(delta);
+      return;
+    }
     const smoothing = 1 - Math.exp(-Math.min(delta, 0.08) * 14);
     for (const item of this.morphMeshes) {
       for (const channel of item.channels) {
@@ -263,6 +380,8 @@ export class AvatarRenderer {
     this.disposeObject(this.root);
     if (this.root) this.scene.remove(this.root);
     this.root = null;
+    this.vrm = null;
+    this.vrmExpressionNames.clear();
     this.morphMeshes = [];
     this.availableMorphChannels.clear();
     this.pose.clear();
