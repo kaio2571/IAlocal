@@ -50,9 +50,9 @@ RUNTIME_MEMORY_MAX_BYTES = 6 * 1024 * 1024 * 1024
 RUNTIME_MEMORY_HIGH_BYTES = 5 * 1024 * 1024 * 1024
 SMOKE_TEST_DEFAULT_TIMEOUT_SECONDS = 90.0
 QWEN3NEXT_SMOKE_TEST_TIMEOUT_SECONDS = 360.0
-SYSTEM_MEMORY_RESERVE_BYTES = 1536 * 1024 * 1024
-KV_CACHE_RAM_SHARE = 0.40
-KV_CACHE_RAM_BUDGET_UNIT_BYTES = 1024 * 1024
+SYSTEM_MEMORY_RESERVE_BYTES = adaptive_memory_controller.DEFAULT_SYSTEM_RESERVE_BYTES
+KV_CACHE_RAM_SHARE = adaptive_memory_controller.TARGET_KV_RAM_SHARE
+KV_CACHE_RAM_BUDGET_UNIT_BYTES = adaptive_memory_controller.BUDGET_ALIGNMENT_BYTES
 RUNTIME_HOST_OVERHEAD_BYTES = 512 * 1024 * 1024
 MOE_CACHE_MIN_MIB = 64
 MOE_CACHE_MAX_MIB = 4096
@@ -1618,7 +1618,7 @@ class LlamaCppRuntimeManager:
         context_size: int = 4096, gpu_layers: int = 0,
         moe_cache_mib: int = 0, moe_cache_cpu_share: float = 0.0,
     ) -> dict[str, Any]:
-        if isinstance(context_size, bool) or not isinstance(context_size, int) or not 512 <= context_size <= 8192:
+        if isinstance(context_size, bool) or not isinstance(context_size, int) or not adaptive_memory_controller.LLAMA_CPP_MIN_CONTEXT_TOKENS <= context_size <= adaptive_memory_controller.LLAMA_CPP_MAX_CONTEXT_TOKENS:
             raise ValueError("llama_invalid_context_size")
         if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or not 0 <= gpu_layers <= 256:
             raise ValueError("llama_invalid_gpu_layers")
@@ -1674,13 +1674,13 @@ class LlamaCppRuntimeManager:
         if (
             isinstance(context_ceiling, bool)
             or not isinstance(context_ceiling, int)
-            or not 512 <= context_ceiling <= 8192
+            or not adaptive_memory_controller.LLAMA_CPP_MIN_CONTEXT_TOKENS <= context_ceiling <= adaptive_memory_controller.LLAMA_CPP_MAX_CONTEXT_TOKENS
         ):
             raise ValueError("llama_invalid_context_size")
         context_candidates = adaptive_memory_controller.context_candidates(
             context_ceiling,
-            minimum_context_tokens=512,
-            tiers=(512, 1024, 2048, 4096, 8192),
+            minimum_context_tokens=adaptive_memory_controller.LLAMA_CPP_MIN_CONTEXT_TOKENS,
+            tiers=(512, 1024, 2048, 4096, adaptive_memory_controller.LLAMA_CPP_MAX_CONTEXT_TOKENS),
         )
         if not context_candidates:
             raise ValueError("llama_invalid_context_size")
