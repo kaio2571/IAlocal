@@ -1,6 +1,6 @@
 # Adaptive Token & Context Manager
 
-Status: orçamento compartilhado implementado para Ollama e llama.cpp. A seleção da janela continua específica do executor; a admissão do prompt, reserva de saída e margem usam o mesmo planejador. A estimativa é heurística e não substitui tokenizer do modelo. Calibração física no Zyphon permanece NOT_RUN.
+Status: o AMCS agora fornece um planejador compartilhado de RAM/KV/contexto para Ollama, llama.cpp e RustingStrata. A aplicação continua específica de cada executor; a admissão de prompt, reserva de saída e margem permanecem no planejador compartilhado. As estimativas ainda não substituem medição física nem tokenizer do modelo. Calibração física no Zyphon permanece NOT_RUN.\n\nArquitetura e limites: [Adaptive Memory & Context System](architecture/adaptive-memory-context-system.md).
 
 ## Behavior
 

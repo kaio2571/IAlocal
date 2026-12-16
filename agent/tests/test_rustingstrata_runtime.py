@@ -154,6 +154,20 @@ class RustingStrataRuntimeTests(unittest.TestCase):
         self.assertEqual(result["done_reason"], "stop")
         self.assertEqual(result["eval_count"], 4)
 
+    def test_chat_uses_context_persisted_by_the_active_server(self):
+        with mock.patch.object(
+            self.manager, "status",
+            return_value={"server": {"running": True, "context_tokens": 2048}},
+        ):
+            self.assertEqual(runtime._effective_context_tokens(), 2048)
+
+    def test_chat_uses_conservative_context_when_server_state_has_no_plan(self):
+        with mock.patch.object(
+            self.manager, "status",
+            return_value={"server": {"running": True}},
+        ):
+            self.assertEqual(runtime._effective_context_tokens(), runtime.DEFAULT_CONTEXT_TOKENS)
+
     def test_chat_rejects_model_when_strata_api_does_not_list_it(self):
         with mock.patch.object(runtime, "_read_api_models", return_value=[]):
             with self.assertRaisesRegex(FileNotFoundError, "rustingstrata_model_not_ready"):

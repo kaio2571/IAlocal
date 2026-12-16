@@ -21,6 +21,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import adaptive_memory_controller
+import gguf_inspector
+
 RUNTIME_VERSION = "1.8.5"
 RUNTIME_SIZE_BYTES = 34_553_352
 RUNTIME_SHA256 = "e540a2008f7f70496245c954280025b7ac8ce5f8806ccba5667960206cf91b35"
@@ -175,10 +178,14 @@ class ExperimentalRuntimeManager:
             self._process = None
             self._log_handle = None
             self.pid_path.unlink(missing_ok=True)
+        context_tokens = state.get("context_tokens") if running else None
+        capacity_plan = state.get("capacity_plan") if running and isinstance(state.get("capacity_plan"), dict) else {}
         return {
             "running": running,
             "pid": pid if running else None,
             "url": SERVER_URL if running else "",
+            "context_tokens": context_tokens,
+            "capacity_plan": capacity_plan,
             "log_tail": _tail(self.log_path),
         }
 
@@ -473,7 +480,61 @@ class ExperimentalRuntimeManager:
                 message="Transferência recebida; verificando arquivo",
             )
 
-    def start_server(self) -> dict[str, Any]:
+    def _adaptive_context_plan(
+        self, *, max_context_tokens: int = adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS
+    ) -> dict[str, Any]:
+        """Plan the managed Strata window from its GGUF metadata and live capacity."""
+        if (
+            isinstance(max_context_tokens, bool)
+            or not isinstance(max_context_tokens, int)
+            or not adaptive_memory_controller.OLLAMA_MIN_CONTEXT_TOKENS <= max_context_tokens <= adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS
+        ):
+            raise ValueError("experimental_invalid_context_limit")
+
+        memory = adaptive_memory_controller.read_memory_snapshot()
+        if int(memory.get("available_bytes") or 0) <= 0:
+            raise RuntimeError("experimental_memory_snapshot_unavailable")
+
+        metadata: dict[str, Any] = {}
+        native_context = 4096
+        try:
+            inspection = gguf_inspector.inspect_gguf_sharded_model(
+                self.model_path, [self.model_dir]
+            )
+            header = inspection.get("header") if isinstance(inspection, dict) else {}
+            metadata = header if isinstance(header, dict) else {}
+            declared_context = metadata.get("context_length")
+            if isinstance(declared_context, int) and not isinstance(declared_context, bool) and declared_context > 0:
+                native_context = declared_context
+        except (OSError, ValueError, RuntimeError):
+            # A verified pinned model can still be planned conservatively if the
+            # metadata reader cannot inspect it; the backend ceiling stays 4K.
+            metadata = {}
+
+        kv = adaptive_memory_controller.estimate_kv_bytes_per_token(
+            metadata, cache_precision="q8", overhead_ratio=1.15,
+        )
+        plan = adaptive_memory_controller.plan_context_from_snapshot(
+            memory_snapshot=memory,
+            cgroup_snapshot=adaptive_memory_controller.read_cgroup_snapshot(),
+            kv_bytes_per_token=int(kv["bytes_per_token"]),
+            native_context_tokens=native_context,
+            backend_max_context_tokens=max_context_tokens,
+            application_max_context_tokens=adaptive_memory_controller.APPLICATION_MAX_CONTEXT_TOKENS,
+            minimum_context_tokens=adaptive_memory_controller.OLLAMA_MIN_CONTEXT_TOKENS,
+            context_tiers=(adaptive_memory_controller.OLLAMA_MIN_CONTEXT_TOKENS, adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS),
+            reserve_bytes=adaptive_memory_controller.DEFAULT_SYSTEM_RESERVE_BYTES,
+            non_kv_working_set_bytes=256 * 1024 * 1024,
+            target_share=adaptive_memory_controller.TARGET_KV_RAM_SHARE,
+        )
+        plan["kv_precision"] = "q8"
+        plan["kv_estimate_confidence"] = kv["confidence"]
+        plan["backend_context_ceiling_tokens"] = max_context_tokens
+        if plan["status"] != "approved":
+            raise RuntimeError("experimental_memory_context_budget_exceeded")
+        return plan
+
+    def start_server(self, *, context_tokens: int | None = None) -> dict[str, Any]:
         self._ensure_layout()
         if not self._runtime_installed():
             raise RuntimeError("experimental_runtime_not_installed_or_unverified")
@@ -481,14 +542,28 @@ class ExperimentalRuntimeManager:
             raise RuntimeError("experimental_model_not_installed_or_unverified")
         current = self._server_info()
         if current["running"]:
+            if (
+                context_tokens is not None
+                and current.get("context_tokens") != context_tokens
+            ):
+                raise RuntimeError("experimental_server_context_mismatch")
             return current
         if self._process is not None and self._process.poll() is None:
-            return {"running": True, "pid": self._process.pid, "url": SERVER_URL, "log_tail": _tail(self.log_path)}
+            return {
+                "running": True, "pid": self._process.pid, "url": SERVER_URL,
+                "context_tokens": None, "capacity_plan": {}, "log_tail": _tail(self.log_path),
+            }
         try:
             with socket.create_connection((SERVER_HOST, SERVER_PORT), timeout=0.25):
                 raise RuntimeError("experimental_server_port_in_use")
         except OSError:
             pass
+        max_context_tokens = (
+            adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS
+            if context_tokens is None else context_tokens
+        )
+        capacity_plan = self._adaptive_context_plan(max_context_tokens=max_context_tokens)
+        selected_context = int(capacity_plan["selected_context_tokens"])
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         log_handle = self.log_path.open("ab", buffering=0)
         environment = os.environ.copy()
@@ -497,7 +572,7 @@ class ExperimentalRuntimeManager:
             str(self.runtime_path), "serve",
             "--model", str(self.model_path),
             "--gpu", "--backend", "vulkan",
-            "--ctx", "4096",
+            "--ctx", str(selected_context),
             "--kv", "q8",
             "--addr", f"{SERVER_HOST}:{SERVER_PORT}",
         ]
@@ -526,9 +601,18 @@ class ExperimentalRuntimeManager:
             "runtime": str(self.runtime_path),
             "model": str(self.model_path),
             "url": SERVER_URL,
+            "context_tokens": selected_context,
+            "capacity_plan": capacity_plan,
             "started_at": time.time(),
         })
-        return {"running": True, "pid": process.pid, "url": SERVER_URL, "log_tail": _tail(self.log_path)}
+        return {
+            "running": True,
+            "pid": process.pid,
+            "url": SERVER_URL,
+            "context_tokens": selected_context,
+            "capacity_plan": capacity_plan,
+            "log_tail": _tail(self.log_path),
+        }
 
     def stop_server(self) -> dict[str, Any]:
         state = _read_json(self.pid_path)

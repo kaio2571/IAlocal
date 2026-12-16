@@ -27,6 +27,7 @@ from typing import Any
 import gguf_inspector
 import model_runtime_lifecycle
 import chat_context_budget
+import adaptive_memory_controller
 
 UPSTREAM_REPOSITORY = "https://github.com/ggml-org/llama.cpp.git"
 UPSTREAM_TAG = "b13024"
@@ -49,9 +50,9 @@ RUNTIME_MEMORY_MAX_BYTES = 6 * 1024 * 1024 * 1024
 RUNTIME_MEMORY_HIGH_BYTES = 5 * 1024 * 1024 * 1024
 SMOKE_TEST_DEFAULT_TIMEOUT_SECONDS = 90.0
 QWEN3NEXT_SMOKE_TEST_TIMEOUT_SECONDS = 360.0
-SYSTEM_MEMORY_RESERVE_BYTES = 1536 * 1024 * 1024
-KV_CACHE_RAM_SHARE = 0.40
-KV_CACHE_RAM_BUDGET_UNIT_BYTES = 1024 * 1024
+SYSTEM_MEMORY_RESERVE_BYTES = adaptive_memory_controller.DEFAULT_SYSTEM_RESERVE_BYTES
+KV_CACHE_RAM_SHARE = adaptive_memory_controller.TARGET_KV_RAM_SHARE
+KV_CACHE_RAM_BUDGET_UNIT_BYTES = adaptive_memory_controller.BUDGET_ALIGNMENT_BYTES
 RUNTIME_HOST_OVERHEAD_BYTES = 512 * 1024 * 1024
 MOE_CACHE_MIN_MIB = 64
 MOE_CACHE_MAX_MIB = 4096
@@ -317,7 +318,7 @@ class LlamaCppRuntimeManager:
         }
 
     @staticmethod
-    def _memory_snapshot() -> dict[str, int]:
+    def _memory_snapshot() -> dict[str, Any]:
         available = total = swap_available = swap_total = 0
         try:
             for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
@@ -341,6 +342,9 @@ class LlamaCppRuntimeManager:
             "total_bytes": total,
             "swap_available_bytes": swap_available,
             "swap_total_bytes": swap_total,
+            # This is the Agent cgroup; runtime limits are supplied separately
+            # when an executor runs in another systemd unit.
+            "agent_cgroup": adaptive_memory_controller.read_cgroup_snapshot(),
         }
 
     @staticmethod
@@ -384,12 +388,14 @@ class LlamaCppRuntimeManager:
         values = (memory_available_bytes, reserve_bytes, non_kv_working_set_bytes, runtime_memory_max_bytes)
         if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in values):
             raise ValueError("llama_invalid_kv_cache_ram_budget_input")
-        target = int(memory_available_bytes * KV_CACHE_RAM_SHARE)
-        host_headroom = max(0, memory_available_bytes - reserve_bytes - non_kv_working_set_bytes)
-        cgroup_headroom = max(0, runtime_memory_max_bytes - non_kv_working_set_bytes)
-        budget = min(target, host_headroom, cgroup_headroom)
-        budget = (budget // KV_CACHE_RAM_BUDGET_UNIT_BYTES) * KV_CACHE_RAM_BUDGET_UNIT_BYTES
-        return target, budget
+        budget = adaptive_memory_controller.calculate_kv_budget(
+            memory_available_bytes=memory_available_bytes,
+            reserve_bytes=reserve_bytes,
+            non_kv_working_set_bytes=non_kv_working_set_bytes,
+            target_share=KV_CACHE_RAM_SHARE,
+            runtime_memory_max_bytes=runtime_memory_max_bytes,
+        )
+        return int(budget["target_bytes"]), int(budget["safe_budget_bytes"])
 
     def _adaptive_memory_limits(self, available_bytes: int, *, ceiling_bytes: int) -> tuple[str, str, int]:
         budget = min(ceiling_bytes, max(0, available_bytes - SYSTEM_MEMORY_RESERVE_BYTES))
@@ -1321,8 +1327,19 @@ class LlamaCppRuntimeManager:
         kv_heads = int(header.get("attention_head_count_kv") or 2)
         head_dimension = 256  # Qwen3-Next gated-attention head dimension.
         full_attention_layers = max(1, block_count // 4)
-        kv_bytes_per_token = full_attention_layers * kv_heads * head_dimension * 4
-        kv_total_bytes = int(kv_bytes_per_token * context_size * 1.15)
+        kv_estimate = adaptive_memory_controller.estimate_kv_bytes_per_token(
+            {
+                "block_count": full_attention_layers,
+                "attention_head_count_kv": kv_heads,
+                "attention_head_count": 1,
+                "embedding_length": head_dimension,
+            },
+            cache_precision="f16",
+            head_dimension_override=head_dimension,
+            overhead_ratio=1.15,
+        )
+        kv_bytes_per_token = int(kv_estimate["bytes_per_token"])
+        kv_total_bytes = kv_bytes_per_token * context_size
         recurrent_state_estimate = 128 * 1024 * 1024
         runtime_overhead_estimate = 512 * 1024 * 1024
 
@@ -1411,6 +1428,7 @@ class LlamaCppRuntimeManager:
             "system_ram_required_estimate_bytes": resident_working_set + reserve,
             "system_ram_weight_estimate_bytes": int(active_weights_per_layer_estimate * 1.20),
             "system_ram_kv_estimate_bytes": kv_total_bytes,
+            "kv_estimated_bytes_per_token": kv_bytes_per_token,
             "system_ram_recurrent_state_estimate_bytes": recurrent_state_estimate,
             "kv_cache_ram_share": KV_CACHE_RAM_SHARE,
             "kv_cache_ram_target_bytes": kv_cache_ram_target_bytes,
@@ -1505,14 +1523,17 @@ class LlamaCppRuntimeManager:
         query_heads = int(header.get("attention_head_count") or 0)
         kv_heads = int(header.get("attention_head_count_kv") or 0)
         kv_estimate_confidence = "metadata"
-        if block_count > 0 and embedding > 0 and query_heads > 0 and kv_heads > 0 and embedding % query_heads == 0:
-            head_dimension = embedding // query_heads
-            kv_bytes_per_token = block_count * kv_heads * head_dimension * 4
-            kv_total_bytes = int(kv_bytes_per_token * context_size * 1.15)
-        else:
-            # Unknown KV topology is not treated as zero: use a conservative planning floor.
-            kv_estimate_confidence = "conservative_fallback"
-            kv_total_bytes = max(128 * 1024 * 1024, context_size * 131072)
+        kv_estimate = adaptive_memory_controller.estimate_kv_bytes_per_token(
+            header,
+            cache_precision="f16",
+            overhead_ratio=1.15,
+            fallback_bytes_per_token=131072,
+        )
+        kv_bytes_per_token = int(kv_estimate["bytes_per_token"])
+        kv_estimate_confidence = str(kv_estimate["confidence"])
+        kv_total_bytes = kv_bytes_per_token * context_size
+        if kv_estimate_confidence == "conservative_fallback":
+            kv_total_bytes = max(128 * 1024 * 1024, kv_total_bytes)
         runtime_budget = min(RUNTIME_MEMORY_MAX_BYTES, memory["available_bytes"] - reserve)
         runtime_overhead_bytes = RUNTIME_HOST_OVERHEAD_BYTES
         non_kv_host_bytes = host_weight_bytes + runtime_overhead_bytes
@@ -1549,6 +1570,7 @@ class LlamaCppRuntimeManager:
             "system_ram_weight_estimate_bytes": host_weight_bytes,
             "system_ram_runtime_overhead_estimate_bytes": runtime_overhead_bytes,
             "system_ram_kv_estimate_bytes": kv_host_bytes,
+            "kv_estimated_bytes_per_token": kv_bytes_per_token,
             "kv_cache_ram_share": KV_CACHE_RAM_SHARE,
             "kv_cache_ram_target_bytes": kv_cache_ram_target_bytes,
             "kv_cache_ram_budget_bytes": kv_cache_ram_budget_bytes,
@@ -1596,7 +1618,7 @@ class LlamaCppRuntimeManager:
         context_size: int = 4096, gpu_layers: int = 0,
         moe_cache_mib: int = 0, moe_cache_cpu_share: float = 0.0,
     ) -> dict[str, Any]:
-        if isinstance(context_size, bool) or not isinstance(context_size, int) or not 512 <= context_size <= 8192:
+        if isinstance(context_size, bool) or not isinstance(context_size, int) or not adaptive_memory_controller.LLAMA_CPP_MIN_CONTEXT_TOKENS <= context_size <= adaptive_memory_controller.LLAMA_CPP_MAX_CONTEXT_TOKENS:
             raise ValueError("llama_invalid_context_size")
         if isinstance(gpu_layers, bool) or not isinstance(gpu_layers, int) or not 0 <= gpu_layers <= 256:
             raise ValueError("llama_invalid_gpu_layers")
@@ -1636,6 +1658,7 @@ class LlamaCppRuntimeManager:
     def recommend_profile(
         self, first_shard_path: str | Path, roots: list[Path], *,
         context_size: int = 2048,
+        max_context_size: int | None = None,
     ) -> dict[str, Any]:
         """Choose a conservative local profile from current capacity evidence.
 
@@ -1643,13 +1666,28 @@ class LlamaCppRuntimeManager:
         only when the CPU demand-paged baseline passes and Vulkan/VRAM are
         measurable. Otherwise it retains the CPU demand-paged baseline.
         """
-        if (isinstance(context_size, bool) or not isinstance(context_size, int)
-                or not 512 <= context_size <= 8192):
+        if (
+            isinstance(context_size, bool)
+            or not isinstance(context_size, int)
+            or not adaptive_memory_controller.LLAMA_CPP_MIN_CONTEXT_TOKENS
+            <= context_size <= adaptive_memory_controller.LLAMA_CPP_MAX_CONTEXT_TOKENS
+        ):
             raise ValueError("llama_invalid_context_size")
 
-        context_candidates = [context_size]
-        context_candidates.extend(value for value in (2048, 1024, 512) if value < context_size)
-        context_candidates = list(dict.fromkeys(context_candidates))
+        context_ceiling = context_size if max_context_size is None else max_context_size
+        if (
+            isinstance(context_ceiling, bool)
+            or not isinstance(context_ceiling, int)
+            or not adaptive_memory_controller.LLAMA_CPP_MIN_CONTEXT_TOKENS <= context_ceiling <= adaptive_memory_controller.LLAMA_CPP_MAX_CONTEXT_TOKENS
+        ):
+            raise ValueError("llama_invalid_context_size")
+        context_candidates = adaptive_memory_controller.context_candidates(
+            context_ceiling,
+            minimum_context_tokens=adaptive_memory_controller.LLAMA_CPP_MIN_CONTEXT_TOKENS,
+            tiers=(512, 1024, 2048, 4096, adaptive_memory_controller.LLAMA_CPP_MAX_CONTEXT_TOKENS),
+        )
+        if not context_candidates:
+            raise ValueError("llama_invalid_context_size")
         baseline: dict[str, Any] | None = None
         last_error: RuntimeError | ValueError | None = None
         recoverable_capacity_errors = {

@@ -11,12 +11,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 import chat_context_budget
+import adaptive_memory_controller
 import experimental_runtime_manager
 import model_runtime_lifecycle
 
 MODEL_PREFIX = "rustingstrata:"
 SERVER_URL = experimental_runtime_manager.SERVER_URL
-DEFAULT_CONTEXT_TOKENS = 4096
+DEFAULT_CONTEXT_TOKENS = adaptive_memory_controller.RUSTINGSTRATA_MAX_CONTEXT_TOKENS
 DEFAULT_OUTPUT_TOKENS = 1024
 _MAX_RESPONSE_BYTES = 8_000_000
 _MAX_STREAM_LINE_BYTES = 1_000_000
@@ -28,6 +29,21 @@ def _manager(ai_root: Path | str | None = None) -> experimental_runtime_manager.
         str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
     )
     return experimental_runtime_manager.get_manager(Path(root).expanduser())
+
+
+def _effective_context_tokens(ai_root: Path | str | None = None) -> int:
+    """Use the context persisted by the running server, never a UI-side guess."""
+    try:
+        server = _manager(ai_root).status().get("server", {})
+        value = server.get("context_tokens") if isinstance(server, dict) else None
+        if (
+            isinstance(value, int) and not isinstance(value, bool)
+            and adaptive_memory_controller.OLLAMA_MIN_CONTEXT_TOKENS <= value <= adaptive_memory_controller.APPLICATION_MAX_CONTEXT_TOKENS
+        ):
+            return value
+    except (OSError, RuntimeError, ValueError, TypeError):
+        pass
+    return DEFAULT_CONTEXT_TOKENS
 
 
 def _opener() -> urllib.request.OpenerDirector:
@@ -168,9 +184,10 @@ def chat_completion(
     model_id = _resolve_model(model)
     normalized = _validate_messages(messages)
     output_tokens = DEFAULT_OUTPUT_TOKENS
+    effective_context_tokens = _effective_context_tokens()
     context_plan = chat_context_budget.plan_chat_context(
         normalized,
-        context_tokens=DEFAULT_CONTEXT_TOKENS,
+        context_tokens=effective_context_tokens,
         output_tokens=output_tokens,
     )
     payload: dict[str, Any] = {

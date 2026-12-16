@@ -12,9 +12,10 @@ import attachment_intelligence
 import attachment_stream_validation
 import attachment_document_processors
 import attachment_media_processors
+import adaptive_memory_controller
 
-DEFAULT_CONTEXT_WINDOW_TOKENS = 4096
-MAX_CONTEXT_WINDOW_TOKENS = 16384
+DEFAULT_CONTEXT_WINDOW_TOKENS = adaptive_memory_controller.DEFAULT_ATTACHMENT_CONTEXT_TOKENS
+MAX_CONTEXT_WINDOW_TOKENS = adaptive_memory_controller.APPLICATION_MAX_CONTEXT_TOKENS
 CONTEXT_WINDOW_TOKENS = DEFAULT_CONTEXT_WINDOW_TOKENS
 OUTPUT_RESERVE_TOKENS = 2048
 INSTRUCTION_MARGIN_TOKENS = 256

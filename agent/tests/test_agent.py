@@ -1211,7 +1211,7 @@ class HttpSecurityTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), expected)
         manager_class.return_value.recommend_profile.assert_called_once_with(
-            str(shard), [root], context_size=2048
+            str(shard), [root], context_size=2048, max_context_size=8192
         )
         manager_class.return_value.start.assert_not_called()
 
@@ -2223,10 +2223,16 @@ class HttpSecurityTests(unittest.TestCase):
         opener = mock.Mock()
         opener.open.return_value = FakeResponse()
         with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener), \
-             mock.patch.object(agent, "_memory_info", return_value={"available_bytes": 16 * 1024**3}):
+             mock.patch.object(
+                 agent.adaptive_memory_controller, "read_memory_snapshot",
+                 return_value={"available_bytes": 16 * 1024**3},
+             ):
             self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 16384)
         with mock.patch.object(agent.urllib.request, "build_opener", return_value=opener), \
-             mock.patch.object(agent, "_memory_info", return_value={"available_bytes": 3 * 1024**3}):
+             mock.patch.object(
+                 agent.adaptive_memory_controller, "read_memory_snapshot",
+                 return_value={"available_bytes": int(2.1 * 1024**3)},
+             ):
             self.assertEqual(agent.ollama_attachment_context_window("qwen3:0.6b"), 8192)
 
     def test_ollama_attachment_context_window_falls_back_when_model_metadata_is_missing(self):

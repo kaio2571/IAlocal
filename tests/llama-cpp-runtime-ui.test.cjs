@@ -46,7 +46,7 @@ assert.match(appJs, /llamaManualProfileToggle/, "manual parameters must require 
 assert.match(appJs, /llamaRuntimeFetch\("\/smoke-test"/);
 assert.match(appJs, /if\(lastSmoke\.status==="passed"\)lines\.push\("Smoke test: PASS"\)/, "persisted inference validation must remain visible after the final status refresh");
 assert.match(llamaRuntime, /recommend_profile\(/, "runtime must own evidence-based profile selection");
-assert.match(llamaRuntime, /KV_CACHE_RAM_SHARE = 0\.40/, "runtime must use the requested 40% dynamic KV budget");
+assert.match(llamaRuntime, /KV_CACHE_RAM_SHARE = adaptive_memory_controller\.TARGET_KV_RAM_SHARE/, "llama.cpp must consume the shared AMCS KV budget policy");
 assert.match(llamaRuntime, /def _kv_cache_ram_budget\(/, "runtime must calculate budget from current available RAM");
 assert.match(llamaRuntime, /--no-kv-offload/, "KV cache must remain in system RAM");
 assert.match(appJs, /kv_cache_ram_budget_bytes/, "UI must display the selected RAM budget");
