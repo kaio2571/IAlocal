@@ -421,6 +421,7 @@ $('avatarRemoveButton').addEventListener('click', async () => {
     stopSpeechPreview(false);
     setPreviewControlsEnabled(false);
     if (renderer) renderer.clearModel();
+    if ($('avatarBackupButton')) $('avatarBackupButton').disabled = true;
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarAssetDetails').textContent = 'Nenhum avatar armazenado neste navegador.';
     setStatus('Ativo facial removido deste navegador.');
