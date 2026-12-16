@@ -40,7 +40,7 @@ sudo pacman -S --needed base-devel git
 
 O `makepkg -si` resolve as dependências de build e de execução declaradas no PKGBUILD. Execute `makepkg` como usuário normal, nunca como root.
 
-Para validação de integração no Zyphon, siga o checklist instalado em `/usr/share/doc/ialocal-launcher/launcher-zyphon-validation.md`. Depois da instalação, procure **IAlocal Launcher** no menu de aplicativos do ambiente gráfico. A instalação do pacote não instala nem habilita o Agent.
+Para validação de integração no Zyphon, siga o checklist instalado em `/usr/share/doc/ialocal-launcher/launcher-zyphon-validation.md`. Para validação física, siga o checklist `docs/launcher-zyphon-validation.md`. Depois da instalação, procure **IAlocal Launcher** no menu de aplicativos do ambiente gráfico. A instalação do pacote não instala nem habilita o Agent.
 
 Para remover somente o Launcher:
 
