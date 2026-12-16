@@ -15,7 +15,7 @@ vm.runInNewContext(
   appSource.slice(start, end) +
     "\n;globalThis.parseChatCodeInfo = parseChatCodeInfo;" +
     "\n;globalThis.inferChatCodeDetails = inferChatCodeDetails;" +
-    "\n;globalThis.chatCodeLanguage = chatCodeLanguage;",
+    "\n;globalThis.chatCodeLanguage = chatCodeLanguage;" +
     "\n;globalThis.extractChatCodeArtifacts = extractChatCodeArtifacts;" +
     "\n;globalThis.extractChatArtifactSummary = extractChatArtifactSummary;",
   context
@@ -133,8 +133,8 @@ const webProject = [
   fence
 ].join("\n");
 const webFiles=extract(webProject);
-assert.deepEqual(webFiles.map(file=>file.filename),["index.html","styles.css","app.js"]);
-assert.deepEqual(webFiles.map(file=>file.language),["html","css","javascript"]);
+assert.equal(JSON.stringify(webFiles.map(file=>file.filename)),JSON.stringify(["index.html","styles.css","app.js"]));
+assert.equal(JSON.stringify(webFiles.map(file=>file.language)),JSON.stringify(["html","css","javascript"]));
 
 const inferred=extract("Crie a página calculadora.html agora.\n\n"+fence+"html\n<h1>Ok</h1>\n"+fence);
 assert.equal(inferred[0].filename,"calculadora.html");
@@ -150,6 +150,6 @@ const duplicateFiles=extract([
   "<h1>B</h1>",
   fence
 ].join("\n"));
-assert.deepEqual(duplicateFiles.map(file=>file.filename),["app.html","app-2.html"]);
+assert.equal(JSON.stringify(duplicateFiles.map(file=>file.filename)),JSON.stringify(["app.html","app-2.html"]));
 
 console.log("Chat code artifact tests passed.");
