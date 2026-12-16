@@ -169,13 +169,13 @@ class LauncherBridgeProtocolTests(unittest.TestCase):
                 }],
                 "executors": [{"private": "must not cross the launcher boundary"}],
             }
-            with mock.patch.dict(os.environ, {"HOME": temporary, "IALOCAL_AI_ROOT": str(ai_root)}), \\
-                 mock.patch.object(
-                     ialocal_agent.environment_provisioner,
-                     "inspect_environment",
-                     return_value=fake_report,
-                 ) as inspect:
-                result = ialocal_agent._launcher_environment_snapshot({})
+            with mock.patch.dict(os.environ, {"HOME": temporary, "IALOCAL_AI_ROOT": str(ai_root)}):
+                with mock.patch.object(
+                    ialocal_agent.environment_provisioner,
+                    "inspect_environment",
+                    return_value=fake_report,
+                ) as inspect:
+                    result = ialocal_agent._launcher_environment_snapshot({})
 
             inspect.assert_called_once_with(ai_root=ai_root, include_executors=False)
             self.assertEqual(result["status"], "incomplete")
