@@ -9189,6 +9189,27 @@ function setupFloatingResourceMonitor(){
           <div class="resource-monitor-card-heading"><span class="resource-monitor-card-icon">°</span><strong>TEMP. GPU</strong><b data-resource-detail="temperature">—</b></div>
         </article>
       </div>
+      <section class="resource-monitor-fan-panel" data-resource-card="fan" data-available="false" aria-label="Rotação da ventoinha da GPU">
+        <span class="resource-monitor-fan-label">VENTOINHA GPU</span>
+        <div class="resource-monitor-fan-gauge" data-resource-fan-gauge>
+          <svg viewBox="0 0 120 120" role="presentation" aria-hidden="true">
+            <circle class="resource-monitor-fan-track" cx="60" cy="60" r="47"></circle>
+            <circle class="resource-monitor-fan-progress" data-resource-fan-ring cx="60" cy="60" r="47"
+              stroke-dasharray="295.31" stroke-dashoffset="295.31"></circle>
+          </svg>
+          <div class="resource-monitor-fan-center">
+            <svg class="resource-monitor-fan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 10.1c-1.2-1.4-1.8-3.2-1.2-4.9.4-1.2 1.8-1.6 2.7-.7 1.2 1.2.9 3.5-.3 5.4"></path>
+              <path d="M13.8 12c1.8-.7 3.7-.4 5 .8.9.9.6 2.3-.5 2.7-1.6.6-3.7-.5-5.1-2.5"></path>
+              <path d="M10.8 13.2c-.6 1.9-2 3.1-3.8 3.4-1.3.2-2.3-.9-1.8-2.1.6-1.7 2.7-2.7 5.4-2.5"></path>
+              <circle cx="12" cy="12" r="1.55"></circle>
+            </svg>
+            <strong data-resource-fan-rpm>— RPM</strong>
+            <small data-resource-fan-percent>—</small>
+          </div>
+        </div>
+      </section>
       <footer class="resource-monitor-footer"><span data-resource-status role="status">Conectando ao IAlocal Agent…</span><span>Coleta local · somente leitura</span></footer>
     </div>`;
   document.body.appendChild(root);
@@ -9203,6 +9224,12 @@ function setupFloatingResourceMonitor(){
   const valueNodes=new Map(Array.from(root.querySelectorAll("[data-resource-value]")).map(node=>[node.dataset.resourceValue,node]));
   const detailNodes=new Map(Array.from(root.querySelectorAll("[data-resource-detail]")).map(node=>[node.dataset.resourceDetail,node]));
   const statusNode=root.querySelector("[data-resource-status]");
+  const fanCard=root.querySelector('[data-resource-card="fan"]');
+  const fanGauge=root.querySelector("[data-resource-fan-gauge]");
+  const fanRing=root.querySelector("[data-resource-fan-ring]");
+  const fanRpmNode=root.querySelector("[data-resource-fan-rpm]");
+  const fanPercentNode=root.querySelector("[data-resource-fan-percent]");
+  const fanCircumference=2*Math.PI*47;
   const endpoint="http://127.0.0.1:47653/v1/telemetry/resources";
 
   function syncDockPosition(){
@@ -9296,6 +9323,25 @@ function setupFloatingResourceMonitor(){
     const card=root.querySelector('[data-resource-card="'+key+'"]');
     if(card)card.dataset.available=String(valid);
   }
+  function renderFanSnapshot(fan){
+    const rpm=fan&&fan.rpm!==null&&fan.rpm!==undefined?Number(fan.rpm):NaN;
+    const maxRpm=fan&&fan.max_rpm!==null&&fan.max_rpm!==undefined?Number(fan.max_rpm):NaN;
+    const hasRpm=Number.isFinite(rpm)&&rpm>=0;
+    const hasCeiling=Number.isFinite(maxRpm)&&maxRpm>0;
+    const percentage=hasRpm&&hasCeiling?(rpm/maxRpm)*100:NaN;
+    const hasPercentage=Number.isFinite(percentage)&&percentage>=0;
+    fanRpmNode.textContent=hasRpm?Math.round(rpm).toLocaleString("pt-BR")+" RPM":"— RPM";
+    fanPercentNode.textContent=hasPercentage
+      ?percentage.toLocaleString("pt-BR",{maximumFractionDigits:1})+"% do teto"
+      :hasRpm?"Teto de RPM indisponível":"Tacômetro indisponível";
+    const boundedPercentage=hasPercentage?Math.min(100,Math.max(0,percentage)):0;
+    fanRing.setAttribute("stroke-dashoffset",String(fanCircumference*(1-boundedPercentage/100)));
+    fanCard.dataset.available=String(hasRpm&&hasCeiling);
+    fanCard.dataset.overLimit=String(hasPercentage&&percentage>100);
+    fanGauge.setAttribute("aria-label",hasPercentage
+      ?Math.round(rpm).toLocaleString("pt-BR")+" RPM, "+percentage.toLocaleString("pt-BR",{maximumFractionDigits:1})+"% do teto configurado"
+      :fanPercentNode.textContent);
+  }
   function renderSnapshot(data){
     const cpu=data.cpu||{},gpu=data.gpu||null,memory=data.memory||{};
     renderPercent("cpu",cpu.usage_percent);
@@ -9306,6 +9352,7 @@ function setupFloatingResourceMonitor(){
     detailNodes.get("temperature").textContent=temperature;
     const tempCard=root.querySelector('[data-resource-card="temperature"]');
     tempCard.dataset.available=String(Boolean(gpu&&gpu.temperature_celsius!==null&&gpu.temperature_celsius!==undefined));
+    renderFanSnapshot(data.fan||null);
     const generated=Date.parse(data.generated_at||"");
     const time=Number.isFinite(generated)?new Date(generated).toLocaleTimeString("pt-BR"):"";
     statusNode.textContent="Atualizado"+(time?" às "+time:"")+" · Agent local";
@@ -9336,6 +9383,7 @@ function setupFloatingResourceMonitor(){
       }
       valueNodes.get("temperature").textContent="—";detailNodes.get("temperature").textContent="—";
       root.querySelector('[data-resource-card="temperature"]').dataset.available="false";
+      renderFanSnapshot(null);
     }finally{
       window.clearTimeout(timeout);requestController=null;refreshing=false;
     }
