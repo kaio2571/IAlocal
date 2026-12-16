@@ -47,7 +47,7 @@ assert.ok(!runtime.includes("result.hidden = sessionActive"));
 assert.ok(runtime.includes('sessions/" + encodeURIComponent(sessionId) + "/cancel'));
 assert.ok(runtime.includes("error.details = payload.details"));
 
-assert.ok(agent.includes('VERSION = "0.31.50"'));
+assert.ok(agent.includes('VERSION = "0.31.51"'));
 assert.ok(agent.includes('r"/v1/agents/team/sessions/([a-f0-9]{32})/cancel"'));
 assert.ok(agent.includes("cancel_team_session(cancel_match.group(1))"));
 assert.ok(workspace.includes("def cancel_team_session("));
@@ -55,8 +55,8 @@ assert.ok(workspace.includes("_TEAM_CANCEL_EVENTS"));
 assert.ok(workspace.includes('session["status"] = "cancelled"'));
 assert.ok(workspace.includes("agent_team_cancelled"));
 
-assert.equal(manifest.agent_version, "0.31.50");
-assert.equal(manifest.manifest_version, "1.0.58");
+assert.equal(manifest.agent_version, "0.31.51");
+assert.equal(manifest.manifest_version, "1.0.59");
 assert.ok(styles.includes('grid-template-areas: ". chat progress"'));
 assert.ok(styles.includes('grid-template-areas: ". chat ."'));
 assert.ok(styles.includes("--agents-chat-workbench-gap"));
