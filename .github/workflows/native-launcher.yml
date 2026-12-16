@@ -71,15 +71,22 @@ jobs:
           retention-days: 7
 
 
+  launcher-source-pin:
+    name: Verify pinned Launcher source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
   arch-package:
     name: Build Arch Linux package
+    needs: launcher-source-pin
     runs-on: ubuntu-24.04
     container:
       image: archlinux:base-devel
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Install package build dependencies
         run: |

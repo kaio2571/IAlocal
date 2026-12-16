@@ -131,7 +131,7 @@ class _BridgeRequestHandler(socketserver.StreamRequestHandler):
                 _error_response(request_id, "response_invalid"),
                 allow_nan=False,
                 separators=(",", ":"),
-            ).encode("utf-8") + b"\\n"
+            ).encode("utf-8") + b"\n"
             try:
                 self.wfile.write(encoded)
                 self.wfile.flush()
