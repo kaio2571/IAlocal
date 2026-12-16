@@ -14,6 +14,11 @@ TARGET_KV_RAM_SHARE = 0.40
 DEFAULT_SYSTEM_RESERVE_BYTES = 1536 * 1024 * 1024
 BUDGET_ALIGNMENT_BYTES = 1024 * 1024
 FALLBACK_KV_BYTES_PER_TOKEN = 128 * 1024
+APPLICATION_MAX_CONTEXT_TOKENS = 16384
+LLAMA_CPP_MAX_CONTEXT_TOKENS = 8192
+RUSTINGSTRATA_MAX_CONTEXT_TOKENS = 4096
+OLLAMA_MIN_CONTEXT_TOKENS = 2048
+DEFAULT_ATTACHMENT_CONTEXT_TOKENS = 4096
 DEFAULT_CONTEXT_TIERS = (512, 1024, 2048, 4096, 8192, 16384)
 
 _CACHE_BYTES_PER_ELEMENT = {
@@ -358,9 +363,29 @@ def plan_context_from_snapshot(
     cgroup = cgroup_snapshot if isinstance(cgroup_snapshot, dict) else {}
     cgroup_max = cgroup.get("max_bytes") if cgroup.get("available") is True else None
     cgroup_current = cgroup.get("current_bytes") or 0
-    return plan_context(
+    plan = plan_context(
         memory_available_bytes=available,
         cgroup_memory_max_bytes=cgroup_max,
         cgroup_memory_current_bytes=cgroup_current,
         **kwargs,
     )
+    if cgroup:
+        high = cgroup.get("high_bytes")
+        current = cgroup.get("current_bytes")
+        pressure = cgroup.get("pressure") if isinstance(cgroup.get("pressure"), dict) else {}
+        events = cgroup.get("events") if isinstance(cgroup.get("events"), dict) else {}
+        plan["cgroup_observation"] = {
+            "current_bytes": current,
+            "high_bytes": high,
+            "max_bytes": cgroup_max,
+            "memory_high_reached": bool(
+                isinstance(high, int) and isinstance(current, int) and current >= high
+            ),
+            "high_events": int(events.get("high") or 0),
+            "oom_events": int(events.get("oom") or 0),
+            "oom_kill_events": int(events.get("oom_kill") or 0),
+            "psi_some_avg10": pressure.get("avg10"),
+        }
+    else:
+        plan["cgroup_observation"] = {"available": False}
+    return plan
