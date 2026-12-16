@@ -99,6 +99,7 @@ class ExperimentalRuntimeManager:
         self.pid_path = self.root / "server.json"
         self._lock = threading.RLock()
         self._jobs: dict[str, dict[str, Any]] = {}
+        self._speed_samples: dict[str, dict[str, float | int]] = {}
         self._cancel_events: dict[str, threading.Event] = {}
         self._threads: dict[str, threading.Thread] = {}
         self._process: subprocess.Popen[Any] | None = None
@@ -245,6 +246,8 @@ class ExperimentalRuntimeManager:
                 "downloaded_bytes": 0,
                 "total_bytes": RUNTIME_SIZE_BYTES if kind == "runtime" else MODEL_SIZE_BYTES,
                 "progress": 0.0,
+                "speed_bytes_per_second": 0.0,
+                "speed_updated_at": time.time(),
                 "message": "Preparando transferência",
                 "started_at": time.time(),
                 "updated_at": time.time(),
@@ -292,16 +295,64 @@ class ExperimentalRuntimeManager:
             downloaded = int(job.get("downloaded_bytes") or 0)
             job["progress"] = round(min(100.0, downloaded / total * 100.0), 2) if total else 0.0
 
+    def _reset_download_speed(self, kind: str, downloaded_bytes: int, *, now: float | None = None) -> None:
+        sample_time = time.monotonic() if now is None else float(now)
+        with self._lock:
+            self._speed_samples[kind] = {"at": sample_time, "bytes": int(downloaded_bytes)}
+            job = self._jobs.get(kind)
+            if job:
+                job["speed_bytes_per_second"] = 0.0
+                job["speed_updated_at"] = time.time()
+
+    def _record_download_progress(self, kind: str, downloaded_bytes: int, *, now: float | None = None) -> bool:
+        sample_time = time.monotonic() if now is None else float(now)
+        with self._lock:
+            job = self._jobs.get(kind)
+            sample = self._speed_samples.get(kind)
+            if not job or not sample or job.get("status") != "running":
+                return False
+            elapsed = sample_time - float(sample["at"])
+            if elapsed < 0.8:
+                return False
+            previous_bytes = int(sample["bytes"])
+            current_bytes = max(previous_bytes, int(downloaded_bytes))
+            instantaneous = (current_bytes - previous_bytes) / elapsed
+            previous_speed = max(0.0, float(job.get("speed_bytes_per_second") or 0.0))
+            smoothed = instantaneous if previous_speed <= 0 else previous_speed * 0.65 + instantaneous * 0.35
+            updated_at = time.time()
+            job.update({
+                "downloaded_bytes": current_bytes,
+                "speed_bytes_per_second": round(smoothed, 1),
+                "speed_updated_at": updated_at,
+                "updated_at": updated_at,
+            })
+            total = int(job.get("total_bytes") or 0)
+            job["progress"] = round(min(100.0, current_bytes / total * 100.0), 2) if total else 0.0
+            sample["at"] = sample_time
+            sample["bytes"] = current_bytes
+            return True
+
     def _download_worker(self, kind: str, cancel_event: threading.Event) -> None:
         try:
             self._download_asset(kind, cancel_event)
-            self._set_job(kind, status="completed", progress=100.0, message="Download verificado e instalado")
+            self._set_job(
+                kind, status="completed", progress=100.0,
+                speed_bytes_per_second=0.0, speed_updated_at=time.time(),
+                message="Download verificado e instalado",
+            )
         except RuntimeError as exc:
             message = str(exc)
             state = "cancelled" if message == "experimental_download_cancelled" else "failed"
-            self._set_job(kind, status=state, message=message, error=message)
+            self._set_job(
+                kind, status=state, speed_bytes_per_second=0.0,
+                speed_updated_at=time.time(), message=message, error=message,
+            )
         except Exception as exc:
-            self._set_job(kind, status="failed", message="Falha na transferência ou verificação", error=type(exc).__name__)
+            self._set_job(
+                kind, status="failed", speed_bytes_per_second=0.0,
+                speed_updated_at=time.time(),
+                message="Falha na transferência ou verificação", error=type(exc).__name__,
+            )
         finally:
             with self._lock:
                 self._cancel_events.pop(kind, None)
@@ -399,6 +450,7 @@ class ExperimentalRuntimeManager:
                     raise RuntimeError("experimental_invalid_content_range")
             mode = "ab" if offset else "wb"
             downloaded = offset
+            self._reset_download_speed(kind, offset)
             with partial.open(mode) as output:
                 while True:
                     if cancel_event.is_set():
@@ -412,12 +464,14 @@ class ExperimentalRuntimeManager:
                     if downloaded > expected_size:
                         raise RuntimeError("experimental_download_exceeds_expected_size")
                     output.write(block)
-                    if downloaded % (8 * _READ_CHUNK_BYTES) < len(block):
-                        output.flush()
-                        self._set_job(kind, downloaded_bytes=downloaded, message="Transferindo arquivo")
+                    self._record_download_progress(kind, downloaded)
                 output.flush()
                 os.fsync(output.fileno())
-            self._set_job(kind, downloaded_bytes=downloaded, message="Transferência recebida; verificando arquivo")
+            self._set_job(
+                kind, downloaded_bytes=downloaded,
+                speed_bytes_per_second=0.0, speed_updated_at=time.time(),
+                message="Transferência recebida; verificando arquivo",
+            )
 
     def start_server(self) -> dict[str, Any]:
         self._ensure_layout()
