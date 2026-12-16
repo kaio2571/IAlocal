@@ -3086,8 +3086,8 @@ body[data-page="agents"] .agents-chat-workbench .agents-team-progress-rail{grid-
 .resource-monitor-dock[hidden]{display:none!important}
 .resource-monitor-dock.is-expanded{
   width:min(640px,calc(100vw - 28px));height:var(--resource-monitor-expanded-height,300px);
-  max-height:min(470px,calc(100vh - 36px - env(safe-area-inset-bottom,0px)));
-  max-height:min(470px,calc(100dvh - 36px - env(safe-area-inset-bottom,0px)));
+  max-height:min(620px,calc(100vh - 36px - env(safe-area-inset-bottom,0px)));
+  max-height:min(620px,calc(100dvh - 36px - env(safe-area-inset-bottom,0px)));
   overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;border-radius:18px;
   border-color:#414141;background:#0d0d0d;
 }
