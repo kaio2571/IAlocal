@@ -104,8 +104,9 @@ assert.match(app, /mic: '<rect x="9" y="2" width="6" height="12" rx="3"/, "the m
 assert.match(app, /paperclip: '<path d=/, "the attachment icon must be bundled locally");
 assert.match(app, /function renderChatAttachments\(\)/);
 assert.match(app, /const CHAT_BACKEND_PREFERENCE_KEY = "ialocal\.chat\.backend\.v1"/, "the chat must retain an explicit backend choice");
-assert.match(app, /const chatBackendLabel=item=>item\?\.backend==="llama\.cpp"\?"llama\.cpp":"Ollama"/, "model picker must identify the executor behind each model");
-assert.match(app, /const preferredBackend=preference==="ollama"\?"ollama":"llama\.cpp"/, "a newly available validated GGUF is the default when no Ollama preference was explicitly saved");
+assert.match(app, /const chatBackendLabel=item=>item\?\.backend==="llama\.cpp"\?"llama\.cpp":item\?\.backend==="rustingstrata"\?"RustingStrata":"Ollama"/, "model picker must identify Ollama, llama.cpp and RustingStrata");
+assert.match(app, /preference==="rustingstrata"\?item\.backend==="rustingstrata"/, "an explicit RustingStrata backend choice must be retained");
+assert.match(app, /preference==="ollama"\?item\.backend!=="llama\.cpp"&&item\.backend!=="rustingstrata"/, "an explicit Ollama choice must not select another runtime");
 assert.match(app, /selectedBackendLabel=chatBackendLabel\(selected\)/, "first-fragment progress must name the selected executor");
 assert.match(app, /Preparando sua resposta · "\+clock/, "the waiting message must stay user-friendly instead of exposing backend internals");
 assert.match(app, /modelActivityLabel="O modelo está elaborando a resposta"/, "Think activity must not look like an idle model");
