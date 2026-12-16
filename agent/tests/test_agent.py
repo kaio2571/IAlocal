@@ -2560,6 +2560,71 @@ class HttpSecurityTests(unittest.TestCase):
         ollama.assert_not_called()
 
 
+    def test_chat_stream_reports_backend_and_routes_selected_rustingstrata_model(self):
+        headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
+        model_id = "rustingstrata:Qwen3-30B-A3B-Instruct-2507-UD-Q2_K_XL"
+        model_inventory = [{
+            "name": model_id,
+            "label": "Qwen3-30B-A3B-Instruct-2507 · RustingStrata",
+            "ready": True,
+            "backend": "rustingstrata",
+        }]
+
+        def fake_strata_chat(model, messages, **kwargs):
+            self.assertEqual(model, model_id)
+            self.assertTrue(kwargs["think"])
+            kwargs["on_chunk"]("OK", None)
+            kwargs["on_chunk"]("", {
+                "phase": "complete",
+                "eval_count": 1,
+                "prompt_eval_count": 3,
+                "total_duration_ns": 1000,
+            })
+            return {
+                "model": model_id,
+                "content": "OK",
+                "thinking": "Planejamento.",
+                "eval_count": 1,
+                "prompt_eval_count": 3,
+                "total_duration_ns": 1000,
+            }
+
+        payload = {
+            "model": model_id,
+            "think": True,
+            "messages": [
+                {"role": "system", "content": "Sistema do chat."},
+                {"role": "user", "content": "OI"},
+            ],
+        }
+        with mock.patch.object(
+            agent.rustingstrata_runtime, "chat_models", return_value=model_inventory
+        ), mock.patch.object(
+            agent.rustingstrata_runtime, "chat_completion", side_effect=fake_strata_chat
+        ) as runtime_chat, mock.patch.object(
+            agent, "llama_cpp_chat_models", return_value=[]
+        ), mock.patch.object(agent, "ollama_chat") as ollama:
+            status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
+
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
+        generation_status = next(
+            event for event in events
+            if event.get("type") == "status" and event.get("phase") == "generating"
+        )
+        self.assertEqual(generation_status["backend"], "RustingStrata")
+        self.assertTrue(any(
+            event.get("type") == "delta" and event.get("content") == "OK"
+            for event in events
+        ))
+        self.assertTrue(any(
+            event.get("type") == "thinking" for event in events
+        ))
+        self.assertEqual(events[-1]["type"], "complete")
+        runtime_chat.assert_called_once()
+        ollama.assert_not_called()
+
+
     def test_chat_stream_routes_large_structured_attachments_to_llama_cpp(self):
         headers = {"Origin": agent.PUBLIC_ORIGIN, agent.CLIENT_HEADER: agent.CLIENT_VALUE}
         conversation_id = "chat-0123456789-abcdef01"
