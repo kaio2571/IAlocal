@@ -87,5 +87,58 @@ class ChatModelSwitchTests(unittest.TestCase):
         stop.assert_not_called()
 
 
+    def test_verified_installed_rustingstrata_is_a_valid_target_before_server_start(self):
+        manager = mock.Mock()
+        manager.status.return_value = {
+            "runtime": {"installed": True},
+            "model": {"verified": True, "filename": "Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf"},
+            "server": {"running": False},
+        }
+        with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": "/tmp/ialocal-strata-offline"}), \
+             mock.patch.object(agent.rustingstrata_runtime, "chat_models", return_value=[]), \
+             mock.patch.object(agent.experimental_runtime_manager, "get_manager", return_value=manager):
+            model = "rustingstrata:Qwen3-30B-A3B-Instruct-2507-Q4_K_M"
+            self.assertEqual(agent._validate_chat_switch_target(model), (model, "rustingstrata"))
+
+    def test_unmanaged_listener_blocks_strata_activation_before_resource_release(self):
+        strata = mock.Mock()
+        strata.status.return_value = {"server": {"running": False}}
+        with mock.patch.object(agent.experimental_runtime_manager, "get_manager", return_value=strata), \
+             mock.patch.object(agent.socket, "create_connection", return_value=mock.MagicMock()):
+            with self.assertRaisesRegex(RuntimeError, "chat_rustingstrata_external_runtime_active"):
+                agent._preflight_nonselected_managed_runtimes(
+                    "rustingstrata", Path("/tmp/ialocal-runtime-preflight-test")
+                )
+
+    def test_strata_activation_starts_server_and_waits_for_exact_api_model(self):
+        manager = mock.Mock()
+        manager.status.side_effect = [{"server": {"running": False}}, {"server": {"running": True}}]
+        selected = "rustingstrata:Qwen3-30B-A3B-Instruct-2507-Q4_K_M"
+        with mock.patch.object(agent.rustingstrata_runtime, "chat_models", side_effect=[
+            [], [{"name": selected, "ready": True}],
+        ]), mock.patch.object(agent.time, "sleep"):
+            started = agent._ensure_rustingstrata_chat_model_ready(
+                selected, Path("/tmp/ialocal-strata-start"), manager, timeout=2.0
+            )
+        self.assertTrue(started)
+        manager.start_server.assert_called_once_with()
+
+    def test_switch_starts_strata_only_after_old_resources_are_released(self):
+        events = []
+        selected = "rustingstrata:Qwen3-30B-A3B-Instruct-2507-Q4_K_M"
+        with mock.patch.dict(agent.os.environ, {"IALOCAL_AI_ROOT": "/tmp/ialocal-strata-switch"}), \
+             mock.patch.object(agent, "_validate_chat_switch_target", return_value=(selected, "rustingstrata")), \
+             mock.patch.object(agent, "_preflight_nonselected_managed_runtimes", return_value=[]), \
+             mock.patch.object(agent, "_ollama_running_models", return_value=["qwen3:4b"]), \
+             mock.patch.object(agent, "_unload_ollama_model", side_effect=lambda model: events.append("unload:"+model)), \
+             mock.patch.object(agent, "_stop_nonselected_managed_runtimes", side_effect=lambda plan: events.append("stop") or []), \
+             mock.patch.object(agent, "_ensure_rustingstrata_chat_model_ready", side_effect=lambda *args: events.append("start") or True), \
+             mock.patch.object(agent, "_chat_kv_cache_policy", return_value={"placement": "executor_managed"}):
+            result = agent.switch_chat_model_resources(selected)
+        self.assertEqual(events, ["unload:qwen3:4b", "stop", "start"])
+        self.assertEqual(result["started_runtimes"], ["RustingStrata"])
+        self.assertEqual(result["backend"], "rustingstrata")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
