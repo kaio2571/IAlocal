@@ -79,7 +79,9 @@ jobs:
           useradd --create-home builder
           chown -R builder:builder "$GITHUB_WORKSPACE"
           runuser --user builder -- env HOME=/home/builder GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -lc '
+            set -euo pipefail
             cd "$GITHUB_WORKSPACE/packaging/arch"
+            makepkg --printsrcinfo | diff -u .SRCINFO -
             makepkg --syncdeps --noconfirm
           '
 
@@ -87,8 +89,23 @@ jobs:
         run: |
           package="$(find "$GITHUB_WORKSPACE/packaging/arch" -maxdepth 1 -name 'ialocal-launcher-[0-9]*.pkg.tar.zst' -print -quit)"
           test -n "$package"
+          package_name="$(pacman -Qp "$package" | awk '{print $1}')"
+          test "$package_name" = "ialocal-launcher"
           pacman -Qip "$package"
           pacman -Qlp "$package" | grep -F "usr/bin/ialocal-launcher"
           pacman -Qlp "$package" | grep -F "usr/share/applications/io.github.kaio2571.IAlocalLauncher.desktop"
           pacman -Qlp "$package" | grep -F "usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
           pacman -Qlp "$package" | grep -F "usr/share/licenses/ialocal-launcher/LICENSE"
+          pacman -Qlp "$package" | grep -F "usr/share/doc/ialocal-launcher/native-launcher.md"
+          (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
+
+      - name: Upload installable Arch package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ialocal-launcher-arch-x86_64
+          path: |
+            packaging/arch/ialocal-launcher-[0-9]*.pkg.tar.zst
+            packaging/arch/ialocal-launcher-[0-9]*.pkg.tar.zst.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
