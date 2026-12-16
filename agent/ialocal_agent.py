@@ -68,8 +68,9 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 import experimental_runtime_manager
+import rustingstrata_runtime
 
-VERSION = "0.31.51"
+VERSION = "0.31.52"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -1301,10 +1302,19 @@ def ollama_chat_models() -> dict[str, Any]:
     models = _annotate_model_provenance(list(by_name.values()))
     local_gguf_models = llama_cpp_chat_models()
     models.extend(local_gguf_models)
+    try:
+        rustingstrata_models = rustingstrata_runtime.chat_models()
+    except Exception as exc:
+        logging.getLogger("ialocal.chat").debug(
+            "RustingStrata discovery is unavailable: %s", type(exc).__name__
+        )
+        rustingstrata_models = []
+    models.extend(rustingstrata_models)
     models = sorted(models, key=lambda item: item["name"].lower())
     return {
         "online": online,
         "llama_cpp_online": bool(local_gguf_models),
+        "rustingstrata_online": bool(rustingstrata_models),
         "models": models,
         "agent": {"name": "IAlocal Agent", "version": VERSION, "platform": platform.platform()},
         "capabilities": {
@@ -1314,6 +1324,7 @@ def ollama_chat_models() -> dict[str, Any]:
             "chat_deep_inspection": True,
             "chat_artifact_edits": True,
             "llama_cpp_chat": True,
+            "rustingstrata_chat": True,
         },
     }
 
@@ -1402,6 +1413,13 @@ def ollama_chat(
     """Generate a local chat response; optionally report genuine Ollama stream chunks."""
     if not isinstance(model, str) or not model or len(model) > 200:
         raise ValueError("invalid_model")
+    if model.startswith(rustingstrata_runtime.MODEL_PREFIX):
+        if format_schema is not None or options is not None:
+            raise RuntimeError("rustingstrata_file_generation_unsupported")
+        return rustingstrata_runtime.chat_completion(
+            model, messages, think=False if think is None else think,
+            on_chunk=on_chunk, timeout=timeout or 180.0
+        )
     if not isinstance(messages, list) or not 1 <= len(messages) <= 40:
         raise ValueError("invalid_messages")
 
@@ -5257,8 +5275,14 @@ class AgentHandler(BaseHTTPRequestHandler):
                     return
                 model, messages = payload.get("model"), payload.get("messages")
                 is_llama_cpp = isinstance(model, str) and model.startswith("llama.cpp:")
+                is_rustingstrata = (
+                    isinstance(model, str) and model.startswith(rustingstrata_runtime.MODEL_PREFIX)
+                )
                 if is_llama_cpp and is_files:
                     emit({"type": "error", "error": "llama_file_generation_unsupported"})
+                    return
+                if is_rustingstrata and is_files:
+                    emit({"type": "error", "error": "rustingstrata_file_generation_unsupported"})
                     return
                 if is_llama_cpp and think:
                     emit({"type": "error", "error": "llama_think_unsupported"})
@@ -5268,6 +5292,9 @@ class AgentHandler(BaseHTTPRequestHandler):
                 attachment_ids = payload.get("attachments", [])
                 if not isinstance(attachment_ids, list):
                     emit({"type": "error", "error": "invalid_attachment_references"})
+                    return
+                if is_rustingstrata and attachment_ids:
+                    emit({"type": "error", "error": "rustingstrata_attachments_unsupported"})
                     return
                 if is_llama_cpp:
                     llama_model_info = next(
@@ -5338,7 +5365,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                         "num_predict": attachment_processor.OUTPUT_RESERVE_TOKENS,
                     }
                     emit({"type": "attachment_context", "context": attachment_context})
-                if not is_llama_cpp:
+                if is_rustingstrata:
+                    emit({"type": "status", "phase": "model_ready",
+                          "message": "Servidor RustingStrata conectado. Estou organizando o pedido."})
+                elif not is_llama_cpp:
                     model_loaded = ollama_model_is_loaded(model)
                     if model_loaded is True:
                         emit({"type": "status", "phase": "model_ready",
@@ -5384,8 +5414,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                         )
                     emit({"type": "complete", "result": result})
                 else:
-                    backend_label = "llama.cpp" if is_llama_cpp else "Ollama"
-                    if is_llama_cpp:
+                    backend_label = (
+                        "llama.cpp" if is_llama_cpp else
+                        "RustingStrata" if is_rustingstrata else "Ollama"
+                    )
+                    if is_llama_cpp or is_rustingstrata:
                         emit({"type": "status", "phase": "generating", "backend": backend_label,
                               "message": "Preparando sua resposta."})
                     guard = generation_guard.GenerationGuard()
@@ -5430,6 +5463,10 @@ class AgentHandler(BaseHTTPRequestHandler):
                                 if attachment_options is not None else None
                             ),
                         )
+                    elif is_rustingstrata:
+                        result = rustingstrata_runtime.chat_completion(
+                            model, messages, think=think, on_chunk=chunk, timeout=180
+                        )
                     elif attachment_options is None:
                         result = ollama_chat(model, messages, timeout=90, think=think, on_chunk=chunk)
                     else:
@@ -5438,7 +5475,7 @@ class AgentHandler(BaseHTTPRequestHandler):
                         _ATTACHMENT_CONTEXT_SEMAPHORE.release()
                         attachment_context_acquired = False
                     emit({"type": "complete", "result": result})
-                    if avatar_control and isinstance(result, dict) and not is_llama_cpp:
+                    if avatar_control and isinstance(result, dict) and not is_llama_cpp and not is_rustingstrata:
                         try:
                             expression = ollama_avatar_expression(
                                 model, str(result.get("content") or "")
@@ -5471,11 +5508,23 @@ class AgentHandler(BaseHTTPRequestHandler):
             except ValueError:
                 emit({"type": "error", "error": "invalid_file_request" if is_files else "invalid_chat_request"})
             except FileNotFoundError:
-                emit({"type": "error", "error": "llama_model_not_ready" if isinstance(locals().get("model"), str) and model.startswith("llama.cpp:") else "ollama_model_not_available"})
+                if isinstance(locals().get("model"), str) and model.startswith("llama.cpp:"):
+                    error = "llama_model_not_ready"
+                elif isinstance(locals().get("model"), str) and model.startswith(rustingstrata_runtime.MODEL_PREFIX):
+                    error = "rustingstrata_model_not_ready"
+                else:
+                    error = "ollama_model_not_available"
+                emit({"type": "error", "error": error})
             except (BrokenPipeError, ConnectionResetError):
                 return
             except ConnectionError:
-                emit({"type": "error", "error": "llama_runtime_unavailable" if isinstance(locals().get("model"), str) and model.startswith("llama.cpp:") else "ollama_unavailable"})
+                if isinstance(locals().get("model"), str) and model.startswith("llama.cpp:"):
+                    error = "llama_runtime_unavailable"
+                elif isinstance(locals().get("model"), str) and model.startswith(rustingstrata_runtime.MODEL_PREFIX):
+                    error = "rustingstrata_unavailable"
+                else:
+                    error = "ollama_unavailable"
+                emit({"type": "error", "error": error})
             except attachment_processor.AttachmentProcessingError as exc:
                 emit({"type": "error", "error": exc.code, "details": exc.details})
             except attachment_intelligence.IntelligenceIndexError as exc:
@@ -5487,6 +5536,11 @@ class AgentHandler(BaseHTTPRequestHandler):
                            "llama_chat_stream_incomplete", "llama_chat_empty_response", "llama_chat_invalid_stream",
                            "llama_chat_response_too_large", "llama_chat_stream_line_too_large", "llama_think_unsupported",
                            "llama_attachments_unsupported", "llama_file_generation_unsupported", "llama_model_not_ready",
+                           "rustingstrata_model_not_ready", "rustingstrata_unavailable", "rustingstrata_empty_response",
+                           "rustingstrata_response_too_large", "rustingstrata_stream_line_too_large",
+                           "rustingstrata_stream_incomplete", "rustingstrata_invalid_response",
+                           "rustingstrata_invalid_stream", "rustingstrata_file_generation_unsupported",
+                           "rustingstrata_attachments_unsupported", "rustingstrata_inference_failed",
                            "ollama_response_too_large", "ollama_empty_response", "ollama_stream_incomplete",
                            "ollama_invalid_stream", "ollama_stream_error", "ollama_http_error",
                            "ollama_think_unsupported", "ollama_output_context_limit",
@@ -5495,6 +5549,12 @@ class AgentHandler(BaseHTTPRequestHandler):
                            "generation_output_limit", "generation_loop_detected", "attachment_not_found", "attachment_expired", "attachment_integrity_mismatch", "attachment_context_budget_exceeded", "attachment_invalid_json", "attachment_invalid_csv", "attachment_invalid_encoding", "attachment_binary_content_not_supported", "attachment_processor_not_supported", "attachment_csv_row_limit", "attachment_large_structured_file_requires_streaming_validator", "attachment_index_corrupt", "attachment_index_storage_failed", "attachment_index_build_failed", "attachment_index_not_ready", "attachment_invalid_encoding", "unsafe_attachment_index", "attachment_index_integrity_mismatch", "invalid_attachment_references", "invalid_chat_messages", "invalid_conversation_id"}
                 if code.startswith("llama_chat_http_error:"):
                     emit({"type": "error", "error": "llama_chat_http_error", "detail": code.split(":", 1)[1].strip()[:160]})
+                elif code.startswith("rustingstrata_http_error:"):
+                    detail = code.split(":", 1)[1].strip()[:240]
+                    emit({"type": "error", "error": "rustingstrata_inference_failed", "detail": detail})
+                elif code.startswith("rustingstrata_stream_error:"):
+                    detail = code.split(":", 1)[1].strip()[:240]
+                    emit({"type": "error", "error": "rustingstrata_inference_failed", "detail": detail})
                 elif code.startswith(("ollama_stream_error:", "ollama_http_error:")):
                     detail = code.split(":", 1)[1].strip()[:240]
                     if think and re.search(r"think|thinking|reason", detail, re.IGNORECASE):
@@ -5686,13 +5746,16 @@ class AgentHandler(BaseHTTPRequestHandler):
             except ValueError:
                 self._json(400, {"error": "invalid_file_request"})
             except FileNotFoundError:
-                self._json(404, {"error": "ollama_model_not_available"})
+                error = "rustingstrata_model_not_ready" if str(payload.get("model") or "").startswith(rustingstrata_runtime.MODEL_PREFIX) else "ollama_model_not_available"
+                self._json(404, {"error": error})
             except ConnectionError:
-                self._json(503, {"error": "ollama_unavailable"})
+                error = "rustingstrata_unavailable" if str(payload.get("model") or "").startswith(rustingstrata_runtime.MODEL_PREFIX) else "ollama_unavailable"
+                self._json(503, {"error": error})
             except TimeoutError:
                 self._json(504, {"error": "ollama_timeout"})
-            except RuntimeError:
-                self._json(502, {"error": "ollama_file_generation_failed"})
+            except RuntimeError as exc:
+                error = "rustingstrata_file_generation_unsupported" if str(exc) == "rustingstrata_file_generation_unsupported" else "ollama_file_generation_failed"
+                self._json(502, {"error": error})
             except Exception as exc:
                 self._json(500, {"error": "file_generation_failed", "message": type(exc).__name__})
             return
@@ -5709,13 +5772,20 @@ class AgentHandler(BaseHTTPRequestHandler):
             except ValueError:
                 self._json(400, {"error": "invalid_chat_request"})
             except FileNotFoundError:
-                self._json(404, {"error": "ollama_model_not_available"})
+                error = "rustingstrata_model_not_ready" if str(payload.get("model") or "").startswith(rustingstrata_runtime.MODEL_PREFIX) else "ollama_model_not_available"
+                self._json(404, {"error": error})
             except ConnectionError:
-                self._json(503, {"error": "ollama_unavailable"})
+                error = "rustingstrata_unavailable" if str(payload.get("model") or "").startswith(rustingstrata_runtime.MODEL_PREFIX) else "ollama_unavailable"
+                self._json(503, {"error": error})
             except TimeoutError:
                 self._json(504, {"error": "ollama_timeout"})
-            except RuntimeError:
-                self._json(502, {"error": "ollama_generation_failed"})
+            except RuntimeError as exc:
+                code = str(exc)
+                error = (
+                    code.split(":", 1)[0]
+                    if code.startswith("rustingstrata_") else "ollama_generation_failed"
+                )
+                self._json(502, {"error": error})
             except Exception as exc:
                 self._json(500, {"error": "chat_failed", "message": type(exc).__name__})
             return

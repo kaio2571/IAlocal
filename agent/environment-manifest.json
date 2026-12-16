@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "manifest_version": "1.0.59",
-  "agent_version": "0.31.51",
+  "manifest_version": "1.0.60",
+  "agent_version": "0.31.52",
   "generated_for": "IAlocal Agent Linux baseline",
   "supported_platforms": [
     "linux"
@@ -33,6 +33,7 @@
     "media_model_manager.py",
     "ollama_download_manager.py",
     "experimental_runtime_manager.py",
+    "rustingstrata_runtime.py",
     "model_organization.py",
     "self_update.py",
     "settings_store.py",

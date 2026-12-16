@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 import sys
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -36,6 +37,31 @@ class ExperimentalRuntimeManagerTests(unittest.TestCase):
             instance = manager.ExperimentalRuntimeManager(Path(temporary) / "AI")
             with self.assertRaisesRegex(RuntimeError, "experimental_runtime_not_installed"):
                 instance.start_server()
+
+    def test_server_uses_q8_kv_cache_to_reduce_gpu_memory_pressure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            instance = manager.ExperimentalRuntimeManager(Path(temporary) / "AI")
+
+            class Process:
+                pid = 12345
+                def poll(self):
+                    return None
+
+            process = Process()
+            with mock.patch.object(instance, "_runtime_installed", return_value=True), \
+                 mock.patch.object(instance, "_model_installed", return_value=True), \
+                 mock.patch.object(manager.socket, "create_connection", side_effect=OSError("not listening")), \
+                 mock.patch.object(manager.subprocess, "Popen", return_value=process) as popen, \
+                 mock.patch.object(manager.time, "sleep"):
+                result = instance.start_server()
+
+            command = popen.call_args.args[0]
+            self.assertIn("--kv", command)
+            self.assertEqual(command[command.index("--kv") + 1], "q8")
+            self.assertEqual(command[command.index("--ctx") + 1], "4096")
+            self.assertEqual(result["url"], manager.SERVER_URL)
+            if instance._log_handle is not None:
+                instance._log_handle.close()
 
     def test_download_speed_is_sampled_and_smoothed_in_bytes_per_second(self):
         with tempfile.TemporaryDirectory() as temporary:
