@@ -263,7 +263,7 @@ MEDIA_MODELS: dict[str, dict[str, dict[str, Any]]] = {
             "allow_patterns": ["Qwen3-VL-4B-Instruct-Q4_K_M.gguf", "mmproj-BF16.gguf"],
             "license": "Apache-2.0",
             "source": "https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",
-            "note": "Bundle multimodal: pesos Q4_K_M (~2,50 GB) + projetor visual mmproj-BF16 (~0,84 GB), total aproximado de 3,34 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
+            "note": "Bundle multimodal: pesos Q4_K_M (~2,50 GB) + arquivo mmproj-BF16.gguf (~0,84 GB), total aproximado de 3,34 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
         },
         "qwen3-vl-4b-q5-k-m": {
             "name": "Qwen3-VL-4B-Instruct · Q5_K_M",
@@ -271,7 +271,7 @@ MEDIA_MODELS: dict[str, dict[str, dict[str, Any]]] = {
             "allow_patterns": ["Qwen3-VL-4B-Instruct-Q5_K_M.gguf", "mmproj-BF16.gguf"],
             "license": "Apache-2.0",
             "source": "https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",
-            "note": "Bundle multimodal: pesos Q5_K_M (~2,89 GB) + projetor visual mmproj-BF16 (~0,84 GB), total aproximado de 3,73 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
+            "note": "Bundle multimodal: pesos Q5_K_M (~2,89 GB) + arquivo mmproj-BF16.gguf (~0,84 GB), total aproximado de 3,73 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
         },
         "qwen3-vl-4b-q8-0": {
             "name": "Qwen3-VL-4B-Instruct · Q8_0",
@@ -279,7 +279,7 @@ MEDIA_MODELS: dict[str, dict[str, dict[str, Any]]] = {
             "allow_patterns": ["Qwen3-VL-4B-Instruct-Q8_0.gguf", "mmproj-BF16.gguf"],
             "license": "Apache-2.0",
             "source": "https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",
-            "note": "Bundle multimodal: pesos Q8_0 (~4,28 GB) + projetor visual mmproj-BF16 (~0,84 GB), total aproximado de 5,12 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
+            "note": "Bundle multimodal: pesos Q8_0 (~4,28 GB) + arquivo mmproj-BF16.gguf (~0,84 GB), total aproximado de 5,12 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
         },
         "qwen3-vl-4b-bf16": {
             "name": "Qwen3-VL-4B-Instruct · BF16",
@@ -287,7 +287,7 @@ MEDIA_MODELS: dict[str, dict[str, dict[str, Any]]] = {
             "allow_patterns": ["Qwen3-VL-4B-Instruct-BF16.gguf", "mmproj-BF16.gguf"],
             "license": "Apache-2.0",
             "source": "https://huggingface.co/unsloth/Qwen3-VL-4B-Instruct-GGUF",
-            "note": "Bundle multimodal: pesos BF16 (~8,05 GB) + projetor visual mmproj-BF16 (~0,84 GB), total aproximado de 8,89 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
+            "note": "Bundle multimodal: pesos BF16 (~8,05 GB) + arquivo mmproj-BF16.gguf (~0,84 GB), total aproximado de 8,89 GB. O download é validado e armazenado em staging; não instala nem ativa o executor multimodal."
         },
     },
 }
