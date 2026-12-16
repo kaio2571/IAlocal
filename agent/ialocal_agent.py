@@ -5745,13 +5745,16 @@ class AgentHandler(BaseHTTPRequestHandler):
             except ValueError:
                 self._json(400, {"error": "invalid_file_request"})
             except FileNotFoundError:
-                self._json(404, {"error": "ollama_model_not_available"})
+                error = "rustingstrata_model_not_ready" if str(payload.get("model") or "").startswith(rustingstrata_runtime.MODEL_PREFIX) else "ollama_model_not_available"
+                self._json(404, {"error": error})
             except ConnectionError:
-                self._json(503, {"error": "ollama_unavailable"})
+                error = "rustingstrata_unavailable" if str(payload.get("model") or "").startswith(rustingstrata_runtime.MODEL_PREFIX) else "ollama_unavailable"
+                self._json(503, {"error": error})
             except TimeoutError:
                 self._json(504, {"error": "ollama_timeout"})
-            except RuntimeError:
-                self._json(502, {"error": "ollama_file_generation_failed"})
+            except RuntimeError as exc:
+                error = "rustingstrata_file_generation_unsupported" if str(exc) == "rustingstrata_file_generation_unsupported" else "ollama_file_generation_failed"
+                self._json(502, {"error": error})
             except Exception as exc:
                 self._json(500, {"error": "file_generation_failed", "message": type(exc).__name__})
             return
@@ -5768,13 +5771,20 @@ class AgentHandler(BaseHTTPRequestHandler):
             except ValueError:
                 self._json(400, {"error": "invalid_chat_request"})
             except FileNotFoundError:
-                self._json(404, {"error": "ollama_model_not_available"})
+                error = "rustingstrata_model_not_ready" if str(payload.get("model") or "").startswith(rustingstrata_runtime.MODEL_PREFIX) else "ollama_model_not_available"
+                self._json(404, {"error": error})
             except ConnectionError:
-                self._json(503, {"error": "ollama_unavailable"})
+                error = "rustingstrata_unavailable" if str(payload.get("model") or "").startswith(rustingstrata_runtime.MODEL_PREFIX) else "ollama_unavailable"
+                self._json(503, {"error": error})
             except TimeoutError:
                 self._json(504, {"error": "ollama_timeout"})
-            except RuntimeError:
-                self._json(502, {"error": "ollama_generation_failed"})
+            except RuntimeError as exc:
+                code = str(exc)
+                error = (
+                    code.split(":", 1)[0]
+                    if code.startswith("rustingstrata_") else "ollama_generation_failed"
+                )
+                self._json(502, {"error": error})
             except Exception as exc:
                 self._json(500, {"error": "chat_failed", "message": type(exc).__name__})
             return
