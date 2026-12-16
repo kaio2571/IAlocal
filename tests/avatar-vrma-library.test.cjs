@@ -16,6 +16,20 @@ const EXPECTED = [
   { file: "VRMA_07.vrma", bytes: 771944, channels: 53, duration: 11.516897201538086 }
 ];
 
+const SETTINGS_SOURCE = fs.readFileSync(
+  path.join(__dirname, "..", "assets", "avatar", "avatar-settings.mjs"),
+  "utf8"
+);
+const EXPECTED_LABELS = [
+  "Rodar",
+  "Sentar e dar um pulo surpreso",
+  "Apresentação com V",
+  "Shot",
+  "Rodar e abrir os braços",
+  "Espera",
+  "Espera ansioso"
+];
+
 function parseVrma(file) {
   const bytes = fs.readFileSync(path.join(ROOT, file));
   assert.ok(bytes.length >= 32, file + ": file must contain a GLB header");
@@ -82,6 +96,13 @@ function parseVrma(file) {
 }
 
 function main() {
+  const actualLabels = Array.from(
+    SETTINGS_SOURCE.matchAll(/id: 'vrma-\d{2}', label: '([^']+)', file: 'VRMA_\d{2}\.vrma'/g),
+    match => match[1]
+  );
+  assert.deepEqual(actualLabels, EXPECTED_LABELS,
+    "the seven VRMA identifiers must keep the maintainer-confirmed action labels in order");
+
   const actual = fs.readdirSync(ROOT).filter(file => /\.vrma$/i.test(file)).sort();
   const expected = EXPECTED.map(item => item.file).sort();
   assert.deepEqual(actual, expected, "the bundled library must contain only the seven current VRMA uploads");
