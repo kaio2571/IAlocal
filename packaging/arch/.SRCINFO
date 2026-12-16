@@ -1,7 +1,7 @@
 pkgbase = ialocal-launcher
 	pkgdesc = Native GTK4 desktop launcher for IAlocal
 	pkgver = 0.1.0
-	pkgrel = 16
+	pkgrel = 17
 	url = https://github.com/kaio2571/IAlocal
 	arch = x86_64
 	license = GPL-3.0-only
@@ -12,7 +12,7 @@ pkgbase = ialocal-launcher
 	depends = gtk4
 	depends = glib2
 	depends = hicolor-icon-theme
-	source = IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=817ecd525532240bba9019aa63220aca1ee50a60
+	source = IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=4aa64be3206ca1a265c89c2680c88a76ef405182
 	sha256sums = SKIP
 
 pkgname = ialocal-launcher
