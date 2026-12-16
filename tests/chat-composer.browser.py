@@ -784,7 +784,7 @@ def main() -> int:
             assert library_response and library_response.status == 200, "Library page failed to load"
             library_page.locator("#generatedLibraryList").wait_for(state="attached", timeout=10000)
             library_page.wait_for_function(
-                "document.querySelector('#generatedLibraryCount')?.textContent !== ''",
+                "document.querySelector('#generatedLibraryCount')?.textContent !== 'Carregando arquivos…'",
                 timeout=10000,
             )
             sync_filename = "cross-tab-sync-probe.py"
