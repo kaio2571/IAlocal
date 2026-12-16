@@ -79,6 +79,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify pinned source matches the Launcher payload
+        run: |
+          source_commit="$(sed -nE 's/.*#commit=([0-9a-f]{40}).*/\1/p' packaging/arch/PKGBUILD)"
+          test -n "$source_commit"
+          git cat-file -e "${source_commit}^{commit}"
+          git diff --exit-code "$source_commit" "$GITHUB_SHA" -- launcher/ docs/native-launcher.md docs/launcher-zyphon-validation.md
+
   arch-package:
     name: Build Arch Linux package
     needs: launcher-source-pin
@@ -92,13 +99,6 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed
           pacman -S --noconfirm --needed cargo git gtk4 pkgconf desktop-file-utils hicolor-icon-theme
-
-      - name: Verify pinned source matches the Launcher payload
-        run: |
-          source_commit="$(sed -nE 's/.*#commit=([0-9a-f]{40}).*/\1/p' packaging/arch/PKGBUILD)"
-          test -n "$source_commit"
-          git cat-file -e "${source_commit}^{commit}"
-          git diff --exit-code "$source_commit" "$GITHUB_SHA" -- launcher/ docs/native-launcher.md docs/launcher-zyphon-validation.md
 
       - name: Build package as an unprivileged user
         run: |
