@@ -58,7 +58,7 @@ assert.match(store, /const LEGACY_KEY = 'metahuman-v9'/);
 assert.match(store, /migrateLegacySource\(/);
 assert.ok(store.includes("export async function isValidGlbContainer"));
 assert.ok(store.includes("isValidModel(blob)"));
-assert.ok(store.includes("isValidGlbContainer(existingModel)"));
+assert.ok(store.includes("inspectAvatarContainer(existingModel)"));
 assert.ok(store.includes("await isValidGlbContainer(blob)"));
 assert.match(store, /await saveModel\(extracted\.blob, extracted\.metadata\);\s*await remove\(\[LEGACY_KEY\]\)/);
 assert.match(store, /legacySource\.text\(\)/);
