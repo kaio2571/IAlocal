@@ -40,7 +40,7 @@ const PREVIEW_AUDIO_LEVELS = Object.freeze([0.02, 0.12, 0.44, 0.72, 0.3, 0.08, 0
 async function ensureAvatarModules() {
   if (!modulesPromise) {
     modulesPromise = Promise.all([
-      import('./avatar-renderer.mjs?v=0.5.0'),
+      import('./avatar-renderer.mjs?v=0.5.1'),
       import('./avatar-extractor.mjs?v=0.3.2')
     ]).then(([rendererModule, extractorModule]) => {
       AvatarRendererClass = rendererModule.AvatarRenderer;
