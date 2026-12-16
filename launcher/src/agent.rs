@@ -13,7 +13,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 const IO_TIMEOUT: Duration = Duration::from_millis(700);
 const MAX_RESPONSE_BYTES: usize = 8192;
 const MAX_BODY_BYTES: usize = 4096;
-const MINIMUM_BRIDGE_AGENT_VERSION: (u64, u64, u64) = (0, 31, 57);
+const MINIMUM_BRIDGE_AGENT_VERSION: (u64, u64, u64) = (0, 31, 58);
 
 fn supports_native_bridge(version: &str) -> bool {
     let core = version.split(['-', '+']).next().unwrap_or_default();
@@ -163,10 +163,10 @@ mod tests {
 
     #[test]
     fn enforces_the_minimum_bridge_agent_version() {
-        assert!(!supports_native_bridge("0.31.56"));
+        assert!(!supports_native_bridge("0.31.57"));
         assert!(!supports_native_bridge("0.31.58-rc.1"));
         assert!(supports_native_bridge("0.31.58"));
-        assert!(supports_native_bridge("0.31.58"));
+        assert!(supports_native_bridge("0.31.59"));
         assert!(supports_native_bridge("0.32.0"));
         assert!(supports_native_bridge("1.0.0"));
         assert!(!supports_native_bridge("0.31"));
