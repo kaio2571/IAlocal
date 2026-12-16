@@ -4,6 +4,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const CHAT_SOURCE = fs.readFileSync(path.join(__dirname, "..", "assets", "avatar", "avatar-chat.mjs"), "utf8");
 
 const ROOT = path.join(__dirname, "..", "assets", "avatar", "animations");
 const EXPECTED = [
@@ -95,7 +96,30 @@ function parseVrma(file) {
   return { bytes: bytes.length, duration, channelCount: animation.channels.length, humanoidChannels: humanoidChannels.length };
 }
 
-function main() {
+async function main() {
+  const { AVATAR_CHAT_BODY_ANIMATIONS, resolveAvatarChatBodyAnimation } = await import(
+    "../assets/avatar/avatar-animation-controller.mjs"
+  );
+  assert.equal(AVATAR_CHAT_BODY_ANIMATIONS.length, 7);
+  assert.equal(resolveAvatarChatBodyAnimation("idle", "idle", "neutral").id, "vrma-06");
+  assert.equal(resolveAvatarChatBodyAnimation("thinking", "idle", "neutral").id, "vrma-06");
+  assert.equal(resolveAvatarChatBodyAnimation("generating", "idle", "neutral").id, "vrma-07");
+  assert.equal(resolveAvatarChatBodyAnimation("idle", "preparing", "neutral").id, "vrma-06");
+  assert.equal(resolveAvatarChatBodyAnimation("idle", "speaking", "neutral").id, "vrma-05");
+  assert.equal(resolveAvatarChatBodyAnimation("idle", "draining", "neutral").id, "vrma-05");
+  assert.equal(resolveAvatarChatBodyAnimation("idle", "speaking", "surprise").id, "vrma-02");
+  assert.equal(resolveAvatarChatBodyAnimation("idle", "idle", "surprise").id, "vrma-02");
+  assert.equal(resolveAvatarChatBodyAnimation("idle", "speaking", "joy").id, "vrma-03");
+  assert.equal(resolveAvatarChatBodyAnimation("error", "idle", "neutral"), null);
+  assert.equal(resolveAvatarChatBodyAnimation("idle", "error", "neutral"), null);
+
+  assert.ok(CHAT_SOURCE.includes("avatar-animation-controller.mjs?v=0.1.0"));
+  assert.ok(CHAT_SOURCE.includes("function loadChatBodyAnimation"));
+  assert.ok(CHAT_SOURCE.includes("function syncChatBodyAnimation"));
+  assert.ok(CHAT_SOURCE.includes("renderer.playAnimation(result.clip"));
+  assert.ok(CHAT_SOURCE.includes("syncChatBodyAnimation();"));
+  assert.ok(CHAT_SOURCE.includes("stopChatBodyAnimation();"));
+
   const actualLabels = Array.from(
     SETTINGS_SOURCE.matchAll(/id: 'vrma-\d{2}', label: '([^']+)', file: 'VRMA_\d{2}\.vrma'/g),
     match => match[1]
@@ -117,4 +141,4 @@ function main() {
   console.log("Seven bundled VRMA clips passed GLB, version, humanoid, track, duration and integrity checks.");
 }
 
-main();
+main().catch(error => { console.error(error); process.exitCode = 1; });
