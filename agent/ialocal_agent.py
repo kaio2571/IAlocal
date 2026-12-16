@@ -1314,8 +1314,8 @@ def _ensure_rustingstrata_chat_model_ready(
     manager: Any,
     *,
     timeout: float = 45.0,
-) -> bool:
-    """Start managed Strata on demand and wait for its selected model API entry."""
+) -> tuple[bool, str]:
+    """Start managed Strata and return the canonical model ID exposed by its API."""
     initial = manager.status()
     started = initial.get("server", {}).get("running") is not True
     if started:
@@ -1323,11 +1323,21 @@ def _ensure_rustingstrata_chat_model_ready(
 
     deadline = time.monotonic() + max(1.0, float(timeout))
     while True:
-        if any(
-            item.get("name") == model and item.get("ready") is True
-            for item in rustingstrata_runtime.chat_models(ai_root)
-        ):
-            return started
+        ready_models = [
+            item for item in rustingstrata_runtime.chat_models(ai_root)
+            if item.get("ready") is True
+        ]
+        exact = next((item for item in ready_models if item.get("name") == model), None)
+        if exact:
+            return started, model
+
+        # The managed RustingStrata service owns one verified GGUF. Its API may
+        # expose a runtime alias different from the GGUF filename stem.
+        if len(ready_models) == 1:
+            canonical = ready_models[0].get("name")
+            if isinstance(canonical, str) and canonical.startswith(rustingstrata_runtime.MODEL_PREFIX):
+                return started, canonical
+
         latest = manager.status()
         if latest.get("server", {}).get("running") is not True:
             raise RuntimeError("chat_rustingstrata_start_failed")
@@ -1366,7 +1376,8 @@ def switch_chat_model_resources(model: Any) -> dict[str, Any]:
         started_runtimes: list[str] = []
         if backend == "rustingstrata":
             strata = experimental_runtime_manager.get_manager(ai_root)
-            if _ensure_rustingstrata_chat_model_ready(selected_model, ai_root, strata):
+            started, selected_model = _ensure_rustingstrata_chat_model_ready(selected_model, ai_root, strata)
+            if started:
                 started_runtimes.append("RustingStrata")
 
         return {
