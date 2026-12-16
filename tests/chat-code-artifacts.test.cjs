@@ -7,6 +7,7 @@ const vm = require("node:vm");
 
 const appSource = fs.readFileSync(path.join(__dirname, "..", "assets", "app.js"), "utf8");
 const fileCardsCss = fs.readFileSync(path.join(__dirname, "..", "assets", "chat-file-cards.css"), "utf8");
+const appCss = fs.readFileSync(path.join(__dirname, "..", "assets", "app.css"), "utf8");
 const start = appSource.indexOf("const CHAT_CODE_FORMATS");
 const end = appSource.indexOf("// Chat response renderer", start);
 assert.ok(start >= 0 && end > start, "chat code artifact helpers must exist");
@@ -116,6 +117,7 @@ assert.ok(appSource.includes('downloadIcon.innerHTML=lucideSvg("download","chat-
 assert.ok(appSource.includes('openIcon.innerHTML=lucideSvg("eye","chat-code-action-icon-svg")'), "Structured file actions must use the same local Lucide eye icon");
 assert.ok(!appSource.includes('previewIcon.textContent="↗"') && !appSource.includes('downloadIcon.textContent="↓"'), "file action buttons must not use improvised Unicode icon glyphs");
 assert.ok(!fileCardsCss.includes('content:"◉"'), "the preview button must not synthesize a second icon with a CSS pseudo-element");
+assert.ok(!appCss.includes('.chat-generated-file-select::before{content:"↗"'), "the shared stylesheet must not inject a legacy diagonal arrow into generated-file action buttons");
 assert.ok(fileCardsCss.includes(".chat-code-action-icon-svg{"), "Lucide SVGs must have one consistent icon sizing rule");
 
 const extract = context.extractChatCodeArtifacts;

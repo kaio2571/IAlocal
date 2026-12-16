@@ -723,7 +723,6 @@ footer{display:flex;justify-content:space-between;gap:12px;margin-top:25px;paddi
   transition:background .14s ease,border-color .14s ease,color .14s ease;
 }
 .chat-generated-file-select{border:1px solid #e5e5e5;background:#ededed;color:#111;cursor:pointer}
-.chat-generated-file-select::before{content:"↗";font-size:.82rem;line-height:1}
 .chat-generated-file-select:hover{background:#fff;border-color:#fff}
 .chat-generated-file .chat-code-download{border:1px solid #4b4b4b;background:#191919;color:#ddd;cursor:pointer}
 .chat-generated-file .chat-code-download:hover:not(:disabled){border-color:#777;background:#252525;color:#fff}
