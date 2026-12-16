@@ -2,7 +2,15 @@
 const DB_NAME = 'ialocal-avatar-v1';
 const STORE_NAME = 'assets';
 const LEGACY_KEY = 'metahuman-v9';
-const KEYS = Object.freeze({ model: 'face-glb-v1', meta: 'face-meta-v1', settings: 'avatar-settings-v1' });
+const KEYS = Object.freeze({
+  model: 'face-glb-v1',
+  meta: 'face-meta-v1',
+  defaultModel: 'bundled-avatar-v1',
+  defaultMeta: 'bundled-avatar-meta-v1',
+  settings: 'avatar-settings-v1'
+});
+const DEFAULT_AVATAR_URL = new URL('./avatars/AvatarSample_C.vrm', import.meta.url);
+let bundledDefaultPromise = null;
 const MAX_GLB_BYTES = 80 * 1024 * 1024;
 
 export async function isValidGlbContainer(blob) {
@@ -72,6 +80,140 @@ export async function isValidGlbContainer(blob) {
   }
 }
 
+
+function isValidVrmDocument(document) {
+  const extensions = document && document.extensions;
+  const vrm0 = extensions && extensions.VRM;
+  const vrm1 = extensions && extensions.VRMC_vrm;
+  const meshes = Array.isArray(document && document.meshes) ? document.meshes : [];
+  const nodes = Array.isArray(document && document.nodes) ? document.nodes : [];
+  if (!meshes.length || !nodes.length) return false;
+
+  const hasMorphTarget = (meshIndex, targetIndex) => {
+    if (!Number.isInteger(meshIndex) || meshIndex < 0 || meshIndex >= meshes.length) return false;
+    const primitives = Array.isArray(meshes[meshIndex].primitives) ? meshes[meshIndex].primitives : [];
+    return primitives.some(primitive =>
+      Array.isArray(primitive.targets) &&
+      (targetIndex === undefined || (Number.isInteger(targetIndex) && targetIndex >= 0 && targetIndex < primitive.targets.length))
+    );
+  };
+
+  if (vrm0) {
+    const bones = vrm0.humanoid && vrm0.humanoid.humanBones;
+    const boneList = Array.isArray(bones) ? bones : [];
+    const requiredBones = new Set(boneList.map(item => item && item.bone).filter(Boolean));
+    if (!["hips", "spine", "head"].every(name => requiredBones.has(name))) return false;
+    if (boneList.some(item => !Number.isInteger(item.node) || item.node < 0 || item.node >= nodes.length)) return false;
+    const groups = vrm0.blendShapeMaster && vrm0.blendShapeMaster.blendShapeGroups;
+    if (!Array.isArray(groups) || groups.length === 0) return false;
+    const validBindCount = groups.reduce((count, group) => {
+      if (!group || !Array.isArray(group.binds)) return count;
+      return count + group.binds.filter(bind => bind && hasMorphTarget(bind.mesh, bind.index)).length;
+    }, 0);
+    return validBindCount > 0;
+  }
+
+  if (vrm1) {
+    const humanBones = vrm1.humanoid && vrm1.humanoid.humanBones;
+    if (!humanBones || typeof humanBones !== "object") return false;
+    for (const name of ["hips", "spine", "head"]) {
+      const entry = humanBones[name];
+      if (!entry || !Number.isInteger(entry.node) || entry.node < 0 || entry.node >= nodes.length) return false;
+    }
+    const preset = vrm1.expressions && vrm1.expressions.preset;
+    const custom = vrm1.expressions && vrm1.expressions.custom;
+    const expressionGroups = [...Object.values(preset || {}), ...Object.values(custom || {})];
+    const nodeMeshIndices = new Map();
+    nodes.forEach((node, nodeIndex) => {
+      if (Number.isInteger(node && node.mesh)) nodeMeshIndices.set(nodeIndex, node.mesh);
+    });
+    const validBindCount = expressionGroups.reduce((count, expression) => {
+      const binds = expression && expression.morphTargetBinds;
+      if (!Array.isArray(binds)) return count;
+      return count + binds.filter(bind => {
+        if (!bind || !Number.isInteger(bind.node)) return false;
+        const meshIndex = nodeMeshIndices.get(bind.node);
+        return hasMorphTarget(meshIndex, bind.index);
+      }).length;
+    }, 0);
+    return expressionGroups.length > 0 && validBindCount > 0;
+  }
+  return false;
+}
+
+function summarizeVrmDocument(document, byteLength) {
+  const extensions = document.extensions || {};
+  const vrm0 = extensions.VRM;
+  const vrm1 = extensions.VRMC_vrm;
+  const humanoid = vrm0 ? (vrm0.humanoid && vrm0.humanoid.humanBones) : vrm1 && vrm1.humanoid && vrm1.humanoid.humanBones;
+  const bones = Array.isArray(humanoid) ? humanoid.length : humanoid && typeof humanoid === "object" ? Object.keys(humanoid).length : 0;
+  const groups = vrm0
+    ? (vrm0.blendShapeMaster && vrm0.blendShapeMaster.blendShapeGroups) || []
+    : Object.values((vrm1 && vrm1.expressions && vrm1.expressions.preset) || {}).concat(
+        Object.values((vrm1 && vrm1.expressions && vrm1.expressions.custom) || {})
+      );
+  const morphTargetCount = (document.meshes || []).reduce((total, mesh) =>
+    total + (mesh.primitives || []).reduce((sum, primitive) =>
+      sum + (Array.isArray(primitive.targets) ? primitive.targets.length : 0), 0), 0);
+  const skins = Array.isArray(document.skins) ? document.skins : [];
+  const joints = new Set(skins.flatMap(skin => Array.isArray(skin.joints) ? skin.joints : []));
+  const meta = vrm0 ? vrm0.meta || {} : vrm1 && vrm1.meta || {};
+  return {
+    format: vrm0 ? "VRM 0.0" : "VRM 1.0",
+    title: String(meta.title || "Avatar VRM").slice(0, 180),
+    author: String(meta.author || "").slice(0, 180),
+    licenseName: String(meta.licenseName || meta.licenseUrl || "").slice(0, 180),
+    licenseUrl: String(meta.otherLicenseUrl || meta.licenseUrl || "").slice(0, 1000),
+    permissionUrl: String(meta.otherPermissionUrl || "").slice(0, 1000),
+    humanoidBoneCount: bones,
+    expressionCount: groups.length,
+    morphTargetCount,
+    meshCount: (document.meshes || []).length,
+    jointCount: joints.size,
+    sizeBytes: byteLength
+  };
+}
+
+export async function inspectAvatarContainer(blob) {
+  if (!(blob instanceof Blob) || blob.size < 32 || blob.size > MAX_GLB_BYTES) return null;
+  try {
+    const headerBytes = await blob.slice(0, 20).arrayBuffer();
+    if (headerBytes.byteLength !== 20) return null;
+    const header = new DataView(headerBytes);
+    if (header.getUint32(0, true) !== 0x46546c67 ||
+        header.getUint32(4, true) !== 2 ||
+        header.getUint32(8, true) !== blob.size ||
+        header.getUint32(16, true) !== 0x4e4f534a) return null;
+    const jsonLength = header.getUint32(12, true);
+    if (jsonLength < 2 || jsonLength % 4 !== 0 || 20 + jsonLength + 8 > blob.size) return null;
+    const jsonBytes = await blob.slice(20, 20 + jsonLength).arrayBuffer();
+    const document = JSON.parse(new TextDecoder().decode(jsonBytes).trim());
+    if (!document || document.asset?.version !== "2.0") return null;
+    const jsonEnd = 20 + jsonLength;
+    const binaryHeaderBytes = await blob.slice(jsonEnd, jsonEnd + 8).arrayBuffer();
+    if (binaryHeaderBytes.byteLength !== 8) return null;
+    const binaryHeader = new DataView(binaryHeaderBytes);
+    const binaryLength = binaryHeader.getUint32(0, true);
+    if (binaryHeader.getUint32(4, true) !== 0x004e4942 ||
+        binaryLength < 4 || binaryLength % 4 !== 0 ||
+        jsonEnd + 8 + binaryLength !== blob.size) return null;
+    const buffers = document.buffers;
+    if (!Array.isArray(buffers) || buffers.length !== 1 || buffers[0].uri ||
+        !Number.isInteger(buffers[0].byteLength) || buffers[0].byteLength <= 0 ||
+        buffers[0].byteLength > binaryLength) return null;
+
+    if (isValidVrmDocument(document)) {
+      return { kind: "vrm", ...summarizeVrmDocument(document, blob.size) };
+    }
+    if (await isValidGlbContainer(blob)) {
+      return { kind: "facial-glb", format: "GLB facial", sizeBytes: blob.size };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 let dbPromise = null;
 function openDatabase() {
   if (dbPromise) return dbPromise;
@@ -116,22 +258,80 @@ function remove(keys) {
     transaction.onerror = () => reject(transaction.error || new Error('avatar_database_remove_failed'));
   }));
 }
+async function loadBundledDefault() {
+  if (!bundledDefaultPromise) {
+    bundledDefaultPromise = (async () => {
+      const cachedBlob = await read(KEYS.defaultModel);
+      const cachedMetadata = await read(KEYS.defaultMeta);
+      const cachedInspection = cachedBlob ? await inspectAvatarContainer(cachedBlob) : null;
+      if (cachedInspection && cachedInspection.kind === 'vrm') {
+        const metadata = cachedMetadata || {
+          ...cachedInspection,
+          importedFile: 'AvatarSample_C.vrm',
+          source: 'bundled-default'
+        };
+        if (!cachedMetadata) await write(KEYS.defaultMeta, metadata);
+        return { blob: cachedBlob, metadata };
+      }
+      if (cachedBlob || cachedMetadata) await remove([KEYS.defaultModel, KEYS.defaultMeta]);
+
+      const response = await fetch(DEFAULT_AVATAR_URL, { cache: 'force-cache' });
+      if (!response || !response.ok) throw new Error('avatar_default_asset_fetch_failed');
+      const blob = await response.blob();
+      const inspection = await inspectAvatarContainer(blob);
+      if (!inspection || inspection.kind !== 'vrm') {
+        throw new Error('avatar_default_asset_validation_failed');
+      }
+      const metadata = {
+        ...inspection,
+        importedFile: 'AvatarSample_C.vrm',
+        source: 'bundled-default'
+      };
+      await writeMany([
+        [KEYS.defaultModel, blob],
+        [KEYS.defaultMeta, metadata]
+      ]);
+      return { blob, metadata };
+    })().catch(error => {
+      bundledDefaultPromise = null;
+      throw error;
+    });
+  }
+  return bundledDefaultPromise;
+}
+
 async function saveModel(blob, metadata) {
-  if (!(await isValidGlbContainer(blob))) throw new Error('avatar_model_glb_invalid');
-  await writeMany([[KEYS.model, blob], [KEYS.meta, metadata || {}]]);
+  const inspection = await inspectAvatarContainer(blob);
+  if (!inspection) throw new Error('avatar_model_format_invalid');
+  await writeMany([[KEYS.model, blob], [KEYS.meta, { ...inspection, ...(metadata || {}), source: 'imported' }]]);
 }
 
 export const AvatarStore = Object.freeze({
-  isValidModel(blob) { return isValidGlbContainer(blob); },
+  isValidModel(blob) { return inspectAvatarContainer(blob).then(Boolean); },
+  inspectModel(blob) { return inspectAvatarContainer(blob); },
   saveModel,
-  getModel() { return read(KEYS.model); },
-  getMetadata() { return read(KEYS.meta); },
+  async getModel() {
+    const importedModel = await read(KEYS.model);
+    if (importedModel) return importedModel;
+    return (await loadBundledDefault()).blob;
+  },
+  async getMetadata() {
+    const importedModel = await read(KEYS.model);
+    if (importedModel) {
+      const metadata = await read(KEYS.meta);
+      return metadata || await inspectAvatarContainer(importedModel);
+    }
+    return (await loadBundledDefault()).metadata;
+  },
+  async getModelSource() {
+    return (await read(KEYS.model)) ? 'imported' : 'bundled-default';
+  },
   async getSettings() { return (await read(KEYS.settings)) || {}; },
   saveSettings(settings) { return write(KEYS.settings, settings); },
   async migrateLegacySource(extractFace, onProgress = () => {}) {
     if (typeof extractFace !== 'function') throw new Error('avatar_migration_extractor_required');
     const existingModel = await read(KEYS.model);
-    if (await isValidGlbContainer(existingModel)) {
+    if (await inspectAvatarContainer(existingModel)) {
       await remove([LEGACY_KEY]);
       return { migrated: false, existingModel: true };
     }

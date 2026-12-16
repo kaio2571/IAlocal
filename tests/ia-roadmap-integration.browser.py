@@ -1235,7 +1235,7 @@ def main() -> int:
                 f"Setup must query the local environment provisioner endpoint: {calls}"
             )
             page.wait_for_function(
-                "() => document.querySelector('#avatarPreviewStatus')?.textContent.includes('Aguardando arquivo MetaHuman V9.')",
+                "() => document.querySelector('#avatarPreviewStatus')?.textContent.includes('Aguardando um arquivo VRM, GLB facial ou HTML MetaHuman V9.')",
                 timeout=15000,
             )
             assert page.locator("#avatarRemoveButton").is_disabled(), "Remove must stay disabled without a stored face"
