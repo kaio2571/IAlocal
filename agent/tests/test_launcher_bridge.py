@@ -131,27 +131,6 @@ class LauncherBridgeProtocolTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "launcher_bridge_log_parameters_invalid"):
             handlers["logs.recent"]({"command": "journalctl --all"})
 
-    def test_agent_bridge_exports_only_read_only_snapshot_operations(self):
-        import ialocal_agent
-
-        handlers = ialocal_agent._launcher_bridge_handlers()
-        self.assertEqual(
-            set(handlers),
-            {
-                "health.snapshot",
-                "hardware.snapshot",
-                "resources.snapshot",
-                "storage.overview",
-                "executors.snapshot",
-                "runtimes.snapshot",
-                "logs.recent",
-            },
-        )
-        with self.assertRaisesRegex(ValueError, "launcher_bridge_parameters_not_allowed"):
-            handlers["hardware.snapshot"]({"path": "/etc/passwd"})
-        with self.assertRaisesRegex(ValueError, "launcher_bridge_log_parameters_invalid"):
-            handlers["logs.recent"]({"command": "journalctl --all"})
-
     def test_dashboard_request_rejects_arbitrary_parameters(self):
         payload = self.server.dispatch(self.valid_request("dashboard.snapshot", {"command": "shell"}))
         self.assertFalse(payload["ok"])
