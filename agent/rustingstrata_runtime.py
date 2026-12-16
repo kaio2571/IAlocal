@@ -34,7 +34,7 @@ def _opener() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def _read_api_models(timeout: float = 0.8) -> list[dict[str, Any]]:
+def _read_api_models(timeout: float = 2.0) -> list[dict[str, Any]]:
     request = urllib.request.Request(
         SERVER_URL + "/v1/models",
         headers={"Accept": "application/json"},
