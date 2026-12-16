@@ -771,6 +771,89 @@ def main() -> int:
                 f"Chat styles must not use an unrecognized transparency media feature: {console_warnings}"
             )
 
+            # A second tab must refresh its Library view after another tab
+            # writes a file into IndexedDB and sends the content-free change signal.
+            library_page = context.new_page()
+            library_page.route(
+                "http://127.0.0.1:47653/**",
+                lambda route: route.fulfill(status=503, body="{}")
+            )
+            library_response = library_page.goto(
+                f"{base_url}/pages/library.html", wait_until="domcontentloaded", timeout=30000
+            )
+            assert library_response and library_response.status == 200, "Library page failed to load"
+            library_page.locator("#generatedLibraryList").wait_for(state="attached", timeout=10000)
+            library_page.wait_for_function(
+                "document.querySelector('#generatedLibraryCount')?.textContent !== 'Carregando arquivos…'",
+                timeout=10000,
+            )
+            sync_filename = "cross-tab-sync-probe.py"
+            sync_write = page.evaluate("""async filename => {
+              const db=await new Promise((resolve,reject)=>{
+                const request=indexedDB.open("ialocal.generated-library.v1",1);
+                request.onsuccess=()=>resolve(request.result);
+                request.onerror=()=>reject(request.error);
+              });
+              await new Promise((resolve,reject)=>{
+                const tx=db.transaction("files","readwrite");
+                tx.objectStore("files").put({
+                  id:"cross-tab-sync-probe",
+                  filename,
+                  language:"python",
+                  content:"print('cross-tab sync')",
+                  conversationId:"cross-tab-test",
+                  conversationTitle:"Cross-tab sync test",
+                  model:"browser-test",
+                  createdAt:Date.now()
+                });
+                tx.oncomplete=resolve;
+                tx.onerror=()=>reject(tx.error);
+                tx.onabort=()=>reject(tx.error);
+              });
+              db.close();
+              const channel=new BroadcastChannel("ialocal.generated-library.sync.v1");
+              channel.postMessage({type:"changed",reason:"saved",at:Date.now()});
+              await new Promise(resolve=>setTimeout(resolve,80));
+              channel.close();
+              return true;
+            }""", sync_filename)
+            assert sync_write, "generated file fixture must be written to IndexedDB"
+            library_page.wait_for_function(
+                """filename => [...document.querySelectorAll(".library-file-name")]
+                  .some(node => node.textContent === filename)""",
+                arg=sync_filename,
+                timeout=5000,
+            )
+            sync_delete = page.evaluate("""async () => {
+              const db=await new Promise((resolve,reject)=>{
+                const request=indexedDB.open("ialocal.generated-library.v1",1);
+                request.onsuccess=()=>resolve(request.result);
+                request.onerror=()=>reject(request.error);
+              });
+              await new Promise((resolve,reject)=>{
+                const tx=db.transaction("files","readwrite");
+                tx.objectStore("files").delete("cross-tab-sync-probe");
+                tx.oncomplete=resolve;
+                tx.onerror=()=>reject(tx.error);
+                tx.onabort=()=>reject(tx.error);
+              });
+              db.close();
+              const channel=new BroadcastChannel("ialocal.generated-library.sync.v1");
+              channel.postMessage({type:"changed",reason:"deleted",at:Date.now()});
+              await new Promise(resolve=>setTimeout(resolve,80));
+              channel.close();
+              return true;
+            }""")
+            assert sync_delete, "cross-tab fixture must be cleaned up"
+            library_page.wait_for_function(
+                """filename => ![...document.querySelectorAll(".library-file-name")]
+                  .some(node => node.textContent === filename)""",
+                arg=sync_filename,
+                timeout=5000,
+            )
+            results.append({"generated_library_cross_tab_sync": "PASS"})
+            library_page.close()
+
             print(
                 json.dumps(
                     {

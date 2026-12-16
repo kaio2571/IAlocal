@@ -15,7 +15,9 @@ vm.runInNewContext(
   appSource.slice(start, end) +
     "\n;globalThis.parseChatCodeInfo = parseChatCodeInfo;" +
     "\n;globalThis.inferChatCodeDetails = inferChatCodeDetails;" +
-    "\n;globalThis.chatCodeLanguage = chatCodeLanguage;",
+    "\n;globalThis.chatCodeLanguage = chatCodeLanguage;" +
+    "\n;globalThis.extractChatCodeArtifacts = extractChatCodeArtifacts;" +
+    "\n;globalThis.extractChatArtifactSummary = extractChatArtifactSummary;",
   context
 );
 const parse = context.parseChatCodeInfo;
@@ -98,5 +100,56 @@ assert.ok(appSource.includes('fileLanguage.className="chat-code-file-language"')
 assert.ok(appSource.includes('actions.className="chat-code-actions"'), "Markdown code card actions must use their own aligned action group");
 assert.ok(appSource.includes("chat-code-action-preview"), "HTML Markdown cards must expose a consistently sized preview action");
 assert.ok(appSource.includes("chat-code-action-download"), "Markdown cards must expose a consistently sized download action");
+
+const extract = context.extractChatCodeArtifacts;
+const extractSummary = context.extractChatArtifactSummary;
+const fence = String.fromCharCode(96).repeat(3);
+const calculatorResponse = [
+  "Claro! Aqui está a calculadora solicitada em calculadora.html:",
+  "",
+  fence + 'html filename="calculadora.html"',
+  "<!doctype html><html><body><main>Calculadora</main></body></html>",
+  fence,
+  "",
+  "Salve o arquivo e abra no navegador."
+].join("\n");
+const calculatorFiles = extract(calculatorResponse);
+assert.equal(calculatorFiles.length,1);
+assert.equal(calculatorFiles[0].filename,"calculadora.html");
+assert.equal(calculatorFiles[0].language,"html");
+assert.match(calculatorFiles[0].content,/Calculadora/);
+assert.equal(extractSummary(calculatorResponse),"Claro! Aqui está a calculadora solicitada em calculadora.html: Salve o arquivo e abra no navegador.");
+
+const webProject = [
+  "Arquivos do projeto:",
+  fence + 'html filename="index.html"',
+  '<link rel="stylesheet" href="styles.css"><script src="app.js"></script>',
+  fence,
+  fence + 'css filename="styles.css"',
+  "body { margin: 0; }",
+  fence,
+  fence + 'javascript filename="app.js"',
+  "document.body.dataset.ready = 'yes';",
+  fence
+].join("\n");
+const webFiles=extract(webProject);
+assert.equal(JSON.stringify(webFiles.map(file=>file.filename)),JSON.stringify(["index.html","styles.css","app.js"]));
+assert.equal(JSON.stringify(webFiles.map(file=>file.language)),JSON.stringify(["html","css","javascript"]));
+
+const inferred=extract("Crie a página calculadora.html agora.\n\n"+fence+"html\n<h1>Ok</h1>\n"+fence);
+assert.equal(inferred[0].filename,"calculadora.html");
+assert.equal(extract("Explicação de matemática:\n"+fence+"math\nx^2\n"+fence).length,0);
+assert.equal(extract("Exemplo de texto:\n"+fence+"text\ntexto ilustrativo\n"+fence).length,0);
+assert.equal(extract("Comando simples:\n"+fence+"bash\necho oi\n"+fence).length,1);
+assert.equal(extract("Sem blocos de código.").length,0);
+const duplicateFiles=extract([
+  fence+'html filename="app.html"',
+  "<h1>A</h1>",
+  fence,
+  fence+'html filename="app.html"',
+  "<h1>B</h1>",
+  fence
+].join("\n"));
+assert.equal(JSON.stringify(duplicateFiles.map(file=>file.filename)),JSON.stringify(["app.html","app-2.html"]));
 
 console.log("Chat code artifact tests passed.");
