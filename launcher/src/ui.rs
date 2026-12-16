@@ -674,10 +674,7 @@ fn onboarding_copy(
     }
 }
 
-fn apply_environment_result(
-    result: &Result<Value, String>,
-    widgets: &EnvironmentWidgets,
-) {
+fn apply_environment_result(result: &Result<Value, String>, widgets: &EnvironmentWidgets) {
     match result {
         Ok(report) if report.is_object() => {
             let (title, detail) = format_environment_diagnostics(report);
@@ -686,7 +683,9 @@ fn apply_environment_result(
         }
         Ok(_) => {
             widgets.value.set_label("Relatório de ambiente inválido");
-            widgets.detail.set_label("O Agent retornou um formato que o Launcher não reconhece.");
+            widgets
+                .detail
+                .set_label("O Agent retornou um formato que o Launcher não reconhece.");
         }
         Err(reason) => {
             widgets.value.set_label("Diagnóstico indisponível");
@@ -698,7 +697,10 @@ fn apply_environment_result(
 }
 
 fn format_environment_diagnostics(report: &Value) -> (String, String) {
-    let status = report.get("status").and_then(Value::as_str).unwrap_or("unknown");
+    let status = report
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
     let summary = report.get("summary");
     let required_total = summary
         .and_then(|value| value.get("required_checks"))
@@ -756,8 +758,14 @@ fn format_environment_diagnostics(report: &Value) -> (String, String) {
     let groups = report.get("groups").and_then(Value::as_array);
     if let Some(groups) = groups {
         for group in groups.iter().take(8) {
-            let label = group.get("label").and_then(Value::as_str).unwrap_or("Grupo");
-            let state = group.get("state").and_then(Value::as_str).unwrap_or("unknown");
+            let label = group
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or("Grupo");
+            let state = group
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
             let missing = group
                 .get("checks")
                 .and_then(Value::as_array)
