@@ -1428,7 +1428,7 @@ class HttpSecurityTests(unittest.TestCase):
             self.assertEqual(result["saved_profile"], "balanced")
             action.assert_called_once_with("enable")
             stored = settings_store.IAlocalSettingsStore(temporary).read()["settings"]["gpu_fan"]
-            self.assertEqual(stored, {"enabled": True, "profile": "balanced"})
+            self.assertEqual(stored, {"enabled": True, "profile": "balanced", "max_rpm": None})
 
     def test_gpu_fan_endpoint_restarts_active_service_when_profile_changes(self):
         headers = {"Host": f"{agent.HOST}:{self.port}", "Origin": agent.PUBLIC_ORIGIN,
