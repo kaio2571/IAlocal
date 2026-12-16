@@ -465,7 +465,7 @@ def main() -> int:
               for(const item of sources){
                 const pre=document.createElement("pre");
                 const code=document.createElement("code");
-                code.className="language-"+item.info.split(/\\s+/)[0];
+                code.className="language-"+item.info.split(/\s+/)[0];
                 code.setAttribute("data-chat-code-info",item.info);
                 code.textContent=item.content;
                 pre.appendChild(code);
