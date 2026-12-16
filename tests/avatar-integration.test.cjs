@@ -78,7 +78,7 @@ assert.match(store, /legacySource\.text\(\)/);
 assert.match(settingsModule, /migrateLegacySource\(/);
 assert.match(settingsModule, /result\.morphMeshCount/);
 assert.ok(settingsModule.includes("const count = Number(result && result.morphChannelCount)"));
-assert.ok(settingsModule.includes("Não foi possível reabrir a prévia"));
+assert.ok(settingsModule.includes("Não foi possível reabrir o avatar"));
 assert.doesNotMatch(settingsModule, /result\.meshCount/);
 assert.match(chatModule, /migrateLegacySource\(/);
 assert.match(settingsModule, /extractFaceFromHtml/);
