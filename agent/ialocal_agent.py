@@ -1313,7 +1313,7 @@ def _ensure_rustingstrata_chat_model_ready(
     ai_root: Path,
     manager: Any,
     *,
-    timeout: float = 45.0,
+    timeout: float = 120.0,
 ) -> tuple[bool, str]:
     """Start managed Strata and return the canonical model ID exposed by its API."""
     initial = manager.status()
