@@ -119,8 +119,8 @@ assert.match(agentsHtml, /chatCodeCards=0\.1\.1/, "Agents must refresh shared ap
 assert.match(html, /avatar-conversation\.css\?v=0\.2\.0/);
 assert.match(html, /chat-artifact-surgical-edit-0\.1\.0/);
 assert.match(html, /chatBackendRouting=0\.1\.0/, "the browser must load the backend-aware chat bundle");
-assert.match(html, /rustingStrataChat=0\.1\.5/, "the Chat page must load the current RustingStrata-aware bundle");
-assert.match(agentsHtml, /rustingStrataChat=0\.1\.5/, "the shared application bundle must stay cache-coherent on Agents");
+assert.match(html, /rustingStrataChat=0\.1\.6/, "the Chat page must load the current RustingStrata-aware bundle");
+assert.match(agentsHtml, /rustingStrataChat=0\.1\.6/, "the shared application bundle must stay cache-coherent on Agents");
 assert.match(html, /chatMarkdownPreview=0\.1\.2/, "the Chat page must load the Markdown preview behavior");
 assert.match(agentsHtml, /chatMarkdownPreview=0\.1\.2/, "the shared app bundle preview behavior must remain cache-coherent on Agents");
 assert.match(html, /chatGeneratedLibrary=0\.1\.0/, "Chat must load unified generated-artifact persistence");
@@ -140,6 +140,14 @@ assert.doesNotMatch(app, /if\(\(localModelSelected\|\|rustingstrataSelected\)&&f
 assert.match(app, /selected\.backend!=="rustingstrata"/, "Ollama-only requirements must not block a ready RustingStrata model");
 assert.match(app, /EXPERIMENTAL_MODELS_STATUS_URL/, "Chat must recognize an installed Strata package before its server is started");
 assert.match(app, /availability_status:serverRunning\?"Verificando API":"Inicie na Loja"/, "an installed but stopped Strata model must remain visible but unavailable");
+assert.match(app, /const canStartRustingStrata=item\.backend==="rustingstrata"&&item\.ready!==true&&\s*item\.server_running!==true&&item\.availability_status==="Inicie na Loja"/,
+  "a verified stopped Strata package must be actionable directly from the Chat model picker");
+assert.match(app, /if\(!item\.ready\)\{\s*if\(canStartRustingStrata\)void applyChatModelSelection\(item\.name\);return;/,
+  "clicking the stopped Strata row must invoke the managed activation flow");
+assert.match(app, /started_runtimes/,
+  "the Chat must report managed runtimes started during model selection");
+assert.match(css, /\.chat-model-option\.is-startable \.chat-model-option-status/,
+  "the start action must be visually distinguishable from unavailable models");
 assert.match(app, /server_pid:serverRunning&&Number\.isInteger\(serverPid\)&&serverPid>1\?serverPid:null/, "Strata availability must be tied to the verified server process");
 assert.match(app, /const CHAT_MODEL_READINESS_GRACE_MS = 24000/, "a transient status probe must not immediately disable a previously verified model");
 assert.match(app, /lastRustingStrataReady/, "Chat must retain the last successful Strata readiness check");
