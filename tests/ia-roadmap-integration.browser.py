@@ -1240,7 +1240,7 @@ def main() -> int:
             )
             assert page.locator("#avatarRemoveButton").is_disabled(), "The bundled default avatar must be protected from removal"
             assert page.locator("#avatarAnimationButtons button").all_text_contents() == [
-                "VRMA_01", "VRMA_02", "VRMA_03", "VRMA_04", "VRMA_05", "VRMA_06", "VRMA_07"
+                "Rodar", "Sentar e dar um pulo surpreso", "Apresentação com V", "Shot", "Rodar e abrir os braços", "Espera", "Espera ansioso"
             ], "Settings must expose only the seven current VRMA uploads"
             assert page.locator("#avatarAnimationLoop").count() == 1
             assert page.locator("#avatarAnimationStopButton").is_disabled()
@@ -1401,7 +1401,7 @@ def main() -> int:
             animation_buttons = page.locator("#avatarAnimationButtons button")
             assert animation_buttons.count() == 7
             assert animation_buttons.all_text_contents() == [
-                "VRMA_01", "VRMA_02", "VRMA_03", "VRMA_04", "VRMA_05", "VRMA_06", "VRMA_07"
+                "Rodar", "Sentar e dar um pulo surpreso", "Apresentação com V", "Shot", "Rodar e abrir os braços", "Espera", "Espera ansioso"
             ]
             assert page.locator("#avatarSettings details.avatar-preview-disclosure").count() == 0
             assert page.locator("#avatarSettings details.avatar-expression-tests").count() == 0
