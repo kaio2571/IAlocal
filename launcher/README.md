@@ -1,30 +1,55 @@
 # IAlocal Launcher (GTK4)
 
-Aplicativo desktop nativo para Linux, escrito em Rust + GTK4. Esta primeira fatia implementa somente observabilidade e abertura da interface web.
+Aplicativo desktop nativo para Linux, escrito em Rust + GTK4. O Launcher é a porta de entrada para observar o ambiente local e abrir a interface do IAlocal no navegador padrão.
 
-## Escopo desta versão
+## O que ele faz
 
-- single instance por GApplication;
-- consulta read-only de `ialocal-agent.service` via `systemctl --user show`;
-- verificação independente de `GET http://127.0.0.1:47653/health`;
-- abertura de `https://kaio2571.github.io/IAlocal/` no navegador padrão;
-- probes executados fora da thread principal do GTK;
-- nenhum comando de start/stop/restart;
-- nenhum controle de runtimes, modelos, instalação ou atualização.
+- consulta o estado de `ialocal-agent.service` sem controlá-lo;
+- verifica separadamente a saúde HTTP do Agent;
+- conecta à Bridge local autenticada por socket Unix para ler hardware, recursos, executores, armazenamento, runtimes e logs;
+- orienta o primeiro acesso de acordo com o estado real do Agent;
+- abre a interface web externa no navegador padrão;
+- executa probes fora da thread principal do GTK.
 
-Fechar a janela não encerra o Agent, Ollama, llama.cpp, ComfyUI, nem qualquer geração em andamento.
+**O Launcher não instala, inicia, para ou reinicia serviços.** Também não baixa modelos, altera configurações nem encerra processos de inferência. Fechar a janela não interrompe o Agent, Ollama, llama.cpp, ComfyUI ou gerações em andamento.
 
-## Requisitos no Arch Linux
+## Primeiro acesso
+
+1. **Instale o Agent:** abra o [guia oficial de instalação](https://github.com/kaio2571/IAlocal#como-instalar) e execute o procedimento revisado pelo próprio usuário.
+2. **Verifique a conexão:** volte ao Launcher e clique em **Atualizar status**. A aplicação diferencia serviço ausente/inativo, Agent sem resposta, versão incompatível e Bridge conectada.
+3. **Abra o IAlocal:** quando o Agent e a Bridge estiverem prontos, clique em **Abrir IAlocal** para usar a interface no navegador.
+
+O Launcher não substitui o instalador oficial do Agent. A Bridge requer Agent **0.31.57 ou superior**. Se a Bridge estiver indisponível, o status e o guia indicam a próxima verificação; não há tentativa automática de corrigir o sistema.
+
+## Instalação no Arch Linux
+
+O pacote nativo está em `packaging/arch`. Para testar a branch do Launcher:
 
 ```bash
-sudo pacman -S --needed base-devel rust gtk4 pkgconf
+git clone --branch feat/native-gtk4-launcher --single-branch \
+  https://github.com/kaio2571/IAlocal.git
+cd IAlocal/packaging/arch
+makepkg -si
 ```
+
+O `makepkg` compila o binário e instala o executável, o arquivo `.desktop`, o ícone e a licença do Launcher. As dependências de compilação são declaradas no PKGBUILD. O pacote inicial é destinado a **x86_64**.
+
+Depois da instalação, procure **IAlocal Launcher** no menu de aplicativos do ambiente gráfico. A instalação do pacote não instala nem habilita o Agent.
+
+Para remover somente o Launcher:
+
+```bash
+sudo pacman -Rns ialocal-launcher
+```
+
+Isso não remove o Agent, o Ollama, modelos, runtimes ou dados do usuário.
 
 ## Desenvolvimento
 
-Na raiz do repositório:
+No Arch Linux:
 
 ```bash
+sudo pacman -S --needed base-devel git rust gtk4 pkgconf
 cargo fmt --manifest-path launcher/Cargo.toml --all -- --check
 cargo test --manifest-path launcher/Cargo.toml
 cargo run --manifest-path launcher/Cargo.toml
@@ -43,13 +68,13 @@ install -Dm644 launcher/data/io.github.kaio2571.IAlocalLauncher.svg \
   "$HOME/.local/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
 ```
 
-Verifique se `$HOME/.local/bin` está no `PATH` do ambiente gráfico. O pacote Arch/PKGBUILD será definido em uma etapa de empacotamento própria.
+Verifique se `$HOME/.local/bin` está no `PATH` do ambiente gráfico.
 
 ## Bridge nativa
 
 O Agent publica um socket Unix em `$XDG_RUNTIME_DIR/ialocal-agent/launcher.sock`. O diretório é privado (`0700`) e o socket é restrito ao usuário (`0600`). O servidor valida o peer com Linux `SO_PEERCRED` e aceita somente conexões do mesmo UID.
 
-O protocolo usa uma linha JSON versionada (`protocol_version: 1`), identificador de requisição e nomes de operação allowlisted. A Bridge atual oferece apenas:
+O protocolo usa uma linha JSON versionada (`protocol_version: 1`), identificador de requisição e nomes de operação allowlisted. A Bridge oferece:
 
 - `health.snapshot`
 - `hardware.snapshot`
@@ -64,6 +89,6 @@ Não existem operações para shell, iniciar/parar serviços, alterar configura�
 
 A consulta HTTP nativa `X-IAlocal-Client: native-v1` continua restrita a `GET /health`; inventário e telemetria detalhada passam pelo socket privado. O Agent usa `RuntimeDirectory=ialocal-agent` já declarado na unidade systemd.
 
-## Atualizar o Agent
+## Licença
 
-A Bridge exige Agent `0.31.57` ou superior. A atualização deve ocorrer pelo instalador oficial do IAlocal; o Launcher não instala nem reinicia o Agent automaticamente.
+O componente Launcher declara **GPL-3.0-only** em `launcher/Cargo.toml` e inclui o texto correspondente em `launcher/LICENSE`. A licença raiz do restante do repositório é mantida separadamente; não se deve presumir que todos os componentes do IAlocal já tenham uma licença uniforme.

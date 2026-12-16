@@ -9,9 +9,10 @@ use gtk4::{
 };
 use serde_json::Value;
 
-use crate::core::{AgentHealth, BridgeObservation, LauncherCore, LauncherSnapshot};
+use crate::core::{AgentHealth, BridgeObservation, LauncherCore, LauncherSnapshot, ServiceState};
 
 const WEB_INTERFACE_URL: &str = "https://kaio2571.github.io/IAlocal/";
+const INSTALL_GUIDE_URL: &str = "https://github.com/kaio2571/IAlocal#como-instalar";
 
 pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let window = ApplicationWindow::builder()
@@ -34,6 +35,15 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     let subtitle = Label::new(Some("Acesso nativo ao seu ambiente local"));
     subtitle.set_xalign(0.0);
     subtitle.add_css_class("dim-label");
+
+    let onboarding_value = Label::new(Some("Aguardando verificação do Agent…"));
+    let onboarding_detail = Label::new(Some(
+        "1. Instale o Agent pelo guia oficial. 2. Atualize o status. 3. Abra a interface quando o ambiente estiver pronto.",
+    ));
+    onboarding_value.set_xalign(0.0);
+    onboarding_detail.set_xalign(0.0);
+    onboarding_detail.set_wrap(true);
+    let onboarding_card = status_card("Primeiros passos", &onboarding_value, &onboarding_detail);
 
     let status_grid = Grid::new();
     status_grid.set_column_spacing(14);
@@ -76,11 +86,13 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     last_updated.add_css_class("dim-label");
 
     let refresh_button = Button::with_label("Atualizar status");
+    let guide_button = Button::with_label("Guia de instalação");
     let open_button = Button::with_label("Abrir IAlocal");
     open_button.add_css_class("suggested-action");
 
     let action_row = GtkBox::new(Orientation::Horizontal, 10);
     action_row.append(&refresh_button);
+    action_row.append(&guide_button);
     action_row.append(&open_button);
 
     let policy_note = Label::new(Some(
@@ -93,6 +105,7 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
 
     root.append(&title);
     root.append(&subtitle);
+    root.append(&onboarding_card);
     root.append(&status_grid);
     root.append(&last_updated);
     root.append(&action_row);
@@ -109,6 +122,8 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
         health_detail: health_detail.clone(),
         bridge_value: bridge_value.clone(),
         bridge_detail: bridge_detail.clone(),
+        onboarding_value: onboarding_value.clone(),
+        onboarding_detail: onboarding_detail.clone(),
         last_updated: last_updated.clone(),
     };
 
@@ -126,6 +141,18 @@ pub fn build(application: &Application, core: Arc<LauncherCore>) {
     refresh_button.connect_clicked(move |_| {
         button_for_refresh.set_sensitive(false);
         spawn_refresh(core_for_refresh.clone(), sender_for_refresh.clone());
+    });
+
+    let onboarding_detail_for_guide = onboarding_detail.clone();
+    guide_button.connect_clicked(move |_| {
+        if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
+            INSTALL_GUIDE_URL,
+            None::<&gtk4::gio::AppLaunchContext>,
+        ) {
+            onboarding_detail_for_guide.set_label(&format!(
+                "Não foi possível abrir o guia no navegador padrão: {error}"
+            ));
+        }
     });
 
     let health_value_for_open = health_value.clone();
@@ -394,7 +421,66 @@ struct SnapshotWidgets {
     health_detail: Label,
     bridge_value: Label,
     bridge_detail: Label,
+    onboarding_value: Label,
+    onboarding_detail: Label,
     last_updated: Label,
+}
+
+fn onboarding_copy(
+    service_state: &ServiceState,
+    health: &AgentHealth,
+    bridge: &BridgeObservation,
+) -> (&'static str, &'static str) {
+    if matches!(health, AgentHealth::Ready { .. }) {
+        return match bridge {
+            BridgeObservation::Ready(_) => (
+                "Ambiente pronto",
+                "Agent conectado e Bridge local disponível. Abra o IAlocal para conversar e utilizar os recursos instalados.",
+            ),
+            BridgeObservation::Unavailable(_) => (
+                "Agent conectado; Bridge indisponível",
+                "O Agent responde, mas o painel nativo não conectou. Atualize o Agent para a versão 0.31.57 ou superior e consulte os logs do serviço.",
+            ),
+        };
+    }
+
+    match service_state {
+        ServiceState::NotInstalled => (
+            "Agent ainda não instalado",
+            "Comece pelo guia oficial para instalar o Agent. Depois volte aqui e selecione “Atualizar status”. O Launcher não instala serviços por conta própria.",
+        ),
+        ServiceState::Failed => (
+            "O serviço do Agent falhou",
+            "Consulte o diagnóstico no guia e os logs de ialocal-agent.service. O Launcher não reinicia o serviço nem altera sua configuração.",
+        ),
+        ServiceState::Inactive => (
+            "Agent instalado, mas inativo",
+            "Conclua ou repare a instalação pelo procedimento oficial do IAlocal. Depois atualize o status nesta janela.",
+        ),
+        ServiceState::Activating | ServiceState::Deactivating => (
+            "Serviço em transição",
+            "Aguarde a operação iniciada fora do Launcher terminar e atualize o status.",
+        ),
+        ServiceState::Active | ServiceState::Unknown => match health {
+            AgentHealth::Unavailable => (
+                "Agent sem resposta",
+                "O serviço aparece ativo, mas o endpoint local não respondeu. Verifique o serviço e consulte os logs antes de tentar novamente.",
+            ),
+            AgentHealth::Rejected { status_code: 403 } => (
+                "Agent precisa de atualização",
+                "Atualize o Agent pelo instalador oficial. A Bridge nativa requer a versão 0.31.57 ou superior.",
+            ),
+            AgentHealth::Rejected { .. } => (
+                "Resposta do Agent rejeitada",
+                "O endpoint local retornou um status inesperado. Consulte o diagnóstico do Agent.",
+            ),
+            AgentHealth::InvalidResponse => (
+                "Resposta inválida do Agent",
+                "A porta local respondeu, mas não apresentou o contrato de saúde do IAlocal. Verifique se outro processo está ocupando a porta.",
+            ),
+            AgentHealth::Ready { .. } => unreachable!("estado Ready tratado acima"),
+        },
+    }
 }
 
 fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
@@ -460,6 +546,14 @@ fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
         }
     }
 
+    let (onboarding_title, onboarding_text) = onboarding_copy(
+        &snapshot.service.state,
+        &snapshot.health,
+        &snapshot.bridge,
+    );
+    widgets.onboarding_value.set_label(onboarding_title);
+    widgets.onboarding_detail.set_label(onboarding_text);
+
     let timestamp = snapshot
         .observed_at
         .duration_since(UNIX_EPOCH)
@@ -468,4 +562,49 @@ fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
     widgets
         .last_updated
         .set_label(&format!("Coleta concluída · Unix UTC: {timestamp}"));
+}
+
+
+#[cfg(test)]
+mod onboarding_tests {
+    use super::*;
+
+    #[test]
+    fn guides_a_new_user_when_agent_is_missing() {
+        let (title, _) = onboarding_copy(
+            &ServiceState::NotInstalled,
+            &AgentHealth::Unavailable,
+            &BridgeObservation::Unavailable("socket ausente".to_string()),
+        );
+        assert_eq!(title, "Agent ainda não instalado");
+    }
+
+    #[test]
+    fn distinguishes_agent_ready_from_bridge_ready() {
+        let health = AgentHealth::Ready {
+            version: "0.31.57".to_string(),
+        };
+        let (ready, _) = onboarding_copy(
+            &ServiceState::Active,
+            &health,
+            &BridgeObservation::Ready(serde_json::json!({})),
+        );
+        let (partial, _) = onboarding_copy(
+            &ServiceState::Active,
+            &health,
+            &BridgeObservation::Unavailable("socket indisponível".to_string()),
+        );
+        assert_eq!(ready, "Ambiente pronto");
+        assert_eq!(partial, "Agent conectado; Bridge indisponível");
+    }
+
+    #[test]
+    fn recommends_update_for_legacy_native_health_rejection() {
+        let (title, _) = onboarding_copy(
+            &ServiceState::Active,
+            &AgentHealth::Rejected { status_code: 403 },
+            &BridgeObservation::Unavailable("sem conexão".to_string()),
+        );
+        assert_eq!(title, "Agent precisa de atualização");
+    }
 }
