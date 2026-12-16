@@ -296,8 +296,8 @@ async function importFace(file) {
   const isVrm = /\.vrm$/i.test(file.name);
   const isGlb = /\.glb$/i.test(file.name);
   const isHtml = /\.html?$/i.test(file.name);
-  if ((!isVrm && !isGlb && !isHtml) || file.size > 100 * 1024 * 1024) {
-    setStatus('Selecione um VRM, GLB facial ou HTML MetaHuman V9 de até 100 MB.', 'Arquivo inválido');
+  if ((!isVrm && !isGlb && !isHtml) || file.size > 80 * 1024 * 1024) {
+    setStatus('Selecione um VRM, GLB facial ou HTML MetaHuman V9 de até 80 MiB.', 'Arquivo inválido');
     return;
   }
   $('avatarImportButton').disabled = true;
