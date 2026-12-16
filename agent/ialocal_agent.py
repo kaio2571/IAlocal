@@ -4839,11 +4839,20 @@ class AgentHandler(BaseHTTPRequestHandler):
                     roots = _other_model_roots()
                     if action == "recommend":
                         recommendation_context = payload.get("context_size", 2048)
-                        if isinstance(recommendation_context, bool) or not isinstance(recommendation_context, int):
+                        recommendation_max_context = payload.get("max_context_size", 8192)
+                        if (
+                            isinstance(recommendation_context, bool)
+                            or not isinstance(recommendation_context, int)
+                            or isinstance(recommendation_max_context, bool)
+                            or not isinstance(recommendation_max_context, int)
+                            or not 512 <= recommendation_max_context <= 8192
+                        ):
                             self._json(400, {"error": "invalid_runtime_capacity_parameters"})
                             return
                         self._json(200, manager.recommend_profile(
-                            record["path"], roots, context_size=recommendation_context,
+                            record["path"], roots,
+                            context_size=recommendation_context,
+                            max_context_size=recommendation_max_context,
                         ))
                     elif action == "preflight":
                         self._json(200, manager.preflight(
