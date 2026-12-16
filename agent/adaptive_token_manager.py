@@ -6,7 +6,10 @@ planner; it never infers a model window from its name.
 """
 from __future__ import annotations
 
-import adaptive_memory_controller
+try:
+    import adaptive_memory_controller
+except ModuleNotFoundError:
+    from . import adaptive_memory_controller
 
 DEFAULT_CONTEXT_TOKENS = 8192
 MAX_CONTEXT_TOKENS = adaptive_memory_controller.APPLICATION_MAX_CONTEXT_TOKENS
