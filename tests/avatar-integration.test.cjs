@@ -241,6 +241,7 @@ for (const selector of [
   /\.avatar-setting-range input\[type="range"\]::-webkit-slider-thumb/,
   /\.avatar-animation-button:focus-visible/,
   /\.avatar-animation-grid/,
+  /@media\(max-width:600px\)[\s\S]*?\.avatar-animation-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
   /\.avatar-range-grid/,
   /@media\(prefers-reduced-transparency:reduce\)/,
   /@media\(prefers-reduced-motion:reduce\)/,
