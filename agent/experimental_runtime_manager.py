@@ -498,6 +498,7 @@ class ExperimentalRuntimeManager:
             "--model", str(self.model_path),
             "--gpu", "--backend", "vulkan",
             "--ctx", "4096",
+            "--kv", "q8",
             "--addr", f"{SERVER_HOST}:{SERVER_PORT}",
         ]
         try:
