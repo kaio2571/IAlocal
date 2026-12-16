@@ -71,7 +71,7 @@ import experimental_runtime_manager
 import rustingstrata_runtime
 import model_runtime_lifecycle
 
-VERSION = "0.31.53"
+VERSION = "0.31.54"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -1169,12 +1169,35 @@ def _unload_ollama_model(model: str) -> None:
 
 
 def _validate_chat_switch_target(model: Any) -> tuple[str, str]:
-    """Resolve a selected Chat model to a ready, installed local backend."""
+    """Resolve a selected Chat model to an installed local backend.
+
+    RustingStrata is a valid target when its signed runtime/model artifacts are
+    verified, even if the managed inference server has not been started yet.
+    The server readiness check happens after resource preflight and startup.
+    """
     if not isinstance(model, str) or not model or len(model) > 512:
         raise ValueError("invalid_chat_model")
     if model.startswith(rustingstrata_runtime.MODEL_PREFIX):
         if any(item.get("name") == model and item.get("ready") is True
                for item in rustingstrata_runtime.chat_models()):
+            return model, "rustingstrata"
+        model_id = model[len(rustingstrata_runtime.MODEL_PREFIX):]
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", model_id):
+            raise ValueError("invalid_chat_model")
+        ai_root = Path(os.environ.get(
+            "IALOCAL_AI_ROOT",
+            str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
+        )).expanduser()
+        state = experimental_runtime_manager.get_manager(ai_root).status()
+        runtime_state = state.get("runtime") if isinstance(state.get("runtime"), dict) else {}
+        model_state = state.get("model") if isinstance(state.get("model"), dict) else {}
+        filename = Path(str(model_state.get("filename") or "")).name
+        installed_model_id = Path(filename).stem if filename else ""
+        if (
+            runtime_state.get("installed") is True
+            and model_state.get("verified") is True
+            and installed_model_id == model_id
+        ):
             return model, "rustingstrata"
         raise FileNotFoundError("rustingstrata_model_not_ready")
     if model.startswith("llama.cpp:"):
@@ -1194,22 +1217,24 @@ def _validate_chat_switch_target(model: Any) -> tuple[str, str]:
 def _preflight_nonselected_managed_runtimes(
     target_backend: str, ai_root: Path
 ) -> list[tuple[str, Any]]:
-    """Identify all old runtimes and reject unmanaged listeners before any unload."""
+    """Identify old managed runtimes and reject unmanaged listeners before unload."""
     plan: list[tuple[str, Any]] = []
-    if target_backend != "rustingstrata":
-        strata = experimental_runtime_manager.get_manager(ai_root)
-        state = strata.status()
-        if state.get("server", {}).get("running") is True:
-            plan.append(("RustingStrata", strata))
-        else:
-            try:
-                with socket.create_connection(
-                    (experimental_runtime_manager.SERVER_HOST, experimental_runtime_manager.SERVER_PORT),
-                    timeout=0.25,
-                ):
-                    raise RuntimeError("chat_rustingstrata_external_runtime_active")
-            except OSError:
-                pass
+    strata = experimental_runtime_manager.get_manager(ai_root)
+    strata_state = strata.status()
+    strata_running = strata_state.get("server", {}).get("running") is True
+
+    if target_backend != "rustingstrata" and strata_running:
+        plan.append(("RustingStrata", strata))
+    elif not strata_running:
+        # Also check the selected Strata port before unloading the current model.
+        try:
+            with socket.create_connection(
+                (experimental_runtime_manager.SERVER_HOST, experimental_runtime_manager.SERVER_PORT),
+                timeout=0.25,
+            ):
+                raise RuntimeError("chat_rustingstrata_external_runtime_active")
+        except OSError:
+            pass
 
     if target_backend != "llama.cpp":
         llama = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root)
@@ -1283,8 +1308,36 @@ def _chat_kv_cache_policy(backend: str, ai_root: Path) -> dict[str, Any]:
     }
 
 
+def _ensure_rustingstrata_chat_model_ready(
+    model: str,
+    ai_root: Path,
+    manager: Any,
+    *,
+    timeout: float = 45.0,
+) -> bool:
+    """Start managed Strata on demand and wait for its selected model API entry."""
+    initial = manager.status()
+    started = initial.get("server", {}).get("running") is not True
+    if started:
+        manager.start_server()
+
+    deadline = time.monotonic() + max(1.0, float(timeout))
+    while True:
+        if any(
+            item.get("name") == model and item.get("ready") is True
+            for item in rustingstrata_runtime.chat_models(ai_root)
+        ):
+            return started
+        latest = manager.status()
+        if latest.get("server", {}).get("running") is not True:
+            raise RuntimeError("chat_rustingstrata_start_failed")
+        if time.monotonic() >= deadline:
+            raise RuntimeError("chat_rustingstrata_readiness_timeout")
+        time.sleep(0.35)
+
+
 def switch_chat_model_resources(model: Any) -> dict[str, Any]:
-    """Release non-selected model runners before Chat permits the next generation."""
+    """Release old model runners, then activate and verify the selected backend."""
     ai_root = Path(os.environ.get(
         "IALOCAL_AI_ROOT",
         str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
@@ -1310,19 +1363,25 @@ def switch_chat_model_resources(model: Any) -> dict[str, Any]:
             unloaded_models.append(loaded_model)
 
         stopped_runtimes = _stop_nonselected_managed_runtimes(runtime_plan)
+        started_runtimes: list[str] = []
+        if backend == "rustingstrata":
+            strata = experimental_runtime_manager.get_manager(ai_root)
+            if _ensure_rustingstrata_chat_model_ready(selected_model, ai_root, strata):
+                started_runtimes.append("RustingStrata")
+
         return {
             "success": True,
             "model": selected_model,
             "backend": backend,
             "unloaded_ollama_models": unloaded_models,
             "stopped_runtimes": stopped_runtimes,
+            "started_runtimes": started_runtimes,
             "kv_cache": _chat_kv_cache_policy(backend, ai_root),
             "memory": {
                 "before": memory_before,
                 "after": _chat_memory_snapshot(),
             },
         }
-
 
 
 def ollama_attachment_context_window(model: str) -> int:
