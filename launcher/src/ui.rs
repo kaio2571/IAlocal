@@ -688,7 +688,7 @@ mod onboarding_tests {
     use super::*;
 
     #[test]
-    fn WebUI_is_enabled_only_when_agent_and_bridge_are_ready() {
+    fn web_ui_is_enabled_only_when_agent_and_bridge_are_ready() {
         assert!(can_open_web(
             &AgentHealth::Ready {
                 version: "0.31.57".to_string(),
