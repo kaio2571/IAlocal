@@ -9158,6 +9158,7 @@ function setupFloatingResourceMonitor(){
   root.dataset.state="connecting";
   root.setAttribute("aria-label","Monitor compartilhado de recursos do computador");
   root.innerHTML=`
+    <div class="resource-monitor-fan-compact" data-resource-fan-compact aria-hidden="true"></div>
     <button id="resourceMonitorToggle" class="resource-monitor-toggle" type="button"
       aria-expanded="false" aria-controls="resourceMonitorContent" aria-label="Expandir monitor de recursos">
       <span class="resource-monitor-mark" aria-hidden="true"><span></span></span>
@@ -9213,6 +9214,12 @@ function setupFloatingResourceMonitor(){
       <footer class="resource-monitor-footer"><span data-resource-status role="status">Conectando ao IAlocal Agent…</span><span>Coleta local · somente leitura</span></footer>
     </div>`;
   document.body.appendChild(root);
+  const compactFanHost=root.querySelector("[data-resource-fan-compact]");
+  const expandedFanGauge=root.querySelector("[data-resource-fan-gauge]");
+  const compactFanGauge=expandedFanGauge.cloneNode(true);
+  compactFanGauge.classList.add("resource-monitor-fan-gauge-compact");
+  compactFanGauge.removeAttribute("aria-label");
+  compactFanHost.appendChild(compactFanGauge);
   window.requestAnimationFrame(()=>root.classList.add("is-visible"));
 
   const toggle=root.querySelector("#resourceMonitorToggle");
@@ -9225,10 +9232,10 @@ function setupFloatingResourceMonitor(){
   const detailNodes=new Map(Array.from(root.querySelectorAll("[data-resource-detail]")).map(node=>[node.dataset.resourceDetail,node]));
   const statusNode=root.querySelector("[data-resource-status]");
   const fanCard=root.querySelector('[data-resource-card="fan"]');
-  const fanGauge=root.querySelector("[data-resource-fan-gauge]");
-  const fanRing=root.querySelector("[data-resource-fan-ring]");
-  const fanRpmNode=root.querySelector("[data-resource-fan-rpm]");
-  const fanPercentNode=root.querySelector("[data-resource-fan-percent]");
+  const fanGauges=Array.from(root.querySelectorAll("[data-resource-fan-gauge]"));
+  const fanRings=Array.from(root.querySelectorAll("[data-resource-fan-ring]"));
+  const fanRpmNodes=Array.from(root.querySelectorAll("[data-resource-fan-rpm]"));
+  const fanPercentNodes=Array.from(root.querySelectorAll("[data-resource-fan-percent]"));
   const fanCircumference=2*Math.PI*47;
   const endpoint="http://127.0.0.1:47653/v1/telemetry/resources";
 
@@ -9330,17 +9337,25 @@ function setupFloatingResourceMonitor(){
     const hasCeiling=Number.isFinite(maxRpm)&&maxRpm>0;
     const percentage=hasRpm&&hasCeiling?(rpm/maxRpm)*100:NaN;
     const hasPercentage=Number.isFinite(percentage)&&percentage>=0;
-    fanRpmNode.textContent=hasRpm?Math.round(rpm).toLocaleString("pt-BR")+" RPM":"— RPM";
-    fanPercentNode.textContent=hasPercentage
+    const rpmLabel=hasRpm?Math.round(rpm).toLocaleString("pt-BR")+" RPM":"— RPM";
+    const percentageLabel=hasPercentage
       ?percentage.toLocaleString("pt-BR",{maximumFractionDigits:1})+"% do teto"
       :hasRpm?"Teto de RPM indisponível":"Tacômetro indisponível";
     const boundedPercentage=hasPercentage?Math.min(100,Math.max(0,percentage)):0;
-    fanRing.setAttribute("stroke-dashoffset",String(fanCircumference*(1-boundedPercentage/100)));
+    const dashOffset=String(fanCircumference*(1-boundedPercentage/100));
+    const gaugeLabel=hasPercentage
+      ?Math.round(rpm).toLocaleString("pt-BR")+" RPM, "+percentage.toLocaleString("pt-BR",{maximumFractionDigits:1})+"% do teto configurado"
+      :percentageLabel;
+    fanRpmNodes.forEach(node=>{node.textContent=rpmLabel;});
+    fanPercentNodes.forEach(node=>{node.textContent=percentageLabel;});
+    fanRings.forEach(ring=>{ring.setAttribute("stroke-dashoffset",dashOffset);});
+    fanGauges.forEach(gauge=>{
+      gauge.dataset.available=String(hasRpm&&hasCeiling);
+      gauge.dataset.overLimit=String(hasPercentage&&percentage>100);
+      gauge.setAttribute("aria-label",gaugeLabel);
+    });
     fanCard.dataset.available=String(hasRpm&&hasCeiling);
     fanCard.dataset.overLimit=String(hasPercentage&&percentage>100);
-    fanGauge.setAttribute("aria-label",hasPercentage
-      ?Math.round(rpm).toLocaleString("pt-BR")+" RPM, "+percentage.toLocaleString("pt-BR",{maximumFractionDigits:1})+"% do teto configurado"
-      :fanPercentNode.textContent);
   }
   function renderSnapshot(data){
     const cpu=data.cpu||{},gpu=data.gpu||null,memory=data.memory||{};
