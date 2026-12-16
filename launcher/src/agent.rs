@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn parses_a_well_formed_ialocal_health_document() {
-        let body = br#"{"status":"ok","agent":"IAlocal Agent","version":"0.31.57"}"#;
+        let body = br#"{"status":"ok","agent":"IAlocal Agent","version":"0.31.58"}"#;
         let response = [
             b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: ".as_slice(),
             body.len().to_string().as_bytes(),
@@ -164,13 +164,13 @@ mod tests {
     #[test]
     fn enforces_the_minimum_bridge_agent_version() {
         assert!(!supports_native_bridge("0.31.56"));
-        assert!(!supports_native_bridge("0.31.57-rc.1"));
-        assert!(supports_native_bridge("0.31.57"));
+        assert!(!supports_native_bridge("0.31.58-rc.1"));
+        assert!(supports_native_bridge("0.31.58"));
         assert!(supports_native_bridge("0.31.58"));
         assert!(supports_native_bridge("0.32.0"));
         assert!(supports_native_bridge("1.0.0"));
         assert!(!supports_native_bridge("0.31"));
-        assert!(!supports_native_bridge("v0.31.57"));
+        assert!(!supports_native_bridge("v0.31.58"));
     }
 
     #[test]
