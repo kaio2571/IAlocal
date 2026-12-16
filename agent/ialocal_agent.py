@@ -69,8 +69,9 @@ import llama_cpp_runtime
 import ollama_download_manager
 import experimental_runtime_manager
 import rustingstrata_runtime
+import model_runtime_lifecycle
 
-VERSION = "0.31.52"
+VERSION = "0.31.53"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -179,6 +180,7 @@ _POST_ROUTES = frozenset({
     "/v1/models/media/prepare",
     "/v1/models/media/uninstall",
     "/v1/voice/activate",
+    "/v1/chat/model/switch",
     "/v1/chat",
     "/v1/chat/files",
     "/v1/chat/stream",
@@ -1071,6 +1073,171 @@ def ollama_model_is_loaded(model: str) -> bool | None:
 
 
 
+def _ollama_running_models() -> list[str] | None:
+    """Return exact resident model names; None means the Ollama API is unavailable."""
+    payload = _local_json_api("http://127.0.0.1:11434/api/ps", timeout=0.8)
+    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+        return None
+    names: list[str] = []
+    for item in payload["models"]:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name") or item.get("model")
+        if isinstance(name, str) and name and name not in names:
+            names.append(name)
+    return names
+
+
+def _unload_ollama_model(model: str) -> None:
+    """Ask Ollama to unload one runner, then verify its absence through /api/ps."""
+    model = validate_ollama_model_name(model)
+    request = urllib.request.Request(
+        "http://127.0.0.1:11434/api/chat",
+        data=json.dumps({
+            "model": model,
+            "messages": [],
+            "keep_alive": 0,
+            "stream": False,
+        }, separators=(",", ":")).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=15.0) as response:
+            raw = response.read(1_000_001)
+        if len(raw) > 1_000_000:
+            raise RuntimeError("chat_model_unload_response_too_large")
+        result = json.loads(raw.decode("utf-8"))
+    except (urllib.error.URLError, OSError, TimeoutError):
+        raise RuntimeError("chat_model_unload_failed") from None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise RuntimeError("chat_model_unload_invalid_response") from None
+    if not isinstance(result, dict) or result.get("done") is not True:
+        raise RuntimeError("chat_model_unload_not_confirmed")
+
+    deadline = time.monotonic() + 8.0
+    while time.monotonic() < deadline:
+        resident = _ollama_running_models()
+        if resident is None:
+            raise RuntimeError("chat_model_unload_verification_unavailable")
+        if model not in resident:
+            return
+        time.sleep(0.1)
+    raise RuntimeError("chat_model_unload_timeout")
+
+
+def _validate_chat_switch_target(model: Any) -> tuple[str, str]:
+    """Resolve a selected Chat model to a ready, installed local backend."""
+    if not isinstance(model, str) or not model or len(model) > 512:
+        raise ValueError("invalid_chat_model")
+    if model.startswith(rustingstrata_runtime.MODEL_PREFIX):
+        if any(item.get("name") == model and item.get("ready") is True
+               for item in rustingstrata_runtime.chat_models()):
+            return model, "rustingstrata"
+        raise FileNotFoundError("rustingstrata_model_not_ready")
+    if model.startswith("llama.cpp:"):
+        if any(item.get("name") == model and item.get("ready") is True
+               for item in llama_cpp_chat_models()):
+            return model, "llama.cpp"
+        raise FileNotFoundError("llama_model_not_ready")
+    normalized = validate_ollama_model_name(model)
+    models, online = _ollama_api()
+    if not online:
+        raise ConnectionError("ollama_unavailable")
+    if not any(item.get("name") == normalized for item in models):
+        raise FileNotFoundError("ollama_model_not_available")
+    return normalized, "ollama"
+
+
+def _stop_nonselected_managed_runtimes(target_backend: str, ai_root: Path) -> list[str]:
+    """Stop only IAlocal-owned runtimes that are not the newly selected backend."""
+    stopped: list[str] = []
+    if target_backend != "rustingstrata":
+        strata = experimental_runtime_manager.get_manager(ai_root)
+        state = strata.status()
+        if state.get("server", {}).get("running") is True:
+            result = strata.stop_server()
+            latest = strata.status()
+            if latest.get("server", {}).get("running") is True:
+                raise RuntimeError("chat_rustingstrata_unload_not_confirmed")
+            if result.get("stopped") is True:
+                stopped.append("RustingStrata")
+
+    if target_backend != "llama.cpp":
+        llama = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root)
+        state = llama.status()
+        if state.get("server_healthy") or state.get("service_active"):
+            if not state.get("managed") or not state.get("can_stop"):
+                raise RuntimeError("chat_llama_external_runtime_active")
+            llama.stop()
+            latest = llama.status()
+            if latest.get("server_healthy") or latest.get("service_active"):
+                raise RuntimeError("chat_llama_unload_not_confirmed")
+            stopped.append("llama.cpp")
+    return stopped
+
+
+def _chat_kv_cache_policy(backend: str, ai_root: Path) -> dict[str, Any]:
+    """Report real backend controls without claiming Ollama can pin KV to host RAM."""
+    if backend == "llama.cpp":
+        state = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root).status()
+        capacity = state.get("capacity_preflight") if isinstance(state.get("capacity_preflight"), dict) else {}
+        return {
+            "placement": "system_ram",
+            "gpu_offload": False,
+            "budget_share": float(capacity.get("kv_cache_ram_share") or llama_cpp_runtime.KV_CACHE_RAM_SHARE),
+            "budget_bytes": int(capacity.get("kv_cache_ram_budget_bytes") or 0),
+            "estimated_bytes": int(capacity.get("system_ram_kv_estimate_bytes") or 0),
+            "pressure": bool(capacity.get("kv_cache_ram_pressure")),
+            "preallocated": False,
+        }
+    if backend == "ollama":
+        return {
+            "placement": "backend_managed",
+            "quantization": os.environ.get("OLLAMA_KV_CACHE_TYPE") or "f16",
+            "flash_attention": os.environ.get("OLLAMA_FLASH_ATTENTION") or "automatic",
+            "host_ram_placement_control": "not_exposed_by_ollama_chat_api",
+        }
+    return {
+        "placement": "executor_managed",
+        "quantization": "q8",
+        "host_ram_placement_control": "not_exposed_by_this_adapter",
+    }
+
+
+def switch_chat_model_resources(model: Any) -> dict[str, Any]:
+    """Release non-selected model runners before Chat permits the next generation."""
+    ai_root = Path(os.environ.get(
+        "IALOCAL_AI_ROOT",
+        str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
+    )).expanduser()
+    with model_runtime_lifecycle.model_switch(timeout=90.0):
+        selected_model, backend = _validate_chat_switch_target(model)
+        stopped_runtimes = _stop_nonselected_managed_runtimes(backend, ai_root)
+
+        resident = _ollama_running_models()
+        if resident is None:
+            if backend == "ollama":
+                raise ConnectionError("ollama_unavailable")
+            resident = []
+        unloaded_models: list[str] = []
+        for loaded_model in resident:
+            if backend == "ollama" and loaded_model == selected_model:
+                continue
+            _unload_ollama_model(loaded_model)
+            unloaded_models.append(loaded_model)
+
+        return {
+            "success": True,
+            "model": selected_model,
+            "backend": backend,
+            "unloaded_ollama_models": unloaded_models,
+            "stopped_runtimes": stopped_runtimes,
+            "kv_cache": _chat_kv_cache_policy(backend, ai_root),
+        }
+
+
 
 def ollama_attachment_context_window(model: str) -> int:
     """Choose a bounded attachment context using model metadata and available RAM."""
@@ -1399,6 +1566,7 @@ def llama_cpp_chat_models() -> list[dict[str, Any]]:
     }]
 
 
+@model_runtime_lifecycle.generation_leased
 def ollama_chat(
     model: str,
     messages: list[dict[str, str]],
@@ -4272,7 +4440,7 @@ class AgentHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
+        maximum = 12 * 1024 * 1024 if route == "/v1/chat/attachments/ingest" else 2 * 1024 * 1024 if route == "/v1/images/generate" else 64 * 1024 if upload_json_route else 131072 if route == "/v1/agents/team/run" else 8192 if route in {"/v1/chat/model/switch", "/v1/images/activate", "/v1/images/generate", "/v1/images/runtime/start", "/v1/images/runtime/stop", "/v1/images/runtime/restart", "/v1/images/sd-cpp/build", "/v1/images/sd-cpp/start", "/v1/images/sd-cpp/stop", "/v1/images/sd-cpp/restart", "/v1/models/uninstall", "/v1/models/gguf/runtime/build", "/v1/models/gguf/runtime/preflight", "/v1/models/gguf/runtime/recommend", "/v1/models/gguf/runtime/start", "/v1/models/gguf/runtime/stop", "/v1/models/gguf/runtime/smoke-test", "/v1/models/gguf/runtime/warmup", "/v1/models/gguf/runtime/residency/enable"} else 32768 if route == "/v1/speech" else 16384 if route == "/v1/settings/preferences" else 4096 if route in {"/v1/catalog/scan", "/v1/models/gguf/inspect", "/v1/models/gguf/integrity", "/v1/models/pull", "/v1/models/media/download", "/v1/models/media/cancel", "/v1/models/media/prepare", "/v1/models/media/uninstall", "/v1/chat/attachments/delete", "/v1/runtime", "/v1/settings/gpu", "/v1/runtime/input", "/v1/runtime/stop"} else 131072 if route in {"/v1/runtime/execute", "/v1/runtime/execute/stream", "/v1/runtime/dependencies/inspect", "/v1/runtime/dependencies/install"} else 524288
         if length < 2 or length > maximum:
             self._json(413, {"error": "invalid_request_size"})
             return
@@ -4283,6 +4451,25 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
         if not isinstance(payload, dict):
             self._json(400, {"error": "invalid_request"})
+            return
+
+        if route == "/v1/chat/model/switch":
+            if set(payload) != {"model"}:
+                self._json(400, {"error": "invalid_chat_model_switch"})
+                return
+            try:
+                self._json(200, switch_chat_model_resources(payload.get("model")))
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)[:160]})
+            except FileNotFoundError as exc:
+                self._json(404, {"error": str(exc)[:160]})
+            except ConnectionError as exc:
+                self._json(503, {"error": str(exc)[:160]})
+            except RuntimeError as exc:
+                self._json(409, {"error": str(exc).split(":", 1)[0][:160]})
+            except Exception as exc:
+                logging.getLogger("ialocal.chat").exception("Chat model switch failed")
+                self._json(500, {"error": "chat_model_switch_failed", "message": type(exc).__name__})
             return
 
         if route.startswith("/v1/codehub/"):
