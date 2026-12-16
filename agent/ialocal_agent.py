@@ -70,7 +70,7 @@ import ollama_download_manager
 import experimental_runtime_manager
 import rustingstrata_runtime
 
-VERSION = "0.31.51"
+VERSION = "0.31.52"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -5305,12 +5305,6 @@ class AgentHandler(BaseHTTPRequestHandler):
                     if llama_model_info is None:
                         emit({"type": "error", "error": "llama_model_not_ready"})
                         return
-                if is_rustingstrata and not any(
-                    item.get("name") == model and item.get("ready") is True
-                    for item in rustingstrata_runtime.chat_models()
-                ):
-                    emit({"type": "error", "error": "rustingstrata_model_not_ready"})
-                    return
                 if attachment_ids:
                     if is_files:
                         emit({"type": "error", "error": "attachments_not_supported_for_file_generation"})
