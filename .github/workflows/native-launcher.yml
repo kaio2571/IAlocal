@@ -5,6 +5,7 @@ on:
     branches: ["**"]
     paths:
       - "launcher/**"
+      - "packaging/arch/**"
       - "agent/ialocal_agent.py"
       - "agent/launcher_bridge.py"
       - "agent/environment-manifest.json"
@@ -17,6 +18,7 @@ on:
   pull_request:
     paths:
       - "launcher/**"
+      - "packaging/arch/**"
       - "agent/ialocal_agent.py"
       - "agent/launcher_bridge.py"
       - "agent/environment-manifest.json"
@@ -57,3 +59,36 @@ jobs:
 
       - name: Build release binary
         run: cargo build --manifest-path launcher/Cargo.toml --release
+
+
+  arch-package:
+    name: Build Arch Linux package
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install package build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed
+          pacman -S --noconfirm --needed cargo git gtk4 pkgconf
+
+      - name: Build package as an unprivileged user
+        run: |
+          useradd --create-home builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          runuser --user builder -- env HOME=/home/builder GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -lc '
+            cd "$GITHUB_WORKSPACE/packaging/arch"
+            makepkg --syncdeps --noconfirm
+          '
+
+      - name: Verify package metadata and installed payload
+        run: |
+          package="$(find "$GITHUB_WORKSPACE/packaging/arch" -maxdepth 1 -name '*.pkg.tar.zst' -print -quit)"
+          test -n "$package"
+          pacman -Qip "$package"
+          pacman -Qlp "$package" | grep -F "usr/bin/ialocal-launcher"
+          pacman -Qlp "$package" | grep -F "usr/share/applications/io.github.kaio2571.IAlocalLauncher.desktop"
+          pacman -Qlp "$package" | grep -F "usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
+          pacman -Qlp "$package" | grep -F "usr/share/licenses/ialocal-launcher/LICENSE"

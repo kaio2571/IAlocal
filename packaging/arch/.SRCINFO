@@ -1,0 +1,16 @@
+pkgbase = ialocal-launcher
+	pkgdesc = Native GTK4 desktop launcher for IAlocal
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/kaio2571/IAlocal
+	arch = x86_64
+	license = GPL-3.0-only
+	makedepends = cargo
+	makedepends = git
+	makedepends = pkgconf
+	depends = gtk4
+	depends = glib2
+	source = IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=e7a785c7b11e3fa2a9e9b0e88b9e7457c702c0fd
+	sha256sums = SKIP
+
+pkgname = ialocal-launcher
