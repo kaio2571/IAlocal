@@ -124,12 +124,74 @@ class LauncherBridgeProtocolTests(unittest.TestCase):
                 "executors.snapshot",
                 "runtimes.snapshot",
                 "logs.recent",
+                "environment.snapshot",
             },
         )
         with self.assertRaisesRegex(ValueError, "launcher_bridge_parameters_not_allowed"):
             handlers["hardware.snapshot"]({"path": "/etc/passwd"})
         with self.assertRaisesRegex(ValueError, "launcher_bridge_log_parameters_invalid"):
             handlers["logs.recent"]({"command": "journalctl --all"})
+
+    def test_environment_snapshot_projects_read_only_report_without_commands(self):
+        import ialocal_agent
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as temporary:
+            ai_root = Path(temporary) / "AI"
+            ai_root.mkdir()
+            fake_report = {
+                "schema_version": 1,
+                "manifest_version": "1.0.65",
+                "agent_version": "0.31.57",
+                "generated_at": "2026-12-16T12:00:00+00:00",
+                "status": "incomplete",
+                "summary": {
+                    "required_checks": 2, "required_ready": 1,
+                    "optional_checks": 3, "optional_ready": 1, "group_count": 1,
+                },
+                "platform": {
+                    "system": "Linux", "machine": "x86_64",
+                    "distribution": "Arch Linux", "package_manager": "arch",
+                },
+                "groups": [{
+                    "id": "foundation", "label": "Base do Agent",
+                    "description": "Requisitos essenciais", "required": True, "state": "blocked",
+                    "checks": [{
+                        "id": "python3", "label": "Python 3", "required": True,
+                        "state": "missing", "version": "", "detail": "Executável ausente",
+                        "reason": "Runtime do Agent",
+                    }],
+                }],
+                "install_recommendations": [{
+                    "group": "foundation", "label": "Base do Agent",
+                    "package_manager": "arch", "packages": ["python"],
+                    "command": "sudo pacman -S python",
+                }],
+                "executors": [{"private": "must not cross the launcher boundary"}],
+            }
+            with mock.patch.dict(os.environ, {"HOME": temporary, "IALOCAL_AI_ROOT": str(ai_root)}), \\
+                 mock.patch.object(
+                     ialocal_agent.environment_provisioner,
+                     "inspect_environment",
+                     return_value=fake_report,
+                 ) as inspect:
+                result = ialocal_agent._launcher_environment_snapshot({})
+
+            inspect.assert_called_once_with(ai_root=ai_root, include_executors=False)
+            self.assertEqual(result["status"], "incomplete")
+            self.assertEqual(result["storage_root"]["state"], "ready")
+            self.assertTrue(result["storage_root"]["writable"])
+            self.assertEqual(result["groups"][0]["checks"][0]["state"], "missing")
+            self.assertEqual(result["install_recommendations"][0]["packages"], ["python"])
+            self.assertNotIn("command", result["install_recommendations"][0])
+            self.assertNotIn("sudo pacman", json.dumps(result))
+            self.assertNotIn("must not cross", json.dumps(result))
+            self.assertEqual(result["scope"], "local-read-only")
+
+    def test_environment_snapshot_rejects_arbitrary_parameters(self):
+        import ialocal_agent
+        with self.assertRaisesRegex(ValueError, "launcher_bridge_parameters_not_allowed"):
+            ialocal_agent._launcher_environment_snapshot({"path": "/etc"})
 
     def test_dashboard_request_rejects_arbitrary_parameters(self):
         payload = self.server.dispatch(self.valid_request("dashboard.snapshot", {"command": "shell"}))
