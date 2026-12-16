@@ -112,15 +112,32 @@ class _BridgeRequestHandler(socketserver.StreamRequestHandler):
 
     def _write(self, payload: dict[str, Any]) -> None:
         try:
-            encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            encoded = json.dumps(
+                payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+            ).encode("utf-8")
             if len(encoded) > MAX_RESPONSE_BYTES:
                 encoded = json.dumps(
                     _error_response(str(payload.get("request_id") or ""), "response_too_large"),
+                    allow_nan=False,
                     separators=(",", ":"),
                 ).encode("utf-8")
             self.wfile.write(encoded + b"\n")
             self.wfile.flush()
-        except (OSError, TypeError, ValueError):
+        except (TypeError, ValueError):
+            request_id = payload.get("request_id", "")
+            if not isinstance(request_id, str) or not REQUEST_ID_RE.fullmatch(request_id):
+                request_id = ""
+            encoded = json.dumps(
+                _error_response(request_id, "response_invalid"),
+                allow_nan=False,
+                separators=(",", ":"),
+            ).encode("utf-8") + b"\\n"
+            try:
+                self.wfile.write(encoded)
+                self.wfile.flush()
+            except OSError:
+                return
+        except OSError:
             return
 
 
@@ -148,6 +165,7 @@ class LauncherBridgeServer:
         self.socket_path = Path(socket_path) if socket_path is not None else default_socket_path()
         self._server: _ThreadedUnixServer | None = None
         self._thread: threading.Thread | None = None
+        self._socket_identity: tuple[int, int] | None = None
         self._lock = threading.Lock()
 
     def dispatch(self, request: Any) -> dict[str, Any]:
@@ -181,6 +199,9 @@ class LauncherBridgeServer:
                     continue
                 try:
                     result = handler({"limit": 12} if operation_name == "logs.recent" else {})
+                    # Reject non-standard JSON values (notably NaN/Infinity) per section,
+                    # so one bad sensor value cannot corrupt the whole dashboard response.
+                    json.dumps(result, ensure_ascii=False, allow_nan=False)
                     data["sections"][section] = {"available": True, "data": result}
                 except Exception as exc:
                     data["sections"][section] = {
@@ -280,11 +301,27 @@ class LauncherBridgeServer:
         try:
             current = self.socket_path.lstat()
             if stat.S_ISSOCK(current.st_mode) and current.st_uid == self.expected_uid:
+                if (current.st_dev, current.st_ino) != (existing.st_dev, existing.st_ino):
+                    raise RuntimeError("launcher_bridge_socket_changed_during_cleanup")
                 self.socket_path.unlink()
         except FileNotFoundError:
             return
         except OSError as exc:
             raise RuntimeError("launcher_bridge_stale_socket_cleanup_failed") from exc
+
+    def _unlink_socket_if_matches(self, identity: tuple[int, int] | None) -> None:
+        if identity is None:
+            return
+        try:
+            current = self.socket_path.lstat()
+            if (
+                stat.S_ISSOCK(current.st_mode)
+                and current.st_uid == self.expected_uid
+                and (current.st_dev, current.st_ino) == identity
+            ):
+                self.socket_path.unlink()
+        except OSError:
+            return
 
     def start(self) -> Path:
         with self._lock:
@@ -292,52 +329,60 @@ class LauncherBridgeServer:
                 return self.socket_path
             self._prepare_parent()
             self._remove_stale_socket()
+
+            server: _ThreadedUnixServer | None = None
+            identity: tuple[int, int] | None = None
             try:
+                # Do not unlink the path when bind itself fails: it may belong to
+                # another live Agent instance that won the startup race.
                 server = _ThreadedUnixServer(str(self.socket_path), self)
+                bound_stat = self.socket_path.lstat()
+                if not stat.S_ISSOCK(bound_stat.st_mode) or bound_stat.st_uid != self.expected_uid:
+                    raise RuntimeError("launcher_bridge_socket_identity_invalid")
+                identity = (bound_stat.st_dev, bound_stat.st_ino)
+
                 os.chmod(self.socket_path, 0o600)
                 socket_stat = self.socket_path.lstat()
                 if (
                     not stat.S_ISSOCK(socket_stat.st_mode)
                     or socket_stat.st_uid != self.expected_uid
                     or socket_stat.st_mode & 0o077
+                    or (socket_stat.st_dev, socket_stat.st_ino) != identity
                 ):
-                    server.server_close()
                     raise RuntimeError("launcher_bridge_socket_permissions_invalid")
+
+                thread = threading.Thread(
+                    target=server.serve_forever,
+                    kwargs={"poll_interval": 0.2},
+                    name="ialocal-launcher-bridge",
+                    daemon=True,
+                )
+                thread.start()
             except Exception:
-                try:
-                    current = self.socket_path.lstat()
-                    if stat.S_ISSOCK(current.st_mode) and current.st_uid == self.expected_uid:
-                        self.socket_path.unlink()
-                except OSError:
-                    pass
+                if server is not None:
+                    server.server_close()
+                    self._unlink_socket_if_matches(identity)
                 raise
 
-            thread = threading.Thread(
-                target=server.serve_forever,
-                kwargs={"poll_interval": 0.2},
-                name="ialocal-launcher-bridge",
-                daemon=True,
-            )
-            thread.start()
             self._server = server
             self._thread = thread
+            self._socket_identity = identity
             return self.socket_path
 
     def stop(self) -> None:
         with self._lock:
             server = self._server
             thread = self._thread
+            identity = self._socket_identity
             self._server = None
             self._thread = None
+            self._socket_identity = None
         if server is None:
             return
-        server.shutdown()
-        server.server_close()
-        if thread is not None:
-            thread.join(timeout=2.0)
         try:
-            current = self.socket_path.lstat()
-            if stat.S_ISSOCK(current.st_mode) and current.st_uid == self.expected_uid:
-                self.socket_path.unlink()
-        except OSError:
-            pass
+            server.shutdown()
+        finally:
+            server.server_close()
+            if thread is not None:
+                thread.join(timeout=2.0)
+            self._unlink_socket_if_matches(identity)

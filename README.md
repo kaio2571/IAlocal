@@ -176,7 +176,7 @@ cd IAlocal/packaging/arch
 makepkg -si
 ```
 
-O pacote instala somente o binário GTK4, a entrada do menu, o ícone e a documentação. O Agent continua sendo instalado pelo procedimento oficial acima. A Bridge nativa incluída nesta branch exige Agent **0.31.57 ou superior**. Enquanto `main` ainda distribuir 0.31.56, revise e instale a versão compatível usando o guia de [primeiro acesso do Launcher](docs/native-launcher.md#primeiro-acesso). O pacote não instala automaticamente o Agent nem o Ollama.
+O pacote instala somente o binário GTK4, a entrada do menu, o ícone e a documentação. O Agent continua sendo instalado pelo procedimento oficial acima. A Bridge nativa incluída nesta branch exige Agent **0.31.58 ou superior**. Enquanto `main` ainda distribuir 0.31.56, revise e instale a versão compatível usando o guia de [primeiro acesso do Launcher](docs/native-launcher.md#primeiro-acesso). O pacote não instala automaticamente o Agent nem o Ollama.
 
 Consulte também o [guia do Launcher](launcher/README.md) para compilar, instalar e remover somente o aplicativo desktop.
 

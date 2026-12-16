@@ -7,6 +7,7 @@ import socket
 import stat
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import sys
@@ -91,6 +92,76 @@ class LauncherBridgeProtocolTests(unittest.TestCase):
         payload = self.request(request)
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"]["code"], "protocol_version_unsupported")
+
+    def test_dashboard_snapshot_isolates_non_finite_json_values(self):
+        handlers = {
+            "hardware.snapshot": lambda _params: {"cpu": "ok"},
+            "resources.snapshot": lambda _params: {"temperature": float("nan")},
+            "storage.overview": lambda _params: {"volumes": []},
+            "executors.snapshot": lambda _params: {"executors": []},
+            "runtimes.snapshot": lambda _params: {"runtimes": []},
+            "logs.recent": lambda params: {"limit": params["limit"], "entries": []},
+        }
+        bridge = launcher_bridge.LauncherBridgeServer(handlers, socket_path=self.socket_path)
+        payload = bridge.dispatch(self.valid_request("dashboard.snapshot"))
+        sections = payload["data"]["sections"]
+        self.assertTrue(sections["hardware"]["available"])
+        self.assertFalse(sections["resources"]["available"])
+        self.assertEqual(sections["resources"]["reason"], "ValueError")
+        json.dumps(payload, allow_nan=False)
+
+    def test_direct_operation_rejects_non_finite_json_values(self):
+        self.server.handlers["resources.snapshot"] = lambda _params: {"temperature": float("inf")}
+        payload = self.server.dispatch(self.valid_request("resources.snapshot"))
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"]["code"], "operation_result_invalid")
+
+    def test_failed_bind_does_not_unlink_an_existing_agent_socket(self):
+        competing = launcher_bridge.LauncherBridgeServer(
+            {"hardware.snapshot": lambda _params: {"cpu": "second"}},
+            socket_path=self.socket_path,
+        )
+        with mock.patch.object(competing, "_remove_stale_socket"), \
+             mock.patch.object(launcher_bridge, "_ThreadedUnixServer", side_effect=OSError("address already in use")):
+            with self.assertRaises(OSError):
+                competing.start()
+
+        self.assertTrue(self.socket_path.exists())
+        payload = self.request(self.valid_request())
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["data"]["cpu"]["name"], "Test CPU")
+
+    def test_thread_start_failure_closes_and_removes_only_its_socket(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "ialocal-agent" / "launcher.sock"
+            bridge = launcher_bridge.LauncherBridgeServer(
+                {"hardware.snapshot": lambda _params: {"cpu": "test"}},
+                socket_path=path,
+            )
+            with mock.patch.object(launcher_bridge.threading.Thread, "start", side_effect=RuntimeError("thread limit")):
+                with self.assertRaisesRegex(RuntimeError, "thread limit"):
+                    bridge.start()
+            self.assertFalse(path.exists())
+            self.assertIsNone(bridge._server)
+            self.assertIsNone(bridge._thread)
+
+    def test_stop_does_not_unlink_a_replacement_socket(self):
+        identity = self.server._socket_identity
+        self.assertIsNotNone(identity)
+        self.socket_path.unlink()
+        replacement = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            replacement.bind(str(self.socket_path))
+            replacement.listen(1)
+            os.chmod(self.socket_path, 0o600)
+            self.server.stop()
+            self.assertTrue(self.socket_path.exists())
+        finally:
+            replacement.close()
+            try:
+                self.socket_path.unlink()
+            except FileNotFoundError:
+                pass
 
     def test_dashboard_snapshot_returns_partial_results_without_hiding_failures(self):
         handlers = {
