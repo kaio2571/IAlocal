@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-import { AvatarStore } from './avatar-store.mjs?v=0.4.0';
+import { AvatarStore } from './avatar-store.mjs?v=0.4.1';
 import { FACE_STATE_POSES, composeAvatarFacePose, resolveAvatarExpression, resolveAvatarPreviewStage, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget } from './avatar-state.mjs?v=0.4.0';
 
 if (document.body.dataset.page === 'chat') {
@@ -552,7 +552,9 @@ if (document.body.dataset.page === 'chat') {
       renderer.setZoom(settings.scale);
       integrateLiveSpeech();
       observeChatStream();
-      setStatus('Rosto pronto · abra o modo a partir de uma resposta do Chat.');
+      setStatus(metadata && metadata.source === 'bundled-default'
+        ? 'Avatar padrão do IAlocal pronto · abra o modo a partir de uma resposta do Chat.'
+        : 'Rosto pronto · abra o modo a partir de uma resposta do Chat.');
       publishAvailability();
       console.debug('Avatar facial carregado:', loaded.morphChannelCount, 'Morph Targets');
     } catch (error) {

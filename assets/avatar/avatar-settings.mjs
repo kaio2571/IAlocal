@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-import { AvatarStore } from './avatar-store.mjs?v=0.4.0';
+import { AvatarStore } from './avatar-store.mjs?v=0.4.1';
 import {
   AVATAR_PREVIEW_STAGES, FACE_STATE_POSES, composeAvatarFacePose,
   inspectAvatarFacePose, resolveAvatarFaceState, resolveAvatarGazeTarget
@@ -236,6 +236,8 @@ function persistSettings() {
 async function loadStoredModel() {
   const blob = await AvatarStore.getModel();
   const metadata = await AvatarStore.getMetadata();
+  const source = await AvatarStore.getModelSource();
+  const isBundledDefault = source === 'bundled-default';
   const backupButton = $('avatarBackupButton');
   if (!blob) {
     stopSpeechPreview(false);
@@ -249,9 +251,12 @@ async function loadStoredModel() {
     return;
   }
   $('avatarPreviewPlaceholder').hidden = true;
-  $('avatarRemoveButton').disabled = false;
+  $('avatarRemoveButton').disabled = isBundledDefault;
+  $('avatarRemoveButton').title = isBundledDefault
+    ? 'O avatar padrão do IAlocal é um ativo do aplicativo e não pode ser removido.'
+    : 'Remover o avatar personalizado e restaurar o avatar padrão do IAlocal.';
   if (backupButton) backupButton.disabled = false;
-  setStatus('Carregando avatar salvo localmente…', 'Carregando');
+  setStatus(isBundledDefault ? 'Carregando avatar padrão do IAlocal…' : 'Carregando avatar salvo localmente…', 'Carregando');
   try {
     const result = await (await ensureRenderer()).load(blob);
     const meshCount = Number(result && result.morphMeshCount);
@@ -269,11 +274,11 @@ async function loadStoredModel() {
       title, format, formatBytes(blob.size),
       bones ? bones + ' ossos humanoides' : '',
       expressionCount ? expressionCount + ' expressões VRM' : count + ' canais Morph Target',
-      'Ativo salvo no IndexedDB local · backup disponível'
+      (isBundledDefault ? 'Avatar padrão empacotado no IAlocal · cópia local disponível' : 'Avatar personalizado salvo no IndexedDB · backup disponível')
     ].filter(Boolean).join(' · ');
     setStatus((result.vrm ? 'Avatar VRM pronto' : 'Rosto pronto') +
       ' · ' + (expressionCount || count) + ' canais faciais disponíveis.');
-    $('avatarRemoveButton').disabled = false;
+    $('avatarRemoveButton').disabled = isBundledDefault;
     if (backupButton) backupButton.disabled = false;
     setPreviewControlsEnabled(true);
     selectPreviewStage('idle');
@@ -282,7 +287,7 @@ async function loadStoredModel() {
     setPreviewControlsEnabled(false);
     if (renderer) renderer.clearModel();
     $('avatarPreviewPlaceholder').hidden = false;
-    $('avatarRemoveButton').disabled = false;
+    $('avatarRemoveButton').disabled = isBundledDefault;
     $('avatarAssetDetails').textContent =
       'O arquivo permanece no armazenamento local, mas não pôde ser renderizado. ' +
       'O ativo não foi removido; importe novamente ou restaure seu backup.';
@@ -419,14 +424,10 @@ $('avatarRemoveButton').addEventListener('click', async () => {
   try {
     await AvatarStore.removeModel();
     stopSpeechPreview(false);
-    setPreviewControlsEnabled(false);
-    if (renderer) renderer.clearModel();
-    if ($('avatarBackupButton')) $('avatarBackupButton').disabled = true;
-    $('avatarPreviewPlaceholder').hidden = false;
-    $('avatarAssetDetails').textContent = 'Nenhum avatar armazenado neste navegador.';
-    setStatus('Ativo facial removido deste navegador.');
+    await loadStoredModel();
+    setStatus('Avatar personalizado removido · avatar padrão do IAlocal restaurado.');
   } catch (error) {
-    setStatus('Não foi possível remover o ativo: ' + String(error && error.message || error), 'Falha');
+    setStatus('Não foi possível restaurar o avatar padrão: ' + String(error && error.message || error), 'Falha');
     $('avatarRemoveButton').disabled = false;
   }
 });
