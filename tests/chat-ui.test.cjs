@@ -161,7 +161,7 @@ assert.match(app, /loadModels\(\{background:true\}\)/, "Chat must discover runti
 assert.match(css, /grid-template-rows:auto auto minmax\(0,1fr\) auto/, "the model picker must reserve a bounded track for its scrollable list");
 assert.match(css, /max-height:min\(330px,calc\(65vh - 140px\)\)/, "the model list must shrink with the viewport while remaining independently scrollable");
 assert.match(css, /overflow-y:auto;overscroll-behavior:contain/, "model options must scroll inside the panel without escaping it");
-assert.match(html, /chatModelPicker=0\.1\.1/, "Chat must refresh the corrected model picker styles");
+assert.match(html, /chatModelPicker=0\.1\.2/, "Chat must refresh the corrected model picker styles");
 
 
 assert.match(css, /\.chat-composer-primary-tools/);
