@@ -1202,8 +1202,25 @@ def _stop_nonselected_managed_runtimes(target_backend: str, ai_root: Path) -> li
             latest = strata.status()
             if latest.get("server", {}).get("running") is True:
                 raise RuntimeError("chat_rustingstrata_unload_not_confirmed")
+            try:
+                with socket.create_connection(
+                    (experimental_runtime_manager.SERVER_HOST, experimental_runtime_manager.SERVER_PORT),
+                    timeout=0.25,
+                ):
+                    raise RuntimeError("chat_rustingstrata_unload_not_confirmed")
+            except OSError:
+                pass
             if result.get("stopped") is True:
                 stopped.append("RustingStrata")
+        else:
+            try:
+                with socket.create_connection(
+                    (experimental_runtime_manager.SERVER_HOST, experimental_runtime_manager.SERVER_PORT),
+                    timeout=0.25,
+                ):
+                    raise RuntimeError("chat_rustingstrata_external_runtime_active")
+            except OSError:
+                pass
 
     if target_backend != "llama.cpp":
         llama = llama_cpp_runtime.LlamaCppRuntimeManager(ai_root)
