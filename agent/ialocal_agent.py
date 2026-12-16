@@ -68,6 +68,7 @@ import gguf_integrity
 import llama_cpp_runtime
 import ollama_download_manager
 import experimental_runtime_manager
+import rustingstrata_runtime
 
 VERSION = "0.31.51"
 HOST = "127.0.0.1"
@@ -1301,10 +1302,13 @@ def ollama_chat_models() -> dict[str, Any]:
     models = _annotate_model_provenance(list(by_name.values()))
     local_gguf_models = llama_cpp_chat_models()
     models.extend(local_gguf_models)
+    rustingstrata_models = rustingstrata_runtime.chat_models()
+    models.extend(rustingstrata_models)
     models = sorted(models, key=lambda item: item["name"].lower())
     return {
         "online": online,
         "llama_cpp_online": bool(local_gguf_models),
+        "rustingstrata_online": bool(rustingstrata_models),
         "models": models,
         "agent": {"name": "IAlocal Agent", "version": VERSION, "platform": platform.platform()},
         "capabilities": {
@@ -1314,6 +1318,7 @@ def ollama_chat_models() -> dict[str, Any]:
             "chat_deep_inspection": True,
             "chat_artifact_edits": True,
             "llama_cpp_chat": True,
+            "rustingstrata_chat": True,
         },
     }
 
@@ -1402,6 +1407,12 @@ def ollama_chat(
     """Generate a local chat response; optionally report genuine Ollama stream chunks."""
     if not isinstance(model, str) or not model or len(model) > 200:
         raise ValueError("invalid_model")
+    if model.startswith(rustingstrata_runtime.MODEL_PREFIX):
+        if format_schema is not None or options is not None:
+            raise RuntimeError("rustingstrata_file_generation_unsupported")
+        return rustingstrata_runtime.chat_completion(
+            model, messages, think=bool(think), on_chunk=on_chunk, timeout=timeout or 180.0
+        )
     if not isinstance(messages, list) or not 1 <= len(messages) <= 40:
         raise ValueError("invalid_messages")
 
