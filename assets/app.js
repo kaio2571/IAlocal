@@ -6538,8 +6538,14 @@ function setupChat(){
         memoryNote=" KV em RAM: orçamento "+bytes(Number(kv.budget_bytes))+
           (Number(kv.estimated_bytes)>0?", estimativa "+bytes(Number(kv.estimated_bytes)):"")+".";
       }else if(selected.backend==="ollama"){
-        memoryNote=" KV gerenciado pelo Ollama ("+String(kv.quantization||"f16")+"); posicionamento RAM/VRAM automático do executor.";
+        memoryNote=" KV gerenciado pelo Ollama ("+String(kv.quantization||"configuração não lida")+
+          "); a API não permite fixar sua posição em RAM.";
       }
+      const afterMemory=result.memory?.after||{};
+      const memoryReadout=[];
+      if(Number(afterMemory.ram_available_bytes)>0)memoryReadout.push("RAM livre "+bytes(Number(afterMemory.ram_available_bytes)));
+      if(Number(afterMemory.vram_available_bytes)>0)memoryReadout.push("VRAM livre "+bytes(Number(afterMemory.vram_available_bytes)));
+      if(memoryReadout.length)memoryNote+=" Memória livre após a troca: "+memoryReadout.join(" · ")+".";
       setNotice("Modelo selecionado. "+released+" runner(s) Ollama liberado(s)"+
         (stopped.length?" · "+stopped.join(" e ")+" encerrado(s)":"")+". Recursos anteriores verificados."+memoryNote);
     }catch(error){
