@@ -2230,7 +2230,7 @@ class HttpSecurityTests(unittest.TestCase):
         result = json.loads(response_body)
         self.assertTrue(result["online"])
         self.assertTrue(any(item["ready"] and item["name"] == "qwen3.5:9b" for item in result["models"]))
-        self.assertTrue(any(item["ready"] and item["backend"] == "rustingstrata" for item in result["models"]))
+        self.assertTrue(any(item["ready"] and item.get("backend") == "rustingstrata" for item in result["models"]))
         self.assertTrue(result["rustingstrata_online"])
         self.assertTrue(result["capabilities"]["chat_stream"])
         self.assertTrue(result["capabilities"]["chat_attachments"])
@@ -2573,7 +2573,12 @@ class HttpSecurityTests(unittest.TestCase):
         def fake_strata_chat(model, messages, **kwargs):
             self.assertEqual(model, model_id)
             self.assertTrue(kwargs["think"])
-            kwargs["on_chunk"]("OK", None)
+            kwargs["on_chunk"]("Planejamento.", {
+                "channel": "thinking",
+                "phase": "first_activity",
+                "first_activity_ms": 1.0,
+            })
+            kwargs["on_chunk"]("OK", {"phase": "first_fragment", "first_fragment_ms": 2.0})
             kwargs["on_chunk"]("", {
                 "phase": "complete",
                 "eval_count": 1,
