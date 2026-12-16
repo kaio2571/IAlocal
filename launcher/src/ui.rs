@@ -512,6 +512,13 @@ fn onboarding_copy(
     health: &AgentHealth,
     bridge: &BridgeObservation,
 ) -> (&'static str, &'static str) {
+    if matches!(health, AgentHealth::Incompatible { .. }) {
+        return (
+            "Agent precisa de atualização",
+            "A versão do Agent não atende ao contrato da Bridge. Atualize para 0.31.57 ou superior pelo mecanismo oficial do IAlocal.",
+        );
+    }
+
     if matches!(health, AgentHealth::Ready { .. }) {
         return match bridge {
             BridgeObservation::Ready(_) => (
@@ -587,6 +594,12 @@ fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
             widgets
                 .health_detail
                 .set_label(&format!("IAlocal Agent · versão {version}"));
+        }
+        AgentHealth::Incompatible { version } => {
+            widgets.health_value.set_label("Versão incompatível");
+            widgets
+                .health_detail
+                .set_label(&format!("Agent {version} · mínimo exigido: 0.31.57"));
         }
         AgentHealth::Unavailable => {
             widgets.health_value.set_label("Sem resposta");
@@ -677,6 +690,18 @@ mod onboarding_tests {
         );
         assert_eq!(ready, "Ambiente pronto");
         assert_eq!(partial, "Agent conectado; Bridge indisponível");
+    }
+
+    #[test]
+    fn recommends_update_for_an_outdated_agent_version() {
+        let (title, _) = onboarding_copy(
+            &ServiceState::Active,
+            &AgentHealth::Incompatible {
+                version: "0.31.56".to_string(),
+            },
+            &BridgeObservation::Unavailable("sem conexão".to_string()),
+        );
+        assert_eq!(title, "Agent precisa de atualização");
     }
 
     #[test]
