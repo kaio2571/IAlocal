@@ -92,4 +92,11 @@ assert.match(appSource, /function renderGeneratedFiles/);
 assert.match(appSource, /downloadChatCodeFile\(file\.content/);
 assert.match(appSource, /if\(fileRequested\)/);
 
+assert.ok(appSource.includes('fileMeta.className="chat-code-file-meta"'), "Markdown code cards must show a dedicated file metadata row");
+assert.ok(appSource.includes('fileKind.className="chat-code-file-kind"'), "Markdown code cards must identify the extension with a compact badge");
+assert.ok(appSource.includes('fileLanguage.className="chat-code-file-language"'), "Markdown code cards must show the language and line count");
+assert.ok(appSource.includes('actions.className="chat-code-actions"'), "Markdown code card actions must use their own aligned action group");
+assert.ok(appSource.includes("chat-code-action-preview"), "HTML Markdown cards must expose a consistently sized preview action");
+assert.ok(appSource.includes("chat-code-action-download"), "Markdown cards must expose a consistently sized download action");
+
 console.log("Chat code artifact tests passed.");

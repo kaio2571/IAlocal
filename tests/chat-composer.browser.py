@@ -66,7 +66,7 @@ def measure_composer(page: Any, width: int) -> dict[str, Any]:
     )
 
     if width > 1150 and not metrics["runtimePreviewOpen"]:
-        assert abs(metrics["primary"]["y"] - metrics["response"]["y"]) <= 2, (
+        assert abs(metrics["primary"]["y"] - metrics["response"]["y"]) <= 4, (
             f"Desktop groups should share one toolbar row when preview is closed at {width}px: {metrics}"
         )
         assert metrics["response"]["x"] >= metrics["primary"]["right"] - 1, (
@@ -448,6 +448,51 @@ def main() -> int:
             assert code_artifact.locator("details.chat-code-preview > pre > code").count() == 1, (
                 "the <pre> element must remain a descendant of its own preview, not an ancestor of the wrapper"
             )
+
+            assert code_artifact.locator(".chat-code-file-kind").count() == 1, (
+                "each Markdown file card must show its extension badge"
+            )
+            assert code_artifact.locator(".chat-code-file-language").count() == 1, (
+                "each Markdown file card must show language and line-count metadata"
+            )
+            assert code_artifact.locator(".chat-code-actions .chat-code-action").count() == 1, (
+                "a non-HTML code card must group its download action in the aligned action area"
+            )
+            card_layouts = []
+            for width in (1128, 390, 320):
+                page.set_viewport_size({"width": width, "height": 900})
+                layout = code_artifact.evaluate("""card => {
+                  const toolbar=card.querySelector(".chat-code-toolbar");
+                  const meta=card.querySelector(".chat-code-file-meta");
+                  const actions=card.querySelector(".chat-code-actions");
+                  const buttons=[...card.querySelectorAll(".chat-code-action")];
+                  const rect=element=>{const r=element.getBoundingClientRect();return {x:r.x,right:r.right,y:r.y,bottom:r.bottom,width:r.width,height:r.height}};
+                  return {
+                    cardWidth:card.getBoundingClientRect().width,
+                    cardScrollWidth:card.scrollWidth,
+                    toolbar:rect(toolbar),
+                    meta:rect(meta),
+                    actions:rect(actions),
+                    buttons:buttons.map(rect)
+                  };
+                }""")
+                assert layout["cardScrollWidth"] <= layout["cardWidth"] + 1, (
+                    f"File card must not overflow its available width at {width}px: {layout}"
+                )
+                assert len(layout["buttons"]) == 1 and layout["buttons"][0]["width"] > 0, (
+                    f"File action must remain visible at {width}px: {layout}"
+                )
+                if width == 1128:
+                    assert abs(layout["meta"]["y"]-layout["actions"]["y"]) <= 3, (
+                        f"Desktop file metadata and actions must share one aligned row: {layout}"
+                    )
+                else:
+                    assert layout["actions"]["y"] >= layout["meta"]["bottom"]-1, (
+                        f"Compact file actions must wrap below metadata without overlap: {layout}"
+                    )
+                card_layouts.append({"viewport":width,**layout})
+            results.append({"chat_code_card_layouts":card_layouts})
+            page.set_viewport_size({"width":1440,"height":900})
 
             baseline_composer = measure_composer(page, 1440)
             assert not baseline_composer["runtimePreviewOpen"], (

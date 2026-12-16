@@ -75,7 +75,7 @@ assert.ok(wrapperInsert >= 0 && wrapperInsert < previewMove && previewMove < wra
   "the wrapper must be inserted beside <pre> before <pre> moves under its preview; otherwise a DOM ancestor cycle occurs");
 assert.match(codeDownloadSource, /\["html","htm"\]\.includes\(extension\)/,
   "HTML and HTM Markdown files must expose a preview action");
-assert.match(codeDownloadSource, /previewButton\.textContent="Visualizar"/,
+assert.match(codeDownloadSource, /previewText\.textContent="Visualizar"/,
   "the HTML code card must label its preview action clearly");
 assert.match(codeDownloadSource, /new CustomEvent\("ialocal:select-artifact"/,
   "the preview action must reuse the existing isolated runtime artifact handoff");
@@ -103,15 +103,17 @@ assert.doesNotMatch(avatarCss, /@media\s*\(\s*prefers-reduced-transparency/i);
 assert.match(html, /rel="icon" type="image\/svg\+xml" href="\.\.\/favicon\.svg"/);
 assert.match(favicon, /<svg[^>]+viewBox="0 0 64 64"/);
 assert.match(html, /app\.css\?v=chat-image-reference-edit-0\.1\.0/);
-assert.match(html, /chatRuntimePreview=0\.1\.0/, "Chat must cache-bust the responsive preview layout stylesheet");
-assert.match(agentsHtml, /chatRuntimePreview=0\.1\.0/, "Agents must stay cache-coherent with the shared stylesheet");
+assert.match(html, /chatRuntimePreview=0\.1\.1/, "Chat must cache-bust the responsive preview layout stylesheet");
+assert.match(agentsHtml, /chatRuntimePreview=0\.1\.1/, "Agents must stay cache-coherent with the shared stylesheet");
+assert.match(html, /chatCodeCards=0\.1\.0/, "Chat must load the new file-card layout stylesheet");
+assert.match(agentsHtml, /chatCodeCards=0\.1\.0/, "Agents must remain cache-coherent with the shared file-card stylesheet");
 assert.match(html, /avatar-conversation\.css\?v=0\.2\.0/);
 assert.match(html, /chat-artifact-surgical-edit-0\.1\.0/);
 assert.match(html, /chatBackendRouting=0\.1\.0/, "the browser must load the backend-aware chat bundle");
 assert.match(html, /rustingStrataChat=0\.1\.5/, "the Chat page must load the current RustingStrata-aware bundle");
 assert.match(agentsHtml, /rustingStrataChat=0\.1\.5/, "the shared application bundle must stay cache-coherent on Agents");
-assert.match(html, /chatMarkdownPreview=0\.1\.0/, "the Chat page must load the Markdown preview behavior");
-assert.match(agentsHtml, /chatMarkdownPreview=0\.1\.0/, "the shared app bundle preview behavior must remain cache-coherent on Agents");
+assert.match(html, /chatMarkdownPreview=0\.1\.1/, "the Chat page must load the Markdown preview behavior");
+assert.match(agentsHtml, /chatMarkdownPreview=0\.1\.1/, "the shared app bundle preview behavior must remain cache-coherent on Agents");
 assert.match(app, /rustingstrata_unavailable:/, "the Chat must explain when the managed Strata endpoint is offline");
 assert.match(app, /rustingstrata_model_not_ready:/, "the Chat must explain when Strata does not expose the managed model");
 assert.ok(app.includes("Nenhum modelo local encontrado"), "empty model state must account for every local runtime");
