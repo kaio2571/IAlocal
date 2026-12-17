@@ -116,7 +116,7 @@ assert.ok(fileCardsCss.includes(".chat-code-action-download") && fileCardsCss.in
 assert.ok(fileCardsCss.includes("@container chat-main"), "File cards must adapt to the actual Chat column width");
 assert.ok(fileCardsCss.includes("@media(prefers-reduced-motion:reduce)"), "Card transitions must respect reduced-motion preferences");
 assert.match(agentsHtml, /chatCodeCards=0\.1\.1/, "Agents must refresh shared app.css after removing the legacy generated-file arrow");
-assert.match(html, /avatar-conversation\.css\?v=0\.4\.0/);
+assert.match(html, /avatar-conversation\.css\?v=0\.4\.1/);
 assert.match(html, /chatHeaderActions=0\.2\.0/);
 assert.match(html, /role="group" aria-label="Ações da conversa"/);
 assert.match(html, /chat-header-action-avatar/);
