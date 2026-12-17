@@ -137,12 +137,16 @@ if (document.body.dataset.page === 'chat') {
         body: JSON.stringify({ device: 'cpu' }), timeoutMs: 240000
       });
       if (!ready.ready || !visible) throw new Error('openani_producer_not_ready');
-      openAniStartedAt = performance.now();
+      const pending = openAniPendingSpeech.splice(0);
+      const firstScheduledAudio = pending.reduce(
+        (earliest, chunk) => Math.min(earliest, Number(chunk.scheduledAtMs) || Infinity),
+        Infinity
+      );
+      openAniStartedAt = Number.isFinite(firstScheduledAudio) ? firstScheduledAudio : performance.now();
       openAniLastSampleAt = 0;
       openAniSampleFailures = 0;
       openAniActive = true;
       setStatus('OpenANI generativo ativo · CPU · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
-      const pending = openAniPendingSpeech.splice(0);
       for (const chunk of pending) queueOpenAniSpeechChunk(chunk);
       return true;
     } catch (error) {
@@ -339,6 +343,7 @@ if (document.body.dataset.page === 'chat') {
 
       setVisible(true);
       setStatus('Conversa conectada ao histórico do Chat.');
+      syncChatBodyAnimation();
       void startOpenAni();
       requestAnimationFrame(() => {
         if (!visible) return;

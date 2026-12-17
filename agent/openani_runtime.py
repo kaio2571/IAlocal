@@ -304,6 +304,12 @@ class OpenAniRuntime:
                     },
                 )
             except OSError:
+                if self._log_stream is not None:
+                    try:
+                        self._log_stream.close()
+                    except OSError:
+                        pass
+                    self._log_stream = None
                 raise OpenAniError("openani_producer_start_failed") from None
             self._stdout_thread = threading.Thread(
                 target=self._read_stdout, args=(self._process,),
