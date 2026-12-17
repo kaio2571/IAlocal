@@ -1244,11 +1244,11 @@ def main() -> int:
             assert page.locator("[data-avatar-expression]").count() == 0
 
             default_asset = page.evaluate("""async () => {
-              const response = await fetch('../assets/avatar/avatars/AvatarSample_C.vrm', { cache: 'no-store' });
+              const response = await fetch('../assets/avatar/avatars/Seed-san.vrm', { cache: 'no-store' });
               const blob = await response.blob();
               return { status: response.status, size: blob.size, type: blob.type };
             }""")
-            assert default_asset["status"] == 200 and default_asset["size"] == 20015220, (
+            assert default_asset["status"] == 200 and default_asset["size"] == 10917800, (
                 f"The bundled default VRM must be served intact: {default_asset}"
             )
             default_cache = page.wait_for_function(
@@ -1265,7 +1265,7 @@ def main() -> int:
                       request.onsuccess = () => {
                         const blob = request.result;
                         db.close();
-                        resolve(blob instanceof Blob && blob.size === 20015220);
+                        resolve(blob instanceof Blob && blob.size === 10917800);
                       };
                       request.onerror = () => { db.close(); resolve(false); };
                     });
