@@ -85,7 +85,7 @@ assert.match(app, /if\s*\(isLatestAssistantResponse\)\s*header\.appendChild\(cre
 assert.doesNotMatch(app, /avatar-conversation-open|avatarDialog/,
   "the Chat must not retain modal-only Escape or scroll behavior for the avatar");
 const chatAutoFollowStart = app.indexOf("function scrollChatToLatest(force=false){");
-const chatAutoFollowEnd = app.indexOf("\\n  window.addEventListener(\\"scroll\\"", chatAutoFollowStart);
+const chatAutoFollowEnd = app.indexOf("\n  window.addEventListener(\"scroll\"", chatAutoFollowStart);
 assert.ok(chatAutoFollowStart >= 0 && chatAutoFollowEnd > chatAutoFollowStart,
   "Chat auto-follow must remain defined independently of avatar visibility");
 const chatAutoFollow = app.slice(chatAutoFollowStart, chatAutoFollowEnd);
