@@ -2135,7 +2135,7 @@ def ollama_avatar_motion_intent(model: str, assistant_content: str) -> dict[str,
         value = json.loads(str(result.get("content") or ""))
     except (TypeError, ValueError, json.JSONDecodeError):
         return neutral
-    if not isinstance(value, dict):
+    if not isinstance(value, dict) or set(value) != {"expression", "gesture"}:
         return neutral
     raw_expression = value.get("expression")
     if not isinstance(raw_expression, str) or raw_expression.strip().lower() not in AVATAR_EXPRESSION_MODES:
