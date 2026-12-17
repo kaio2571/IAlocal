@@ -356,6 +356,11 @@ for (const name of specializedCodingModels) {
     name+" must separate safe initial context from the published maximum");
 }
 
+const qwen3OllamaBase = modelCatalog.find(item => item.name === "qwen3:4b");
+assert.ok(qwen3OllamaBase, "the existing Ollama Qwen3 4B base tag must remain in the catalog");
+assert.equal(qwen3OllamaBase.reasoningMode,"hybrid",
+  "the original Qwen3 4B supports selectable thinking and non-thinking modes");
+
 const qwenThinking = modelCatalog.find(item =>
   item.name === "hf.co/bartowski/Qwen_Qwen3-4B-Thinking-2507-GGUF:Q6_K"
 );
