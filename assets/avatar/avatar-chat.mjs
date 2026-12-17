@@ -103,6 +103,7 @@ if (document.body.dataset.page === 'chat') {
     if (openAniActive || openAniStarting || !visible || !renderer || !renderer.loaded || !renderer.vrm) return;
     openAniStarting = true;
     openAniPendingSpeech = [];
+    openAniPendingGestures = [];
     if (stage) stage.dataset.motionEngine = 'openani-loading';
     setStatus('Iniciando OpenANI generativo · verificando runtime e checkpoints; VRMA permanece como fallback.');
     try {
