@@ -77,7 +77,7 @@ assert.match(avatar, /event\.type === 'avatar_gesture'/);
 assert.match(avatar, /scheduleOpenAniGesture/);
 assert.match(avatar, /openAniPendingGestures/);
 assert.match(avatar, /OpenANI indisponível/);
-assert.match(avatar, /corpo em repouso/);
+assert.match(avatar, /pose de referência permanece oculta/);
 assert.doesNotMatch(avatar, /VRMA|vrma-fallback|stopChatBodyAnimation|syncChatBodyAnimation|bodyAnimation/);
 assert.doesNotMatch(avatar, /localStorage|sessionStorage|CHAT_HISTORY_KEY/);
 
