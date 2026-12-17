@@ -768,8 +768,53 @@ def main() -> int:
             )
 
             # Escape closes the presentation and restores the original Chat nodes and focus.
+            page.evaluate("""() => {
+              window.__avatarEscapeDiagnostics = [];
+              const record = label => event => {
+                if (event.key !== "Escape") return;
+                window.__avatarEscapeDiagnostics.push({
+                  listener: label,
+                  phase: event.eventPhase,
+                  target: event.target?.id || event.target?.tagName || null,
+                  currentTarget: event.currentTarget === window ? "window" :
+                    event.currentTarget === document ? "document" :
+                    event.currentTarget?.id || event.currentTarget?.tagName || null,
+                  defaultPrevented: event.defaultPrevented,
+                  activeElement: document.activeElement?.id || document.activeElement?.tagName || null
+                });
+              };
+              const close = document.querySelector("#avatarConversationClose");
+              window.addEventListener("keydown", record("window-capture-diagnostic"), true);
+              document.addEventListener("keydown", record("document-capture-diagnostic"), true);
+              close?.addEventListener("keydown", record("button-capture-diagnostic"), true);
+              close?.addEventListener("keydown", record("button-bubble-diagnostic"));
+              document.addEventListener("keydown", record("document-bubble-diagnostic"));
+              window.addEventListener("keydown", record("window-bubble-diagnostic"));
+            }""")
             page.keyboard.press("Escape")
-            assert page.locator("#avatarConversationMode").is_hidden()
+            try:
+                page.locator("#avatarConversationMode").wait_for(state="hidden", timeout=5000)
+            except Exception as error:
+                diagnostics = page.evaluate("""() => ({
+                  events: window.__avatarEscapeDiagnostics || [],
+                  activeElement: document.activeElement?.id || document.activeElement?.tagName || null,
+                  overlay: {
+                    hidden: document.querySelector("#avatarConversationMode")?.hidden,
+                    ariaHidden: document.querySelector("#avatarConversationMode")?.getAttribute("aria-hidden"),
+                    dataOpen: document.querySelector("#avatarConversationMode")?.getAttribute("data-open"),
+                    display: getComputedStyle(document.querySelector("#avatarConversationMode")).display
+                  },
+                  closeButton: {
+                    exists: !!document.querySelector("#avatarConversationClose"),
+                    disabled: document.querySelector("#avatarConversationClose")?.disabled,
+                    connected: document.querySelector("#avatarConversationClose")?.isConnected
+                  },
+                  avatarApiOpen: window.IAlocalAvatar?.isOpen ?? null
+                })""")
+                raise AssertionError(f"Escape did not close avatar dialog; diagnostics={diagnostics}") from error
+            assert page.locator("#avatarConversationMode").evaluate("(node) => node.hidden")
+            assert page.locator("#avatarConversationMode").get_attribute("aria-hidden") == "true"
+            assert page.locator("#avatarConversationMode").get_attribute("data-open") is None
             assert page.locator("#chatMessages").evaluate("(node) => node === window.__avatarMessagesNode")
             assert page.locator("#chatForm").evaluate("(node) => node === window.__avatarComposerNode")
             assert page.locator("#chatMessages").evaluate("(node) => node.parentElement.id") == "chatPanel"
@@ -797,7 +842,7 @@ def main() -> int:
             assert mobile_metrics["documentWidth"] <= mobile_metrics["viewportWidth"], f"mobile immersive mode overflows: {mobile_metrics}"
             page.screenshot(path=str(artifacts / "avatar-conversation-mobile.png"),full_page=True,animations="disabled")
             page.locator("#avatarConversationClose").click()
-            assert page.locator("#avatarConversationMode").is_hidden()
+            page.locator("#avatarConversationMode").wait_for(state="hidden", timeout=5000)
             page.set_viewport_size({"width": 1440, "height": 900})
             page.locator(".chat-avatar-open-button").first.click()
             page.screenshot(path=str(artifacts / "avatar-conversation-desktop.png"),full_page=True,animations="disabled")

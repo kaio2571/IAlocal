@@ -9,9 +9,11 @@ const read = relative => fs.readFileSync(path.join(root, relative), "utf8");
 const extractor = read("assets/avatar/avatar-extractor.mjs");
 const geometryOptimizer = read("assets/avatar/avatar-geometry-optimizer.mjs");
 const renderer = read("assets/avatar/avatar-renderer.mjs");
+const liveMotion = read("assets/avatar/avatar-live-motion.mjs");
 const avatarState = read("assets/avatar/avatar-state.mjs");
 const store = read("assets/avatar/avatar-store.mjs");
 const chatModule = read("assets/avatar/avatar-chat.mjs");
+const coordinator = read("assets/avatar/avatar-session.mjs");
 const settingsModule = read("assets/avatar/avatar-settings.mjs");
 const stylesheet = read("assets/avatar/avatar.css");
 const chatStylesheet = read("assets/avatar/avatar-conversation.css");
@@ -48,6 +50,51 @@ assert.match(renderer, /VRMLoaderPlugin/);
 assert.match(renderer, /this\.forwardSign = nextVrm/);
 assert.match(renderer, /center\.z \+ this\.forwardSign/);
 assert.match(renderer, /registerVrmSemanticChannels/);
+assert.match(renderer, /setLivePose\(input = \{\}\)/);
+assert.match(renderer, /getNormalizedBoneNode\(name\)/);
+assert.match(renderer, /setNormalizedPose\(pose\)/);
+assert.match(renderer, /mapOpenAniFaceToVrm/);
+assert.match(chatModule, /function startOpenAni\(\)/);
+assert.match(chatModule, /new AvatarSessionCoordinator\(/);
+assert.match(chatModule, /session\.setConversationState\(/);
+assert.match(chatModule, /session\.queueSpeechChunk\(/);
+assert.match(chatModule, /document\.addEventListener\(\x27keydown\x27, handleOverlayKeydown, true\)/);
+assert.match(chatModule, /closeButton\?\.addEventListener\('keydown'/);
+assert.match(chatModule, /overlay\.style\.display = 'none'/);
+assert.match(chatModule, /overlay\.style\.removeProperty\('display'\)/);
+const closeImplementation = chatModule.slice(
+  chatModule.indexOf("function closeImmersive"),
+  chatModule.indexOf("function isEngaged")
+);
+const closeDialogIndex = closeImplementation.indexOf("overlay.hidden = true");
+const stopAnimationIndex = closeImplementation.indexOf("runCleanup('body animation'");
+assert.ok(closeDialogIndex >= 0 && stopAnimationIndex > closeDialogIndex,
+  "dialog must close before renderer and animation cleanup");
+assert.match(closeImplementation, /const runCleanup = \(label, operation\)/);
+assert.match(closeImplementation, /const messagesReturnPoint = messagesPlaceholder/);
+assert.match(closeImplementation, /const composerReturnPoint = composerPlaceholder/);
+assert.match(closeImplementation, /runCleanup\('restore messages', \(\) => restoreNode\(messagesNode, messagesReturnPoint, chatPanel\)\)/);
+assert.match(closeImplementation, /runCleanup\('restore composer', \(\) => restoreNode\(composerNode, composerReturnPoint, chatPanel\)\)/);
+assert.match(closeImplementation, /runCleanup\('messages fallback'/);
+assert.match(closeImplementation, /runCleanup\('composer fallback'/);
+const stopOpenAniImplementation = chatModule.slice(
+  chatModule.indexOf("async function stopOpenAni"),
+  chatModule.indexOf("function queueOpenAniSpeechChunk")
+);
+assert.doesNotMatch(stopOpenAniImplementation, /renderer\.clearLivePose\(\)/,
+  "OpenANI teardown must not duplicate renderer pose cleanup");
+assert.match(chatModule, /const hadActiveAnimation = Boolean\(activeBodyAnimationId\)/);
+
+assert.match(chatModule, /queueOpenAniSpeechChunk/);
+assert.match(coordinator, /this\.request\('\/avatar'/);
+assert.match(coordinator, /this\.request\('\/speech/);
+assert.match(speech, /onAudioChunk/);
+assert.match(agent, /import openani_runtime/);
+assert.match(agent, /\/v1\/avatar\/openani\/avatar/);
+assert.match(agent, /\/v1\/avatar\/openani\/sample/);
+assert.match(agent, /\/v1\/avatar\/openani\/speech/);
+assert.match(liveMotion, /OPENANI_ARKIT_CHANNELS/);
+assert.match(liveMotion, /normalizeOpenAniRotations/);
 assert.match(renderer, /applyVrmPose/);
 assert.match(renderer, /this\.vrm\.update\(delta\)/);
 assert.match(renderer, /VRMAnimationLoaderPlugin/);
@@ -135,6 +182,9 @@ assert.match(avatarState, /thinking_and_speaking/);
 assert.ok(avatarState.includes("composeAvatarFacePose"));
 assert.ok(avatarState.includes("inspectAvatarFacePose"));
 assert.ok(chatModule.includes("generationState"));
+assert.match(chatModule, /api\.setLivePose = input/);
+assert.match(chatModule, /renderer\.hasLivePose/);
+assert.match(chatModule, /avatar-renderer\.mjs\?v=0\.5\.3/);
 assert.ok(chatModule.includes("speechState"));
 assert.match(chatModule, /eventType === 'draining'/);
 assert.ok(chatModule.includes("verifyFaceRuntime"));

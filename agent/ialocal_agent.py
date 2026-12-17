@@ -72,8 +72,9 @@ import experimental_runtime_manager
 import rustingstrata_runtime
 import model_runtime_lifecycle
 import launcher_bridge
+import openani_runtime
 
-VERSION = "0.31.58"
+VERSION = "0.31.59"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -192,6 +193,13 @@ _POST_ROUTES = frozenset({
     "/v1/chat/attachments/delete",
     "/v1/chat/uploads/init",
     "/v1/speech",
+    "/v1/avatar/openani/avatar",
+    "/v1/avatar/openani/start",
+    "/v1/avatar/openani/sample",
+    "/v1/avatar/openani/state",
+    "/v1/avatar/openani/gesture",
+    "/v1/avatar/openani/speech",
+    "/v1/avatar/openani/stop",
     "/v1/settings/gpu",
     "/v1/settings/gpu-fan",
     "/v1/settings/preferences",
@@ -4161,6 +4169,54 @@ class AgentHandler(BaseHTTPRequestHandler):
         if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE and not native_health_probe:
             self._json(403, {"error": "client_header_required"})
             return
+        if route == "/v1/avatar/openani/stream":
+            params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            session_values = params.get("session_id", [])
+            if len(session_values) != 1:
+                self._json(400, {"error": "openani_session_invalid"})
+                return
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            manager = openani_runtime.get_manager(ai_root)
+            stream = manager.iter_pose_stream(session_values[0])
+            try:
+                first = next(stream)
+            except openani_runtime.OpenAniError as exc:
+                code = str(exc)[:120]
+                status = 409 if "session" in code or "stream_already_active" in code else 503
+                self._json(status, {"error": code})
+                return
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-transform")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("Connection", "close")
+                self._cors_headers()
+                self.end_headers()
+                self.close_connection = True
+                first_body = json.dumps(first, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\\n"
+                self.wfile.write(first_body)
+                self.wfile.flush()
+                for message in stream:
+                    body = json.dumps(message, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\\n"
+                    self.wfile.write(body)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                stream.close()
+            return
+        if route == "/v1/avatar/openani/status":
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            try:
+                self._json(200, openani_runtime.get_manager(ai_root).status())
+            except openani_runtime.OpenAniError as exc:
+                self._json(503, {"error": str(exc)[:120]})
+            except Exception as exc:
+                logging.getLogger("ialocal.avatar").exception("OpenANI status failed")
+                self._json(500, {"error": "openani_status_failed", "message": type(exc).__name__})
+            return
         if route.startswith("/v1/codehub/") and not self._codehub_session_valid():
             self._json(401, {"error": "codehub_session_required"})
             return
@@ -4612,6 +4668,52 @@ class AgentHandler(BaseHTTPRequestHandler):
             except Exception:
                 self._json(500, {"error": "upload_chunk_failed"})
             return
+        if route in {"/v1/avatar/openani/avatar", "/v1/avatar/openani/speech"}:
+            media_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+            if media_type != "application/octet-stream":
+                self._json(415, {"error": "binary_upload_content_type_required"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            maximum = openani_runtime.MAX_AVATAR_BYTES if route.endswith("/avatar") else openani_runtime.MAX_SPEECH_BYTES
+            minimum = 1024 if route.endswith("/avatar") else 2
+            if length < minimum or length > maximum or (route.endswith("/speech") and length % 2):
+                self._json(413, {"error": "openani_binary_payload_size_invalid"})
+                return
+            data = self.rfile.read(length)
+            if len(data) != length:
+                self._json(400, {"error": "openani_binary_payload_truncated"})
+                return
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            manager = openani_runtime.get_manager(ai_root)
+            try:
+                if route.endswith("/avatar"):
+                    result = manager.store_avatar(data)
+                    self._json(201, result)
+                    return
+                params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+                rate_values = params.get("sample_rate_hz", [])
+                start_values = params.get("start_ms", [])
+                if len(rate_values) != 1 or len(start_values) != 1:
+                    raise openani_runtime.OpenAniError("openani_speech_metadata_invalid")
+                session_values = params.get("session_id", [])
+                if len(session_values) != 1:
+                    raise openani_runtime.OpenAniError("openani_session_invalid")
+                rate = int(rate_values[0])
+                start_ms = int(start_values[0])
+                self._json(202, manager.speech(data, rate, start_ms, session_id=session_values[0]))
+            except (ValueError, TypeError):
+                self._json(400, {"error": "openani_speech_metadata_invalid"})
+            except openani_runtime.OpenAniError as exc:
+                self._json(400, {"error": str(exc)[:120]})
+            except OSError:
+                self._json(507, {"error": "openani_storage_unavailable"})
+            except Exception as exc:
+                logging.getLogger("ialocal.avatar").exception("OpenANI binary request failed")
+                self._json(500, {"error": "openani_binary_request_failed", "message": type(exc).__name__})
+            return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
             self._json(415, {"error": "application_json_required"})
             return
@@ -4630,6 +4732,56 @@ class AgentHandler(BaseHTTPRequestHandler):
             return
         if not isinstance(payload, dict):
             self._json(400, {"error": "invalid_request"})
+            return
+
+        if route.startswith("/v1/avatar/openani/"):
+            ai_root = Path(os.environ.get("IALOCAL_AI_ROOT", str(Path.home() / ".local" / "share" / "ialocal" / "AI"))).expanduser()
+            manager = openani_runtime.get_manager(ai_root)
+            try:
+                if route == "/v1/avatar/openani/start":
+                    if set(payload) not in (set(), {"device"}):
+                        raise openani_runtime.OpenAniError("openani_start_payload_invalid")
+                    result = manager.start(device=payload.get("device", "cpu"))
+                    self._json(200, result)
+                elif route == "/v1/avatar/openani/state":
+                    if set(payload) != {"session_id", "time_ms", "state"}:
+                        raise openani_runtime.OpenAniError("openani_state_payload_invalid")
+                    self._json(202, manager.update_state(
+                        payload["session_id"], payload["time_ms"], payload["state"]
+                    ))
+                elif route == "/v1/avatar/openani/sample":
+                    if set(payload) != {"session_id", "time_ms", "state"}:
+                        raise openani_runtime.OpenAniError("openani_sample_payload_invalid")
+                    self._json(200, manager.sample(
+                        payload["time_ms"], payload["state"], session_id=payload["session_id"]
+                    ))
+                elif route == "/v1/avatar/openani/gesture":
+                    if set(payload) != {"session_id", "name", "start_ms", "duration_sec"}:
+                        raise openani_runtime.OpenAniError("openani_gesture_payload_invalid")
+                    self._json(202, manager.gesture(
+                        payload["name"], payload["start_ms"], payload["duration_sec"],
+                        session_id=payload["session_id"],
+                    ))
+                elif route == "/v1/avatar/openani/stop":
+                    if set(payload) != {"session_id"}:
+                        raise openani_runtime.OpenAniError("openani_stop_payload_invalid")
+                    self._json(200, manager.stop(session_id=payload["session_id"]))
+                else:
+                    self._json(404, {"error": "openani_route_not_found"})
+            except openani_runtime.OpenAniError as exc:
+                code = str(exc)[:120]
+                bad_request = any(token in code for token in ("invalid", "unknown", "incomplete"))
+                status = (
+                    400 if bad_request
+                    else 503 if any(token in code for token in ("not_installed", "start_failed", "producer_", "stream_stale"))
+                    else 409
+                )
+                self._json(status, {"error": code})
+            except OSError:
+                self._json(507, {"error": "openani_storage_unavailable"})
+            except Exception as exc:
+                logging.getLogger("ialocal.avatar").exception("OpenANI request failed")
+                self._json(500, {"error": "openani_request_failed", "message": type(exc).__name__})
             return
 
         if route == "/v1/chat/model/switch":

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.4.1';
 import { resolveAvatarChatBodyAnimation } from './avatar-animation-controller.mjs?v=0.1.0';
+import { AvatarSessionCoordinator } from './avatar-session.mjs?v=0.1.0';
 import { FACE_STATE_POSES, composeAvatarFacePose, resolveAvatarExpression, resolveAvatarPreviewStage, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget } from './avatar-state.mjs?v=0.4.0';
 
 if (document.body.dataset.page === 'chat') {
@@ -17,7 +18,7 @@ if (document.body.dataset.page === 'chat') {
   const chatPanel = $('chatPanel');
   const appShell = document.querySelector('.app-shell');
   const runtimeDock = $('chatRuntimeDock');
-  const api = { available: false, open: null, close: null, get isOpen(){ return visible; } };
+  const api = { available: false, open: null, close: null, setLivePose: null, clearLivePose: null, get isOpen(){ return visible; } };
   window.IAlocalAvatar = api;
 
   const DEFAULTS = Object.freeze({
@@ -33,6 +34,11 @@ if (document.body.dataset.page === 'chat') {
   let generationState = 'idle';
   let speechState = 'idle';
   let audioQueue = [];
+  let avatarBlob = null;
+  let openAniActive = false;
+  let openAniStarting = false;
+  let openAniPendingSpeech = [];
+  let avatarSessionCoordinator = null;
   const bodyAnimationCache = new Map();
   let activeBodyAnimationId = null;
   let pendingBodyAnimationId = null;
@@ -57,6 +63,20 @@ if (document.body.dataset.page === 'chat') {
     api.available = available;
     api.open = openImmersive;
     api.close = closeImmersive;
+    api.setLivePose = input => {
+      if (!renderer || !renderer.loaded || !visible) {
+        return { active: false, reason: 'avatar_not_visible', boneCount: 0, faceCount: 0 };
+      }
+      const result = renderer.setLivePose(input);
+      if (result.active) stopChatBodyAnimation();
+      return result;
+    };
+    api.clearLivePose = () => {
+      if (!renderer || !renderer.loaded) return false;
+      const cleared = renderer.clearLivePose();
+      syncChatBodyAnimation();
+      return cleared;
+    };
     window.dispatchEvent(new CustomEvent('ialocal-avatar-availability', {
       detail: { available, reason: available ? '' : reason || 'Importe um rosto facial em Configurações para habilitar o modo.' }
     }));
@@ -65,6 +85,103 @@ if (document.body.dataset.page === 'chat') {
 
   function setStatus(message) {
     if (statusNode && message) statusNode.textContent = String(message);
+  }
+
+  const OPENANI_API = 'http://127.0.0.1:47653/v1/avatar/openani';
+
+  function syncAvatarSessionState() {
+    avatarSessionCoordinator?.setConversationState({
+      generationState,
+      speechState,
+      expression: agentExpression
+    });
+  }
+
+  async function startOpenAni() {
+    if (openAniActive || openAniStarting || !visible || !renderer || !renderer.loaded || !renderer.vrm) return;
+    openAniStarting = true;
+    openAniPendingSpeech = [];
+    try {
+      const blob = avatarBlob || await AvatarStore.getModel();
+      if (!(blob instanceof Blob) || blob.size < 1024 || blob.size > 80 * 1024 * 1024) {
+        throw new Error('openani_avatar_unavailable');
+      }
+      const session = new AvatarSessionCoordinator({
+        apiBase: OPENANI_API,
+        onPose: pose => {
+          if (!openAniActive || !visible || !renderer) return;
+          const applied = renderer.setLivePose(pose);
+          if (applied.active && activeBodyAnimationId) stopChatBodyAnimation();
+        },
+        onStatus: message => setStatus(message),
+        onError: error => {
+          console.warn('OpenANI pose stream unavailable; restoring VRMA/RMS fallback:', error);
+          openAniActive = false;
+          if (renderer) renderer.clearLivePose();
+          if (visible) syncChatBodyAnimation();
+          setStatus('OpenANI perdeu conexão · retomando VRMA e sincronismo RMS.');
+        }
+      });
+      avatarSessionCoordinator = session;
+      session.setConversationState({
+        generationState,
+        speechState,
+        expression: agentExpression
+      });
+      const ready = await session.start(blob, { device: 'cpu' });
+      if (ready.stopped || !ready.ready || !visible || avatarSessionCoordinator !== session) {
+        await session.stop();
+        throw new Error('openani_producer_not_ready');
+      }
+      openAniActive = true;
+      setStatus('OpenANI generativo ativo · CPU · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
+      for (const chunk of openAniPendingSpeech.splice(0)) session.queueSpeechChunk(chunk);
+      session.setConversationState({
+        generationState,
+        speechState,
+        expression: agentExpression
+      });
+      return true;
+    } catch (error) {
+      openAniPendingSpeech = [];
+      if (avatarSessionCoordinator) {
+        const session = avatarSessionCoordinator;
+        avatarSessionCoordinator = null;
+        try { await session.stop(); } catch {}
+      }
+      console.warn('OpenANI runtime unavailable; preserving VRMA fallback:', error);
+      setStatus('OpenANI indisponível · mantendo as animações VRMA.');
+      return false;
+    } finally {
+      openAniStarting = false;
+    }
+  }
+
+  async function stopOpenAni() {
+    const wasActive = openAniActive || openAniStarting;
+    openAniActive = false;
+    openAniStarting = false;
+    openAniPendingSpeech = [];
+    const session = avatarSessionCoordinator;
+    avatarSessionCoordinator = null;
+    // Renderer pose cleanup is owned by closeImmersive so a renderer failure
+    // cannot reject this async operation before the dialog has been restored.
+    if (session) {
+      try { await session.stop(); }
+      catch (error) { console.debug('OpenANI stop cleanup:', error); }
+    }
+    if (visible) syncChatBodyAnimation();
+    return wasActive;
+  }
+
+  function queueOpenAniSpeechChunk(chunk) {
+    if (!chunk || !(chunk.samples instanceof Float32Array) ||
+        !Number.isFinite(chunk.sampleRateHz) || !Number.isFinite(chunk.scheduledAtMs)) return;
+    if (avatarSessionCoordinator) {
+      avatarSessionCoordinator.queueSpeechChunk(chunk);
+      return;
+    }
+    if (openAniStarting && openAniPendingSpeech.length < 12) openAniPendingSpeech.push(chunk);
   }
 
   function clamp(value, min, max) {
@@ -104,11 +221,14 @@ if (document.body.dataset.page === 'chat') {
   }
 
   function handleOverlayKeydown(event) {
-    if (event.key === 'Escape') {
+    const overlayOpen = Boolean(overlay && !overlay.hidden && overlay.getAttribute('aria-hidden') === 'false');
+    if (event.key === 'Escape' && overlayOpen) {
       event.preventDefault();
+      event.stopPropagation();
       closeImmersive();
       return;
     }
+    if (!visible || !overlayOpen) return;
     if (event.key !== 'Tab') return;
     const focusable = focusableElements();
     if (!focusable.length) {
@@ -145,7 +265,9 @@ if (document.body.dataset.page === 'chat') {
 
       if (overlay) {
         overlay.hidden = false;
+        overlay.style.removeProperty('display');
         overlay.setAttribute('aria-hidden', 'false');
+        overlay.setAttribute('data-open', 'true');
       }
       document.documentElement.classList.add('avatar-conversation-open');
       document.body.classList.add('avatar-conversation-open');
@@ -154,6 +276,8 @@ if (document.body.dataset.page === 'chat') {
 
       setVisible(true);
       setStatus('Conversa conectada ao histórico do Chat.');
+      syncChatBodyAnimation();
+      void startOpenAni();
       requestAnimationFrame(() => {
         if (!visible) return;
         renderer?.resize();
@@ -173,31 +297,66 @@ if (document.body.dataset.page === 'chat') {
 
   function closeImmersive(options = {}) {
     if (!visible && overlay?.hidden !== false && !messagesPlaceholder && !composerPlaceholder) return false;
+
+    // Commit the UI transition first. Runtime/renderer cleanup is best-effort
+    // and must never leave the dialog open or the Chat nodes detached.
     visible = false;
-    stopChatBodyAnimation();
-    if (renderer) renderer.setVisible(false);
+    const runCleanup = (label, operation) => {
+      try { operation(); }
+      catch (error) { console.warn('Avatar close cleanup failed (' + label + '):', error); }
+    };
+
     if (tickHandle) {
-      cancelAnimationFrame(tickHandle);
+      const frame = tickHandle;
       tickHandle = 0;
+      runCleanup('animation frame', () => cancelAnimationFrame(frame));
     }
 
-    restoreNode(messagesNode, messagesPlaceholder, chatPanel);
-    restoreNode(composerNode, composerPlaceholder, chatPanel);
+    if (overlay) {
+      runCleanup('dialog hidden state', () => { overlay.hidden = true; });
+      runCleanup('dialog accessibility state', () => overlay.setAttribute('aria-hidden', 'true'));
+      runCleanup('dialog display state', () => { overlay.style.display = 'none'; });
+      runCleanup('dialog open marker', () => overlay.removeAttribute('data-open'));
+    }
+    runCleanup('document root class', () => document.documentElement.classList.remove('avatar-conversation-open'));
+    runCleanup('document body class', () => document.body.classList.remove('avatar-conversation-open'));
+    runCleanup('application inert state', () => { if (appShell) appShell.inert = previousAppShellInert; });
+    runCleanup('runtime dock inert state', () => { if (runtimeDock) runtimeDock.inert = previousRuntimeDockInert; });
+
+    const messagesReturnPoint = messagesPlaceholder;
+    const composerReturnPoint = composerPlaceholder;
     messagesPlaceholder = null;
     composerPlaceholder = null;
-    if (chatPanel) chatPanel.hidden = previousChatPanelHidden;
-    if (overlay) {
-      overlay.hidden = true;
-      overlay.setAttribute('aria-hidden', 'true');
-    }
-    document.documentElement.classList.remove('avatar-conversation-open');
-    document.body.classList.remove('avatar-conversation-open');
-    if (appShell) appShell.inert = previousAppShellInert;
-    if (runtimeDock) runtimeDock.inert = previousRuntimeDockInert;
 
-    if (options.restoreFocus !== false && previousFocus?.isConnected) previousFocus.focus();
+    runCleanup('restore messages', () => restoreNode(messagesNode, messagesReturnPoint, chatPanel));
+    if (messagesNode && chatPanel && messagesNode.parentNode !== chatPanel) {
+      runCleanup('messages fallback', () => chatPanel.appendChild(messagesNode));
+    }
+    runCleanup('restore composer', () => restoreNode(composerNode, composerReturnPoint, chatPanel));
+    if (composerNode && chatPanel && composerNode.parentNode !== chatPanel) {
+      runCleanup('composer fallback', () => chatPanel.appendChild(composerNode));
+    }
+    runCleanup('chat panel visibility', () => {
+      if (chatPanel) chatPanel.hidden = previousChatPanelHidden;
+    });
+
+    const focusTarget = previousFocus;
     previousFocus = null;
-    window.dispatchEvent(new CustomEvent('ialocal-avatar-visibility', { detail: { visible: false } }));
+    if (options.restoreFocus !== false && focusTarget?.isConnected) {
+      runCleanup('restore focus', () => focusTarget.focus());
+    }
+
+    // Stop producers before touching the renderer. Each teardown step is
+    // isolated so a stale VRM pose or lost WebGL context cannot block closure.
+    void stopOpenAni().catch(error => {
+      console.warn('Avatar close cleanup failed (OpenANI session):', error);
+    });
+    runCleanup('body animation', () => stopChatBodyAnimation());
+    runCleanup('live pose', () => renderer?.clearLivePose());
+    runCleanup('renderer visibility', () => renderer?.setVisible(false));
+    runCleanup('visibility event', () => {
+      window.dispatchEvent(new CustomEvent('ialocal-avatar-visibility', { detail: { visible: false } }));
+    });
     return true;
   }
 
@@ -268,12 +427,17 @@ if (document.body.dataset.page === 'chat') {
   function stopChatBodyAnimation() {
     bodyAnimationRequestId += 1;
     pendingBodyAnimationId = null;
-    if (renderer && activeBodyAnimationId) renderer.stopAnimation();
+    const hadActiveAnimation = Boolean(activeBodyAnimationId);
     activeBodyAnimationId = null;
+    if (renderer && hadActiveAnimation) renderer.stopAnimation();
   }
 
   function syncChatBodyAnimation() {
     if (!visible || !renderer || !renderer.loaded || !renderer.vrm) return;
+    if (renderer.hasLivePose) {
+      if (activeBodyAnimationId || pendingBodyAnimationId) stopChatBodyAnimation();
+      return;
+    }
     const item = resolveAvatarChatBodyAnimation(generationState, speechState, agentExpression);
     if (!item) {
       if (activeBodyAnimationId || pendingBodyAnimationId) stopChatBodyAnimation();
@@ -300,6 +464,7 @@ if (document.body.dataset.page === 'chat') {
     if (event.type === 'avatar_expression') {
       agentExpression = resolveAvatarExpression(event.mode);
       syncChatBodyAnimation();
+      syncAvatarSessionState();
       return;
     }
     if (event.type === 'status') {
@@ -307,6 +472,7 @@ if (document.body.dataset.page === 'chat') {
       if (event.phase === 'generating') generationState = 'generating';
       else if (['preparing', 'deep_inspection'].includes(event.phase)) generationState = 'thinking';
       syncChatBodyAnimation();
+      syncAvatarSessionState();
       return;
     }
     if (event.type === 'thinking') {
@@ -322,6 +488,7 @@ if (document.body.dataset.page === 'chat') {
       agentExpression = 'neutral';
     }
     syncChatBodyAnimation();
+    syncAvatarSessionState();
   }
 
   function setSpeechState(eventType) {
@@ -336,6 +503,7 @@ if (document.body.dataset.page === 'chat') {
       audioQueue = [];
     }
     syncChatBodyAnimation();
+    syncAvatarSessionState();
   }
 
   function verifyFaceRuntime(timestamp, pose, audioLevel) {
@@ -494,6 +662,12 @@ if (document.body.dataset.page === 'chat') {
           }
           queueAudioEnvelope(envelope);
         },
+        onAudioChunk(chunk) {
+          if (typeof cfg.onAudioChunk === 'function') {
+            try { cfg.onAudioChunk(chunk); } catch {}
+          }
+          queueOpenAniSpeechChunk(chunk);
+        },
         onStatus(event) {
           if (typeof cfg.onStatus === 'function') {
             try { cfg.onStatus(event); } catch {}
@@ -574,7 +748,17 @@ if (document.body.dataset.page === 'chat') {
     if (event.detail) queueAudioEnvelope(event.detail);
   });
   closeButton?.addEventListener('click', () => closeImmersive());
-  overlay?.addEventListener('keydown', handleOverlayKeydown);
+  // The close control is the deliberate focus target in immersive mode.
+  // Handle Escape on the target itself as a fallback to document shortcuts.
+  closeButton?.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || overlay?.hidden !== false) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeImmersive();
+  }, true);
+  // Capture Escape before nested chat controls or popovers can stop propagation.
+  // The modal owns Escape before document-level Chat popovers can process it.
+  document.addEventListener('keydown', handleOverlayKeydown, true);
   window.addEventListener('ialocal-avatar-open', () => openImmersive());
   window.addEventListener('ialocal-avatar-close', () => closeImmersive());
 
@@ -587,6 +771,7 @@ if (document.body.dataset.page === 'chat') {
       }, message => console.info('Avatar migration:', message));
       if (migration.migrated) console.info('Avatar legado convertido para GLB compacto.');
       const blob = await AvatarStore.getModel();
+      avatarBlob = blob;
       metadata = await AvatarStore.getMetadata();
       if (settings.enabled !== true) {
         publishAvailability('O modo de conversa facial está desativado nas Configurações.');
@@ -600,7 +785,7 @@ if (document.body.dataset.page === 'chat') {
         publishAvailability('A estrutura do modo de conversa facial não está disponível nesta página.');
         return;
       }
-      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.2');
+      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.3');
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.setVisible(false);
       renderer.onStatus = message => setStatus(message);

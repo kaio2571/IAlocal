@@ -1,0 +1,151 @@
+import json
+import os
+import struct
+import sys
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import openani_runtime
+
+
+BONES = [
+    "hips", "spine", "chest", "upperChest", "neck", "head",
+    "leftShoulder", "rightShoulder", "leftUpperArm", "rightUpperArm",
+    "leftLowerArm", "rightLowerArm", "leftHand", "rightHand",
+    "leftUpperLeg", "rightUpperLeg", "leftLowerLeg", "rightLowerLeg",
+    "leftFoot", "rightFoot", "leftToes", "rightToes",
+    "leftEye", "rightEye",
+]
+
+
+def _glb_vrm(vrm_version="1"):
+    nodes = [{} for _ in range(len(BONES) + 1)]
+    joints = list(range(len(BONES)))
+    if vrm_version == "1":
+        extension = {
+            "VRMC_vrm": {
+                "specVersion": "1.0",
+                "humanoid": {
+                    "humanBones": {
+                        name: {"node": index} for index, name in enumerate(BONES)
+                    }
+                },
+            }
+        }
+    else:
+        extension = {
+            "VRM": {
+                "specVersion": "0.0",
+                "humanoid": {
+                    "humanBones": [
+                        {"bone": name, "node": index} for index, name in enumerate(BONES)
+                    ]
+                },
+            }
+        }
+    document = {
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": 4}],
+        "nodes": nodes,
+        "skins": [{"joints": joints}],
+        "extensions": extension,
+    }
+    encoded = json.dumps(document, separators=(",", ":")).encode("utf-8")
+    encoded += b" " * ((4 - len(encoded) % 4) % 4)
+    binary = b"\x00\x00\x00\x00"
+    total = 12 + 8 + len(encoded) + 8 + len(binary)
+    return (
+        struct.pack("<4sII", b"glTF", 2, total)
+        + struct.pack("<I4s", len(encoded), b"JSON")
+        + encoded
+        + struct.pack("<I4s", len(binary), b"BIN\x00")
+        + binary
+    )
+
+
+class OpenAniRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_inspects_vrm_10_humanoid_bones(self):
+        result = openani_runtime.inspect_avatar(_glb_vrm("1"))
+        self.assertEqual(result["format"], "VRM 1.0")
+        self.assertEqual(result["bone_count"], len(BONES))
+        self.assertTrue({"hips", "spine", "head"}.issubset(result["bones"]))
+
+    def test_inspects_vrm_0x_humanoid_bones(self):
+        result = openani_runtime.inspect_avatar(_glb_vrm("0"))
+        self.assertEqual(result["format"], "VRM 0.x")
+        self.assertEqual(result["bone_count"], len(BONES))
+
+    def test_rejects_invalid_container_and_incomplete_humanoid(self):
+        with self.assertRaises(openani_runtime.OpenAniError):
+            openani_runtime.inspect_avatar(b"not-a-glb" * 200)
+        incomplete = _glb_vrm("1")
+        document_start = 20
+        json_length = struct.unpack_from("<I", incomplete, 12)[0]
+        document = json.loads(incomplete[document_start:document_start + json_length])
+        document["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"].pop("hips")
+        encoded = json.dumps(document, separators=(",", ":")).encode()
+        encoded += b" " * ((4 - len(encoded) % 4) % 4)
+        binary = b"\x00\x00\x00\x00"
+        total = 12 + 8 + len(encoded) + 8 + len(binary)
+        malformed = (
+            struct.pack("<4sII", b"glTF", 2, total)
+            + struct.pack("<I4s", len(encoded), b"JSON")
+            + encoded
+            + struct.pack("<I4s", len(binary), b"BIN\x00")
+            + binary
+        )
+        with self.assertRaises(openani_runtime.OpenAniError):
+            openani_runtime.inspect_avatar(malformed)
+
+    def test_store_avatar_is_atomic_private_and_records_format(self):
+        manager = openani_runtime.OpenAniRuntime(self.root / "AI")
+        result = manager.store_avatar(_glb_vrm("0"))
+        self.assertEqual(result["format"], "VRM 0.x")
+        self.assertTrue(manager.avatar_path.is_file())
+        self.assertFalse(manager.avatar_path.is_symlink())
+        self.assertEqual(manager.avatar_path.read_bytes(), _glb_vrm("0"))
+        self.assertEqual(manager.avatar_path.stat().st_mode & 0o777, 0o600)
+
+    def test_speech_chunks_are_written_as_pcm16_wav_for_producer(self):
+        manager = openani_runtime.OpenAniRuntime(self.root / "AI")
+        sent = []
+        manager._send = sent.append
+        pcm = struct.pack("<" + "h" * 480, *([1200] * 480))
+        result = manager.speech(pcm, 24000, 250)
+        self.assertTrue(result["queued"])
+        self.assertEqual(result["sample_rate_hz"], 24000)
+        self.assertEqual(len(sent), 1)
+        message = sent[0]
+        self.assertEqual(message["type"], "speech")
+        self.assertEqual(message["start_ms"], 250)
+        path = Path(message["wav_path"])
+        self.assertTrue(path.name.startswith("openani-speech-"))
+        with wave.open(str(path), "rb") as wav_file:
+            self.assertEqual(wav_file.getnchannels(), 1)
+            self.assertEqual(wav_file.getsampwidth(), 2)
+            self.assertEqual(wav_file.getframerate(), 24000)
+            self.assertEqual(wav_file.getnframes(), 480)
+        path.unlink()
+
+    def test_rejects_invalid_speech_payloads(self):
+        manager = openani_runtime.OpenAniRuntime(self.root / "AI")
+        with self.assertRaises(openani_runtime.OpenAniError):
+            manager.speech(b"\x00", 24000, 0)
+        with self.assertRaises(openani_runtime.OpenAniError):
+            manager.speech(b"\x00\x00", 1000, 0)
+        with self.assertRaises(openani_runtime.OpenAniError):
+            manager.speech(b"\x00\x00", 24000, -1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -45,7 +45,7 @@ const AVATAR_ANIMATIONS = Object.freeze([
 async function ensureAvatarModules() {
   if (!modulesPromise) {
     modulesPromise = Promise.all([
-      import('./avatar-renderer.mjs?v=0.5.2'),
+      import('./avatar-renderer.mjs?v=0.5.3'),
       import('./avatar-extractor.mjs?v=0.3.2')
     ]).then(([rendererModule, extractorModule]) => {
       AvatarRendererClass = rendererModule.AvatarRenderer;
