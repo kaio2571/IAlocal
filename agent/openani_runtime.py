@@ -21,6 +21,7 @@ MAX_SPEECH_BYTES = 8 * 1024 * 1024
 MAX_SPEECH_SECONDS = 30.0
 MIN_SAMPLE_RATE = 8_000
 MAX_SAMPLE_RATE = 96_000
+OPENANI_IDLE_LEASH = 0.45
 _REQUIRED_BONES = frozenset({"hips", "spine", "head"})
 _GESTURE_NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 
@@ -345,6 +346,9 @@ class OpenAniRuntime:
         command = [
             str(python), "-u", str(code_root / "openani_producer.py"),
             "--avatar", str(avatar_path),
+            # Upstream defaults to 0.03, which barely recenters the generated pose
+            # after speech/gestures. Keep a moderate return-to-rest influence at idle.
+            "--leash", str(OPENANI_IDLE_LEASH),
         ]
         if device != "auto":
             command.extend(["--device", device])

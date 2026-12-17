@@ -78,6 +78,7 @@ class OpenAniRuntimeTests(unittest.TestCase):
         self.assertEqual(command, [
             "/venv/bin/python", "-u", "/models/openani-1/openani_producer.py",
             "--avatar", "/state/active-avatar.vrm",
+            "--leash", "0.45",
         ])
 
     def test_status_does_not_claim_actual_device_when_producer_does_not_report_it(self):
@@ -93,6 +94,7 @@ class OpenAniRuntimeTests(unittest.TestCase):
         base = [
             "/venv/bin/python", "-u", "/models/openani-1/openani_producer.py",
             "--avatar", "/state/active-avatar.vrm",
+            "--leash", "0.45",
         ]
         for device in ("cpu", "cuda"):
             with self.subTest(device=device):
