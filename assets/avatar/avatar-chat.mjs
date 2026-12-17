@@ -116,7 +116,9 @@ if (document.body.dataset.page === 'chat') {
         onPose: pose => {
           if (!openAniActive || !visible || !renderer) return;
           const applied = renderer.setLivePose(pose);
-          if (applied.active && activeBodyAnimationId) stopChatBodyAnimation();
+          if (applied.boneCount > 0 && (activeBodyAnimationId || pendingBodyAnimationId)) {
+            stopChatBodyAnimation();
+          }
         },
         onStatus: message => setStatus(message),
         onError: error => {
@@ -479,7 +481,7 @@ if (document.body.dataset.page === 'chat') {
 
   function syncChatBodyAnimation() {
     if (!visible || !renderer || !renderer.loaded || !renderer.vrm) return;
-    if (renderer.hasLivePose) {
+    if (renderer.hasLiveBodyPose) {
       if (activeBodyAnimationId || pendingBodyAnimationId) stopChatBodyAnimation();
       return;
     }
@@ -494,6 +496,10 @@ if (document.body.dataset.page === 'chat') {
     pendingBodyAnimationId = item.id;
     void loadChatBodyAnimation(item).then(result => {
       if (requestId !== bodyAnimationRequestId || !visible || !renderer || !renderer.vrm) return;
+      if (renderer.hasLiveBodyPose) {
+        if (pendingBodyAnimationId === item.id) pendingBodyAnimationId = null;
+        return;
+      }
       renderer.playAnimation(result.clip, { loop: item.loop, fadeSeconds: 0.28 });
       activeBodyAnimationId = item.id;
       pendingBodyAnimationId = null;
