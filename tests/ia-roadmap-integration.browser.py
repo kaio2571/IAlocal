@@ -1234,16 +1234,10 @@ def main() -> int:
             assert any(item["path"] == "/v1/environment/status" for item in calls), (
                 f"Setup must query the local environment provisioner endpoint: {calls}"
             )
-            page.wait_for_function(
-                "() => document.querySelectorAll('#avatarAnimationButtons button').length === 7",
-                timeout=15000,
+            assert page.locator("#avatarAnimationButtons, #avatarAnimationLoop, #avatarAnimationStopButton, .avatar-animation-library").count() == 0, (
+                "The seven VRMA options and their controls must be absent from Settings"
             )
             assert page.locator("#avatarRemoveButton").is_disabled(), "The bundled default avatar must be protected from removal"
-            assert page.locator("#avatarAnimationButtons button").all_text_contents() == [
-                "Rodar", "Sentar e dar um pulo surpreso", "Apresentação com V", "Shot", "Rodar e abrir os braços", "Espera", "Espera ansioso"
-            ], "Settings must expose only the seven current VRMA uploads"
-            assert page.locator("#avatarAnimationLoop").count() == 1
-            assert page.locator("#avatarAnimationStopButton").is_disabled()
             assert page.locator("#avatarFaceStageButtons").count() == 0
             assert page.locator("#avatarSpeechStageButtons").count() == 0
             assert page.locator("#avatarSpeechPreviewToggle").count() == 0
@@ -1338,8 +1332,8 @@ def main() -> int:
             assert len(settings_layout["groups"]) == 3 and all(group["icon"] for group in settings_layout["groups"]), (
                 f"Persistent avatar controls must be divided into three icon-led groups: {settings_layout}"
             )
-            assert page.locator("#avatarAnimationButtons button").count() == 7, (
-                "The seven current VRMA clips must be visible beside the avatar preview"
+            assert page.locator("#avatarAnimationButtons, #avatarAnimationLoop, #avatarAnimationStopButton").count() == 0, (
+                "Settings must not expose the removed VRMA clips or controls"
             )
             assert all(item["whiteSpace"] == "normal" and item["lineClamp"] in ("none", "initial", "unset") for item in settings_layout["descriptions"]), (
                 f"Control explanations must wrap instead of being ellipsized: {settings_layout}"
@@ -1398,16 +1392,9 @@ def main() -> int:
                 f"Desktop avatar layout must keep preview and controls side by side: {avatar_visual['columns']}"
             )
 
-            animation_buttons = page.locator("#avatarAnimationButtons button")
-            assert animation_buttons.count() == 7
-            assert animation_buttons.all_text_contents() == [
-                "Rodar", "Sentar e dar um pulo surpreso", "Apresentação com V", "Shot", "Rodar e abrir os braços", "Espera", "Espera ansioso"
-            ]
             assert page.locator("#avatarSettings details.avatar-preview-disclosure").count() == 0
             assert page.locator("#avatarSettings details.avatar-expression-tests").count() == 0
-            assert page.locator("#avatarSettings .avatar-animation-grid").is_visible()
-            assert page.locator("#avatarAnimationLoop").is_visible()
-            assert page.locator("#avatarAnimationStopButton").is_disabled()
+            assert page.locator("#avatarSettings .avatar-animation-grid, #avatarAnimationLoop, #avatarAnimationStopButton").count() == 0
 
             page.locator("#avatarEnabled").focus()
             assert page.locator("#avatarEnabled").evaluate("(node) => node.closest('.avatar-setting-check').matches(':focus-within')"), (
@@ -1480,7 +1467,9 @@ def main() -> int:
                 "() => document.querySelector('#avatarFollowCursor')?.checked === false",
                 timeout=15000,
             )
-            assert page.locator("#avatarAnimationButtons button").count() == 7, "The VRMA library must survive settings reload"
+            assert page.locator("#avatarAnimationButtons, #avatarAnimationLoop, #avatarAnimationStopButton, .avatar-animation-library").count() == 0, (
+                "Removed VRMA options must remain absent after settings reload"
+            )
             assert page.locator("#avatarRemoveButton").is_disabled(), "The bundled default avatar must remain protected after reload"
             page.set_viewport_size({"width": 390, "height": 844})
             page.screenshot(path=str(ROOT / "artifacts" / "avatar-settings-mobile.png"), full_page=True, animations="disabled")
