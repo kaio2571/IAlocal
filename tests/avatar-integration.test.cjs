@@ -278,6 +278,8 @@ assert.ok(chatStylesheet.includes("width:min(400px,calc(100vw - 36px))"));
 assert.ok(chatStylesheet.includes("width:min(500px,calc(100vw - 28px))"));
 assert.ok(chatStylesheet.includes("height:min(44vh,480px)"));
 assert.match(chatModule, /function syncAvatarPanelToResourceMonitor\(\)/);
+assert.match(chatModule, /const panelWidth = monitorRect\.width/);
+assert.match(chatModule, /const panelLeft = monitorRect\.left/);
 assert.match(chatModule, /observeResourceMonitorGeometry\(\)/);
 assert.doesNotMatch(chatStylesheet, /avatar-conversation-chat|avatarConversationMessagesHost/);
 assert.doesNotMatch(chatStylesheet, /ialocalAvatarDock/);
