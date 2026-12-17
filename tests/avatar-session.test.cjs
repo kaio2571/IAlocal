@@ -188,7 +188,7 @@ async function main() {
         start(controller) {
           streamController = controller;
           controller.enqueue(new TextEncoder().encode(
-            JSON.stringify({ type: "pose", time_ms: 0, bones: {} }) + "\\n"
+            JSON.stringify({ type: "pose", time_ms: 0, bones: {} }) + "\n"
           ));
         }
       }), { status: 200, headers: { "Content-Type": "application/x-ndjson" } });
