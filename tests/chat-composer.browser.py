@@ -701,6 +701,27 @@ def main() -> int:
             avatar_action = avatar_actions.first
             avatar_action.wait_for(state="visible", timeout=10000)
             assert "Conversar com avatar" in avatar_action.inner_text()
+            header_actions=page.locator(".chat-page-actions")
+            assert header_actions.get_attribute("role")=="group"
+            assert header_actions.get_attribute("aria-label")=="Ações da conversa"
+            header_layout=header_actions.evaluate("""group => {
+              const selectors=["#chatAvatarOpenButton","#chatHistoryButton","#chatNewButton"];
+              return selectors.map(selector=>{
+                const node=group.querySelector(selector),rect=node.getBoundingClientRect(),style=getComputedStyle(node);
+                return {visible:!node.hidden,x:rect.x,y:rect.y,right:rect.right,bottom:rect.bottom,
+                  textDecoration:style.textDecorationLine};
+              });
+            }""")
+            assert all(item["visible"] for item in header_layout), f"Chat header actions must all be visible: {header_layout}"
+            assert header_layout[0]["x"] < header_layout[1]["x"] < header_layout[2]["x"], (
+                f"Chat header actions must keep a predictable left-to-right order: {header_layout}"
+            )
+            assert max(item["y"] for item in header_layout)-min(item["y"] for item in header_layout) <= 2, (
+                f"Chat header actions must align on one row at desktop width: {header_layout}"
+            )
+            assert all(item["textDecoration"]=="none" for item in header_layout), (
+                f"Chat header actions should render as controls, not underlined links: {header_layout}"
+            )
             assert avatar_action.evaluate("(node) => node.closest('.chat-message') === document.querySelectorAll('.chat-message.assistant')[1]"), (
                 "the avatar action must belong only to the newest assistant response"
             )
@@ -762,15 +783,22 @@ def main() -> int:
             panel_metrics = page.locator("#avatarConversationMode").evaluate("""node => {
               const rect=node.getBoundingClientRect();
               const stage=document.querySelector("#avatarConversationStage").getBoundingClientRect();
+              const monitor=document.querySelector("#ialocalResourceMonitor");
+              const monitorRect=monitor.getBoundingClientRect();
+              const fan=document.querySelector("[data-resource-fan-compact]").getBoundingClientRect();
               return {
                 x:rect.x,y:rect.y,right:rect.right,bottom:rect.bottom,width:rect.width,height:rect.height,
-                stageWidth:stage.width,stageHeight:stage.height,
-                monitorTop:document.querySelector("#ialocalResourceMonitor").getBoundingClientRect().top,
+                centerX:(rect.left+rect.right)/2,
+                monitorWidth:monitorRect.width,monitorCenterX:(monitorRect.left+monitorRect.right)/2,
+                fanTop:fan.top,stageWidth:stage.width,stageHeight:stage.height,
                 documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,viewportHeight:innerHeight
               };
             }""")
-            assert panel_metrics["width"] >= 260 and panel_metrics["width"] <= 350, (
-                f"desktop avatar panel width is outside the compact side-window range: {panel_metrics}"
+            assert abs(panel_metrics["width"]-panel_metrics["monitorWidth"]) <= 1, (
+                f"desktop avatar panel must match the resource monitor preview width: {panel_metrics}"
+            )
+            assert abs(panel_metrics["centerX"]-panel_metrics["monitorCenterX"]) <= 1, (
+                f"desktop avatar panel must be centered on the resource monitor preview: {panel_metrics}"
             )
             assert panel_metrics["height"] >= 280 and panel_metrics["height"] <= 480, (
                 f"desktop avatar panel height is outside the compact side-window range: {panel_metrics}"
@@ -784,8 +812,8 @@ def main() -> int:
             assert panel_metrics["bottom"] <= panel_metrics["viewportHeight"], (
                 f"avatar panel must not extend below the viewport: {panel_metrics}"
             )
-            assert panel_metrics["bottom"] < panel_metrics["monitorTop"], (
-                f"avatar panel must not cover the existing resource monitor: {panel_metrics}"
+            assert panel_metrics["bottom"] <= panel_metrics["fanTop"]-8, (
+                f"avatar panel must not cover the compact GPU fan preview: {panel_metrics}"
             )
             assert panel_metrics["documentWidth"] <= panel_metrics["viewportWidth"], (
                 f"avatar panel must not introduce horizontal page overflow: {panel_metrics}"
@@ -846,14 +874,23 @@ def main() -> int:
             mobile_metrics = page.locator("#avatarConversationMode").evaluate("""node => {
               const panel=node.getBoundingClientRect();
               const stage=document.querySelector("#avatarConversationStage").getBoundingClientRect();
+              const monitor=document.querySelector("#ialocalResourceMonitor").getBoundingClientRect();
+              const fan=document.querySelector("[data-resource-fan-compact]").getBoundingClientRect();
               return {
                 panelX:panel.x,panelY:panel.y,panelRight:panel.right,panelBottom:panel.bottom,
                 panelWidth:panel.width,panelHeight:panel.height,
+                centerX:(panel.left+panel.right)/2,monitorWidth:monitor.width,
+                monitorCenterX:(monitor.left+monitor.right)/2,fanTop:fan.top,
                 stageWidth:stage.width,stageHeight:stage.height,
-                monitorTop:document.querySelector("#ialocalResourceMonitor").getBoundingClientRect().top,
                 documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,viewportHeight:innerHeight
               };
             }""")
+            assert abs(mobile_metrics["panelWidth"]-mobile_metrics["monitorWidth"]) <= 1, (
+                f"mobile avatar panel must match the resource monitor preview width: {mobile_metrics}"
+            )
+            assert abs(mobile_metrics["centerX"]-mobile_metrics["monitorCenterX"]) <= 1, (
+                f"mobile avatar panel must be centered on the resource monitor preview: {mobile_metrics}"
+            )
             assert mobile_metrics["panelWidth"] >= 220 and mobile_metrics["panelHeight"] >= 205, (
                 f"mobile avatar side panel must remain large enough to use: {mobile_metrics}"
             )
@@ -866,8 +903,8 @@ def main() -> int:
             assert mobile_metrics["panelBottom"] <= mobile_metrics["viewportHeight"], (
                 f"mobile avatar panel must not extend below the viewport: {mobile_metrics}"
             )
-            assert mobile_metrics["panelBottom"] < mobile_metrics["monitorTop"], (
-                f"mobile avatar panel must not cover the existing resource monitor: {mobile_metrics}"
+            assert mobile_metrics["panelBottom"] <= mobile_metrics["fanTop"]-8, (
+                f"mobile avatar panel must not cover the compact GPU fan preview: {mobile_metrics}"
             )
             assert mobile_metrics["documentWidth"] <= mobile_metrics["viewportWidth"], (
                 f"mobile avatar panel must not cause horizontal overflow: {mobile_metrics}"
@@ -875,6 +912,32 @@ def main() -> int:
             page.screenshot(path=str(artifacts / "avatar-side-panel-mobile.png"),full_page=True,animations="disabled")
             page.locator("#avatarConversationClose").click()
             page.locator("#avatarConversationMode").wait_for(state="hidden", timeout=5000)
+
+            # Intermediate desktop width: use the same centered preview geometry as the monitor.
+            page.set_viewport_size({"width": 1200, "height": 900})
+            page.locator(".chat-avatar-open-button").first.click()
+            page.locator("#avatarConversationMode").wait_for(state="visible", timeout=5000)
+            page.wait_for_function("""() => {
+              const panel=document.querySelector("#avatarConversationMode");
+              const monitor=document.querySelector("#ialocalResourceMonitor");
+              if(!panel||!monitor)return false;
+              const a=panel.getBoundingClientRect(),b=monitor.getBoundingClientRect();
+              return Math.abs(a.width-b.width)<1 && Math.abs((a.left+a.right-b.left-b.right)/2)<1;
+            }""", timeout=5000)
+            medium_metrics=page.locator("#avatarConversationMode").evaluate("""node => {
+              const panel=node.getBoundingClientRect();
+              const monitor=document.querySelector("#ialocalResourceMonitor").getBoundingClientRect();
+              const fan=document.querySelector("[data-resource-fan-compact]").getBoundingClientRect();
+              return {width:panel.width,monitorWidth:monitor.width,
+                centerX:(panel.left+panel.right)/2,monitorCenterX:(monitor.left+monitor.right)/2,
+                bottom:panel.bottom,fanTop:fan.top};
+            }""")
+            assert abs(medium_metrics["width"]-medium_metrics["monitorWidth"])<=1, medium_metrics
+            assert abs(medium_metrics["centerX"]-medium_metrics["monitorCenterX"])<=1, medium_metrics
+            assert medium_metrics["bottom"]<=medium_metrics["fanTop"]-8, medium_metrics
+            page.locator("#avatarConversationClose").click()
+            page.locator("#avatarConversationMode").wait_for(state="hidden", timeout=5000)
+
             page.set_viewport_size({"width": 1440, "height": 900})
             page.locator(".chat-avatar-open-button").first.click()
             page.locator("#avatarConversationMode").wait_for(state="visible", timeout=5000)
