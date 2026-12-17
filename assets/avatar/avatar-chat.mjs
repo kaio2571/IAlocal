@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.4.1';
 import { resolveAvatarChatBodyAnimation } from './avatar-animation-controller.mjs?v=0.1.0';
-import { AvatarSessionCoordinator, sanitizeOpenAniGesture } from './avatar-session.mjs?v=0.2.0';
+import { AvatarSessionCoordinator, sanitizeOpenAniGesture } from './avatar-session.mjs?v=0.2.1';
 import { FACE_STATE_POSES, composeAvatarFacePose, resolveAvatarExpression, resolveAvatarPreviewStage, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget } from './avatar-state.mjs?v=0.4.0';
 
 if (document.body.dataset.page === 'chat') {
@@ -840,7 +840,7 @@ if (document.body.dataset.page === 'chat') {
         publishAvailability('A estrutura do modo de conversa facial não está disponível nesta página.');
         return;
       }
-      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.3');
+      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.4');
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.setVisible(false);
       renderer.onStatus = message => setStatus(message);
