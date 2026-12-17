@@ -812,6 +812,9 @@ def main() -> int:
                   avatarApiOpen: window.IAlocalAvatar?.isOpen ?? null
                 })""")
                 raise AssertionError(f"Escape did not close avatar dialog; diagnostics={diagnostics}") from error
+            assert page.locator("#avatarConversationMode").evaluate("(node) => node.hidden")
+            assert page.locator("#avatarConversationMode").get_attribute("aria-hidden") == "true"
+            assert page.locator("#avatarConversationMode").get_attribute("data-open") is None
             assert page.locator("#chatMessages").evaluate("(node) => node === window.__avatarMessagesNode")
             assert page.locator("#chatForm").evaluate("(node) => node === window.__avatarComposerNode")
             assert page.locator("#chatMessages").evaluate("(node) => node.parentElement.id") == "chatPanel"
