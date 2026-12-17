@@ -615,7 +615,7 @@ if (document.body.dataset.page === 'chat') {
   }
 
   const protectedPointerSelector =
-    'input, textarea, select, button, a, [contenteditable="true"], #chatForm, .chat-toolbar, .topbar, .page-head, .chat-model-picker-panel';
+    'input, textarea, select, button, a, [contenteditable="true"], .chat-composer, .chat-toolbar, .topbar, .page-head, .chat-model-picker-panel';
   window.addEventListener('pointermove', event => {
     pointer = { x: event.clientX, y: event.clientY };
     hasPointerMoved = true;
