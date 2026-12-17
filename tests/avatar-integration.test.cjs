@@ -59,6 +59,8 @@ assert.match(chatModule, /new AvatarSessionCoordinator\(/);
 assert.match(chatModule, /session\.setConversationState\(/);
 assert.match(chatModule, /session\.queueSpeechChunk\(/);
 assert.match(chatModule, /document\.addEventListener\(\x27keydown\x27, handleOverlayKeydown, true\)/);
+assert.match(chatModule, /overlay\.style\.display = 'none'/);
+assert.match(chatModule, /overlay\.style\.removeProperty\('display'\)/);
 assert.match(chatModule, /queueOpenAniSpeechChunk/);
 assert.match(coordinator, /this\.request\('\/avatar'/);
 assert.match(coordinator, /this\.request\('\/speech/);
