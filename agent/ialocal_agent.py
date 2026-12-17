@@ -2236,7 +2236,7 @@ def heuristic_avatar_motion_intent(
         return neutral
     text = unicodedata.normalize("NFKD", assistant_content)
     text = "".join(char for char in text if not unicodedata.combining(char))
-    text = re.sub(r"[^a-z0-9]+", " ", text).strip().casefold()
+    text = re.sub(r"[^a-z0-9]+", " ", text.casefold()).strip()
     if re.search(r"\b(parabens|feliz aniversario|congratulations|well done)\b", text):
         return {"expression": "joy", "gesture": gesture}
     if re.search(r"\b(sinto muito|meus sentimentos|lamento pela perda|my condolences)\b", text):

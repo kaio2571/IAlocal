@@ -941,11 +941,14 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(schema["required"], ["expression"])
         self.assertNotIn("gesture", schema["properties"])
 
-        greeting = agent.ollama_avatar_motion_intent(
-            "qwen3.5:9b",
-            "Olá! Como posso ajudar?",
-            "Oi, tudo bem?",
-        )
+        with mock.patch.object(agent, "ollama_chat", return_value={
+            "content": json.dumps({"expression": "neutral"})
+        }):
+            greeting = agent.ollama_avatar_motion_intent(
+                "qwen3.5:9b",
+                "Olá! Como posso ajudar?",
+                "Oi, tudo bem?",
+            )
         self.assertEqual(greeting["gesture"], "wave")
 
     def test_avatar_motion_intent_sanitizes_invalid_or_non_json_output(self):
