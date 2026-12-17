@@ -891,7 +891,7 @@ class OllamaChatTests(unittest.TestCase):
             list(agent.AVATAR_EXPRESSION_MODES),
         )
         self.assertFalse(schema["additionalProperties"])
-        self.assertEqual(call.kwargs["options"], {"temperature": 0, "num_predict": 24})
+        self.assertEqual(call.kwargs["options"], {"temperature": 0, "num_predict": 40})
         self.assertEqual(call.kwargs["timeout"], 8)
         self.assertFalse(call.kwargs["think"])
         prompt = call.args[1][0]["content"]
@@ -2910,7 +2910,7 @@ class HttpSecurityTests(unittest.TestCase):
 
         self.assertEqual(status, 200)
         events = [json.loads(line) for line in body.decode("utf-8").splitlines() if line.strip()]
-        self.assertEqual(events[-2]["type"], "complete")
+        self.assertEqual(events[-3]["type"], "complete")
         self.assertEqual(events[-2], {"type": "avatar_expression", "mode": "curiosity"})
         self.assertEqual(events[-1], {"type": "avatar_gesture", "name": "wave", "duration_sec": 3.6})
         select.assert_called_once_with(
