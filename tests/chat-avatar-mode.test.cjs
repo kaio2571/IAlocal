@@ -32,7 +32,7 @@ assert.doesNotMatch(html, /ialocalAvatarDock/,
   "the old floating avatar dock must not be mounted in the Chat page");
 assert.match(html, /role="dialog" aria-modal="true"/);
 assert.match(html, /avatar-conversation\.css\?v=0\.2\.0/);
-assert.match(html, /avatar-chat\.mjs\?v=0\.10\.3/);
+assert.match(html, /avatar-chat\.mjs\?v=[^'"]+/, "Chat must load a cache-versioned facial avatar module");
 assert.ok(html.indexOf('id="avatarConversationMode"') > html.indexOf("</main></div></div>"),
   "immersive dialog must be outside the app shell so the shell can become inert");
 

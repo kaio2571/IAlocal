@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=IAlocal Launcher
+Comment=Launcher nativo do ambiente local IAlocal
+Exec=ialocal-launcher
+Icon=io.github.kaio2571.IAlocalLauncher
+Terminal=false
+StartupNotify=true
+Categories=Development;

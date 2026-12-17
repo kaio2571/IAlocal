@@ -1,0 +1,138 @@
+name: Native GTK4 Launcher
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "launcher/**"
+      - "packaging/arch/**"
+      - "agent/ialocal_agent.py"
+      - "agent/launcher_bridge.py"
+      - "agent/environment-manifest.json"
+      - "agent/install.sh"
+      - "agent/tests/test_launcher_bridge.py"
+      - "agent/tests/test_environment_provisioner.py"
+      - "agent/tests/test_agent.py"
+      - "docs/native-launcher.md"
+      - "docs/launcher-zyphon-validation.md"
+      - ".github/workflows/native-launcher.yml"
+  pull_request:
+    paths:
+      - "launcher/**"
+      - "packaging/arch/**"
+      - "agent/ialocal_agent.py"
+      - "agent/launcher_bridge.py"
+      - "agent/environment-manifest.json"
+      - "agent/install.sh"
+      - "agent/tests/test_launcher_bridge.py"
+      - "agent/tests/test_environment_provisioner.py"
+      - "agent/tests/test_agent.py"
+      - "docs/native-launcher.md"
+      - "docs/launcher-zyphon-validation.md"
+      - ".github/workflows/native-launcher.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  rust-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK4 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes pkg-config libgtk-4-dev
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path launcher/Cargo.toml --all -- --check
+
+      - name: Run Rust tests
+        run: cargo test --locked --manifest-path launcher/Cargo.toml
+
+      - name: Run Clippy
+        run: cargo clippy --locked --manifest-path launcher/Cargo.toml --all-targets -- -D warnings
+
+      - name: Build release binary
+        run: cargo build --locked --manifest-path launcher/Cargo.toml --release
+
+      - name: Upload resolved Cargo dependency lock
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-cargo-lock
+          path: launcher/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
+
+
+  launcher-source-pin:
+    name: Verify pinned Launcher source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify pinned source matches the Launcher payload
+        run: |
+          source_commit="$(sed -nE 's/.*#commit=([0-9a-f]{40}).*/\1/p' packaging/arch/PKGBUILD)"
+          test -n "$source_commit"
+          git cat-file -e "${source_commit}^{commit}"
+          git diff --exit-code "$source_commit" "$GITHUB_SHA" -- launcher/ docs/native-launcher.md docs/launcher-zyphon-validation.md
+
+  arch-package:
+    name: Build Arch Linux package
+    needs: launcher-source-pin
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install package build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed
+          pacman -S --noconfirm --needed cargo git gtk4 pkgconf desktop-file-utils hicolor-icon-theme
+
+      - name: Build package as an unprivileged user
+        run: |
+          useradd --create-home builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          runuser --user builder -- env HOME=/home/builder GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -lc '
+            set -euo pipefail
+            cd "$GITHUB_WORKSPACE/packaging/arch"
+            makepkg --printsrcinfo | diff -u .SRCINFO -
+            makepkg --syncdeps --noconfirm
+          '
+
+      - name: Verify package metadata and installed payload
+        run: |
+          package="$(find "$GITHUB_WORKSPACE/packaging/arch" -maxdepth 1 -name 'ialocal-launcher-[0-9]*.pkg.tar.zst' -print -quit)"
+          test -n "$package"
+          package_name="$(pacman -Qp "$package" | awk '{print $1}')"
+          test "$package_name" = "ialocal-launcher"
+          pacman -Qip "$package"
+          pacman -Qlp "$package" | grep -F "usr/bin/ialocal-launcher"
+          pacman -Qlp "$package" | grep -F "usr/share/applications/io.github.kaio2571.IAlocalLauncher.desktop"
+          pacman -Qlp "$package" | grep -F "usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
+          pacman -Qlp "$package" | grep -F "usr/share/licenses/ialocal-launcher/LICENSE"
+          pacman -Qlp "$package" | grep -F "usr/share/doc/ialocal-launcher/native-launcher.md"
+          pacman -Qlp "$package" | grep -F "usr/share/doc/ialocal-launcher/launcher-zyphon-validation.md"
+          (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
+
+      - name: Upload installable Arch package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ialocal-launcher-arch-x86_64
+          path: |
+            packaging/arch/ialocal-launcher-[0-9]*.pkg.tar.zst
+            packaging/arch/ialocal-launcher-[0-9]*.pkg.tar.zst.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

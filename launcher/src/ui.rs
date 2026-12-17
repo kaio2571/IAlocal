@@ -1,0 +1,1080 @@
+// SPDX-License-Identifier: GPL-3.0-only
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::{mpsc, Arc};
+use std::thread;
+use std::time::{Duration, UNIX_EPOCH};
+
+use gtk4::prelude::*;
+use gtk4::{
+    Application, ApplicationWindow, Box as GtkBox, Button, Frame, Grid, Label, Orientation,
+};
+use serde_json::Value;
+
+use crate::core::{AgentHealth, BridgeObservation, LauncherCore, LauncherSnapshot, ServiceState};
+
+const WEB_INTERFACE_URL: &str = "https://kaio2571.github.io/IAlocal/";
+const INSTALL_GUIDE_URL: &str = "https://github.com/kaio2571/IAlocal/blob/feat/native-gtk4-launcher/docs/native-launcher.md#primeiro-acesso";
+
+pub fn build(application: &Application, core: Arc<LauncherCore>) {
+    let window = ApplicationWindow::builder()
+        .application(application)
+        .title("IAlocal Launcher")
+        .default_width(940)
+        .default_height(720)
+        .build();
+
+    let root = GtkBox::new(Orientation::Vertical, 18);
+    root.set_margin_top(28);
+    root.set_margin_bottom(24);
+    root.set_margin_start(28);
+    root.set_margin_end(28);
+
+    let title = Label::new(Some("IAlocal Launcher"));
+    title.set_xalign(0.0);
+    title.add_css_class("title-1");
+
+    let subtitle = Label::new(Some("Acesso nativo ao seu ambiente local"));
+    subtitle.set_xalign(0.0);
+    subtitle.add_css_class("dim-label");
+
+    let onboarding_value = Label::new(Some("Aguardando verificação do Agent…"));
+    let onboarding_detail = Label::new(Some(
+        "1. Instale o Agent pelo guia oficial. 2. Atualize o status. 3. Abra a interface quando o ambiente estiver pronto.",
+    ));
+    onboarding_value.set_xalign(0.0);
+    onboarding_detail.set_xalign(0.0);
+    onboarding_detail.set_wrap(true);
+    let onboarding_card = status_card("Primeiros passos", &onboarding_value, &onboarding_detail);
+
+    let status_grid = Grid::new();
+    status_grid.set_column_spacing(14);
+    status_grid.set_row_spacing(14);
+    status_grid.set_column_homogeneous(true);
+
+    let service_value = Label::new(Some("Verificando serviço…"));
+    let service_detail = Label::new(Some("ialocal-agent.service"));
+    let health_value = Label::new(Some("Verificando Agent…"));
+    let health_detail = Label::new(Some("127.0.0.1:47653/health"));
+    for label in [
+        &service_value,
+        &service_detail,
+        &health_value,
+        &health_detail,
+    ] {
+        label.set_xalign(0.0);
+        label.set_wrap(true);
+    }
+
+    let service_card = status_card("Serviço do usuário", &service_value, &service_detail);
+    let health_card = status_card("Saúde do Agent", &health_value, &health_detail);
+    status_grid.attach(&service_card, 0, 0, 1, 1);
+    status_grid.attach(&health_card, 1, 0, 1, 1);
+
+    let bridge_value = Label::new(Some("Conectando à Bridge local…"));
+    let bridge_detail = Label::new(Some(
+        "Hardware · recursos · executores · armazenamento · runtimes · logs",
+    ));
+    bridge_value.set_xalign(0.0);
+    bridge_detail.set_xalign(0.0);
+    bridge_value.set_wrap(true);
+    bridge_detail.set_wrap(true);
+    bridge_detail.set_selectable(true);
+    let bridge_card = status_card("Painel do ambiente local", &bridge_value, &bridge_detail);
+    status_grid.attach(&bridge_card, 0, 1, 2, 1);
+
+    let environment_value = Label::new(Some("Diagnóstico ainda não executado."));
+    let environment_detail = Label::new(Some(
+        "Analisa dependências obrigatórias e opcionais, distribuição Linux e a raiz de armazenamento do IAlocal. A análise é somente leitura.",
+    ));
+    environment_value.set_xalign(0.0);
+    environment_detail.set_xalign(0.0);
+    environment_detail.set_wrap(true);
+    environment_detail.set_selectable(true);
+    let environment_card = status_card(
+        "Preparação do ambiente",
+        &environment_value,
+        &environment_detail,
+    );
+    status_grid.attach(&environment_card, 0, 2, 2, 1);
+
+    let last_updated = Label::new(Some("Aguardando primeira coleta."));
+    last_updated.set_xalign(0.0);
+    last_updated.add_css_class("dim-label");
+
+    let refresh_button = Button::with_label("Atualizar status");
+    let diagnose_environment_button = Button::with_label("Diagnosticar ambiente");
+    let guide_button = Button::with_label("Guia de instalação");
+    let open_button = Button::with_label("Abrir IAlocal");
+    let about_button = Button::with_label("Sobre e licença");
+    open_button.set_sensitive(false);
+    diagnose_environment_button.set_sensitive(false);
+    open_button.add_css_class("suggested-action");
+
+    let action_row = GtkBox::new(Orientation::Horizontal, 10);
+    action_row.append(&refresh_button);
+    action_row.append(&diagnose_environment_button);
+    action_row.append(&guide_button);
+    action_row.append(&open_button);
+    action_row.append(&about_button);
+
+    let policy_note = Label::new(Some(
+        "O Launcher observa o ambiente por uma Bridge local somente leitura. Fechar esta janela não para o Agent, \
+         não descarrega modelos e não interrompe inferências.",
+    ));
+    policy_note.set_xalign(0.0);
+    policy_note.set_wrap(true);
+    policy_note.add_css_class("dim-label");
+
+    root.append(&title);
+    root.append(&subtitle);
+    root.append(&onboarding_card);
+    root.append(&status_grid);
+    root.append(&last_updated);
+    root.append(&action_row);
+    root.append(&policy_note);
+
+    window.set_child(Some(&root));
+
+    let (snapshot_tx, snapshot_rx) = mpsc::channel::<LauncherSnapshot>();
+    let (environment_tx, environment_rx) = mpsc::channel::<Result<Value, String>>();
+    let environment_available = Rc::new(Cell::new(false));
+    let environment_running = Rc::new(Cell::new(false));
+    let refresh_button_for_results = refresh_button.clone();
+    let environment_widgets = EnvironmentWidgets {
+        value: environment_value.clone(),
+        detail: environment_detail.clone(),
+        button: diagnose_environment_button.clone(),
+        available: environment_available.clone(),
+        running: environment_running.clone(),
+    };
+    let widgets_for_results = SnapshotWidgets {
+        service_value: service_value.clone(),
+        service_detail: service_detail.clone(),
+        health_value: health_value.clone(),
+        health_detail: health_detail.clone(),
+        bridge_value: bridge_value.clone(),
+        bridge_detail: bridge_detail.clone(),
+        onboarding_value: onboarding_value.clone(),
+        onboarding_detail: onboarding_detail.clone(),
+        last_updated: last_updated.clone(),
+        open_button: open_button.clone(),
+        environment_button: diagnose_environment_button.clone(),
+        environment_available: environment_available.clone(),
+        environment_running: environment_running.clone(),
+    };
+
+    glib::timeout_add_local(Duration::from_millis(100), move || {
+        while let Ok(snapshot) = snapshot_rx.try_recv() {
+            apply_snapshot(&snapshot, &widgets_for_results);
+            refresh_button_for_results.set_sensitive(true);
+        }
+        while let Ok(result) = environment_rx.try_recv() {
+            apply_environment_result(&result, &environment_widgets);
+        }
+        glib::ControlFlow::Continue
+    });
+
+    let core_for_refresh = core.clone();
+    let sender_for_refresh = snapshot_tx.clone();
+    let button_for_refresh = refresh_button.clone();
+    refresh_button.connect_clicked(move |_| {
+        button_for_refresh.set_sensitive(false);
+        spawn_refresh(core_for_refresh.clone(), sender_for_refresh.clone());
+    });
+
+    let core_for_environment = core.clone();
+    let sender_for_environment = environment_tx.clone();
+    let environment_button_for_click = diagnose_environment_button.clone();
+    let environment_value_for_click = environment_value.clone();
+    let environment_detail_for_click = environment_detail.clone();
+    let environment_available_for_click = environment_available.clone();
+    let environment_running_for_click = environment_running.clone();
+    diagnose_environment_button.connect_clicked(move |_| {
+        if !environment_available_for_click.get() || environment_running_for_click.replace(true) {
+            return;
+        }
+        environment_button_for_click.set_sensitive(false);
+        environment_value_for_click.set_label("Analisando o ambiente local…");
+        environment_detail_for_click.set_label(
+            "Verificando requisitos, toolchains opcionais e a raiz de armazenamento. A janela continua responsiva.",
+        );
+        spawn_environment_diagnostic(
+            core_for_environment.clone(),
+            sender_for_environment.clone(),
+        );
+    });
+
+    let onboarding_detail_for_guide = onboarding_detail.clone();
+    guide_button.connect_clicked(move |_| {
+        if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
+            INSTALL_GUIDE_URL,
+            None::<&gtk4::gio::AppLaunchContext>,
+        ) {
+            onboarding_detail_for_guide.set_label(&format!(
+                "Não foi possível abrir o guia no navegador padrão: {error}"
+            ));
+        }
+    });
+
+    let app_for_about = application.clone();
+    let parent_for_about = window.clone();
+    about_button.connect_clicked(move |_| {
+        show_about_dialog(&app_for_about, &parent_for_about);
+    });
+
+    let health_value_for_open = health_value.clone();
+    open_button.connect_clicked(move |_| {
+        if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
+            WEB_INTERFACE_URL,
+            None::<&gtk4::gio::AppLaunchContext>,
+        ) {
+            health_value_for_open.set_label(&format!(
+                "Não foi possível abrir o navegador padrão: {error}"
+            ));
+        }
+    });
+
+    window.present();
+
+    refresh_button.set_sensitive(false);
+    spawn_refresh(core, snapshot_tx);
+}
+
+fn show_about_dialog(application: &Application, parent: &ApplicationWindow) {
+    let dialog = ApplicationWindow::builder()
+        .application(application)
+        .title("Sobre o IAlocal Launcher")
+        .default_width(460)
+        .default_height(340)
+        .build();
+    dialog.set_transient_for(Some(parent));
+    dialog.set_modal(true);
+
+    let content = GtkBox::new(Orientation::Vertical, 14);
+    content.set_margin_top(22);
+    content.set_margin_bottom(22);
+    content.set_margin_start(22);
+    content.set_margin_end(22);
+
+    let title = Label::new(Some("IAlocal Launcher"));
+    title.set_xalign(0.0);
+    title.add_css_class("title-1");
+
+    let legal_notice = Label::new(Some(
+        "Copyright © 2026 IAlocal contributors.\n\n         Este programa é software livre: você pode redistribuí-lo e/ou modificá-lo sob os termos da GNU General Public License, versão 3.0.\n\n         Este programa é distribuído SEM QUALQUER GARANTIA, na extensão permitida pela lei aplicável. Consulte a licença para conhecer seus direitos e as condições completas.",
+    ));
+    legal_notice.set_xalign(0.0);
+    legal_notice.set_wrap(true);
+    legal_notice.set_selectable(true);
+
+    let license_button = Button::with_label("Consultar GNU GPL 3.0");
+    let source_button = Button::with_label("Código-fonte");
+    let close_button = Button::with_label("Fechar");
+    let status = Label::new(Some(
+        "A cópia da licença também é instalada em /usr/share/licenses/ialocal-launcher/LICENSE.",
+    ));
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    status.add_css_class("dim-label");
+
+    let status_for_license = status.clone();
+    license_button.connect_clicked(move |_| {
+        if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
+            "https://www.gnu.org/licenses/gpl-3.0.html",
+            None::<&gtk4::gio::AppLaunchContext>,
+        ) {
+            status_for_license.set_label(&format!("Não foi possível abrir a licença: {error}"));
+        }
+    });
+
+    let status_for_source = status.clone();
+    source_button.connect_clicked(move |_| {
+        if let Err(error) = gtk4::gio::AppInfo::launch_default_for_uri(
+            "https://github.com/kaio2571/IAlocal",
+            None::<&gtk4::gio::AppLaunchContext>,
+        ) {
+            status_for_source.set_label(&format!("Não foi possível abrir o código-fonte: {error}"));
+        }
+    });
+
+    let dialog_for_close = dialog.clone();
+    close_button.connect_clicked(move |_| dialog_for_close.close());
+
+    let links = GtkBox::new(Orientation::Horizontal, 8);
+    links.append(&license_button);
+    links.append(&source_button);
+    links.append(&close_button);
+
+    content.append(&title);
+    content.append(&legal_notice);
+    content.append(&status);
+    content.append(&links);
+    dialog.set_child(Some(&content));
+    dialog.present();
+}
+
+fn status_card(title: &str, value: &Label, detail: &Label) -> Frame {
+    let frame = Frame::new(Some(title));
+    let content = GtkBox::new(Orientation::Vertical, 8);
+    content.set_margin_top(14);
+    content.set_margin_bottom(14);
+    content.set_margin_start(14);
+    content.set_margin_end(14);
+    value.add_css_class("heading");
+    content.append(value);
+    content.append(detail);
+    frame.set_child(Some(&content));
+    frame
+}
+
+fn spawn_environment_diagnostic(
+    core: Arc<LauncherCore>,
+    sender: mpsc::Sender<Result<Value, String>>,
+) {
+    thread::spawn(move || {
+        let result = core.diagnose_environment();
+        let _ = sender.send(result);
+    });
+}
+
+fn spawn_refresh(core: Arc<LauncherCore>, sender: mpsc::Sender<LauncherSnapshot>) {
+    // Systemd, HTTP and Unix socket probes run off the GTK main thread.
+    thread::spawn(move || {
+        let snapshot = core.refresh();
+        let _ = sender.send(snapshot);
+    });
+}
+
+fn section_data<'a>(dashboard: &'a Value, section: &str) -> Option<&'a Value> {
+    let envelope = dashboard.pointer(&format!("/sections/{section}"))?;
+    if envelope.get("available").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    envelope.get("data")
+}
+
+fn format_gib(bytes: Option<u64>) -> String {
+    match bytes {
+        Some(value) => format!("{:.1} GiB", value as f64 / 1024.0 / 1024.0 / 1024.0),
+        None => "indisponível".to_string(),
+    }
+}
+
+fn format_percent(value: Option<f64>) -> String {
+    match value {
+        Some(value) if value.is_finite() && (0.0..=100.0).contains(&value) => {
+            format!("{value:.1}%")
+        }
+        _ => "indisponível".to_string(),
+    }
+}
+
+fn format_bridge_dashboard(dashboard: &Value) -> String {
+    let mut lines = Vec::new();
+
+    if let Some(hardware) = section_data(dashboard, "hardware") {
+        let cpu = hardware
+            .pointer("/hardware/cpu/name")
+            .and_then(Value::as_str)
+            .unwrap_or("CPU não identificada");
+        let threads = hardware
+            .pointer("/hardware/cpu/logical_threads")
+            .and_then(Value::as_u64);
+        let memory_total = hardware
+            .pointer("/hardware/memory/total_bytes")
+            .and_then(Value::as_u64);
+        let memory_available = hardware
+            .pointer("/hardware/memory/available_bytes")
+            .and_then(Value::as_u64);
+        let gpus = hardware.pointer("/hardware/gpus").and_then(Value::as_array);
+        let gpu_count = match gpus {
+            Some(items) => format!("{} GPU(s)", items.len()),
+            None => "contagem de GPUs indisponível".to_string(),
+        };
+        let gpu_summary = gpus
+            .map(|items| {
+                items
+                    .iter()
+                    .take(2)
+                    .filter_map(|gpu| {
+                        let name = gpu.get("name")?.as_str()?;
+                        let vram = gpu.get("vram_bytes").and_then(Value::as_u64);
+                        Some(format!("{name} · VRAM {}", format_gib(vram)))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            })
+            .unwrap_or_default();
+        lines.push(format!(
+            "Hardware: {cpu} · {} threads · RAM {} total / {} disponível · {gpu_count}",
+            threads
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "?".to_string()),
+            format_gib(memory_total),
+            format_gib(memory_available),
+        ));
+        if !gpu_summary.is_empty() {
+            lines.push(format!("GPU: {gpu_summary}"));
+        }
+    } else {
+        lines.push("Hardware: leitura indisponível".to_string());
+    }
+
+    if let Some(resources) = section_data(dashboard, "resources") {
+        let cpu = resources
+            .pointer("/cpu/usage_percent")
+            .and_then(Value::as_f64);
+        let ram = resources
+            .pointer("/memory/usage_percent")
+            .and_then(Value::as_f64);
+        let gpu = resources
+            .pointer("/gpu/utilization_percent")
+            .and_then(Value::as_f64);
+        let temp = resources
+            .pointer("/gpu/temperature_celsius")
+            .and_then(Value::as_f64);
+        let fan_rpm = resources.pointer("/fan/rpm").and_then(Value::as_u64);
+        lines.push(format!(
+            "Recursos: CPU {} · RAM {} · GPU {} · temperatura {} · ventoinha {}",
+            format_percent(cpu),
+            format_percent(ram),
+            format_percent(gpu),
+            temp.map(|value| format!("{value:.1} °C"))
+                .unwrap_or_else(|| "indisponível".to_string()),
+            fan_rpm
+                .map(|value| format!("{value} RPM"))
+                .unwrap_or_else(|| "indisponível".to_string()),
+        ));
+    } else {
+        lines.push("Recursos: telemetria indisponível".to_string());
+    }
+
+    if let Some(executors) = section_data(dashboard, "executors") {
+        match executors.get("executors").and_then(Value::as_array) {
+            None => lines.push("Executores: estado desconhecido".to_string()),
+            Some(items) if items.is_empty() => {
+                lines.push("Executores: nenhum detectado".to_string())
+            }
+            Some(items) => {
+                let summary = items
+                    .iter()
+                    .take(6)
+                    .filter_map(|item| {
+                        let name = item.get("name")?.as_str()?;
+                        let running = match item.get("running").and_then(Value::as_bool) {
+                            Some(true) => "online",
+                            Some(false) => "inativo",
+                            None => "estado desconhecido",
+                        };
+                        let count = item
+                            .get("models_count")
+                            .and_then(Value::as_u64)
+                            .map(|value| format!("{value} modelo(s)"))
+                            .unwrap_or_else(|| "quantidade de modelos indisponível".to_string());
+                        Some(format!("{name} {running} · {count}"))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                lines.push(if summary.is_empty() {
+                    "Executores: dados incompletos".to_string()
+                } else {
+                    format!("Executores: {summary}")
+                });
+            }
+        }
+    } else {
+        lines.push("Executores: leitura indisponível".to_string());
+    }
+
+    if let Some(storage) = section_data(dashboard, "storage") {
+        match storage.get("volumes").and_then(Value::as_array) {
+            None => lines.push("Armazenamento: estado desconhecido".to_string()),
+            Some(volumes) if volumes.is_empty() => {
+                lines.push("Armazenamento: nenhum volume montado identificado".to_string())
+            }
+            Some(volumes) => {
+                let summary = volumes
+                    .iter()
+                    .take(3)
+                    .filter_map(|volume| {
+                        let mount = volume.get("mountpoint")?.as_str()?;
+                        let available = volume.get("available_bytes").and_then(Value::as_u64);
+                        Some(format!("{mount} · livre {}", format_gib(available)))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                lines.push(if summary.is_empty() {
+                    "Armazenamento: dados incompletos".to_string()
+                } else {
+                    format!("Armazenamento: {summary}")
+                });
+            }
+        }
+    } else {
+        lines.push("Armazenamento: leitura indisponível".to_string());
+    }
+
+    if let Some(runtimes) = section_data(dashboard, "runtimes") {
+        match runtimes.get("runtimes").and_then(Value::as_array) {
+            None => lines.push("Runtimes: estado desconhecido".to_string()),
+            Some(items) if items.is_empty() => {
+                lines.push("Runtimes: nenhum runtime registrado".to_string())
+            }
+            Some(items) => {
+                let summary = items
+                    .iter()
+                    .filter_map(|item| {
+                        let id = item.get("id")?.as_str()?;
+                        let state = item
+                            .get("state")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unknown");
+                        Some(format!("{id}: {state}"))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                lines.push(if summary.is_empty() {
+                    "Runtimes: dados incompletos".to_string()
+                } else {
+                    format!("Runtimes: {summary}")
+                });
+            }
+        }
+    } else {
+        lines.push("Runtimes: leitura indisponível".to_string());
+    }
+
+    if let Some(logs) = section_data(dashboard, "logs") {
+        match logs.get("entries").and_then(Value::as_array) {
+            None => lines.push("Logs: estado desconhecido".to_string()),
+            Some(entries) if entries.is_empty() => {
+                lines.push("Logs: sem mensagens recentes".to_string())
+            }
+            Some(entries) => {
+                let summary = entries
+                    .iter()
+                    .rev()
+                    .take(2)
+                    .filter_map(|item| {
+                        let message = item.get("message")?.as_str()?;
+                        let compact = message.split_whitespace().collect::<Vec<_>>().join(" ");
+                        Some(compact.chars().take(100).collect::<String>())
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                lines.push(if summary.is_empty() {
+                    "Logs: registros indisponíveis".to_string()
+                } else {
+                    format!("Logs: {summary}")
+                });
+            }
+        }
+    } else {
+        lines.push("Logs: journald indisponível".to_string());
+    }
+
+    lines.join("\n")
+}
+
+struct SnapshotWidgets {
+    open_button: Button,
+    environment_button: Button,
+    environment_available: Rc<Cell<bool>>,
+    environment_running: Rc<Cell<bool>>,
+    service_value: Label,
+    service_detail: Label,
+    health_value: Label,
+    health_detail: Label,
+    bridge_value: Label,
+    bridge_detail: Label,
+    onboarding_value: Label,
+    onboarding_detail: Label,
+    last_updated: Label,
+}
+
+struct EnvironmentWidgets {
+    value: Label,
+    detail: Label,
+    button: Button,
+    available: Rc<Cell<bool>>,
+    running: Rc<Cell<bool>>,
+}
+
+fn can_open_web(health: &AgentHealth, bridge: &BridgeObservation) -> bool {
+    matches!(health, AgentHealth::Ready { .. }) && matches!(bridge, BridgeObservation::Ready(_))
+}
+
+fn onboarding_copy(
+    service_state: &ServiceState,
+    health: &AgentHealth,
+    bridge: &BridgeObservation,
+) -> (&'static str, &'static str) {
+    if matches!(health, AgentHealth::Incompatible { .. }) {
+        return (
+            "Agent precisa de atualização",
+            "A versão do Agent não atende ao contrato da Bridge. Atualize para 0.31.58 ou superior pelo mecanismo oficial do IAlocal.",
+        );
+    }
+
+    if matches!(health, AgentHealth::Ready { .. }) {
+        return match bridge {
+            BridgeObservation::Ready(_) => (
+                "Agent e Bridge conectados",
+                "A conectividade local está pronta. Execute “Diagnosticar ambiente” para verificar dependências, toolchains e a raiz de armazenamento antes de concluir o onboarding.",
+            ),
+            BridgeObservation::Unavailable(_) => (
+                "Agent conectado; Bridge indisponível",
+                "O Agent responde e atende à versão mínima, mas o socket nativo não conectou. Verifique as permissões em XDG_RUNTIME_DIR e consulte os logs do serviço.",
+            ),
+        };
+    }
+
+    match service_state {
+        ServiceState::NotInstalled => (
+            "Agent ainda não instalado",
+            "Comece pelo guia oficial para instalar o Agent. Depois volte aqui e selecione “Atualizar status”. O Launcher não instala serviços por conta própria.",
+        ),
+        ServiceState::Failed => (
+            "O serviço do Agent falhou",
+            "Consulte os logs com: journalctl --user -u ialocal-agent.service -n 50 --no-pager. O Launcher não reinicia o serviço nem altera sua configuração.",
+        ),
+        ServiceState::Inactive => (
+            "Agent instalado, mas inativo",
+            "Se a instalação já foi concluída, inicie manualmente com: systemctl --user start ialocal-agent.service. Depois atualize o status nesta janela.",
+        ),
+        ServiceState::Activating | ServiceState::Deactivating => (
+            "Serviço em transição",
+            "Aguarde a operação iniciada fora do Launcher terminar e atualize o status.",
+        ),
+        ServiceState::Active => match health {
+            AgentHealth::Unavailable => (
+                "Agent sem resposta",
+                "O serviço aparece ativo, mas o endpoint local não respondeu. Consulte os logs com: journalctl --user -u ialocal-agent.service -n 50 --no-pager.",
+            ),
+            AgentHealth::Incompatible { .. } => unreachable!("compatibilidade tratada acima"),
+            AgentHealth::Rejected { status_code: 403 } => (
+                "Agent precisa de atualização",
+                "Atualize o Agent pelo instalador oficial. A Bridge nativa requer a versão 0.31.58 ou superior.",
+            ),
+            AgentHealth::Rejected { .. } => (
+                "Resposta do Agent rejeitada",
+                "O endpoint local retornou um status inesperado. Consulte o diagnóstico do Agent.",
+            ),
+            AgentHealth::InvalidResponse => (
+                "Resposta inválida do Agent",
+                "A porta local respondeu, mas não apresentou o contrato de saúde do IAlocal. Verifique se outro processo está ocupando a porta.",
+            ),
+            AgentHealth::Ready { .. } => unreachable!("estado Ready tratado acima"),
+        },
+        ServiceState::Unknown => (
+            "Não foi possível determinar o serviço",
+            "O Launcher não conseguiu ler o estado do systemd do usuário. Verifique a sessão systemd --user e tente atualizar o status novamente.",
+        ),
+    }
+}
+
+fn apply_environment_result(result: &Result<Value, String>, widgets: &EnvironmentWidgets) {
+    match result {
+        Ok(report) if report.is_object() => {
+            let (title, detail) = format_environment_diagnostics(report);
+            widgets.value.set_label(&title);
+            widgets.detail.set_label(&detail);
+        }
+        Ok(_) => {
+            widgets.value.set_label("Relatório de ambiente inválido");
+            widgets
+                .detail
+                .set_label("O Agent retornou um formato que o Launcher não reconhece.");
+        }
+        Err(reason) => {
+            widgets.value.set_label("Diagnóstico indisponível");
+            widgets.detail.set_label(reason);
+        }
+    }
+    widgets.running.set(false);
+    widgets.button.set_sensitive(widgets.available.get());
+}
+
+fn format_environment_diagnostics(report: &Value) -> (String, String) {
+    let status = report
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let summary = report.get("summary");
+    let required_total = summary
+        .and_then(|value| value.get("required_checks"))
+        .and_then(Value::as_u64);
+    let required_ready = summary
+        .and_then(|value| value.get("required_ready"))
+        .and_then(Value::as_u64);
+    let optional_total = summary
+        .and_then(|value| value.get("optional_checks"))
+        .and_then(Value::as_u64);
+    let optional_ready = summary
+        .and_then(|value| value.get("optional_ready"))
+        .and_then(Value::as_u64);
+
+    let title = match (status, required_ready, required_total) {
+        ("ready", Some(ready), Some(total)) => {
+            format!("Ambiente básico pronto · {ready}/{total} requisitos")
+        }
+        ("incomplete", Some(ready), Some(total)) => {
+            format!("Ambiente incompleto · {ready}/{total} requisitos obrigatórios")
+        }
+        ("ready", _, _) => "Ambiente básico pronto".to_string(),
+        ("incomplete", _, _) => "Ambiente incompleto".to_string(),
+        _ => "Estado do ambiente desconhecido".to_string(),
+    };
+
+    let platform = report
+        .pointer("/platform/distribution")
+        .and_then(Value::as_str)
+        .unwrap_or("Distribuição não identificada");
+    let root = report.get("storage_root");
+    let root_path = root
+        .and_then(|value| value.get("path"))
+        .and_then(Value::as_str)
+        .unwrap_or("raiz não identificada");
+    let root_state = root
+        .and_then(|value| value.get("state"))
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let root_free = root
+        .and_then(|value| value.get("available_bytes"))
+        .and_then(Value::as_u64);
+    let mut lines = vec![
+        format!("Sistema: {platform}"),
+        format!(
+            "IALOCAL_AI_ROOT: {root_path} · {root_state} · livre {}",
+            format_gib(root_free)
+        ),
+    ];
+
+    if let (Some(ready), Some(total)) = (optional_ready, optional_total) {
+        lines.push(format!("Opcionais disponíveis: {ready}/{total}"));
+    }
+
+    let groups = report.get("groups").and_then(Value::as_array);
+    if let Some(groups) = groups {
+        for group in groups.iter().take(8) {
+            let label = group
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or("Grupo");
+            let state = group
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            let missing = group
+                .get("checks")
+                .and_then(Value::as_array)
+                .map(|checks| {
+                    checks
+                        .iter()
+                        .filter(|check| {
+                            check.get("required").and_then(Value::as_bool) == Some(true)
+                                && check.get("state").and_then(Value::as_str) != Some("ready")
+                        })
+                        .filter_map(|check| check.get("label").and_then(Value::as_str))
+                        .take(3)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let suffix = if missing.is_empty() {
+                String::new()
+            } else {
+                format!(" · pendências: {}", missing.join(", "))
+            };
+            lines.push(format!("{label}: {state}{suffix}"));
+        }
+    } else {
+        lines.push("Grupos de requisitos: indisponíveis".to_string());
+    }
+
+    let recommendations = report
+        .get("install_recommendations")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
+    if recommendations > 0 {
+        lines.push(format!(
+            "{recommendations} recomendação(ões) de pacotes disponível(is); execução manual após revisão."
+        ));
+    }
+
+    if let Some(generated_at) = report.get("generated_at").and_then(Value::as_str) {
+        lines.push(format!("Coletado em: {generated_at}"));
+    }
+    let detail = lines.join("\n");
+    (title, detail.chars().take(2800).collect())
+}
+
+fn apply_snapshot(snapshot: &LauncherSnapshot, widgets: &SnapshotWidgets) {
+    let ready = can_open_web(&snapshot.health, &snapshot.bridge);
+    widgets.open_button.set_sensitive(ready);
+    widgets.environment_available.set(ready);
+    widgets
+        .environment_button
+        .set_sensitive(ready && !widgets.environment_running.get());
+    widgets
+        .service_value
+        .set_label(snapshot.service.state.label());
+    let mut details = vec![format!("Subestado: {}", snapshot.service.sub_state)];
+    if let Some(pid) = snapshot.service.main_pid {
+        details.push(format!("PID principal: {pid}"));
+    }
+    if let Some(detail) = &snapshot.service.detail {
+        details.push(detail.clone());
+    }
+    widgets.service_detail.set_label(&details.join(" · "));
+
+    match &snapshot.health {
+        AgentHealth::Ready { version } => {
+            widgets.health_value.set_label("Pronto");
+            widgets
+                .health_detail
+                .set_label(&format!("IAlocal Agent · versão {version}"));
+        }
+        AgentHealth::Incompatible { version } => {
+            widgets.health_value.set_label("Versão incompatível");
+            widgets
+                .health_detail
+                .set_label(&format!("Agent {version} · mínimo exigido: 0.31.58"));
+        }
+        AgentHealth::Unavailable => {
+            widgets.health_value.set_label("Sem resposta");
+            widgets
+                .health_detail
+                .set_label("O endpoint local não respondeu dentro do prazo.");
+        }
+        AgentHealth::Rejected { status_code: 403 } => {
+            widgets
+                .health_value
+                .set_label("Agent precisa de atualização");
+            widgets.health_detail.set_label(
+                "O Agent não reconhece o canal nativo de saúde. Atualize o Agent pelo mecanismo oficial do IAlocal.",
+            );
+        }
+        AgentHealth::Rejected { status_code } => {
+            widgets.health_value.set_label("Resposta rejeitada");
+            widgets
+                .health_detail
+                .set_label(&format!("O endpoint retornou HTTP {status_code}."));
+        }
+        AgentHealth::InvalidResponse => {
+            widgets.health_value.set_label("Resposta inválida");
+            widgets.health_detail.set_label(
+                "A porta local respondeu, mas não apresentou o contrato de saúde do IAlocal.",
+            );
+        }
+    }
+
+    match &snapshot.bridge {
+        BridgeObservation::Ready(dashboard) => {
+            widgets
+                .bridge_value
+                .set_label("Bridge conectada · leitura somente");
+            widgets
+                .bridge_detail
+                .set_label(&format_bridge_dashboard(dashboard));
+        }
+        BridgeObservation::Unavailable(reason) => {
+            widgets.bridge_value.set_label("Bridge local indisponível");
+            widgets.bridge_detail.set_label(reason);
+        }
+    }
+
+    let (onboarding_title, onboarding_text) =
+        onboarding_copy(&snapshot.service.state, &snapshot.health, &snapshot.bridge);
+    widgets.onboarding_value.set_label(onboarding_title);
+    widgets.onboarding_detail.set_label(onboarding_text);
+
+    let timestamp = snapshot
+        .observed_at
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or_default();
+    widgets
+        .last_updated
+        .set_label(&format!("Coleta concluída · Unix UTC: {timestamp}"));
+}
+
+#[cfg(test)]
+mod onboarding_tests {
+    use super::*;
+
+    #[test]
+    fn web_ui_is_enabled_only_when_agent_and_bridge_are_ready() {
+        assert!(can_open_web(
+            &AgentHealth::Ready {
+                version: "0.31.58".to_string(),
+            },
+            &BridgeObservation::Ready(serde_json::json!({}))
+        ));
+        assert!(!can_open_web(
+            &AgentHealth::Incompatible {
+                version: "0.31.56".to_string(),
+            },
+            &BridgeObservation::Ready(serde_json::json!({}))
+        ));
+        assert!(!can_open_web(
+            &AgentHealth::Ready {
+                version: "0.31.58".to_string(),
+            },
+            &BridgeObservation::Unavailable("socket ausente".to_string())
+        ));
+        assert!(!can_open_web(
+            &AgentHealth::Unavailable,
+            &BridgeObservation::Unavailable("socket ausente".to_string())
+        ));
+    }
+
+    #[test]
+    fn guides_a_new_user_when_agent_is_missing() {
+        let (title, _) = onboarding_copy(
+            &ServiceState::NotInstalled,
+            &AgentHealth::Unavailable,
+            &BridgeObservation::Unavailable("socket ausente".to_string()),
+        );
+        assert_eq!(title, "Agent ainda não instalado");
+    }
+
+    #[test]
+    fn distinguishes_agent_ready_from_bridge_ready() {
+        let health = AgentHealth::Ready {
+            version: "0.31.58".to_string(),
+        };
+        let (ready, _) = onboarding_copy(
+            &ServiceState::Active,
+            &health,
+            &BridgeObservation::Ready(serde_json::json!({})),
+        );
+        let (partial, _) = onboarding_copy(
+            &ServiceState::Active,
+            &health,
+            &BridgeObservation::Unavailable("socket indisponível".to_string()),
+        );
+        assert_eq!(ready, "Agent e Bridge conectados");
+        assert_eq!(partial, "Agent conectado; Bridge indisponível");
+    }
+
+    #[test]
+    fn missing_hardware_and_inventory_fields_are_not_reported_as_zero() {
+        let dashboard = serde_json::json!({
+            "sections": {
+                "hardware": {
+                    "available": true,
+                    "data": {"hardware": {"cpu": {"name": "Test CPU"}}}
+                },
+                "executors": {"available": true, "data": {}},
+                "storage": {"available": true, "data": {}},
+                "runtimes": {"available": true, "data": {}},
+                "logs": {"available": true, "data": {}}
+            }
+        });
+
+        let summary = format_bridge_dashboard(&dashboard);
+        assert!(summary.contains("contagem de GPUs indisponível"));
+        assert!(summary.contains("Executores: estado desconhecido"));
+        assert!(summary.contains("Armazenamento: estado desconhecido"));
+        assert!(summary.contains("Runtimes: estado desconhecido"));
+        assert!(summary.contains("Logs: estado desconhecido"));
+        assert!(!summary.contains("0 GPU(s)"));
+        assert!(!summary.contains("nenhum detectado"));
+    }
+
+    #[test]
+    fn explicitly_empty_inventories_are_reported_as_empty() {
+        let dashboard = serde_json::json!({
+            "sections": {
+                "hardware": {"available": true, "data": {"hardware": {"gpus": []}}},
+                "executors": {"available": true, "data": {"executors": []}},
+                "storage": {"available": true, "data": {"volumes": []}},
+                "runtimes": {"available": true, "data": {"runtimes": []}},
+                "logs": {"available": true, "data": {"entries": []}}
+            }
+        });
+
+        let summary = format_bridge_dashboard(&dashboard);
+        assert!(summary.contains("0 GPU(s)"));
+        assert!(summary.contains("Executores: nenhum detectado"));
+        assert!(summary.contains("Armazenamento: nenhum volume montado identificado"));
+        assert!(summary.contains("Runtimes: nenhum runtime registrado"));
+        assert!(summary.contains("Logs: sem mensagens recentes"));
+    }
+
+    #[test]
+    fn environment_diagnostics_show_required_gaps_and_storage_root() {
+        let report = serde_json::json!({
+            "status": "incomplete",
+            "summary": {
+                "required_checks": 3,
+                "required_ready": 2,
+                "optional_checks": 5,
+                "optional_ready": 1
+            },
+            "platform": {"distribution": "Arch Linux"},
+            "storage_root": {
+                "path": "/mnt/AILocal/AI",
+                "state": "read_only",
+                "available_bytes": 1073741824
+            },
+            "groups": [{
+                "label": "Base do Agent",
+                "state": "blocked",
+                "checks": [
+                    {"label": "Python 3", "required": true, "state": "ready"},
+                    {"label": "systemd do usuário", "required": true, "state": "missing"},
+                    {"label": "Node.js", "required": false, "state": "missing"}
+                ]
+            }],
+            "install_recommendations": [{"packages": ["python"]}],
+            "generated_at": "2026-12-16T12:00:00+00:00"
+        });
+
+        let (title, detail) = format_environment_diagnostics(&report);
+        assert!(title.contains("2/3"));
+        assert!(detail.contains("Arch Linux"));
+        assert!(detail.contains("/mnt/AILocal/AI"));
+        assert!(detail.contains("systemd do usuário"));
+        assert!(detail.contains("read_only"));
+        assert!(detail.contains("execução manual após revisão"));
+        assert!(!detail.contains("sudo pacman"));
+    }
+
+    #[test]
+    fn environment_diagnostics_do_not_invent_zero_when_summary_is_missing() {
+        let report = serde_json::json!({
+            "status": "unknown",
+            "groups": null
+        });
+        let (title, detail) = format_environment_diagnostics(&report);
+        assert_eq!(title, "Estado do ambiente desconhecido");
+        assert!(detail.contains("raiz não identificada"));
+        assert!(detail.contains("Grupos de requisitos: indisponíveis"));
+        assert!(!title.contains("0/0"));
+    }
+
+    #[test]
+    fn recommends_update_for_an_outdated_agent_version() {
+        let (title, _) = onboarding_copy(
+            &ServiceState::Active,
+            &AgentHealth::Incompatible {
+                version: "0.31.56".to_string(),
+            },
+            &BridgeObservation::Unavailable("sem conexão".to_string()),
+        );
+        assert_eq!(title, "Agent precisa de atualização");
+    }
+
+    #[test]
+    fn recommends_update_for_legacy_native_health_rejection() {
+        let (title, _) = onboarding_copy(
+            &ServiceState::Active,
+            &AgentHealth::Rejected { status_code: 403 },
+            &BridgeObservation::Unavailable("sem conexão".to_string()),
+        );
+        assert_eq!(title, "Agent precisa de atualização");
+    }
+}

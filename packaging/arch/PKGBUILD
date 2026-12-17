@@ -1,0 +1,45 @@
+# Maintainer: IAlocal contributors
+# SPDX-License-Identifier: GPL-3.0-only
+
+pkgname=ialocal-launcher
+pkgver=0.1.0
+pkgrel=18
+pkgdesc="Native GTK4 desktop launcher for IAlocal"
+arch=('x86_64')
+url="https://github.com/kaio2571/IAlocal"
+license=('GPL-3.0-only')
+depends=('gtk4' 'glib2' 'hicolor-icon-theme')
+makedepends=('cargo' 'git' 'pkgconf')
+checkdepends=('desktop-file-utils')
+source=("IAlocal::git+https://github.com/kaio2571/IAlocal.git#commit=f42491295fe38d6c1f0b4837961b21e573a0f478")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/IAlocal/launcher"
+  export CARGO_HOME="$srcdir/cargo-home"
+  cargo build --release --locked
+}
+
+check() {
+  cd "$srcdir/IAlocal/launcher"
+  export CARGO_HOME="$srcdir/cargo-home"
+  cargo test --locked
+  desktop-file-validate "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.desktop"
+}
+
+package() {
+  install -Dm755 "$srcdir/IAlocal/launcher/target/release/ialocal-launcher" \
+    "$pkgdir/usr/bin/ialocal-launcher"
+  install -Dm644 "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.desktop" \
+    "$pkgdir/usr/share/applications/io.github.kaio2571.IAlocalLauncher.desktop"
+  install -Dm644 "$srcdir/IAlocal/launcher/data/io.github.kaio2571.IAlocalLauncher.svg" \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.kaio2571.IAlocalLauncher.svg"
+  install -Dm644 "$srcdir/IAlocal/launcher/LICENSE" \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$srcdir/IAlocal/launcher/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 "$srcdir/IAlocal/docs/native-launcher.md" \
+    "$pkgdir/usr/share/doc/$pkgname/native-launcher.md"
+  install -Dm644 "$srcdir/IAlocal/docs/launcher-zyphon-validation.md" \
+    "$pkgdir/usr/share/doc/$pkgname/launcher-zyphon-validation.md"
+}

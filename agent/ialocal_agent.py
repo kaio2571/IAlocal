@@ -71,8 +71,9 @@ import ollama_download_manager
 import experimental_runtime_manager
 import rustingstrata_runtime
 import model_runtime_lifecycle
+import launcher_bridge
 
-VERSION = "0.31.56"
+VERSION = "0.31.58"
 HOST = "127.0.0.1"
 PORT = 47653
 _VOICE_RUNTIME_LOCK = threading.Lock()
@@ -142,6 +143,7 @@ def normalize_speech_text(value: str) -> str:
 PUBLIC_ORIGIN = "https://kaio2571.github.io"
 CLIENT_HEADER = "X-IAlocal-Client"
 CLIENT_VALUE = "web-v1"
+NATIVE_CLIENT_VALUE = "native-v1"  # Read-only native health probe; not a general API credential.
 
 # Exact POST routes accepted by the local Agent. Keep executor lifecycle
 # operations explicit: prefix-based authorization would expose unintended APIs.
@@ -4145,13 +4147,20 @@ class AgentHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:
-        if not self._host_allowed() or not self._origin_allowed():
+        route = urlparse(self.path).path
+        # Native clients may inspect only the non-sensitive health document.
+        # A native marker never grants access to the inventory or management API.
+        native_health_probe = (
+            route == "/health"
+            and not self.headers.get("Origin", "").strip()
+            and self.headers.get(CLIENT_HEADER) == NATIVE_CLIENT_VALUE
+        )
+        if not self._host_allowed() or (not native_health_probe and not self._origin_allowed()):
             self._json(403, {"error": "origin_or_host_not_allowed"}, cors=False)
             return
-        if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE:
+        if self.headers.get(CLIENT_HEADER) != CLIENT_VALUE and not native_health_probe:
             self._json(403, {"error": "client_header_required"})
             return
-        route = urlparse(self.path).path
         if route.startswith("/v1/codehub/") and not self._codehub_session_valid():
             self._json(401, {"error": "codehub_session_required"})
             return
@@ -6284,12 +6293,352 @@ class AgentHandler(BaseHTTPRequestHandler):
     do_PATCH = do_POST
 
 
+_LAUNCHER_LOG_REDACTIONS = (
+    (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{12,}"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret)(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)"), r"\1\2[REDACTED]"),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"), "[REDACTED]"),
+)
+
+
+def _launcher_require_empty_params(params: dict[str, Any]) -> None:
+    if params:
+        raise ValueError("launcher_bridge_parameters_not_allowed")
+
+
+def _launcher_executors_snapshot(params: dict[str, Any]) -> dict[str, Any]:
+    _launcher_require_empty_params(params)
+    models, ollama_online = _ollama_api()
+    flatpak_apps = _installed_flatpak_apps()
+    executors = _executors(models, ollama_online, flatpak_apps)
+    public_executors = []
+    for item in executors:
+        public_executors.append({
+            "id": str(item.get("id") or ""),
+            "name": str(item.get("name") or ""),
+            "installed": bool(item.get("installed")),
+            "flatpak": bool(item.get("flatpak")),
+            "running": bool(item.get("running")),
+            "models_count": int(item.get("models_count") or 0),
+            "version": str(item.get("version") or "")[:64],
+        })
+    return {
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "executors": public_executors,
+        "scope": "local-read-only",
+    }
+
+
+def _launcher_runtime_snapshot(params: dict[str, Any]) -> dict[str, Any]:
+    _launcher_require_empty_params(params)
+    ai_root = Path(os.environ.get(
+        "IALOCAL_AI_ROOT",
+        str(Path.home() / ".local" / "share" / "ialocal" / "AI"),
+    )).expanduser()
+    specs = (
+        ("comfyui", lambda: comfyui_runtime.ComfyUIRuntimeManager(ai_root).status()),
+        ("stable-diffusion.cpp", lambda: stable_diffusion_cpp_runtime.StableDiffusionCppRuntimeManager(ai_root).status()),
+        ("llama.cpp", lambda: llama_cpp_runtime.LlamaCppRuntimeManager(ai_root).status()),
+    )
+    safe_keys = {
+        "backend", "available", "managed", "service_active", "autostart_enabled",
+        "build_active", "build_status", "binary_ready", "model_ready", "can_start",
+        "state", "reason", "version", "resident_mode", "resident_ready",
+        "installation_found", "python_ready", "torch_version",
+    }
+    runtimes = []
+    for runtime_id, inspect in specs:
+        try:
+            status = inspect()
+            if not isinstance(status, dict):
+                raise ValueError("runtime_status_invalid")
+            summary: dict[str, Any] = {"id": runtime_id}
+            for key in safe_keys:
+                value = status.get(key)
+                if isinstance(value, bool) or value is None:
+                    if key in status:
+                        summary[key] = value
+                elif isinstance(value, int) and not isinstance(value, bool):
+                    summary[key] = value
+                elif isinstance(value, str) and len(value) <= 128:
+                    if key != "reason" or re.fullmatch(r"[A-Za-z0-9_.:-]{1,96}", value):
+                        summary[key] = value
+            summary.setdefault("state", "unknown")
+            runtimes.append(summary)
+        except Exception as exc:
+            runtimes.append({
+                "id": runtime_id,
+                "state": "unknown",
+                "available": False,
+                "error": type(exc).__name__,
+            })
+    return {
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "runtimes": runtimes,
+        "scope": "local-read-only",
+    }
+
+
+def _launcher_logs_snapshot(params: dict[str, Any]) -> dict[str, Any]:
+    if set(params) - {"limit"}:
+        raise ValueError("launcher_bridge_log_parameters_invalid")
+    limit = params.get("limit", 20)
+    if type(limit) is not int or not 1 <= limit <= 50:
+        raise ValueError("launcher_bridge_log_limit_invalid")
+    journalctl = shutil.which("journalctl")
+    if not journalctl:
+        return {"available": False, "error": "journalctl_unavailable", "entries": []}
+    try:
+        result = subprocess.run(
+            [
+                journalctl,
+                "--user",
+                "--unit=ialocal-agent.service",
+                f"--lines={limit}",
+                "--output=json",
+                "--no-pager",
+                "--quiet",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {"available": False, "error": "journal_query_failed", "entries": []}
+    if result.returncode != 0:
+        return {"available": False, "error": "journal_unavailable", "entries": []}
+    entries = []
+    for line in result.stdout.splitlines()[-limit:]:
+        try:
+            record = json.loads(line)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        message = record.get("MESSAGE")
+        if not isinstance(message, str):
+            continue
+        message = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", message)
+        message = "".join(char for char in message if char == "\t" or ord(char) >= 0x20)
+        for pattern, replacement in _LAUNCHER_LOG_REDACTIONS:
+            message = pattern.sub(replacement, message)
+        try:
+            priority = int(record.get("PRIORITY"))
+            if not 0 <= priority <= 7:
+                priority = None
+        except (TypeError, ValueError):
+            priority = None
+        entries.append({
+            "timestamp_micros": str(record.get("__REALTIME_TIMESTAMP") or "")[:24],
+            "priority": priority,
+            "message": message[:600],
+        })
+    return {
+        "available": True,
+        "entries": entries,
+        "scope": "ialocal-agent.service-only",
+    }
+
+
+def _launcher_environment_snapshot(params: dict[str, Any]) -> dict[str, Any]:
+    """Return a bounded, read-only projection of the Environment Provisioner report."""
+    _launcher_require_empty_params(params)
+    environ = dict(os.environ)
+    configured_root = environ.get("IALOCAL_AI_ROOT")
+    ai_root = Path(
+        configured_root
+        or (Path(environ.get("HOME") or str(Path.home())) / ".local" / "share" / "ialocal" / "AI")
+    ).expanduser()
+
+    report = environment_provisioner.inspect_environment(
+        ai_root=ai_root,
+        include_executors=False,
+    )
+
+    allowed_states = {
+        "ready", "missing", "timeout", "error", "unsupported_version",
+        "unknown", "not_in_project", "validated_by_ci", "provided_by_browser",
+    }
+
+    def bounded_text(value: Any, limit: int = 240) -> str:
+        return value[:limit] if isinstance(value, str) else ""
+
+    groups = []
+    for group in report.get("groups", []):
+        if not isinstance(group, dict):
+            continue
+        checks = []
+        for check in group.get("checks", []):
+            if not isinstance(check, dict):
+                continue
+            state = check.get("state")
+            checks.append({
+                "id": bounded_text(check.get("id"), 64),
+                "label": bounded_text(check.get("label"), 120),
+                "required": bool(check.get("required")),
+                "state": state if state in allowed_states else "unknown",
+                "version": bounded_text(check.get("version"), 48),
+                "detail": bounded_text(check.get("detail"), 240),
+                "reason": bounded_text(check.get("reason"), 240),
+            })
+        state = group.get("state")
+        groups.append({
+            "id": bounded_text(group.get("id"), 64),
+            "label": bounded_text(group.get("label"), 120),
+            "description": bounded_text(group.get("description"), 240),
+            "required": bool(group.get("required")),
+            "state": state if state in {"ready", "partial", "blocked"} else "unknown",
+            "checks": checks[:64],
+        })
+
+    summary = report.get("summary", {})
+    if not isinstance(summary, dict):
+        summary = {}
+    platform_info = report.get("platform", {})
+    if not isinstance(platform_info, dict):
+        platform_info = {}
+
+    recommendations = []
+    for item in report.get("install_recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        packages = item.get("packages", [])
+        if not isinstance(packages, list):
+            packages = []
+        recommendations.append({
+            "group": bounded_text(item.get("group"), 64),
+            "label": bounded_text(item.get("label"), 120),
+            "package_manager": bounded_text(item.get("package_manager"), 32),
+            "packages": [bounded_text(name, 100) for name in packages[:32] if isinstance(name, str)],
+            "execution": "manual_user_approval_required",
+        })
+
+    root_info: dict[str, Any] = {
+        "path": str(ai_root)[:512],
+        "source": "IALOCAL_AI_ROOT" if configured_root else "home_default",
+        "absolute": ai_root.is_absolute(),
+        "exists": False,
+        "is_directory": False,
+        "is_symlink": False,
+        "readable": False,
+        "writable": False,
+        "state": "missing",
+    }
+    if not ai_root.is_absolute():
+        root_info["state"] = "invalid_path"
+    else:
+        try:
+            root_info["is_symlink"] = ai_root.is_symlink()
+            root_stat = ai_root.stat()
+            root_info["exists"] = True
+            root_info["is_directory"] = stat.S_ISDIR(root_stat.st_mode)
+            if not root_info["is_directory"]:
+                root_info["state"] = "not_directory"
+            else:
+                root_info["readable"] = os.access(ai_root, os.R_OK)
+                root_info["writable"] = os.access(ai_root, os.W_OK)
+                usage = shutil.disk_usage(ai_root)
+                root_info["total_bytes"] = int(usage.total)
+                root_info["available_bytes"] = int(usage.free)
+                root_info["state"] = (
+                    "ready" if root_info["readable"] and root_info["writable"]
+                    else "read_only" if root_info["readable"]
+                    else "inaccessible"
+                )
+        except FileNotFoundError:
+            root_info["state"] = "missing"
+        except OSError as exc:
+            root_info["state"] = "inaccessible"
+            root_info["error"] = type(exc).__name__
+
+    status = report.get("status")
+    if status not in {"ready", "incomplete"}:
+        status = "unknown"
+
+    return {
+        "schema_version": 1,
+        "manifest_version": bounded_text(report.get("manifest_version"), 48),
+        "agent_version": bounded_text(report.get("agent_version"), 48),
+        "generated_at": bounded_text(report.get("generated_at"), 48),
+        "status": status,
+        "summary": {
+            "required_checks": max(0, int(summary.get("required_checks", 0) or 0)),
+            "required_ready": max(0, int(summary.get("required_ready", 0) or 0)),
+            "optional_checks": max(0, int(summary.get("optional_checks", 0) or 0)),
+            "optional_ready": max(0, int(summary.get("optional_ready", 0) or 0)),
+            "group_count": max(0, int(summary.get("group_count", len(groups)) or 0)),
+        },
+        "platform": {
+            "system": bounded_text(platform_info.get("system"), 32),
+            "machine": bounded_text(platform_info.get("machine"), 64),
+            "distribution": bounded_text(platform_info.get("distribution"), 120),
+            "package_manager": bounded_text(platform_info.get("package_manager"), 32),
+        },
+        "storage_root": root_info,
+        "groups": groups,
+        "install_recommendations": recommendations,
+        "scope": "local-read-only",
+        "limitations": [
+            "Diagnóstico somente leitura: nenhum pacote é instalado e nenhum modelo ou runtime é baixado.",
+            "Presença de ferramenta não comprova compatibilidade funcional de executor ou aceleração GPU.",
+            "As recomendações de pacotes exigem revisão e aprovação manual do usuário.",
+        ],
+    }
+
+
+def _launcher_bridge_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
+    return {
+        "health.snapshot": lambda params: (
+            _launcher_require_empty_params(params)
+            or {"agent": "IAlocal Agent", "version": VERSION, "status": "ok"}
+        ),
+        "hardware.snapshot": lambda params: (
+            _launcher_require_empty_params(params) or collect_hardware_snapshot()
+        ),
+        "resources.snapshot": lambda params: (
+            _launcher_require_empty_params(params) or collect_resource_telemetry()
+        ),
+        "storage.overview": lambda params: (
+            _launcher_require_empty_params(params) or collect_storage_overview()
+        ),
+        "executors.snapshot": _launcher_executors_snapshot,
+        "runtimes.snapshot": _launcher_runtime_snapshot,
+        "logs.recent": _launcher_logs_snapshot,
+        "environment.snapshot": _launcher_environment_snapshot,
+    }
+
+
+
 def serve() -> None:
+    # Bind the existing HTTP endpoint first. A duplicate Agent or port conflict
+    # must never leave behind a native socket that appears to belong to it.
     server = ThreadingHTTPServer((HOST, PORT), AgentHandler)
     server.daemon_threads = True
+
+    bridge_server = None
+    try:
+        bridge_server = launcher_bridge.LauncherBridgeServer(_launcher_bridge_handlers())
+        socket_path = bridge_server.start()
+        logging.getLogger("ialocal.launcher_bridge").info(
+            "Native launcher bridge listening on %s", socket_path
+        )
+    except Exception as exc:
+        # The HTTP Agent remains available when the optional native bridge cannot bind.
+        logging.getLogger("ialocal.launcher_bridge").warning(
+            "Native launcher bridge unavailable: %s", type(exc).__name__
+        )
+        bridge_server = None
+
     print(f"IAlocal Agent {VERSION} listening on http://{HOST}:{PORT}", flush=True)
+    if bridge_server is not None:
+        print(f"Native launcher bridge: {bridge_server.socket_path}", flush=True)
     print("Routes: /v1/inventory, /v1/chat/models, /v1/chat, /v1/chat/files, /v1/setup/status, /v1/images/runtime, /v1/images/runtime/start, /v1/images/runtime/stop, /v1/images/runtime/restart, /v1/models/gguf/runtime, /v1/models/gguf/runtime/build, /v1/models/gguf/runtime/preflight, /v1/models/gguf/runtime/recommend, /v1/models/gguf/runtime/start, /v1/models/gguf/runtime/stop, /v1/models/gguf/runtime/smoke-test, /v1/update/check, /v1/update/apply, /v1/runtime, /v1/models/uninstall", flush=True)
-    server.serve_forever(poll_interval=0.5)
+    try:
+        server.serve_forever(poll_interval=0.5)
+    finally:
+        server.server_close()
+        if bridge_server is not None:
+            bridge_server.stop()
 
 
 def main() -> int:
