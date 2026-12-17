@@ -419,9 +419,11 @@ export class AvatarSessionCoordinator {
           if (!Number.isFinite(message.time_ms) || message.time_ms <= this.latestPoseTimeMs ||
               nowMs - message.time_ms > 500) continue;
           this.latestPoseTimeMs = message.time_ms;
+          // A consumer may reject an empty/unsupported sample. Keep the longer
+          // startup watchdog until a usable first pose is actually applied.
+          if (this.onPose(message) === false) continue;
           this.firstPoseReceived = true;
           this.resetStreamWatchdog();
-          this.onPose(message);
         }
       }
       if (this.active && this.sessionId === sessionId && !signal.aborted) {
