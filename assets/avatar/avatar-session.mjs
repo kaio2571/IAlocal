@@ -1,0 +1,433 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/**
+ * Owns one Chat + TTS + OpenANI avatar session and its shared browser clock.
+ * Pose output is consumed through a single NDJSON stream; speech and semantic
+ * state remain independent, bounded inputs to the same producer process.
+ */
+
+const API_HEADER = 'X-IAlocal-Client';
+const MAX_PENDING_SPEECH = 8;
+const MAX_SPEECH_BYTES = 8 * 1024 * 1024;
+
+function safeReaction(value) {
+  const key = String(value || '').toLowerCase();
+  if (key === 'happy') return 'Happy';
+  if (['puzzled', 'surprised', 'curious'].includes(key)) return 'Puzzled';
+  if (key === 'embarrassed') return 'Embarrassed';
+  if (['frustrated', 'sad'].includes(key)) return 'Frustrated';
+  if (['irritated', 'angry'].includes(key)) return 'Irritated';
+  return 'Neutral';
+}
+
+function safeActivity(generationState, speechState) {
+  if (['speaking', 'draining'].includes(speechState)) return 'Speaking';
+  if (['preparing', 'thinking'].includes(generationState) || speechState === 'preparing') return 'Thinking';
+  if (generationState === 'generating') return 'Generating';
+  if (generationState === 'error' || speechState === 'error') return 'Paused';
+  return 'Idle';
+}
+
+function float32ToPcm16(samples) {
+  if (!(samples instanceof Float32Array) || !samples.length) return null;
+  const bytes = new Uint8Array(samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  for (let index = 0; index < samples.length; index += 1) {
+    const sample = Math.max(-1, Math.min(1, Number(samples[index]) || 0));
+    view.setInt16(index * 2, sample < 0 ? Math.round(sample * 32768) : Math.round(sample * 32767), true);
+  }
+  return bytes;
+}
+
+export class AvatarSessionCoordinator {
+  constructor({
+    apiBase = 'http://127.0.0.1:47653/v1/avatar/openani',
+    fetchImpl = globalThis.fetch,
+    now = () => performance.now(),
+    onPose = () => {},
+    onStatus = () => {},
+    onError = () => {}
+  } = {}) {
+    if (typeof fetchImpl !== 'function') throw new TypeError('avatar_session_fetch_unavailable');
+    this.apiBase = String(apiBase).replace(/\/$/, '');
+    this.fetchImpl = fetchImpl;
+    this.now = now;
+    this.onPose = onPose;
+    this.onStatus = onStatus;
+    this.onError = onError;
+    this.starting = false;
+    this.active = false;
+    this.stopRequested = false;
+    this.sessionId = null;
+    this.startedAtMs = 0;
+    this.latestTimeMs = 0;
+    this.latestPoseTimeMs = -1;
+    this.state = {
+      pose: 'Front',
+      activity: 'Idle',
+      reaction: 'Neutral',
+      contact: null,
+      motion_preset: 'calm'
+    };
+    this.pendingState = null;
+    this.stateFlushPromise = null;
+    this.pendingSpeech = [];
+    this.speechFlushPromise = null;
+    this.streamController = null;
+    this.streamReader = null;
+    this.streamPromise = null;
+    this.streamWatchdog = null;
+    this.ready = null;
+  }
+
+  async request(path, {
+    method = 'GET',
+    body,
+    contentType,
+    timeoutMs = 15000,
+    signal
+  } = {}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const relayAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) controller.abort();
+      else signal.addEventListener('abort', relayAbort, { once: true });
+    }
+    const headers = { [API_HEADER]: 'web-v1' };
+    if (contentType) headers['Content-Type'] = contentType;
+    try {
+      const response = await this.fetchImpl(this.apiBase + path, {
+        method,
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
+        targetAddressSpace: 'loopback',
+        headers,
+        body,
+        signal: controller.signal
+      });
+      const contentTypeHeader = response.headers?.get?.('Content-Type') || '';
+      const payload = contentTypeHeader.includes('application/json')
+        ? await response.json().catch(() => ({}))
+        : {};
+      if (!response.ok) {
+        throw new Error(String(payload.error || 'openani_http_' + response.status));
+      }
+      return payload;
+    } finally {
+      clearTimeout(timeout);
+      if (signal) signal.removeEventListener('abort', relayAbort);
+    }
+  }
+
+  setConversationState({
+    generationState = 'idle',
+    speechState = 'idle',
+    expression = 'neutral',
+    motionPreset
+  } = {}) {
+    const next = {
+      pose: 'Front',
+      activity: safeActivity(generationState, speechState),
+      reaction: safeReaction(expression),
+      contact: null,
+      motion_preset: motionPreset === 'lively' || motionPreset === 'weight-shift'
+        ? motionPreset
+        : (String(expression).toLowerCase() === 'happy' ? 'lively' : 'calm')
+    };
+    if (JSON.stringify(next) === JSON.stringify(this.state)) return;
+    this.state = next;
+    if (!this.active || !this.sessionId) return;
+    this.pendingState = next;
+    void this.flushState();
+  }
+
+  async flushState() {
+    if (this.stateFlushPromise || !this.active || !this.sessionId) return this.stateFlushPromise;
+    this.stateFlushPromise = (async () => {
+      while (this.pendingState && this.active && this.sessionId) {
+        const state = this.pendingState;
+        this.pendingState = null;
+        const timeMs = Math.max(this.latestTimeMs, Math.round(this.now() - this.startedAtMs));
+        this.latestTimeMs = timeMs;
+        try {
+          await this.request('/state', {
+            method: 'POST',
+            contentType: 'application/json',
+            body: JSON.stringify({ session_id: this.sessionId, time_ms: timeMs, state }),
+            timeoutMs: 5000
+          });
+        } catch (error) {
+          if (this.active) this.fail(error);
+          break;
+        }
+      }
+    })().finally(() => {
+      this.stateFlushPromise = null;
+      if (this.pendingState && this.active) void this.flushState();
+    });
+    return this.stateFlushPromise;
+  }
+
+  async start(avatarBlob, { device = 'cpu' } = {}) {
+    if (this.active && this.ready) return this.ready;
+    if (this.starting) throw new Error('openani_session_starting');
+    if (!(avatarBlob instanceof Blob) || avatarBlob.size < 1024 || avatarBlob.size > 80 * 1024 * 1024) {
+      throw new Error('openani_avatar_unavailable');
+    }
+    this.starting = true;
+    this.stopRequested = false;
+    this.pendingSpeech = [];
+    try {
+      const status = await this.request('/status', { timeoutMs: 5000 });
+      if (!status.available) throw new Error('openani_runtime_not_installed');
+      await this.request('/avatar', {
+        method: 'POST',
+        contentType: 'application/octet-stream',
+        body: avatarBlob,
+        timeoutMs: 30000
+      });
+      const ready = await this.request('/start', {
+        method: 'POST',
+        contentType: 'application/json',
+        body: JSON.stringify({ device }),
+        timeoutMs: 240000
+      });
+      if (!ready.ready || typeof ready.session_id !== 'string' || !/^[a-f0-9]{32}$/.test(ready.session_id)) {
+        throw new Error('openani_session_handshake_invalid');
+      }
+      this.sessionId = ready.session_id;
+      if (this.stopRequested) {
+        await this.request('/stop', {
+          method: 'POST', contentType: 'application/json',
+          body: JSON.stringify({ session_id: this.sessionId }), timeoutMs: 8000
+        });
+        this.sessionId = null;
+        return { ...ready, stopped: true };
+      }
+      this.startedAtMs = this.now();
+      this.latestTimeMs = 0;
+      this.latestPoseTimeMs = -1;
+      this.active = true;
+      await this.request('/state', {
+        method: 'POST',
+        contentType: 'application/json',
+        body: JSON.stringify({
+          session_id: this.sessionId,
+          time_ms: 0,
+          state: this.state
+        }),
+        timeoutMs: 5000
+      });
+      this.streamController = new AbortController();
+      this.streamPromise = this.consumePoseStream(this.sessionId, this.streamController.signal);
+      this.ready = ready;
+      this.onStatus('OpenANI conectado · CPU · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
+      void this.flushSpeech();
+      return ready;
+    } catch (error) {
+      const sessionId = this.sessionId;
+      this.active = false;
+      this.sessionId = null;
+      this.pendingSpeech = [];
+      if (sessionId) {
+        try {
+          await this.request('/stop', {
+            method: 'POST', contentType: 'application/json',
+            body: JSON.stringify({ session_id: sessionId }), timeoutMs: 8000
+          });
+        } catch {}
+      }
+      throw error;
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  queueSpeechChunk(chunk) {
+    if (!chunk || !(chunk.samples instanceof Float32Array) ||
+        !Number.isFinite(chunk.sampleRateHz) || !Number.isFinite(chunk.scheduledAtMs)) return false;
+    if (!this.active) {
+      if (this.starting && this.pendingSpeech.length < MAX_PENDING_SPEECH) {
+        this.pendingSpeech.push(chunk);
+        return true;
+      }
+      return false;
+    }
+    if (this.pendingSpeech.length >= MAX_PENDING_SPEECH) {
+      // Drop the oldest unsent audio segment instead of growing latency without bound.
+      this.pendingSpeech.shift();
+    }
+    this.pendingSpeech.push(chunk);
+    void this.flushSpeech();
+    return true;
+  }
+
+  async flushSpeech() {
+    if (this.speechFlushPromise || !this.active || !this.sessionId) return this.speechFlushPromise;
+    this.speechFlushPromise = (async () => {
+      while (this.pendingSpeech.length && this.active && this.sessionId) {
+        const chunk = this.pendingSpeech.shift();
+        const pcm = float32ToPcm16(chunk.samples);
+        if (!pcm || pcm.byteLength > MAX_SPEECH_BYTES) continue;
+        const sampleRateHz = Math.round(chunk.sampleRateHz);
+        if (!Number.isFinite(sampleRateHz) || sampleRateHz < 8000 || sampleRateHz > 96000) continue;
+        const startMs = Math.max(0, Math.round(chunk.scheduledAtMs - this.startedAtMs));
+        const query = '?session_id=' + encodeURIComponent(this.sessionId) +
+          '&sample_rate_hz=' + encodeURIComponent(sampleRateHz) +
+          '&start_ms=' + encodeURIComponent(startMs);
+        try {
+          await this.request('/speech' + query, {
+            method: 'POST',
+            contentType: 'application/octet-stream',
+            body: pcm,
+            timeoutMs: 15000
+          });
+        } catch (error) {
+          if (this.active) this.onStatus('Um segmento de voz não foi encaminhado ao OpenANI.');
+          if (!this.active) break;
+        }
+      }
+    })().finally(() => {
+      this.speechFlushPromise = null;
+      if (this.pendingSpeech.length && this.active) void this.flushSpeech();
+    });
+    return this.speechFlushPromise;
+  }
+
+  async gesture(name, durationSec = 3, scheduledAtMs = this.now()) {
+    if (!this.active || !this.sessionId) return false;
+    const startMs = Math.max(0, Math.round(scheduledAtMs - this.startedAtMs));
+    return this.request('/gesture', {
+      method: 'POST',
+      contentType: 'application/json',
+      body: JSON.stringify({
+        session_id: this.sessionId,
+        name,
+        start_ms: startMs,
+        duration_sec: durationSec
+      }),
+      timeoutMs: 5000
+    });
+  }
+
+  resetStreamWatchdog() {
+    if (this.streamWatchdog) clearTimeout(this.streamWatchdog);
+    this.streamWatchdog = setTimeout(() => {
+      if (this.active) this.fail(new Error('openani_pose_stream_timeout'));
+    }, 5000);
+  }
+
+  async consumePoseStream(sessionId, signal) {
+    let reader = null;
+    try {
+      const response = await this.fetchImpl(
+        this.apiBase + '/stream?session_id=' + encodeURIComponent(sessionId),
+        {
+          method: 'GET',
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'no-store',
+          targetAddressSpace: 'loopback',
+          headers: { [API_HEADER]: 'web-v1' },
+          signal
+        }
+      );
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(String(payload.error || 'openani_stream_http_' + response.status));
+      }
+      if (!response.body || typeof response.body.getReader !== 'function') {
+        throw new Error('openani_stream_body_unavailable');
+      }
+      reader = response.body.getReader();
+      this.streamReader = reader;
+      this.resetStreamWatchdog();
+      const decoder = new TextDecoder();
+      let pending = '';
+      while (this.active && this.sessionId === sessionId) {
+        const result = await reader.read();
+        if (result.done) break;
+        pending += decoder.decode(result.value, { stream: true });
+        const rows = pending.split('\n');
+        pending = rows.pop() || '';
+        for (const row of rows) {
+          if (!row.trim()) continue;
+          let message;
+          try { message = JSON.parse(row); }
+          catch { throw new Error('openani_stream_json_invalid'); }
+          if (message.type === 'error') throw new Error(String(message.error || 'openani_pose_stream_failed'));
+          if (message.type !== 'pose') continue;
+          const nowMs = Math.max(0, Math.round(this.now() - this.startedAtMs));
+          if (!Number.isFinite(message.time_ms) || message.time_ms <= this.latestPoseTimeMs ||
+              nowMs - message.time_ms > 500) continue;
+          this.latestPoseTimeMs = message.time_ms;
+          this.resetStreamWatchdog();
+          this.onPose(message);
+        }
+      }
+      if (this.active && this.sessionId === sessionId && !signal.aborted) {
+        throw new Error('openani_pose_stream_ended');
+      }
+    } catch (error) {
+      if (this.active && this.sessionId === sessionId && !signal.aborted) this.fail(error);
+    } finally {
+      if (this.streamWatchdog) clearTimeout(this.streamWatchdog);
+      this.streamWatchdog = null;
+      if (reader && this.streamReader === reader) this.streamReader = null;
+      try { await reader?.cancel(); } catch {}
+    }
+  }
+
+  fail(error) {
+    if (!this.active) return;
+    const sessionId = this.sessionId;
+    this.active = false;
+    this.sessionId = null;
+    this.pendingSpeech = [];
+    this.pendingState = null;
+    try { this.streamController?.abort(); } catch {}
+    this.streamController = null;
+    this.streamReader = null;
+    if (this.streamWatchdog) clearTimeout(this.streamWatchdog);
+    this.streamWatchdog = null;
+    this.onError(error);
+    if (sessionId) {
+      void this.request('/stop', {
+        method: 'POST',
+        contentType: 'application/json',
+        body: JSON.stringify({ session_id: sessionId }),
+        timeoutMs: 8000
+      }).catch(() => {});
+    }
+  }
+
+  async stop() {
+    this.stopRequested = true;
+    const sessionId = this.sessionId;
+    this.active = false;
+    this.sessionId = null;
+    this.pendingSpeech = [];
+    this.pendingState = null;
+    try { this.streamController?.abort(); } catch {}
+    this.streamController = null;
+    const reader = this.streamReader;
+    this.streamReader = null;
+    try { await reader?.cancel(); } catch {}
+    if (this.streamWatchdog) clearTimeout(this.streamWatchdog);
+    this.streamWatchdog = null;
+    this.ready = null;
+    if (!sessionId) return false;
+    try {
+      await this.request('/stop', {
+        method: 'POST',
+        contentType: 'application/json',
+        body: JSON.stringify({ session_id: sessionId }),
+        timeoutMs: 8000
+      });
+    } catch (error) {
+      this.onStatus('OpenANI encerrou a sessão com uma resposta parcial.');
+    }
+    return true;
+  }
+}
