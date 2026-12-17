@@ -51,7 +51,8 @@ def inspect_avatar(data: bytes) -> dict[str, Any]:
         document = json.loads(data[20:json_end].decode("utf-8").rstrip("\x00 "))
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise OpenAniError("openani_avatar_json_invalid") from None
-    if not isinstance(document, dict) or (document.get("asset") or {}).get("version") != "2.0":
+    asset = document.get("asset") if isinstance(document, dict) else None
+    if not isinstance(asset, dict) or asset.get("version") != "2.0":
         raise OpenAniError("openani_avatar_glb_invalid")
     buffers = document.get("buffers")
     nodes = document.get("nodes")
@@ -67,7 +68,7 @@ def inspect_avatar(data: bytes) -> dict[str, Any]:
     for skin in skins:
         joints = skin.get("joints") if isinstance(skin, dict) else None
         if isinstance(joints, list) and joints and all(
-            isinstance(index, int) and 0 <= index < len(nodes) for index in joints
+            type(index) is int and 0 <= index < len(nodes) for index in joints
         ):
             valid_skin = True
             break
@@ -84,10 +85,20 @@ def inspect_avatar(data: bytes) -> dict[str, Any]:
     if type(buffers[0].get("byteLength")) is not int or not 0 < buffers[0]["byteLength"] <= binary_length:
         raise OpenAniError("openani_avatar_glb_invalid")
 
-    extensions = document.get("extensions") or {}
-    vrm1 = extensions.get("VRMC_vrm") or {}
-    vrm0 = extensions.get("VRM") or {}
-    humanoid = (vrm1.get("humanoid") or {}).get("humanBones")
+    extensions = document.get("extensions")
+    if not isinstance(extensions, dict):
+        raise OpenAniError("openani_avatar_humanoid_incomplete")
+    vrm1 = extensions.get("VRMC_vrm")
+    vrm0 = extensions.get("VRM")
+    if (vrm1 is not None and not isinstance(vrm1, dict)) or (vrm0 is not None and not isinstance(vrm0, dict)):
+        raise OpenAniError("openani_avatar_humanoid_incomplete")
+    vrm1 = vrm1 or {}
+    vrm0 = vrm0 or {}
+    humanoid1 = vrm1.get("humanoid")
+    humanoid0 = vrm0.get("humanoid")
+    if (humanoid1 is not None and not isinstance(humanoid1, dict)) or (humanoid0 is not None and not isinstance(humanoid0, dict)):
+        raise OpenAniError("openani_avatar_humanoid_incomplete")
+    humanoid = humanoid1.get("humanBones") if isinstance(humanoid1, dict) else None
     bones: list[str] = []
 
     if isinstance(humanoid, dict):
@@ -95,18 +106,18 @@ def inspect_avatar(data: bytes) -> dict[str, Any]:
         for name, entry in humanoid.items():
             if (
                 isinstance(name, str) and isinstance(entry, dict)
-                and isinstance(entry.get("node"), int)
+                and type(entry.get("node")) is int
                 and 0 <= entry["node"] < len(nodes)
             ):
                 bones.append(name)
     else:
-        legacy = (vrm0.get("humanoid") or {}).get("humanBones")
+        legacy = humanoid0.get("humanBones") if isinstance(humanoid0, dict) else None
         nodes = document.get("nodes") or []
         if isinstance(legacy, list):
             for entry in legacy:
                 if (
                     isinstance(entry, dict) and isinstance(entry.get("bone"), str)
-                    and isinstance(entry.get("node"), int)
+                    and type(entry.get("node")) is int
                     and 0 <= entry["node"] < len(nodes)
                 ):
                     bones.append(entry["bone"])
