@@ -116,9 +116,20 @@ export class AvatarRenderer {
     if (!this.morphMeshes.length && !this.vrmExpressionNames.size) {
       throw new Error('avatar_glb_has_no_morph_targets_or_vrm_expressions');
     }
+    this.root.updateWorldMatrix(true, true);
     const bounds = new THREE.Box3().setFromObject(this.root);
     const center = bounds.getCenter(new THREE.Vector3());
     const size = bounds.getSize(new THREE.Vector3());
+    // Loose/accessory meshes can skew the full bounds. Anchor horizontal framing
+    // to the humanoid hips so the character body stays centered in the panel.
+    const hips = nextVrm && nextVrm.humanoid &&
+      typeof nextVrm.humanoid.getNormalizedBoneNode === 'function'
+      ? nextVrm.humanoid.getNormalizedBoneNode('hips')
+      : null;
+    if (hips) {
+      const hipsPosition = hips.getWorldPosition(new THREE.Vector3());
+      if (Number.isFinite(hipsPosition.x)) center.x = hipsPosition.x;
+    }
     this.center = center;
     this.baseDistance = Math.max(size.x, size.y, size.z) * 2.8;
     this.camera.near = Math.max(this.baseDistance / 1000, 0.001);

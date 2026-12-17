@@ -50,6 +50,8 @@ assert.match(renderer, /GLTFLoader/);
 assert.match(renderer, /VRMLoaderPlugin/);
 assert.match(renderer, /this\.forwardSign = nextVrm/);
 assert.match(renderer, /center\.z \+ this\.forwardSign/);
+assert.match(renderer, /getNormalizedBoneNode\('hips'\)/);
+assert.match(renderer, /hipsPosition\.x/);
 assert.match(renderer, /registerVrmSemanticChannels/);
 assert.match(renderer, /setLivePose\(input = \{\}\)/);
 assert.match(renderer, /getNormalizedBoneNode\(name\)/);
@@ -118,7 +120,7 @@ assert.match(renderer, /get hasLiveBodyPose\(\)\s*\{\s*return this\.liveBonePose
 assert.match(renderer, /get hasLivePose\(\)\s*\{\s*return this\.hasLiveBodyPose \|\| this\.liveFacePose\.size > 0;/);
 assert.doesNotMatch(chatModule, /VRMA|vrma-fallback|bodyAnimation|resolveAvatarChatBodyAnimation|loadChatBodyAnimation|syncChatBodyAnimation/,
   "Chat must not contain the removed clip fallback pipeline");
-assert.match(chatModule, /corpo em repouso/);
+assert.match(chatModule, /pose de referência permanece oculta/);
 
 assert.ok(renderer.includes("availableMorphChannels"));
 assert.ok(renderer.includes("outOfRangeInfluenceCount"));
@@ -179,7 +181,7 @@ assert.ok(avatarState.includes("inspectAvatarFacePose"));
 assert.ok(chatModule.includes("generationState"));
 assert.match(chatModule, /api\.setLivePose = input/);
 assert.match(chatModule, /renderer\.setLivePose\(pose\)/);
-assert.match(chatModule, /avatar-renderer\.mjs\?v=0\.5\.5/);
+assert.match(chatModule, /avatar-renderer\.mjs\?v=0\.5\.6/);
 assert.ok(chatModule.includes("speechState"));
 assert.match(chatModule, /eventType === 'draining'/);
 assert.ok(chatModule.includes("verifyFaceRuntime"));

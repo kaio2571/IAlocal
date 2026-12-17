@@ -33,6 +33,7 @@ if (document.body.dataset.page === 'chat') {
   let openAniPendingGestures = [];
   let lastOpenAniGestureAt = Number.NEGATIVE_INFINITY;
   let avatarSessionCoordinator = null;
+  let cancelOpenAniFirstPoseWait = null;
   let lastFaceVerification = 0;
   let lastFaceReport = '';
   let pointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
@@ -68,6 +69,23 @@ if (document.body.dataset.page === 'chat') {
     if (statusNode && message) statusNode.textContent = String(message);
   }
 
+  function setPanelLoadState(state, title = '', message = '') {
+    if (!stage) return;
+    const loadingNode = $('avatarConversationLoading');
+    const titleNode = $('avatarConversationLoadingTitle');
+    const messageNode = $('avatarConversationLoadingText');
+    const loading = state !== 'ready';
+    stage.dataset.loading = String(loading);
+    stage.dataset.loadState = state;
+    stage.setAttribute('aria-busy', String(state === 'loading'));
+    if (loadingNode) {
+      loadingNode.hidden = !loading;
+      loadingNode.dataset.state = state;
+    }
+    if (titleNode && title) titleNode.textContent = String(title);
+    if (messageNode && message) messageNode.textContent = String(message);
+  }
+
   const OPENANI_API = 'http://127.0.0.1:47653/v1/avatar/openani';
 
   function syncAvatarSessionState() {
@@ -79,30 +97,69 @@ if (document.body.dataset.page === 'chat') {
   }
 
   async function startOpenAni() {
-    if (openAniActive || openAniStarting || !visible || !renderer || !renderer.loaded || !renderer.vrm) return;
+    if (openAniActive) return true;
+    if (openAniStarting || !visible || !renderer || !renderer.loaded) return false;
+    if (!renderer.vrm || !renderer.vrm.humanoid) {
+      setPanelLoadState('error', 'Movimento corporal indisponível',
+        'Este avatar não expõe um rig VRM humanoide compatível com o OpenANI.');
+      setStatus('OpenANI requer um avatar VRM humanoide para controlar o corpo.');
+      return false;
+    }
+
     openAniStarting = true;
     openAniPendingSpeech = [];
     openAniPendingGestures = [];
+    setPanelLoadState('loading', 'Preparando o avatar',
+      'Carregando o movimento corporal e aguardando a primeira pose válida.');
     if (stage) stage.dataset.motionEngine = 'openani-loading';
     setStatus('Iniciando OpenANI generativo · verificando runtime e checkpoints.');
+
+    let resolveFirstPose;
+    let firstPoseOutcome = null;
+    const firstPosePromise = new Promise(resolve => {
+      resolveFirstPose = outcome => {
+        if (firstPoseOutcome) return;
+        firstPoseOutcome = outcome;
+        resolve(outcome);
+      };
+    });
+    const cancelFirstPoseWait = () => resolveFirstPose({ state: 'cancelled' });
+    cancelOpenAniFirstPoseWait = cancelFirstPoseWait;
+
     try {
       const blob = avatarBlob || await AvatarStore.getModel();
       if (!(blob instanceof Blob) || blob.size < 1024 || blob.size > 80 * 1024 * 1024) {
         throw new Error('openani_avatar_unavailable');
       }
-      const session = new AvatarSessionCoordinator({
+      let session = null;
+      session = new AvatarSessionCoordinator({
         apiBase: OPENANI_API,
         onPose: pose => {
-          if (!openAniActive || !visible || !renderer) return;
-          renderer.setLivePose(pose);
+          if (!visible || !renderer || avatarSessionCoordinator !== session) return false;
+          const applied = renderer.setLivePose(pose);
+          // Do not expose the canvas until at least one humanoid bone rotation
+          // has been applied to the actual VRM renderer.
+          if (!applied || Number(applied.boneCount) < 1) return false;
+          resolveFirstPose({ state: 'ready', result: applied });
+          return true;
         },
         onStatus: message => setStatus(message),
         onError: error => {
-          console.warn('OpenANI pose stream unavailable; keeping the avatar body at rest:', error);
+          console.warn('OpenANI pose stream unavailable:', error);
           openAniActive = false;
           if (stage) stage.dataset.motionEngine = 'idle';
-          if (renderer) renderer.clearLivePose();
-          setStatus('OpenANI perdeu conexão · corpo em repouso; voz e expressões faciais preservadas.');
+          if (firstPoseOutcome?.state === 'ready') {
+            // Preserve the last valid body pose instead of resetting the visible
+            // character to the VRM reference T-pose when the stream drops.
+            setStatus('OpenANI perdeu conexão · última pose válida preservada; voz e expressões faciais continuam disponíveis.');
+          } else {
+            resolveFirstPose({ state: 'error', error });
+            if (visible) {
+              setPanelLoadState('error', 'Não foi possível preparar o avatar',
+                'O OpenANI não entregou uma pose corporal válida. O modelo foi ocultado para evitar a pose de referência.');
+              setStatus('OpenANI não recebeu uma pose corporal válida · verifique o runtime e os checkpoints.');
+            }
+          }
         }
       });
       avatarSessionCoordinator = session;
@@ -112,12 +169,24 @@ if (document.body.dataset.page === 'chat') {
         expression: agentExpression
       });
       const ready = await session.start(blob, { device: 'auto' });
-      if (ready.stopped || !ready.ready || !visible || avatarSessionCoordinator !== session) {
+      if (ready.stopped || !ready.ready || !visible || avatarSessionCoordinator !== session || !session.active) {
         await session.stop();
         throw new Error('openani_producer_not_ready');
       }
+
+      const firstPose = await firstPosePromise;
+      if (firstPose.state !== 'ready' || !visible ||
+          avatarSessionCoordinator !== session || !session.active) {
+        await session.stop();
+        if (firstPose.state === 'error' && firstPose.error instanceof Error) throw firstPose.error;
+        throw new Error(firstPose.state === 'cancelled'
+          ? 'openani_pose_wait_cancelled'
+          : 'openani_first_body_pose_unavailable');
+      }
+
       openAniActive = true;
       if (stage) stage.dataset.motionEngine = 'openani';
+      setPanelLoadState('ready');
       const rigCheck = ready.rig_diagnostics;
       if (rigCheck && rigCheck.state !== 'contract_verified') {
         console.warn('OpenANI rig.py contract not verified:', rigCheck);
@@ -143,15 +212,21 @@ if (document.body.dataset.page === 'chat') {
         avatarSessionCoordinator = null;
         try { await session.stop(); } catch {}
       }
-      console.warn('OpenANI runtime unavailable; keeping the avatar body at rest:', error);
+      console.warn('OpenANI runtime unavailable; keeping the reference pose hidden:', error);
       if (stage) stage.dataset.motionEngine = 'idle';
-      if (renderer) renderer.clearLivePose();
       const reason = String(error && error.message || 'falha desconhecida')
         .replace(/[^a-zA-Z0-9_.:-]/g, '_').slice(0, 100);
-      setStatus('OpenANI indisponível (' + reason + ') · corpo em repouso; voz e expressões permanecem disponíveis.');
+      if (visible) {
+        setPanelLoadState('error', 'Avatar aguardando correção do movimento',
+          'Nenhuma pose corporal válida foi recebida. A pose de referência permanece oculta.');
+        setStatus('OpenANI indisponível (' + reason + ') · o modelo foi ocultado para não exibir a T-pose.');
+      }
       return false;
     } finally {
       openAniStarting = false;
+      if (cancelOpenAniFirstPoseWait === cancelFirstPoseWait) {
+        cancelOpenAniFirstPoseWait = null;
+      }
     }
   }
 
@@ -161,6 +236,9 @@ if (document.body.dataset.page === 'chat') {
     openAniStarting = false;
     openAniPendingSpeech = [];
     openAniPendingGestures = [];
+    const cancelFirstPoseWait = cancelOpenAniFirstPoseWait;
+    cancelOpenAniFirstPoseWait = null;
+    cancelFirstPoseWait?.();
     const session = avatarSessionCoordinator;
     avatarSessionCoordinator = null;
     // Renderer pose cleanup is owned by closeImmersive so a renderer failure
@@ -337,10 +415,12 @@ if (document.body.dataset.page === 'chat') {
         overlay.setAttribute('data-open', 'true');
       }
 
+      setPanelLoadState('loading', 'Preparando o avatar',
+        'Aguardando o modelo e a primeira pose corporal válida.');
       setVisible(true);
       syncAvatarPanelToResourceMonitor();
       observeResourceMonitorGeometry();
-      setStatus('Avatar visível no painel lateral.');
+      setStatus('Preparando avatar · a pose será exibida após a inicialização do movimento.');
       void startOpenAni();
       requestAnimationFrame(() => {
         if (!visible) return;
@@ -770,7 +850,7 @@ if (document.body.dataset.page === 'chat') {
         publishAvailability('A estrutura do painel do avatar não está disponível nesta página.');
         return;
       }
-      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.5');
+      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.6');
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.setVisible(false);
       renderer.onStatus = message => setStatus(message);

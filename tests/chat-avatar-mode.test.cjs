@@ -18,6 +18,9 @@ for (const id of [
   "avatarConversationStage",
   "ialocalAvatarCanvas",
   "avatarConversationStatus",
+  "avatarConversationLoading",
+  "avatarConversationLoadingTitle",
+  "avatarConversationLoadingText",
   "chatAvatarOpenButton",
   "chatMessages",
   "chatForm"
@@ -34,14 +37,19 @@ assert.match(html, /<aside id="avatarConversationMode"/,
 assert.doesNotMatch(html, /role="dialog"\s+aria-modal="true"/,
   "the avatar window must not make the rest of the application inert");
 assert.match(html, /aria-label="Mostrar avatar"/);
-assert.match(html, /avatar-conversation\.css\?v=0\.4\.0/);
-assert.match(html, /avatar-chat\.mjs\?v=0\.11\.0/);
+assert.match(html, /avatar-conversation\.css\?v=0\.4\.1/);
+assert.match(html, /avatar-chat\.mjs\?v=0\.11\.1/);
 
 assert.match(avatar, /const overlay = \$\('avatarConversationMode'\)/);
 assert.match(avatar, /const stage = \$\('avatarConversationStage'\)/);
 assert.match(avatar, /const canvas = \$\('ialocalAvatarCanvas'\)/);
 assert.match(avatar, /const available = Boolean\(settings\.enabled === true && renderer && renderer\.loaded && overlay &&\s*stage && canvas\)/);
+assert.match(avatar, /function setPanelLoadState\(state/);
+assert.match(avatar, /await firstPosePromise/);
+assert.match(avatar, /Number\(applied\.boneCount\) < 1/);
+assert.match(avatar, /setPanelLoadState\('error'/);
 assert.match(avatar, /function openImmersive\(\)/);
+assert.match(avatar, /setPanelLoadState\('loading'/);
 assert.match(avatar, /overlay\.hidden = false/);
 assert.match(avatar, /overlay\.setAttribute\('aria-hidden', 'false'\)/);
 assert.match(avatar, /setVisible\(true\)/);
@@ -69,7 +77,7 @@ assert.match(avatar, /event\.type === 'avatar_gesture'/);
 assert.match(avatar, /scheduleOpenAniGesture/);
 assert.match(avatar, /openAniPendingGestures/);
 assert.match(avatar, /OpenANI indisponível/);
-assert.match(avatar, /corpo em repouso/);
+assert.match(avatar, /pose de referência permanece oculta/);
 assert.doesNotMatch(avatar, /VRMA|vrma-fallback|stopChatBodyAnimation|syncChatBodyAnimation|bodyAnimation/);
 assert.doesNotMatch(avatar, /localStorage|sessionStorage|CHAT_HISTORY_KEY/);
 
@@ -114,6 +122,9 @@ assert.match(avatar, /monitor\.dataset\.placement === 'side'/);
 assert.doesNotMatch(avatar, /window\.addEventListener\('scroll', queueAvatarPanelGeometrySync/);
 assert.match(css, /\.avatar-conversation-stage\{/);
 assert.match(css, /\.avatar-conversation-canvas\{/);
+assert.match(css, /avatar-conversation-loading/);
+assert.match(css, /data-loading="true"/);
+assert.match(css, /avatar-panel-spin/);
 assert.match(css, /@media\(max-width:1239px\)/);
 assert.match(css, /@media\(max-width:850px\)/);
 assert.match(css, /@media\(max-width:480px\)/);

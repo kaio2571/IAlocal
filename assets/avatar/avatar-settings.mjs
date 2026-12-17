@@ -32,7 +32,7 @@ const PREVIEW_PROTECTED_POINTER_SELECTOR =
 async function ensureAvatarModules() {
   if (!modulesPromise) {
     modulesPromise = Promise.all([
-      import('./avatar-renderer.mjs?v=0.5.5'),
+      import('./avatar-renderer.mjs?v=0.5.6'),
       import('./avatar-extractor.mjs?v=0.3.2')
     ]).then(([rendererModule, extractorModule]) => {
       AvatarRendererClass = rendererModule.AvatarRenderer;
