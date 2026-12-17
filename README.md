@@ -2,11 +2,13 @@
   <img src="Minimalist%20iA%20Geometric%20Logo.png" alt="Logotipo geométrico do IAlocal" width="112" />
   <h1>IAlocal</h1>
   <p><strong>IA no seu computador. Sob seu controle.</strong></p>
-  <p>Uma plataforma open source para descobrir, organizar e executar modelos locais — com chat, agentes especializados, ferramentas multimodais e diagnóstico do hardware em um único ambiente.</p>
+  <p>Uma plataforma open source para descobrir, organizar e executar modelos locais — com chat, agentes especializados, ferramentas multimodais, diagnóstico do hardware e um Launcher desktop nativo GTK4 para Arch Linux.</p>
   <p>
     <a href="https://kaio2571.github.io/IAlocal/"><strong>Explorar o IAlocal</strong></a>
     ·
     <a href="https://github.com/kaio2571/IAlocal">Código-fonte</a>
+    ·
+    <a href="#launcher-nativo-gtk4-arch-linux">Launcher desktop</a>
     ·
     <a href="#como-instalar">Instalação</a>
     ·
@@ -39,6 +41,7 @@ Não é apenas uma janela de chat. O projeto reúne gerenciamento de modelos, co
 | [Equipes de agentes](https://kaio2571.github.io/IAlocal/pages/agents.html) | Coordenação de tarefas e colaboração entre especialistas. |
 | [Estúdio de imagens](https://kaio2571.github.io/IAlocal/pages/image-studio.html) | Acesso aos executores locais de geração e edição de imagens. |
 | [Hardware](https://kaio2571.github.io/IAlocal/pages/hardware.html) | Inventário e diagnóstico dos recursos detectados. |
+| [Launcher nativo GTK4](#launcher-nativo-gtk4-arch-linux) | Aplicativo desktop para Arch Linux: onboarding, status do Agent, diagnóstico local e acesso à interface web. |
 | [Biblioteca](https://kaio2571.github.io/IAlocal/pages/library.html) | Arquivos produzidos pelo Chat, com visualização e download. |
 
 ## O que você pode fazer
@@ -159,26 +162,36 @@ Por padrão, os dados do IAlocal ficam em `/mnt/AILocal/AI` quando esse volume e
 
 ### Launcher nativo GTK4 (Arch Linux)
 
-O Launcher oferece uma entrada desktop nativa para consultar o Agent, exibir o diagnóstico do hardware e abrir a interface web no navegador padrão. Ele é independente do Agent: instalar ou remover o Launcher não instala, inicia, interrompe ou remove serviços, modelos ou runtimes.
+O IAlocal inclui um aplicativo desktop nativo em **Rust + GTK4**. Ele oferece onboarding, consulta do estado do Agent e da Bridge, diagnóstico do ambiente local e um atalho para abrir a interface web no navegador padrão.
 
-A versão de empacotamento Arch está disponível na branch de desenvolvimento do Launcher. Instale antes as ferramentas de empacotamento e Git:
+**O Launcher não substitui o Agent:** ele apenas observa o serviço e os runtimes. Instalar ou remover o Launcher não instala, inicia, interrompe ou remove o Agent, Ollama, modelos ou processos de inferência.
+
+Para instalar no **Arch Linux x86_64**, abra um terminal e execute:
 
 ```bash
 sudo pacman -S --needed base-devel git
-```
-
-Depois clone e compile como usuário normal:
-
-```bash
-git clone --branch feat/native-gtk4-launcher --single-branch \
-  https://github.com/kaio2571/IAlocal.git
+git clone --depth 1 https://github.com/kaio2571/IAlocal.git
 cd IAlocal/packaging/arch
 makepkg -si
 ```
 
-O pacote instala somente o binário GTK4, a entrada do menu, o ícone e a documentação. O Agent continua sendo instalado pelo procedimento oficial acima. A Bridge nativa incluída nesta branch exige Agent **0.31.58 ou superior**. Enquanto `main` ainda distribuir 0.31.56, revise e instale a versão compatível usando o guia de [primeiro acesso do Launcher](docs/native-launcher.md#primeiro-acesso). O pacote não instala automaticamente o Agent nem o Ollama.
+Execute `makepkg -si` como usuário normal, não como root. O processo compila e instala o pacote `ialocal-launcher`, incluindo o executável, a entrada no menu de aplicativos, o ícone e a documentação. As dependências de compilação e execução são declaradas no PKGBUILD.
 
-Consulte também o [guia do Launcher](launcher/README.md) para compilar, instalar e remover somente o aplicativo desktop.
+Depois, procure **IAlocal Launcher** no menu do ambiente gráfico ou inicie pelo terminal:
+
+```bash
+ialocal-launcher
+```
+
+O Agent deve estar instalado separadamente pelo procedimento oficial e atualizado para a versão **0.31.58 ou superior** para habilitar a Bridge nativa. O Launcher não instala nem atualiza esses componentes por conta própria.
+
+Para remover somente o aplicativo desktop:
+
+```bash
+sudo pacman -Rns ialocal-launcher
+```
+
+A remoção não desinstala o Agent, Ollama, modelos, runtimes ou dados do usuário. Consulte o [guia do Launcher](docs/native-launcher.md) para detalhes técnicos e validação.
 
 ## Compatibilidade e limites da versão atual
 
