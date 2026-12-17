@@ -8,6 +8,8 @@
 const API_HEADER = 'X-IAlocal-Client';
 const MAX_PENDING_SPEECH = 8;
 const MAX_SPEECH_BYTES = 8 * 1024 * 1024;
+export const OPENANI_POSE_STARTUP_TIMEOUT_MS = 30000;
+export const OPENANI_POSE_STALE_TIMEOUT_MS = 8000;
 
 export const OPENANI_AUTO_GESTURES = Object.freeze([
   'wave', 'wave-high', 'wave-left', 'wave-both',
@@ -70,7 +72,9 @@ export class AvatarSessionCoordinator {
     now = () => performance.now(),
     onPose = () => {},
     onStatus = () => {},
-    onError = () => {}
+    onError = () => {},
+    setTimer = setTimeout,
+    clearTimer = clearTimeout
   } = {}) {
     if (typeof fetchImpl !== 'function') throw new TypeError('avatar_session_fetch_unavailable');
     this.apiBase = String(apiBase).replace(/\/$/, '');
@@ -79,6 +83,8 @@ export class AvatarSessionCoordinator {
     this.onPose = onPose;
     this.onStatus = onStatus;
     this.onError = onError;
+    this.setTimer = setTimer;
+    this.clearTimer = clearTimer;
     this.starting = false;
     this.active = false;
     this.stopRequested = false;
@@ -104,6 +110,7 @@ export class AvatarSessionCoordinator {
     this.ready = null;
     this.availableGestures = new Set();
     this.devicePolicy = 'auto';
+    this.firstPoseReceived = false;
   }
 
   async request(path, {
@@ -239,6 +246,7 @@ export class AvatarSessionCoordinator {
       this.startedAtMs = this.now();
       this.latestTimeMs = 0;
       this.latestPoseTimeMs = -1;
+      this.firstPoseReceived = false;
       this.active = true;
       await this.request('/state', {
         method: 'POST',
@@ -354,10 +362,17 @@ export class AvatarSessionCoordinator {
   }
 
   resetStreamWatchdog() {
-    if (this.streamWatchdog) clearTimeout(this.streamWatchdog);
-    this.streamWatchdog = setTimeout(() => {
-      if (this.active) this.fail(new Error('openani_pose_stream_timeout'));
-    }, 5000);
+    if (this.streamWatchdog) this.clearTimer(this.streamWatchdog);
+    const timeoutMs = this.firstPoseReceived
+      ? OPENANI_POSE_STALE_TIMEOUT_MS
+      : OPENANI_POSE_STARTUP_TIMEOUT_MS;
+    this.streamWatchdog = this.setTimer(() => {
+      if (this.active) {
+        this.fail(new Error(this.firstPoseReceived
+          ? 'openani_pose_stream_timeout'
+          : 'openani_pose_startup_timeout'));
+      }
+    }, timeoutMs);
   }
 
   async consumePoseStream(sessionId, signal) {
@@ -404,6 +419,7 @@ export class AvatarSessionCoordinator {
           if (!Number.isFinite(message.time_ms) || message.time_ms <= this.latestPoseTimeMs ||
               nowMs - message.time_ms > 500) continue;
           this.latestPoseTimeMs = message.time_ms;
+          this.firstPoseReceived = true;
           this.resetStreamWatchdog();
           this.onPose(message);
         }
@@ -414,7 +430,7 @@ export class AvatarSessionCoordinator {
     } catch (error) {
       if (this.active && this.sessionId === sessionId && !signal.aborted) this.fail(error);
     } finally {
-      if (this.streamWatchdog) clearTimeout(this.streamWatchdog);
+      if (this.streamWatchdog) this.clearTimer(this.streamWatchdog);
       this.streamWatchdog = null;
       if (reader && this.streamReader === reader) this.streamReader = null;
       try { await reader?.cancel(); } catch {}
@@ -434,6 +450,7 @@ export class AvatarSessionCoordinator {
     this.streamReader = null;
     if (this.streamWatchdog) clearTimeout(this.streamWatchdog);
     this.streamWatchdog = null;
+    this.firstPoseReceived = false;
     this.onError(error);
     if (sessionId) {
       void this.request('/stop', {
