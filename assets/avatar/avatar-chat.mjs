@@ -264,7 +264,9 @@ if (document.body.dataset.page === 'chat') {
 
       if (overlay) {
         overlay.hidden = false;
+        overlay.style.removeProperty('display');
         overlay.setAttribute('aria-hidden', 'false');
+        overlay.setAttribute('data-open', 'true');
       }
       document.documentElement.classList.add('avatar-conversation-open');
       document.body.classList.add('avatar-conversation-open');
@@ -312,8 +314,11 @@ if (document.body.dataset.page === 'chat') {
     composerPlaceholder = null;
     if (chatPanel) chatPanel.hidden = previousChatPanelHidden;
     if (overlay) {
+      // Close synchronously so keyboard dismissal never depends on another global listener.
       overlay.hidden = true;
       overlay.setAttribute('aria-hidden', 'true');
+      overlay.style.display = 'none';
+      overlay.removeAttribute('data-open');
     }
     document.documentElement.classList.remove('avatar-conversation-open');
     document.body.classList.remove('avatar-conversation-open');
