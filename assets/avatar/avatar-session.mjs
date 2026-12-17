@@ -448,7 +448,7 @@ export class AvatarSessionCoordinator {
     try { this.streamController?.abort(); } catch {}
     this.streamController = null;
     this.streamReader = null;
-    if (this.streamWatchdog) clearTimeout(this.streamWatchdog);
+    if (this.streamWatchdog) this.clearTimer(this.streamWatchdog);
     this.streamWatchdog = null;
     this.firstPoseReceived = false;
     this.onError(error);
@@ -475,7 +475,7 @@ export class AvatarSessionCoordinator {
     const reader = this.streamReader;
     this.streamReader = null;
     try { await reader?.cancel(); } catch {}
-    if (this.streamWatchdog) clearTimeout(this.streamWatchdog);
+    if (this.streamWatchdog) this.clearTimer(this.streamWatchdog);
     this.streamWatchdog = null;
     this.ready = null;
     if (!sessionId) return false;
