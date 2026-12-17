@@ -968,6 +968,24 @@ class OllamaChatTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsNone(agent.sanitize_avatar_gesture(value))
 
+    def test_non_ollama_motion_heuristic_is_conservative_and_accent_insensitive(self):
+        self.assertEqual(
+            agent.heuristic_avatar_motion_intent("Olá! Como posso ajudar?"),
+            {"expression": "neutral", "gesture": "wave"},
+        )
+        self.assertEqual(
+            agent.heuristic_avatar_motion_intent("Parabéns pela conquista!"),
+            {"expression": "joy", "gesture": "heart-send"},
+        )
+        self.assertEqual(
+            agent.heuristic_avatar_motion_intent("Sinto muito pela sua perda."),
+            {"expression": "sadness", "gesture": None},
+        )
+        self.assertEqual(
+            agent.heuristic_avatar_motion_intent("A implementação tem três dependências técnicas."),
+            {"expression": "neutral", "gesture": None},
+        )
+
 
     def test_chat_forwards_only_bounded_messages_to_ollama(self):
         class FakeResponse:
