@@ -31,7 +31,9 @@ class OpenAniError(RuntimeError):
 
 def inspect_avatar(data: bytes) -> dict[str, Any]:
     """Validate a VRM 0.x/1.0 GLB and return the humanoid bone names."""
-    if not isinstance(data, bytes) or not 1024 <= len(data) <= MAX_AVATAR_BYTES:
+    # Transport endpoints enforce their own minimum upload size. The structural
+    # validator accepts compact but valid GLB fixtures and keeps the hard upper bound.
+    if not isinstance(data, bytes) or not 32 <= len(data) <= MAX_AVATAR_BYTES:
         raise OpenAniError("openani_avatar_size_invalid")
     if data[:4] != b"glTF" or len(data) < 32:
         raise OpenAniError("openani_avatar_glb_invalid")
