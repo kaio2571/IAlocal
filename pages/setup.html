@@ -3,9 +3,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
 <title>IAlocal — Configuração</title><link rel="stylesheet" href="../assets/app.css?v=environment-provisioner-0.3.0&llamaRuntime=adaptive-0.5.0&sidebarBrand=geometric-logo-centered-0.3.0">
-<link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.6.2">
+<link rel="stylesheet" href="../assets/avatar/avatar.css?v=0.6.3">
 <link rel="stylesheet" href="../assets/settings.css?v=settings-visual-hierarchy-0.2.1&gpuFan=adaptive-0.1.0">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.5.0/lib/three-vrm.module.js","@pixiv/three-vrm-animation":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm-animation@3.5.0/lib/three-vrm-animation.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.5.0/lib/three-vrm.module.js"}}</script>
 </head><body data-page="setup">
 <div class="app-shell">
 <aside id="sidebar" class="sidebar" aria-label="Navegação principal">
@@ -127,21 +127,6 @@
       <div class="avatar-preview-stage">
         <canvas id="avatarPreviewCanvas" aria-label="Prévia 3D do avatar humanoide"></canvas>
         <div id="avatarPreviewPlaceholder" class="avatar-preview-placeholder"><span data-lucide="scan-face"></span><strong>Seu avatar aparecerá aqui</strong><span>Importe um arquivo VRM ou GLB facial.</span></div>
-      </div>
-      <div class="avatar-animation-library" aria-label="Biblioteca de animações VRMA">
-        <div class="avatar-animation-heading">
-          <span class="settings-card-index">ANIMAÇÕES CORPORAIS VRMA</span>
-          <span class="avatar-animation-count">07 CLIPES</span>
-        </div>
-        <div class="avatar-animation-controls">
-          <label class="avatar-animation-loop" for="avatarAnimationLoop">
-            <input id="avatarAnimationLoop" type="checkbox" disabled>
-            <span>Repetir clipe</span>
-          </label>
-          <button id="avatarAnimationStopButton" class="settings-secondary-action" type="button" disabled>Parar animação</button>
-        </div>
-        <div id="avatarAnimationButtons" class="avatar-animation-grid" role="group" aria-label="Selecionar animação VRMA"></div>
-        <p id="avatarAnimationDescription" class="avatar-animation-description">Os sete clipes são carregados sob demanda. A reprodução movimenta o corpo sem substituir a expressão facial, o olhar ou a sincronização labial.</p>
       </div>
       <p id="avatarPreviewStatus" class="settings-voice-status" role="status" aria-live="polite">Aguardando um avatar VRM ou GLB.</p>
       <div class="setup-actions avatar-import-actions">
@@ -397,5 +382,5 @@
 <footer><span>Gerenciamento executado localmente.</span><span>Sem telemetria · Sem upload de resultados</span></footer>
 </main></div></div>
 <script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&rev=environment-provisioner-compact-ui-0.1.0&gpuFan=adaptive-0.3.0&modelCatalog=ollama-code-text-0.1.0" defer></script>
-<script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.7.3"></script>
+<script type="module" src="../assets/avatar/avatar-settings.mjs?v=0.7.4"></script>
 </body></html>

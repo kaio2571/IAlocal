@@ -22,7 +22,7 @@ on:
       - "tests/avatar-integration.test.cjs"
       - "tests/avatar-geometry-optimizer.test.cjs"
       - "tests/avatar-storage.test.cjs"
-      - "tests/avatar-vrma-library.test.cjs"
+      - "tests/avatar-openani-only.test.cjs"
       - "tests/live-speech.test.cjs"
       - ".github/workflows/avatar-integration.yml"
 
@@ -63,7 +63,7 @@ jobs:
         run: node tests/avatar-integration.test.cjs
       - name: Validate persistent facial GLB storage and Three.js node references
         run: node tests/avatar-storage.test.cjs
-      - name: Validate bundled VRMA clips and humanoid compatibility
-        run: node tests/avatar-vrma-library.test.cjs
+      - name: Enforce OpenANI-only body motion and absence of bundled clips
+        run: node tests/avatar-openani-only.test.cjs
       - name: Validate real PCM envelope bridge
         run: node tests/live-speech.test.cjs

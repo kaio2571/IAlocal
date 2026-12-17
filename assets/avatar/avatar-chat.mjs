@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.4.1';
-import { resolveAvatarChatBodyAnimation } from './avatar-animation-controller.mjs?v=0.1.0';
 import { AvatarSessionCoordinator, sanitizeOpenAniGesture } from './avatar-session.mjs?v=0.2.3';
 import { FACE_STATE_POSES, composeAvatarFacePose, resolveAvatarExpression, resolveAvatarPreviewStage, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget } from './avatar-state.mjs?v=0.4.0';
 
@@ -41,10 +40,6 @@ if (document.body.dataset.page === 'chat') {
   let openAniPendingGestures = [];
   let lastOpenAniGestureAt = Number.NEGATIVE_INFINITY;
   let avatarSessionCoordinator = null;
-  const bodyAnimationCache = new Map();
-  let activeBodyAnimationId = null;
-  let pendingBodyAnimationId = null;
-  let bodyAnimationRequestId = 0;
   let lastFaceVerification = 0;
   let lastFaceReport = '';
   let pointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
@@ -69,15 +64,11 @@ if (document.body.dataset.page === 'chat') {
       if (!renderer || !renderer.loaded || !visible) {
         return { active: false, reason: 'avatar_not_visible', boneCount: 0, faceCount: 0 };
       }
-      const result = renderer.setLivePose(input);
-      if (result.boneCount > 0) stopChatBodyAnimation();
-      return result;
+      return renderer.setLivePose(input);
     };
     api.clearLivePose = () => {
       if (!renderer || !renderer.loaded) return false;
-      const cleared = renderer.clearLivePose();
-      syncChatBodyAnimation();
-      return cleared;
+      return renderer.clearLivePose();
     };
     window.dispatchEvent(new CustomEvent('ialocal-avatar-availability', {
       detail: { available, reason: available ? '' : reason || 'Importe um rosto facial em Configurações para habilitar o modo.' }
@@ -105,7 +96,7 @@ if (document.body.dataset.page === 'chat') {
     openAniPendingSpeech = [];
     openAniPendingGestures = [];
     if (stage) stage.dataset.motionEngine = 'openani-loading';
-    setStatus('Iniciando OpenANI generativo · verificando runtime e checkpoints; VRMA permanece como fallback.');
+    setStatus('Iniciando OpenANI generativo · verificando runtime e checkpoints.');
     try {
       const blob = avatarBlob || await AvatarStore.getModel();
       if (!(blob instanceof Blob) || blob.size < 1024 || blob.size > 80 * 1024 * 1024) {
@@ -115,19 +106,15 @@ if (document.body.dataset.page === 'chat') {
         apiBase: OPENANI_API,
         onPose: pose => {
           if (!openAniActive || !visible || !renderer) return;
-          const applied = renderer.setLivePose(pose);
-          if (applied.boneCount > 0 && (activeBodyAnimationId || pendingBodyAnimationId)) {
-            stopChatBodyAnimation();
-          }
+          renderer.setLivePose(pose);
         },
         onStatus: message => setStatus(message),
         onError: error => {
-          console.warn('OpenANI pose stream unavailable; restoring VRMA/RMS fallback:', error);
+          console.warn('OpenANI pose stream unavailable; keeping the avatar body at rest:', error);
           openAniActive = false;
-          if (stage) stage.dataset.motionEngine = 'vrma-fallback';
+          if (stage) stage.dataset.motionEngine = 'idle';
           if (renderer) renderer.clearLivePose();
-          if (visible) syncChatBodyAnimation();
-          setStatus('OpenANI perdeu conexão · retomando VRMA e sincronismo RMS.');
+          setStatus('OpenANI perdeu conexão · corpo em repouso; voz e expressões faciais preservadas.');
         }
       });
       avatarSessionCoordinator = session;
@@ -162,11 +149,12 @@ if (document.body.dataset.page === 'chat') {
         avatarSessionCoordinator = null;
         try { await session.stop(); } catch {}
       }
-      console.warn('OpenANI runtime unavailable; preserving VRMA fallback:', error);
-      if (stage) stage.dataset.motionEngine = 'vrma-fallback';
+      console.warn('OpenANI runtime unavailable; keeping the avatar body at rest:', error);
+      if (stage) stage.dataset.motionEngine = 'idle';
+      if (renderer) renderer.clearLivePose();
       const reason = String(error && error.message || 'falha desconhecida')
         .replace(/[^a-zA-Z0-9_.:-]/g, '_').slice(0, 100);
-      setStatus('OpenANI indisponível (' + reason + ') · mantendo as animações VRMA.');
+      setStatus('OpenANI indisponível (' + reason + ') · corpo em repouso; voz e expressões permanecem disponíveis.');
       return false;
     } finally {
       openAniStarting = false;
@@ -187,7 +175,6 @@ if (document.body.dataset.page === 'chat') {
       try { await session.stop(); }
       catch (error) { console.debug('OpenANI stop cleanup:', error); }
     }
-    if (visible) syncChatBodyAnimation();
     return wasActive;
   }
 
@@ -323,7 +310,6 @@ if (document.body.dataset.page === 'chat') {
 
       setVisible(true);
       setStatus('Conversa conectada ao histórico do Chat.');
-      syncChatBodyAnimation();
       void startOpenAni();
       requestAnimationFrame(() => {
         if (!visible) return;
@@ -398,7 +384,6 @@ if (document.body.dataset.page === 'chat') {
     void stopOpenAni().catch(error => {
       console.warn('Avatar close cleanup failed (OpenANI session):', error);
     });
-    runCleanup('body animation', () => stopChatBodyAnimation());
     runCleanup('live pose', () => renderer?.clearLivePose());
     runCleanup('renderer visibility', () => renderer?.setVisible(false));
     runCleanup('visibility event', () => {
@@ -454,62 +439,6 @@ if (document.body.dataset.page === 'chat') {
     if (audioQueue.length > 40) audioQueue.splice(0, audioQueue.length - 40);
   }
 
-  function loadChatBodyAnimation(item) {
-    if (bodyAnimationCache.has(item.id)) return bodyAnimationCache.get(item.id);
-    const task = (async () => {
-      const url = new URL('./animations/' + item.file, import.meta.url);
-      const response = await fetch(url, { cache: 'force-cache' });
-      if (!response || !response.ok) throw new Error('avatar_vrma_download_failed:' + item.file);
-      const blob = await response.blob();
-      if (blob.size !== item.sizeBytes) throw new Error('avatar_vrma_size_mismatch:' + item.file);
-      return renderer.loadAnimation(blob);
-    })().catch(error => {
-      bodyAnimationCache.delete(item.id);
-      throw error;
-    });
-    bodyAnimationCache.set(item.id, task);
-    return task;
-  }
-
-  function stopChatBodyAnimation() {
-    bodyAnimationRequestId += 1;
-    pendingBodyAnimationId = null;
-    const hadActiveAnimation = Boolean(activeBodyAnimationId);
-    activeBodyAnimationId = null;
-    if (renderer && hadActiveAnimation) renderer.stopAnimation();
-  }
-
-  function syncChatBodyAnimation() {
-    if (!visible || !renderer || !renderer.loaded || !renderer.vrm) return;
-    if (renderer.hasLiveBodyPose) {
-      if (activeBodyAnimationId || pendingBodyAnimationId) stopChatBodyAnimation();
-      return;
-    }
-    const item = resolveAvatarChatBodyAnimation(generationState, speechState, agentExpression);
-    if (!item) {
-      if (activeBodyAnimationId || pendingBodyAnimationId) stopChatBodyAnimation();
-      return;
-    }
-    if (item.id === activeBodyAnimationId || item.id === pendingBodyAnimationId) return;
-
-    const requestId = ++bodyAnimationRequestId;
-    pendingBodyAnimationId = item.id;
-    void loadChatBodyAnimation(item).then(result => {
-      if (requestId !== bodyAnimationRequestId || !visible || !renderer || !renderer.vrm) return;
-      if (renderer.hasLiveBodyPose) {
-        if (pendingBodyAnimationId === item.id) pendingBodyAnimationId = null;
-        return;
-      }
-      renderer.playAnimation(result.clip, { loop: item.loop, fadeSeconds: 0.28 });
-      activeBodyAnimationId = item.id;
-      pendingBodyAnimationId = null;
-    }).catch(error => {
-      if (requestId !== bodyAnimationRequestId) return;
-      pendingBodyAnimationId = null;
-      console.warn('Avatar body animation unavailable:', item.file, error);
-    });
-  }
-
   function applyAgentEvent(event) {
     if (!event || typeof event !== 'object') return;
     if (event.type === 'avatar_gesture') {
@@ -518,7 +447,6 @@ if (document.body.dataset.page === 'chat') {
     }
     if (event.type === 'avatar_expression') {
       agentExpression = resolveAvatarExpression(event.mode);
-      syncChatBodyAnimation();
       syncAvatarSessionState();
       return;
     }
@@ -526,7 +454,6 @@ if (document.body.dataset.page === 'chat') {
       if (generationState === 'idle' || generationState === 'error') agentExpression = 'neutral';
       if (event.phase === 'generating') generationState = 'generating';
       else if (['preparing', 'deep_inspection'].includes(event.phase)) generationState = 'thinking';
-      syncChatBodyAnimation();
       syncAvatarSessionState();
       return;
     }
@@ -542,7 +469,6 @@ if (document.body.dataset.page === 'chat') {
       generationState = 'error';
       agentExpression = 'neutral';
     }
-    syncChatBodyAnimation();
     syncAvatarSessionState();
   }
 
@@ -557,7 +483,6 @@ if (document.body.dataset.page === 'chat') {
       speechState = 'error';
       audioQueue = [];
     }
-    syncChatBodyAnimation();
     syncAvatarSessionState();
   }
 
@@ -736,7 +661,6 @@ if (document.body.dataset.page === 'chat') {
 
   function startTick() {
     if (tickHandle || !visible) return;
-    syncChatBodyAnimation();
     const frame = timestamp => {
       tickHandle = requestAnimationFrame(frame);
       if (!visible || !renderer || document.hidden) return;
@@ -840,7 +764,7 @@ if (document.body.dataset.page === 'chat') {
         publishAvailability('A estrutura do modo de conversa facial não está disponível nesta página.');
         return;
       }
-      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.4');
+      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.5');
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.setVisible(false);
       renderer.onStatus = message => setStatus(message);
