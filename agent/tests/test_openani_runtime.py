@@ -157,6 +157,27 @@ class OpenAniRuntimeTests(unittest.TestCase):
         self.assertEqual(manager.avatar_path.read_bytes(), _glb_vrm("0"))
         self.assertEqual(manager.avatar_path.stat().st_mode & 0o777, 0o600)
 
+    def test_gesture_requires_checkpoint_capability_and_forwards_timing(self):
+        manager = openani_runtime.OpenAniRuntime(self.root / "AI")
+        manager._ready = {"gestures": ["wave", "heart-send"]}
+        sent = []
+        manager._send = sent.append
+
+        result = manager.gesture("wave", 420, 3.6)
+        self.assertEqual(result, {"queued": True, "name": "wave"})
+        self.assertEqual(sent, [{
+            "type": "gesture", "name": "wave",
+            "start_ms": 420, "duration_sec": 3.6,
+        }])
+
+        with self.assertRaises(openani_runtime.OpenAniError):
+            manager.gesture("hem", 420, 3.6)
+        with self.assertRaises(openani_runtime.OpenAniError):
+            manager.gesture("wave", -1, 3.6)
+        with self.assertRaises(openani_runtime.OpenAniError):
+            manager.gesture("wave", 420, 0.01)
+        self.assertEqual(len(sent), 1, "rejected gestures must never reach the producer")
+
     def test_speech_chunks_are_written_as_pcm16_wav_for_producer(self):
         manager = openani_runtime.OpenAniRuntime(self.root / "AI")
         sent = []
