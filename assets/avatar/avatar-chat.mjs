@@ -10,13 +10,6 @@ if (document.body.dataset.page === 'chat') {
   const statusNode = $('avatarConversationStatus');
   const closeButton = $('avatarConversationClose');
   const canvas = $('ialocalAvatarCanvas');
-  const messagesNode = $('chatMessages');
-  const composerNode = $('chatForm');
-  const messagesHost = $('avatarConversationMessagesHost');
-  const composerHost = $('avatarConversationComposerHost');
-  const chatPanel = $('chatPanel');
-  const appShell = document.querySelector('.app-shell');
-  const runtimeDock = $('chatRuntimeDock');
   const api = { available: false, open: null, close: null, setLivePose: null, clearLivePose: null, get isOpen(){ return visible; } };
   window.IAlocalAvatar = api;
 
@@ -47,16 +40,11 @@ if (document.body.dataset.page === 'chat') {
   let pointerOverControls = false;
   let visible = false;
   let tickHandle = 0;
-  let messagesPlaceholder = null;
-  let composerPlaceholder = null;
   let previousFocus = null;
-  let previousChatPanelHidden = false;
-  let previousAppShellInert = false;
-  let previousRuntimeDockInert = false;
 
   function publishAvailability(reason = '') {
     const available = Boolean(settings.enabled === true && renderer && renderer.loaded && overlay &&
-      stage && canvas && messagesNode && composerNode && messagesHost && composerHost);
+      stage && canvas);
     api.available = available;
     api.open = openImmersive;
     api.close = closeImmersive;
@@ -242,105 +230,44 @@ if (document.body.dataset.page === 'chat') {
     }
   }
 
-  function moveNodeToHost(node, host, label) {
-    if (!node || !host || !node.parentNode) throw new Error('avatar_conversation_dom_unavailable');
-    const placeholder = document.createComment(label);
-    node.parentNode.insertBefore(placeholder, node);
-    host.appendChild(node);
-    return placeholder;
-  }
-
-  function restoreNode(node, placeholder, fallbackParent) {
-    if (!node) return;
-    if (placeholder && placeholder.parentNode) placeholder.replaceWith(node);
-    else if (fallbackParent) fallbackParent.appendChild(node);
-  }
-
-  function focusableElements() {
-    if (!overlay) return [];
-    return [...overlay.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href],[tabindex]:not([tabindex="-1"])')]
-      .filter(node => !node.hidden && node.getClientRects().length);
-  }
-
-  function handleOverlayKeydown(event) {
-    const overlayOpen = Boolean(overlay && !overlay.hidden && overlay.getAttribute('aria-hidden') === 'false');
-    if (event.key === 'Escape' && overlayOpen) {
-      event.preventDefault();
-      event.stopPropagation();
-      closeImmersive();
-      return;
-    }
-    if (!visible || !overlayOpen) return;
-    if (event.key !== 'Tab') return;
-    const focusable = focusableElements();
-    if (!focusable.length) {
-      event.preventDefault();
-      closeButton?.focus();
-      return;
-    }
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-
   function openImmersive() {
     if (visible) return true;
     if (!publishAvailability()) {
-      setStatus('Rosto indisponível · importe ou habilite o avatar em Configurações.');
+      setStatus('Avatar indisponível · importe ou habilite o avatar em Configurações.');
       return false;
     }
     try {
       previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      previousChatPanelHidden = Boolean(chatPanel?.hidden);
-      previousAppShellInert = Boolean(appShell?.inert);
-      previousRuntimeDockInert = Boolean(runtimeDock?.inert);
-
-      messagesPlaceholder = moveNodeToHost(messagesNode, messagesHost, 'chat-messages-return-point');
-      composerPlaceholder = moveNodeToHost(composerNode, composerHost, 'chat-composer-return-point');
-      if (chatPanel) chatPanel.hidden = true;
-
       if (overlay) {
         overlay.hidden = false;
         overlay.style.removeProperty('display');
         overlay.setAttribute('aria-hidden', 'false');
         overlay.setAttribute('data-open', 'true');
       }
-      document.documentElement.classList.add('avatar-conversation-open');
-      document.body.classList.add('avatar-conversation-open');
-      if (appShell) appShell.inert = true;
-      if (runtimeDock) runtimeDock.inert = true;
 
       setVisible(true);
-      setStatus('Conversa conectada ao histórico do Chat.');
+      setStatus('Avatar visível no painel lateral.');
       void startOpenAni();
       requestAnimationFrame(() => {
         if (!visible) return;
         renderer?.resize();
-        messagesNode.scrollTop = messagesNode.scrollHeight;
         closeButton?.focus();
         startTick();
       });
       window.dispatchEvent(new CustomEvent('ialocal-avatar-visibility', { detail: { visible: true } }));
       return true;
     } catch (error) {
-      console.warn('Não foi possível abrir o modo de conversa facial:', error);
+      console.warn('Não foi possível abrir o painel do avatar:', error);
       closeImmersive({ restoreFocus: false });
-      setStatus('Não foi possível abrir o modo facial. O Chat permanece disponível.');
+      setStatus('Não foi possível abrir o avatar. O Chat permanece disponível.');
       return false;
     }
   }
 
   function closeImmersive(options = {}) {
-    if (!visible && overlay?.hidden !== false && !messagesPlaceholder && !composerPlaceholder) return false;
+    if (!visible && overlay?.hidden !== false) return false;
 
-    // Commit the UI transition first. Runtime/renderer cleanup is best-effort
-    // and must never leave the dialog open or the Chat nodes detached.
+    // Hide the visual panel first. Runtime/renderer cleanup remains best-effort.
     visible = false;
     const runCleanup = (label, operation) => {
       try { operation(); }
@@ -354,32 +281,11 @@ if (document.body.dataset.page === 'chat') {
     }
 
     if (overlay) {
-      runCleanup('dialog hidden state', () => { overlay.hidden = true; });
-      runCleanup('dialog accessibility state', () => overlay.setAttribute('aria-hidden', 'true'));
-      runCleanup('dialog display state', () => { overlay.style.display = 'none'; });
-      runCleanup('dialog open marker', () => overlay.removeAttribute('data-open'));
+      runCleanup('panel hidden state', () => { overlay.hidden = true; });
+      runCleanup('panel accessibility state', () => overlay.setAttribute('aria-hidden', 'true'));
+      runCleanup('panel display state', () => { overlay.style.display = 'none'; });
+      runCleanup('panel open marker', () => overlay.removeAttribute('data-open'));
     }
-    runCleanup('document root class', () => document.documentElement.classList.remove('avatar-conversation-open'));
-    runCleanup('document body class', () => document.body.classList.remove('avatar-conversation-open'));
-    runCleanup('application inert state', () => { if (appShell) appShell.inert = previousAppShellInert; });
-    runCleanup('runtime dock inert state', () => { if (runtimeDock) runtimeDock.inert = previousRuntimeDockInert; });
-
-    const messagesReturnPoint = messagesPlaceholder;
-    const composerReturnPoint = composerPlaceholder;
-    messagesPlaceholder = null;
-    composerPlaceholder = null;
-
-    runCleanup('restore messages', () => restoreNode(messagesNode, messagesReturnPoint, chatPanel));
-    if (messagesNode && chatPanel && messagesNode.parentNode !== chatPanel) {
-      runCleanup('messages fallback', () => chatPanel.appendChild(messagesNode));
-    }
-    runCleanup('restore composer', () => restoreNode(composerNode, composerReturnPoint, chatPanel));
-    if (composerNode && chatPanel && composerNode.parentNode !== chatPanel) {
-      runCleanup('composer fallback', () => chatPanel.appendChild(composerNode));
-    }
-    runCleanup('chat panel visibility', () => {
-      if (chatPanel) chatPanel.hidden = previousChatPanelHidden;
-    });
 
     const focusTarget = previousFocus;
     previousFocus = null;
@@ -387,8 +293,7 @@ if (document.body.dataset.page === 'chat') {
       runCleanup('restore focus', () => focusTarget.focus());
     }
 
-    // Stop producers before touching the renderer. Each teardown step is
-    // isolated so a stale VRM pose or lost WebGL context cannot block closure.
+    // Stop the OpenANI producer and clear the live pose without touching Chat DOM.
     void stopOpenAni().catch(error => {
       console.warn('Avatar close cleanup failed (OpenANI session):', error);
     });
@@ -740,17 +645,7 @@ if (document.body.dataset.page === 'chat') {
     if (event.detail) queueAudioEnvelope(event.detail);
   });
   closeButton?.addEventListener('click', () => closeImmersive());
-  // The close control is the deliberate focus target in immersive mode.
-  // Handle Escape on the target itself as a fallback to document shortcuts.
-  closeButton?.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || overlay?.hidden !== false) return;
-    event.preventDefault();
-    event.stopPropagation();
-    closeImmersive();
-  }, true);
-  // Capture Escape before nested chat controls or popovers can stop propagation.
-  // The modal owns Escape before document-level Chat popovers can process it.
-  document.addEventListener('keydown', handleOverlayKeydown, true);
+  // The avatar panel is non-modal: it does not trap focus or intercept Chat shortcuts.
   window.addEventListener('ialocal-avatar-open', () => openImmersive());
   window.addEventListener('ialocal-avatar-close', () => closeImmersive());
 
@@ -773,8 +668,8 @@ if (document.body.dataset.page === 'chat') {
         publishAvailability('Importe um rosto facial em Configurações para habilitar o modo.');
         return;
       }
-      if (!overlay || !stage || !canvas || !messagesNode || !composerNode || !messagesHost || !composerHost) {
-        publishAvailability('A estrutura do modo de conversa facial não está disponível nesta página.');
+      if (!overlay || !stage || !canvas) {
+        publishAvailability('A estrutura do painel do avatar não está disponível nesta página.');
         return;
       }
       const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.5');
@@ -788,8 +683,8 @@ if (document.body.dataset.page === 'chat') {
       integrateLiveSpeech();
       observeChatStream();
       setStatus(metadata && metadata.source === 'bundled-default'
-        ? 'Avatar padrão do IAlocal pronto · abra o modo a partir de uma resposta do Chat.'
-        : 'Rosto pronto · abra o modo a partir de uma resposta do Chat.');
+        ? 'Avatar padrão do IAlocal pronto · clique em Mostrar avatar.'
+        : 'Rosto pronto · clique em Mostrar avatar.');
       publishAvailability();
       console.debug('Avatar facial carregado:', loaded.morphChannelCount, 'Morph Targets');
     } catch (error) {
