@@ -876,7 +876,7 @@ class OllamaChatTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["observed_prompt_tokens_per_second"], 120.0)
 
     def test_avatar_expression_selects_only_canonical_preview_modes(self):
-        generated = {"expression": "joy"}
+        generated = {"expression": "joy", "gesture": "none"}
         with mock.patch.object(agent, "ollama_chat", return_value={
             "content": json.dumps(generated)
         }) as select:
