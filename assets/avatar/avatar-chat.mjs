@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 import { AvatarStore } from './avatar-store.mjs?v=0.4.1';
 import { resolveAvatarChatBodyAnimation } from './avatar-animation-controller.mjs?v=0.1.0';
-import { AvatarSessionCoordinator } from './avatar-session.mjs?v=0.1.0';
+import { AvatarSessionCoordinator, sanitizeOpenAniGesture } from './avatar-session.mjs?v=0.2.0';
 import { FACE_STATE_POSES, composeAvatarFacePose, resolveAvatarExpression, resolveAvatarPreviewStage, resolveAvatarFaceState, inspectAvatarFacePose, isAvatarEngaged, resolveAvatarGazeTarget } from './avatar-state.mjs?v=0.4.0';
 
 if (document.body.dataset.page === 'chat') {
@@ -38,6 +38,8 @@ if (document.body.dataset.page === 'chat') {
   let openAniActive = false;
   let openAniStarting = false;
   let openAniPendingSpeech = [];
+  let openAniPendingGestures = [];
+  let lastOpenAniGestureAt = Number.NEGATIVE_INFINITY;
   let avatarSessionCoordinator = null;
   const bodyAnimationCache = new Map();
   let activeBodyAnimationId = null;
@@ -136,6 +138,9 @@ if (document.body.dataset.page === 'chat') {
       openAniActive = true;
       setStatus('OpenANI generativo ativo · CPU · ' + Number(ready.gestures?.length || 0) + ' gestos disponíveis.');
       for (const chunk of openAniPendingSpeech.splice(0)) session.queueSpeechChunk(chunk);
+      for (const gesture of openAniPendingGestures.splice(0)) {
+        scheduleOpenAniGesture(gesture.name, gesture.durationSec);
+      }
       session.setConversationState({
         generationState,
         speechState,
@@ -144,13 +149,16 @@ if (document.body.dataset.page === 'chat') {
       return true;
     } catch (error) {
       openAniPendingSpeech = [];
+      openAniPendingGestures = [];
       if (avatarSessionCoordinator) {
         const session = avatarSessionCoordinator;
         avatarSessionCoordinator = null;
         try { await session.stop(); } catch {}
       }
       console.warn('OpenANI runtime unavailable; preserving VRMA fallback:', error);
-      setStatus('OpenANI indisponível · mantendo as animações VRMA.');
+      const reason = String(error && error.message || 'falha desconhecida')
+        .replace(/[^a-zA-Z0-9_.:-]/g, '_').slice(0, 100);
+      setStatus('OpenANI indisponível (' + reason + ') · mantendo as animações VRMA.');
       return false;
     } finally {
       openAniStarting = false;
@@ -162,6 +170,7 @@ if (document.body.dataset.page === 'chat') {
     openAniActive = false;
     openAniStarting = false;
     openAniPendingSpeech = [];
+    openAniPendingGestures = [];
     const session = avatarSessionCoordinator;
     avatarSessionCoordinator = null;
     // Renderer pose cleanup is owned by closeImmersive so a renderer failure
@@ -182,6 +191,36 @@ if (document.body.dataset.page === 'chat') {
       return;
     }
     if (openAniStarting && openAniPendingSpeech.length < 12) openAniPendingSpeech.push(chunk);
+  }
+
+  function scheduleOpenAniGesture(name, durationSec = 3.6) {
+    const gestureName = sanitizeOpenAniGesture(name);
+    if (!gestureName) return false;
+    if (openAniStarting && !openAniActive) {
+      if (openAniPendingGestures.length >= 2) openAniPendingGestures.shift();
+      openAniPendingGestures.push({ name: gestureName, durationSec });
+      return true;
+    }
+    const session = avatarSessionCoordinator;
+    if (!openAniActive || !session) return false;
+    if (session.availableGestures instanceof Set && !session.availableGestures.has(gestureName)) {
+      console.debug('OpenANI gesture is not present in the loaded checkpoint:', gestureName);
+      return false;
+    }
+    const now = performance.now();
+    if (now - lastOpenAniGestureAt < 6500) return false;
+    lastOpenAniGestureAt = now;
+    void session.gesture(gestureName, durationSec, now + 120).then(result => {
+      if (result === false && visible && openAniActive) {
+        console.debug('OpenANI did not queue gesture:', gestureName);
+      }
+    }).catch(error => {
+      console.warn('OpenANI gesture request failed:', gestureName, error);
+      if (visible && openAniActive) {
+        setStatus('OpenANI não conseguiu executar o gesto ' + gestureName + '.');
+      }
+    });
+    return true;
   }
 
   function clamp(value, min, max) {
@@ -461,6 +500,10 @@ if (document.body.dataset.page === 'chat') {
 
   function applyAgentEvent(event) {
     if (!event || typeof event !== 'object') return;
+    if (event.type === 'avatar_gesture') {
+      scheduleOpenAniGesture(event.name, event.duration_sec);
+      return;
+    }
     if (event.type === 'avatar_expression') {
       agentExpression = resolveAvatarExpression(event.mode);
       syncChatBodyAnimation();
