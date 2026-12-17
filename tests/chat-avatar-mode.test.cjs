@@ -56,6 +56,9 @@ assert.match(avatar, /if \(appShell\) appShell\.inert = true/);
 assert.match(avatar, /if \(appShell\) appShell\.inert = previousAppShellInert/);
 assert.match(avatar, /const canControl = settings\.enabled === true && settings\.aiControl === true &&\s*visible === true/);
 assert.match(avatar, /payload\.avatar_control = canControl/);
+assert.match(avatar, /if \(result\.boneCount > 0\) stopChatBodyAnimation\(\)/,
+  "face-only live poses must not stop the body VRMA fallback");
+assert.doesNotMatch(avatar, /if \(result\.active\) stopChatBodyAnimation\(\)/);
 assert.match(avatar, /applied\.boneCount > 0 && \(activeBodyAnimationId \|\| pendingBodyAnimationId\)/,
   "a first generative body pose must invalidate an active or pending VRMA load");
 assert.match(avatar, /if \(renderer\.hasLiveBodyPose\)/,
