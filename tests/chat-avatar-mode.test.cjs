@@ -45,7 +45,7 @@ assert.match(avatar, /runCleanup\('restore composer', \(\) => restoreNode\(compo
 assert.match(avatar, /overlay\.setAttribute\('aria-hidden', 'false'\)/);
 assert.match(avatar, /overlay\.setAttribute\('aria-hidden', 'true'\)/);
 assert.match(avatar, /runCleanup\('dialog hidden state'/);
-assert.match(avatar, /runCleanup\('body animation'/);
+assert.match(avatar, /runCleanup\('live pose'/);
 assert.match(avatar, /handleOverlayKeydown/);
 assert.match(avatar, /overlayOpen = Boolean\(overlay && !overlay\.hidden && overlay\.getAttribute\('aria-hidden'\) === 'false'\)/);
 assert.match(avatar, /event\.key === 'Escape'/);
@@ -56,15 +56,10 @@ assert.match(avatar, /if \(appShell\) appShell\.inert = true/);
 assert.match(avatar, /if \(appShell\) appShell\.inert = previousAppShellInert/);
 assert.match(avatar, /const canControl = settings\.enabled === true && settings\.aiControl === true &&\s*visible === true/);
 assert.match(avatar, /payload\.avatar_control = canControl/);
-assert.match(avatar, /if \(result\.boneCount > 0\) stopChatBodyAnimation\(\)/,
-  "face-only live poses must not stop the body VRMA fallback");
-assert.doesNotMatch(avatar, /if \(result\.active\) stopChatBodyAnimation\(\)/);
-assert.match(avatar, /applied\.boneCount > 0 && \(activeBodyAnimationId \|\| pendingBodyAnimationId\)/,
-  "a first generative body pose must invalidate an active or pending VRMA load");
-assert.match(avatar, /if \(renderer\.hasLiveBodyPose\)/,
-  "body fallback must be gated by live body pose, not face-only pose");
-assert.match(avatar, /if \(renderer\.hasLiveBodyPose\) \{\s*if \(pendingBodyAnimationId === item\.id\) pendingBodyAnimationId = null;\s*return;/,
-  "an asynchronous VRMA load must not start after OpenANI body poses arrive");
+assert.doesNotMatch(avatar, /VRMA|vrma-fallback|stopChatBodyAnimation|syncChatBodyAnimation|bodyAnimation/,
+  "Chat must not load bundled body clips or retain a fallback animation pipeline");
+assert.match(avatar, /corpo em repouso/,
+  "OpenANI failure must leave the body at rest without affecting facial/voice features");
 
 assert.match(avatar, /event\.type === 'avatar_gesture'/,
   "Agent gesture events must enter the Chat motion coordinator");
@@ -72,8 +67,7 @@ assert.match(avatar, /scheduleOpenAniGesture/);
 assert.match(avatar, /openAniPendingGestures/,
   "gesture events arriving during producer startup must be bounded and buffered");
 assert.match(avatar, /OpenANI indisponível \(/);
-assert.match(avatar, /mantendo as animações VRMA/,
-  "the UI must explicitly report generative-runtime fallback");
+assert.match(avatar, /OpenANI indisponível/);
 
 assert.doesNotMatch(avatar, /ialocalAvatarDock|chatAvatarToggle|resolveAvatarDockPosition/,
   "avatar module must not position or mount a floating dock");
