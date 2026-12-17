@@ -2975,8 +2975,7 @@ class HttpSecurityTests(unittest.TestCase):
             kwargs["on_chunk"]("Uma descoberta importante foi confirmada.", None)
             return {"model": model, "content": "Uma descoberta importante foi confirmada."}
 
-        with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), \\
-             mock.patch.object(agent, "ollama_avatar_expression", return_value="curiosity") as select:
+        with mock.patch.object(agent, "ollama_chat", side_effect=fake_chat), mock.patch.object(agent, "ollama_avatar_expression", return_value="curiosity") as select:
             status, _, body = self.request("POST", "/v1/chat/stream", headers, payload)
 
         self.assertEqual(status, 200)
