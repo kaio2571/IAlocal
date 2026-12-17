@@ -34,7 +34,7 @@ assert.match(html, /<aside id="avatarConversationMode"/,
 assert.doesNotMatch(html, /role="dialog"\s+aria-modal="true"/,
   "the avatar window must not make the rest of the application inert");
 assert.match(html, /aria-label="Mostrar avatar"/);
-assert.match(html, /avatar-conversation\.css\?v=0\.3\.0/);
+assert.match(html, /avatar-conversation\.css\?v=0\.4\.0/);
 assert.match(html, /avatar-chat\.mjs\?v=0\.11\.0/);
 
 assert.match(avatar, /const overlay = \$\('avatarConversationMode'\)/);
@@ -111,8 +111,8 @@ assert.match(avatar, /data-resource-fan-compact/);
 assert.match(avatar, /monitor\.dataset\.placement === 'side'/);
 assert.match(css, /\.avatar-conversation-stage\{/);
 assert.match(css, /\.avatar-conversation-canvas\{/);
-assert.match(css, /@media\(max-width:1100px\)/);
-assert.match(css, /@media\(max-width:760px\)/);
+assert.match(css, /@media\(max-width:1239px\)/);
+assert.match(css, /@media\(max-width:850px\)/);
 assert.match(css, /@media\(max-width:480px\)/);
 assert.doesNotMatch(css, /\.avatar-conversation-mode\{[^}]*inset:0|grid-template-rows:auto minmax|avatar-conversation-chat|avatarConversationMessagesHost/);
 assert.doesNotMatch(css, /transition:\s*all\b/);
