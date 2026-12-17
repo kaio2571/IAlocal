@@ -73,8 +73,8 @@ export class AvatarSessionCoordinator {
     onPose = () => {},
     onStatus = () => {},
     onError = () => {},
-    setTimer = setTimeout,
-    clearTimer = clearTimeout
+    setTimer = (callback, delay) => globalThis.setTimeout(callback, delay),
+    clearTimer = handle => globalThis.clearTimeout(handle)
   } = {}) {
     if (typeof fetchImpl !== 'function') throw new TypeError('avatar_session_fetch_unavailable');
     this.apiBase = String(apiBase).replace(/\/$/, '');
@@ -121,7 +121,7 @@ export class AvatarSessionCoordinator {
     signal
   } = {}) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = this.setTimer(() => controller.abort(), timeoutMs);
     const relayAbort = () => controller.abort();
     if (signal) {
       if (signal.aborted) controller.abort();
@@ -149,7 +149,7 @@ export class AvatarSessionCoordinator {
       }
       return payload;
     } finally {
-      clearTimeout(timeout);
+      this.clearTimer(timeout);
       if (signal) signal.removeEventListener('abort', relayAbort);
     }
   }
