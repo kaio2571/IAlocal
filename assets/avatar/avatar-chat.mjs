@@ -312,19 +312,16 @@ if (document.body.dataset.page === 'chat') {
       runCleanup('animation frame', () => cancelAnimationFrame(frame));
     }
 
-    runCleanup('dialog visibility', () => {
-      if (!overlay) return;
-      overlay.hidden = true;
-      overlay.setAttribute('aria-hidden', 'true');
-      overlay.style.display = 'none';
-      overlay.removeAttribute('data-open');
-    });
-    runCleanup('document state', () => {
-      document.documentElement.classList.remove('avatar-conversation-open');
-      document.body.classList.remove('avatar-conversation-open');
-      if (appShell) appShell.inert = previousAppShellInert;
-      if (runtimeDock) runtimeDock.inert = previousRuntimeDockInert;
-    });
+    if (overlay) {
+      runCleanup('dialog hidden state', () => { overlay.hidden = true; });
+      runCleanup('dialog accessibility state', () => overlay.setAttribute('aria-hidden', 'true'));
+      runCleanup('dialog display state', () => { overlay.style.display = 'none'; });
+      runCleanup('dialog open marker', () => overlay.removeAttribute('data-open'));
+    }
+    runCleanup('document root class', () => document.documentElement.classList.remove('avatar-conversation-open'));
+    runCleanup('document body class', () => document.body.classList.remove('avatar-conversation-open'));
+    runCleanup('application inert state', () => { if (appShell) appShell.inert = previousAppShellInert; });
+    runCleanup('runtime dock inert state', () => { if (runtimeDock) runtimeDock.inert = previousRuntimeDockInert; });
 
     const messagesReturnPoint = messagesPlaceholder;
     const composerReturnPoint = composerPlaceholder;
@@ -430,8 +427,9 @@ if (document.body.dataset.page === 'chat') {
   function stopChatBodyAnimation() {
     bodyAnimationRequestId += 1;
     pendingBodyAnimationId = null;
-    if (renderer && activeBodyAnimationId) renderer.stopAnimation();
+    const hadActiveAnimation = Boolean(activeBodyAnimationId);
     activeBodyAnimationId = null;
+    if (renderer && hadActiveAnimation) renderer.stopAnimation();
   }
 
   function syncChatBodyAnimation() {
