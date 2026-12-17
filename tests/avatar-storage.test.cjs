@@ -203,17 +203,17 @@ async function main() {
     }
   };
 
-  const bundledBytes = fs.readFileSync(path.join(__dirname, "../assets/avatar/avatars/AvatarSample_C.vrm"));
+  const bundledBytes = fs.readFileSync(path.join(__dirname, "../assets/avatar/avatars/Seed-san.vrm"));
   const bundledVrm = new Blob([bundledBytes], { type: "model/gltf-binary" });
   const bundledInspection = await inspectAvatarContainer(bundledVrm);
-  assert.equal(bundledVrm.size, 20015220, "the bundled VRM should retain its expected original size");
+  assert.equal(bundledVrm.size, 10917800, "the bundled VRM should retain its expected original size");
   assert.equal(bundledInspection && bundledInspection.kind, "vrm", "the real bundled VRM should pass the production validator");
-  assert.equal(bundledInspection && bundledInspection.format, "VRM 0.0", "the bundled avatar should remain VRM 0.0");
-  assert.equal(bundledInspection && bundledInspection.title, "AvatarSample_C", "the bundled title should match the original model metadata");
+  assert.equal(bundledInspection && bundledInspection.format, "VRM 1.0", "the bundled avatar should remain VRM 1.0");
+  assert.equal(bundledInspection && bundledInspection.title, "Avatar VRM", "the bundled VRM metadata should retain its actual fallback title");
 
   let bundledFetchCount = 0;
   globalThis.fetch = async url => {
-    assert.match(String(url), /assets\/avatar\/avatars\/AvatarSample_C\.vrm$/,
+    assert.match(String(url), /assets\/avatar\/avatars\/Seed-san\.vrm$/,
       "the default fetch must resolve relative to avatar-store.mjs");
     bundledFetchCount += 1;
     return { ok: true, blob: async () => bundledVrm };
