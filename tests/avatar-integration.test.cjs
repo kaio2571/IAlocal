@@ -59,25 +59,22 @@ assert.match(chatModule, /function startOpenAni\(\)/);
 assert.match(chatModule, /new AvatarSessionCoordinator\(/);
 assert.match(chatModule, /session\.setConversationState\(/);
 assert.match(chatModule, /session\.queueSpeechChunk\(/);
-assert.match(chatModule, /document\.addEventListener\(\x27keydown\x27, handleOverlayKeydown, true\)/);
-assert.match(chatModule, /closeButton\?\.addEventListener\('keydown'/);
+assert.doesNotMatch(chatModule, /handleOverlayKeydown|document\.addEventListener\(['"]keydown['"],\s*handleOverlayKeydown/,
+  "the non-modal avatar panel must not trap focus or globally intercept Chat keyboard shortcuts");
 assert.match(chatModule, /overlay\.style\.display = 'none'/);
 assert.match(chatModule, /overlay\.style\.removeProperty\('display'\)/);
 const closeImplementation = chatModule.slice(
   chatModule.indexOf("function closeImmersive"),
   chatModule.indexOf("function isEngaged")
 );
-const closeDialogIndex = closeImplementation.indexOf("overlay.hidden = true");
+const closePanelIndex = closeImplementation.indexOf("overlay.hidden = true");
 const livePoseCleanupIndex = closeImplementation.indexOf("runCleanup('live pose'");
-assert.ok(closeDialogIndex >= 0 && livePoseCleanupIndex > closeDialogIndex,
-  "dialog must close before renderer pose cleanup");
+assert.ok(closePanelIndex >= 0 && livePoseCleanupIndex > closePanelIndex,
+  "side panel must hide before renderer pose cleanup");
 assert.match(closeImplementation, /const runCleanup = \(label, operation\)/);
-assert.match(closeImplementation, /const messagesReturnPoint = messagesPlaceholder/);
-assert.match(closeImplementation, /const composerReturnPoint = composerPlaceholder/);
-assert.match(closeImplementation, /runCleanup\('restore messages', \(\) => restoreNode\(messagesNode, messagesReturnPoint, chatPanel\)\)/);
-assert.match(closeImplementation, /runCleanup\('restore composer', \(\) => restoreNode\(composerNode, composerReturnPoint, chatPanel\)\)/);
-assert.match(closeImplementation, /runCleanup\('messages fallback'/);
-assert.match(closeImplementation, /runCleanup\('composer fallback'/);
+assert.match(closeImplementation, /runCleanup\('renderer visibility'/);
+assert.doesNotMatch(closeImplementation, /messagesNode|composerNode|chatPanel|restoreNode/,
+  "closing the avatar panel must not mutate Chat DOM");
 const stopOpenAniImplementation = chatModule.slice(
   chatModule.indexOf("async function stopOpenAni"),
   chatModule.indexOf("function queueOpenAniSpeechChunk")
@@ -257,11 +254,12 @@ for (const icon of ["user-round", "scan-face", "file-up", "trash-2", "sliders-ho
   assert.ok(app.includes('"'+icon+'":') || app.includes('  '+icon+':'), "local icon map must render setup icon "+icon);
 }
 assert.doesNotMatch(chat, /chatAvatarToggle/, "the always-visible floating-avatar toggle must be removed from the Chat header");
-assert.match(chat, /id="avatarConversationMode"/);
+assert.match(chat, /<aside id="avatarConversationMode"/);
 assert.match(chat, /id="avatarConversationClose"/);
 assert.match(chat, /id="avatarConversationStage"/);
-assert.match(chat, /id="avatarConversationMessagesHost"/);
-assert.match(chat, /id="avatarConversationComposerHost"/);
+assert.doesNotMatch(chat, /role="dialog"\s+aria-modal="true"/);
+assert.doesNotMatch(chat, /avatarConversationMessagesHost|avatarConversationComposerHost/,
+  "Chat must not mount alternate history or composer hosts for the avatar");
 assert.match(chat, /avatar-conversation\.css/);
 assert.doesNotMatch(chat, /ialocalAvatarDock/);
 assert.doesNotMatch(chat, /avatar-integration\.js/);
@@ -276,8 +274,9 @@ assert.match(setup, /avatarAiControl/);
 assert.match(stylesheet, /#ialocalAvatarCanvas/);
 assert.ok(chatStylesheet.includes(".avatar-conversation-stage"));
 assert.match(chatStylesheet, /#avatarConversationClose/);
-assert.ok(chatStylesheet.includes("grid-template-rows:auto minmax(280px,62vh)"));
-assert.ok(chatStylesheet.includes("#avatarConversationMessagesHost .chat-messages"));
+assert.ok(chatStylesheet.includes("width:min(20vw,350px)"));
+assert.ok(chatStylesheet.includes("height:min(52vh,480px)"));
+assert.doesNotMatch(chatStylesheet, /avatar-conversation-chat|avatarConversationMessagesHost/);
 assert.doesNotMatch(chatStylesheet, /ialocalAvatarDock/);
 assert.doesNotMatch(chatModule, /ialocalAvatarDock|chatAvatarToggle|resolveAvatarDockPosition/);
 assert.match(setup, /Acompanhar o cursor/);

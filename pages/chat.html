@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#080808"><meta name="description" content="Inventário local de modelos e recursos de IA.">
 <title>IAlocal — Chat</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><link rel="stylesheet" href="../assets/app.css?v=chat-image-reference-edit-0.1.0&llamaRuntime=adaptive-0.8.0&streamCaret=0.1.0&chatImageEdit=0.2.0&liveTokenTelemetry=0.1.0&resourceMonitor=0.7.0&sidebarBrand=geometric-logo-centered-0.3.0&chatModelPicker=0.1.2&chatRuntimePreview=0.1.1&chatCodeCards=0.2.1&chatPreviewComposer=0.1.0">
 <link rel="stylesheet" href="../assets/chat-file-cards.css?v=0.3.0">
-<link rel="stylesheet" href="../assets/avatar/avatar-conversation.css?v=0.2.0">
+<link rel="stylesheet" href="../assets/avatar/avatar-conversation.css?v=0.3.0">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.5.0/lib/three-vrm.module.js"}}</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css" integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG" crossorigin="anonymous">
 </head><body data-page="chat">
@@ -22,7 +22,7 @@
 <div class="chat-workbench"><div class="chat-main-column"><div class="page-head">
   <div><div id="pageEyebrow" class="eyebrow">CONVERSA LOCAL</div><h1 id="pageHeading">Chat</h1><p id="pageDescription" class="page-description">Converse diretamente com os modelos instalados no seu computador.</p></div>
   <div class="page-action chat-page-actions">
-    <button id="chatAvatarOpenButton" class="text-button" type="button" aria-label="Abrir conversa com avatar" title="Conversa com avatar" hidden disabled><span data-lucide="scan-face" aria-hidden="true"></span> Conversa com avatar</button>
+    <button id="chatAvatarOpenButton" class="text-button" type="button" aria-label="Mostrar avatar" title="Mostrar avatar" hidden disabled><span data-lucide="scan-face" aria-hidden="true"></span> Mostrar avatar</button>
     <button id="chatHistoryButton" class="text-button chat-history-tab" type="button" aria-pressed="false">Histórico <span id="chatHistoryCount" class="chat-history-count">0</span></button>
     <button id="chatNewButton" class="text-button" type="button">Nova conversa</button>
   </div>
@@ -145,29 +145,21 @@
   <footer class="chat-runtime-footer"><span id="runtimeFooterText">Execução local e isolada.</span><span>Sem API externa</span></footer>
 </aside>
 </main></div></div>
-<section id="avatarConversationMode" class="avatar-conversation-mode" role="dialog" aria-modal="true" aria-labelledby="avatarConversationTitle" aria-hidden="true" hidden>
+<aside id="avatarConversationMode" class="avatar-conversation-mode" aria-label="Visualização do avatar" aria-hidden="true" hidden>
   <header class="avatar-conversation-header">
     <div class="avatar-conversation-heading">
-      <span class="avatar-conversation-kicker">MODO IMERSIVO</span>
-      <h2 id="avatarConversationTitle">Conversa com avatar</h2>
-      <span id="avatarConversationStatus" class="avatar-conversation-status" role="status" aria-live="polite">Rosto pronto</span>
+      <span class="avatar-conversation-kicker">AVATAR EM TEMPO REAL</span>
+      <h2 id="avatarConversationTitle">Avatar</h2>
+      <span id="avatarConversationStatus" class="avatar-conversation-status" role="status" aria-live="polite">Neutro</span>
     </div>
-    <button id="avatarConversationClose" class="avatar-conversation-close" type="button" aria-label="Fechar modo conversa facial" title="Fechar">×</button>
+    <button id="avatarConversationClose" class="avatar-conversation-close" type="button" aria-label="Ocultar avatar" title="Ocultar avatar">×</button>
   </header>
   <div class="avatar-conversation-stage-wrap">
     <div id="avatarConversationStage" class="avatar-conversation-stage" aria-label="Prévia facial em tempo real">
-      <canvas id="ialocalAvatarCanvas" class="avatar-conversation-canvas" aria-label="Rosto MetaHuman em tempo real"></canvas>
+      <canvas id="ialocalAvatarCanvas" class="avatar-conversation-canvas" aria-label="Avatar 3D em tempo real"></canvas>
     </div>
   </div>
-  <section class="avatar-conversation-chat" aria-label="Conversa compartilhada com o Chat">
-    <div class="avatar-conversation-chat-heading">
-      <strong>Conversa atual</strong>
-      <span>Mensagens salvas no histórico do Chat</span>
-    </div>
-    <div id="avatarConversationMessagesHost" class="avatar-conversation-messages-host"></div>
-    <div id="avatarConversationComposerHost" class="avatar-conversation-composer-host"></div>
-  </section>
-</section>
+</aside>
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js" integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE" crossorigin="anonymous" defer></script>
@@ -175,5 +167,5 @@
 <script src="../assets/chat-image-generation.js?v=chat-image-vulkan-native-0.1.0" defer></script>
 <script src="../assets/chat-stream-buffer.js?v=chat-stream-buffer-0.1.0" defer></script>
 <script src="../assets/app.js?v=specialized-coding-catalog-0.1.0&liveTokenTelemetry=0.1.0&imageVulkanEdit=0.1.0&rev=chat-artifact-surgical-edit-0.1.0&chatImageEdit=0.2.0&llamaRuntime=adaptive-0.8.0&chatBackendRouting=0.1.0&chatLatencyMetrics=0.2.0&chatGenerationFeedback=0.1.0&streamFrames=0.1.0&imageSettings=persistent-0.2.0&gpuFan=adaptive-0.1.0&resourceMonitor=0.7.0&modelCatalog=ollama-code-text-0.1.0&rustingStrataChat=0.1.6&chatMarkdownPreview=0.1.2&chatGeneratedLibrary=0.1.0&chatLucideFileActions=0.1.0&chatMessageAttachments=0.1.0&chatModelLifecycle=0.1.0&avatarHeader=0.1.0&avatarGestureControl=0.1.0" defer></script>
-<script type="module" src="../assets/avatar/avatar-chat.mjs?v=0.10.14"></script>
+<script type="module" src="../assets/avatar/avatar-chat.mjs?v=0.11.0"></script>
 </body></html>

@@ -833,10 +833,6 @@ function setupSidebar(){
   sidebar.querySelectorAll("[data-page-link]").forEach(link=>link.addEventListener("click",()=>{if(mobile())closeDrawer();}));
   document.addEventListener("keydown",event=>{
     if(event.key==="Tab")keyboardNavigation=true;
-    // The immersive avatar dialog owns Escape. Do not let the global drawer
-    // shortcut consume the same key while the modal presentation is active.
-    const avatarDialog=document.getElementById("avatarConversationMode");
-    if(event.key==="Escape"&&avatarDialog&&!avatarDialog.hidden&&avatarDialog.getAttribute("aria-hidden")==="false")return;
     if(event.key==="Escape")closeDrawer();
   });
   document.addEventListener("pointerdown",()=>{
@@ -3371,12 +3367,9 @@ function setupChat(){
   const chatImageObjectUrls=new Map();
   const chatImagePendingLoads=new Map();
   function scrollChatToLatest(force=false){
-    const immersive=document.body.classList.contains("avatar-conversation-open");
-    if(!force&&(!generationActive||(!immersive&&!followLatestDuringGeneration)))return;
-    if(!immersive){
-      const documentHeight=Math.max(document.documentElement.scrollHeight,document.body?.scrollHeight||0);
-      window.scrollTo({top:documentHeight,behavior:"auto"});
-    }
+    if(!force&&(!generationActive||!followLatestDuringGeneration))return;
+    const documentHeight=Math.max(document.documentElement.scrollHeight,document.body?.scrollHeight||0);
+    window.scrollTo({top:documentHeight,behavior:"auto"});
     messagesNode.scrollTop=messagesNode.scrollHeight;
   }
   window.addEventListener("scroll",()=>{
