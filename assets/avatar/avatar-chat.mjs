@@ -164,7 +164,8 @@ if (document.body.dataset.page === 'chat') {
     openAniPendingSpeech = [];
     const session = avatarSessionCoordinator;
     avatarSessionCoordinator = null;
-    if (renderer) renderer.clearLivePose();
+    // Renderer pose cleanup is owned by closeImmersive so a renderer failure
+    // cannot reject this async operation before the dialog has been restored.
     if (session) {
       try { await session.stop(); }
       catch (error) { console.debug('OpenANI stop cleanup:', error); }
@@ -296,38 +297,69 @@ if (document.body.dataset.page === 'chat') {
 
   function closeImmersive(options = {}) {
     if (!visible && overlay?.hidden !== false && !messagesPlaceholder && !composerPlaceholder) return false;
+
+    // Commit the UI transition first. Runtime/renderer cleanup is best-effort
+    // and must never leave the dialog open or the Chat nodes detached.
     visible = false;
-    stopChatBodyAnimation();
-    if (renderer) {
-      renderer.clearLivePose();
-      renderer.setVisible(false);
-    }
-    void stopOpenAni();
+    const runCleanup = (label, operation) => {
+      try { operation(); }
+      catch (error) { console.warn('Avatar close cleanup failed (' + label + '):', error); }
+    };
+
     if (tickHandle) {
-      cancelAnimationFrame(tickHandle);
+      const frame = tickHandle;
       tickHandle = 0;
+      runCleanup('animation frame', () => cancelAnimationFrame(frame));
     }
 
-    restoreNode(messagesNode, messagesPlaceholder, chatPanel);
-    restoreNode(composerNode, composerPlaceholder, chatPanel);
-    messagesPlaceholder = null;
-    composerPlaceholder = null;
-    if (chatPanel) chatPanel.hidden = previousChatPanelHidden;
-    if (overlay) {
-      // Close synchronously so keyboard dismissal never depends on another global listener.
+    runCleanup('dialog visibility', () => {
+      if (!overlay) return;
       overlay.hidden = true;
       overlay.setAttribute('aria-hidden', 'true');
       overlay.style.display = 'none';
       overlay.removeAttribute('data-open');
-    }
-    document.documentElement.classList.remove('avatar-conversation-open');
-    document.body.classList.remove('avatar-conversation-open');
-    if (appShell) appShell.inert = previousAppShellInert;
-    if (runtimeDock) runtimeDock.inert = previousRuntimeDockInert;
+    });
+    runCleanup('document state', () => {
+      document.documentElement.classList.remove('avatar-conversation-open');
+      document.body.classList.remove('avatar-conversation-open');
+      if (appShell) appShell.inert = previousAppShellInert;
+      if (runtimeDock) runtimeDock.inert = previousRuntimeDockInert;
+    });
 
-    if (options.restoreFocus !== false && previousFocus?.isConnected) previousFocus.focus();
+    const messagesReturnPoint = messagesPlaceholder;
+    const composerReturnPoint = composerPlaceholder;
+    messagesPlaceholder = null;
+    composerPlaceholder = null;
+
+    runCleanup('restore messages', () => restoreNode(messagesNode, messagesReturnPoint, chatPanel));
+    if (messagesNode && chatPanel && messagesNode.parentNode !== chatPanel) {
+      runCleanup('messages fallback', () => chatPanel.appendChild(messagesNode));
+    }
+    runCleanup('restore composer', () => restoreNode(composerNode, composerReturnPoint, chatPanel));
+    if (composerNode && chatPanel && composerNode.parentNode !== chatPanel) {
+      runCleanup('composer fallback', () => chatPanel.appendChild(composerNode));
+    }
+    runCleanup('chat panel visibility', () => {
+      if (chatPanel) chatPanel.hidden = previousChatPanelHidden;
+    });
+
+    const focusTarget = previousFocus;
     previousFocus = null;
-    window.dispatchEvent(new CustomEvent('ialocal-avatar-visibility', { detail: { visible: false } }));
+    if (options.restoreFocus !== false && focusTarget?.isConnected) {
+      runCleanup('restore focus', () => focusTarget.focus());
+    }
+
+    // Stop producers before touching the renderer. Each teardown step is
+    // isolated so a stale VRM pose or lost WebGL context cannot block closure.
+    void stopOpenAni().catch(error => {
+      console.warn('Avatar close cleanup failed (OpenANI session):', error);
+    });
+    runCleanup('body animation', () => stopChatBodyAnimation());
+    runCleanup('live pose', () => renderer?.clearLivePose());
+    runCleanup('renderer visibility', () => renderer?.setVisible(false));
+    runCleanup('visibility event', () => {
+      window.dispatchEvent(new CustomEvent('ialocal-avatar-visibility', { detail: { visible: false } }));
+    });
     return true;
   }
 
