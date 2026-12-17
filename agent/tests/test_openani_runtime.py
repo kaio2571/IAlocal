@@ -67,6 +67,38 @@ def _glb_vrm(vrm_version="1"):
 
 
 class OpenAniRuntimeTests(unittest.TestCase):
+    def test_auto_device_delegates_selection_to_pytorch_runtime(self):
+        command = openani_runtime.OpenAniRuntime.producer_command(
+            Path("/venv/bin/python"),
+            Path("/models/openani-1"),
+            Path("/state/active-avatar.vrm"),
+            "auto",
+        )
+        self.assertEqual(command, [
+            "/venv/bin/python", "-u", "/models/openani-1/openani_producer.py",
+            "--avatar", "/state/active-avatar.vrm",
+        ])
+
+    def test_explicit_cpu_and_cuda_device_overrides_are_preserved(self):
+        base = [
+            "/venv/bin/python", "-u", "/models/openani-1/openani_producer.py",
+            "--avatar", "/state/active-avatar.vrm",
+        ]
+        for device in ("cpu", "cuda"):
+            with self.subTest(device=device):
+                self.assertEqual(
+                    openani_runtime.OpenAniRuntime.producer_command(
+                        Path("/venv/bin/python"), Path("/models/openani-1"),
+                        Path("/state/active-avatar.vrm"), device,
+                    ),
+                    [*base, "--device", device],
+                )
+        with self.assertRaises(openani_runtime.OpenAniError):
+            openani_runtime.OpenAniRuntime.producer_command(
+                Path("/venv/bin/python"), Path("/models/openani-1"),
+                Path("/state/active-avatar.vrm"), "rocm",
+            )
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
