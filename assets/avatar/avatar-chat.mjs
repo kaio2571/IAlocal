@@ -293,13 +293,14 @@ if (document.body.dataset.page === 'chat') {
   }
 
   function handleOverlayKeydown(event) {
-    if (!visible) return;
-    if (event.key === 'Escape') {
+    const overlayOpen = Boolean(overlay && !overlay.hidden && overlay.getAttribute('aria-hidden') === 'false');
+    if (event.key === 'Escape' && overlayOpen) {
       event.preventDefault();
       event.stopPropagation();
       closeImmersive();
       return;
     }
+    if (!visible || !overlayOpen) return;
     if (event.key !== 'Tab') return;
     const focusable = focusableElements();
     if (!focusable.length) {
