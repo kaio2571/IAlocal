@@ -22,30 +22,16 @@ let AvatarRendererClass = null;
 let extractFaceFromHtmlFn = null;
 let modulesPromise = null;
 let saveQueue = Promise.resolve();
-let activeAnimationId = null;
-let animationLoading = false;
-let animationRequestId = 0;
-const animationClipCache = new Map();
 let previewPointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
 let previewPointerMoved = false;
 let previewPointerOverControls = false;
 const PREVIEW_PROTECTED_POINTER_SELECTOR =
   'input, textarea, select, button, a, [contenteditable="true"], .topbar, .page-head';
 
-const AVATAR_ANIMATIONS = Object.freeze([
-  { id: 'vrma-01', label: 'Rodar', file: 'VRMA_01.vrma', sizeBytes: 1348388, duration: 11.80, url: new URL('./animations/VRMA_01.vrma', import.meta.url) },
-  { id: 'vrma-02', label: 'Sentar e dar um pulo surpreso', file: 'VRMA_02.vrma', sizeBytes: 854284, duration: 7.27, url: new URL('./animations/VRMA_02.vrma', import.meta.url) },
-  { id: 'vrma-03', label: 'Apresentação com V', file: 'VRMA_03.vrma', sizeBytes: 1335704, duration: 11.68, url: new URL('./animations/VRMA_03.vrma', import.meta.url) },
-  { id: 'vrma-04', label: 'Shot', file: 'VRMA_04.vrma', sizeBytes: 1108548, duration: 9.60, url: new URL('./animations/VRMA_04.vrma', import.meta.url) },
-  { id: 'vrma-05', label: 'Rodar e abrir os braços', file: 'VRMA_05.vrma', sizeBytes: 632316, duration: 9.32, url: new URL('./animations/VRMA_05.vrma', import.meta.url) },
-  { id: 'vrma-06', label: 'Espera', file: 'VRMA_06.vrma', sizeBytes: 518364, duration: 7.52, url: new URL('./animations/VRMA_06.vrma', import.meta.url) },
-  { id: 'vrma-07', label: 'Espera ansioso', file: 'VRMA_07.vrma', sizeBytes: 771944, duration: 11.52, url: new URL('./animations/VRMA_07.vrma', import.meta.url) }
-]);
-
 async function ensureAvatarModules() {
   if (!modulesPromise) {
     modulesPromise = Promise.all([
-      import('./avatar-renderer.mjs?v=0.5.4'),
+      import('./avatar-renderer.mjs?v=0.5.5'),
       import('./avatar-extractor.mjs?v=0.3.2')
     ]).then(([rendererModule, extractorModule]) => {
       AvatarRendererClass = rendererModule.AvatarRenderer;
@@ -99,114 +85,6 @@ function applyPreviewGaze() {
   renderer.setGaze(gaze.x, gaze.y, 1);
 }
 
-function setAnimationControlsEnabled(enabled = true) {
-  const ready = Boolean(enabled && renderer && renderer.loaded && renderer.vrm);
-  document.querySelectorAll('[data-avatar-animation]').forEach(button => {
-    button.disabled = !ready || animationLoading;
-    button.setAttribute('aria-pressed', String(button.dataset.avatarAnimation === activeAnimationId));
-  });
-  const loop = $('avatarAnimationLoop');
-  const stop = $('avatarAnimationStopButton');
-  if (loop) loop.disabled = !ready || animationLoading;
-  if (stop) stop.disabled = !ready || (!activeAnimationId && !animationLoading);
-  if (!ready && $('avatarAnimationDescription')) {
-    $('avatarAnimationDescription').textContent = renderer && renderer.loaded
-      ? 'Os clipes VRMA exigem um avatar humanoide VRM. Importe o AvatarSample_C ou outro VRM.'
-      : 'Carregue um avatar VRM para habilitar os sete clipes corporais.';
-  }
-}
-
-async function loadAnimationClip(item) {
-  if (animationClipCache.has(item.id)) return animationClipCache.get(item.id);
-  const task = (async () => {
-    const response = await fetch(item.url, { cache: 'force-cache' });
-    if (!response || !response.ok) throw new Error('avatar_vrma_download_failed:' + item.file);
-    const blob = await response.blob();
-    if (blob.size !== item.sizeBytes) throw new Error('avatar_vrma_size_mismatch:' + item.file);
-    return renderer.loadAnimation(blob);
-  })().catch(error => {
-    animationClipCache.delete(item.id);
-    throw error;
-  });
-  animationClipCache.set(item.id, task);
-  return task;
-}
-
-async function previewAnimation(item) {
-  if (!renderer || !renderer.loaded || !renderer.vrm) {
-    setStatus('As animações VRMA exigem um avatar humanoide VRM.', 'VRM necessário');
-    return;
-  }
-  const requestId = ++animationRequestId;
-  animationLoading = true;
-  setAnimationControlsEnabled(true);
-  setStatus('Carregando ' + item.file + '…', 'Carregando animação');
-  try {
-    const result = await loadAnimationClip(item);
-    if (requestId !== animationRequestId) return;
-    const playback = renderer.playAnimation(result.clip, {
-      loop: Boolean($('avatarAnimationLoop') && $('avatarAnimationLoop').checked),
-      fadeSeconds: 0.22
-    });
-    activeAnimationId = item.id;
-    document.querySelectorAll('[data-avatar-animation]').forEach(button => {
-      button.setAttribute('aria-pressed', String(button.dataset.avatarAnimation === item.id));
-    });
-    if ($('avatarAnimationDescription')) {
-      $('avatarAnimationDescription').textContent =
-        item.label + ' (' + item.file + ') · ' + playback.duration.toFixed(2).replace('.', ',') +
-        ' s · ' + playback.trackCount + ' tracks humanoides' +
-        (playback.loop ? ' · repetição ativada' : ' · execução única');
-    }
-    setStatus('Reproduzindo ' + item.label + ' no avatar atual.', 'Animação ativa');
-    renderer.onAnimationFinished = () => {
-      if (activeAnimationId === item.id) setStatus(item.label + ' concluída.', 'Concluída');
-    };
-  } catch (error) {
-    setStatus('Falha ao carregar ' + item.file + ': ' + String(error && error.message || error), 'Falha');
-  } finally {
-    if (requestId === animationRequestId) {
-      animationLoading = false;
-      setAnimationControlsEnabled(Boolean(renderer && renderer.loaded && renderer.vrm));
-    }
-  }
-}
-
-function stopAnimationPreview(silent = false) {
-  animationRequestId += 1;
-  animationLoading = false;
-  if (renderer && renderer.loaded) renderer.stopAnimation();
-  activeAnimationId = null;
-  document.querySelectorAll('[data-avatar-animation]').forEach(button => {
-    button.setAttribute('aria-pressed', 'false');
-  });
-  setAnimationControlsEnabled(Boolean(renderer && renderer.loaded && renderer.vrm));
-  if (!silent) setStatus('Animação interrompida.', 'Parada');
-}
-
-function buildAnimationButtons() {
-  const root = $('avatarAnimationButtons');
-  for (const item of AVATAR_ANIMATIONS) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'avatar-animation-button';
-    button.textContent = item.label;
-    button.dataset.avatarAnimation = item.id;
-    button.title = item.file + ' · ' + item.label + ' · ' + item.duration.toFixed(2).replace('.', ',') + ' s';
-    button.setAttribute('aria-label', item.file + ': ' + item.label);
-    button.disabled = true;
-    button.setAttribute('aria-pressed', 'false');
-    button.addEventListener('click', () => { void previewAnimation(item); });
-    root.appendChild(button);
-  }
-  $('avatarAnimationStopButton').addEventListener('click', () => stopAnimationPreview());
-  $('avatarAnimationLoop').addEventListener('change', () => {
-    setStatus($('avatarAnimationLoop').checked
-      ? 'A repetição será aplicada ao próximo clipe iniciado.'
-      : 'Os próximos clipes serão executados uma vez.');
-  });
-}
-
 function updateControlOutputs() {
   $('avatarScaleValue').textContent = Number(settings.scale).toFixed(2).replace('.', ',') + '×';
   $('avatarGazeSensitivityValue').textContent = Number(settings.gazeSensitivity).toFixed(2).replace('.', ',') + '×';
@@ -243,9 +121,6 @@ async function loadStoredModel() {
   const isBundledDefault = source === 'bundled-default';
   const backupButton = $('avatarBackupButton');
   if (!blob) {
-    stopAnimationPreview(true);
-    animationClipCache.clear();
-    setAnimationControlsEnabled(false);
     if (renderer) renderer.clearModel();
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarRemoveButton').disabled = true;
@@ -262,10 +137,7 @@ async function loadStoredModel() {
   if (backupButton) backupButton.disabled = false;
   setStatus(isBundledDefault ? 'Carregando avatar padrão do IAlocal…' : 'Carregando avatar salvo localmente…', 'Carregando');
   try {
-    stopAnimationPreview(true);
     const result = await (await ensureRenderer()).load(blob);
-    animationClipCache.clear();
-    activeAnimationId = null;
     const meshCount = Number(result && result.morphMeshCount);
     const count = Number(result && result.morphChannelCount);
     const expressionCount = Number(result && result.expressionCount);
@@ -287,10 +159,7 @@ async function loadStoredModel() {
       ' · ' + (expressionCount || count) + ' canais faciais disponíveis.');
     $('avatarRemoveButton').disabled = isBundledDefault;
     if (backupButton) backupButton.disabled = false;
-    setAnimationControlsEnabled(Boolean(result.vrm));
   } catch (error) {
-    stopAnimationPreview(true);
-    setAnimationControlsEnabled(false);
     if (renderer) renderer.clearModel();
     $('avatarPreviewPlaceholder').hidden = false;
     $('avatarRemoveButton').disabled = isBundledDefault;
@@ -319,8 +188,6 @@ async function importFace(file) {
     let blob;
     let metadata;
     let result;
-    stopAnimationPreview(true);
-    animationClipCache.clear();
     if (isVrm || isGlb) {
       blob = file.slice(0, file.size, 'model/gltf-binary');
       setStatus(isVrm ? 'Validando o VRM humanoide e suas expressões…' : 'Validando o GLB facial…', 'Validando');
@@ -329,8 +196,6 @@ async function importFace(file) {
         throw new Error('avatar_model_rig_or_expression_validation_failed');
       }
       result = await (await ensureRenderer()).load(blob);
-      animationClipCache.clear();
-      activeAnimationId = null;
       if (isVrm && !result.vrm) throw new Error('vrm_runtime_plugin_not_initialized');
       if (!isVrm && !result.morphChannelCount) throw new Error('avatar_glb_has_no_morph_targets');
       metadata = {
@@ -351,8 +216,6 @@ async function importFace(file) {
       );
       blob = extracted.blob;
       result = await (await ensureRenderer()).load(blob);
-      animationClipCache.clear();
-      activeAnimationId = null;
       metadata = {
         ...extracted.metadata,
         version: 1,
@@ -382,7 +245,6 @@ async function importFace(file) {
     if ($('avatarBackupButton')) $('avatarBackupButton').disabled = false;
     setStatus((result.vrm ? 'VRM importado' : isHtml ? 'Extração concluída' : 'GLB facial importado') +
       ' · avatar pronto para o Chat.');
-    setAnimationControlsEnabled(Boolean(result.vrm));
   } catch (error) {
     try { await loadStoredModel(); } catch {}
     $('avatarPreviewPlaceholder').hidden = Boolean(renderer && renderer.loaded);
@@ -435,7 +297,6 @@ $('avatarRemoveButton').addEventListener('click', async () => {
   $('avatarRemoveButton').disabled = true;
   try {
     await AvatarStore.removeModel();
-    stopAnimationPreview(true);
     await loadStoredModel();
     setStatus('Avatar personalizado removido · avatar padrão do IAlocal restaurado.');
   } catch (error) {
@@ -467,9 +328,6 @@ for (const [id, key] of rangeBindings) {
     void persistSettings();
   });
 }
-
-buildAnimationButtons();
-
 window.addEventListener('pointermove', event => {
   previewPointer = { x: event.clientX, y: event.clientY };
   previewPointerMoved = true;
