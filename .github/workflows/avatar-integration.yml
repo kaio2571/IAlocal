@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "assets/avatar/**"
+      - "tests/avatar-live-motion.test.cjs"
       - "tests/avatar-state.test.cjs"
       - "assets/live-speech.js"
       - "assets/app.js"
@@ -39,9 +40,12 @@ jobs:
           node --check assets/avatar/avatar-geometry-optimizer.mjs
           node --check assets/avatar/avatar-extractor.mjs
           node --check assets/avatar/avatar-renderer.mjs
+          node --check assets/avatar/avatar-live-motion.mjs
           node --check assets/avatar/avatar-settings.mjs
           node --check assets/avatar/avatar-chat.mjs
           node --check assets/live-speech.js
+      - name: Validate OpenANI quaternion and ARKit-to-VRM adapters
+        run: node tests/avatar-live-motion.test.cjs
       - name: Validate avatar face-state transitions and speech composition
         run: node tests/avatar-state.test.cjs
       - name: Validate Morph Target safe vertex indexing

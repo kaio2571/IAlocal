@@ -17,7 +17,7 @@ if (document.body.dataset.page === 'chat') {
   const chatPanel = $('chatPanel');
   const appShell = document.querySelector('.app-shell');
   const runtimeDock = $('chatRuntimeDock');
-  const api = { available: false, open: null, close: null, get isOpen(){ return visible; } };
+  const api = { available: false, open: null, close: null, setLivePose: null, clearLivePose: null, get isOpen(){ return visible; } };
   window.IAlocalAvatar = api;
 
   const DEFAULTS = Object.freeze({
@@ -57,6 +57,20 @@ if (document.body.dataset.page === 'chat') {
     api.available = available;
     api.open = openImmersive;
     api.close = closeImmersive;
+    api.setLivePose = input => {
+      if (!renderer || !renderer.loaded || !visible) {
+        return { active: false, reason: 'avatar_not_visible', boneCount: 0, faceCount: 0 };
+      }
+      const result = renderer.setLivePose(input);
+      if (result.active) stopChatBodyAnimation();
+      return result;
+    };
+    api.clearLivePose = () => {
+      if (!renderer || !renderer.loaded) return false;
+      const cleared = renderer.clearLivePose();
+      syncChatBodyAnimation();
+      return cleared;
+    };
     window.dispatchEvent(new CustomEvent('ialocal-avatar-availability', {
       detail: { available, reason: available ? '' : reason || 'Importe um rosto facial em Configurações para habilitar o modo.' }
     }));
@@ -175,7 +189,10 @@ if (document.body.dataset.page === 'chat') {
     if (!visible && overlay?.hidden !== false && !messagesPlaceholder && !composerPlaceholder) return false;
     visible = false;
     stopChatBodyAnimation();
-    if (renderer) renderer.setVisible(false);
+    if (renderer) {
+      renderer.clearLivePose();
+      renderer.setVisible(false);
+    }
     if (tickHandle) {
       cancelAnimationFrame(tickHandle);
       tickHandle = 0;
@@ -274,6 +291,10 @@ if (document.body.dataset.page === 'chat') {
 
   function syncChatBodyAnimation() {
     if (!visible || !renderer || !renderer.loaded || !renderer.vrm) return;
+    if (renderer.hasLivePose) {
+      if (activeBodyAnimationId || pendingBodyAnimationId) stopChatBodyAnimation();
+      return;
+    }
     const item = resolveAvatarChatBodyAnimation(generationState, speechState, agentExpression);
     if (!item) {
       if (activeBodyAnimationId || pendingBodyAnimationId) stopChatBodyAnimation();
@@ -600,7 +621,7 @@ if (document.body.dataset.page === 'chat') {
         publishAvailability('A estrutura do modo de conversa facial não está disponível nesta página.');
         return;
       }
-      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.2');
+      const { AvatarRenderer } = await import('./avatar-renderer.mjs?v=0.5.3');
       renderer = new AvatarRenderer(canvas, { fpsLimit: settings.frameRate });
       renderer.setVisible(false);
       renderer.onStatus = message => setStatus(message);

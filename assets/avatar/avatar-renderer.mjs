@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin } from '@pixiv/three-vrm';
+import { normalizeOpenAniFace, normalizeOpenAniRotations, mapOpenAniFaceToVrm } from './avatar-live-motion.mjs?v=0.1.0';
 
 const MORPH_NAME = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -16,6 +17,8 @@ export class AvatarRenderer {
     this.lastFrame = 0;
     this.lastTime = 0;
     this.pose = new Map();
+    this.liveBonePose = new Map();
+    this.liveFacePose = new Map();
     this.gazeKeys = [];
     this.morphMeshes = [];
     this.availableMorphChannels = new Set();
@@ -85,6 +88,7 @@ export class AvatarRenderer {
     const nextVrm = gltf.userData && gltf.userData.vrm ? gltf.userData.vrm : null;
     const nextRoot = nextVrm ? nextVrm.scene : gltf.scene;
     if (!nextRoot) throw new Error('avatar_glb_scene_missing');
+    this.clearLivePose();
     this.clearAnimation();
     this.disposeObject(this.root);
     if (this.root) this.scene.remove(this.root);
@@ -241,6 +245,61 @@ export class AvatarRenderer {
     this.activeAnimationAction = null;
   }
 
+  get hasLivePose() {
+    return this.liveBonePose.size > 0 || this.liveFacePose.size > 0;
+  }
+
+  setLivePose(input = {}) {
+    if (!this.loaded || !this.vrm || !this.vrm.humanoid ||
+        typeof this.vrm.humanoid.getNormalizedBoneNode !== 'function') {
+      return { active: false, reason: 'avatar_humanoid_unavailable', boneCount: 0, faceCount: 0 };
+    }
+    const humanoid = this.vrm.humanoid;
+    const previousBoneCount = this.liveBonePose.size;
+    const rotations = normalizeOpenAniRotations(
+      input && input.rotations,
+      name => Boolean(humanoid.getNormalizedBoneNode(name))
+    );
+    const face = normalizeOpenAniFace(input && input.face);
+
+    if (rotations.size && this.animationMixer) this.clearAnimation();
+    this.liveBonePose = rotations;
+    this.liveFacePose = new Map(Object.entries(face));
+    if (rotations.size) this.applyLiveBonePose();
+    else if (previousBoneCount) humanoid.resetNormalizedPose();
+    this.renderOnce();
+    return {
+      active: this.hasLivePose,
+      boneCount: rotations.size,
+      faceCount: this.liveFacePose.size
+    };
+  }
+
+  applyLiveBonePose() {
+    const humanoid = this.vrm && this.vrm.humanoid;
+    if (!humanoid || !this.liveBonePose.size) return;
+    const pose = {};
+    for (const [name, rotation] of this.liveBonePose) {
+      pose[name] = { rotation };
+    }
+    // Producer rotations are local rotations relative to the normalized VRM T-pose.
+    // Reset first so omitted joints cannot retain a pose from an earlier sample.
+    humanoid.resetNormalizedPose();
+    humanoid.setNormalizedPose(pose);
+  }
+
+  clearLivePose() {
+    const hadPose = this.hasLivePose;
+    if (this.vrm && this.vrm.humanoid && this.liveBonePose.size &&
+        typeof this.vrm.humanoid.resetNormalizedPose === 'function') {
+      this.vrm.humanoid.resetNormalizedPose();
+    }
+    this.liveBonePose.clear();
+    this.liveFacePose.clear();
+    if (hadPose && this.loaded) this.renderOnce();
+    return hadPose;
+  }
+
   registerVrmSemanticChannels() {
     const has = name => this.vrmExpressionNames.has(MORPH_NAME(name));
     const add = (...names) => names.forEach(name => this.availableMorphChannels.add(MORPH_NAME(name)));
@@ -263,6 +322,7 @@ export class AvatarRenderer {
   applyVrmPose(timestamp) {
     if (!this.vrm || !this.vrm.expressionManager) return;
     const value = (...names) => Math.max(0, ...names.map(name => Number(this.pose.get(MORPH_NAME(name))) || 0));
+    const live = mapOpenAniFaceToVrm(Object.fromEntries(this.liveFacePose));
     const smile = value('mouthSmileLeft', 'mouthSmileRight', 'cheekSquintLeft', 'cheekSquintRight');
     const anger = value('browDownLeft', 'browDownRight', 'noseSneerLeft', 'noseSneerRight', 'mouthPressLeft', 'mouthPressRight');
     const sadness = value('mouthFrownLeft', 'mouthFrownRight');
@@ -271,13 +331,17 @@ export class AvatarRenderer {
     const jaw = value('jawOpen');
     const funnel = value('mouthFunnel');
 
-    this.setVrmExpression('happy', smile);
-    this.setVrmExpression('angry', anger);
-    this.setVrmExpression('sad', sadness);
-    this.setVrmExpression('surprised', surprise);
+    this.setVrmExpression('happy', Math.max(smile, live.happy || 0));
+    this.setVrmExpression('angry', Math.max(anger, live.angry || 0));
+    this.setVrmExpression('sad', Math.max(sadness, live.sad || 0));
+    this.setVrmExpression('surprised', Math.max(surprise, live.surprised || 0));
     this.setVrmExpression('relaxed', relaxed);
-    this.setVrmExpression('aa', jaw);
-    this.setVrmExpression('ou', funnel);
+    for (const name of ['aa', 'ih', 'ou', 'ee', 'oh']) {
+      const fallback = name === 'aa' ? jaw : name === 'ou' ? funnel : 0;
+      this.setVrmExpression(name, Math.max(fallback, live[name] || 0));
+    }
+    this.setVrmExpression('blinkLeft', live.blinkLeft || 0);
+    this.setVrmExpression('blinkRight', live.blinkRight || 0);
 
     if (this.vrmExpressionNames.has('blink')) {
       if (timestamp >= this.nextBlinkAt) {
@@ -288,7 +352,7 @@ export class AvatarRenderer {
       const blink = this.blinkStartedAt > 0 && elapsed >= 0 && elapsed < 180
         ? Math.sin(Math.PI * elapsed / 180)
         : 0;
-      this.setVrmExpression('blink', blink);
+      this.setVrmExpression('blink', Math.max(blink, live.blink || 0));
     }
   }
 
@@ -461,6 +525,7 @@ export class AvatarRenderer {
     if (!this.loaded) return;
     if (this.animationMixer) this.animationMixer.update(Math.max(0, Number(delta) || 0));
     if (this.vrm) {
+      if (this.liveBonePose.size) this.applyLiveBonePose();
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       this.applyVrmPose(now);
       this.applyVrmGaze();
@@ -488,6 +553,7 @@ export class AvatarRenderer {
   }
 
   clearModel() {
+    this.clearLivePose();
     this.clearAnimation();
     this.disposeObject(this.root);
     if (this.root) this.scene.remove(this.root);
